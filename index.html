@@ -261,6 +261,9 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .disc-detail{font-size:13px;color:var(--muted);margin-top:6px}
 .disc-detail b{color:var(--ink)}
 .disc-detail .stat-grid{margin:2px 0}
+.cre-controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.cre-controls input[type=text]{width:170px;padding:6px 8px}
+.cre-kind{font-size:14px;margin:12px 0 2px;color:var(--gold)}
 .disc-jumps{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 @media (max-width:720px){
   #consoleZones{flex-wrap:wrap}
@@ -436,6 +439,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <div class="bank-controls">
           <button id="cellTestBtn" type="button">Test in the tank</button>
           <button id="cellReleaseBtn" type="button" disabled>Release into the water</button>
+          <button id="cellUploadBenchBtn" type="button" disabled>Upload bench design</button>
           <button id="cellTemplateBtn" type="button">Use marked cell as template</button>
         </div>
         <div class="bank-controls">
@@ -443,6 +447,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
           <button id="cellSaveBtn" type="button">Save design</button>
           <button id="cellLoadBtn" type="button">Load</button>
           <button id="cellDeleteBtn" type="button">Delete</button>
+          <button id="cellUploadBtn" type="button">Upload to profile</button>
         </div>
         <p class="bank-hint">Placement is the design: flagella thrust at full strength from the rear arc (0.6 on the sides, 0.35 at the front), the jaw bites at full strength from the front arc (0.6 sides, 0.3 rear), spikes defend at full strength on the rim (0.5 mid-body, 0.2 buried). Cilia, chloroplasts, mitochondria, vacuoles, and tough membrane work anywhere. The pool caps the bench; the spend lands at release. Paint is looks only. A released design files itself in the library, and its daughters inherit the build.</p>
       </div>
@@ -541,6 +546,14 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <button id="saveProfileBtn">Save profile</button>
       <button id="signOutBtn" style="margin-left:8px">Sign out</button>
       <p style="color:var(--muted);font-size:13px">Email and password are managed by your shared HaydenWorks account.</p>
+      <h3 style="margin:18px 0 4px">Creations</h3>
+      <p style="color:var(--muted);font-size:13px;margin:0 0 8px">Cells you designed, civilizations you grew, and tech you invented, uploaded to your public profile. Public creations carry a share link anyone can open.</p>
+      <p id="creationsMsg" style="color:var(--gold);font-size:13px;margin:0 0 8px"></p>
+      <div id="creationsList"></div>
+      <div style="margin-top:10px">
+        <button id="creationsRefreshBtn" type="button">Refresh creations</button>
+        <button id="creationsProfileLinkBtn" type="button" style="margin-left:8px">Copy profile link</button>
+      </div>
     </div>
   </div>
   <div id="possTouch" hidden>
@@ -796,7 +809,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.23.0-console1",
+    version: "1.24.0-creations1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -807,6 +820,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/simplex-noise.js"></script>
 <script>window.SimplexNoiseLib = exports; exports = undefined;</script>
 <script src="vendor/lindenmayer.js"></script>
-<script src="game.js?v=1.23.0-console1"></script>
+<script src="game.js?v=1.24.0-creations1"></script>
 </body>
 </html>

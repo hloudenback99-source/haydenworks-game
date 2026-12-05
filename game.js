@@ -14905,7 +14905,9 @@ function renderBankBlock() {
     if (filter !== "all" && filter !== tag) continue;
     const es = bankEntries(tech).filter(e => artifactTag(e.art) === tag);
     h += "<div class='ms'><b>" + tag + "</b>: " + (es.length
-      ? es.map(e => e.art.name + " (" + artifactCountedScore(e.art) + (e.art.custom ? ", custom" : "") + ")").join(", ")
+      ? es.map(e => e.art.name + " (" + artifactCountedScore(e.art) + (e.art.custom ? ", custom" : "") + ")" +
+          (session && session.access_token
+            ? " <button type='button' class='feat-btn' data-upload-art='" + e.key + "'>Upload</button>" : "")).join(", ")
       : "nothing banked") + "</div>";
   }
   if (civ) h += weaponSlotsHTML(civ);
@@ -14929,6 +14931,10 @@ function renderBankBlock() {
 wireFeatureButton("wsImportBtn", () => {
   const sel = document.getElementById("wsImportSel");
   if (sel && sel.value) importIntoBench(sel.value);
+});
+document.addEventListener("click", e => {
+  const b = e.target && e.target.closest ? e.target.closest("[data-upload-art]") : null;
+  if (b && wsSession) uploadTechArtifact(wsSession.planetId, b.getAttribute("data-upload-art"));
 });
 wireFeatureButton("wsTestCustom", () => testCustomBuild());
 wireFeatureButton("wsCustomBank", () => bankCustomBuild());
@@ -17778,6 +17784,10 @@ function renderCellEditor() {
     "The medium's pool is the budget; the spend lands at release. Mark any living cell and take it as a template to start from its build.";
   const rel = document.getElementById("cellReleaseBtn");
   if (rel) rel.disabled = !(cellBench.result && cellBench.result.pass);
+  const upBench = document.getElementById("cellUploadBenchBtn");
+  if (upBench) upBench.disabled = !(cellBench.result && cellBench.parts.length);
+  const upLib = document.getElementById("cellUploadBtn");
+  if (upLib) upLib.disabled = !(session && session.access_token) || !cellDesignLibrary().length;
   const lib = document.getElementById("cellLibSel");
   if (lib) {
     const list = cellDesignLibrary();
@@ -18102,6 +18112,14 @@ onCellBtn("cellLoadBtn", () => {
 onCellBtn("cellDeleteBtn", () => {
   const lib = document.getElementById("cellLibSel");
   if (lib && lib.value) { deleteCellDesign(lib.value); showToast("Design deleted."); }
+});
+onCellBtn("cellUploadBtn", () => {
+  const lib = document.getElementById("cellLibSel");
+  if (lib && lib.value) uploadCellDesign(lib.value);
+  else showToast("Choose a saved design in the library first, or test the bench and upload it from the bench button.");
+});
+onCellBtn("cellUploadBenchBtn", () => {
+  uploadCellBench().then(r => { if (!r.ok && r.reason) showToast(r.reason); });
 });
 onCellBtn("cellRemovePartBtn", () => { if (cellBench.sel >= 0) removeCellPart(cellBench.sel); });
 onCellBtn("cellClearBtn", () => clearCellBench());
@@ -20312,10 +20330,19 @@ function viewCommands(ctx) {
     out.push(bank);
     return out;
   }
-  if (ctx === "planetary") return [
-    cmd("Discoveries", () => openDiscoveries(), { sub: "Known worlds and peoples", primary: false }),
-    bank
-  ];
+  if (ctx === "planetary") {
+    const out = [
+      cmd("Discoveries", () => openDiscoveries(), { sub: "Known worlds and peoples", primary: false }),
+      bank
+    ];
+    // Upload Civ (v25): Valid while the selected world holds
+    // a civilization and a session exists to upload as;
+    // Absent otherwise, per the registry pattern.
+    const upCiv = civForPlanet(selectedPlanetId);
+    if (upCiv && session && session.access_token)
+      out.splice(1, 0, cmd("Upload Civ", () => uploadCiv(upCiv.id), { sub: "Share " + upCiv.name + " to your profile" }));
+    return out;
+  }
   if (ctx === "accelerator") return [
     cmd("Fire", () => clickEl("accelFire"), { primary: true, dark: accelSession && accelSession.cooldown > 0 ? "The ring is cycling." : null }),
     cmd("Return", () => exitAccelerator())
@@ -20661,7 +20688,7 @@ function discCivs() {
     }
     if (c.tech && c.tech.custom) for (const cu of c.tech.custom) {
       const t = artifactTag(cu);
-      if (t && (!(t in perTag) || countedScore(cu) > perTag[t])) perTag[t] = countedScore(cu);
+      if (t && (!(t in perTag) || artifactCountedScore(cu) > perTag[t])) perTag[t] = artifactCountedScore(cu);
     }
     return { id: c.id, name: c.name, stage: c.stage, stageName: DRAKE_STAGE_NAMES[c.stage],
       traits: c.traits.slice(), order: c.order || null, extinct: !!c.extinct,
@@ -20730,7 +20757,8 @@ function discCivDetail(r) {
     statPair("Worlds held", r.worlds.join(", ")) +
     statPair("Wars and relations", r.wars.join("; ") || "none recorded") + "</div>" +
     (tags.length ? "<div class='ms'>Bank bests: " + tags.map(t => t + " " + r.perTag[t]).join(", ") + "</div>" : "") +
-    "<div class='disc-jumps'><button type='button' data-home='" + r.homePlanetId + "'>Jump to homeworld</button></div>";
+    "<div class='disc-jumps'><button type='button' data-home='" + r.homePlanetId + "'>Jump to homeworld</button>" +
+    (session && session.access_token ? "<button type='button' data-upload-civ='" + r.id + "'>Upload to profile</button>" : "") + "</div>";
 }
 function renderDisc() {
   const regSel = czEl("discRegisterSel"), fSel = czEl("discFilterSel"), sSel = czEl("discSortSel"), list = czEl("discList");
@@ -20770,6 +20798,7 @@ function openDiscoveries() {
     if (t.dataset.sys) { selectPlanet(t.dataset.sys); starSelected = false; goToView("planetary"); consoleSelect("planet", findWorld(t.dataset.sys)); return; }
     if (t.dataset.surf) { selectPlanet(t.dataset.surf); setMacroPlanet(t.dataset.surf); goToView("macro"); return; }
     if (t.dataset.home) { selectPlanet(t.dataset.home); starSelected = false; goToView("planetary"); consoleSelect("planet", findWorld(t.dataset.home)); return; }
+    if (t.dataset.uploadCiv) { uploadCiv(t.dataset.uploadCiv); return; }
     const head = t.closest ? t.closest("[data-expand]") : null;
     if (head) {
       const key = discRegister + ":" + head.dataset.expand;
@@ -20777,6 +20806,464 @@ function openDiscoveries() {
       renderDisc();
     }
   });
+})();
+
+/* ================= Creations (v25): uploads to the player's
+   public profile =================
+   A cell build from the Creator, a civilization at the
+   height of its story, or an invention out of the Cov'Tech
+   Bank can be UPLOADED to the player's profile on the game
+   function (POST /api/creations), where it stands as a
+   showcase: the whole design, not a screenshot of it.
+   Public creations carry a share link (share.html, a
+   standalone read-only page) that anyone can open; the
+   profile section of My Profile lists the player's own
+   uploads with Public/Private, Rename, Delete, and Copy
+   Share Link. The future multiplayer modes Hayden has
+   named (a Cellular Arena, a Cosmic Clash, a tech market)
+   will read these same records; this build is the shelf
+   they will stand on.
+   The creations routes and their table (migration 021)
+   deploy separately from the shell. Until they answer,
+   every call degrades to one calm caption and play is
+   never blocked: CREATIONS_NOT_LIVE. A 503
+   (storage_not_ready), a 404 from these routes, or a
+   network failure all read the same way. */
+const CREATIONS_NOT_LIVE = "Creations storage is not live yet. Your designs stay saved on this device.";
+const CREATION_KINDS = [["cell", "Cells"], ["civ", "Civilizations"], ["tech", "Tech"]];
+function creationKindLabel(kind) {
+  const k = CREATION_KINDS.find(x => x[0] === kind);
+  return k ? k[1] : "Creations";
+}
+/* One door for every creations call, with the degradation
+   rule in exactly one place. Never throws. */
+function creationsCall(path, method, body) {
+  return apiFetch(path, method, body).then(res => {
+    if (res.status === 503 || res.status === 404) return { ok: false, notLive: true, status: res.status, body: res.body };
+    return { ok: !!res.ok, status: res.status, body: res.body };
+  }).catch(() => ({ ok: false, notLive: true, status: 0, body: null }));
+}
+/* The server record, read defensively: the field spellings
+   the function ships today, with the snake_case spellings
+   the database wears underneath. */
+function normalizeCreation(rec) {
+  if (!rec || typeof rec !== "object") return null;
+  return { id: rec.id != null ? String(rec.id) : "",
+    kind: rec.kind || "",
+    name: rec.name || "Untitled",
+    payload: rec.payload && typeof rec.payload === "object" ? rec.payload : {},
+    isPublic: !!(rec.public != null ? rec.public : (rec.isPublic != null ? rec.isPublic : rec.is_public)),
+    createdAt: rec.createdAt || rec.created_at || null,
+    userId: rec.userId || rec.user_id || null };
+}
+function creationListFrom(body) {
+  const raw = Array.isArray(body) ? body
+    : (body && (body.creations || body.items || body.data)) || [];
+  return (Array.isArray(raw) ? raw : []).map(normalizeCreation).filter(Boolean);
+}
+function shareUrlForCreation(id) { return "https://game.haydenworks.us/share.html?c=" + encodeURIComponent(id); }
+function shareUrlForProfile(userId) { return "https://game.haydenworks.us/share.html?u=" + encodeURIComponent(userId); }
+function myUserId() {
+  if (session && session.user && session.user.id) return String(session.user.id);
+  const it = creationsState.items.find(i => i.userId);
+  return it ? it.userId : null;
+}
+
+/* ---------- Workstream A: the payload builders ----------
+   Pure and deterministic: the same source object always
+   builds the same payload. Each carries schemaVersion 1
+   so future readers (the Arena, the Clash, the market)
+   can version against it. */
+/* The test tank's four scores for a design, computed from
+   the design alone (testCellBuild reads the bench; this
+   reads the record, with the same arithmetic). */
+function cellDesignScores(design) {
+  const parts = (design && design.parts) || [];
+  const org = effectiveCellOrg(parts);
+  const st = cellStats({ org, mass: CELL_RULES.startMass, hue: design ? design.paintHue : 150, seed: 1.7 });
+  const mobility = Math.round(st.speed);
+  const feeding = Math.round(st.feedR + st.bite * 4);
+  const defense = Math.round(st.spike * 10 + st.resist * 100);
+  const energy = Math.round(40 + (st.eff - 1) * 120 + st.photo * 18 + st.storage / 10 - parts.length * 3);
+  return { mobility, feeding, defense, energy,
+    composite: Math.round((mobility + feeding + defense + energy) / 4), diet: st.diet };
+}
+function buildCellPayload(design) {
+  design = design || {};
+  const parts = Array.isArray(design.parts) ? design.parts : [];
+  const scores = cellDesignScores(design);
+  const paint = CELL_PAINTS.find(p => p.hue === design.paintHue);
+  return { schemaVersion: 1,
+    name: design.name || "Unnamed lineage",
+    placements: parts.map(p => ({ part: p.id,
+      name: ORGANELLE_BY_ID[p.id] ? ORGANELLE_BY_ID[p.id].name : p.id,
+      angle: p.ang, radius: p.rad })),
+    bodyColor: { hue: design.paintHue != null ? design.paintHue : 150, name: paint ? paint.name : "Custom" },
+    pattern: design.pattern || "plain",
+    benchCost: design.cost != null ? design.cost : cellBenchCost(parts),
+    scores: { mobility: scores.mobility, feeding: scores.feeding, defense: scores.defense,
+      energy: scores.energy, composite: scores.composite },
+    diet: scores.diet };
+}
+function buildCivPayload(civ) {
+  const tech = techOf(civ) || freshTech();
+  ensureTechShape(tech);
+  const bests = {};
+  for (const e of bankEntries(tech)) {
+    const tag = artifactTag(e.art), counted = artifactCountedScore(e.art);
+    if (!bests[tag] || counted > bests[tag].countedScore)
+      bests[tag] = { tag, name: e.art.name, countedScore: counted };
+  }
+  const compName = key => { const a = key ? findBankArtifact(tech, key) : null; return a ? a.name : (key || null); };
+  const designs = [];
+  if (civ.designs && civ.designs.classes)
+    for (const cls of Object.keys(civ.designs.classes)) {
+      const d = civ.designs.classes[cls];
+      if (d) designs.push({ origin: "rolled", kind: cls, name: d.name,
+        durability: d.durability || 0, speed: d.speed || 0 });
+    }
+  if (civ.factory && Array.isArray(civ.factory.designs))
+    for (const d of civ.factory.designs)
+      designs.push({ origin: "factory", kind: d.kind, name: d.name,
+        components: { hull: compName(d.components && d.components.hull),
+          engine: compName(d.components && d.components.engine),
+          electric: compName(d.components && d.components.electric),
+          storage: compName(d.components && d.components.storage),
+          weapon: compName(d.components && d.components.weapon),
+          structure: compName(d.components && d.components.structure),
+          analog: compName(d.components && d.components.analog) },
+        stats: d.stats ? { durability: d.stats.durability || 0, speed: d.stats.speed || 0,
+          endurance: d.stats.endurance || 0, firepower: d.stats.firepower || 0, cargo: d.stats.cargo || 0 } : null });
+  const worldRec = pid => {
+    const w = findWorld(pid);
+    return { name: worldName(pid), kind: w ? (w.moonOf ? "moon" : "planet") : "planet" };
+  };
+  const worlds = [{ name: worldRec(civ.homePlanetId).name, kind: worldRec(civ.homePlanetId).kind, home: true }]
+    .concat((civ.colonies || []).map(c => { const r = worldRec(c.planetId); return { name: r.name, kind: r.kind, home: false }; }));
+  return { schemaVersion: 1,
+    name: civ.name,
+    bannerColor: civ.bannerColor,
+    traits: (civ.traits || []).slice(),
+    order: civ.order || null,
+    orderWord: civ.order === "govern" ? "Govern" : civ.order === "guide" ? "Guide" : "Unchosen",
+    stage: civ.stage, stageName: DRAKE_STAGE_NAMES[civ.stage] || "",
+    extinct: !!civ.extinct, rogue: !!civ.rogue,
+    techLevel: tech.level || 0, techScore: techScoreOf(tech),
+    bankBests: Object.keys(bests).sort().map(t => bests[t]),
+    badges: Object.keys(civ.badges || {}).map(id => ({ id, name: BADGE_BY_ID[id] ? BADGE_BY_ID[id].name : id, rev: civ.badges[id] })),
+    designs, worlds,
+    economy: { population: totalPop(civ), resources: Math.round((civ.resources || 0) * 100),
+      compliance: Math.round(civ.compliance || 0), fortitude: Math.round(civ.fortitude || 0),
+      production: Math.round(civ.production || 0), tradeIncome: Math.round(civ.tradeIncome || 0) },
+    revolutionsSurvived: Math.max(0, (currentRev(civ.homePlanetId) || 0) - (civ.foundedRev || 0)),
+    warTier: civ.warTier || 0, energyTier: civ.energyTier || 0 };
+}
+function buildTechPayload(art, tech) {
+  art = art || {};
+  const lineage = (art.components || []).map(k => {
+    const e = tech ? findBankEntry(tech, k) : null;
+    return e ? e.art.name : String(k);
+  });
+  return { schemaVersion: 1,
+    name: art.name || "Unnamed artifact",
+    tag: artifactTag(art),
+    custom: !!art.custom, stepId: art.stepId || null,
+    score: art.score || 0, countedScore: artifactCountedScore(art),
+    durability: art.durability || 0,
+    fingerprint: art.fingerprint || null,
+    materials: art.materials || {}, materialsList: bankedComposition(art.materials),
+    lineage, components: (art.components || []).slice(),
+    history: (art.lineage || []).map(e => ({ version: e.version, score: e.score,
+      countedScore: e.countedScore != null ? e.countedScore : null, builtRev: e.builtRev != null ? e.builtRev : null })),
+    assembly: art.assembly || null,
+    version: art.version || 1, builtRev: art.builtRev || 0 };
+}
+
+/* ---------- Workstream D (client half): the detail
+   renderers the Profile section reads. share.html carries
+   its own standalone copies in the same visual language:
+   the share page loads no game engine, by design. ---------- */
+function creationCellDetailHTML(p) {
+  p = p || {};
+  const counts = {};
+  for (const pl of (p.placements || [])) counts[pl.name || pl.part] = (counts[pl.name || pl.part] || 0) + 1;
+  const s = p.scores || {};
+  return "<div class='stat-grid'>" +
+    statPair("Diet", p.diet || "unknown") + statPair("Bench cost", p.benchCost != null ? p.benchCost + " pts" : "?") +
+    statPair("Mobility", s.mobility != null ? s.mobility : "?") + statPair("Feeding", s.feeding != null ? s.feeding : "?") +
+    statPair("Defense", s.defense != null ? s.defense : "?") + statPair("Energy", s.energy != null ? s.energy : "?") +
+    statPair("Composite", s.composite != null ? s.composite : "?") +
+    statPair("Body", (p.bodyColor ? (p.bodyColor.name || "") + " (hue " + (p.bodyColor.hue != null ? p.bodyColor.hue : "?") + ")" : "?")) +
+    statPair("Pattern", p.pattern || "plain") + "</div>" +
+    "<div class='ms'>Organelles: " + (Object.keys(counts).length
+      ? Object.keys(counts).map(k => k + " x" + counts[k]).join(", ") : "none placed") + "</div>";
+}
+function creationCivDetailHTML(p) {
+  p = p || {};
+  const e = p.economy || {};
+  return "<div class='stat-grid'>" +
+    statPair("Stage", (p.stage != null ? p.stage + ": " : "") + (p.stageName || "")) +
+    statPair("Order", p.orderWord || "Unchosen") +
+    statPair("Traits", (p.traits || []).join(", ") || "none") +
+    statPair("Population", e.population != null ? e.population : "?") +
+    statPair("Resources", e.resources != null ? e.resources + "%" : "?") +
+    statPair("Compliance", e.compliance != null ? e.compliance : "?") +
+    statPair("Fortitude", e.fortitude != null ? e.fortitude : "?") +
+    statPair("Tech level", p.techLevel != null ? p.techLevel : "?") +
+    statPair("Tech score", p.techScore != null ? p.techScore : "?") +
+    statPair("Revolutions survived", p.revolutionsSurvived != null ? p.revolutionsSurvived : "?") +
+    statPair("Worlds held", (p.worlds || []).map(w => w.name).join(", ") || "none") + "</div>" +
+    ((p.bankBests || []).length ? "<div class='ms'>Bank bests: " + p.bankBests.map(b => b.tag + ": " + b.name + " (" + b.countedScore + ")").join(", ") + "</div>" : "") +
+    ((p.badges || []).length ? "<div class='ms'>Badges: " + p.badges.map(b => b.name).join(", ") + "</div>" : "") +
+    ((p.designs || []).length ? "<div class='ms'>Designs: " + p.designs.map(d => d.name + " (" + (d.origin === "factory" ? "Factory " : "") + d.kind + ")").join(", ") + "</div>" : "");
+}
+function creationTechDetailHTML(p) {
+  p = p || {};
+  return "<div class='stat-grid'>" +
+    statPair("Tag", p.tag || "?") + statPair("Score", p.score != null ? p.score : "?") +
+    statPair("Counted score", p.countedScore != null ? p.countedScore : "?") +
+    statPair("Durability", p.durability != null ? p.durability : "?") +
+    statPair("Version", p.version != null ? p.version : "?") +
+    statPair("Kind", p.custom ? "Custom tech" : (p.stepId ? "Questline: " + p.stepId : "Banked")) +
+    statPair("Materials", p.materialsList || "nothing") + "</div>" +
+    ((p.lineage || []).length ? "<div class='ms'>Built on: " + p.lineage.join(", ") + "</div>" : "") +
+    (p.fingerprint ? "<div class='ms'>Fingerprint: " + String(p.fingerprint).slice(0, 24) + "</div>" : "");
+}
+function creationDetailHTML(kind, payload) {
+  if (kind === "cell") return creationCellDetailHTML(payload);
+  if (kind === "civ") return creationCivDetailHTML(payload);
+  if (kind === "tech") return creationTechDetailHTML(payload);
+  return "<div class='ms'>No readable detail for this kind.</div>";
+}
+
+/* ---------- Workstream B: the upload actions ---------- */
+/* The one upload door. Resolves, never rejects: {ok:true,
+   creation} on a landed upload, {ok:false, notLive:true}
+   on the calm degradation, {ok:false, absent:true} when
+   there is no session to upload as. */
+function uploadCreation(kind, name, payload) {
+  if (!session || !session.access_token) return Promise.resolve({ ok: false, absent: true });
+  const nm = String(name == null ? "" : name).slice(0, 80);
+  return creationsCall("/api/creations", "POST", { kind, name: nm, payload }).then(r => {
+    if (r.notLive) { showToast(CREATIONS_NOT_LIVE); return { ok: false, notLive: true }; }
+    if (r.ok || r.status === 201) {
+      const rec = normalizeCreation(r.body && r.body.creation ? r.body.creation : r.body) ||
+        { id: "", kind, name: nm, payload, isPublic: false };
+      if (creationsState.loaded) { creationsState.items.unshift(rec); renderCreations(); }
+      return { ok: true, creation: rec };
+    }
+    showToast("The upload did not land (status " + r.status + "). Nothing on this device was changed.");
+    return { ok: false, status: r.status };
+  });
+}
+function uploadCellDesign(id) {
+  const design = cellDesignLibrary().find(d => d.id === id);
+  if (!design) return Promise.resolve({ ok: false, reason: "No such design in the library." });
+  return uploadCreation("cell", design.name, buildCellPayload(design)).then(r => {
+    if (r.ok) showToast("Uploaded \"" + design.name + "\" to your profile. The profile is a showcase: uploading the same design again files a second copy, and curating it is your choice.");
+    return r;
+  });
+}
+function uploadCellBench() {
+  if (!cellBench.parts.length) return Promise.resolve({ ok: false, reason: "The bench is empty: there is no design to upload." });
+  if (!cellBench.result) return Promise.resolve({ ok: false, reason: "Test the build in the tank first, then upload it." });
+  const design = { name: (cellBench.name || "").trim() || cellLineageName(),
+    parts: cellBench.parts.map(p => ({ id: p.id, ang: p.ang, rad: p.rad })),
+    paintHue: cellBench.paintHue, pattern: cellBench.pattern, cost: cellBenchCost() };
+  return uploadCreation("cell", design.name, buildCellPayload(design)).then(r => {
+    if (r.ok) showToast("Uploaded \"" + design.name + "\" to your profile. The profile is a showcase: uploading the same design again files a second copy, and curating it is your choice.");
+    return r;
+  });
+}
+function uploadCiv(civId) {
+  const civ = civs.find(c => c.id === civId);
+  if (!civ) return Promise.resolve({ ok: false, reason: "No such civilization." });
+  return uploadCreation("civ", civ.name, buildCivPayload(civ)).then(r => {
+    if (r.ok) showToast("Uploaded \"" + civ.name + "\" to your profile: its whole record, as it stands today.");
+    return r;
+  });
+}
+function uploadTechArtifact(planetId, key) {
+  const tech = techForPlanet(planetId);
+  const entry = tech ? findBankEntry(tech, key) : null;
+  if (!entry) return Promise.resolve({ ok: false, reason: "No such artifact in the bank." });
+  return uploadCreation("tech", entry.art.name, buildTechPayload(entry.art, tech)).then(r => {
+    if (r.ok) showToast("Uploaded \"" + entry.art.name + "\" to your profile: the invention, its scores, and what it was built on.");
+    return r;
+  });
+}
+
+/* ---------- Workstream C: the Profile Creations section ---------- */
+let creationsState = { loaded: false, loading: false, items: [], msg: "", expanded: new Set(), armedDelete: null };
+function loadCreations() {
+  if (!session || !session.access_token || creationsState.loading) return Promise.resolve({ ok: false, absent: true });
+  creationsState.loading = true;
+  return creationsCall("/api/creations", "GET").then(r => {
+    creationsState.loading = false;
+    if (r.notLive) {
+      creationsState.msg = CREATIONS_NOT_LIVE;
+      renderCreations();
+      return { ok: false, notLive: true };
+    }
+    if (r.ok) {
+      creationsState.items = creationListFrom(r.body);
+      creationsState.loaded = true;
+      creationsState.msg = "";
+      renderCreations();
+      return { ok: true, items: creationsState.items };
+    }
+    creationsState.msg = "Creations could not be read (status " + r.status + ").";
+    renderCreations();
+    return { ok: false, status: r.status };
+  });
+}
+function renderCreations() {
+  const list = document.getElementById("creationsList");
+  if (!list) return;
+  const msgEl = document.getElementById("creationsMsg");
+  if (msgEl) msgEl.textContent = creationsState.msg || "";
+  if (!creationsState.loaded) {
+    list.innerHTML = "<div class='ms'>" + (creationsState.loading
+      ? "Reading your creations..."
+      : "Your uploads will stand here once they are read. Nothing has been read yet.") + "</div>";
+    return;
+  }
+  if (!creationsState.items.length) {
+    list.innerHTML = "<div class='ms'>Nothing uploaded yet. Design a cell in the Cell Creator, grow a civilization to its height, or invent something in the Workshop, and upload it from there: it will stand here, ready to share.</div>";
+    return;
+  }
+  let h = "";
+  for (const [kind, label] of CREATION_KINDS) {
+    const rows = creationsState.items.filter(i => i.kind === kind);
+    if (!rows.length) continue;
+    h += "<div class='cre-kind'>" + label + " (" + rows.length + ")</div>";
+    for (const it of rows) {
+      const open = creationsState.expanded.has(it.id);
+      h += "<div class='disc-row'><div class='dr-head' data-cre-expand='" + it.id + "'>" +
+        "<span class='dr-name'>" + it.name + "</span>" +
+        "<span class='dr-state'>" + (it.isPublic ? "Public" : "Private") + "</span></div>";
+      if (open) {
+        h += "<div class='disc-detail'>" + creationDetailHTML(it.kind, it.payload) +
+          "<div class='cre-controls'>" +
+          "<button type='button' class='feat-btn' data-cre-toggle='" + it.id + "'>" + (it.isPublic ? "Make private" : "Make public") + "</button>" +
+          "<input type='text' id='creName-" + it.id + "' value='" + String(it.name).replace(/"/g, "&quot;") + "'>" +
+          "<button type='button' class='feat-btn' data-cre-rename='" + it.id + "'>Rename</button>" +
+          "<button type='button' class='feat-btn' data-cre-copy='" + it.id + "'>Copy share link</button>" +
+          "<button type='button' class='feat-btn' data-cre-del='" + it.id + "'>" +
+            (creationsState.armedDelete === it.id ? "Confirm delete" : "Delete") + "</button>" +
+          "</div></div>";
+      }
+      h += "</div>";
+    }
+  }
+  list.innerHTML = h;
+}
+function toggleCreationPublic(id) {
+  const it = creationsState.items.find(i => i.id === id);
+  if (!it) return Promise.resolve({ ok: false, reason: "No such creation." });
+  return creationsCall("/api/creations/" + encodeURIComponent(id), "PATCH", { public: !it.isPublic }).then(r => {
+    if (r.notLive) { creationsState.msg = CREATIONS_NOT_LIVE; renderCreations(); return { ok: false, notLive: true }; }
+    if (r.ok) {
+      it.isPublic = !it.isPublic;
+      creationsState.msg = "";
+      renderCreations();
+      showToast("\"" + it.name + "\" is now " + (it.isPublic ? "public: its share link opens for anyone." : "private: only you can see it."));
+      return { ok: true, isPublic: it.isPublic };
+    }
+    creationsState.msg = "That change did not land (status " + r.status + ").";
+    renderCreations();
+    return { ok: false, status: r.status };
+  });
+}
+function renameCreation(id, newName) {
+  const it = creationsState.items.find(i => i.id === id);
+  const nm = String(newName == null ? "" : newName).trim().slice(0, 80);
+  if (!it) return Promise.resolve({ ok: false, reason: "No such creation." });
+  if (!nm) return Promise.resolve({ ok: false, reason: "A creation needs a name." });
+  return creationsCall("/api/creations/" + encodeURIComponent(id), "PATCH", { name: nm }).then(r => {
+    if (r.notLive) { creationsState.msg = CREATIONS_NOT_LIVE; renderCreations(); return { ok: false, notLive: true }; }
+    if (r.ok) {
+      it.name = nm;
+      creationsState.msg = "";
+      renderCreations();
+      showToast("Renamed to \"" + nm + "\".");
+      return { ok: true, name: nm };
+    }
+    creationsState.msg = "The rename did not land (status " + r.status + ").";
+    renderCreations();
+    return { ok: false, status: r.status };
+  });
+}
+/* Delete is a two-step arm, never a stray click: the first
+   ask arms the button, the second carries it out. */
+function requestDeleteCreation(id) {
+  const it = creationsState.items.find(i => i.id === id);
+  if (!it) return Promise.resolve({ ok: false, reason: "No such creation." });
+  if (creationsState.armedDelete !== id) {
+    creationsState.armedDelete = id;
+    renderCreations();
+    return Promise.resolve({ ok: false, armed: true });
+  }
+  creationsState.armedDelete = null;
+  return creationsCall("/api/creations/" + encodeURIComponent(id), "DELETE").then(r => {
+    if (r.notLive) { creationsState.msg = CREATIONS_NOT_LIVE; renderCreations(); return { ok: false, notLive: true }; }
+    if (r.ok) {
+      creationsState.items = creationsState.items.filter(i => i.id !== id);
+      creationsState.expanded.delete(id);
+      creationsState.msg = "";
+      renderCreations();
+      showToast("\"" + it.name + "\" is deleted from your profile.");
+      return { ok: true };
+    }
+    creationsState.msg = "The delete did not land (status " + r.status + ").";
+    renderCreations();
+    return { ok: false, status: r.status };
+  });
+}
+function copyShareLink(id) {
+  const url = shareUrlForCreation(id);
+  const done = () => showToast("Share link: " + url);
+  if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(done).catch(done);
+  } else done();
+  return url;
+}
+function copyProfileLink() {
+  const uid = myUserId();
+  if (!uid) { showToast("Your profile link appears once a creation carries your account id."); return null; }
+  const url = shareUrlForProfile(uid);
+  const done = () => showToast("Profile link: " + url);
+  if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(done).catch(done);
+  } else done();
+  return url;
+}
+(function wireCreations() {
+  const list = document.getElementById("creationsList");
+  if (list) list.addEventListener("click", e => {
+    const t = e.target;
+    if (!t || !t.dataset) return;
+    if (t.dataset.creToggle) { toggleCreationPublic(t.dataset.creToggle); return; }
+    if (t.dataset.creRename) {
+      const inp = document.getElementById("creName-" + t.dataset.creRename);
+      renameCreation(t.dataset.creRename, inp ? inp.value : "");
+      return;
+    }
+    if (t.dataset.creCopy) { copyShareLink(t.dataset.creCopy); return; }
+    if (t.dataset.creDel) { requestDeleteCreation(t.dataset.creDel); return; }
+    const head = t.closest ? t.closest("[data-cre-expand]") : null;
+    if (head) {
+      const id = head.dataset.creExpand;
+      if (creationsState.expanded.has(id)) creationsState.expanded.delete(id); else creationsState.expanded.add(id);
+      if (creationsState.armedDelete && creationsState.armedDelete !== id) creationsState.armedDelete = null;
+      renderCreations();
+    }
+  });
+  wireFeatureButton("creationsRefreshBtn", () => { creationsState.loaded = false; loadCreations(); });
+  wireFeatureButton("creationsProfileLinkBtn", () => copyProfileLink());
+  if (ui.profileBtn) ui.profileBtn.addEventListener("click", () => loadCreations());
+  const mp = document.getElementById("menuProfile");
+  if (mp) mp.addEventListener("click", () => loadCreations());
 })();
 
 /* Node smoke-test exports (no effect in the browser). */
@@ -21027,6 +21514,15 @@ if (typeof module !== "undefined" && module.exports) {
     discFilterOptions, discSortOptions,
     get consoleSel() { return consoleSel; },
     get discState() { return { register: discRegister, filter: discFilter, sort: discSort, expanded: [...discExpanded] }; },
+    // Creations (v25): payload builders, uploads, the Profile section
+    CREATIONS_NOT_LIVE, CREATION_KINDS, normalizeCreation, creationListFrom,
+    shareUrlForCreation, shareUrlForProfile, myUserId,
+    cellDesignScores, buildCellPayload, buildCivPayload, buildTechPayload,
+    creationCellDetailHTML, creationCivDetailHTML, creationTechDetailHTML, creationDetailHTML,
+    uploadCreation, uploadCellDesign, uploadCellBench, uploadCiv, uploadTechArtifact,
+    loadCreations, renderCreations, toggleCreationPublic, renameCreation, requestDeleteCreation,
+    copyShareLink, copyProfileLink,
+    get creationsState() { return creationsState; },
     setDiscForTest: (reg, filter, sort) => { if (reg) discRegister = reg; if (filter) discFilter = filter; if (sort) discSort = sort; },
     toggleDiscExpandForTest: id => { const k = discRegister + ":" + id; if (discExpanded.has(k)) discExpanded.delete(k); else discExpanded.add(k); },
     // Tags, Custom Tech, Weapon Tech, and the Factory (v23)

@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>HWGame Creations</title>
+<style>
+:root{--ink:#f4f7fd;--muted:#9db0c6;--cyan:#1fe2ff;--gold:#d7b36a;--card:rgba(16,24,39,.94);--line:rgba(120,160,190,.22)}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font-family:Inter,ui-sans-serif,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(900px 600px at 18% 8%,rgba(31,226,255,.14),transparent 60%),radial-gradient(800px 700px at 85% 90%,rgba(215,179,106,.10),transparent 60%),linear-gradient(160deg,#0a1220,#080d18 55%,#0a1626);font-size:16px;min-height:100dvh}
+.wrap{width:min(680px,94vw);margin:0 auto;padding:28px 0 48px}
+h1{font-size:24px;margin:0 0 2px}
+.sub{color:var(--muted);margin:0 0 18px;font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin:0 0 16px}
+.card h2{margin:0 0 2px;font-size:19px}
+.kind{color:var(--gold);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+.msg{color:var(--muted);font-size:14px}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;font-size:13.5px;margin:8px 0}
+.stat-grid .sg-l{color:var(--muted)}
+.stat-grid .sg-v{color:var(--ink);font-weight:600;text-align:right}
+.ms{font-size:13.5px;color:var(--ink);margin:4px 0}
+.swatch{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:7px;vertical-align:-1px}
+canvas.art{display:block;margin:10px auto;background:rgba(4,20,13,.6);border-radius:10px}
+canvas.art-space{background:#05080f;border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>HWGame Creations</h1>
+  <p class="sub">Shared from a player's public profile: a cell they designed, a civilization they grew, or tech they invented, in full.</p>
+  <div id="shareRoot"><p class="msg">Reading the creation...</p></div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var API = "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game";
+  var NOT_PUBLIC = "This creation is not public.";
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function pair(l, v) { return "<div class='sg-l'>" + esc(l) + "</div><div class='sg-v'>" + esc(v) + "</div>"; }
+  function normalize(rec) {
+    if (!rec || typeof rec !== "object") return null;
+    return { id: rec.id != null ? String(rec.id) : "",
+      kind: rec.kind || "",
+      name: rec.name || "Untitled",
+      payload: rec.payload && typeof rec.payload === "object" ? rec.payload : {},
+      isPublic: !!(rec.public != null ? rec.public : (rec.isPublic != null ? rec.isPublic : rec.is_public)) };
+  }
+  function listFrom(body) {
+    var raw = Array.isArray(body) ? body : (body && (body.creations || body.items || body.data)) || [];
+    return (Array.isArray(raw) ? raw : []).map(normalize).filter(Boolean);
+  }
+
+  /* The cell, drawn the way the Creator's bench draws it:
+     a membrane disc in the design's paint, the nucleus at
+     its heart, and every placed organelle riding at its
+     angle and depth under its two-letter glyph. */
+  var GLYPHS = { flagellum: "Fl", cilia: "Ci", chloroplast: "Ch", mitochondria: "Mi", spike: "Sp", jaw: "Ja", vacuole: "Va", membrane: "Me" };
+  function drawCellDesign(g, w, h, p) {
+    p = p || {};
+    var cx = w / 2, cy = h / 2, R = Math.min(cx, cy) - 14;
+    var hue = p.bodyColor && p.bodyColor.hue != null ? p.bodyColor.hue : 150;
+    g.clearRect(0, 0, w, h);
+    g.beginPath(); g.arc(cx, cy, R, 0, 6.29);
+    g.fillStyle = "hsl(" + hue + ",45%,30%)"; g.fill();
+    g.strokeStyle = "hsl(" + hue + ",65%,62%)"; g.lineWidth = 2; g.stroke();
+    var pattern = p.pattern || "plain";
+    if (pattern === "speckled") {
+      g.fillStyle = "rgba(234,255,242,0.35)";
+      for (var k = 0; k < 14; k++) {
+        var a = k * 2.399, d = R * (0.25 + 0.6 * ((k * 37 % 10) / 10));
+        g.beginPath(); g.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 2.2, 0, 6.29); g.fill();
+      }
+    } else if (pattern === "banded") {
+      g.strokeStyle = "rgba(234,255,242,0.30)"; g.lineWidth = 3;
+      for (var b = 1; b <= 3; b++) { g.beginPath(); g.arc(cx, cy, R * b / 4, 0, 6.29); g.stroke(); }
+    } else if (pattern === "rings") {
+      g.strokeStyle = "rgba(10,20,16,0.5)"; g.lineWidth = 2;
+      for (var r = 1; r <= 2; r++) { g.beginPath(); g.arc(cx, cy, R * r / 3, 0, 6.29); g.stroke(); }
+    }
+    g.beginPath(); g.arc(cx, cy, R * 0.34, 0, 6.29);
+    g.fillStyle = "rgba(10,20,16,0.55)"; g.fill();
+    (p.placements || []).forEach(function (pl) {
+      var x = cx + Math.sin(pl.angle || 0) * (pl.radius || 0) * R;
+      var y = cy - Math.cos(pl.angle || 0) * (pl.radius || 0) * R;
+      g.beginPath(); g.arc(x, y, 11, 0, 6.29);
+      g.fillStyle = "rgba(234,255,242,0.92)"; g.fill();
+      g.fillStyle = "#0a1410"; g.font = "bold 9px system-ui"; g.textAlign = "center";
+      g.fillText(GLYPHS[pl.part] || "?", x, y + 3);
+    });
+  }
+  /* A tech assembly, read off its snapshot: every placed
+     part a point of light, colored by what it is. Returns
+     false when the snapshot carries nothing drawable. */
+  function drawTechAssembly(g, w, h, assembly) {
+    var parts = assembly && Array.isArray(assembly.parts) ? assembly.parts : null;
+    if (!parts || !parts.length) return false;
+    var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    parts.forEach(function (pt) {
+      if (typeof pt.x !== "number" || typeof pt.y !== "number") return;
+      minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x);
+      minY = Math.min(minY, pt.y); maxY = Math.max(maxY, pt.y);
+    });
+    if (maxX === -1e9) return false;
+    var spanX = Math.max(1, maxX - minX), spanY = Math.max(1, maxY - minY);
+    var scale = Math.min((w - 24) / spanX, (h - 24) / spanY);
+    g.clearRect(0, 0, w, h);
+    parts.forEach(function (pt) {
+      if (typeof pt.x !== "number" || typeof pt.y !== "number") return;
+      var hue = 0; var s = String(pt.item || "");
+      for (var i = 0; i < s.length; i++) hue = (hue * 31 + s.charCodeAt(i)) % 360;
+      g.beginPath();
+      g.arc(12 + (pt.x - minX) * scale, 12 + (pt.y - minY) * scale, 4, 0, 6.29);
+      g.fillStyle = "hsl(" + hue + ",65%,62%)"; g.fill();
+    });
+    return true;
+  }
+
+  function cellCardHTML(rec, idx) {
+    var p = rec.payload || {}, s = p.scores || {};
+    var counts = {};
+    (p.placements || []).forEach(function (pl) { var k = pl.name || pl.part; counts[k] = (counts[k] || 0) + 1; });
+    return "<div class='card'><div class='kind'>Cell design</div><h2>" + esc(p.name || rec.name) + "</h2>" +
+      "<canvas class='art' id='art-cell-" + idx + "' width='220' height='220'></canvas>" +
+      "<div class='stat-grid'>" +
+      pair("Diet", p.diet || "unknown") + pair("Bench cost", (p.benchCost != null ? p.benchCost : "?") + " pts") +
+      pair("Mobility", s.mobility != null ? s.mobility : "?") + pair("Feeding", s.feeding != null ? s.feeding : "?") +
+      pair("Defense", s.defense != null ? s.defense : "?") + pair("Energy", s.energy != null ? s.energy : "?") +
+      pair("Composite", s.composite != null ? s.composite : "?") +
+      pair("Body", (p.bodyColor ? (p.bodyColor.name || "") + " (hue " + (p.bodyColor.hue != null ? p.bodyColor.hue : "?") + ")" : "?")) +
+      pair("Pattern", p.pattern || "plain") + "</div>" +
+      "<div class='ms'>Organelles: " + (Object.keys(counts).length
+        ? Object.keys(counts).map(function (k) { return esc(k) + " x" + counts[k]; }).join(", ") : "none placed") + "</div></div>";
+  }
+  function civCardHTML(rec, idx) {
+    var p = rec.payload || {}, e = p.economy || {};
+    return "<div class='card'><div class='kind'>Civilization</div><h2>" +
+      "<span class='swatch' style='background:" + esc(p.bannerColor || "#888") + "'></span>" + esc(p.name || rec.name) + "</h2>" +
+      "<div class='stat-grid'>" +
+      pair("Stage", (p.stage != null ? p.stage + ": " : "") + (p.stageName || "")) +
+      pair("Order", p.orderWord || "Unchosen") +
+      pair("Traits", (p.traits || []).join(", ") || "none") +
+      pair("Population", e.population != null ? e.population : "?") +
+      pair("Resources", e.resources != null ? e.resources + "%" : "?") +
+      pair("Compliance", e.compliance != null ? e.compliance : "?") +
+      pair("Fortitude", e.fortitude != null ? e.fortitude : "?") +
+      pair("Tech level", p.techLevel != null ? p.techLevel : "?") +
+      pair("Tech score", p.techScore != null ? p.techScore : "?") +
+      pair("Revolutions survived", p.revolutionsSurvived != null ? p.revolutionsSurvived : "?") +
+      pair("Worlds held", (p.worlds || []).map(function (w) { return w.name; }).join(", ") || "none") + "</div>" +
+      ((p.bankBests || []).length ? "<div class='ms'>Bank bests: " + p.bankBests.map(function (b) { return esc(b.tag) + ": " + esc(b.name) + " (" + esc(b.countedScore) + ")"; }).join(", ") + "</div>" : "") +
+      ((p.badges || []).length ? "<div class='ms'>Badges: " + p.badges.map(function (b) { return esc(b.name); }).join(", ") + "</div>" : "") +
+      ((p.designs || []).length ? "<div class='ms'>Designs: " + p.designs.map(function (d) { return esc(d.name) + " (" + (d.origin === "factory" ? "Factory " : "") + esc(d.kind) + ")"; }).join(", ") + "</div>" : "") +
+      "</div>";
+  }
+  function techCardHTML(rec, idx) {
+    var p = rec.payload || {};
+    var drawable = !!(p.assembly && Array.isArray(p.assembly.parts) && p.assembly.parts.length);
+    return "<div class='card'><div class='kind'>Tech: " + esc(p.tag || "banked") + "</div><h2>" + esc(p.name || rec.name) + "</h2>" +
+      (drawable ? "<canvas class='art art-space' id='art-tech-" + idx + "' width='260' height='150'></canvas>" : "") +
+      "<div class='stat-grid'>" +
+      pair("Tag", p.tag || "?") + pair("Score", p.score != null ? p.score : "?") +
+      pair("Counted score", p.countedScore != null ? p.countedScore : "?") +
+      pair("Durability", p.durability != null ? p.durability : "?") +
+      pair("Version", p.version != null ? p.version : "?") +
+      pair("Kind", p.custom ? "Custom tech" : (p.stepId ? "Questline: " + p.stepId : "Banked")) +
+      pair("Materials", p.materialsList || "nothing") + "</div>" +
+      ((p.lineage || []).length ? "<div class='ms'>Built on: " + p.lineage.map(esc).join(", ") + "</div>" : "") +
+      "</div>";
+  }
+  function cardFor(rec, idx) {
+    if (rec.kind === "cell") return cellCardHTML(rec, idx);
+    if (rec.kind === "civ") return civCardHTML(rec, idx);
+    if (rec.kind === "tech") return techCardHTML(rec, idx);
+    return "<div class='card'><h2>" + esc(rec.name) + "</h2><p class='msg'>A creation of a kind this page cannot read yet.</p></div>";
+  }
+  function paintCards(list) {
+    list.forEach(function (rec, i) {
+      if (rec.kind === "cell") {
+        var cv = document.getElementById("art-cell-" + i);
+        if (cv && cv.getContext) { var g = cv.getContext("2d"); if (g) drawCellDesign(g, cv.width || 220, cv.height || 220, rec.payload); }
+      } else if (rec.kind === "tech") {
+        var tv = document.getElementById("art-tech-" + i);
+        if (tv && tv.getContext) { var tg = tv.getContext("2d"); if (tg) drawTechAssembly(tg, tv.width || 260, tv.height || 150, rec.payload && rec.payload.assembly); }
+      }
+    });
+  }
+  function renderList(root, list) {
+    root.innerHTML = list.map(cardFor).join("");
+    paintCards(list);
+  }
+  function showNotPublic(root) {
+    root.innerHTML = "<div class='card'><p class='msg'>" + NOT_PUBLIC + "</p></div>";
+  }
+  function boot() {
+    var root = document.getElementById("shareRoot");
+    if (!root) return;
+    var q;
+    try { q = new URLSearchParams(window.location.search || ""); } catch (e) { q = new URLSearchParams(""); }
+    var cid = q.get("c"), uid = q.get("u");
+    if (cid) {
+      fetch(API + "/api/public/creations/" + encodeURIComponent(cid)).then(function (r) {
+        if (!r.ok) throw new Error("not public");
+        return r.json();
+      }).then(function (body) {
+        var rec = normalize(body && body.creation ? body.creation : body);
+        if (!rec || !rec.id) { showNotPublic(root); return; }
+        renderList(root, [rec]);
+      }).catch(function () { showNotPublic(root); });
+    } else if (uid) {
+      fetch(API + "/api/public/profile/" + encodeURIComponent(uid)).then(function (r) {
+        if (!r.ok) throw new Error("not public");
+        return r.json();
+      }).then(function (body) {
+        var list = listFrom(body);
+        if (!list.length) {
+          root.innerHTML = "<div class='card'><p class='msg'>This profile has no public creations yet.</p></div>";
+          return;
+        }
+        renderList(root, list);
+      }).catch(function () { showNotPublic(root); });
+    } else {
+      root.innerHTML = "<div class='card'><p class='msg'>This link does not name a creation or a profile.</p></div>";
+    }
+  }
+  window.ShareCards = { drawCellDesign: drawCellDesign, drawTechAssembly: drawTechAssembly,
+    cellCardHTML: cellCardHTML, civCardHTML: civCardHTML, techCardHTML: techCardHTML,
+    cardFor: cardFor, renderList: renderList, showNotPublic: showNotPublic, NOT_PUBLIC: NOT_PUBLIC };
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading" && document.addEventListener) document.addEventListener("DOMContentLoaded", boot);
+    else boot();
+  }
+})();
+</script>
+</body>
+</html>
