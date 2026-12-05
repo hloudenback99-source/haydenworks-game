@@ -197,6 +197,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <div class="grp"><label>Sol <span id="solVal"></span></label><input type="range" id="sol" min="0" max="100" step="1" value="50"><div id="solLock" hidden style="color:var(--muted);font-size:11px;max-width:130px">The star is beyond your reach</div></div>
     <div class="grp"><label>Time scale <span id="tsVal"></span></label><input type="range" id="timescale" min="0.05" max="2" step="0.05" value="1"></div>
     <div class="grp"><label>Brush <span id="bVal"></span></label><input type="range" id="brush" min="4" max="40" step="1" value="14"></div>
+    <div class="grp" id="densityGrp"><label>Density <span id="densityVal">100%</span></label><input type="range" id="density" min="10" max="100" step="5" value="100" title="Visual focus only. Faded particles still simulate, collide, combine, and answer your tools exactly as before; only their rendering ghosts."><div style="color:var(--muted);font-size:11px;max-width:150px">Visual focus only: faded particles still simulate and answer tools.</div></div>
     <div class="grp"><label>Trails</label><input type="checkbox" id="trails" checked></div>
     <div class="grp"><label>Labels</label><input type="checkbox" id="labels"></div>
     <div class="grp"><label>Camera <span id="camPct">100%</span></label>
@@ -306,6 +307,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>The View dropdown switches scale. Each view keeps its own scene.</li>
         <li>The zoom ladder on the right side of the stage does the same thing as the dropdown: slide from Quantum at the bottom up through Atomic, Molecular, and Macro to Planetary at the top. The + and - keys step the ladder too.</li>
         <li>Every view also has a true camera: the mouse wheel zooms toward your pointer, two fingers pinch on touch, the Camera + and - buttons zoom on the center, and a double-click on empty space resets to 100%. The camera remembers its zoom per view, and everything you point at lands where you point, at any magnification.</li>
+        <li>In Quantum, Atomic, and Molecular views, the Density slider is a visual focus lens: lower it and a share of the particles ghost, faded and soft, so you can follow the rest. It changes nothing underneath: the faded particles simulate, collide, combine, and answer your tools exactly as before.</li>
+        <li>A ring at your cursor shows the current brush's footprint in every view: a soft tint for placement brushes, a dashed ring for the eraser and other removal tools, and a double ring for the terrain brushes. It scales with camera zoom, and tools without a size slider show their fixed reach.</li>
         <li>In Macro view you stand on the Macro Plane: the planet's surface, a long plane that loops around itself, as wide as the planet is large. The bottom slider scrolls it (the arrow keys, A and D, and shift+wheel travel it too), and walking off one edge brings you around the other.</li>
         <li>The yellow line at the bottom is a queue now: each message holds long enough to read, the next ones wait their turn, and the last two stay stacked above, fading.</li>
         <li>In Planetary view, paint the selected planet with cosmic tools from the bank (Cosmic Dust, Plasma, Nebula Gas, Ice Comet, Ocean Seed, Eraser), and double-click a planet (or zoom back to Macro) to land on its surface. Every planet keeps its own macro surface.</li>
@@ -321,6 +324,13 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>In Macro view, materials combine like real life: water drops merge into pools that slosh and splash apart on hard landings, sand settles into dunes that crumble easily, sand soaked with water becomes heavy wet sand that clumps, stacks, and dries back out in heat, and rock fuses only under a hard impact or strong heat, then fractures only under an extreme impact.</li>
         <li>Rubber, metal, and wood do not combine.</li>
       </ul>
+      <h3>States of Matter</h3>
+      <p>Every macro material has a state: liquid, granular, solid, gas, and at the extreme, plasma. Same-state particles no longer merge into one bigger sphere: they overlap, link, and move as a cluster, transmitting pushes as waves and tearing apart at the old impact thresholds. A cluster weighs the sum of its particles; a heavy enough granular or solid cluster SETTLES, going dark and dense, and takes about four times the push to move until a hard impact, flowing water, a state change, or a terrain edit breaks the settle. Piles press down: buried grains are pinned by the weight above them, soil under sustained load compacts permanently, and mud under pressure thickens instead of flowing. Texture runs continuous across a cluster, sampled from the world itself, so a linked mass reads as one material, not overlapping coins.</p>
+      <p>Temperature is local now. Each body carries its own heat, conducted between touching bodies, fed by sun, friction, impacts, lightning, and plasma, and always relaxing back toward the scene's ambient. Freezing, melting, and drying read the body's own temperature: a sun-baked rock stays hot in a cold scene. Friction belongs to pairs: ice is slick against everything, rubber grips, and a sliding ice face near melting grows a melt film that slickens it further. Gas compresses under pressure and warms as it squeezes; granular matter compresses by collapsing its voids, which is what compaction is. Wood floats in a pool and rock sinks, by density. And gas driven past the plasma threshold by lightning or extreme heat becomes plasma: glowing, violent, burning what it touches, ionizing its neighbors, and decaying back to gas as it cools.</p>
+      <h3>Wind</h3>
+      <p>The pattern drives the wind now: Fair is calm, Building raises a rising wind, and fronts swing its direction. Wind slants the rain, carries vapor, seeds, and leaves, creeps dunes downwind, dries pools faster, drags creatures in a gale, and sways the trees. Snow with a real wind behind it is a blizzard; a gale sustained in a building sky is a windstorm, force only, stripping leaves and scattering loose grains. The Macro HUD and the Weather panel both read the wind.</p>
+      <h3>Civilization Energy</h3>
+      <p>Civilizations run on power. Each revolution settles an energy ledger per world: generation from the star, biomass, geothermal depth, orbit, and stellar capture, against demand from population, production, security, and the fleet. Surplus banks; deficit taxes production, compliance, and fortitude. First Orbit attempts wait for a charged bank, colony ships launch at a heavy draw, and trade routes carry energy to deficit colonies, which makes them loyal. A planet can only hold so much infrastructure: its size times its civilization's stage is the capacity, the governor builds toward the need inside it, and paved surface trims the world's resources a little.</p>
       <h3>Life</h3>
       <ul class="info-list">
         <li>Macro view is alive: lay Soil, drop a Seed on it, and a tree grows. Fresh pool water and Fertilizer speed growth; water left sitting turns stagnant and helps nothing. The Uproot tool rips a tree up into falling leaves and logs, and logs arranged as two walls with a roof across them make a shelter.</li>
@@ -374,12 +384,12 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.14.0-nav1",
+    version: "1.15.0-matter1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
   };
 </script>
-<script src="game.js?v=1.14.0-nav1"></script>
+<script src="game.js?v=1.15.0-matter1"></script>
 </body>
 </html>

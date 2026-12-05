@@ -214,6 +214,8 @@ const MATERIALS = {
   // plant in soil, logs come from uprooted trees, and leaf / meat /
   // sinew / fertilizer are the ecosystem's food and waste bodies.
   soil:   { name: "Soil",       glyph: "So", color: "#6d4c2f", r: 11, mass: 2.2, rest: 0.02, fric: 0.95, gscale: 1 },
+  snow:   { name: "Snow",       glyph: "Sn", color: "#eef7ff", r: 6,  mass: 0.35, rest: 0.08, fric: 0.65, gscale: 0.8 },
+  vapor:  { name: "Vapor",      glyph: "Va", color: "#cfe8ff", r: 6,  mass: 0.2, rest: 0.05, fric: 0.05, gscale: -0.15 },
   seed:   { name: "Seed",       glyph: "Se", color: "#c9a227", r: 4,  mass: 0.3, rest: 0.2,  fric: 0.6,  gscale: 1 },
   log:    { name: "Log",        glyph: "Lg", color: "#8a5a30", r: 11, mass: 1.6, rest: 0.15, fric: 0.5,  gscale: 0.8 },
   leaf:   { name: "Leaf",       glyph: "Lf", color: "#58a34c", r: 5,  mass: 0.15, rest: 0.3, fric: 0.5,  gscale: 0.25 },
@@ -272,10 +274,589 @@ const FORM_LABELS = { pool: "Pool", dune: "Dune", wet: "Wet Sand", mud: "Mud", f
 const WET_SAND_COLOR = "#b0824a", MUD_COLOR = "#77572f", DUNE_COLOR = "#c9a05e";
 function isRockFamily(b) { return !!b && (b.mat === "rock" || b.mat === "boulder"); }
 function macroBodyVolume(b) { return b.volume || 1; }
+
+/* ---------- States of Matter (v16) ----------
+   Matter is no longer just a material name. Every macro body has
+   a state, and every state carries the substate that decides how
+   it moves: liquids carry viscosity, granular matter carries
+   cohesion and a repose angle, solids carry rigidity and
+   elasticity, and gases carry dispersion. Forms are states too:
+   a pool is liquid water in a cluster, wet sand is granular
+   matter with its cohesion turned up, and mud is a liquid whose
+   viscosity is so high it only pretends to hold a shape. */
+const MATTER_STATES = {
+  water:  { state: "liquid",   viscosity: 0.12, cohesion: 0.15, reposeAngle: 0,  rigidity: 0,    elasticity: 0.35, dispersion: 0 },
+  sand:   { state: "granular", viscosity: 0,    cohesion: 0.25, reposeAngle: 32, rigidity: 0.05, elasticity: 0.05, dispersion: 0 },
+  soil:   { state: "granular", viscosity: 0,    cohesion: 0.55, reposeAngle: 55, rigidity: 0.10, elasticity: 0.02, dispersion: 0 },
+  snow:   { state: "granular", viscosity: 0,    cohesion: 0.35, reposeAngle: 38, rigidity: 0.03, elasticity: 0.08, dispersion: 0 },
+  fertilizer: { state: "granular", viscosity: 0, cohesion: 0.45, reposeAngle: 40, rigidity: 0.05, elasticity: 0.10, dispersion: 0 },
+  seed:   { state: "granular", viscosity: 0,    cohesion: 0.10, reposeAngle: 25, rigidity: 0.15, elasticity: 0.20, dispersion: 0 },
+  ice:    { state: "solid",    viscosity: 0,    cohesion: 0.80, reposeAngle: 0,  rigidity: 0.75, elasticity: 0.15, dispersion: 0 },
+  rock:   { state: "solid",    viscosity: 0,    cohesion: 0.90, reposeAngle: 0,  rigidity: 0.95, elasticity: 0.20, dispersion: 0 },
+  boulder:{ state: "solid",    viscosity: 0,    cohesion: 0.90, reposeAngle: 0,  rigidity: 0.95, elasticity: 0.10, dispersion: 0 },
+  wood:   { state: "solid",    viscosity: 0,    cohesion: 0.70, reposeAngle: 0,  rigidity: 0.55, elasticity: 0.30, dispersion: 0 },
+  log:    { state: "solid",    viscosity: 0,    cohesion: 0.70, reposeAngle: 0,  rigidity: 0.50, elasticity: 0.15, dispersion: 0 },
+  metal:  { state: "solid",    viscosity: 0,    cohesion: 0.85, reposeAngle: 0,  rigidity: 0.90, elasticity: 0.25, dispersion: 0 },
+  rubber: { state: "solid",    viscosity: 0,    cohesion: 0.40, reposeAngle: 0,  rigidity: 0.35, elasticity: 0.92, dispersion: 0 },
+  leaf:   { state: "solid",    viscosity: 0,    cohesion: 0.05, reposeAngle: 0,  rigidity: 0.05, elasticity: 0.30, dispersion: 0.15 },
+  meat:   { state: "solid",    viscosity: 0,    cohesion: 0.30, reposeAngle: 0,  rigidity: 0.15, elasticity: 0.20, dispersion: 0 },
+  sinew:  { state: "solid",    viscosity: 0,    cohesion: 0.45, reposeAngle: 0,  rigidity: 0.25, elasticity: 0.50, dispersion: 0 },
+  berry:  { state: "solid",    viscosity: 0,    cohesion: 0.20, reposeAngle: 0,  rigidity: 0.12, elasticity: 0.30, dispersion: 0 },
+  fruit:  { state: "solid",    viscosity: 0,    cohesion: 0.20, reposeAngle: 0,  rigidity: 0.12, elasticity: 0.25, dispersion: 0 },
+  vapor:  { state: "gas",      viscosity: 0,    cohesion: 0,    reposeAngle: 0,  rigidity: 0,    elasticity: 0,    dispersion: 0.90 }
+};
+function matterStateFor(b) {
+  if (!b) return Object.assign({ name: "unknown" }, MATTER_STATES.vapor);
+  if (b.plasma) return { name: "plasma", state: "plasma", viscosity: 0, cohesion: 0, reposeAngle: 0, rigidity: 0, elasticity: 0, dispersion: 1 };
+  if (b.mudFrozen) return { name: "frozen mud", state: "solid", viscosity: 0, cohesion: 0.85, reposeAngle: 0, rigidity: 0.8, elasticity: 0.08, dispersion: 0 };
+  if (b.form === "mud") return { name: "mud", state: "liquid",
+    // Mud under overburden thickens (addition 2, option b): its
+    // viscosity rises with the pressure on it instead of
+    // expressing water at the pile edge.
+    viscosity: Math.min(0.97, 0.82 + (b.pressure || 0) * 0.02), cohesion: 0.20, reposeAngle: 8, rigidity: 0.02, elasticity: 0.30, dispersion: 0 };
+  if (b.compacted && b.mat === "soil") return { name: "compacted soil", state: "granular", viscosity: 0, cohesion: 0.9, reposeAngle: 58, rigidity: 0.3, elasticity: 0.01, dispersion: 0 };
+  if (b.form === "wet") return { name: "wet sand", state: "granular", viscosity: 0, cohesion: 0.90, reposeAngle: 48, rigidity: 0.08, elasticity: 0.02, dispersion: 0 };
+  if (b.form === "dune") return { name: "settled sand", state: "granular", viscosity: 0, cohesion: 1, reposeAngle: 32, rigidity: 0.12, elasticity: 0.05, dispersion: 0, settled: true };
+  if (b.form === "fused") return { name: "fused rock", state: "solid", viscosity: 0, cohesion: 1, reposeAngle: 0, rigidity: 0.98, elasticity: 0.18, dispersion: 0 };
+  const base = MATTER_STATES[b.mat] || MATTER_STATES.vapor;
+  return Object.assign({ name: b.mat || "matter" }, base);
+}
+function refreshMatterState(b) {
+  if (!b) return null;
+  const s = matterStateFor(b);
+  b.stateKind = s.state; b.viscosity = s.viscosity; b.stateCohesion = s.cohesion;
+  b.reposeAngle = s.reposeAngle; b.rigidity = s.rigidity; b.stateElasticity = s.elasticity;
+  b.dispersion = s.dispersion;
+  return s;
+}
+function matterFlowSpeed(b) {
+  const s = matterStateFor(b);
+  return s.state === "liquid" ? Math.max(0.05, 0.95 * (1 - s.viscosity) + 0.08) : 0;
+}
 /* Pure: Story Phase 4 body count. A combined body counts as the volume
    it holds, so merging never makes the 25-body goal harder mid-play. */
 function macroWeightedCount(list) { return list.reduce((s, b) => s + macroBodyVolume(b), 0); }
 function waterRadius(vol) { return MATERIALS.water.r * Math.sqrt(vol); }
+
+/* ----- Matter clusters (v16) -----
+   Same-state particles no longer collapse into one larger
+   sphere. They stay themselves, overlap, and link. A cluster is
+   the connected set of those links: its count is the sum of its
+   members' volumes, its center is their mass center, and its
+   freshness is the volume-weighted age of its water. The old
+   pool and dune words survive as cluster KINDS, and every old
+   consumer reads clusters through these accessors. A crafted
+   legacy body with volume > 1 still reads as one cluster of
+   that volume, so saved worlds and older tests keep meaning. */
+function wrappedBodyDx(a, b, worldW) {
+  let dx = b.x - a.x;
+  const w = worldW || macroWorldW();
+  if (dx > w / 2) dx -= w; else if (dx < -w / 2) dx += w;
+  return dx;
+}
+function matterClusterGroup(b) {
+  if (!b) return null;
+  if (b.mat === "water") return "water";
+  if (b.form === "dune") return "dune";
+  // Loose and wet sand are granular clusters in their own right:
+  // a pile of grains is a mass with weight, settling, and
+  // pressure, not a scatter of loners. Mud is a liquid and
+  // stays out of the granular groups.
+  if (b.mat === "sand" && b.form !== "mud") return "sand";
+  if (b.mat === "soil") return "soil";
+  if (b.mat === "snow") return "snow";
+  if (b.mat === "ice") return "ice";
+  return null;
+}
+function matterLinkDistance(a, b, group) {
+  const pad = group === "water" ? 8 : (group === "soil" || group === "snow" ? 4 : 3);
+  return a.r + b.r + pad;
+}
+/* Proximity flood fill: who is linked to whom RIGHT NOW. Only
+   updateMatterClusters uses this, to assign the stored cluster
+   fields; every reader goes through computeMatterClusters. */
+function floodFillClusters(list, group) {
+  const src = (list || []).filter(b => matterClusterGroup(b) === group);
+  const seen = new Set(), out = [];
+  for (const start of src) {
+    if (seen.has(start)) continue;
+    const members = [], stack = [start]; seen.add(start);
+    while (stack.length) {
+      const cur = stack.pop(); members.push(cur);
+      for (const other of src) {
+        if (seen.has(other)) continue;
+        const dx = wrappedBodyDx(cur, other), dy = other.y - cur.y;
+        if (Math.hypot(dx, dy) <= matterLinkDistance(cur, other, group)) { seen.add(other); stack.push(other); }
+      }
+    }
+    let count = 0, mass = 0, x = 0, y = 0, freshAge = 0;
+    for (const m of members) {
+      const v = macroBodyVolume(m); count += v; mass += m.mass || 1;
+      x += m.x * (m.mass || 1); y += m.y * (m.mass || 1);
+      freshAge += (m.clusterFreshAge !== undefined && m.clusterSize >= 2 ? m.clusterFreshAge : (m.freshAge || 0)) * v;
+    }
+    const rep = members.slice().sort((a, b) => (macroBodyVolume(b) - macroBodyVolume(a)) || (a.id - b.id))[0];
+    out.push({ id: group + ":" + Math.min(...members.map(m => m.id)), group, members,
+               count, volume: count, x: mass ? x / mass : rep.x, y: mass ? y / mass : rep.y,
+               freshAge: count ? freshAge / count : 0, representative: rep });
+  }
+  return out;
+}
+function summarizeCluster(id, group, members) {
+  let count = 0, mass = 0, x = 0, y = 0, freshAge = 0;
+  for (const m of members) {
+    const v = macroBodyVolume(m); count += v; mass += m.mass || 1;
+    x += m.x * (m.mass || 1); y += m.y * (m.mass || 1);
+    freshAge += (m.clusterFreshAge !== undefined && m.clusterSize >= 2 ? m.clusterFreshAge : (m.freshAge || 0)) * v;
+  }
+  const rep = members.slice().sort((a, b) => (macroBodyVolume(b) - macroBodyVolume(a)) || (a.id - b.id))[0];
+  return { id, group, members, count, volume: count,
+           x: mass ? x / mass : rep.x, y: mass ? y / mass : rep.y,
+           freshAge: count ? freshAge / count : 0, representative: rep };
+}
+/* The accessor every consumer reads: clusters are the STORED
+   links (assigned by updateMatterClusters in the live sim),
+   plus each legacy volume body standing as its own cluster.
+   Two loose drops that were never linked are not a pool, no
+   matter how close a crafted list parks them. */
+function computeMatterClusters(list, group) {
+  const src = (list || []).filter(b => matterClusterGroup(b) === group);
+  const byId = new Map(), out = [];
+  for (const b of src) {
+    if (macroBodyVolume(b) > 1) { out.push(summarizeCluster(group + ":legacy:" + b.id, group, [b])); continue; }
+    if (b.clusterId) {
+      if (!byId.has(b.clusterId)) byId.set(b.clusterId, []);
+      byId.get(b.clusterId).push(b);
+    }
+  }
+  for (const [id, members] of byId) out.push(summarizeCluster(id, group, members));
+  return out;
+}
+function poolClusters(list) { return computeMatterClusters(list || bodies, "water").filter(c => c.count >= 2); }
+function poolRepresentatives(list) { return poolClusters(list).map(c => c.representative); }
+function poolClusterFor(b, list) {
+  if (!b) return null;
+  return poolClusters(list || bodies).find(c => c.members.includes(b)) || null;
+}
+function poolBodyCount(b) {
+  if (!b) return 0;
+  if (b.clusterId && b.clusterSize >= 2) return b.clusterSize;
+  return macroBodyVolume(b);
+}
+function poolFreshAge(b) {
+  if (!b) return 0;
+  if (b.clusterId && b.clusterSize >= 2 && typeof b.clusterFreshAge === "number") return b.clusterFreshAge;
+  return b.freshAge || 0;
+}
+function setPoolFreshAge(b, age) {
+  if (!b) return 0;
+  const next = Math.max(0, age || 0);
+  if (b.clusterId && b.clusterSize >= 2) {
+    for (const m of bodies) if (m.clusterId === b.clusterId) { m.freshAge = next; m.clusterFreshAge = next; }
+  } else { b.freshAge = next; b.clusterFreshAge = next; }
+  return next;
+}
+function adjustPoolFreshAge(b, delta) { return setPoolFreshAge(b, poolFreshAge(b) + (delta || 0)); }
+/* Assign the live cluster fields. Water members keep their own
+   radius forever: the cluster, not the particle, is what grew. */
+function updateMatterClusters(list) {
+  const src = list || bodies;
+  for (const b of src) {
+    if (b.mat === "water" && macroBodyVolume(b) <= 1) {
+      b.clusterId = null; b.clusterSize = 1; b.clusterFreshAge = b.freshAge || 0;
+      if (b.form === "pool") b.form = null;
+    }
+    refreshMatterState(b);
+  }
+  for (const group of ["water", "dune", "sand", "soil", "snow", "ice"]) {
+    for (const c of floodFillClusters(src, group)) {
+      if (c.count < 2 && group !== "soil") continue;
+      // Weight and settling (addition 2): the cluster weighs
+      // the sum of its members; past its state's threshold it
+      // settles. A settled cluster STAYS settled until something
+      // breaks the settle (impact, erosion, state change,
+      // terrain edit), so the flag is only ever SET here, never
+      // cleared by a quiet recount.
+      const cm = clusterMassOf(c.members);
+      const settles = c.count >= 2 && clusterSettles(c.members);
+      for (const m of c.members) {
+        if (macroBodyVolume(m) > 1) continue;
+        m.clusterId = c.id; m.clusterSize = c.count; m.clusterMass = cm;
+        if (settles) m.settled = true;
+        // Surface tension (addition 3): small liquid clusters bead.
+        m.beaded = group === "water" && c.count < FLUID_RULES.beadMax;
+        if (group === "water") {
+          m.clusterFreshAge = c.freshAge; m.freshAge = c.freshAge; m.form = "pool";
+        }
+      }
+    }
+  }
+  return { water: poolClusters(src), dune: computeMatterClusters(src, "dune"),
+           sand: computeMatterClusters(src, "sand"),
+           soil: computeMatterClusters(src, "soil"), snow: computeMatterClusters(src, "snow"),
+           ice: computeMatterClusters(src, "ice") };
+}
+/* Cohesion springs between linked members, capped at four links
+   per particle. The spring rest length is INSIDE the sum of the
+   radii: linked matter superimposes. A push on one member
+   becomes a wave because each link answers in turn. */
+function applyMatterSprings(list, dt) {
+  const src = list || bodies;
+  const step = Math.max(0.1, Math.min(3, dt || 1));
+  for (const group of ["water", "dune", "sand", "soil", "snow", "ice"]) {
+    const members = src.filter(b => matterClusterGroup(b) === group && macroBodyVolume(b) <= 1);
+    for (const a of members) {
+      const near = members.filter(b => b !== a)
+        .map(b => ({ b, d: Math.hypot(wrappedBodyDx(a, b), b.y - a.y) }))
+        .filter(x => x.d <= matterLinkDistance(a, x.b, group))
+        .sort((x, y) => x.d - y.d).slice(0, 4);
+      for (const { b, d } of near) {
+        if (a.id > b.id) continue;   // each link answers once
+        const overlap = group === "water" ? 0.38 : (group === "ice" ? 0.82 : 0.74);
+        const rest = (a.r + b.r) * overlap;
+        const dx = wrappedBodyDx(a, b), dy = b.y - a.y;
+        const dist = Math.max(0.001, d || Math.hypot(dx, dy));
+        const nx = dx / dist, ny = dy / dist;
+        const k = group === "water" ? 0.014 : (group === "dune" ? 0.005 : 0.004);
+        const pull = (dist - rest) * k * step;
+        const rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        const damp = rel * (group === "water" ? 0.045 : 0.02) * step;
+        const imp = pull + damp, tm = (a.mass || 1) + (b.mass || 1);
+        a.vx += nx * imp * (2 * (b.mass || 1) / tm); a.vy += ny * imp * (2 * (b.mass || 1) / tm);
+        b.vx -= nx * imp * (2 * (a.mass || 1) / tm); b.vy -= ny * imp * (2 * (a.mass || 1) / tm);
+      }
+    }
+  }
+}
+/* A hard impact tears a cluster along its links: the members
+   keep themselves and fly apart from the cluster's center. */
+function tearMatterCluster(clusterId, impact, kind) {
+  const members = bodies.filter(b => b.clusterId === clusterId);
+  if (members.length < 2) return [];
+  const cx = members.reduce((s, b) => s + b.x, 0) / members.length;
+  const cy = members.reduce((s, b) => s + b.y, 0) / members.length;
+  for (const m of members) {
+    const dx = m.x - cx, dy = m.y - cy, d = Math.max(4, Math.hypot(dx, dy));
+    const push = kind === "splash" ? 2.4 : 1.8;
+    m.vx += (dx / d) * push; m.vy += (dy / d) * push - (kind === "splash" ? 0.9 : 0.3);
+    m.clusterId = null; m.clusterSize = 1; m.clusterFreshAge = m.freshAge || 0;
+    if (kind === "splash" && m.mat === "water") m.form = null;
+    refreshMatterState(m);
+  }
+  if (kind === "splash") { life.splashes++; life.combinedBreaks++; checkCombinedBreaks(); unlock("make-waves"); }
+  else { life.combinedBreaks++; checkCombinedBreaks(); }
+  flashes.push({ x: cx, y: cy, r: 8, life: 0.9 });
+  return members;
+}
+
+/* ---------- Weight, settling, pressure (v16, addition 2) ----------
+   A cluster weighs the SUM of its particles, and weight is
+   physics: impulse response scales inversely with cluster mass,
+   heavy clusters displace lighter media, and piles press on
+   what is under them. A cluster whose weight crosses its
+   state's settle threshold SETTLES: its inertia roughly
+   quadruples until a hard impact, erosion, a state change, or
+   a terrain edit breaks the settle. Pressure accumulates down
+   a stack through contacts; it compacts soil, slows buried
+   grains, feeds the avalanche rule, and squeezes mud. */
+const SETTLE_RULES = {
+  granularMass: 3.5,   // about six sand grains: a pile with presence
+  solidMass: 30,       // solids settle only when truly massive
+  inertiaFactor: 0.25, // settled impulse response multiplier (4x inertia)
+  breakBase: 6,        // impact that can break a settle...
+  breakPerMass: 0.12,  // ...scaled up by the cluster's own weight
+  erodeTime: 240,      // sustained water contact that washes a settle loose
+  rainErodeTime: 600   // weather erosion is slower than flowing contact
+};
+function clusterMassOf(members) {
+  return (members || []).reduce((s, m) => s + (m.mass || 1) * macroBodyVolume(m), 0);
+}
+function settleThresholdFor(stateKind) {
+  if (stateKind === "granular") return SETTLE_RULES.granularMass;
+  if (stateKind === "solid") return SETTLE_RULES.solidMass;
+  return Infinity;   // liquids and gases never settle
+}
+/* Pure: does this cluster settle? Weight against its state's
+   threshold, nothing else. */
+function clusterSettles(members) {
+  if (!members || !members.length) return false;
+  const st = matterStateFor(members[0]).state;
+  return clusterMassOf(members) >= settleThresholdFor(st);
+}
+function setClusterSettled(members, on) {
+  for (const m of members || []) { m.settled = !!on; if (!on) m.erodeT = 0; }
+  return !!on;
+}
+/* Break a body's settle (and its cluster's) if it is settled. */
+function breakSettle(b) {
+  if (!b || !b.settled) return false;
+  if (b.clusterId) for (const m of bodies) if (m.clusterId === b.clusterId) { m.settled = false; m.erodeT = 0; }
+  b.settled = false; b.erodeT = 0;
+  return true;
+}
+/* The impulse law, kept pure so it can be tested without a
+   world: a cluster answers an impulse with delta-v = impulse /
+   mass, and a settled cluster answers at a quarter of that. */
+function clusterImpulseResponse(members, impulse) {
+  const mass = Math.max(0.05, clusterMassOf(members));
+  const settled = !!(members && members[0] && members[0].settled);
+  return (impulse / mass) * (settled ? SETTLE_RULES.inertiaFactor : 1);
+}
+function applyClusterImpulse(members, ix, iy) {
+  if (!members || !members.length) return 0;
+  const mass = Math.max(0.05, clusterMassOf(members));
+  const settled = !!members[0].settled;
+  const f = (settled ? SETTLE_RULES.inertiaFactor : 1) / mass;
+  for (const m of members) { m.vx += ix * f * (m.mass || 1); m.vy += iy * f * (m.mass || 1); }
+  return f;
+}
+/* Mobility of one body under overburden: pressure pins. A grain
+   at the bottom of a dune barely answers a nudge; the surface
+   grain rolls free. Settled bodies answer at the settled rate. */
+function bodyMobility(b) {
+  let m = 1 / (1 + (b.pressure || 0) * 0.15);
+  if (b.settled) m *= SETTLE_RULES.inertiaFactor;
+  if (b.compacted) m *= 0.5;
+  return m;
+}
+/* Overburden: each body's pressure is the weight resting on it,
+   accumulated top-down through contacts (a body above within
+   reach passes its own mass plus a share of the pressure IT
+   carries). Liquid columns count too: depth in a pool is
+   pressure, which the fluid rules read. Runs on the reaction
+   pass's contact set; O(n^2) like the pass it rides. */
+function computePressures(list) {
+  const src = (list || bodies).slice().sort((a, b) => a.y - b.y);
+  for (const b of src) b.pressure = 0;
+  // Top-down accumulation (y grows downward, so the list is
+  // sorted top first): each body hands its load to the bodies
+  // directly beneath it.
+  for (const b of src) {
+    const load = (b.mass || 1) * macroBodyVolume(b) + (b.pressure || 0) * 0.6;
+    for (const o of src) {
+      if (o === b || o.y <= b.y) continue;
+      const dx = Math.abs(wrappedBodyDx(b, o)), dy = o.y - b.y;
+      if (dx <= (b.r + o.r) * 0.75 && dy <= b.r + o.r + 3) o.pressure = (o.pressure || 0) + load;
+    }
+  }
+  return src;
+}
+/* Soil under sustained load compacts: cohesion up, mobility
+   down, texture darker, and (granular past its elastic limit)
+   it does not spring back when the load lifts. */
+const COMPACT_RULES = { pressure: 6, time: 180 };
+function stepCompaction(dt) {
+  for (const b of bodies) {
+    if (b.mat !== "soil" || b.compacted) continue;
+    if ((b.pressure || 0) >= COMPACT_RULES.pressure) {
+      b.compactT = (b.compactT || 0) + dt;
+      if (b.compactT >= COMPACT_RULES.time) { b.compacted = true; refreshMatterState(b); }
+    } else b.compactT = Math.max(0, (b.compactT || 0) - dt);
+  }
+}
+
+/* ---------- Compression (v16, addition 3) ----------
+   Compressibility by state: gas gives a lot, granular gives by
+   void collapse (the compaction path above), liquid barely,
+   solid negligibly. Within the elastic limit the squeeze is
+   reversible; granular matter pushed past it keeps the
+   collapse. Squeezing a gas heats it (adiabatic); releasing it
+   cools it back. */
+const COMPRESSIBILITY = { gas: 0.06, granular: 0.03, liquid: 0.004, solid: 0.001, plasma: 0.06 };
+const COMPRESSION_FLOOR = { gas: 0.35, granular: 0.55, liquid: 0.9, solid: 0.98, plasma: 0.35 };
+function compressionFactorFor(b) {
+  const st = b.plasma ? "plasma" : matterStateFor(b).state;
+  const k = COMPRESSIBILITY[st] || 0.001, floor = COMPRESSION_FLOOR[st] || 0.98;
+  return Math.max(floor, Math.min(1, 1 - (b.pressure || 0) * k));
+}
+function bodyDensity(b) {
+  const f = b.compressionF || 1;
+  return ((b.mass || 1) * macroBodyVolume(b)) / Math.max(0.05, (b.r * b.r) * f);
+}
+function stepCompression(dt) {
+  for (const b of bodies) {
+    const prev = b.compressionF === undefined ? 1 : b.compressionF;
+    const next = compressionFactorFor(b);
+    b.compressionF = next;
+    const st = matterStateFor(b).state;
+    if (st === "gas" || b.plasma) {
+      // Adiabatic: compression warms, expansion cools.
+      if (Math.abs(next - prev) > 0.0005) b.localTemp = bodyTemp(b) + (prev - next) * 260;
+    }
+  }
+}
+
+/* ---------- Friction pairs + frictional heating (v16, addition 3) ----------
+   Friction is a property of a PAIR, not a body: ice is slick
+   against everything, rubber grips everything, sand on rock is
+   medium-high. Static runs about 1.3x kinetic. A melt film on
+   ice (below) drops the pair's friction further still. Sliding
+   under load turns motion into heat at the contact. */
+const FRICTION_PAIRS = {
+  "ice:ice": 0.03, "ice:metal": 0.04, "ice:rock": 0.06, "ice:boulder": 0.06,
+  "rock:sand": 0.65, "boulder:sand": 0.65, "sand:soil": 0.7, "rock:soil": 0.6
+};
+function frictionPairKey(a, b) { return [a, b].sort().join(":"); }
+function frictionBetween(a, b, kind) {
+  const ma = typeof a === "string" ? a : a.mat, mb = typeof b === "string" ? b : b.mat;
+  let mu;
+  const film = Math.max((a && a.meltFilm) || 0, (b && b.meltFilm) || 0);
+  if (ma === "ice" || mb === "ice") mu = 0.06 - film * 0.035;
+  else if (ma === "rubber" || mb === "rubber") mu = 0.78;
+  else {
+    const key = frictionPairKey(ma, mb);
+    if (FRICTION_PAIRS[key] !== undefined) mu = FRICTION_PAIRS[key];
+    else {
+      const fa = (MATERIALS[ma] || {}).fric || 0.4, fb = (MATERIALS[mb] || {}).fric || 0.4;
+      mu = (fa + fb) / 2;
+    }
+  }
+  mu = Math.max(0.02, mu);
+  return kind === "static" ? mu * 1.3 : mu;
+}
+/* Heat made by one sliding contact this step: friction x load
+   x slide speed, scaled into degrees. */
+function frictionHeat(mu, load, slideSpeed) {
+  return mu * Math.max(0, load) * Math.max(0, slideSpeed) * 0.012;
+}
+
+/* ---------- Local heat + plasma (v16, addition 3) ----------
+   Temperature is a FIELD now, not a slider reading: every body
+   carries localTemp, born at the ambient and afterwards moved
+   by conduction between touching bodies, sol on exposed
+   surfaces, friction, impacts, lightning, and plasma, and
+   relaxed back toward the ambient baseline (the slider, read
+   through the altitude lapse) by radiation. State transitions
+   read the LOCAL temperature: a sun-baked rock stays hot in a
+   cold scene; a shaded pool stays liquid longer. Gas pushed
+   past the plasma threshold becomes PLASMA: it glows, conducts
+   violently, ionizes its neighbors by heating them, burns what
+   it touches, and decays back to gas as it cools. */
+const HEAT_RULES = {
+  conduct: 0.02,        // per-step equalization rate at conductivity 1
+  radiate: 0.008,       // relaxation toward ambient per step
+  solGain: 0.05,        // exposed-surface heating at sol 100
+  impactHeat: 0.0022,   // fraction of impact energy becoming heat
+  plasmaThreshold: 300, // local temp where gas ionizes
+  plasmaConduct: 22,    // plasma's conductivity multiplier
+  plasmaRadiate: 5,     // plasma sheds heat fast: that is its lifetime
+  plasmaDamage: 0.9     // per-step hurt to creatures in contact
+};
+const CONDUCTIVITY = { metal: 2.6, rock: 1.1, boulder: 1.1, water: 1.6, ice: 1.2, soil: 0.7,
+                       sand: 0.6, snow: 0.5, wood: 0.4, log: 0.4, rubber: 0.25, vapor: 0.5,
+                       leaf: 0.3, meat: 0.8, sinew: 0.8, seed: 0.5, fertilizer: 0.6, berry: 0.8, fruit: 0.8 };
+function conductivityOf(b) { return b.plasma ? HEAT_RULES.plasmaConduct : (CONDUCTIVITY[b.mat] || 0.6); }
+function ambientTempAt(x) {
+  const t = parseFloat(ui.temp.value);
+  return localTempAt(x, isNaN(t) ? 25 : t);
+}
+function bodyTemp(b) { return typeof b.localTemp === "number" ? b.localTemp : ambientTempAt(b.x); }
+/* One conduction exchange between a touching pair: heat flows
+   from the hotter to the colder at the pair's conductivity. */
+function conductPair(a, b, dt) {
+  const ta = bodyTemp(a), tb = bodyTemp(b);
+  if (ta === tb) return 0;
+  const k = Math.min(conductivityOf(a), conductivityOf(b)) * HEAT_RULES.conduct * Math.max(0.1, Math.min(3, dt || 1));
+  const flow = (ta - tb) * Math.min(0.45, k);
+  a.localTemp = ta - flow * ((b.mass || 1) / ((a.mass || 1) + (b.mass || 1))) * 2 * 0.5;
+  b.localTemp = tb + flow * ((a.mass || 1) / ((a.mass || 1) + (b.mass || 1))) * 2 * 0.5;
+  // Simpler symmetric settle for equal masses; the weighted form
+  // above reduces to it. Keep temps finite and ordered.
+  if (!isFinite(a.localTemp)) a.localTemp = ta;
+  if (!isFinite(b.localTemp)) b.localTemp = tb;
+  return Math.abs(flow);
+}
+/* Deposit heat into a body (lightning, impacts, plasma events):
+   the direct route past the plasma threshold. */
+function depositHeat(b, degrees) {
+  if (!b) return 0;
+  b.localTemp = bodyTemp(b) + (degrees || 0);
+  if (matterStateFor(b).state === "gas" && b.localTemp >= HEAT_RULES.plasmaThreshold) b.plasma = true;
+  return b.localTemp;
+}
+function stepHeat(dt) {
+  const step = Math.max(0.1, Math.min(3, dt || 1));
+  for (const b of bodies) {
+    if (typeof b.localTemp !== "number") b.localTemp = ambientTempAt(b.x);
+    // Radiation: relax toward the ambient baseline. Plasma
+    // radiates far faster, which is what ends it.
+    const rate = HEAT_RULES.radiate * (b.plasma ? HEAT_RULES.plasmaRadiate : 1) * step;
+    b.localTemp += (ambientTempAt(b.x) - b.localTemp) * Math.min(0.5, rate);
+    // Sol on exposed surfaces: nothing above within reach.
+    const exposed = !bodies.some(o => o !== b && o.y < b.y && Math.abs(o.x - b.x) < b.r + o.r && (b.y - o.y) < b.r + o.r + 4);
+    if (exposed) b.localTemp += solFactor("dry", getSol()) * HEAT_RULES.solGain * step * (getSol() / 50);
+    // Plasma lives only while it is hot.
+    if (b.plasma && b.localTemp < HEAT_RULES.plasmaThreshold * 0.8) b.plasma = false;
+    if (!b.plasma && matterStateFor(b).state === "gas" && b.localTemp >= HEAT_RULES.plasmaThreshold) b.plasma = true;
+  }
+  // Plasma contact damage: creatures (and sentients, who are
+  // creatures with kind "sentient") burn on the existing path.
+  for (const b of bodies) {
+    if (!b.plasma) continue;
+    const deaths = [];
+    for (const c of creatures) {
+      if (c.burrowed) continue;
+      if (Math.hypot(c.x - b.x, c.y - b.y) <= b.r + c.r + 8) hurtCreature(c, HEAT_RULES.plasmaDamage * step, deaths);
+    }
+    for (const d of deaths) killCreature(d, "plasma");
+  }
+}
+
+/* ---------- Fluid mechanics (v16, addition 3) ----------
+   Buoyancy by density: a body immersed in a liquid cluster
+   feels lift by the density difference. Wood (lighter than
+   water) floats at the surface; rock (denser) sinks; ice
+   floats mostly submerged. Viscosity resists motion inside
+   the liquid. Small clusters (under 4) BEAD: surface tension
+   holds them rounder, their springs stiffen, and they cling. */
+const FLUID_RULES = { dragInLiquid: 0.03, beadMax: 4 };
+function bodyImmersed(b, list) {
+  if (!b || b.mat === "water") return false;
+  for (const w of list || bodies) {
+    if (w.mat !== "water" || poolBodyCount(w) < 2) continue;
+    if (Math.hypot(wrappedBodyDx(b, w), w.y - b.y) <= b.r + w.r + 2) return true;
+  }
+  return false;
+}
+function stepBuoyancy(dt) {
+  const step = Math.max(0.1, Math.min(3, dt || 1));
+  const waterDensity = bodyDensity({ mat: "water", mass: MATERIALS.water.mass, r: MATERIALS.water.r, volume: 1, compressionF: 1 });
+  const G = parseFloat(ui.gravity.value) || 0;
+  for (const b of bodies) {
+    b.immersed = bodyImmersed(b);
+    if (!b.immersed) continue;
+    const ratio = bodyDensity(b) / waterDensity;
+    // Archimedes, in the world's own gravity units: the lift
+    // per unit of the body's gravity is 1/ratio, so the term
+    // added here is -gravity/ratio. Wood (ratio ~0.3) nets
+    // upward, ice (~0.76) rises gently, rock (~3.7) still sinks
+    // but slower than in air.
+    const gravAccel = G * 0.16 * 3.2 * (b.gscale || 1);
+    b.vy += -gravAccel * (1 / Math.max(0.05, ratio)) * 0.85 * step;
+    b.vx *= Math.max(0, 1 - FLUID_RULES.dragInLiquid * step);
+    b.vy *= Math.max(0, 1 - FLUID_RULES.dragInLiquid * step * 0.5);
+  }
+}
+
+/* ---------- Connected texture (v16, addition 2) ----------
+   A connected cluster renders as ONE material mass: the
+   texture pattern is sampled in WORLD SPACE (with a phase
+   offset from the cluster id), so the grain that leaves one
+   particle's edge enters its neighbor's at the same world
+   point: no restarts, no gaps. patternValueAt is the pure
+   sampler the renderer and the tests both read. */
+function patternValueAt(x, y, phase) {
+  const gx = Math.floor((x + (phase || 0)) / 7), gy = Math.floor(y / 7);
+  let h = (gx * 374761393 + gy * 668265263) ^ ((phase || 0) * 974634);
+  h = (h ^ (h >> 13)) * 1274126177;
+  return ((h ^ (h >> 16)) >>> 0) / 4294967296;
+}
+function patternPhaseFor(b) {
+  if (!b || !b.clusterId) return (b ? b.id : 0) % 13;
+  let h = 0;
+  for (let i = 0; i < b.clusterId.length; i++) h = (h * 31 + b.clusterId.charCodeAt(i)) % 997;
+  return h % 13;
+}
 /* Pure: two water bodies merge when they touch slowly and the combined
    volume stays under the cap. Fast water just bounces off. */
 function planWaterMerge(a, b) {
@@ -309,7 +890,10 @@ function applyWaterMerge(list, a, b) {
 /* Pure: a combined pool splashes apart only on a hard impact. A single
    drop is already minimal and never splash-splits. */
 function planSplash(b, impact) {
-  return !!b && b.mat === "water" && macroBodyVolume(b) >= 2 && impact > MACRO_RULES.splashSpeed;
+  return !!b && b.mat === "water" && poolBodyCount(b) >= 2 && impact > MACRO_RULES.splashSpeed;
+}
+function planClusterShatter(b, impact) {
+  return !!b && b.mat === "ice" && (b.clusterSize || 1) >= 2 && impact > 10;
 }
 /* Pure: the drops a splashing pool breaks into, fanned radially with an
    upward bias so some of the splash flies up. */
@@ -440,7 +1024,7 @@ function resize() {
 window.addEventListener("resize", resize);
 
 const ui = {};
-["viewSel","preset","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","molHud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock"].forEach(id => ui[id] = document.getElementById(id));
+["viewSel","preset","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","molHud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal"].forEach(id => ui[id] = document.getElementById(id));
 
 /* ---------- True camera + the Macro Plane (v15) ----------
    The zoom ladder switches SCALE (which view you are in); the
@@ -468,6 +1052,56 @@ const cameras = {
   planetary: { scale: 1, fx: null, fy: null }
 };
 function camOf(v) { return cameras[v] || cameras.particle; }
+
+/* ---------- Density: a visual focus lens (v16) ----------
+   In the three small-scale views, the Density slider ghosts a
+   share of the particles: rendered faded and soft, so the eye
+   can follow the rest. It is a RENDERING lens only, with hard
+   rules: the simulation never reads it (counts, physics,
+   collisions, combining, and counters are identical at any
+   setting), the ghosted subset is chosen by a STABLE rank
+   hashed from the particle's own id (the same particles stay
+   ghosted as the slider moves, and the ghosted set only grows
+   as density falls: the set at 40% is a subset of the set at
+   20%), and tools keep acting on the real particles under the
+   pointer, ghosted or not. Per-view, remembered in-session,
+   exactly like the camera. */
+const DENSITY_VIEWS = ["quantum", "particle", "molecular"];
+const viewDensity = { quantum: 1, particle: 1, molecular: 1 };
+function densityRank(id) {
+  const s = String(id);
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) / 4294967296;
+}
+function getDensity(v) {
+  const d = viewDensity[v || view];
+  return typeof d === "number" ? d : 1;
+}
+function setDensity(v, val) {
+  const next = Math.max(0.1, Math.min(1, val));
+  viewDensity[v] = next;
+  if (v === view) syncDensityUI();
+  return next;
+}
+function densityGhosted(obj, v) {
+  const d = getDensity(v || view);
+  return d < 1 && !!obj && densityRank(obj.id) >= d;
+}
+function syncDensityUI() {
+  if (!ui.densityGrp) return;
+  const show = DENSITY_VIEWS.includes(view);
+  ui.densityGrp.style.display = show ? "" : "none";
+  if (show && ui.density) {
+    ui.density.value = String(Math.round(getDensity(view) * 100));
+    if (ui.densityVal) ui.densityVal.textContent = Math.round(getDensity(view) * 100) + "%";
+  }
+}
+if (ui.density) ui.density.addEventListener("input", () => {
+  if (!DENSITY_VIEWS.includes(view)) return;
+  setDensity(view, parseFloat(ui.density.value) / 100);
+  if (ui.densityVal) ui.densityVal.textContent = Math.round(getDensity(view) * 100) + "%";
+});
 function getCamScale(v) { return camOf(v || view).scale; }
 function camFocus(v) {
   const c = camOf(v);
@@ -586,6 +1220,7 @@ function currentItem() {
   const items = storyBankItems(view);
   return items.find(i => i.id === brush[view]) || BANK[view].find(i => i.id === brush[view]) || items[0] || BANK[view][0];
 }
+function setBrushForTest(v, id) { brush[v] = id; }
 function saveScene() {
   if (view === "quantum") scenes.quantum = { qparts, flashes };
   else if (view === "particle") scenes.particle = { particles, holes, flashes };
@@ -1232,6 +1867,17 @@ function makeMacroBody(mat, x, y, vx, vy) {
            fric: t.fric, gscale: t.gscale, color: t.color, hp: t.hp || Infinity, melt: 0,
            angle: Math.random() * 0.6 - 0.3, id: bodySeq++,
            volume: 1, form: null, cohesion: 0,
+           clusterId: null, clusterSize: 1, clusterFreshAge: 0, _clusterSplash: 0, _clusterShatter: 0,
+           stateKind: (MATTER_STATES[mat] || MATTER_STATES.vapor).state,
+           viscosity: (MATTER_STATES[mat] || MATTER_STATES.vapor).viscosity || 0,
+           reposeAngle: (MATTER_STATES[mat] || MATTER_STATES.vapor).reposeAngle || 0,
+           mudFrom: null, mudFrozen: false, soilWetT: 0,
+           // Weight, settling, pressure, heat (v16 additions):
+           // localTemp is the body's OWN temperature, born at the
+           // scene's ambient and afterwards its own business.
+           localTemp: null, pressure: 0, compacted: false, compactT: 0,
+           settled: false, clusterMass: 0, erodeT: 0, meltFilm: 0,
+           compressionF: 1, plasma: false, beaded: false, immersed: false,
            wobble: Math.random() * 6.28, wobbleAmp: 0.2,
            wetT: 0, mudT: 0, fuseT: 0, fuseWith: 0, freezeT: 0, dryT: 0, mudDryT: 0,
            duneT: 0, supported: false, lockX: 0, lockY: 0,
@@ -1904,6 +2550,7 @@ function freeDuneGrain(b) {
 function stepMacro(dt) {
   const G = parseFloat(ui.gravity.value), temp = parseFloat(ui.temp.value), ts = parseFloat(ui.timescale.value);
   const floorY = H - 6, grav = G * 0.16;
+  stepBuoyancy(dt);   // fluid lift reads last pass's clusters (addition 3)
   for (const b of bodies) { b.supported = false; if (b.clumpCool > 0) b.clumpCool -= dt; if (b.mergeCool > 0) b.mergeCool -= dt; }
   for (const b of [...bodies]) {
     // Ice melts at high temperature and becomes a water drop. The
@@ -1911,7 +2558,21 @@ function stepMacro(dt) {
     // ice on a cold peak outlasts ice in a warm valley under the
     // same sky. The Sol leans on the melt: a dim star barely
     // thaws, a fierce one melts at double pace (Sol + Weather, v9).
-    if (b.mat === "ice" && localTempAt(b.x, temp) > 55) {
+    if (b.mat === "snow" && bodyTemp(b) > 10) {
+      b.melt += dt;
+      if (b.melt > 1.2) {
+        const w = MATERIALS.water;
+        b.mat = "water"; b.r = w.r; b.mass = w.mass; b.rest = w.rest; b.fric = w.fric; b.color = w.color;
+        b.melt = 0; b.form = null; breakSettle(b); refreshMatterState(b);
+        flashes.push({ x: b.x, y: b.y, r: 4, life: 0.6 });
+        continue;
+      }
+    }
+    // Local heat (addition 3) drives the melt now, not the
+    // scene slider: bodyTemp is the body's own temperature,
+    // falling back to the ambient (slider through the lapse)
+    // only until the heat pass has claimed the body.
+    if (b.mat === "ice" && bodyTemp(b) > 55) {
       b.melt += dt * solFactor("melt", getSol());
       if (b.melt > 2.4) {
         b.melt = 0; b.r -= 1;
@@ -1926,10 +2587,19 @@ function stepMacro(dt) {
       }
     }
     // Dune grains are locked piles: gravity barely moves them.
-    b.vy += grav * b.gscale * (b.form === "dune" ? 0.15 : 1) * dt * ts * 3.2;
+    // A SETTLED cluster (addition 2) is heavier still: gravity
+    // barely moves it and its velocity bleeds off every step,
+    // until something breaks the settle.
+    b.vy += grav * b.gscale * (b.form === "dune" ? 0.15 : (b.settled ? 0.1 : 1)) * dt * ts * 3.2;
+    if (b.settled) { const damp = Math.pow(0.45, Math.max(0.1, dt)); b.vx *= damp; b.vy *= damp; }
     b.vx *= 0.999; b.vy *= 0.999;
     b.x += b.vx * dt * ts * 1.6; b.y += b.vy * dt * ts * 1.6;
     b.angle += b.vx * 0.008 * dt;
+    // Wind carries the light loose things (v16): leaves ride it
+    // far, seeds ride it a shorter, plantable distance.
+    if ((b.mat === "leaf" || b.mat === "seed") && typeof weather !== "undefined" && weather && !b.supported && !b.settled) {
+      b.vx += windDirXOf(weather) * windSpeedOf(weather) * (b.mat === "leaf" ? 0.020 : 0.011) * dt * windAltitudeFactor(b.x) * bodyMobility(b);
+    }
     // Pool slosh: the wobble phase always advances, the amplitude
     // rings down toward a calm baseline after each excitation.
     b.wobble += dt * (0.12 + b.wobbleAmp * 0.3);
@@ -1942,21 +2612,44 @@ function stepMacro(dt) {
     const gy = groundY(b.x);
     const impact = macroFloorHit(b, gy);
     if (b.y + b.r >= gy - 0.5) b.supported = true;
+    if (impact > 0.5) {
+      // Impacts heat the contact (addition 3), and a hard enough
+      // landing breaks a settle (addition 2): the break line
+      // scales with the cluster's own weight.
+      depositHeat(b, impact * impact * HEAT_RULES.impactHeat * (b.mass || 1));
+      if (b.settled && impact > SETTLE_RULES.breakBase + (b.clusterMass || 0) * SETTLE_RULES.breakPerMass) breakSettle(b);
+    }
     // Slopes act (Terrain, v10): a resting body on ground steeper
     // than the slide line creeps downhill, faster the steeper it
     // is. Water is slipperier: a pool creeps on a much gentler
     // slope and settles where the ground bottoms out (slope zero
     // at a basin). Dune grains are locked piles and never creep.
-    if (b.supported && G > 0 && b.form !== "dune") {
-      const sl = groundSlope(b.x);
-      if (b.mat === "water") {
-        if (Math.abs(sl) > TERRAIN_RULES.poolCreepSlope) b.x += sl * 0.9 * dt;
-      } else if (Math.abs(sl) > TERRAIN_RULES.slideSlope) {
+    if (b.supported && G > 0 && b.form !== "dune" && !b.settled) {
+      const sl = groundSlope(b.x), mstate = matterStateFor(b);
+      if (mstate.state === "liquid") {
+        // Liquids answer even a gentle slope, but viscosity is
+        // the brake: water runs, mud only oozes (v16).
+        if (Math.abs(sl) > TERRAIN_RULES.poolCreepSlope) b.x += sl * matterFlowSpeed(b) * dt;
+      } else if (mstate.state === "granular") {
+        // A granular pile holds until the slope passes its own
+        // repose angle: dry sand spills early, soil holds steep
+        // faces that become mounds and cliffs (v16). Overburden
+        // pins the buried grains (addition 2): the creep is
+        // scaled by the grain's mobility under its load.
+        const reposeSlope = Math.tan((mstate.reposeAngle || 30) * Math.PI / 180);
+        if (Math.abs(sl) > reposeSlope) b.x += sl * Math.min(1.1, (Math.abs(sl) - reposeSlope) * 2 + 0.3) * dt * bodyMobility(b);
+      } else if (Math.abs(sl) > TERRAIN_RULES.slideSlope * (frictionBetween(b, "rock", "static") / 0.585)) {
+        // Solids slide by their friction against the ground
+        // (addition 3): ice goes early and far, rubber holds.
         b.x += sl * Math.min(1.4, (Math.abs(sl) - TERRAIN_RULES.slideSlope) * 3 + 0.35) * dt;
       }
     }
     if (b.mat === "water" && impact > 1.5) b.wobbleAmp = Math.min(1.2, 0.3 + impact * 0.07);
-    if (planSplash(b, impact)) b._splash = Math.max(b._splash, impact);
+    if (planSplash(b, impact)) {
+      b._splash = Math.max(b._splash, impact);
+      if (b.clusterId && macroBodyVolume(b) <= 1) b._clusterSplash = b.clusterId;
+    }
+    if (planClusterShatter(b, impact) && b.clusterId) b._clusterShatter = b.clusterId;
     if (planFracture(b, impact)) b._fracture = Math.max(b._fracture, impact);
     if (b.form === "dune" && impact > MACRO_RULES.duneBreakSpeed) freeDuneGrain(b);
     if (impact > 10) damageBody(b, impact - 7, false);
@@ -1996,12 +2689,31 @@ function stepMacro(dt) {
         // views, which must never wrap) sees the true geometry;
         // the shift comes back off when the pair is done.
         if (seamShift) b.x += seamShift;
+        // Linked water superimposes (v16): it does not bounce
+        // off itself. The cohesion springs in the reaction pass
+        // carry its motion as waves instead of a merged sphere.
+        const linkedWater = a.mat === "water" && b.mat === "water" &&
+          macroBodyVolume(a) <= 1 && macroBodyVolume(b) <= 1;
         const rest = Math.min(a.rest, b.rest);
-        const closing = bouncePair(a, b, rest);
+        const closing = linkedWater ? 0 : bouncePair(a, b, rest);
         // Tangential friction so piles grip instead of skating.
         const nx = dx / (d || 1), ny = dy / (d || 1);
         const tx = -ny, ty = nx, relT = (b.vx - a.vx) * tx + (b.vy - a.vy) * ty;
-        const fImp = relT * Math.min(a.fric, b.fric) * 0.12, tm = a.mass + b.mass;
+        // Pair friction (addition 3): the tangential grip is the
+        // PAIR's kinetic coefficient, not the weaker body's own.
+        const muPair = frictionBetween(a, b, "kinetic");
+        const fImp = linkedWater ? 0 : relT * muPair * 0.12, tm = a.mass + b.mass;
+        // Frictional heating: a loaded slide warms both contact
+        // faces, and an ice face near melting grows its melt
+        // film, which slickens the pair further (addition 3).
+        if (!linkedWater && Math.abs(relT) > 0.4) {
+          const load = Math.min(a.mass, b.mass) + Math.max(a.pressure || 0, b.pressure || 0) * 0.4;
+          const heat = frictionHeat(muPair, load, Math.abs(relT));
+          if (heat > 0.001) { depositHeat(a, heat * 0.5); depositHeat(b, heat * 0.5); }
+          for (const ice of [a, b]) {
+            if (ice.mat === "ice" && bodyTemp(ice) > 30) ice.meltFilm = Math.min(1, (ice.meltFilm || 0) + 0.02 * Math.abs(relT));
+          }
+        }
         a.vx += tx * fImp * (2 * b.mass / tm); a.vy += ty * fImp * (2 * b.mass / tm);
         b.vx -= tx * fImp * (2 * a.mass / tm); b.vy -= ty * fImp * (2 * a.mass / tm);
         if (pass === 0 && closing > 6) {
@@ -2017,6 +2729,9 @@ function stepMacro(dt) {
           }
           if (planSplash(a, closing)) a._splash = Math.max(a._splash, closing);
           if (planSplash(b, closing)) b._splash = Math.max(b._splash, closing);
+          // A hard pair impact breaks settles too (addition 2).
+          if (closing > SETTLE_RULES.breakBase + (a.clusterMass || 0) * SETTLE_RULES.breakPerMass) breakSettle(a);
+          if (closing > SETTLE_RULES.breakBase + (b.clusterMass || 0) * SETTLE_RULES.breakPerMass) breakSettle(b);
           if (planFracture(a, closing)) a._fracture = Math.max(a._fracture, closing);
           if (planFracture(b, closing)) b._fracture = Math.max(b._fracture, closing);
           if (!pendingFuse && planRockFuse(a, b, closing)) pendingFuse = [a, b];
@@ -2084,14 +2799,24 @@ function soakSand(s, w) {
 function muddySand(s, w) {
   // absorbWaterUnit always takes exactly one drop of volume from w.
   if (absorbWaterUnit(s, w)) bodies = bodies.filter(x => x !== w);
-  s.form = "mud"; s.cohesion = 0.5;
+  s.form = "mud"; s.cohesion = 0.5; s.mudFrom = "sand";
   s.volume = macroBodyVolume(s) + 1;
   s.mass = MATERIALS.sand.mass * MACRO_RULES.wetMassFactor + MATERIALS.water.mass;
   s.color = MUD_COLOR; s.fric = 0.08; s.rest = 0.3;
   s.mudT = 0; s.clumped = false;
   flashes.push({ x: s.x, y: s.y, r: 5, life: 0.7 });
 }
+/* Soil plus water is mud with a memory: dried out, it goes
+   back to being soil, not sand (v16). */
+function muddySoil(s, w) {
+  if (absorbWaterUnit(s, w)) bodies = bodies.filter(x => x !== w);
+  s.form = "mud"; s.cohesion = 0.2; s.mudFrom = "soil";
+  s.color = MUD_COLOR; s.fric = 0.12; s.rest = 0.25; s.soilWetT = 0;
+  refreshMatterState(s);
+  flashes.push({ x: s.x, y: s.y, r: 5, life: 0.7 });
+}
 function dryWetSand(b, floorY) {
+  breakSettle(b);   // a state change breaks a settle (addition 2)
   b.form = null; b.cohesion = 0; b.clumped = false;
   b.mass = MATERIALS.sand.mass; b.color = MATERIALS.sand.color;
   b.fric = MATERIALS.sand.fric; b.rest = MATERIALS.sand.rest;
@@ -2104,10 +2829,18 @@ function dryWetSand(b, floorY) {
   }
 }
 function dryMud(b) {
-  b.form = "wet"; b.cohesion = 2; b.volume = 1;
+  breakSettle(b);   // a state change breaks a settle (addition 2)
+  if (b.mudFrom === "soil" || b.mat === "soil") {
+    b.form = null; b.cohesion = 0; b.mudFrom = null; b.mudFrozen = false;
+    b.color = MATERIALS.soil.color; b.fric = MATERIALS.soil.fric; b.rest = MATERIALS.soil.rest;
+    b.mudDryT = 0; refreshMatterState(b);
+    return b;
+  }
+  b.form = "wet"; b.cohesion = 2; b.volume = 1; b.mudFrom = null; b.mudFrozen = false;
   b.mass = MATERIALS.sand.mass * MACRO_RULES.wetMassFactor;
   b.color = WET_SAND_COLOR; b.fric = 0.85; b.rest = 0.02;
-  b.mudDryT = 0;
+  b.mudDryT = 0; refreshMatterState(b);
+  return b;
 }
 function freezeBody(b) {
   const t = MATERIALS.ice;
@@ -2134,11 +2867,20 @@ function macroReactions(dt, temp, floorY) {
       flashes.push({ x: fused.x, y: fused.y, r: 7, life: 1 });
     }
   }
-  // 2. Recorded splits: pools splash, fused rocks fracture.
+  // 2. Recorded splits: clusters tear along their links, legacy
+  //    pools splash, fused rocks fracture.
+  const tornClusters = new Set(), shatteredClusters = new Set();
+  for (const b of bodies) {
+    if (b._clusterSplash) tornClusters.add(b._clusterSplash);
+    if (b._clusterShatter) shatteredClusters.add(b._clusterShatter);
+    b._clusterSplash = 0; b._clusterShatter = 0;
+  }
+  for (const id of tornClusters) tearMatterCluster(id, MACRO_RULES.splashSpeed + 1, "splash");
+  for (const id of shatteredClusters) tearMatterCluster(id, 12, "shatter");
   const splits = [];
   for (const b of bodies) {
     if (b._fracture && planFracture(b, b._fracture)) splits.push(["fracture", b]);
-    else if (b._splash && planSplash(b, b._splash)) splits.push(["splash", b]);
+    else if (b._splash && planSplash(b, b._splash) && macroBodyVolume(b) > 1) splits.push(["splash", b]);
     b._splash = 0; b._fracture = 0;
   }
   for (const [kind, b] of splits) {
@@ -2173,11 +2915,16 @@ function macroReactions(dt, temp, floorY) {
         b.vx += (mvx - b.vx) * 0.12; b.vy += (mvy - b.vy) * 0.12;
         a.clumped = true; b.clumped = true;
       }
-      const s = a.mat === "sand" ? a : (b.mat === "sand" ? b : null);
+      const s = a.mat === "sand" || a.mat === "soil" ? a : (b.mat === "sand" || b.mat === "soil" ? b : null);
       const w = a.mat === "water" ? a : (b.mat === "water" ? b : null);
       if (s && w && s !== w) {
-        touchedSand.add(s);
-        if (s.form === null) {
+        if (s.mat === "sand") touchedSand.add(s);
+        if (s.mat === "soil" && s.form === null) {
+          // Soil drinks differently: enough contact and the
+          // patch itself becomes mud, a slow liquid (v16).
+          s.soilWetT = (s.soilWetT || 0) + dt;
+          if (s.soilWetT >= MACRO_RULES.wetContactTime && !soakPlans.some(p => p[0] === s)) soakPlans.push([s, w, "soil-mud"]);
+        } else if (s.form === null) {
           s.wetT += dt;
           if (s.wetT >= MACRO_RULES.wetContactTime && !soakPlans.some(p => p[0] === s)) soakPlans.push([s, w, "wet"]);
         } else if (s.form === "wet") {
@@ -2195,6 +2942,8 @@ function macroReactions(dt, temp, floorY) {
   }
   for (const b of bodies) {
     if (b.mat === "sand" && !touchedSand.has(b)) { b.wetT = 0; b.mudT = 0; }
+    if (b.mat === "soil" && b.form === null && !soakPlans.some(p => p[0] === b) &&
+        !bodies.some(o => o.mat === "water" && Math.hypot(o.x - b.x, o.y - b.y) <= b.r + o.r + 2.5)) b.soilWetT = 0;
     if (isRockFamily(b) && !hotRocks.has(b)) { b.fuseT = 0; b.fuseWith = 0; }
   }
   // 4. Apply soaks: dry sand drinks a drop and turns wet; wet sand
@@ -2203,30 +2952,48 @@ function macroReactions(dt, temp, floorY) {
     if (!bodies.includes(s) || !bodies.includes(w)) continue;
     if (kind === "wet" && s.form === null) soakSand(s, w);
     else if (kind === "mud" && s.form === "wet") muddySand(s, w);
+    else if (kind === "soil-mud" && s.mat === "soil" && s.form === null) muddySoil(s, w);
   }
-  // 5. Water merging: apply one merge at a time until none qualify.
-  //    Bodies in merge cooldown (a hard slam a moment ago) sit it out.
-  for (let guard = 0; guard < 8; guard++) {
-    let done = true;
-    for (let i = 0; i < bodies.length && done; i++) {
-      for (let j = i + 1; j < bodies.length; j++) {
-        if (bodies[i].mergeCool <= 0 && bodies[j].mergeCool <= 0 && planWaterMerge(bodies[i], bodies[j])) {
-          bodies = applyWaterMerge(bodies, bodies[i], bodies[j]);
-          life.waterMerges++;
-          done = false;
-          break;
-        }
+  // 5. Clusters form and answer (v16): same-state particles in
+  //    reach link up where they lie. Nothing merges into a
+  //    bigger sphere; the link count is the old merge's book-
+  //    keeping, kept so the world's counters stay honest.
+  const mergesBefore = poolClusters(bodies).reduce((s, c) => s + c.count - 1, 0);
+  updateMatterClusters(bodies);
+  const mergesNow = poolClusters(bodies).reduce((s, c) => s + c.count - 1, 0);
+  if (mergesNow > mergesBefore) life.waterMerges += mergesNow - mergesBefore;
+  applyMatterSprings(bodies, dt);
+  // 5b. The local fields (v16 additions 2 and 3), all riding
+  //     passes that already exist: overburden accumulates down
+  //     the stacks, soil compacts under it, matter compresses,
+  //     heat conducts across the contact set built above, and
+  //     settled grains in water contact erode loose.
+  computePressures(bodies);
+  stepCompaction(dt);
+  stepCompression(dt);
+  stepHeat(dt);
+  for (let i = 0; i < bodies.length; i++) {
+    for (let j = i + 1; j < bodies.length; j++) {
+      const a = bodies[i], b = bodies[j];
+      const d = Math.hypot(wrappedBodyDx(a, b), b.y - a.y);
+      if (d > a.r + b.r + 2.5) continue;
+      conductPair(a, b, dt);
+      // Erosion: flowing water contact washes a settle loose.
+      const wet = a.mat === "water" ? a : (b.mat === "water" ? b : null);
+      const dry = wet === a ? b : a;
+      if (wet && dry.settled) {
+        dry.erodeT = (dry.erodeT || 0) + dt;
+        if (dry.erodeT >= SETTLE_RULES.erodeTime) breakSettle(dry);
       }
     }
-    if (done) break;
   }
-  // 6. Per-body temperature timers and dune settling. Freezing and
-  //    drying read the LOCAL temperature (Terrain, v10): a pool on
-  //    a cold peak freezes while the valley pool below it stays
-  //    liquid under the same sky, and wet sand dries slower in the
-  //    thin cold air up high.
+  // 6. Per-body temperature timers and dune settling. Freezing
+  //    and drying read the body's LOCAL temperature (addition 3
+  //    supersedes the v10 position-only read): the ambient
+  //    baseline still comes from the slider through the lapse,
+  //    but a heated or chilled body transitions by its own heat.
   for (const b of [...bodies]) {
-    const lt = localTempAt(b.x, temp);
+    const lt = bodyTemp(b);
     if (b.mat === "water") {
       if (lt < MACRO_RULES.freezeTemp) { b.freezeT += dt; if (b.freezeT >= MACRO_RULES.freezeTime) freezeBody(b); }
       else b.freezeT = 0;
@@ -2237,6 +3004,10 @@ function macroReactions(dt, temp, floorY) {
       else b.dryT = 0;
     }
     if (b.form === "mud") {
+      // Mud freezes solid in the cold and softens again in the
+      // warmth: a state change, not a new material (v16).
+      if (lt < MACRO_RULES.freezeTemp) { b.freezeT += dt; if (b.freezeT >= MACRO_RULES.freezeTime) { b.mudFrozen = true; refreshMatterState(b); } }
+      else if (lt > 14) { b.mudFrozen = false; b.freezeT = 0; refreshMatterState(b); }
       if (lt >= MACRO_RULES.mudDryTemp) { b.mudDryT += dt * solFactor("dry", getSol()); if (b.mudDryT >= MACRO_RULES.mudDryTime) dryMud(b); }
       else b.mudDryT = 0;
     }
@@ -2267,11 +3038,26 @@ function updateDunes(floorY) {
     for (const o of dunes) {
       if (o === b || o.form !== "dune") continue;
       const dx = Math.abs(o.x - b.x), drop = o.y - b.y;
-      if (dx >= 5 && dx <= b.r * 2.6 && drop > MACRO_RULES.duneSlopeRatio * dx) {
+      // The face fails by its repose, and overburden lowers the
+      // effective repose (addition 2): a loaded face slumps
+      // sooner than a light one.
+      const loadFactor = 1 - Math.min(0.45, (b.pressure || 0) * 0.03);
+      if (dx >= 5 && dx <= b.r * 2.6 && drop > MACRO_RULES.duneSlopeRatio * loadFactor * dx) {
         const dir = o.x > b.x ? 1 : -1;
         const blocked = bodies.some(q => q !== b && Math.abs(q.x - (b.x + dir * (b.r + 3))) < b.r && Math.abs(q.y - b.y) < b.r);
         if (!blocked) { freeDuneGrain(b); b.vx = dir * 1.4; b.vy = 0.3; break; }
       }
+    }
+    // Wind migration (v16): a working wind creeps the whole
+    // dune downwind, grain by grain off the windward face.
+    // The grain's lock travels with it: the lock is the grain's
+    // settled home, and migration is the home moving, so the
+    // per-step lock pull in stepMacro does not drag the grain
+    // back to where the wind found it.
+    if (typeof weather !== "undefined" && weather && windSpeedOf(weather) > 0.45) {
+      const creep = windDirXOf(weather) * windSpeedOf(weather) * 0.02 * (b.settled ? 0.5 : 1);
+      b.x = wrapWorldX(b.x + creep);
+      if (typeof b.lockX === "number") b.lockX = wrapWorldX(b.lockX + creep);
     }
   }
   // Cluster counting: flood fill over touching dune grains. A cluster
@@ -2430,6 +3216,8 @@ function editTerrain(x, dir, amount) {
   }
   if (changed) {
     life.terrainEdits++;
+    // The ground moved: settles resting on it break (addition 2).
+    for (const b of bodies) if (b.settled && Math.abs(b.x - x) <= TERRAIN_RULES.brushRadius + b.r) breakSettle(b);
     terrain.climateT = -1;   // the climates re-derive on the next weather pass
     if (life.terrainEdits >= 10) unlock("high-ground");
     if (typeof persistMacroScene === "function" && view === "macro") persistMacroScene(currentMacroPlanetId);
@@ -2477,7 +3265,10 @@ function zoneFactors(z, list, temp, sol) {
   for (const b of list || bodies) {
     if (b.mat !== "water" || b.x < x0 || b.x >= x1) continue;
     waterVol += macroBodyVolume(b);
-    if (macroBodyVolume(b) > maxPoolVol) maxPoolVol = macroBodyVolume(b);
+  }
+  // The biggest pool in the zone is a cluster, not a body (v16).
+  for (const c of poolClusters(list || bodies)) {
+    if (c.x >= x0 && c.x < x1 && c.count > maxPoolVol) maxPoolVol = c.count;
   }
   return { avgAlt: altN ? altSum / altN : 0, waterVol, maxPoolVol,
            temp: typeof temp === "number" ? temp : parseFloat(ui.temp.value),
@@ -2556,10 +3347,10 @@ let sentience = freshSentience();
 /* Pure: a pool (combined water, volume 2+) is stagnant once its age
    passes the threshold. Single drops do not age. */
 function poolIsStagnant(b) {
-  return !!b && b.mat === "water" && macroBodyVolume(b) >= 2 && (b.freshAge || 0) >= LIFE_RULES.stagnantAge;
+  return !!b && b.mat === "water" && poolBodyCount(b) >= 2 && poolFreshAge(b) >= LIFE_RULES.stagnantAge;
 }
 function poolIsFresh(b) {
-  return !!b && b.mat === "water" && macroBodyVolume(b) >= 2 && !poolIsStagnant(b);
+  return !!b && b.mat === "water" && poolBodyCount(b) >= 2 && !poolIsStagnant(b);
 }
 
 /* ----- Trees ----- */
@@ -2897,7 +3688,7 @@ function findFood(c) {
   return null;
 }
 function findWater(c) {
-  const pools = bodies.filter(b => b.mat === "water" && macroBodyVolume(b) >= 2);
+  const pools = poolRepresentatives(bodies);
   return nearestOf(c, pools.filter(b => !poolIsStagnant(b)), 2400) || nearestOf(c, pools, 2400);
 }
 function findSoil(c) { return nearestOf(c, bodies.filter(b => b.mat === "soil"), 2400); }
@@ -3139,6 +3930,11 @@ function stepCreatures(dt) {
         if (typeof updateStoryCard === "function") updateStoryCard();
       }
     }
+    // Wind drag (v16): past the drag line the wind pushes back
+    // against every step, harder the higher the ground.
+    if (!c.burrowed && windSpeedOf(weather) > WIND_RULES.dragSpeed) {
+      c.x += windDirXOf(weather) * (windSpeedOf(weather) - WIND_RULES.dragSpeed) * 0.35 * dt * windAltitudeFactor(c.x);
+    }
     c.x = wrapWorldX(c.x);   // the plane loops (v15): walk off one edge, arrive at the other
   }
   for (const d of deaths) killCreature(d, "gone");
@@ -3204,9 +4000,11 @@ let chainFullLatch = false; // the all-six-filled completion already fired for t
 function nicheWorldState(list, treeList, creatureList) {
   const bs = list || bodies, ts = treeList || trees, cs = creatureList || creatures;
   const w = { freshPools: 0, stagnantPools: 0, matureTrees: 0, soilPatches: 0, remains: 0, living: cs.length };
+  // Pools are clusters now (v16): count each cluster once,
+  // through the accessor, never once per linked particle.
+  for (const c of poolClusters(bs)) { if (c.freshAge >= LIFE_RULES.stagnantAge) w.stagnantPools++; else w.freshPools++; }
   for (const b of bs) {
-    if (b.mat === "water" && macroBodyVolume(b) >= 2) { if (poolIsStagnant(b)) w.stagnantPools++; else w.freshPools++; }
-    else if (b.mat === "soil") w.soilPatches++;
+    if (b.mat === "soil") w.soilPatches++;
     else if (b.mat === "meat" || b.mat === "sinew") w.remains++;
   }
   for (const tr of ts) if (tr.stage >= 2) w.matureTrees++;
@@ -3383,7 +4181,7 @@ function plantHoldReset() { gardenFullLatch = false; }
    pool in range of the point IS soil at the pool's edge. */
 function plantContextAt(x, y) {
   const temp = parseFloat(ui.temp.value);
-  const pools = bodies.filter(b => b.mat === "water" && macroBodyVolume(b) >= 2);
+  const pools = poolRepresentatives(bodies);
   const fresh = pools.filter(poolIsFresh);
   const nearF = list => list.some(b => Math.hypot(b.x - x, b.y - y) <= FRUIT_RULES.poolRange);
   const sporeNear = trees.some(tr => tr.kind === "sporecap" && Math.hypot(tr.x - x, tr.y - y) <= FRUIT_RULES.sporeRange);
@@ -3407,7 +4205,7 @@ function plantContextAt(x, y) {
    pool's very edge, matching what a germinating seed would find. */
 function plantContextGlobal() {
   const temp = parseFloat(ui.temp.value);
-  const pools = bodies.filter(b => b.mat === "water" && macroBodyVolume(b) >= 2);
+  const pools = poolRepresentatives(bodies);
   const soils = bodies.filter(b => b.mat === "soil");
   return {
     nearFreshPool: pools.some(poolIsFresh),
@@ -3521,12 +4319,11 @@ function stepPlants(dt) {
       // pool in reach, faster than the pool ages: a stagnant pool
       // under reeds slowly comes back to fresh.
       let best = null, bd = 230;
-      for (const b of bodies) {
-        if (b.mat !== "water" || macroBodyVolume(b) < 2) continue;
+      for (const b of poolRepresentatives(bodies)) {
         const d = Math.hypot(b.x - tr.x, b.y - tr.y);
         if (d < bd) { bd = d; best = b; }
       }
-      if (best) best.freshAge = Math.max(0, (best.freshAge || 0) - FRUIT_RULES.reedCleanse * dt);
+      if (best) adjustPoolFreshAge(best, -FRUIT_RULES.reedCleanse * dt);
     } else if (tr.kind === "sporecap") {
       // The Decomposer eats the dead: remains near it decay far
       // faster, and fertilizer near it is spent into the soil.
@@ -3576,7 +4373,13 @@ function stepLife(dt) {
   // fierce Sol ages still water a little faster (v9); at or below
   // the default sol the pace is exactly the old one.
   const ageF = solFactor("age", getSol());
-  for (const b of bodies) if (b.mat === "water" && macroBodyVolume(b) >= 2) b.freshAge = (b.freshAge || 0) + dt * ageF;
+  for (const b of bodies) {
+    if (b.mat !== "water" || poolBodyCount(b) < 2) continue;
+    // Cluster members age as one water: the shared cluster age
+    // advances once and is written back to every member (v16).
+    if (b.clusterId && b.clusterSize >= 2) { b.freshAge = poolFreshAge(b) + dt * ageF; b.clusterFreshAge = b.freshAge; }
+    else b.freshAge = (b.freshAge || 0) + dt * ageF;
+  }
   // Seeds: resting on soil plants them; resting anywhere else, they
   // wait, dormant (the story card and a one-off hint say so).
   for (const s of [...bodies]) {
@@ -4094,7 +4897,7 @@ function actSentient(c, dt, deaths) {
     if (moveToward(c, p.x, dt, 1) < p.r + c.r + 12) {
       // Stirring a stagnant pool clears it, slowly. A sentient can
       // keep water good; it cannot make water where there is none.
-      p.freshAge = Math.max(0, (p.freshAge || 0) - dt * 2.5);
+      adjustPoolFreshAge(p, -dt * 2.5);
       c.actT += dt;
       if (c.actT >= 100) { c.actT = 0; sentience.tended++; sentience.cultivated++; }
     } else c.actT = 0;
@@ -4372,6 +5175,187 @@ function generateCivIdentity(planetId, genomeRef, scene) {
   }
   return { name, bannerColor, traits, seed };
 }
+/* ---------- Energy + infrastructure capacity (v16) ----------
+   Every civilization now runs on power. Each revolution, each
+   managed planet's energy is accounted: generation from the
+   star (live sol and the planet's heat band), from biomass
+   (mature trees and fruit plants on its surface), from the
+   world's depth (geothermal, scaled by world size), from
+   orbit and from stellar capture as the equation climbs;
+   demand from population upkeep, production, security
+   (inflated by war tiers), and the fleet. Surplus banks;
+   deficit taxes production, compliance, and fortitude.
+   Fortitude's weights were rebalanced to carry energy at 0.15
+   (resources trimmed to 0.25, trend to 0.15, diversity to
+   0.05). Routes carry energy after goods: a surplus world
+   feeds a deficit colony on its route, and a covered colony
+   is a more loyal colony. And a planet can only hold so much:
+   capacity = floor(worldMult x (6 + 2 x stage)) units of
+   infrastructure, the governor builds toward the need, and
+   every paved percent trims the world's resources a little. */
+const ENERGY_RULES = {
+  foundingGrant: 60,     // the bank a civilization is born with
+  bankBase: 80, bankPerStage: 60,
+  launchThreshold: 40,   // First Orbit attempts tick only at or above this
+  launchCost: 10,        // per First Orbit attempt
+  colonyCost: 60,        // a colony ship launch draws this (down to zero if short)
+  upkeepPer100: 1.5,     // demand per 100 population
+  productionDraw: 0.02,  // demand per point of production
+  securityDraw: 0.06,    // demand per security worker, before the war multiplier
+  fleetPerClass: 3,      // demand per active ship class
+  solarFieldGen: 7, geoPlantGen: 11, fusionPlantGen: 24, ringGen: 13,
+  geoBasePerMult: 6, orbitalBase: 14, stellarBase: 12
+};
+const INFRA_ITEMS = {
+  solar:  { name: "Solar Field", cap: 1, gen: ENERGY_RULES.solarFieldGen, surface: true },
+  geo:    { name: "Geothermal Plant", cap: 2, gen: ENERGY_RULES.geoPlantGen, surface: true },
+  fusion: { name: "Fusion Plant", cap: 3, gen: ENERGY_RULES.fusionPlantGen, surface: true, minStage: 3 },
+  ring:   { name: "Orbital Ring", cap: 4, gen: ENERGY_RULES.ringGen, surface: false, minStage: 4 }
+};
+function ensureInfra(civ, planetId) {
+  if (!civ.infra) civ.infra = {};
+  if (!civ.infra[planetId]) civ.infra[planetId] = { solar: 0, geo: 0, fusion: 0, ring: 0 };
+  return civ.infra[planetId];
+}
+/* The capacity law: a planet's size (its macro plane length,
+   through worldMult) times what its Drake stage can organize. */
+function infraCapacity(planet, stage) {
+  if (!planet) return 0;
+  return Math.floor(planetWorldMult(planet.seedCount) * (6 + 2 * (stage || 1)));
+}
+function infraUsed(infra) {
+  if (!infra) return 0;
+  return infra.solar * INFRA_ITEMS.solar.cap + infra.geo * INFRA_ITEMS.geo.cap +
+         infra.fusion * INFRA_ITEMS.fusion.cap + infra.ring * INFRA_ITEMS.ring.cap;
+}
+function infraSurfaceUsed(infra) {
+  if (!infra) return 0;
+  return infra.solar * INFRA_ITEMS.solar.cap + infra.geo * INFRA_ITEMS.geo.cap + infra.fusion * INFRA_ITEMS.fusion.cap;
+}
+function energyBankCap(civ) { return ENERGY_RULES.bankBase + civ.stage * ENERGY_RULES.bankPerStage; }
+function energyClassLabel(totalGen) {
+  return totalGen >= 150 ? "Stellar" : totalGen >= 50 ? "Planetary" : "Subplanetary";
+}
+/* One planet's energy account under one civilization: sources
+   and draws, read off the living world wherever it lives. */
+function planetEnergy(planetId, civ) {
+  const planet = findWorld(planetId);
+  if (!planet || !civ) return { gen: 0, demand: 0, balance: 0, sources: {}, pop: 0 };
+  const infra = ensureInfra(civ, planetId);
+  const scene = sceneForPlanet(planetId);
+  const trees = (scene && scene.trees) || [];
+  const mature = trees.filter(t => t.stage >= 2).length;
+  const fruit = trees.filter(t => t.kind && t.kind !== "tree").length;
+  const sources = {
+    solar: solValue * 0.6 * (0.4 + (planet.heat || 0)) + infra.solar * ENERGY_RULES.solarFieldGen,
+    biomass: mature * 1.5 + fruit * 2,
+    geothermal: planetWorldMult(planet.seedCount) * ENERGY_RULES.geoBasePerMult + infra.geo * ENERGY_RULES.geoPlantGen,
+    fusion: infra.fusion * ENERGY_RULES.fusionPlantGen,
+    orbital: (civ.stage >= 4 ? ENERGY_RULES.orbitalBase : 0) + infra.ring * ENERGY_RULES.ringGen,
+    stellar: civ.stage >= 5 ? ENERGY_RULES.stellarBase : 0
+  };
+  const gen = sources.solar + sources.biomass + sources.geothermal + sources.fusion + sources.orbital + sources.stellar;
+  const isHome = planetId === civ.homePlanetId;
+  const col = isHome ? null : civ.colonies.find(c => c.planetId === planetId);
+  const pop = isHome ? civ.pop : (col ? col.pop : 0);
+  const total = Math.max(1, totalPop(civ));
+  let demand = pop / 100 * ENERGY_RULES.upkeepPer100 +
+               (civ.production || 0) * (pop / total) * ENERGY_RULES.productionDraw;
+  if (isHome) {
+    demand += total * (civ.securityPct / 100) * ENERGY_RULES.securityDraw * (1 + civ.warTier * 0.5);
+    const classes = civ.designs ? Object.keys(civ.designs.classes).filter(k => civ.designs.classes[k]).length : 0;
+    demand += classes * ENERGY_RULES.fleetPerClass;
+  }
+  return { gen: Math.round(gen * 10) / 10, demand: Math.round(demand * 10) / 10,
+           balance: Math.round((gen - demand) * 10) / 10, sources, pop };
+}
+/* The governor builds toward the need: best generation per
+   capacity first (fusion, then solar fields, then geothermal,
+   then the ring), at most two structures per revolution per
+   civilization, never past a planet's capacity. */
+function governorBuild(civ, accounts) {
+  let builds = 0;
+  const order = ["fusion", "solar", "geo", "ring"];
+  for (const acc of accounts) {
+    if (builds >= 2) break;
+    const planet = findWorld(acc.planetId);
+    const infra = ensureInfra(civ, acc.planetId);
+    const cap = infraCapacity(planet, civ.stage);
+    let gen = acc.gen, demand = acc.demand;
+    while (builds < 2 && gen < demand * 1.15 && infraUsed(infra) < cap) {
+      let built = false;
+      for (const key of order) {
+        const item = INFRA_ITEMS[key];
+        if (item.minStage && civ.stage < item.minStage) continue;
+        if (infraUsed(infra) + item.cap > cap) continue;
+        infra[key]++; builds++; gen += item.gen; built = true;
+        break;
+      }
+      if (!built) break;
+    }
+  }
+  return builds;
+}
+/* Settle the energy ledger for one revolution. Order inside
+   the settlement (per the brief): production and trade income
+   are already counted by the caller; energy transfer runs
+   next; compliance and fortitude read the result after. */
+function settleEnergy(civ) {
+  const planetIds = [civ.homePlanetId, ...civ.colonies.map(c => c.planetId)];
+  const accounts = planetIds.map(pid => Object.assign({ planetId: pid }, planetEnergy(pid, civ)));
+  // Energy trade: surplus flows to deficit colonies along the
+  // routes the haulers fly (stage 4 and up, where routes live).
+  const routeKeys = new Set(routesFor(civ).map(r => r.key));
+  for (const acc of accounts) {
+    if (acc.planetId === civ.homePlanetId) continue;
+    const col = civ.colonies.find(c => c.planetId === acc.planetId);
+    if (col) col.energyCovered = false;
+    if (acc.balance >= 0 || civ.stage < 4) continue;
+    for (const donor of accounts) {
+      if (donor === acc || donor.balance <= 0) continue;
+      if (!routeKeys.has(routeKey(donor.planetId, acc.planetId))) continue;
+      const moved = Math.min(donor.balance, -acc.balance);
+      donor.balance -= moved; acc.balance += moved; acc.transferred = (acc.transferred || 0) + moved;
+      if (acc.balance >= -0.001) break;
+    }
+    if (col && acc.balance >= -0.001) col.energyCovered = true;
+  }
+  const gen = accounts.reduce((s, a) => s + a.gen, 0);
+  const demand = accounts.reduce((s, a) => s + a.demand, 0);
+  const balance = Math.round((gen - demand) * 10) / 10;
+  civ.energyStored = Math.max(0, Math.min(energyBankCap(civ), (civ.energyStored || 0) + balance));
+  const covered = civ.colonies.filter(c => c.energyCovered).length;
+  const result = { gen: Math.round(gen * 10) / 10, demand: Math.round(demand * 10) / 10, balance,
+                   deficit: balance < 0, score: clamp01(gen / Math.max(1, demand)),
+                   complianceDelta: Math.min(6, covered * 3) + (balance < 0 ? -4 : 0),
+                   accounts };
+  governorBuild(civ, accounts);
+  civ.lastEnergy = result;
+  return result;
+}
+/* Conquest, secession, and reunion move the buildings with the
+   world (addition: rogue and captive planets keep their infra). */
+function transferInfra(fromCiv, toCiv, planetId) {
+  if (!fromCiv || !toCiv || !fromCiv.infra || !fromCiv.infra[planetId]) return false;
+  ensureInfra(toCiv, planetId);
+  toCiv.infra[planetId] = fromCiv.infra[planetId];
+  delete fromCiv.infra[planetId];
+  return true;
+}
+function energyLineHTML(civ) {
+  const e = civ.lastEnergy;
+  if (!e) return "";
+  const parts = civ.infra ? Object.keys(civ.infra).map(pid => {
+    const p = findWorld(pid);
+    return worldName(pid) + " " + infraUsed(civ.infra[pid]) + "/" + infraCapacity(p, civ.stage);
+  }).join(", ") : "";
+  return "<div class='ms'>Energy: generation " + Math.round(e.gen) + " - demand " + Math.round(e.demand) +
+    " - balance " + (e.balance >= 0 ? "+" : "") + Math.round(e.balance) + " - stored " + Math.round(civ.energyStored || 0) +
+    " - class: <b>" + energyClassLabel(e.gen) + "</b></div>" +
+    (parts ? "<div class='ms'>Infrastructure (used/capacity): " + parts + "</div>" : "") +
+    (civ.energyStalled ? "<div class='ms'>The launch program waits: stored energy is below the " + ENERGY_RULES.launchThreshold + " the First Orbit attempts need.</div>" : "");
+}
+
 function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
   return { id, homePlanetId: planetId, name: identity.name, bannerColor: identity.bannerColor,
            traits: identity.traits.slice(), seed: identity.seed,
@@ -4385,7 +5369,12 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            designs: null, refitQueue: [],
            warTier: 0, securityHighRevs: 0, warTierRevs: 0,
            attempts: 0, launchAttempts: 0, launchT: 0, shipT: 0,
-           scouted: [], drakeComplete: false, contactDone: false };
+           scouted: [], drakeComplete: false, contactDone: false,
+           // Energy + infrastructure (v16): a founding stockpile,
+           // a per-civ bank, the last settlement's accounts, and
+           // built infrastructure keyed by planet.
+           energyStored: ENERGY_RULES.foundingGrant, lastEnergy: null, energyStalled: false,
+           infra: {} };
 }
 function civForHome(planetId) { return civs.find(c => !c.extinct && c.homePlanetId === planetId) || null; }
 function civForPlanet(planetId) {
@@ -4461,7 +5450,19 @@ function planetResources(planetId) {
     foodScore = clamp01(p.atmosphere * 0.6 + p.water * 0.4);
   }
   const sizeScore = clamp01(0.35 + (planetWorldMult(p.seedCount || 3) - 0.7) / 2.3 * 0.65);
-  return clamp01(0.35 * waterScore + 0.30 * foodScore + 0.20 * clamp01(p.atmosphere) + 0.15 * sizeScore);
+  let score = 0.35 * waterScore + 0.30 * foodScore + 0.20 * clamp01(p.atmosphere) + 0.15 * sizeScore;
+  // Land use (v16): paved surface is not forage. Each full
+  // quarter of the planet's capacity built on the surface
+  // trims the resources score by 0.05, to a floor of 0.2 off.
+  const civ = civForPlanet(planetId);
+  if (civ && civ.infra && civ.infra[planetId]) {
+    const cap = infraCapacity(p, civ.stage);
+    if (cap > 0) {
+      const fill = infraSurfaceUsed(civ.infra[planetId]) / cap;
+      score -= Math.min(0.2, 0.05 * (fill / 0.25));
+    }
+  }
+  return clamp01(score);
 }
 function civResources(civ) {
   const parts = [planetResources(civ.homePlanetId)];
@@ -4556,19 +5557,30 @@ function settleCivRevolution(civ) {
   // A rogue child raids the routes it was born on.
   if (civs.some(c => c.rogue && !c.extinct && c.parentCivId === civ.id)) income = Math.round(income * 0.8);
   civ.tradeIncome = Math.round(income);
+  // Energy settles after income and before compliance and
+  // fortitude (v16): a deficit revolution produces at 60
+  // percent, and the bank absorbs the balance either way.
+  const energy = settleEnergy(civ);
+  if (energy.deficit) civ.production = Math.round(civ.production * 0.6);
   const pop0 = totalPop(civ);
   const perCapita = pop0 > 0 ? (civ.production + civ.tradeIncome * 10) / pop0 : 0;
   let drift = perCapita > 1.2 ? 3 : perCapita > 0.6 ? 1 : -3;
   if (civ.securityPct > 10) drift -= (civ.securityPct - 10) * 0.35;
   drift -= Math.min(10, civ.recentDamage * 0.5);
   if (civ.tradeIncome > 0) drift += 1.5;
-  civ.compliance = drakeClamp100(civ.compliance + drift);
+  civ.compliance = drakeClamp100(civ.compliance + drift + energy.complianceDelta);
   const trend = civ.lastTotal > 0 ? (pop0 - civ.lastTotal) / civ.lastTotal : 0;
   const threatLevel = clamp01(Math.max(civ.tension / 100, civ.recentDamage / 12));
   const secAdequacy = threatLevel <= 0.02 ? 0.7 : clamp01((civ.securityPct / 100) / Math.max(0.08, threatLevel));
   const diversity = clamp01(new Set(routes.map(r => r.partnerKey)).size / 3);
-  let fort = 100 * (0.30 * civ.resources + 0.25 * (civ.compliance / 100) +
-                    0.20 * clamp01(0.5 + trend * 4) + 0.15 * secAdequacy + 0.10 * diversity);
+  // Fortitude rebalanced (v16): energy balance joins the
+  // weights at 0.15; resources trim to 0.25, trend to 0.15,
+  // diversity to 0.05. A deficit revolution also pays 5 off
+  // the top, on top of its weak energy term.
+  let fort = 100 * (0.25 * civ.resources + 0.25 * (civ.compliance / 100) +
+                    0.15 * clamp01(0.5 + trend * 4) + 0.15 * secAdequacy + 0.05 * diversity +
+                    0.15 * energy.score);
+  if (energy.deficit) fort -= 5;
   if (civ.traits.includes("Endurers")) fort += 8;
   civ.fortitude = drakeClamp100(Math.round(fort));
   let growth = (civ.fortitude - 45) * 0.06 + (civ.compliance - 50) * 0.03;
@@ -4683,6 +5695,11 @@ function progressStage(civ, growth, anyRoutePaid) {
    vessel holds the sky. */
 function attemptLaunch(civ, roll) {
   if (!civ || civ.extinct || civ.stage !== 2) return null;
+  // The energy gate (v16): attempts only tick while the bank
+  // holds the threshold, and every attempt draws its cost.
+  if ((civ.energyStored || 0) < ENERGY_RULES.launchThreshold) { civ.energyStalled = true; return "waiting"; }
+  civ.energyStalled = false;
+  civ.energyStored -= ENERGY_RULES.launchCost;
   civ.launchAttempts++;
   const r = roll === undefined ? drakeRng() : roll;
   const chance = DRAKE_RULES.launchBase + civ.launchAttempts * DRAKE_RULES.launchPerAttempt;
@@ -4905,6 +5922,11 @@ function launchScout(civ, targetId) {
 function launchColonyShip(civ, targetId) {
   if (!civ || civ.extinct || civ.stage < 3 || !findWorld(targetId)) return null;
   if (!civ.designs || !civ.designs.classes.colony) rollClassDesign(civ, "colony");
+  // A colony ship is the most expensive thing a civilization
+  // flies (v16): the launch draws the cost from the bank,
+  // draining it to zero if the bank runs short rather than
+  // stranding the program entirely.
+  civ.energyStored = Math.max(0, (civ.energyStored || 0) - Math.min(ENERGY_RULES.colonyCost, civ.energyStored || 0));
   return makeShip(civ, "colony", civ.homePlanetId, targetId, "colony");
 }
 function foundColonyHere(civ, targetId) {
@@ -4912,6 +5934,7 @@ function foundColonyHere(civ, targetId) {
   civ.pop = Math.max(0, civ.pop - amount);
   const colony = { planetId: targetId, pop: amount, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount };
   civ.colonies.push(colony);
+  ensureInfra(civ, targetId);
   life.coloniesFounded++;
   if (!life.flag_first_colony) { life.flag_first_colony = 1; unlock("first-colony"); }
   raiseBanner(findWorld(targetId), civ);
@@ -5003,7 +6026,11 @@ function maybeGoRogue(civ, colony, roll) {
   if (routeDistance(civ.homePlanetId, colony.planetId) < 90) return false;
   const share = colonyTradeShare(civ, colony);
   if (share >= DRAKE_RULES.rogueShare) return false;
-  const chance = (DRAKE_RULES.rogueShare - share) * 2.2 + Math.max(0, 50 - civ.compliance) * 0.004;
+  let chance = (DRAKE_RULES.rogueShare - share) * 2.2 + Math.max(0, 50 - civ.compliance) * 0.004;
+  // Energy loyalty (v16): a colony whose deficit the routes
+  // covered this settlement is half as ready to break away.
+  // This evaluation runs after energy settlement by design.
+  if (colony.energyCovered) chance *= 0.5;
   const r = roll === undefined ? drakeRng() : roll;
   if (r >= chance) return false;
   civ.colonies = civ.colonies.filter(c => c !== colony);
@@ -5014,6 +6041,7 @@ function maybeGoRogue(civ, colony, roll) {
       traits: civ.traits.concat(["Breakaway"]), seed: civ.seed + ":rogue:" + colony.planetId },
     civ.genomeRef, currentRev(colony.planetId));
   rogue.pop = colony.pop; rogue.lastTotal = colony.pop;
+  transferInfra(civ, rogue, colony.planetId);   // a rogue keeps its world's buildings (v16)
   rogue.stage = Math.max(2, civ.stage - 1);
   rogue.compliance = Math.max(20, civ.compliance - 15);
   rogue.rogue = true; rogue.parentCivId = civ.id;
@@ -5039,6 +6067,7 @@ function maybeRejoin(civ, roll) {
   const r = roll === undefined ? drakeRng() : roll;
   if (r >= chance) return false;
   parent.colonies.push({ planetId: civ.homePlanetId, pop: civ.pop, foundedRev: currentRev(civ.homePlanetId), foundedSettle: parent.settleCount });
+  transferInfra(civ, parent, civ.homePlanetId);   // the buildings come home too (v16)
   civ.pop = 0; civ.extinct = true; civ.absorbed = true;
   raiseBanner(findWorld(civ.homePlanetId), parent, { silent: true });
   drakeEvent(civ.name + " comes home. Trade made the argument no fleet could, and " + parent.name + " flies one banner again.", true);
@@ -5082,6 +6111,7 @@ function resolveConquest(civ, targetId, roll) {
   if (defender) def = securityPop(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2);
   const planet = findWorld(targetId);
   if (atk > def) {
+    if (defender) transferInfra(defender, civ, targetId);   // conquest takes the infrastructure too (v16)
     if (defender && defender.homePlanetId === targetId) {
       const takenPop = Math.round(defender.pop * 0.5);
       civ.colonies.push({ planetId: targetId, pop: takenPop, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount });
@@ -5521,8 +6551,14 @@ function stepDrake(dt) {
   for (const civ of civs) {
     if (civ.extinct) continue;
     if (civ.stage === 2) {
-      civ.launchT += step;
-      if (civ.launchT >= DRAKE_RULES.launchEvery) { civ.launchT = 0; attemptLaunch(civ); }
+      // The launch clock only ticks on a charged bank (v16):
+      // below the threshold the program waits on energy, and
+      // the panel says so.
+      if ((civ.energyStored || 0) >= ENERGY_RULES.launchThreshold) {
+        civ.energyStalled = false;
+        civ.launchT += step;
+        if (civ.launchT >= DRAKE_RULES.launchEvery) { civ.launchT = 0; attemptLaunch(civ); }
+      } else civ.energyStalled = true;
     }
     if (civ.stage >= 3) {
       civ.shipT += step;
@@ -5571,6 +6607,7 @@ function drakePanelHTML(planetId) {
   h += drakeFactorsHTML(civ);
   h += "<div class='ms'>Population " + totalPop(civ) + " - Working " + Math.round(civ.workingPct) + "% - Security " + Math.round(civ.securityPct) + "%</div>";
   h += "<div class='ms'>Compliance " + Math.round(civ.compliance) + " - Fortitude " + Math.round(civ.fortitude) + " - Resources " + Math.round(civ.resources * 100) + "%</div>";
+  h += energyLineHTML(civ);
   if (civ.compliance < 25 || civ.negGrowthRevs >= 2) {
     h += "<div class='ms' style='color:#ff8f7a'>On the path to extinction: compliance is failing, the working population thins, and births slow. Feed their world, their trade, and their sky.</div>";
   }
@@ -5710,12 +6747,99 @@ const WEATHER_RULES = {
   freezeSol: 10, freezeSustain: 1200, // a cold star, held, deep-freezes
   starPlasma: 4, starDust: -4, starComet: -10   // cosmic stamps on the star itself
 };
+/* ---------- Wind (v16) ----------
+   Wind is a per-scene state of its own: a direction (dirX,
+   -1..1) and a speed (0..~1.6), driven by the pattern machine.
+   Fair is calm, Building raises the speed, fronts (pattern
+   changes) swing the direction, and gusts ride on top as noise.
+   The old scalar weather.wind survives as the speed's mirror,
+   so every v9 reader keeps its meaning. High ground feels
+   more of it (altitude multiplier). Wind moves clouds, slants
+   precipitation, carries vapor, seeds, and leaves, erodes
+   dunes downwind, dries pools faster, drags creatures, and
+   drives two phenomena outright: the blizzard (snow plus a
+   real wind) and the windstorm (a sustained gale in a building
+   sky, force only: it breaks nothing but loose things). */
+const WIND_RULES = {
+  fairTarget: 0.15, buildingTarget: 1.35, overcastTarget: 0.7,
+  precipitatingTarget: 0.95, clearingTarget: 0.3,
+  riseRate: 0.0016,      // speed approach per dt toward a rising target
+  fallRate: 0.0022,      // and toward a falling one
+  gustAmp: 0.18,         // noise on top of the base speed
+  blizzardWind: 0.6,     // the blizzard's primary driver
+  windstormSpeed: 1.2,   // a gale, sustained...
+  windstormSustain: 600, // ...for about ten seconds (dt units)
+  dragSpeed: 0.9         // creatures feel drag past this
+};
+function ensureWindState(w) {
+  if (!w) return { dirX: 1, dirTarget: 1, speed: 0.3, peak: 0.3, gustT: 0, windstormT: 0 };
+  if (!w.windState) {
+    const s = typeof w.wind === "number" ? w.wind : 0.3;
+    w.windState = { dirX: 1, dirTarget: 1, speed: s, peak: s, gustT: 0, windstormT: 0 };
+  }
+  return w.windState;
+}
+function windSpeedOf(w) { const ws = ensureWindState(w || weather); return ws.speed; }
+function windDirXOf(w) { const ws = ensureWindState(w || weather); return ws.dirX; }
+function windPeakOf(w) { const ws = ensureWindState(w || weather); return Math.max(ws.peak, ws.speed); }
+function windAltitudeFactor(x) { return 1 + Math.max(0, altitudeAt(x)) / 120 * 0.8; }
+function windDirectionWord(w) {
+  const d = windDirXOf(w), s = windSpeedOf(w);
+  if (s < 0.08) return "Calm";
+  return d >= 0 ? "Eastward" : "Westward";
+}
+function windStrengthWord(w) {
+  const s = windSpeedOf(w);
+  return s < 0.25 ? "Still" : s < 0.6 ? "Breeze" : s < 1.05 ? "Strong" : "Gale";
+}
+/* Dry wind drinks: high speed over a dry sky raises the
+   evaporation pace; a wet sky's wind does not. */
+function evaporationWindFactor(w) {
+  const ws = ensureWindState(w || weather);
+  let moisture = 0;
+  for (const c of (w || weather).clouds) moisture = Math.max(moisture, c.moisture);
+  return 1 + Math.max(0, ws.speed - 0.4) * (1 - moisture) * 0.8;
+}
+/* Pure: how far a falling drop lands from where it left the
+   cloud, given the wind. The slant in the render and the shift
+   on the ground are this same number. */
+function precipOffsetX(w) { return windDirXOf(w) * windSpeedOf(w) * 14; }
+function stepWind(dt) {
+  const ws = ensureWindState(weather);
+  const targets = { fair: WIND_RULES.fairTarget, building: WIND_RULES.buildingTarget,
+                    overcast: WIND_RULES.overcastTarget, precipitating: WIND_RULES.precipitatingTarget,
+                    clearing: WIND_RULES.clearingTarget };
+  const target = targets[weather.pattern] !== undefined ? targets[weather.pattern] : WIND_RULES.fairTarget;
+  const rate = target > ws.speed ? WIND_RULES.riseRate : WIND_RULES.fallRate;
+  ws.speed += (target - ws.speed) * Math.min(1, rate * dt * 10);
+  // Gusts: noise on top, never below zero, capped at the gale line.
+  ws.gustT = (ws.gustT || 0) + dt;
+  const gust = Math.sin(ws.gustT * 0.05) * WIND_RULES.gustAmp * 0.5 + (Math.random() - 0.5) * 0.01 * dt;
+  ws.speed = Math.max(0, Math.min(1.6, ws.speed + gust * 0.1));
+  // Direction eases toward the front's chosen quarter.
+  ws.dirX += ((ws.dirTarget || 1) - ws.dirX) * Math.min(1, 0.004 * dt);
+  ws.dirX = Math.max(-1, Math.min(1, ws.dirX));
+  // The peak remembers the worst of it, decaying slowly: the
+  // violent phenomena read the peak, not the instant.
+  ws.peak = Math.max(ws.speed, (ws.peak || 0) - dt * 0.0004);
+  weather.wind = ws.speed;
+  // The windstorm watch: a sustained gale in a building sky.
+  if (weather.pattern === "building" && ws.speed >= WIND_RULES.windstormSpeed && !weather.event) {
+    ws.windstormT = (ws.windstormT || 0) + dt;
+    if (ws.windstormT >= WIND_RULES.windstormSustain) {
+      ws.windstormT = 0;
+      startWeatherEvent("windstorm", { force: true });
+    }
+  } else ws.windstormT = Math.max(0, (ws.windstormT || 0) - dt * 0.5);
+  return ws;
+}
 function freshWeather() {
   return { vapor: [], clouds: [], skyVapor: 0, lastVaporX: 0, fx: [],
            event: null, tornado: null, witnessed: {},
            snowCover: 0, wind: 0.3, rainAcc: 0, meltAcc: 0, looseT: 0,
            checkT: 0, solHighT: 0, solLowT: 0, flareCool: 0,
            deepFreeze: false, flashT: 0,
+           windState: { dirX: 1, dirTarget: 1, speed: 0.3, peak: 0.3, gustT: 0, windstormT: 0 },
            // Pattern weather (v10): the day clock and the pattern
            // state machine ride the same per-scene weather state.
            pattern: "fair", patternT: 0, dayT: 0 };
@@ -5730,7 +6854,7 @@ function resetWeatherForTest() { weather = freshWeather(); }
 function evaporationApplies(pool, sol) {
   return !!pool && pool.mat === "water" &&
     (typeof sol === "number" ? sol : solValue) >= WEATHER_RULES.evapSolMin &&
-    macroBodyVolume(pool) >= WEATHER_RULES.evapPoolMinVol;
+    poolBodyCount(pool) >= WEATHER_RULES.evapPoolMinVol;
 }
 /* Pure: loose single drops evaporate as a crowd, at a higher sol
    and only when enough of them are loose in the scene. */
@@ -5746,31 +6870,62 @@ function spawnVapor(x, y, n) {
                          seed: Math.random() * 6.28 });
   }
 }
-/* One point of a pool's water leaves as vapor. Returns the volume
-   left (0 means the pool is gone from the world). */
+/* One point of a pool's water leaves as vapor. Returns the
+   volume left (0 means the pool is gone from the world). A
+   cluster loses a MEMBER, never a slice of a sphere (v16); a
+   legacy volume body loses a point of volume, as it always has. */
 function evaporatePoolUnit(b) {
   if (!bodies.includes(b)) return 0;
-  b.volume = macroBodyVolume(b) - 1;
   life.evaporations++;
   spawnVapor(b.x, b.y - b.r, 3);
+  if (b.clusterId && b.clusterSize >= 2 && macroBodyVolume(b) <= 1) {
+    const left = b.clusterSize - 1, cid = b.clusterId;
+    bodies = bodies.filter(x => x !== b);
+    for (const m of bodies) if (m.clusterId === cid) {
+      m.clusterSize = left;
+      if (left < 2) { m.clusterId = null; m.clusterSize = 1; if (m.form === "pool") m.form = null; }
+    }
+    if (typeof syncProgress === "function") syncProgress();
+    return left;
+  }
+  b.volume = macroBodyVolume(b) - 1;
   if (b.volume <= 0) { bodies = bodies.filter(x => x !== b); return 0; }
   if (b.volume < 2) { b.form = null; b.r = waterRadius(1); b.mass = MATERIALS.water.mass; }
   else { b.r = waterRadius(b.volume); b.mass = MATERIALS.water.mass * b.volume; }
   if (typeof syncProgress === "function") syncProgress();
   return b.volume;
 }
+/* Grow a pool by one point of water: a new linked drop beside
+   a cluster, or a point of volume on a legacy body (v16). */
+function growPoolUnit(p) {
+  if (!p) return null;
+  if (p.clusterId && p.clusterSize >= 2 && macroBodyVolume(p) <= 1) {
+    const b = makeMacroBody("water", wrapWorldX(p.x + p.r * 1.2), Math.max(p.r, p.y - 1), 0, 0);
+    b.clusterId = p.clusterId; b.clusterSize = p.clusterSize + 1;
+    b.freshAge = poolFreshAge(p); b.clusterFreshAge = b.freshAge; b.form = "pool";
+    bodies.push(b);
+    for (const m of bodies) if (m.clusterId === p.clusterId) m.clusterSize = b.clusterSize;
+    return b;
+  }
+  p.volume = macroBodyVolume(p) + 1;
+  if (p.volume >= 2) p.form = "pool";
+  p.r = waterRadius(p.volume); p.mass = MATERIALS.water.mass * p.volume;
+  return p;
+}
 function stepEvaporation(dt, sol) {
   if (sol >= WEATHER_RULES.evapSolMin) {
     const pace = solFactor("evap", sol);
-    for (const b of [...bodies]) {
-      if (!evaporationApplies(b, sol)) { if (b) b.evapT = 0; continue; }
+    // One evaporation clock per pool cluster (v16), kept on its
+    // representative; the dry wind leans on the pace (v16).
+    for (const b of poolRepresentatives(bodies)) {
+      if (!evaporationApplies(b, sol)) { b.evapT = 0; continue; }
       // The zone's climate leans on the pace (Climate, v10): arid
       // air drinks faster, humid air holds its water.
-      b.evapT = (b.evapT || 0) + dt * pace * climateFactorAt("evap", b.x);
+      b.evapT = (b.evapT || 0) + dt * pace * climateFactorAt("evap", b.x) * evaporationWindFactor();
       if (b.evapT >= WEATHER_RULES.evapInterval) { b.evapT = 0; evaporatePoolUnit(b); }
     }
   }
-  const loose = bodies.filter(b => b.mat === "water" && macroBodyVolume(b) < 2);
+  const loose = bodies.filter(b => b.mat === "water" && poolBodyCount(b) < 2);
   if (looseEvaporationApplies(loose.length, sol)) {
     weather.looseT += dt * solFactor("evap", sol);
     if (weather.looseT >= WEATHER_RULES.evapInterval) {
@@ -5790,7 +6945,8 @@ function stepVapor(dt) {
   const keep = [];
   for (const m of weather.vapor) {
     m.y -= WEATHER_RULES.vaporRise * m.vy * dt * 2;
-    m.x += (m.vx + Math.sin(frame * 0.02 + m.seed) * 0.15) * dt;
+    // Vapor motes travel with the wind before they coalesce (v16).
+    m.x += (m.vx + Math.sin(frame * 0.02 + m.seed) * 0.15 + windDirXOf(weather) * windSpeedOf(weather) * 0.3) * dt;
     if (m.y <= skyY) {
       weather.skyVapor++;
       weather.lastVaporX = m.x;
@@ -5832,6 +6988,7 @@ const PHENOMENA = [
   { id: "hail", name: "Hail", needsText: "a loaded cloud in cold air" },
   { id: "snow", name: "Snow", needsText: "a moist cloud in freezing air" },
   { id: "blizzard", name: "Blizzard", needsText: "snow with a violent wind behind it" },
+  { id: "windstorm", name: "Windstorm", needsText: "a gale sustained in a building sky: force only, it breaks nothing but loose things" },
   { id: "tornado", name: "Tornado", needsText: "a saturated cloud under a fierce sol: extreme instability" },
   { id: "hurricane", name: "Hurricane", needsText: "a saturated cloud under the fiercest sol, sustained" }
 ];
@@ -5872,6 +7029,13 @@ function setPattern(p) {
   if (weather.pattern === p) return weather.pattern;
   weather.pattern = p;
   weather.patternT = 0;
+  // A front swings the wind (v16): when the sky turns toward
+  // building, overcast, or precipitation, the wind picks a new
+  // quarter, and eases around to it in stepWind.
+  if (p === "building" || p === "overcast" || p === "precipitating") {
+    const ws = ensureWindState(weather);
+    ws.dirTarget = Math.random() < 0.45 ? -(ws.dirTarget || 1) : (ws.dirTarget || 1);
+  }
   return p;
 }
 /* The pattern's own precipitation: what falls is decided by the
@@ -5943,7 +7107,8 @@ function currentConditions() {
   const temp = parseFloat(ui.temp.value);
   const phase = dayPhaseAt(weather.dayT || 0);
   return { moisture, temp, tempEff: temp + phase.tempBias, sol: solValue,
-           wind: weather.wind, clouds: weather.clouds.length, skyVapor: weather.skyVapor,
+           wind: windSpeedOf(weather), windPeak: windPeakOf(weather), windDir: windDirXOf(weather),
+           clouds: weather.clouds.length, skyVapor: weather.skyVapor,
            pattern: weather.pattern || "fair", phase: phase.id };
 }
 /* Pure: can this phenomenon happen under these conditions? Every
@@ -5960,9 +7125,16 @@ function phenomenonReady(kind, cond) {
     case "lightningstorm": return c.sol >= 75 && c.moisture >= 0.4;
     case "hail": return c.moisture >= 0.6 && t <= 25;
     case "snow": return c.moisture >= 0.5 && t <= 10;
-    case "blizzard": return c.moisture >= 0.5 && t <= 10 && c.wind >= 0.6;
-    case "tornado": return c.moisture >= 0.85 && c.sol >= 80;
-    case "hurricane": return c.moisture >= 0.95 && c.sol >= 85;
+    case "blizzard": return c.moisture >= 0.5 && t <= 10 && c.wind >= WIND_RULES.blizzardWind;
+    // Wind-peak paths (v16): a sky that has already screamed
+    // once needs a little less moisture and sol to do it again.
+    // The windPeak falls back to the plain wind when a crafted
+    // condition carries no peak, so the v9 thresholds stand.
+    case "tornado": return (c.moisture >= 0.85 && c.sol >= 80) ||
+      (c.moisture >= 0.8 && c.sol >= 75 && (c.windPeak !== undefined ? c.windPeak : c.wind) >= 1.1);
+    case "hurricane": return (c.moisture >= 0.95 && c.sol >= 85) ||
+      (c.moisture >= 0.9 && c.sol >= 80 && (c.windPeak !== undefined ? c.windPeak : c.wind) >= 1.3);
+    case "windstorm": return c.pattern === "building" && c.wind >= WIND_RULES.windstormSpeed;
   }
   return false;
 }
@@ -5973,8 +7145,12 @@ function weatherStateOf(id) {
   if (id === "clouds") return (weather.skyVapor > 0 || weather.vapor.length > 0) ? "possible" : "locked";
   return phenomenonReady(id) ? "possible" : "locked";
 }
+function windLineHTML() {
+  const arrow = windSpeedOf(weather) < 0.08 ? "" : (windDirXOf(weather) >= 0 ? " →" : " ←");
+  return "<div class='ms'>Wind: <b>" + windDirectionWord(weather) + "</b> - " + windStrengthWord(weather) + arrow + "</div>";
+}
 function weatherListHTML() {
-  return weatherPatternLine() + climateListHTML() + PHENOMENA.map(p => {
+  return weatherPatternLine() + windLineHTML() + climateListHTML() + PHENOMENA.map(p => {
     const st = weatherStateOf(p.id);
     const tag = st === "witnessed" ? "Witnessed" : (st === "possible" ? "Possible" : "Locked");
     const right = st === "witnessed" ? "Seen in this world; it can return when its conditions gather"
@@ -5996,6 +7172,7 @@ function witnessWeather(kind) {
   if (kind === "clouds") { life.flag_first_cloud = 1; unlock("first-cloud"); }
   else if (kind === "rain") { life.flag_first_rain = 1; unlock("first-rain"); }
   else if (kind === "blizzard") { life.flag_blizzard = 1; unlock("deep-freeze"); }
+  else if (kind === "windstorm") { life.flag_windstorm = 1; }
   if (kind === "thunderstorm" || kind === "lightningstorm" || kind === "tornado" || kind === "hurricane") {
     life.flag_storm_witness = 1; unlock("storm-witness");
   }
@@ -6006,7 +7183,8 @@ function witnessWeather(kind) {
 /* Is the weather dangerous right now? Creature AI reads this to
    put shelter ahead of every other need. */
 function weatherDanger() {
-  return !!(weather.event && (weather.event.kind === "blizzard" || weather.event.kind === "tornado" || weather.event.kind === "hurricane"));
+  return !!(weather.event && (weather.event.kind === "blizzard" || weather.event.kind === "tornado" || weather.event.kind === "hurricane")) ||
+    windSpeedOf(weather) >= WIND_RULES.windstormSpeed;   // a gale is shelter weather too (v16)
 }
 /* A creature counts as sheltered while it stands in the footprint
    of a standing shelter (the throttled lifeShelter detection). */
@@ -6016,9 +7194,9 @@ function creatureSheltered(c) {
 
 /* ----- Events ----- */
 const WEATHER_EVENT_DUR = { rain: 600, thunderstorm: 540, lightningstorm: 540, hail: 420,
-                            snow: 720, blizzard: 540, tornado: 1500, hurricane: 3000 };
+                            snow: 720, blizzard: 540, tornado: 1500, hurricane: 3000, windstorm: 480 };
 const WEATHER_EVENT_CHANCE = { rain: 0.5, thunderstorm: 0.3, lightningstorm: 0.3, hail: 0.3,
-                               snow: 0.35, blizzard: 0.25, tornado: 0.12, hurricane: 0.08 };
+                               snow: 0.35, blizzard: 0.25, tornado: 0.12, hurricane: 0.08, windstorm: 0.2 };
 const WEATHER_EVENT_ORDER = ["hurricane", "tornado", "thunderstorm", "blizzard", "hail", "snow", "lightningstorm", "rain"];
 const WEATHER_EVENT_LINES = {
   rain: "Rain. The clouds let go, and the pools drink deep.",
@@ -6028,7 +7206,8 @@ const WEATHER_EVENT_LINES = {
   snow: "Snow. The world goes quiet and white.",
   blizzard: "Blizzard. Wind and whiteout: everything living needs shelter, now.",
   tornado: "Tornado. The sky reaches down and takes hold of the ground.",
-  hurricane: "Hurricane. The storm of storms has come to stay a while."
+  hurricane: "Hurricane. The storm of storms has come to stay a while.",
+  windstorm: "Windstorm. No rain, no snow: just the wind, arriving all at once and staying."
 };
 /* Start an event, if the sky allows it. Tests may force one;
    the engine itself never forces. Starting is what witnesses a
@@ -6072,15 +7251,12 @@ function maybeStartWeather() {
    fresh again, and when no pool can hold more, the rain gathers a
    new one on the ground. */
 function addRainWater() {
-  const pools = bodies.filter(b => b.mat === "water");
-  for (const p of pools) if (macroBodyVolume(p) >= 2) p.freshAge = Math.max(0, (p.freshAge || 0) - 500);
-  const growable = pools.filter(p => macroBodyVolume(p) < MACRO_RULES.waterMergeMaxVol);
+  const pools = poolRepresentatives(bodies);
+  for (const p of pools) adjustPoolFreshAge(p, -500);
+  const growable = pools.filter(p => poolBodyCount(p) < MACRO_RULES.waterMergeMaxVol);
   if (growable.length) {
     const p = growable[Math.floor(Math.random() * growable.length)];
-    p.volume = macroBodyVolume(p) + 1;
-    if (p.volume >= 2) p.form = "pool";
-    p.r = waterRadius(p.volume); p.mass = MATERIALS.water.mass * p.volume;
-    return p;
+    return growPoolUnit(p);
   }
   weather.rainAcc++;
   if (weather.rainAcc >= 3) {
@@ -6100,6 +7276,14 @@ function lightningStrike(x) {
   const floorY = groundY(x), R = WEATHER_RULES.strikeRadius;
   flashes.push({ x, y: floorY - 70, r: 26, life: 1 });
   weather.flashT = 6;
+  // The strike leaves a plasma core (addition 3): a breath of
+  // vapor flash-heated past ionization at the strike point,
+  // dangerous and brief.
+  if (bodies.length < MAXB) {
+    const core = makeMacroBody("vapor", x, Math.max(10, floorY - 26), 0, -0.2);
+    depositHeat(core, 430);
+    bodies.push(core);
+  }
   const out = { x, treeHit: false, creatureHit: false, rockHit: false };
   for (const tr of [...trees]) {
     if (Math.abs(tr.x - x) <= R) { uprootTree(tr, "impact"); out.treeHit = true; break; }
@@ -6209,9 +7393,12 @@ function stepWeatherEvent(dt) {
     pushFx("snow", dt * (kind === "blizzard" ? 3 : 1.6));
     if (kind === "snow") {
       // Snow gathers wind as it falls; given a violent wind, a
-      // snow event turns blizzard while it runs.
-      weather.wind = Math.min(1, weather.wind + 0.002 * dt);
-      if (weather.wind >= 0.6 && Math.random() < 0.01 * dt) {
+      // snow event turns blizzard while it runs. The wind term
+      // is the blizzard's PRIMARY driver now (v16): no wind, no
+      // blizzard, however cold the snow.
+      const ws = ensureWindState(weather);
+      ws.speed = Math.min(1.6, ws.speed + 0.002 * dt); weather.wind = ws.speed;
+      if (ws.speed >= WIND_RULES.blizzardWind && Math.random() < 0.01 * dt) {
         weather.event = null;
         return startWeatherEvent("blizzard", { force: true });
       }
@@ -6230,6 +7417,29 @@ function stepWeatherEvent(dt) {
     // Violent wind shoves everything light enough to move.
     for (const b of bodies) if (b.mass <= 1 && b.form !== "dune") b.vx += ev.windDir * 0.03 * dt;
   }
+  if (kind === "windstorm") {
+    // Force only (v16): the windstorm breaks nothing. It strips
+    // leaves, scatters loose grains downwind, and shoves light
+    // bodies; settled and heavy things simply endure it.
+    const dir = windDirXOf(weather), spd = windSpeedOf(weather);
+    for (const b of bodies) {
+      if (b.settled) continue;
+      if (b.mass <= 1.2 && b.form !== "dune") b.vx += dir * 0.05 * dt * bodyMobility(b);
+      else if ((b.mat === "sand" || b.mat === "snow") && b.form === null) b.vx += dir * 0.03 * dt;
+    }
+    ev.hailT += dt;
+    if (ev.hailT >= 30) {
+      ev.hailT = 0;
+      for (const tr of trees) {
+        if (tr.leaves > 0.05) {
+          tr.leaves = Math.max(0, tr.leaves - 0.15);
+          spawnBody("leaf", tr.x + (Math.random() - 0.5) * 16, tr.y - 20, dir * spd * 1.5, 0.3);
+          break;
+        }
+      }
+    }
+    pushFx("snow", dt * 0.4);   // dust and grit, drawn as pale motes
+  }
   if (kind === "tornado") stepTornado(dt);
   if (ev.t >= ev.dur) {
     weather.event = null;
@@ -6246,9 +7456,12 @@ function pushFx(kindFx, n) {
   const count = whole + (Math.random() < frac ? 1 : 0);
   for (let i = 0; i < count; i++) {
     if (weather.fx.length > 320) return;
+    // Precipitation slants with the wind (v16): the vx below is
+    // the slant, and the landing shift is precipOffsetX of the
+    // same wind, so the eye and the ground agree.
     weather.fx.push({ kind: kindFx, x: Math.random() * macroWorldW(), y: -6 - Math.random() * 30,
                       vy: kindFx === "rain" ? 9 + Math.random() * 4 : 1.1 + Math.random() * 0.9,
-                      vx: kindFx === "rain" ? -1.2 : (Math.random() - 0.5) * 0.8 });
+                      vx: kindFx === "rain" ? -1.2 + precipOffsetX(weather) * 0.12 : (Math.random() - 0.5) * 0.8 + precipOffsetX(weather) * 0.06 });
   }
 }
 function stepFx(dt) {
@@ -6324,8 +7537,17 @@ function stepWeather(dt) {
   // The day turns (Pattern Weather, v10): dawn, day, dusk, night.
   weather.dayT = (weather.dayT || 0) + dt;
   if (weather.pattern === undefined) { weather.pattern = "fair"; weather.patternT = 0; }
-  // The wind wanders; storms gather it up.
-  weather.wind = Math.max(0, Math.min(1, weather.wind + (Math.random() - 0.48) * 0.004 * dt));
+  // The wind is the pattern's creature now (v16): stepWind
+  // drives speed and direction, mirrors the scalar, and watches
+  // for the windstorm's sustained gale.
+  stepWind(dt);
+  // Rain washes settles loose, slowly (addition 2).
+  if (weather.event && (weather.event.kind === "rain" || weather.event.kind === "thunderstorm" || weather.event.kind === "hurricane")) {
+    for (const b of bodies) if (b.settled) {
+      b.erodeT = (b.erodeT || 0) + dt * 0.5;
+      if (b.erodeT >= SETTLE_RULES.rainErodeTime) breakSettle(b);
+    }
+  }
   stepEvaporation(dt, sol);
   stepVapor(dt);
   // The climates re-derive every few seconds of weather, and at
@@ -6334,7 +7556,8 @@ function stepWeather(dt) {
   terrain.climateT = (terrain.climateT === undefined ? -1 : terrain.climateT) + dt;
   if (terrain.climateT < 0 || terrain.climateT >= 240) { terrain.climateT = 0; refreshClimates(); }
   for (const c of weather.clouds) {
-    c.x += c.drift * dt;
+    // Clouds ride the wind and gather downwind (v16).
+    c.x += (c.drift + windDirXOf(weather) * windSpeedOf(weather) * 0.35 * windAltitudeFactor(c.x)) * dt;
     if (c.x < -c.w) c.x = macroWorldW() + 10;
     if (c.x > macroWorldW() + c.w) c.x = -10;
   }
@@ -6394,8 +7617,12 @@ function stepWeather(dt) {
    celebration waits as the single pending one and fires when the
    sky calms; celebrations never chain (achievements earned BY a
    celebration's weather queue the same way, one deep at most). */
-const CELEBRATION_WEIGHTS = [["rain", 30], ["cloudbloom", 20], ["snow", 15], ["thunderstorm", 15],
-                             ["hail", 10], ["lightningstorm", 5], ["blizzard", 3], ["tornado", 2], ["hurricane", 1]];
+/* Windstorm joins at low weight in v16, paid for out of rain's
+   share so the total stays 101 and every earlier pick boundary
+   stands; it sits before the hurricane so the rarest sky keeps
+   its exact threshold. */
+const CELEBRATION_WEIGHTS = [["rain", 28], ["cloudbloom", 20], ["snow", 15], ["thunderstorm", 15],
+                             ["hail", 10], ["lightningstorm", 5], ["blizzard", 3], ["tornado", 2], ["windstorm", 2], ["hurricane", 1]];
 let celebrationPending = false, celebrationBusy = false;
 /* Pure: can this celebration kind fall in this world right now?
    Only snow asks anything of the world: some cold, somewhere. */
@@ -7354,6 +8581,11 @@ function renderPlanetInfo() {
   // and the lock button only ever shows for an unlocked world,
   // armed with its confirm wording after the first click.
   if (p.ecosphereLocked) text.textContent += " - Ecosphere locked";
+  // Infrastructure on the planet's own line (v16).
+  const pCiv = civForPlanet(p.id);
+  if (pCiv && pCiv.infra && pCiv.infra[p.id]) {
+    text.textContent += " - Infrastructure " + infraUsed(pCiv.infra[p.id]) + "/" + infraCapacity(p, pCiv.stage);
+  }
   if (lockBtn) {
     lockBtn.style.display = p.ecosphereLocked ? "none" : "";
     lockBtn.textContent = lockConfirmId === p.id ? "Confirm lock-in: this cannot be undone" : "Lock In Ecosphere";
@@ -7678,6 +8910,17 @@ function drawQuantum() {
   beginCamera("quantum");
   drawFlashes();
   for (const e of qparts) {
+    if (densityGhosted(e, "quantum")) {
+      // Ghosted (Density lens): soft and faint, a blurred halo
+      // with a whisper of a core. The particle itself is
+      // untouched; only its light is turned down.
+      ctx.globalAlpha = 0.10;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 3.1, 0, 6.29); ctx.fillStyle = e.color; ctx.fill();
+      ctx.globalAlpha = 0.16;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 1.4, 0, 6.29); ctx.fill();
+      ctx.globalAlpha = 1;
+      continue;
+    }
     ctx.globalAlpha = 0.22;
     ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 2.3, 0, 6.29); ctx.fillStyle = e.color; ctx.fill();
     ctx.globalAlpha = 1;
@@ -7727,6 +8970,14 @@ function drawParticle() {
     if (ui.labels.checked) { ctx.fillStyle = "#9db0c6"; ctx.font = "11px Inter,sans-serif"; ctx.fillText("black hole", h.x + h.r + 6, h.y); }
   }
   for (const p of particles) {
+    if (densityGhosted(p, "particle")) {
+      ctx.globalAlpha = 0.10;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 2.6, 0, 6.29); ctx.fillStyle = p.color; ctx.fill();
+      ctx.globalAlpha = 0.16;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 1.3, 0, 6.29); ctx.fill();
+      ctx.globalAlpha = 1;
+      continue;
+    }
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.29); ctx.fillStyle = p.color; ctx.fill();
     if (p.charge > 0) { ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.font = "bold 8px Inter"; ctx.fillText("+", p.x - 2, p.y + 3); }
     if (p.charge < 0) { ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.font = "bold 8px Inter"; ctx.fillText("-", p.x - 2, p.y + 3); }
@@ -7759,9 +9010,22 @@ function drawMolecular() {
   drawBackground();
   beginCamera("molecular");
   ctx.lineWidth = 3; ctx.strokeStyle = "rgba(201,212,227,0.75)";
-  for (const b of bonds) { ctx.beginPath(); ctx.moveTo(b.a.x, b.a.y); ctx.lineTo(b.b.x, b.b.y); ctx.stroke(); }
+  for (const b of bonds) {
+    // A bond to a ghosted atom ghosts too (Density lens).
+    ctx.globalAlpha = (densityGhosted(b.a, "molecular") || densityGhosted(b.b, "molecular")) ? 0.15 : 1;
+    ctx.beginPath(); ctx.moveTo(b.a.x, b.a.y); ctx.lineTo(b.b.x, b.b.y); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
   drawFlashes();
   for (const a of atoms) {
+    if (densityGhosted(a, "molecular")) {
+      ctx.globalAlpha = 0.10;
+      ctx.beginPath(); ctx.arc(a.x, a.y, a.r * 2.2, 0, 6.29); ctx.fillStyle = a.color; ctx.fill();
+      ctx.globalAlpha = 0.16;
+      ctx.beginPath(); ctx.arc(a.x, a.y, a.r * 1.25, 0, 6.29); ctx.fill();
+      ctx.globalAlpha = 1;
+      continue;
+    }
     ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, 6.29); ctx.fillStyle = a.color; ctx.fill();
     ctx.fillStyle = "rgba(4,10,20,0.8)"; ctx.font = "bold " + Math.max(8, a.r) + "px Inter,sans-serif";
     ctx.textAlign = "center"; ctx.fillText(a.elem, a.x, a.y + a.r * 0.38); ctx.textAlign = "left";
@@ -7822,8 +9086,53 @@ function drawMacro() {
     ctx.textAlign = "left";
   }
   drawFlashes();
+  // Connected clusters draw as ONE mass first (v16): thick
+  // connecting fill along every link, so no gap of background
+  // shows between linked particles, and a liquid cluster wears
+  // an animated surface wave along its top members. The
+  // per-particle discs and the world-space texture then land
+  // on top of the fill.
+  for (const c of poolClusters(bodies)) {
+    ctx.strokeStyle = poolIsStagnant(c.representative) ? "#5f9e4e" : MATERIALS.water.color;
+    ctx.globalAlpha = 0.55; ctx.lineCap = "round";
+    for (let i = 0; i < c.members.length; i++) {
+      for (let j = i + 1; j < c.members.length; j++) {
+        const a = c.members[i], b2 = c.members[j];
+        if (Math.hypot(wrappedBodyDx(a, b2), b2.y - a.y) > matterLinkDistance(a, b2, "water")) continue;
+        ctx.lineWidth = Math.min(a.r, b2.r) * 1.55;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(a.x + wrappedBodyDx(a, b2), b2.y); ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+    // The surface wave: a bright sine riding the cluster's top.
+    const top = c.members.reduce((m, x) => (x.y < m.y ? x : m), c.members[0]);
+    ctx.strokeStyle = "rgba(190,230,255,0.75)"; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let k = 0; k <= 10; k++) {
+      const wx = top.x - top.r * 1.6 + (k / 10) * top.r * 3.2;
+      const wy = top.y - top.r * 0.85 + Math.sin(frame * 0.25 + k * 1.1 + top.wobble) * 1.3;
+      if (k === 0) ctx.moveTo(wx, wy); else ctx.lineTo(wx, wy);
+    }
+    ctx.stroke();
+    // Beaded clusters (surface tension, addition 3) pull into
+    // one round bead over their centroid.
+    if (c.count < FLUID_RULES.beadMax) {
+      ctx.globalAlpha = 0.5; ctx.fillStyle = MATERIALS.water.color;
+      ctx.beginPath(); ctx.arc(c.x, c.y, MATERIALS.water.r * Math.sqrt(c.count) * 0.95, 0, 6.29); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
   for (const b of bodies) {
     ctx.save(); ctx.translate(b.x, b.y);
+    if (b.plasma) {
+      // Plasma (addition 3): a bright core in a violent halo.
+      const g = ctx.createRadialGradient(0, 0, 1, 0, 0, b.r * 3.2);
+      g.addColorStop(0, "rgba(255,255,240,0.95)"); g.addColorStop(0.35, "rgba(150,200,255,0.55)"); g.addColorStop(1, "rgba(120,80,255,0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, b.r * 3.2, 0, 6.29); ctx.fill();
+      ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(0, 0, b.r * 0.62, 0, 6.29); ctx.fill();
+      ctx.restore();
+      continue;
+    }
     if (b.mat === "soil") {
       // Soil: a flat soft mound that sits on the ground, wider than
       // it is tall, with darker speckles worked through it.
@@ -7904,6 +9213,33 @@ function drawMacro() {
       }
       else if (b.mat === "boulder") { ctx.fillStyle = "rgba(0,0,0,0.28)"; ctx.beginPath(); ctx.arc(-b.r * 0.3, -b.r * 0.2, b.r * 0.28, 0, 6.29); ctx.fill(); ctx.beginPath(); ctx.arc(b.r * 0.35, b.r * 0.3, b.r * 0.2, 0, 6.29); ctx.fill(); }
       else if (b.mat !== "sand") { ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.beginPath(); ctx.arc(-b.r * 0.32, -b.r * 0.32, b.r * 0.2, 0, 6.29); ctx.fill(); }
+    }
+    // Connected texture (addition 2): grain sampled in WORLD
+    // space with the cluster's phase, so the pattern runs
+    // continuous across linked particles: the speckle that
+    // leaves this disc's edge is the same field its neighbor
+    // samples. Sand and soil speckle, rock shows strata bands,
+    // wood shows fiber lines, all from the one sampler.
+    if (["sand", "soil", "snow", "rock", "boulder", "wood", "ice"].includes(b.mat)) {
+      const phase = patternPhaseFor(b);
+      ctx.fillStyle = b.mat === "snow" || b.mat === "ice" ? "rgba(120,170,220,0.35)" : "rgba(24,16,8,0.4)";
+      for (let ox = -b.r + 3; ox < b.r; ox += 6) {
+        for (let oy = -b.r + 3; oy < b.r; oy += 6) {
+          if (ox * ox + oy * oy > b.r * b.r * 0.8) continue;
+          const v = patternValueAt(b.x + ox, b.y + oy, phase);
+          if (b.mat === "rock" || b.mat === "boulder") { if (Math.abs(((b.y + oy) % 9)) > 2.2) continue; }
+          else if (v < 0.45) continue;
+          ctx.beginPath(); ctx.arc(ox, oy, b.mat === "wood" ? 1.1 : 1.4, 0, 6.29); ctx.fill();
+        }
+      }
+    }
+    // Settled reads denser and darker (addition 2); compacted
+    // soil darker still.
+    if (b.settled || b.compacted) {
+      ctx.globalAlpha = b.compacted ? 0.30 : 0.18;
+      ctx.fillStyle = "#060a12";
+      ctx.beginPath(); ctx.arc(0, 0, b.r, 0, 6.29); ctx.fill();
+      ctx.globalAlpha = 1;
     }
     ctx.restore();
     if (ui.labels.checked) {
@@ -8081,7 +9417,10 @@ function drawPlant(tr) {
 function drawTree(tr) {
   if (tr.kind && tr.kind !== "tree") { drawPlant(tr); return; }
   const hgt = 12 + tr.growth * 42;
-  const swayX = Math.sin(frame * 0.03 + tr.sway) * (1 + tr.stage * 0.8);
+  // Trees sway in the wind (v16): the idle sway plus a lean
+  // downwind that grows with the gale.
+  const swayX = Math.sin(frame * 0.03 + tr.sway) * (1 + tr.stage * 0.8) +
+    windDirXOf(weather) * windSpeedOf(weather) * 3.2;
   const topX = tr.x + swayX, topY = tr.y - hgt;
   ctx.strokeStyle = "#7a4e26"; ctx.lineWidth = 2.5 + tr.stage * 1.6;
   ctx.beginPath(); ctx.moveTo(tr.x, tr.y + 2); ctx.quadraticCurveTo(tr.x + swayX * 0.4, tr.y - hgt * 0.55, topX, topY); ctx.stroke();
@@ -8244,12 +9583,14 @@ function loop(t) {
   else if (view === "macro") drawMacro();
   else if (view === "planetary") drawPlanetary();
   else drawQuantum();
+  drawBrushRing();   // the cursor's footprint rides on top of every view (v16)
   if ((frame++ & 7) === 0) {
     if (view === "particle") ui.hud.textContent = particles.length + " particles - " + Math.round(fps) + " fps - " +
       stats.collisions + " collisions - " + stats.annihilations + " annihilations - " + points() + " pts";
     else if (view === "molecular") ui.hud.textContent = atoms.length + " atoms - " + bonds.length + " bonds - " +
       life.moleculesBuilt + " molecules built - " + Math.round(fps) + " fps - " + points() + " pts";
     else if (view === "macro") ui.hud.textContent = bodies.length + " bodies - " + trees.length + " trees - " + creatures.length + " creatures - " +
+      "wind " + (windSpeedOf(weather) < 0.08 ? "calm" : (windDirXOf(weather) >= 0 ? "→" : "←")) + " " + windStrengthWord(weather).toLowerCase() + " - " +
       life.bodiesBroken + " broken - " + Math.round(fps) + " fps - " + points() + " pts";
     else if (view === "planetary") ui.hud.textContent = planets.length + (planets.length === 1 ? " planet" : " planets") +
       (moons.length ? " - " + moons.length + (moons.length === 1 ? " moon" : " moons") : "") +
@@ -8277,10 +9618,115 @@ function updateTerrainReadout() {
     Math.round(wx).toLocaleString("en-US") + " m of " + macroWorldW().toLocaleString("en-US") + " m";
 }
 
+/* ---------- The brush ring: the footprint at the cursor (v16) ----------
+   Every brush-like tool shows its CURRENT effective radius as a
+   ring at the pointer, drawn on the canvas overlay pass each
+   frame at the live pointer position. The radius is in world
+   units from brushRadiusFor (the same numbers the tools
+   themselves use) and is scaled through the view's camera, so
+   the ring grows and shrinks with zoom and rides the Macro
+   plane scroll exactly like the world under it. The slider is
+   read fresh every frame, so a size change shows on the next
+   frame. Style follows the tool family: placement brushes get
+   a soft filled tint, removal tools (eraser, break bonds,
+   uproot, the cosmic eraser) get a dashed ring, and the
+   terrain brushes get a double ring; the color is the selected
+   item's own bank color. The ring hides when the pointer
+   leaves the canvas, when the game screen is not the active
+   screen, and while any overlay (bank, menu, welcome, story
+   cards) is open. It is pure canvas paint: it intercepts no
+   input and the simulation never reads it. Tools without a
+   size control still show their fixed radius: terrain brushes
+   use TERRAIN_RULES.brushRadius, uproot its 32px reach, the
+   black hole its own radius, and the cosmic stamps a fixed
+   point-stamp footprint (which widens to an anomaly's scrub
+   reach while the pointer is over one). */
+const RING_OVERLAY_IDS = ["bankOverlay", "menuLayer", "welcomeOverlay", "checkpointOverlay", "completeOverlay", "anomalyOverlay"];
+function brushRadiusFor(v, item, pWorld) {
+  v = v || view;
+  item = item || currentItem();
+  if (!item) return 0;
+  const b = parseFloat(ui.brush.value) || 14;
+  if (v === "planetary" && pWorld) {
+    // Scrubbing is the one radius-based hand in space: over an
+    // anomaly, the ring is that anomaly's scrub reach.
+    const sc = orbitScale(W, H) || 1;
+    for (const an of anomalies) {
+      if (an.integrity <= 0) continue;
+      const sp = unitsToStage(an.ux, an.uy);
+      if (Math.hypot(pWorld.x - sp.x, pWorld.y - sp.y) <= (an.r + 6) * sc) return (an.r + 6) * sc;
+    }
+  }
+  if (item.kind === "tool") {
+    switch (item.tool) {
+      case "eraser": case "breakbonds": case "cosmiceraser": return eraseRadius();
+      case "gust": return gustRadius();
+      case "raiseland": case "lowerland": return TERRAIN_RULES.brushRadius;
+      case "uproot": return 32;
+      case "blackhole": return 13;
+      default: return 14;   // cosmic stamps and the planet seed: a point footprint
+    }
+  }
+  if (v === "particle") return Math.max(6, b / 2);       // the spray lands inside half the slider's span
+  if (v === "quantum" || v === "molecular") return 8;    // one piece at the point, a small jitter halo
+  if (v === "macro") { const mt = MATERIALS[item.type]; return mt ? mt.r : 10; }
+  return 14;
+}
+function brushRingStyleFor(item) {
+  if (item && item.kind === "tool") {
+    if (item.tool === "raiseland" || item.tool === "lowerland") return "double";
+    if (item.tool === "eraser" || item.tool === "breakbonds" ||
+        item.tool === "cosmiceraser" || item.tool === "uproot") return "dash";
+  }
+  return "fill";
+}
+function brushRingState() {
+  if (!pointerPos) return { visible: false };
+  const gv = document.getElementById("gameView");
+  if (gv && gv.style && gv.style.display && gv.style.display !== "flex") return { visible: false };
+  for (const id of RING_OVERLAY_IDS) {
+    const o = document.getElementById(id);
+    if (o && o.classList && o.classList.contains("open")) return { visible: false };
+  }
+  const item = currentItem();
+  if (!item) return { visible: false };
+  const pWorld = screenToWorld(pointerPos, view);
+  const rWorld = brushRadiusFor(view, item, pWorld);
+  if (!(rWorld > 0)) return { visible: false };
+  return {
+    visible: true, x: pointerPos.x, y: pointerPos.y,
+    r: rWorld * camOf(view).scale, rWorld: rWorld,
+    color: item.color || "#cfe9ff", style: brushRingStyleFor(item),
+    itemId: item.id, tool: item.tool || null
+  };
+}
+function drawBrushRing() {
+  const s = brushRingState();
+  if (!s.visible) return;
+  ctx.save();
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.beginPath();
+  ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+  if (s.style === "fill") { ctx.globalAlpha = 0.10; ctx.fillStyle = s.color; ctx.fill(); }
+  if (ctx.setLineDash) ctx.setLineDash(s.style === "dash" ? [7, 6] : []);
+  ctx.globalAlpha = 0.85; ctx.strokeStyle = s.color; ctx.lineWidth = 1.6;
+  ctx.stroke();
+  if (s.style === "double" && s.r > 6) {
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r - 4.5, 0, Math.PI * 2); ctx.stroke();
+  }
+  if (ctx.setLineDash) ctx.setLineDash([]);
+  ctx.restore();
+}
+
 /* ---------- Tools ---------- */
+/* The tools' effective radii live in exactly one place, so the
+   brush ring at the cursor (below) can never drift from what a
+   tool actually does. */
+function eraseRadius() { return parseFloat(ui.brush.value) * 1.6 + 12; }
+function gustRadius() { return parseFloat(ui.brush.value) * 4 + 30; }
 function eraseAt(p) {
   if (view === "macro" && macroLockedNow()) return refuseLocked();
-  const R = parseFloat(ui.brush.value) * 1.6 + 12;
+  const R = eraseRadius();
   if (view === "quantum") {
     qparts = qparts.filter(q => Math.hypot(q.x - p.x, q.y - p.y) > R);
   } else if (view === "particle") {
@@ -8301,12 +9747,12 @@ function eraseAt(p) {
   }
 }
 function breakBondsAt(p) {
-  const R = parseFloat(ui.brush.value) * 1.6 + 12;
+  const R = eraseRadius();
   bonds = bonds.filter(b => Math.hypot((b.a.x + b.b.x) / 2 - p.x, (b.a.y + b.b.y) / 2 - p.y) > R);
 }
 function gustAt(p, dvx, dvy) {
   if (view === "macro" && macroLockedNow()) return refuseLocked();
-  const R = parseFloat(ui.brush.value) * 4 + 30;
+  const R = gustRadius();
   let freed = false;
   for (const b of bodies) {
     const d = Math.hypot(b.x - p.x, b.y - p.y);
@@ -8404,6 +9850,7 @@ canvas.addEventListener("pointerdown", e => {
   else if (drag.mode === "spawn") spawnDragAt(p, item, 0, 0, true);
 });
 let pointerPos = null;
+canvas.addEventListener("pointerleave", () => { pointerPos = null; });
 canvas.addEventListener("pointermove", e => {
   pointerPos = pos(e);
   updateTerrainReadout();
@@ -8597,6 +10044,7 @@ function switchView(v, silent) {
   if (visitedViews.size >= 3) unlock("triple-threat");
   ui.electroGrp.style.display = v === "particle" ? "" : "none";
   ui.molHud.style.display = v === "molecular" ? "block" : "none";
+  syncDensityUI();
   buildPresetOptions(); buildBankCats(); updateReadout(); closeBank();
   if (!had) runPreset(VIEW_DEFAULT_PRESET[v], true);
   if (v === "molecular") detectAndCount();
@@ -9837,6 +11285,7 @@ if (typeof module !== "undefined" && module.exports) {
     getState: () => ({ atoms, bonds, bodies, life, trees, creatures, sentience }),
     getQ: () => qparts,
     spawnParticle: spawn, getParticles: () => particles, clearParticles: () => { particles = []; holes = []; },
+    stepParticle, getStats: () => stats,
     countersShape: () => serverCounters(),
     ZOOM_BANDS, ZOOM_LABELS, zoomBandForValue, zoomViewForValue, zoomValueForView,
     PLANET_MAX, PLANET_PROPS, PLANET_DEFAULTS, COSMIC_STEP, PLANETS_KEY,
@@ -9900,9 +11349,27 @@ if (typeof module !== "undefined" && module.exports) {
     reproduceSentient, killSentient, thinkSentient, actSentient, stepSentients,
     bareSoilFor, sentiencePanelHTML, renderSentiencePanel, evalSentGoal,
     drawSentient, noteSentientBorn,
+    DENSITY_VIEWS, getDensity, setDensity, densityRank, densityGhosted, syncDensityUI,
+    getViewDensity: () => viewDensity,
+    ENERGY_RULES, INFRA_ITEMS, ensureInfra, infraCapacity, infraUsed, infraSurfaceUsed,
+    energyBankCap, energyClassLabel, planetEnergy, governorBuild, settleEnergy, transferInfra, energyLineHTML,
+    // States of Matter, Wind, Weight, Heat v16 exports
+    MATTER_STATES, matterStateFor, refreshMatterState, matterFlowSpeed,
+    computeMatterClusters, floodFillClusters, poolClusters, poolRepresentatives, poolClusterFor,
+    poolBodyCount, poolFreshAge, setPoolFreshAge, adjustPoolFreshAge,
+    updateMatterClusters, applyMatterSprings, tearMatterCluster, growPoolUnit,
+    SETTLE_RULES, clusterMassOf, settleThresholdFor, clusterSettles, setClusterSettled, breakSettle,
+    clusterImpulseResponse, applyClusterImpulse, bodyMobility, computePressures,
+    COMPACT_RULES, stepCompaction, compressionFactorFor, bodyDensity, stepCompression,
+    FRICTION_PAIRS, frictionBetween, frictionHeat,
+    HEAT_RULES, CONDUCTIVITY, conductivityOf, ambientTempAt, bodyTemp, conductPair, depositHeat, stepHeat,
+    FLUID_RULES, bodyImmersed, stepBuoyancy, patternValueAt, patternPhaseFor,
+    WIND_RULES, ensureWindState, windSpeedOf, windDirXOf, windPeakOf, windAltitudeFactor,
+    windDirectionWord, windStrengthWord, evaporationWindFactor, precipOffsetX, stepWind, windLineHTML,
     // Navigation + Welcome v15 exports
     CAM_MIN, CAM_MAX, cameras, camOf, getCamScale, setCamScale, resetCamera,
     screenToWorld, worldToScreen, beginCamera, endCamera, updateCamUI,
+    eraseRadius, gustRadius, brushRadiusFor, brushRingStyleFor, brushRingState, drawBrushRing, setBrushForTest,
     getMacroScrollX: () => macroScrollX,
     setMacroScrollX: v => { macroScrollX = v; clampMacroScroll(); },
     macroViewportW, macroMaxScroll, clampMacroScroll, wrapWorldX, syncPlaneSlider,
