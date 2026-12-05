@@ -64,6 +64,55 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .tile .tg{font-size:24px;font-weight:700;line-height:1.1}
 .tile .tn{font-size:11px;color:var(--muted);text-align:center}
 .bank-hint{color:var(--muted);font-size:12px;margin:12px 0 0}
+
+/* Welcome animation overlay */
+#welcomeOverlay{position:fixed;inset:0;z-index:40;display:none;background:#04070f;opacity:1}
+#welcomeOverlay.open{display:block}
+#welcomeOverlay.fade{opacity:0;transition:opacity .45s}
+#welcomeCanvas{position:absolute;inset:0}
+#welcomeCaption{position:absolute;left:0;right:0;bottom:9%;text-align:center;color:var(--muted);font-size:15px;letter-spacing:.03em;pointer-events:none}
+#welcomeSkip{position:absolute;right:18px;bottom:18px;z-index:2}
+/* Main menu layer: panel rises from the bottom edge */
+#menuLayer{position:fixed;inset:0;z-index:20;display:none;align-items:flex-end;justify-content:center;background:radial-gradient(900px 600px at 18% 8%,rgba(31,226,255,.12),transparent 60%),linear-gradient(160deg,rgba(10,18,32,.88),rgba(8,13,24,.94) 55%)}
+#menuLayer.open{display:flex}
+.menu-panel{width:min(440px,96vw);background:var(--card);border:1px solid var(--line);border-radius:18px 18px 0 0;padding:26px 24px 36px;transform:translateY(106%);transition:transform .7s cubic-bezier(.2,.8,.25,1);max-height:94dvh;overflow:auto}
+#menuLayer.risen .menu-panel{transform:none}
+.menu-title{font-size:30px;font-weight:800;letter-spacing:.01em}
+.menu-sub{color:var(--muted);margin:4px 0 16px}
+.menu-panel h2{margin:0 0 10px;font-size:21px}
+.menu-panel h3{margin:14px 0 6px;font-size:15px}
+.menu-btn{display:block;width:100%;padding:14px;margin:8px 0;font-size:17px;border-radius:12px}
+.primary-menu{background:var(--cyan);color:#04222b;font-weight:700;border:none}
+.menu-links{display:flex;gap:16px;margin-top:10px;flex-wrap:wrap}
+.gm-card{border:1px solid var(--line);border-radius:14px;padding:16px;background:rgba(22,35,58,.5)}
+.gm-card h3{margin:0 0 4px;font-size:18px}.gm-card p{color:var(--muted);margin:0 0 10px;font-size:14px}
+.save-row{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;display:flex;justify-content:space-between;gap:10px;align-items:center}
+.save-row .sm{color:var(--muted);font-size:12px}
+.save-actions{display:flex;gap:8px;flex-shrink:0}
+.info-list{color:var(--muted);font-size:14px;margin:6px 0 10px;padding-left:18px}
+.info-list li{margin:3px 0}
+/* Progression tree */
+#treeList{margin:10px 0 6px 8px;border-left:2px solid var(--line);padding-left:18px}
+.tnode{position:relative;padding:7px 0}
+.tnode::before{content:"";position:absolute;left:-24px;top:13px;width:10px;height:10px;border-radius:50%;background:var(--btn2);border:2px solid var(--line)}
+.tnode.built::before{background:#3ddc84;border-color:#3ddc84}
+.tnode.unlocked::before{background:var(--cyan);border-color:var(--cyan)}
+.tnode .tn-name{font-weight:600}
+.tnode .tstate{font-size:11px;color:var(--gold);margin-left:8px;letter-spacing:.04em}
+.tnode.locked .tn-name{color:var(--muted)}
+.tnode .thint{color:var(--muted);font-size:12px}
+/* Story HUD */
+#storyBar{display:none;position:absolute;top:10px;left:10px;right:10px;z-index:4;justify-content:space-between;align-items:center;pointer-events:none}
+#storyBar.on{display:flex}
+#storyBar .sb-label{background:var(--card);border:1px solid var(--gold);color:var(--gold);border-radius:10px;padding:6px 10px;font-size:13px;font-weight:600}
+#storyBar .sb-btns{display:flex;gap:8px;pointer-events:auto}
+#storyCard{display:none;position:absolute;left:10px;top:54px;width:min(340px,88vw);background:var(--card);border:1px solid var(--gold);border-radius:12px;padding:10px 12px;font-size:13px;z-index:4}
+#storyCard.on{display:block}
+#storyCard .sc-title{color:var(--gold);font-weight:700;font-size:12px;letter-spacing:.05em;margin-bottom:3px}
+.center-overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(4,8,16,.72);z-index:9}
+.center-overlay.open{display:flex}
+.center-card{background:var(--card);border:1px solid var(--gold);border-radius:16px;padding:24px;width:min(370px,92vw);text-align:center}
+.center-card h2{margin:6px 0 8px}.center-card p{color:var(--muted);margin:0 0 14px}
 </style>
 </head>
 <body>
@@ -91,6 +140,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <button id="clearBtn">Clear</button>
     <button id="journeyBtn">Journey</button>
     <button id="profileBtn">My Profile</button>
+    <button id="menuBtn">Menu</button>
     <div class="hud" id="hud">0 particles</div>
     <div id="molHud"></div>
   </header>
@@ -103,7 +153,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       </select></div>
     <div class="grp"><label>Selected item</label>
       <div class="current-item"><span class="cg" id="curGlyph">p+</span><span id="curName">Proton</span><button id="bankBtn" type="button">Particle Bank</button></div></div>
-    <div class="grp"><label for="preset">Scene preset</label>
+    <div class="grp" id="presetGrp"><label for="preset">Scene preset</label>
       <select id="preset">
         <option value="">Choose a preset</option>
       </select></div>
@@ -117,6 +167,14 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   </div>
   <div class="stage-wrap">
     <canvas id="stage"></canvas>
+    <div id="storyBar"><span class="sb-label" id="storyPhaseLabel">Story</span><span class="sb-btns"><button id="storyTreeBtn2" type="button">Progression</button><button id="storyExitBtn" type="button">Exit Story</button></span></div>
+    <div id="storyCard"><div class="sc-title">STORY GOAL</div><div id="storyGoalText"></div></div>
+    <div class="center-overlay" id="checkpointOverlay">
+      <div class="center-card"><div class="mode-tag">CHECKPOINT REACHED</div><h2 id="checkpointTitle">First Matter</h2><p>Your story was saved at this checkpoint. Story saves only happen at checkpoints.</p><button class="primary" id="checkpointBtn" type="button">Continue</button></div>
+    </div>
+    <div class="center-overlay" id="completeOverlay">
+      <div class="center-card"><div class="mode-tag">STORY COMPLETE</div><h2>You built a universe from nothing.</h2><p id="completeMsg"></p><button class="primary" id="completePlayBtn" type="button">Keep playing</button><button id="completeMenuBtn" type="button" style="margin-top:8px;width:100%">Back to menu</button></div>
+    </div>
     <div id="toast"></div>
     <div class="bank-overlay" id="bankOverlay">
       <div class="bank-panel">
@@ -132,6 +190,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <div class="panel" id="journeyPanel">
       <button class="x" data-close="journeyPanel">Close</button>
       <h2>Journey</h2><div id="pointsLine" style="color:var(--gold)"></div>
+      <button id="journeyTreeBtn" type="button" style="margin:6px 0 4px">Progression tree</button>
       <div id="journeyList"></div>
     </div>
     <div class="panel" id="profilePanel">
@@ -146,17 +205,84 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     </div>
   </div>
 </div>
+
+<div id="menuLayer">
+  <div class="menu-panel" id="menuPanel">
+    <section class="menu-screen" id="screenMenu">
+      <div class="menu-title">HWGame</div>
+      <p class="menu-sub">A secret sandbox, from quantum pieces to whole worlds.</p>
+      <button class="menu-btn primary-menu" id="menuGamemodes" type="button">Gamemodes</button>
+      <button class="menu-btn" id="menuSaves" type="button">Saves</button>
+      <button class="menu-btn" id="menuInfo" type="button">Info</button>
+      <div class="menu-links">
+        <button class="linkish" id="menuJourney" type="button">Journey</button>
+        <button class="linkish" id="menuProgression" type="button">Progression</button>
+        <button class="linkish" id="menuProfile" type="button">My Profile</button>
+      </div>
+    </section>
+    <section class="menu-screen" id="screenGamemodes" hidden>
+      <h2>Gamemodes</h2>
+      <div class="gm-card">
+        <h3>Sandbox</h3>
+        <p>One sandbox, every scale. Freeplay is the open sandbox. Story mode walks you from quantum pieces to a first world.</p>
+        <button class="menu-btn primary-menu" id="gmFreeplay" type="button">Freeplay</button>
+        <button class="menu-btn" id="gmStory" type="button">Story</button>
+      </div>
+      <button class="linkish" data-menuback type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenStory" hidden>
+      <h2>Story</h2>
+      <p>You are a consciousness older than stars, awake in a void before matter. Nothing exists until you build it. Begin at the smallest scale there is.</p>
+      <p id="storyStatus" style="color:var(--muted)"></p>
+      <button class="menu-btn primary-menu" id="storyStartBtn" type="button">Start Story</button>
+      <button class="menu-btn" id="storyTreeBtn" type="button">Progression</button>
+      <button class="linkish" data-menuback type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenSaves" hidden>
+      <h2>Saves</h2>
+      <div id="savesList"></div>
+      <button class="linkish" data-menuback type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenInfo" hidden>
+      <h2>Info</h2>
+      <p>HWGame is a physics sandbox that spans every scale: quantum pieces, particles, atoms and molecules, and everyday objects you can stack, soak, and smash.</p>
+      <p>In Story mode you are a consciousness older than stars, awake in a void before matter. Nothing exists until you build it, one scale at a time, and your story saves only at the checkpoints between scales.</p>
+      <h3>Controls</h3>
+      <ul class="info-list">
+        <li>Drag on the canvas to spawn and fling with your selected item.</li>
+        <li>Particle Bank button, or the B key, opens the item bank.</li>
+        <li>The View dropdown switches scale. Each view keeps its own scene.</li>
+        <li>Sliders set gravity, temperature, time, and brush size.</li>
+        <li>Esc closes the bank. In Story, follow the gold goal card.</li>
+      </ul>
+      <button class="linkish" id="replayWelcome" type="button">Replay welcome</button><br>
+      <button class="linkish" data-menuback type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenTree" hidden>
+      <h2>Progression</h2>
+      <p style="color:var(--muted)">This tree tracks Story progression only. Freeplay stays fully open and never gates on the tree.</p>
+      <div id="treeList"></div>
+      <button class="linkish" id="treeBack" type="button">Back</button>
+    </section>
+  </div>
+</div>
+
+<div id="welcomeOverlay">
+  <canvas id="welcomeCanvas"></canvas>
+  <div id="welcomeCaption"></div>
+  <button id="welcomeSkip" type="button">Skip</button>
+</div>
 <script>
   // DEPLOY - filled at ship time (GAME-0001). Public publishable key, same
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.1.0-sandbox2",
+    version: "1.2.0-story1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
   };
 </script>
-<script src="game.js?v=1.1.0-sandbox2"></script>
+<script src="game.js?v=1.2.0-story1"></script>
 </body>
 </html>

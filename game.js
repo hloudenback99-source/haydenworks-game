@@ -16,9 +16,79 @@ const TYPES = {
   photon:      { label: "Photon",       charge:  0, mass: 0.05, r: 2,   color: "#ffe066", anti: null, photon: true },
   antiproton:  { label: "Anti-proton",  charge: -1, mass: 1.67, r: 5,   color: "#b388ff", anti: "proton" },
   antielectron:{ label: "Anti-electron",charge:  1, mass: 0.35, r: 3,   color: "#ff8ae2", anti: "electron" },
-  strange:     { label: "Strange",      charge: -0.34, mass: 1.1, r: 4, color: "#3ddc84", anti: null }
+  strange:     { label: "Strange",      charge: -0.34, mass: 1.1, r: 4, color: "#3ddc84", anti: null },
+  hydrogen:    { label: "Hydrogen",     charge:  0, mass: 2.02, r: 6, color: "#d7b36a", anti: null }
 };
 const MAXP = 1200;
+
+
+/* ---------- Quantum view data (Story Phase 1, story-only at first) ---------- */
+const QCOMPONENTS = {
+  up:        { name: "Up Quark", glyph: "u",  color: "#ff6b5e", r: 4, mass: 0.6 },
+  down:      { name: "Down Quark", glyph: "d", color: "#5b7fff", r: 4, mass: 0.7 },
+  qelectron: { name: "Electron", glyph: "e-", color: "#1fe2ff", r: 3, mass: 0.35 },
+  qphoton:   { name: "Photon",   glyph: "ph", color: "#ffe066", r: 2, mass: 0.05 },
+  gluon:     { name: "Gluon",    glyph: "g",  color: "#3ddc84", r: 3, mass: 0.1 }
+};
+const QPRODUCTS = {
+  proton:   { name: "Proton",          glyph: "p+", color: "#ff6b5e", r: 7, mass: 1.67 },
+  neutron:  { name: "Neutron",         glyph: "n",  color: "#c9d4e3", r: 7, mass: 1.67 },
+  hydrogen: { name: "Hydrogen (atom)", glyph: "H",  color: "#d7b36a", r: 9, mass: 2.02 }
+};
+const MAXQ = 400;
+function qRecipe(counts) {
+  if (counts.up === 2 && counts.down === 1) return "proton";
+  if (counts.up === 1 && counts.down === 2) return "neutron";
+  return null;
+}
+/* Pure: find one valid combine in a quantum entity list. Entities are
+   {id, kind: "comp"|"product", type, x, y, vx, vy}. Triples of quarks at
+   low relative speed combine into a proton or neutron; a free electron
+   close and slow next to a proton is captured into hydrogen. A gluon
+   nearby widens the combine radius and the allowed speed (stickiness).
+   Returns {consumed: [ids], product, x, y, vx, vy} or null. */
+function findCombine(list) {
+  const comps = list.filter(e => e.kind === "comp");
+  const gluonNear = (x, y) => list.some(e => e.kind === "comp" && e.type === "gluon" && Math.hypot(e.x - x, e.y - y) < 95);
+  for (const a of comps) {
+    if (a.type !== "up" && a.type !== "down") continue;
+    const boost = gluonNear(a.x, a.y), R = boost ? 44 : 27, lim = boost ? 2.8 : 1.7;
+    const near = comps.filter(b => b !== a && (b.type === "up" || b.type === "down") && Math.hypot(b.x - a.x, b.y - a.y) <= R).slice(0, 7);
+    for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) {
+      const trio = [a, near[i], near[j]];
+      const counts = {};
+      trio.forEach(e => { counts[e.type] = (counts[e.type] || 0) + 1; });
+      const prod = qRecipe(counts);
+      if (!prod) continue;
+      const vx = (trio[0].vx + trio[1].vx + trio[2].vx) / 3, vy = (trio[0].vy + trio[1].vy + trio[2].vy) / 3;
+      if (trio.some(e => Math.hypot(e.vx - vx, e.vy - vy) >= lim)) continue;
+      return { consumed: trio.map(e => e.id), product: prod,
+               x: (trio[0].x + trio[1].x + trio[2].x) / 3, y: (trio[0].y + trio[1].y + trio[2].y) / 3, vx, vy };
+    }
+  }
+  for (const pr of list) {
+    if (pr.kind !== "product" || pr.type !== "proton") continue;
+    const boost = gluonNear(pr.x, pr.y), R = boost ? 48 : 30, lim = boost ? 2.8 : 1.7;
+    for (const e of comps) {
+      if (e.type !== "qelectron") continue;
+      if (Math.hypot(e.x - pr.x, e.y - pr.y) <= R && Math.hypot(e.vx - pr.vx, e.vy - pr.vy) < lim) {
+        return { consumed: [pr.id, e.id], product: "hydrogen",
+                 x: (pr.x + e.x) / 2, y: (pr.y + e.y) / 2, vx: (pr.vx + e.vx) / 2, vy: (pr.vy + e.vy) / 2 };
+      }
+    }
+  }
+  return null;
+}
+function makeQProduct(type, x, y, vx, vy, id) {
+  const t = QPRODUCTS[type];
+  return { kind: "product", type, x, y, vx: vx || 0, vy: vy || 0, r: t.r, mass: t.mass, color: t.color, id: id || ("qp" + Math.random()) };
+}
+/* Pure: apply a combine plan, returning a new list. */
+function applyCombine(list, plan) {
+  const rest = list.filter(e => plan.consumed.indexOf(e.id) === -1);
+  rest.push(makeQProduct(plan.product, plan.x, plan.y, plan.vx, plan.vy));
+  return rest;
+}
 
 /* ---------- Molecular view data (CPK-ish colors, valence caps) ---------- */
 const ATOMS = {
@@ -104,6 +174,14 @@ function macroFloorHit(b, floorY) {
 
 /* ---------- Particle Bank catalog (per view) ---------- */
 const BANK = {
+  quantum: [
+    { id: "up",        name: "Up Quark", cat: "Components", glyph: "u",  color: "#ff6b5e", kind: "spawn", type: "up" },
+    { id: "down",      name: "Down Quark", cat: "Components", glyph: "d", color: "#5b7fff", kind: "spawn", type: "down" },
+    { id: "qelectron", name: "Electron", cat: "Components", glyph: "e-", color: "#1fe2ff", kind: "spawn", type: "qelectron" },
+    { id: "qphoton",   name: "Photon",   cat: "Components", glyph: "ph", color: "#ffe066", kind: "spawn", type: "qphoton" },
+    { id: "gluon",     name: "Gluon",    cat: "Components", glyph: "g",  color: "#3ddc84", kind: "spawn", type: "gluon" },
+    { id: "eraser",    name: "Eraser",   cat: "Tools",      glyph: "X",  color: "#ff5252", kind: "tool", tool: "eraser" }
+  ],
   particle: [
     { id: "proton",      name: "Proton",       cat: "Matter",    glyph: "p+", color: "#ff6b5e", kind: "spawn", type: "proton" },
     { id: "neutron",     name: "Neutron",      cat: "Matter",    glyph: "n",  color: "#c9d4e3", kind: "spawn", type: "neutron" },
@@ -138,6 +216,7 @@ const BANK = {
   ]
 };
 const BANK_CATS = {
+  quantum: ["All", "Components", "Tools"],
   particle: ["All", "Matter", "Antimatter", "Exotic", "Tools"],
   molecular: ["All", "Atoms", "Tools"],
   macro: ["All", "Materials", "Tools"]
@@ -157,33 +236,41 @@ function resize() {
 window.addEventListener("resize", resize);
 
 const ui = {};
-["viewSel","preset","gravity","electro","temp","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","molHud","toast","gVal","eVal","tVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName"].forEach(id => ui[id] = document.getElementById(id));
+["viewSel","preset","gravity","electro","temp","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","molHud","toast","gVal","eVal","tVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn"].forEach(id => ui[id] = document.getElementById(id));
 
 /* ---------- State: one scene per view, restored on switch ---------- */
 let view = "particle";
 let particles = [], holes = [], flashes = [];
+let qparts = [];
+let qSeq = 1;
 let atoms = [], bonds = [], countedMol = new Set();
 let bodies = [];
-let scenes = { particle: null, molecular: null, macro: null };
+let scenes = { quantum: null, particle: null, molecular: null, macro: null };
 let paused = false, frame = 0, lastT = performance.now(), fps = 60;
 let atomSeq = 1, bodySeq = 1;
-let brush = { particle: "proton", molecular: "H", macro: "sand" };
-function currentItem() { return BANK[view].find(i => i.id === brush[view]) || BANK[view][0]; }
+let brush = { quantum: "up", particle: "proton", molecular: "H", macro: "sand" };
+function currentItem() {
+  const items = storyBankItems(view);
+  return items.find(i => i.id === brush[view]) || BANK[view].find(i => i.id === brush[view]) || items[0] || BANK[view][0];
+}
 function saveScene() {
-  if (view === "particle") scenes.particle = { particles, holes, flashes };
+  if (view === "quantum") scenes.quantum = { qparts, flashes };
+  else if (view === "particle") scenes.particle = { particles, holes, flashes };
   else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol };
   else scenes.macro = { bodies, flashes };
 }
 function loadScene(v) {
   const s = scenes[v];
-  if (v === "particle") { particles = s ? s.particles : []; holes = s ? s.holes : []; flashes = s ? s.flashes : []; }
+  if (v === "quantum") { qparts = s ? s.qparts : []; flashes = s ? s.flashes : []; }
+  else if (v === "particle") { particles = s ? s.particles : []; holes = s ? s.holes : []; flashes = s ? s.flashes : []; }
   else if (v === "molecular") { atoms = s ? s.atoms : []; bonds = s ? s.bonds : []; flashes = s ? s.flashes : []; countedMol = s ? s.countedMol : new Set(); }
   else { bodies = s ? s.bodies : []; flashes = s ? s.flashes : []; }
   return !!s;
 }
 let stats = freshStats();
 let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen: 0, maxPhotons: 0, maxHoleMass: 0, holesCreated: 0, slowSeconds: 0, coldSeconds: 0,
-             moleculesBuilt: 0, waterBuilt: 0, bondsFormed: 0, bodiesBroken: 0, viewsVisited: 1 };
+             moleculesBuilt: 0, waterBuilt: 0, bondsFormed: 0, bodiesBroken: 0, viewsVisited: 1,
+             quantumBuilt: 0, atomsBuilt: 0, co2Built: 0 };
 function freshStats() {
   return { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, collisionTimes: [], burstStart: 0, burstCount: 0, slowTime: 0, maxTempSeen: false, orbitTime: 0 };
 }
@@ -222,7 +309,13 @@ const MILESTONES = [
   [4,"water-maker","Water Maker","Build a water molecule (H2O) in Molecular view",100],
   [5,"demolition","Demolition","Break 10 ice or wood bodies in Macro view",100],
   [6,"architect","Architect","Build 10 molecules in Molecular view",100],
-  [6,"triple-threat","Triple Threat","Play in all three views: Particle, Molecular, and Macro",100]
+  [6,"triple-threat","Triple Threat","Play in all three views: Particle, Molecular, and Macro",100],
+  // Story mode additions (appended ids, client-side until the server catalog gains them)
+  [1,"awakening","Awakening","Begin Story mode in the void",100],
+  [2,"first-matter","First Matter","Story: build a Proton, a Neutron, and Hydrogen",100],
+  [3,"first-atom","First Atom","Story: hold a stable atom together for 3 seconds",100],
+  [4,"first-molecules","First Molecules","Story: build H2O and CO2",100],
+  [6,"first-world","First World","Story: shape a first world in Macro view",100]
 ];
 const WORLDS = ["First Light","Forces at Play","Collision Course","Antimatter","Gravity Wells","Singularity"];
 let ach = {};
@@ -254,6 +347,179 @@ function renderJourney() {
     return "<section class='world'><h3>World " + (wi + 1) + ": " + w + " <span>" + done + "/" + ms.length + "</span></h3>" +
       ms.map(m => "<div class='ms " + (ach[m[1]] ? "done" : "") + "'><b>" + (ach[m[1]] ? "Done" : "Locked") + "</b> " + m[2] + " - " + m[3] + " <i>+" + m[4] + "</i></div>").join("") + "</section>";
   }).join("");
+}
+
+
+/* ---------- Story mode: state, checkpoints, progression tree ---------- */
+/* Story state lives on this device under its own keys. A story SAVE is
+   written only inside reachCheckpoint (through writeStorySave); nothing
+   else in the game writes story saves. Freeplay never reads this state
+   except to unlock the Quantum view in the view dropdown after
+   Checkpoint 1, and never gates on the tree. */
+const STORY_KEY = "hwgame_story_v1", STORY_SAVES_KEY = "hwgame_story_saves_v1";
+const PHASE_NAMES = { 1: "Quantum", 2: "Atomic", 3: "Molecular", 4: "Macro" };
+const PHASE_VIEWS = { 1: "quantum", 2: "particle", 3: "molecular", 4: "macro" };
+const ELEMENT_NAMES = { 1: "Hydrogen", 2: "Helium", 3: "Lithium", 4: "Beryllium", 5: "Boron", 6: "Carbon", 7: "Nitrogen", 8: "Oxygen" };
+function freshStory() {
+  return { started: false, phase: 1, checkpoints: 0, complete: false, atomName: "",
+           built: { proton: false, neutron: false, hydrogen: false, water: false, co2: false } };
+}
+let story = freshStory();
+try {
+  const savedStory = JSON.parse(localStorage.getItem(STORY_KEY) || "null");
+  if (savedStory && savedStory.built) story = Object.assign(freshStory(), savedStory, { built: Object.assign(freshStory().built, savedStory.built) });
+} catch (e) { story = freshStory(); }
+let storySaves = [];
+try { storySaves = JSON.parse(localStorage.getItem(STORY_SAVES_KEY) || "[]"); if (!Array.isArray(storySaves)) storySaves = []; } catch (e) { storySaves = []; }
+let storyMode = false, storyAtomTimer = 0, storyWorldTimer = 0;
+let storyWorldInfo = { bodies: 0, stack: 0 };
+function persistStory() { try { localStorage.setItem(STORY_KEY, JSON.stringify(story)); } catch (e) {} }
+function persistStorySaves() { try { localStorage.setItem(STORY_SAVES_KEY, JSON.stringify(storySaves)); } catch (e) {} }
+/* The ONLY writer of story saves. Called from reachCheckpoint and nowhere else. */
+function writeStorySave(checkpointName) {
+  storySaves.unshift({ id: Date.now(), checkpoint: checkpointName, phase: story.phase, complete: !!story.complete, at: Date.now(), story: JSON.parse(JSON.stringify(story)) });
+  persistStorySaves();
+}
+function storyMarkBuilt(kind) {
+  if (!Object.prototype.hasOwnProperty.call(story.built, kind)) return null;
+  if (story.built[kind]) return null;
+  story.built[kind] = true;
+  persistStory();
+  if (typeof updateStoryCard === "function") updateStoryCard();
+  if (story.phase === 1 && (kind === "proton" || kind === "neutron" || kind === "hydrogen")) {
+    if (story.built.proton && story.built.neutron && story.built.hydrogen) return reachCheckpoint(1, "First Matter");
+  }
+  if (story.phase === 3 && (kind === "water" || kind === "co2")) {
+    if (story.built.water && story.built.co2) return reachCheckpoint(3, "First Molecules");
+  }
+  return null;
+}
+function reachCheckpoint(n, name) {
+  if (story.checkpoints >= n) return null;
+  story.checkpoints = n;
+  story.phase = Math.min(n + 1, 4);
+  if (n === 4) story.complete = true;
+  persistStory();
+  writeStorySave(name);
+  const achId = { 1: "first-matter", 2: "first-atom", 3: "first-molecules", 4: "first-world" }[n];
+  if (achId) unlock(achId);
+  if (typeof refreshViewOptions === "function") refreshViewOptions();
+  if (typeof syncProgress === "function") syncProgress();
+  if (typeof showCheckpoint === "function") showCheckpoint(name, n);
+  if (typeof updateStoryCard === "function") updateStoryCard();
+  return { checkpoint: n, name };
+}
+function storyMoleculeBuilt(formula) {
+  if (!storyMode || story.phase !== 3) return;
+  if (formula === "H2O") { storyMarkBuilt("water"); if (typeof buildBankCats === "function") buildBankCats(); }
+  else if (formula === "CO2") storyMarkBuilt("co2");
+  if (typeof updateStoryCard === "function") updateStoryCard();
+}
+function onQuantumProduct(type) {
+  life.quantumBuilt++;
+  if (storyMode && story.phase === 1 && (type === "proton" || type === "neutron" || type === "hydrogen")) storyMarkBuilt(type);
+}
+/* Progression tree nodes, in order. Locked nodes show what builds them. */
+const TREE_NODES = [
+  { id: "quantum", name: "Quantum Components", hint: "Awake in the void. This is where everything begins." },
+  { id: "proton", name: "Proton", hint: "Combine 2 Up + 1 Down" },
+  { id: "neutron", name: "Neutron", hint: "Combine 1 Up + 2 Down" },
+  { id: "electron", name: "Electron", hint: "A lepton, ready to be captured by a proton" },
+  { id: "hydrogen", name: "Hydrogen", hint: "Capture an Electron with a Proton" },
+  { id: "atom", name: "Stable Atom", hint: "Hold a nucleus with electrons in orbit range for 3 seconds" },
+  { id: "bonds", name: "Molecular Bonds", hint: "Finish the Atomic phase to reach the Molecular view" },
+  { id: "water", name: "Water", hint: "Build H2O in the Molecular view" },
+  { id: "co2", name: "Carbon Dioxide", hint: "Build CO2 in the Molecular view" },
+  { id: "macro", name: "Macro Bodies", hint: "Finish the Molecular phase to reach the Macro view" },
+  { id: "world", name: "First World", hint: "Shape 25 bodies into a standing stack, 4 high" }
+];
+/* Pure: derive node states (locked / unlocked / built) from story state. */
+function treeStates(s) {
+  s = s || story;
+  const b = s.built || {};
+  return {
+    quantum: s.started ? "built" : "unlocked",
+    proton: b.proton ? "built" : "unlocked",
+    neutron: b.neutron ? "built" : "unlocked",
+    electron: "unlocked",
+    hydrogen: b.hydrogen ? "built" : "unlocked",
+    atom: s.checkpoints >= 2 ? "built" : (s.checkpoints >= 1 ? "unlocked" : "locked"),
+    bonds: s.checkpoints >= 3 ? "built" : (s.checkpoints >= 2 ? "unlocked" : "locked"),
+    water: b.water ? "built" : (s.checkpoints >= 2 ? "unlocked" : "locked"),
+    co2: b.co2 ? "built" : (s.checkpoints >= 2 ? "unlocked" : "locked"),
+    macro: s.checkpoints >= 4 ? "built" : (s.checkpoints >= 3 ? "unlocked" : "locked"),
+    world: s.complete ? "built" : (s.checkpoints >= 3 ? "unlocked" : "locked")
+  };
+}
+/* Pure: tallest support chain in a macro body list (floor counts as base). */
+function computeStackHeight(list, floorY) {
+  const sorted = [...list].sort((a, b) => b.y - a.y);
+  const height = new Map();
+  let best = 0;
+  for (const b of sorted) {
+    let h = 1;
+    for (const o of sorted) {
+      if (o === b) continue;
+      const below = o.y > b.y + 2 && Math.abs(o.x - b.x) < (b.r + o.r) * 0.95 && (o.y - b.y) < (b.r + o.r) * 1.45;
+      if (below) h = Math.max(h, (height.get(o) || 1) + 1);
+    }
+    height.set(b, h);
+    if (h > best) best = h;
+  }
+  return best;
+}
+/* Phase 2 goal: a proton-neutron nucleus with 2+ electrons in orbit
+   range, held continuously. Timer resets the moment it breaks up. */
+function evalAtomStability(dt) {
+  if (view !== "particle") return null;
+  let found = null;
+  for (const p of particles) {
+    if (p.type !== "proton") continue;
+    const cluster = particles.filter(q => (q.type === "proton" || q.type === "neutron") && Math.hypot(q.x - p.x, q.y - p.y) <= 52);
+    let P = 0, N = 0, cx = 0, cy = 0;
+    cluster.forEach(q => { if (q.type === "proton") P++; else N++; cx += q.x; cy += q.y; });
+    if (!cluster.length || P < 1 || N < 1) continue;
+    cx /= cluster.length; cy /= cluster.length;
+    const E = particles.filter(q => q.type === "electron" && Math.hypot(q.x - cx, q.y - cy) <= 78).length;
+    if (E >= 2) { found = { protons: P, name: ELEMENT_NAMES[P] || ("Element " + P) }; break; }
+  }
+  if (found) {
+    storyAtomTimer += dt;
+    if ((frame % 10) === 0 && typeof updateStoryCard === "function") updateStoryCard();
+    if (storyAtomTimer >= 3) {
+      storyAtomTimer = 0;
+      story.atomName = found.name;
+      life.atomsBuilt++;
+      persistStory();
+      return reachCheckpoint(2, "First Atom");
+    }
+  } else {
+    storyAtomTimer = 0;
+    if ((frame % 10) === 0 && typeof updateStoryCard === "function") updateStoryCard();
+  }
+  return null;
+}
+/* Phase 4 goal: 25+ bodies on screen and a standing stack 4 high, held. */
+function evalWorldGoal(dt) {
+  const floorY = H - 6;
+  const stack = computeStackHeight(bodies, floorY);
+  storyWorldInfo = { bodies: bodies.length, stack };
+  const slowStack = bodies.filter(b => Math.hypot(b.vx, b.vy) < 0.6).length;
+  if (bodies.length >= 25 && stack >= 4 && slowStack >= 4) storyWorldTimer += dt;
+  else storyWorldTimer = 0;
+  if ((frame % 10) === 0 && typeof updateStoryCard === "function") updateStoryCard();
+  if (storyWorldTimer >= 3) {
+    storyWorldTimer = 0;
+    return reachCheckpoint(4, "First World");
+  }
+  return null;
+}
+function resetStoryForTest() {
+  story = freshStory();
+  storySaves = [];
+  storyMode = false;
+  storyAtomTimer = 0; storyWorldTimer = 0;
+  persistStory(); persistStorySaves();
 }
 
 /* ---------- Spawning: Particle view ---------- */
@@ -594,7 +860,7 @@ function stepMolecular(dt) {
 }
 function detectAndCount() {
   const found = detectMolecules(atoms, bonds);
-  const tally = {};
+  const tally = {}; const newly = [];
   for (const m of found) {
     tally[m.name] = (tally[m.name] || 0) + 1;
     const key = m.ids.join(",");
@@ -602,11 +868,14 @@ function detectAndCount() {
       countedMol.add(key);
       life.moleculesBuilt++;
       if (m.formula === "H2O") life.waterBuilt++;
+      if (m.formula === "CO2") life.co2Built++;
+      newly.push(m);
     }
   }
   if (life.moleculesBuilt >= 1) unlock("first-molecule");
   if (life.waterBuilt >= 1) unlock("water-maker");
   if (life.moleculesBuilt >= 10) unlock("architect");
+  for (const m of newly) storyMoleculeBuilt(m.formula);
   ui.molHud.textContent = found.length
     ? "Molecules: " + Object.keys(tally).map(k => k + " x" + tally[k]).join("  -  ")
     : "Molecules: none yet. Drift compatible atoms together slowly to bond them.";
@@ -667,6 +936,93 @@ function stepMacro(dt) {
           if (b.mat === "boulder") damageBody(a, (closing - 4.5) * 2.2, true);
         }
       }
+    }
+  }
+}
+
+
+/* ---------- Spawning + physics + drawing: Quantum view ---------- */
+function spawnQ(type, x, y, vx, vy) {
+  if (qparts.length >= MAXQ) qparts.splice(0, qparts.length - MAXQ + 1);
+  const t = QCOMPONENTS[type];
+  const e = { kind: "comp", type, x, y, vx: vx || 0, vy: vy || 0, r: t.r, mass: t.mass, color: t.color, id: "q" + (qSeq++) + "-" + Math.random() };
+  qparts.push(e);
+  return e;
+}
+PRESETS.quantum = {
+  void() { qparts = []; },
+  dust() {
+    qparts = [];
+    const put = (type, n, sp) => { for (let i = 0; i < n; i++) spawnQ(type, Math.random() * W, Math.random() * H, (Math.random() - 0.5) * sp, (Math.random() - 0.5) * sp); };
+    put("up", 26, 0.7); put("down", 26, 0.7); put("qelectron", 10, 0.9); put("gluon", 6, 0.5);
+  },
+  soup() {
+    PRESETS.quantum.dust();
+    for (let i = 0; i < 16; i++) spawnQ("qphoton", Math.random() * W, Math.random() * H, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3);
+    ui.temp.value = 45; syncLabels();
+    showToast("Quark Soup runs warm. Slow pieces combine, fast ones fly apart.");
+  }
+};
+VIEW_PRESETS.quantum = [["void", "Empty Void"], ["dust", "Quantum Dust"], ["soup", "Quark Soup"]];
+VIEW_DEFAULT_PRESET.quantum = "dust";
+function stepQuantum(dt) {
+  const temp = parseFloat(ui.temp.value), ts = parseFloat(ui.timescale.value);
+  const cell = 30, grid = new Map();
+  const key = (x, y) => Math.floor(x / cell) + ":" + Math.floor(y / cell);
+  qparts.forEach((e, i) => { const k = key(e.x, e.y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
+  for (let i = 0; i < qparts.length; i++) {
+    const a = qparts[i], cx = Math.floor(a.x / cell), cy = Math.floor(a.y / cell);
+    for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
+      const bucket = grid.get(gx + ":" + gy); if (!bucket) continue;
+      for (const j of bucket) {
+        if (j <= i) continue;
+        const b = qparts[j];
+        if (Math.hypot(b.x - a.x, b.y - a.y) < a.r + b.r) bouncePair(a, b, 0.6);
+      }
+    }
+  }
+  const jit = temp * 0.005;
+  for (const e of qparts) {
+    if (e.type === "qphoton") {
+      const sp = Math.hypot(e.vx, e.vy) || 1;
+      e.vx = e.vx / sp * 3; e.vy = e.vy / sp * 3;
+    } else {
+      e.vx += (Math.random() - 0.5) * jit * 16 * dt;
+      e.vy += (Math.random() - 0.5) * jit * 16 * dt;
+      const damp = e.kind === "product" ? 0.998 : 0.996;
+      e.vx *= damp; e.vy *= damp;
+    }
+    e.x += e.vx * dt * ts * 1.6; e.y += e.vy * dt * ts * 1.6;
+    if (e.x < e.r) { e.x = e.r; e.vx = Math.abs(e.vx); } if (e.x > W - e.r) { e.x = W - e.r; e.vx = -Math.abs(e.vx); }
+    if (e.y < e.r) { e.y = e.r; e.vy = Math.abs(e.vy); } if (e.y > H - e.r) { e.y = H - e.r; e.vy = -Math.abs(e.vy); }
+  }
+  let guard = 0, plan = null;
+  while (guard++ < 4 && (plan = findCombine(qparts))) {
+    qparts = applyCombine(qparts, plan);
+    flashes.push({ x: plan.x, y: plan.y, r: 5, life: 1 });
+    onQuantumProduct(plan.product);
+  }
+}
+function drawQuantum() {
+  drawBackground();
+  drawFlashes();
+  for (const e of qparts) {
+    ctx.globalAlpha = 0.22;
+    ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 2.3, 0, 6.29); ctx.fillStyle = e.color; ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 6.29); ctx.fillStyle = e.color; ctx.fill();
+    if (e.kind === "product") {
+      const t = QPRODUCTS[e.type];
+      ctx.fillStyle = "rgba(4,10,20,0.85)"; ctx.font = "bold " + Math.max(8, e.r) + "px Inter,sans-serif";
+      ctx.textAlign = "center"; ctx.fillText(t.glyph, e.x, e.y + e.r * 0.38); ctx.textAlign = "left";
+      if (e.type === "hydrogen") {
+        const a = performance.now() * 0.005 + e.x * 0.1;
+        ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * (e.r + 6), e.y + Math.sin(a) * (e.r + 6), 2.4, 0, 6.29);
+        ctx.fillStyle = "#1fe2ff"; ctx.fill();
+      }
+      if (ui.labels.checked) { ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(t.name, e.x + e.r + 5, e.y - 5); }
+    } else if (ui.labels.checked) {
+      ctx.fillStyle = "#9db0c6"; ctx.font = "9px Inter,sans-serif"; ctx.fillText(QCOMPONENTS[e.type].glyph, e.x + e.r + 3, e.y + 3);
     }
   }
 }
@@ -758,19 +1114,29 @@ function loop(t) {
   fps = fps * 0.92 + (60 / Math.max(rawDt, 0.01)) * 0.08;
   if (!paused) {
     checkAmbient(Math.min(rawDt, 2));
-    if (view === "particle") stepParticle(Math.min(rawDt, 2));
+    if (view === "particle") {
+      stepParticle(Math.min(rawDt, 2));
+      if (storyMode && story.phase === 2 && (frame % 6) === 0) evalAtomStability(Math.min(rawDt, 2) * 6);
+    }
     else if (view === "molecular") stepMolecular(Math.min(rawDt, 2));
-    else stepMacro(Math.min(rawDt, 2));
+    else if (view === "macro") {
+      stepMacro(Math.min(rawDt, 2));
+      if (storyMode && story.phase === 4) evalWorldGoal(Math.min(rawDt, 2));
+    }
+    else stepQuantum(Math.min(rawDt, 2));
   }
   if (view === "particle") drawParticle();
   else if (view === "molecular") drawMolecular();
-  else drawMacro();
+  else if (view === "macro") drawMacro();
+  else drawQuantum();
   if ((frame++ & 7) === 0) {
     if (view === "particle") ui.hud.textContent = particles.length + " particles - " + Math.round(fps) + " fps - " +
       stats.collisions + " collisions - " + stats.annihilations + " annihilations - " + points() + " pts";
     else if (view === "molecular") ui.hud.textContent = atoms.length + " atoms - " + bonds.length + " bonds - " +
       life.moleculesBuilt + " molecules built - " + Math.round(fps) + " fps - " + points() + " pts";
-    else ui.hud.textContent = bodies.length + " bodies - " + life.bodiesBroken + " broken - " +
+    else if (view === "macro") ui.hud.textContent = bodies.length + " bodies - " + life.bodiesBroken + " broken - " +
+      Math.round(fps) + " fps - " + points() + " pts";
+    else ui.hud.textContent = qparts.length + " quantum pieces - " + life.quantumBuilt + " combined - " +
       Math.round(fps) + " fps - " + points() + " pts";
   }
   requestAnimationFrame(loop);
@@ -779,7 +1145,9 @@ function loop(t) {
 /* ---------- Tools ---------- */
 function eraseAt(p) {
   const R = parseFloat(ui.brush.value) * 1.6 + 12;
-  if (view === "particle") {
+  if (view === "quantum") {
+    qparts = qparts.filter(q => Math.hypot(q.x - p.x, q.y - p.y) > R);
+  } else if (view === "particle") {
     particles = particles.filter(q => Math.hypot(q.x - p.x, q.y - p.y) > R);
   } else if (view === "molecular") {
     const gone = new Set(atoms.filter(a => Math.hypot(a.x - p.x, a.y - p.y) <= R));
@@ -806,7 +1174,11 @@ let drag = null;
 function pos(e) { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
 function spawnDragAt(p, item, vx, vy, force) {
   const brushR = parseFloat(ui.brush.value);
-  if (view === "particle") {
+  if (view === "quantum") {
+    if (!force && drag && drag.lastSpawn && Math.hypot(p.x - drag.lastSpawn.x, p.y - drag.lastSpawn.y) < 13) return;
+    spawnQ(item.type, p.x + (Math.random() - 0.5) * 6, p.y + (Math.random() - 0.5) * 6, vx * 0.2, vy * 0.2);
+    if (drag) drag.lastSpawn = p;
+  } else if (view === "particle") {
     const n = Math.max(1, Math.round(brushR / 3));
     for (let i = 0; i < n; i++) spawn(item.type, p.x + (Math.random() - 0.5) * brushR, p.y + (Math.random() - 0.5) * brushR, vx * 0.15, vy * 0.15);
   } else if (view === "molecular") {
@@ -860,12 +1232,17 @@ function updateReadout() {
 }
 function buildBankCats() {
   const cur = ui.bankCat.value;
-  ui.bankCat.innerHTML = BANK_CATS[view].map(c => "<option value='" + c + "'>" + c + "</option>").join("");
-  ui.bankCat.value = BANK_CATS[view].includes(cur) ? cur : "All";
+  let cats = BANK_CATS[view];
+  if (storyMode) {
+    cats = ["All"];
+    storyBankItems(view).forEach(i => { if (!cats.includes(i.cat)) cats.push(i.cat); });
+  }
+  ui.bankCat.innerHTML = cats.map(c => "<option value='" + c + "'>" + c + "</option>").join("");
+  ui.bankCat.value = cats.includes(cur) ? cur : "All";
 }
 function renderBank() {
   const cat = ui.bankCat.value || "All", q = (ui.bankSearch.value || "").trim().toLowerCase();
-  const items = BANK[view].filter(i => (cat === "All" || i.cat === cat) && (!q || i.name.toLowerCase().includes(q)));
+  const items = storyBankItems(view).filter(i => (cat === "All" || i.cat === cat) && (!q || i.name.toLowerCase().includes(q)));
   ui.bankGrid.innerHTML = items.map(i =>
     "<button type='button' class='tile" + (brush[view] === i.id ? " sel" : "") + "' data-item='" + i.id + "'>" +
     "<span class='tg' style='color:" + i.color + "'>" + i.glyph + "</span><span class='tn'>" + i.name + "</span></button>").join("") ||
@@ -922,7 +1299,8 @@ function syncLabels() {
 ui.preset.addEventListener("change", () => { const v = ui.preset.value; if (v) runPreset(v); });
 ui.pauseBtn.addEventListener("click", () => { paused = !paused; ui.pauseBtn.textContent = paused ? "Resume" : "Pause"; });
 ui.clearBtn.addEventListener("click", () => {
-  if (view === "particle") { particles = []; holes = []; }
+  if (view === "quantum") { qparts = []; }
+  else if (view === "particle") { particles = []; holes = []; }
   else if (view === "molecular") { atoms = []; bonds = []; countedMol = new Set(); detectAndCount._found = []; ui.molHud.textContent = ""; }
   else bodies = [];
   flashes = []; stats = freshStats(); showToast("Sandbox cleared");
@@ -930,6 +1308,361 @@ ui.clearBtn.addEventListener("click", () => {
 ui.journeyBtn.addEventListener("click", () => { renderJourney(); document.getElementById("journeyPanel").classList.toggle("open"); document.getElementById("profilePanel").classList.remove("open"); });
 ui.profileBtn.addEventListener("click", () => { document.getElementById("profilePanel").classList.toggle("open"); document.getElementById("journeyPanel").classList.remove("open"); });
 document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => document.getElementById(b.dataset.close).classList.remove("open")));
+
+
+/* ---------- Welcome animation, main menu, story UI ---------- */
+const el = id => document.getElementById(id);
+
+/* Pure welcome state machine. Points are normalized ({nx, ny}) text
+   targets. Phases by elapsed seconds: gather (specks swirl in toward
+   atom centers), atoms (nuclei with orbiting electrons), form (pieces
+   fly to the text points), hold, fall (scatter with gravity and fade),
+   done. Rendering lives in drawWelcome; tests drive step() directly. */
+function makeWelcome(points, w, h) {
+  const palette = ["#1fe2ff", "#d7b36a", "#ff6b5e", "#b388ff", "#3ddc84", "#ffe066"];
+  const centers = [[0.30, 0.42], [0.42, 0.56], [0.50, 0.36], [0.58, 0.52], [0.67, 0.40], [0.38, 0.64], [0.62, 0.65]]
+    .map(c => ({ x: c[0] * w, y: c[1] * h }));
+  const pts = (points && points.length) ? points : [{ nx: 0.5, ny: 0.5 }];
+  const N = Math.max(60, Math.min(280, pts.length));
+  const specks = [];
+  for (let i = 0; i < N; i++) {
+    const tp = pts[Math.floor(i / N * pts.length)];
+    const side = i % 4;
+    specks.push({
+      x: side === 0 ? -12 : side === 1 ? w + 12 : Math.random() * w,
+      y: side === 2 ? -12 : side === 3 ? h + 12 : Math.random() * h,
+      vx: 0, vy: 0, alpha: 1, r: 1 + Math.random() * 1.8,
+      color: palette[i % palette.length], atom: i % centers.length, nucleus: i % 5 === 0,
+      orbitR: 14 + (i % 4) * 9, orbitA: Math.random() * 6.28, orbitS: 1.4 + Math.random() * 1.4,
+      tx: tp.nx * w, ty: tp.ny * h, fell: false
+    });
+  }
+  const sim = {
+    t: 0, phase: "gather", particles: specks,
+    step(dt) {
+      this.t += dt;
+      const T = this.t;
+      this.phase = T < 1.6 ? "gather" : T < 3.4 ? "atoms" : T < 5.4 ? "form" : T < 6.4 ? "hold" : T < 7.4 ? "fall" : "done";
+      for (const sp of this.particles) {
+        const c = centers[sp.atom];
+        if (this.phase === "gather") {
+          const a = sp.orbitA + T * 0.7;
+          sp.x += (c.x + Math.cos(a) * sp.orbitR * 1.7 - sp.x) * Math.min(1, dt * 2.2);
+          sp.y += (c.y + Math.sin(a) * sp.orbitR * 1.7 - sp.y) * Math.min(1, dt * 2.2);
+        } else if (this.phase === "atoms") {
+          let gx = c.x, gy = c.y;
+          if (!sp.nucleus) { const a = sp.orbitA + T * sp.orbitS; gx = c.x + Math.cos(a) * sp.orbitR; gy = c.y + Math.sin(a) * sp.orbitR; }
+          sp.x += (gx - sp.x) * Math.min(1, dt * 3.2);
+          sp.y += (gy - sp.y) * Math.min(1, dt * 3.2);
+        } else if (this.phase === "form" || this.phase === "hold") {
+          const k = this.phase === "form" ? 3.4 : 7;
+          sp.x += (sp.tx - sp.x) * Math.min(1, dt * k);
+          sp.y += (sp.ty - sp.y) * Math.min(1, dt * k);
+        } else if (this.phase === "fall") {
+          if (!sp.fell) { sp.vx = (Math.random() - 0.5) * 70; sp.fell = true; }
+          sp.vy += 560 * dt;
+          sp.x += sp.vx * dt;
+          sp.y += sp.vy * dt;
+          sp.alpha = Math.max(0, 1 - (T - 6.4));
+        }
+      }
+      return this.phase;
+    }
+  };
+  return sim;
+}
+/* Sample pixel points from rendering text to an offscreen canvas.
+   Returns normalized points so any screen size can map them. */
+function sampleTextPoints(text) {
+  const c = document.createElement("canvas");
+  c.width = 1000; c.height = 280;
+  const g = c.getContext("2d");
+  g.font = "700 190px Inter, Arial, sans-serif";
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillStyle = "#ffffff";
+  g.fillText(text, 500, 148);
+  let data;
+  try { data = g.getImageData(0, 0, 1000, 280).data; } catch (e) { return [{ nx: 0.5, ny: 0.5 }]; }
+  const pts = [];
+  for (let y = 0; y < 280; y += 5) for (let x = 0; x < 1000; x += 5) {
+    if (data[(y * 1000 + x) * 4 + 3] > 120) pts.push({ nx: x / 1000, ny: y / 280 });
+  }
+  return pts.length ? pts : [{ nx: 0.5, ny: 0.5 }];
+}
+let welcomeAnim = null;
+function drawWelcome(g, sim) {
+  g.fillStyle = "#04070f"; g.fillRect(0, 0, window.innerWidth, window.innerHeight);
+  for (const sp of sim.particles) {
+    g.globalAlpha = Math.max(0, sp.alpha);
+    g.fillStyle = sp.color;
+    g.beginPath();
+    g.arc(sp.x, sp.y, sp.nucleus && (sim.phase === "atoms" || sim.phase === "form") ? sp.r * 2 : sp.r, 0, 6.29);
+    g.fill();
+  }
+  g.globalAlpha = 1;
+}
+function startWelcome(onDone) {
+  const ov = el("welcomeOverlay"), c = el("welcomeCanvas");
+  if (!ov || !c) { if (onDone) onDone(); return; }
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = window.innerWidth, h = window.innerHeight;
+  c.width = w * dpr; c.height = h * dpr;
+  c.style.width = w + "px"; c.style.height = h + "px";
+  const g = c.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const sim = makeWelcome(sampleTextPoints("Welcome"), w, h);
+  const captions = { gather: "Before matter, there were only pieces.", atoms: "The pieces became atoms.", form: "", hold: "", fall: "" };
+  ov.classList.add("open"); ov.classList.remove("fade");
+  welcomeAnim = { sim, raf: 0, onDone };
+  el("welcomeSkip").onclick = () => finishWelcome();
+  let last = performance.now();
+  const tick = now => {
+    if (!welcomeAnim) return;
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+    sim.step(dt);
+    drawWelcome(g, sim);
+    el("welcomeCaption").textContent = captions[sim.phase] || "";
+    if (sim.phase === "done") { finishWelcome(); return; }
+    welcomeAnim.raf = requestAnimationFrame(tick);
+  };
+  welcomeAnim.raf = requestAnimationFrame(tick);
+}
+function finishWelcome() {
+  if (!welcomeAnim) return;
+  cancelAnimationFrame(welcomeAnim.raf);
+  const cb = welcomeAnim.onDone;
+  welcomeAnim = null;
+  const ov = el("welcomeOverlay");
+  ov.classList.add("fade");
+  setTimeout(() => { ov.classList.remove("open"); ov.classList.remove("fade"); }, 480);
+  if (cb) cb();
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape" && welcomeAnim) finishWelcome(); });
+function startWelcomeThenMenu() { startWelcome(() => showMenu()); }
+
+/* Menu screens: exactly one visible at a time inside the menu layer. */
+const MENU_SCREENS = { menu: "screenMenu", gamemodes: "screenGamemodes", story: "screenStory", saves: "screenSaves", info: "screenInfo", tree: "screenTree" };
+function showMenuPage(name) {
+  for (const k of Object.keys(MENU_SCREENS)) {
+    const s = el(MENU_SCREENS[k]);
+    if (s) s.hidden = k !== name;
+  }
+  if (name === "saves") renderSaves();
+  if (name === "story") renderStoryScreen();
+  if (name === "tree") renderTree();
+}
+function showMenu() {
+  const ml = el("menuLayer");
+  ml.classList.add("open");
+  showMenuPage("menu");
+  requestAnimationFrame(() => requestAnimationFrame(() => ml.classList.add("risen")));
+}
+function showMenuInstant() {
+  const ml = el("menuLayer");
+  ml.classList.add("open"); ml.classList.add("risen");
+  showMenuPage("menu");
+}
+function hideMenu() {
+  const ml = el("menuLayer");
+  ml.classList.remove("open"); ml.classList.remove("risen");
+}
+
+/* Saves page: freeplay autosave note plus story checkpoint saves only. */
+function renderSaves() {
+  const box = el("savesList");
+  if (!box) return;
+  let html = "<div class='save-row'><div><b>Freeplay</b><div class='sm'>Progress, journey, and scenes save automatically on this device as you play.</div></div></div>";
+  if (!storySaves.length) {
+    html += "<p style='color:var(--muted);font-size:14px'>No story saves yet. Story saves happen at milestone checkpoints, so nothing is saved mid-phase.</p>";
+  }
+  html += storySaves.map(sv => {
+    const reached = sv.complete ? "Story complete" : ("Next: Phase " + sv.phase + " (" + (PHASE_NAMES[sv.phase] || "") + ")");
+    return "<div class='save-row'><div><b>" + sv.checkpoint + "</b><div class='sm'>" + reached + " - " + new Date(sv.at).toLocaleString() + "</div></div>" +
+      "<div class='save-actions'><button type='button' data-continue='" + sv.id + "'>Continue</button><button type='button' data-delsave='" + sv.id + "'>Delete</button></div></div>";
+  }).join("");
+  box.innerHTML = html;
+}
+
+/* Progression tree page. */
+let treeReturn = "menu";
+function renderTree() {
+  const box = el("treeList");
+  if (!box) return;
+  const states = treeStates(story);
+  box.innerHTML = TREE_NODES.map(n => {
+    const st = states[n.id] || "locked";
+    const label = st === "built" ? "BUILT" : (st === "unlocked" ? "UNLOCKED" : "LOCKED");
+    return "<div class='tnode " + st + "'><span class='tn-name'>" + n.name + "</span><span class='tstate'>" + label + "</span>" +
+      (st === "locked" ? "<div class='thint'>" + n.hint + "</div>" : "") + "</div>";
+  }).join("");
+}
+function openTree(from) {
+  treeReturn = from;
+  const ml = el("menuLayer");
+  ml.classList.add("open"); ml.classList.add("risen");
+  showMenuPage("tree");
+}
+
+/* Story bank: only unlocked items for the current phase. */
+function storyBankItems(v) {
+  if (!storyMode) return BANK[v];
+  if (v === "particle" && story.phase === 2) {
+    return BANK.particle.filter(i => ["proton", "neutron", "electron", "eraser"].indexOf(i.id) !== -1)
+      .concat([{ id: "hydrogen", name: "Hydrogen", cat: "Matter", glyph: "H", color: "#d7b36a", kind: "spawn", type: "hydrogen" }]);
+  }
+  if (v === "molecular" && story.phase === 3) {
+    const atomsOk = ["H", "C", "O"].concat(story.built.water ? ["N"] : []);
+    return BANK.molecular.filter(i => atomsOk.indexOf(i.id) !== -1 || i.kind === "tool");
+  }
+  return BANK[v];
+}
+/* The Quantum view joins the dropdown in Story, and stays in freeplay
+   once Checkpoint 1 has unlocked it. */
+function refreshViewOptions() {
+  const showQ = storyMode || story.checkpoints >= 1 || story.complete;
+  const opts = [["particle", "Particle"], ["molecular", "Molecular"], ["macro", "Macro"]];
+  if (showQ) opts.unshift(["quantum", "Quantum"]);
+  ui.viewSel.innerHTML = opts.map(([v, label]) => "<option value='" + v + "'>" + label + "</option>").join("");
+  ui.viewSel.value = view;
+}
+function clearViewEntities(v) {
+  if (v === "quantum") qparts = [];
+  else if (v === "particle") { particles = []; holes = []; }
+  else if (v === "molecular") { atoms = []; bonds = []; countedMol = new Set(); if (detectAndCount) detectAndCount._found = []; }
+  else if (v === "macro") bodies = [];
+  flashes = [];
+}
+/* Story phase entry: stash the freeplay scene for the phase view, start
+   the phase view clean, lock the view switcher to the phase. */
+let storyStash = {};
+function enterStoryPhase() {
+  const v = PHASE_VIEWS[story.phase];
+  if (!v) return;
+  storyMode = true;
+  refreshViewOptions();
+  if (!(v in storyStash)) storyStash[v] = scenes[v];
+  scenes[v] = null;
+  switchView(v, true);
+  clearViewEntities(v);
+  const items = storyBankItems(v);
+  if (items.length) brush[v] = items[0].id;
+  buildBankCats(); updateReadout();
+  ui.viewSel.disabled = true;
+  el("presetGrp").style.display = "none";
+  el("storyBar").classList.add("on");
+  el("storyCard").classList.add("on");
+  storyAtomTimer = 0; storyWorldTimer = 0;
+  updateStoryCard();
+  showToast("Story - Phase " + story.phase + ": " + PHASE_NAMES[story.phase]);
+}
+function exitStory(toMenu) {
+  saveScene();
+  Object.keys(storyStash).forEach(k => { scenes[k] = storyStash[k]; });
+  storyStash = {};
+  storyMode = false;
+  storyAtomTimer = 0; storyWorldTimer = 0;
+  ui.viewSel.disabled = false;
+  el("presetGrp").style.display = "";
+  el("storyBar").classList.remove("on");
+  el("storyCard").classList.remove("on");
+  el("checkpointOverlay").classList.remove("open");
+  el("completeOverlay").classList.remove("open");
+  refreshViewOptions();
+  loadScene(view);
+  buildBankCats(); updateReadout();
+  if (toMenu) showMenuInstant();
+}
+function startStory(snapshot) {
+  if (snapshot) {
+    story = Object.assign(freshStory(), JSON.parse(JSON.stringify(snapshot)), { built: Object.assign(freshStory().built, snapshot.built || {}) });
+    persistStory();
+  }
+  if (!story.started || story.complete) {
+    if (story.complete) story = freshStory();
+    story.started = true;
+    persistStory();
+    unlock("awakening");
+  }
+  hideMenu();
+  enterStoryPhase();
+  renderJourney();
+}
+function renderStoryScreen() {
+  const st = el("storyStatus"), btn = el("storyStartBtn");
+  if (!st || !btn) return;
+  if (!story.started) { st.textContent = "Not started yet. Four phases: Quantum, Atomic, Molecular, Macro."; btn.textContent = "Start Story"; }
+  else if (story.complete) { st.textContent = "Story complete. You built a universe from nothing. Replay any time."; btn.textContent = "Replay Story"; }
+  else { st.textContent = "In progress: Phase " + story.phase + " (" + PHASE_NAMES[story.phase] + "), " + story.checkpoints + " of 4 checkpoints reached."; btn.textContent = "Continue Story"; }
+}
+function updateStoryCard() {
+  const card = el("storyCard");
+  if (!card) return;
+  const label = el("storyPhaseLabel");
+  if (label) label.textContent = "Story - Phase " + story.phase + ": " + (PHASE_NAMES[story.phase] || "");
+  const g = el("storyGoalText");
+  if (!g) return;
+  const b = story.built, f = x => x ? "1" : "0";
+  if (story.phase === 1) g.innerHTML = "Build: Proton (" + f(b.proton) + "/1), Neutron (" + f(b.neutron) + "/1), Hydrogen (" + f(b.hydrogen) + "/1).<br>Drag quarks together slowly. A gluon nearby makes combining easier.";
+  else if (story.phase === 2) g.innerHTML = "Build a stable atom: a nucleus of protons and neutrons, with 2 or more electrons in orbit range.<br>Stability: " + Math.min(storyAtomTimer, 3).toFixed(1) + "s / 3s" + (story.atomName ? "<br>First atom held: " + story.atomName : "");
+  else if (story.phase === 3) g.innerHTML = "Build: H2O (" + f(b.water) + "/1), then CO2 (" + f(b.co2) + "/1)." + (b.water ? "<br>Nitrogen is unlocked in the bank." : "");
+  else if (story.phase === 4) g.innerHTML = "Shape a world: bodies " + Math.min(storyWorldInfo.bodies, 25) + "/25, tallest standing stack " + Math.min(storyWorldInfo.stack, 4) + "/4, held " + Math.min(storyWorldTimer, 3).toFixed(1) + "s / 3s.";
+}
+function showCheckpoint(name, n) {
+  const ov = el("checkpointOverlay");
+  if (!ov) return;
+  el("checkpointTitle").textContent = name;
+  ov.classList.add("open");
+}
+function showStoryComplete() {
+  const ov = el("completeOverlay");
+  if (!ov) return;
+  const earned = MILESTONES.filter(m => ach[m[1]]).length;
+  el("completeMsg").textContent = "The current story arc is complete, with " + earned + " of " + MILESTONES.length + " achievements earned. Replay stays available from the Story screen.";
+  ov.classList.add("open");
+}
+
+/* Menu + story bindings */
+el("menuGamemodes").addEventListener("click", () => showMenuPage("gamemodes"));
+el("menuSaves").addEventListener("click", () => showMenuPage("saves"));
+el("menuInfo").addEventListener("click", () => showMenuPage("info"));
+el("menuJourney").addEventListener("click", () => { hideMenu(); renderJourney(); el("journeyPanel").classList.add("open"); el("profilePanel").classList.remove("open"); });
+el("menuProfile").addEventListener("click", () => { hideMenu(); el("profilePanel").classList.add("open"); el("journeyPanel").classList.remove("open"); });
+el("menuProgression").addEventListener("click", () => { treeReturn = "menu"; showMenuPage("tree"); });
+document.querySelectorAll("[data-menuback]").forEach(b => b.addEventListener("click", () => showMenuPage("menu")));
+el("gmFreeplay").addEventListener("click", () => { hideMenu(); if (storyMode) exitStory(false); showToast("Freeplay. Every view is open."); });
+el("gmStory").addEventListener("click", () => showMenuPage("story"));
+el("storyStartBtn").addEventListener("click", () => startStory());
+el("storyTreeBtn").addEventListener("click", () => { treeReturn = "story"; showMenuPage("tree"); });
+el("treeBack").addEventListener("click", () => {
+  if (treeReturn === "game") hideMenu();
+  else if (treeReturn === "story") showMenuPage("story");
+  else showMenuPage("menu");
+});
+el("journeyTreeBtn").addEventListener("click", () => openTree("game"));
+el("storyTreeBtn2").addEventListener("click", () => openTree("game"));
+el("storyExitBtn").addEventListener("click", () => exitStory(true));
+el("replayWelcome").addEventListener("click", () => startWelcome(() => showMenuPage("info")));
+el("checkpointBtn").addEventListener("click", () => {
+  el("checkpointOverlay").classList.remove("open");
+  if (story.complete) showStoryComplete();
+  else enterStoryPhase();
+});
+el("completePlayBtn").addEventListener("click", () => { el("completeOverlay").classList.remove("open"); exitStory(false); });
+el("completeMenuBtn").addEventListener("click", () => exitStory(true));
+el("savesList").addEventListener("click", e => {
+  const cont = e.target.closest ? e.target.closest("[data-continue]") : null;
+  const del = e.target.closest ? e.target.closest("[data-delsave]") : null;
+  if (cont) {
+    const sv = storySaves.find(x => String(x.id) === cont.dataset.continue);
+    if (sv) startStory(sv.story);
+  } else if (del) {
+    storySaves = storySaves.filter(x => String(x.id) !== del.dataset.delsave);
+    persistStorySaves();
+    renderSaves();
+  }
+});
+if (ui.menuBtn) ui.menuBtn.addEventListener("click", () => showMenuInstant());
 
 /* ---------- Views: live Supabase Auth, demo entry, profile ---------- */
 // DEPLOY block is filled in index.html (window.HWGAME_DEPLOY) with the
@@ -966,7 +1699,10 @@ function serverCounters() {
     // until the follow-up server push whitelists them; see README).
     moleculesBuilt: life.moleculesBuilt, waterBuilt: life.waterBuilt,
     bondsFormed: life.bondsFormed, bodiesBroken: life.bodiesBroken,
-    viewsVisited: life.viewsVisited
+    viewsVisited: life.viewsVisited,
+    // Story mode counters (additive keys, same whitelist pattern as v2)
+    storyPhase: story.phase, storyCheckpoints: story.checkpoints,
+    quantumBuilt: life.quantumBuilt, atomsBuilt: life.atomsBuilt
   };
 }
 let syncTimer = null, syncBusy = false;
@@ -992,6 +1728,7 @@ function enterGame(name, email) {
   document.getElementById("profAvatar").textContent = (name || "H").trim().split(/\s+/).map(x => x[0]).join("").slice(0, 2).toUpperCase();
   const inp = document.getElementById("profNameInput"); if (name && !name.includes("(demo)")) inp.value = name;
   resize(); runPreset("nebula", true);
+  startWelcomeThenMenu();
   if (session && DEPLOY.live) {
     apiFetch("/api/journey").then(res => { if (res.ok) applyServerJourney(res.body); }).catch(() => {});
     syncProgress();
@@ -1063,9 +1800,19 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = { TYPES, ATOMS, MATERIALS, BANK, BANK_CATS, MILESTONES, WORLDS,
     formulaFor, sigFor, detectMolecules, macroFloorHit, serverCounters,
     spawnAtom, spawnBody, stepMolecular, stepMacro,
+    QCOMPONENTS, QPRODUCTS, findCombine, applyCombine, makeQProduct,
+    spawnQ, stepQuantum,
+    makeWelcome, sampleTextPoints,
+    TREE_NODES, treeStates, computeStackHeight,
+    storyMarkBuilt, reachCheckpoint, evalAtomStability, evalWorldGoal, storyMoleculeBuilt,
+    getStory: () => story, getStorySaves: () => storySaves,
+    setStoryMode: v => { storyMode = !!v; },
+    resetStoryForTest,
     getState: () => ({ atoms, bonds, bodies, life }),
+    getQ: () => qparts,
+    spawnParticle: spawn, getParticles: () => particles, clearParticles: () => { particles = []; holes = []; },
     countersShape: () => serverCounters() };
 }
 
-buildPresetOptions(); buildBankCats(); updateReadout();
+refreshViewOptions(); buildPresetOptions(); buildBankCats(); updateReadout();
 syncLabels(); renderJourney(); resize(); requestAnimationFrame(loop);
