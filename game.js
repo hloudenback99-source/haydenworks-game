@@ -1024,7 +1024,7 @@ function resize() {
 window.addEventListener("resize", resize);
 
 const ui = {};
-["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","molHud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal","modeTag","toolReadout","worldMoreBtn","qualitySel","manualSel","captionMirror","srViewSummary","battlePanel","battleTitle","battleInfluence","battlePressBtn","battleWithdrawBtn","battleStatus","enterSurfaceBtn","planetOpenSel","ecoScoreLine","ecoWarnFlag","ecoWarnings","ecoCard","grpView","grpItem","grpTool","grpClear","grpGravity","grpTemp","grpSol","grpTimescale","grpBrush","grpWorldMore","grpTrails","grpLabels","grpCamera","grpQuality","stripWorld","openFarm","grpPlanet","macroPlanetSel"].forEach(id => ui[id] = document.getElementById(id));
+["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal","modeTag","toolReadout","worldMoreBtn","qualitySel","manualSel","captionMirror","srViewSummary","battlePanel","battleTitle","battleInfluence","battlePressBtn","battleWithdrawBtn","battleStatus","enterSurfaceBtn","planetOpenSel","ecoScoreLine","ecoWarnFlag","ecoWarnings","ecoCard","grpView","grpItem","grpTool","grpClear","grpGravity","grpTemp","grpSol","grpTimescale","grpBrush","grpWorldMore","grpTrails","grpLabels","grpCamera","grpQuality","stripWorld","openFarm","grpPlanet","macroPlanetSel"].forEach(id => ui[id] = document.getElementById(id));
 
 /* ---------- True camera + the Macro Plane (v15) ----------
    The zoom ladder switches SCALE (which view you are in); the
@@ -1115,7 +1115,12 @@ function densityWash(obj, v) {
   const rank = densityRank(obj.id);
   if (rank < d) return { ghosted: false, alpha: 1, wash: 0, depth: 0, color: obj.color, bg: null };
   const depth = Math.min(1, (rank - d) / Math.max(0.0001, 1 - d));
-  const bg = densityBgColor(vv);
+  // While an info overlay is active in this view, the wash
+  // retargets to the overlay's neutral base (v24): dimmed
+  // matter sinks toward the data's ground, never toward an
+  // arbitrary view color.
+  const ovDef = (typeof overlayDef === "function") ? overlayDef(vv) : null;
+  const bg = ovDef ? ovDef.base : densityBgColor(vv);
   const wash = 0.35 + depth * 0.6;
   return { ghosted: true, depth, wash,
            alpha: Math.max(0.10, 0.55 - depth * 0.45),
@@ -1239,26 +1244,20 @@ function updateCamUI() {
   if (pct) pct.textContent = Math.round(camOf(view).scale * 100) + "%";
   syncPlaneSlider();
 }
-/* The bottom slider is Macro's plane scroll, and only Macro's:
-   its range is the world width minus the viewport's world
-   width, and it disables when the viewport swallows the whole
-   plane (zoomed all the way out on a small world). */
+/* The plane strip state (v24): the bottom slider is retired.
+   Macro's plane scroll now lives in the console's overview
+   zone as a side-elevation strip whose viewport window the
+   player drags (drag equals swipe, per the law). This function
+   keeps the old contract in data form: it clamps the scroll and
+   publishes the strip's range state, which the strip draws and
+   the suites read. The position text rides the readout rail. */
+const planeStripState = { max: 0, value: 0, disabled: true };
 function syncPlaneSlider() {
-  const bar = document.getElementById("planeBar");
-  const slider = document.getElementById("planeSlider");
-  if (!bar || !slider) return;
-  // The plane bar is a Sandbox fixture, like the ladder: Story
-  // keeps its own chrome (and its world is one stage wide, so
-  // there is nothing to scroll until the camera zooms).
-  bar.style.display = view === "macro" && !storyMode ? "flex" : "none";
-  if (view !== "macro") return;
+  if (view !== "macro") { planeStripState.max = 0; planeStripState.value = 0; planeStripState.disabled = true; return; }
   clampMacroScroll();
-  const max = Math.round(macroMaxScroll());
-  slider.max = String(Math.max(0, max));
-  slider.value = String(Math.round(macroScrollX));
-  slider.disabled = max <= 0;
-  const pos = document.getElementById("planePos");
-  if (pos) pos.textContent = "Plane " + Math.round(macroScrollX).toLocaleString("en-US") + " m";
+  planeStripState.max = Math.max(0, Math.round(macroMaxScroll()));
+  planeStripState.value = Math.round(macroScrollX);
+  planeStripState.disabled = planeStripState.max <= 0;
 }
 
 /* ---------- State: one scene per view, restored on switch ---------- */
@@ -2543,9 +2542,10 @@ function detectAndCount() {
   if (life.waterBuilt >= 1) unlock("water-maker");
   if (life.moleculesBuilt >= 10) unlock("architect");
   for (const m of newly) storyMoleculeBuilt(m.formula);
-  ui.molHud.textContent = found.length
-    ? "Molecules: " + Object.keys(tally).map(k => k + " x" + tally[k]).join("  -  ")
-    : "Molecules: none yet. Drift compatible atoms together slowly to bond them.";
+  // The found-molecules line lives in the console now (v24): the
+  // Molecular readout rail's right side and the overview ledger's
+  // found list both read this tally; the header element is gone.
+  detectAndCount._tally = tally;
   // Name labels ride on the clusters themselves in drawMolecular via this cache.
   detectAndCount._found = found;
 }
@@ -5061,8 +5061,10 @@ function sentiencePanelHTML(planetId) {
   return h;
 }
 function renderSentiencePanel() {
-  const a = document.getElementById("sentienceListInfo");
-  if (a) a.innerHTML = sentiencePanelHTML(selectedPlanetId);
+  // The console (v24): the sentience stack is the planet card's
+  // Sentience disclosure now, one body in the selection zone.
+  // The manual mirror is cut per the reckoning; state lives on
+  // cards, the manual is pure reference.
   const b = document.getElementById("sentiencePanel");
   if (b) b.innerHTML = sentiencePanelHTML(selectedPlanetId);
 }
@@ -5238,9 +5240,9 @@ function drakeEvent(msg, major) {
   persistDrake();
   renderDrakePanel();
 }
-function drakeEventsHTML() {
+function drakeEventsHTML(limit) {
   if (!drakeEvents.length) return "";
-  return drakeEvents.slice(0, 6).map(e => "<div class='ms'>" + e.msg + "</div>").join("");
+  return drakeEvents.slice(0, limit || 6).map(e => "<div class='ms'>" + e.msg + "</div>").join("");
 }
 
 /* ----- Founding: a civilization unique to its species ----- */
@@ -7132,13 +7134,75 @@ function drakePanelHTML(planetId) {
   h += "<div class='ms'>The civilization balances itself: population, work, security, compliance, fortitude. There are no allocation buttons: your influence is indirect, through its world, its sky, and its trade; the rest is theirs.</div>";
   return h;
 }
+/* The civ card (v24, the console reckoning): the drake stack
+   becomes a card in the selection zone. Header with the banner
+   glyph in the civ's color (the one sanctioned identity tint),
+   the stage name and its five-segment bar, the Chaos and Order
+   word; a stat grid (Population, Working, Security, Compliance,
+   Fortitude, Resources); disclosures for Economy and Energy,
+   Tech and the Cov'Tech Bank, Designs, Colonies and Rogues,
+   and Features, composed from the same helper lines the old
+   stack printed; and the extinction warning as the card's one
+   prose line at the grid's foot. The all-civs footer rendering
+   and the manual mirror are cut: other civs are reached by
+   selecting their planets, and system events live in the
+   Planetary view card's Events disclosure. drakePanelHTML
+   itself is unchanged and still feeds the dawned-species card
+   below and the suites that read it. */
+function civCardHTML(planetId) {
+  const rec = findWorld(planetId);
+  if (!rec) return "";
+  const civ = civForPlanet(planetId);
+  if (!civ) {
+    const scene = sceneForPlanet(planetId);
+    const st = scene && scene.sentience;
+    if (st && st.dawned) return "<div class='card-head'>Drake's Equation</div>" + drakePanelHTML(planetId);
+    return "";
+  }
+  const orderWord = civ.order === "govern" ? "Govern" : civ.order === "guide" ? "Guide" : "Unchosen";
+  let h = "<div class='card-head'><span style='color:" + civ.bannerColor + "'>&#9873;</span> " + civ.name +
+    " - Stage " + civ.stage + ": " + DRAKE_STAGE_NAMES[civ.stage] + " - " + orderWord + "</div>";
+  h += "<div class='card-sub'>Traits: " + civ.traits.join(", ") + " - Banner glyph: " + bannerGlyph(civ) +
+    (civ.rogue ? " - rogue civilization, broken away" : "") + (civ.drakeComplete ? " - the equation complete" : "") + "</div>";
+  h += "<div class='stage-bar'>" + [1, 2, 3, 4, 5].map(i => "<span class='" + (i <= civ.stage ? "on" : "") + "'></span>").join("") + "</div>";
+  h += badgeRowHTML(civ);
+  h += "<div class='stat-grid'>" +
+    statPair("Population", totalPop(civ)) + statPair("Working", Math.round(civ.workingPct) + "%") +
+    statPair("Security", Math.round(civ.securityPct) + "%") + statPair("Compliance", Math.round(civ.compliance)) +
+    statPair("Fortitude", Math.round(civ.fortitude)) + statPair("Resources", Math.round(civ.resources * 100) + "%") + "</div>";
+  if (civ.compliance < 25 || civ.negGrowthRevs >= 2)
+    h += "<div class='card-warn'>On the path to extinction: compliance is failing, the working population thins, and births slow. Feed their world, their trade, and their sky.</div>";
+  h += discHTML("civ-econ", "Economy and Energy", drakeFactorsHTML(civ) + energyLineHTML(civ) + dysonLineHTML(civ) +
+    (civ.warTier > 0 ? "<div class='ms'>Weapons of War: <b>" + WAR_TIERS[civ.warTier] + "</b> (tier " + civ.warTier + " of 4)</div>" : ""));
+  const facAv = factoryAvailability(civ);
+  h += discHTML("civ-tech", "Tech and the Cov'Tech Bank", techLineHTML(planetId) +
+    "<div class='ms'>Auto-manage Tech Bank: <b>" + (techAutoEnabled(civ) ? "On" : "Off") + "</b> " +
+    "<button type='button' class='feat-btn' data-autotech='" + civ.id + "'>" + (techAutoEnabled(civ) ? "Turn off" : "Turn on") + "</button></div>" +
+    weaponSlotsHTML(civ) +
+    "<div class='ms'><button type='button' class='feat-btn' data-factory='" + planetId + "'>Open the Factory</button>" +
+    (facAv.open ? "" : " " + facAv.reason + ".") + "</div>");
+  if (civ.designs) {
+    const lang = civ.designs.language;
+    h += discHTML("civ-designs", "Designs", "<div class='ms'>Design language: " + lang.hullStyle + " hulls, " + lang.engine + " drive" +
+      Object.keys(civ.designs.classes).map(k => {
+        const d = civ.designs.classes[k];
+        return d ? " - " + k + ": " + d.name + " (durability " + d.durability + ", speed " + d.speed + ")" : "";
+      }).join("") + "</div>" +
+      (civ.factory && civ.factory.designs.length
+        ? civ.factory.designs.map(d => "<div class='ms'>Factory: " + d.name + " (" + (SHIP_KINDS[d.kind] ? SHIP_KINDS[d.kind].name : d.kind) + ") - durability " + d.stats.durability + ", speed " + d.stats.speed + "</div>").join("")
+        : ""));
+  }
+  h += discHTML("civ-colonies", "Colonies and Rogues",
+    (civ.colonies.length ? "<div class='ms'>Colonies: " + civ.colonies.map(c => worldName(c.planetId) + " (" + c.pop + ")").join(", ") + "</div>" : "<div class='ms'>No colonies yet.</div>"));
+  h += discHTML("civ-features", "Features", featureLinesHTML(civ, planetId));
+  return h;
+}
 function renderDrakePanel() {
-  const a = document.getElementById("drakeListInfo");
-  if (a) a.innerHTML = (civs.length
-    ? civs.map(c => drakePanelHTML(c.homePlanetId)).join("")
-    : "<div class='ms'>No civilizations yet. They begin where sentience endures.</div>") + drakeEventsHTML();
-  const b = document.getElementById("drakePanel");
-  if (b) b.innerHTML = drakePanelHTML(selectedPlanetId) + drakeEventsHTML();
+  const card = document.getElementById("civCard");
+  if (!card) return;
+  const h = civCardHTML(selectedPlanetId);
+  card.innerHTML = h;
+  card.hidden = !h;
 }
 
 /* ----- Story Phase 9: Drake's Equation ----- */
@@ -7596,6 +7660,7 @@ function enterAccelerator(planetId) {
   if (ov) ov.classList.add("open");
   populateAccelPanel();
   if (typeof updateZoomUI === "function") updateZoomUI();
+  if (typeof renderConsole === "function") renderConsole();
   return true;
 }
 function exitAccelerator() {
@@ -7605,6 +7670,7 @@ function exitAccelerator() {
   if (view === "accelerator") view = "planetary";
   if (typeof updateZoomUI === "function") updateZoomUI();
   renderPlanetInfo();
+  if (typeof renderConsole === "function") renderConsole();
 }
 function populateAccelPanel() {
   const opts = ACCEL_PARTICLES.map(pt => "<option value='" + pt.id + "'>" + pt.name + "</option>").join("");
@@ -10077,6 +10143,7 @@ function drawPlanetary() {
   // debris draw over the same sky.
   drawBattle(ctx);
   drawFlashes();
+  drawOverlayPass("planetary", layout);
   endCamera();
 }
 function drawPlanetDisc(p, pos, selected) {
@@ -10308,6 +10375,7 @@ function drawQuantum() {
       ctx.fillStyle = "#9db0c6"; ctx.font = "9px Inter,sans-serif"; ctx.fillText(QCOMPONENTS[e.type].glyph, e.x + e.r + 3, e.y + 3);
     }
   }
+  drawOverlayPass("quantum");
   endCamera();
 }
 
@@ -10374,6 +10442,7 @@ function drawParticle() {
       ctx.strokeStyle = "rgba(31,226,255,0.7)"; ctx.beginPath(); ctx.arc(m.x, m.y, 8, 0, 6.29); ctx.stroke();
     }
   }
+  drawOverlayPass("particle");
   endCamera();
 }
 function drawMolecular() {
@@ -10415,6 +10484,7 @@ function drawMolecular() {
     ctx.fillText(m.name, mx, my - 20);
   }
   ctx.textAlign = "left";
+  drawOverlayPass("molecular");
   endCamera();
 }
 function drawMacro() {
@@ -10661,6 +10731,7 @@ function drawMacro() {
   drawWeather(floorY);
     ctx.restore();
   }
+  drawOverlayPass("macro");
   endCamera();
   // A locked ecosphere (v13) says so, plainly, across the top of
   // its surface: the world runs itself here.
@@ -11048,28 +11119,13 @@ function loop(t) {
   else drawQuantum();
   if (view !== "accelerator" && view !== "workshop") drawBrushRing();   // the cursor's footprint rides on top of every view (v16)
   if ((frame++ & 7) === 0) {
-    if (view === "particle") ui.hud.textContent = particles.length + " particles - " + Math.round(fps) + " fps - " +
-      stats.collisions + " collisions - " + stats.annihilations + " annihilations";
-    else if (view === "molecular") ui.hud.textContent = atoms.length + " atoms - " + bonds.length + " bonds - " +
-      life.moleculesBuilt + " molecules built - " + Math.round(fps) + " fps";
-    else if (view === "cellular") { ui.hud.textContent = cells.length + " cells - " + cellFood.length + " food - " +
-      cellMeta.evo + " evolution pts in the pool - " + Math.round(fps) + " fps"; }
-    else if (view === "macro") ui.hud.textContent = bodies.length + " bodies - " + trees.length + " trees - " + creatures.length + " creatures - " +
-      "wind " + (windSpeedOf(weather) < 0.08 ? "calm" : (windDirXOf(weather) >= 0 ? "→" : "←")) + " " + windStrengthWord(weather).toLowerCase() + " - " +
-      life.bodiesBroken + " broken - " + Math.round(fps) + " fps";
-    else if (view === "planetary") ui.hud.textContent = planets.length + (planets.length === 1 ? " planet" : " planets") +
-      (moons.length ? " - " + moons.length + (moons.length === 1 ? " moon" : " moons") : "") +
-      (seeds.length ? " - " + seeds.length + (seeds.length === 1 ? " seed" : " seeds") + " flying" : "") +
-      " - " + currentPlanet().name + " selected - " + Math.round(fps) + " fps";
-    else if (view === "accelerator") ui.hud.textContent = "Particle Accelerator - " +
-      (accelSession && accelSession.cooldown > 0 ? "ring cycling " + Math.ceil(accelSession.cooldown / 60) + "s" : "ring ready") +
-      " - " + hiddenUnlocked.size + " hidden revealed this sitting - " + Math.round(fps) + " fps";
-    else if (view === "workshop") ui.hud.textContent = "Workshop - " +
-      (wsSession ? wsSession.parts.length + " parts on the bench" : "no bench open") +
-      " - " + Math.round(fps) + " fps";
-    else ui.hud.textContent = qparts.length + " quantum pieces - " + life.quantumBuilt + " combined - " +
-      Math.round(fps) + " fps";
+    // The header HUD is split (v24, the console reckoning): the
+    // per-view counts moved to the console's readout rail, and
+    // the header keeps only the FPS diagnostic at its right end,
+    // where a diagnostic belongs. renderConsole owns the rail.
+    ui.hud.textContent = Math.round(fps) + " fps";
     if (view === "macro") { updateTerrainReadout(); syncPlaneSlider(); }
+    renderConsole();
   }
   requestAnimationFrame(loop);
 }
@@ -11360,12 +11416,26 @@ canvas.addEventListener("pointerdown", e => {
   // plane loops, so its x wraps into the world.
   const p = screenToWorld(pos(e), view);
   if (view === "macro") p.x = wrapWorldX(p.x);
-  // Possession selection (v22): with the Navigate tool, a press
-  // that lands on an entity selects it for possession instead
-  // of panning; a press on empty ground still pans.
-  if (activeTool(view) === "navigate" && (view === "cellular" || view === "macro" || view === "planetary")) {
-    const hit = pickEntityAt(p.x, p.y);
-    if (hit) { selectEntity(hit.kind, hit.ref); canvas.setPointerCapture(e.pointerId); return; }
+  // Console selection (v24, widening v22): with the Navigate
+  // tool, a press that lands on an entity selects it in EVERY
+  // view (pickConsoleAt covers the old possession kinds first,
+  // then the new ones); a press on empty ground still pans,
+  // and a press on empty ground with a selection showing
+  // clears it on the way through.
+  if (activeTool(view) === "navigate") {
+    if (view === "planetary") {
+      const hitW = planetAtPoint(p);
+      if (hitW) { selectPlanet(hitW.id); starSelected = false; consoleSelect(hitW.moonOf ? "moon" : "planet", hitW); canvas.setPointerCapture(e.pointerId); return; }
+      if (Math.hypot(p.x - W / 2, p.y - H / 2) < 44) { starSelected = true; consoleSelect("star", null); renderPlanetInfo(); canvas.setPointerCapture(e.pointerId); return; }
+    }
+    const hit = pickConsoleAt(p.x, p.y);
+    if (hit) {
+      if (hit.kind === "cell" || hit.kind === "creature" || hit.kind === "sentient" || hit.kind === "ship")
+        selectEntity(hit.kind === "sentient" ? "creature" : hit.kind, hit.ref);
+      else consoleSelect(hit.kind, hit.ref);
+      canvas.setPointerCapture(e.pointerId); return;
+    }
+    if (consoleSel || selectedEntity) { consoleClearSelection(); if (selectedEntity) selectEntity(null); }
   }
   // Drag navigation (v20): the Navigate tool, a held Space, or
   // the middle button makes this press a pan and nothing else.
@@ -11722,7 +11792,6 @@ function switchView(v, silent) {
   life.viewsVisited = visitedViews.size;
   if (visitedViews.size >= 3) unlock("triple-threat");
   ui.electroGrp.style.display = v === "particle" ? "" : "none";
-  ui.molHud.style.display = v === "molecular" ? "block" : "none";
   syncDensityUI();
   if (typeof syncToolUI === "function") syncToolUI();
   if (typeof syncCellUI === "function") syncCellUI();
@@ -11744,6 +11813,10 @@ function switchView(v, silent) {
   updateModeTag();
   updateToolReadout();
   updateSrSummary();
+  // The console follows the view (v24): a selection made in
+  // another view does not ride along.
+  if (consoleSel && consoleSel.view !== v) consoleSel = null;
+  if (typeof renderConsole === "function") renderConsole();
 }
 
 /* ----- The GUI structural pass (v21) -----
@@ -11923,15 +11996,9 @@ if (zoomSliderEl) zoomSliderEl.addEventListener("input", () => {
   // Atomic included. The discovery gate binds Story only (above).
   if (v !== view) goToView(v);
 });
-/* The Macro plane's bottom slider (v15): dragging it is the
-   same as setting the scroll, nothing more. */
-const planeSliderEl = document.getElementById("planeSlider");
-if (planeSliderEl) planeSliderEl.addEventListener("input", () => {
-  macroScrollX = parseFloat(planeSliderEl.value) || 0;
-  clampMacroScroll();
-  const posEl = document.getElementById("planePos");
-  if (posEl) posEl.textContent = "Plane " + Math.round(macroScrollX).toLocaleString("en-US") + " m";
-});
+/* The plane strip's window drag is wired with the console
+   (v24): dragging the strip's viewport window sets the scroll,
+   exactly what the retired slider did. See wireConsole. */
 /* Camera buttons: zoom the current view on its center. */
 const camInEl = document.getElementById("camIn"), camOutEl = document.getElementById("camOut");
 if (camInEl) camInEl.addEventListener("click", () => setCamScale(view, camOf(view).scale * 1.25));
@@ -12022,7 +12089,7 @@ ui.clearBtn.addEventListener("click", () => {
   if (view === "macro" && macroLockedNow()) { refuseLocked(); return; }
   if (view === "quantum") { qparts = []; }
   else if (view === "particle") { particles = []; holes = []; resetQPTransient(); }
-  else if (view === "molecular") { atoms = []; bonds = []; countedMol = new Set(); detectAndCount._found = []; ui.molHud.textContent = ""; }
+  else if (view === "molecular") { atoms = []; bonds = []; countedMol = new Set(); detectAndCount._found = []; detectAndCount._tally = {}; }
   else if (view === "cellular") { cells = []; cellFood = []; cellToxins = []; cellMeta = freshCellMeta(); cellPointer = null; }
   else { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; weather = freshWeather(); terrain = freshTerrain(); }
   flashes = []; stats = freshStats(); showToast("Sandbox cleared");
@@ -13013,7 +13080,8 @@ if (ui.menuBtn) ui.menuBtn.addEventListener("click", () => showMenuInstant());
 // DEPLOY block is filled in index.html (window.HWGAME_DEPLOY) with the
 // shared project URL, the game function URL, and the public publishable
 // key (public by design, same key the sibling shells ship). If DEPLOY is
-// missing or live is false, the shell runs in demo mode and says so.
+// missing or live is false, sign-in is unavailable and the login screen
+// says so; there is no offline entry (the v24 login gate).
 const DEPLOY = window.HWGAME_DEPLOY || { live: false };
 const SUPABASE_URL = DEPLOY.supabaseUrl || "";
 const API = DEPLOY.api || "";
@@ -13127,12 +13195,12 @@ function syncProgress() {
     .finally(() => { syncBusy = false; });
 }
 const loginView = document.getElementById("loginView"), gameView = document.getElementById("gameView");
-/* Entry routing (1.2.2, Hayden's ruling): the welcome animation is a
-   signed-in-only greeting. Callers pass opts.welcome explicitly:
-   sign-in (loadProfileAndEnter, including a restored session) passes
-   welcome: true; the Play demo entry passes welcome: false and lands
-   straight on the main menu. The Replay welcome link on Info follows
-   the same rule: visible when signed in, hidden in demo. */
+/* Entry routing: the ONLY door is a verified sign-in
+   (loadProfileAndEnter, including a restored session), and it always
+   passes welcome: true, so the Welcome sequence runs before the menu
+   and the game exist (the v24 login gate). enterGame still routes on
+   the welcome flag for its other callers, and the Replay welcome
+   link on Info shows only when signed in. */
 function enterGame(name, email, opts) {
   const signedIn = !!(session && session.access_token);
   const welcome = opts && typeof opts.welcome === "boolean" ? opts.welcome : signedIn;
@@ -13151,33 +13219,38 @@ function enterGame(name, email, opts) {
     clearInterval(syncTimer); syncTimer = setInterval(syncProgress, 20000);
   }
 }
+function returnToLogin(note) {
+  saveSession(null); clearInterval(syncTimer);
+  gameView.style.display = "none"; loginView.style.display = "flex";
+  const msg = document.getElementById("loginMsg");
+  if (msg && note) msg.textContent = note;
+}
 function loadProfileAndEnter(sess) {
   apiFetch("/api/profile").then(res => {
+    if (res.status === 401) { returnToLogin("Your session expired. Sign in again."); return; }
     if (res.ok) enterGame(res.body.displayName || (sess.user && sess.user.email) || "Hayden", res.body.email || (sess.user && sess.user.email) || "", { welcome: true });
     else if (res.status === 503) { enterGame((sess.user && sess.user.email) || "Hayden", sess.user && sess.user.email, { welcome: true }); showToast("Signed in. Server progress storage is still deploying, progress saves on this device for now."); }
     else enterGame((sess.user && sess.user.email) || "Hayden", sess.user && sess.user.email, { welcome: true });
   }).catch(() => enterGame((sess.user && sess.user.email) || "Hayden", sess.user && sess.user.email, { welcome: true }));
 }
-/* Demo entry: NO welcome, by Hayden's ruling (1.2.2). The welcome
-   animation greets signed-in entries only. Demo enters through
-   enterDemo, which passes welcome: false, so enterGame calls showMenu()
-   directly: no welcome overlay, no Skip. The build-v3 smoke suite
-   asserts enterDemo never references the welcome and carries
-   welcome: false, while the sign-in chain carries welcome: true.
-   Demo identity and offline behavior are unchanged. */
-function enterDemo() { saveSession(null); enterGame("Hayden (demo)", "Demo mode - progress saves on this device only", { welcome: false }); }
-document.getElementById("demoBtn").addEventListener("click", enterDemo);
+/* The login gate (v24, Hayden's ruling): there is NO demo entry.
+   The game boots to the login screen and nothing else: no demo
+   button, no canvas, no menu behind it. Only a successful,
+   verified sign-in starts the Welcome sequence, and only after
+   Welcome do the menu and the game exist. A session the account
+   service rejects (401 from the profile door) is cleared and the
+   player is returned to this screen; see loadProfileAndEnter. */
 document.getElementById("loginForm").addEventListener("submit", e => {
   e.preventDefault();
   const msg = document.getElementById("loginMsg");
-  if (!DEPLOY.live) { msg.textContent = "Live sign-in is not configured in this copy. Use Play demo below."; return; }
+  if (!DEPLOY.live) { msg.textContent = "Live sign-in is not configured in this copy."; return; }
   msg.textContent = "Signing in...";
   authFetch("/token?grant_type=password", { email: document.getElementById("email").value.trim(), password: document.getElementById("password").value })
     .then(res => {
       if (res.ok && res.body.access_token) { saveSession(res.body); msg.textContent = ""; loadProfileAndEnter(res.body); }
       else msg.textContent = "Sign-in failed: " + ((res.body && (res.body.error_description || res.body.msg || res.body.error)) || "check your email and password.");
     })
-    .catch(() => { msg.textContent = "Sign-in could not reach the HaydenWorks account service. Demo play still works below."; });
+    .catch(() => { msg.textContent = "Sign-in could not reach the HaydenWorks account service."; });
 });
 document.getElementById("forgotBtn").addEventListener("click", () => {
   const msg = document.getElementById("loginMsg");
@@ -13212,11 +13285,11 @@ const savedName = localStorage.getItem("hwgame_name"); if (savedName) document.g
 // silently behaving like a demo (SuiterStays DEPLOY lesson, 2026-12-04).
 if (DEPLOY.live) {
   fetch(API + "/api/config").then(r => r.json()).then(j => {
-    if (!j || j.surface !== "game") document.getElementById("loginMsg").textContent = "Live game services are still deploying. Demo play works now, sign-in opens when deployment lands.";
-  }).catch(() => { document.getElementById("loginMsg").textContent = "Live game services are still deploying. Demo play works now, sign-in opens when deployment lands."; });
+    if (!j || j.surface !== "game") document.getElementById("loginMsg").textContent = "Live game services are still deploying. Sign-in opens when deployment lands.";
+  }).catch(() => { document.getElementById("loginMsg").textContent = "Live game services are still deploying. Sign-in opens when deployment lands."; });
   if (session && session.access_token) loadProfileAndEnter(session);
 } else {
-  document.getElementById("loginMsg").textContent = "This copy is not connected to live services. Demo play works, progress saves on this device only.";
+  document.getElementById("loginMsg").textContent = "This copy is not connected to live services.";
 }
 
 
@@ -13993,6 +14066,7 @@ function enterWorkshop(planetId) {
   const ov = document.getElementById("workshopOverlay");
   if (ov) ov.classList.add("open");
   renderWorkshopPanel();
+  if (typeof renderConsole === "function") renderConsole();
 }
 function exitWorkshop() {
   view = "planetary";
@@ -14000,6 +14074,7 @@ function exitWorkshop() {
   const ov = document.getElementById("workshopOverlay");
   if (ov) ov.classList.remove("open");
   renderPlanetInfo();
+  if (typeof renderConsole === "function") renderConsole();
 }
 function wsSnapshot() {
   if (!wsSession) return { parts: [] };
@@ -15239,12 +15314,16 @@ function enterFactory(planetId) {
   const ov = document.getElementById("factoryOverlay");
   if (ov) ov.classList.add("open");
   renderFactoryPanel();
+  if (typeof renderConsole === "function") renderConsole();
 }
 function exitFactory() {
   facSession = null;
   const ov = document.getElementById("factoryOverlay");
   if (ov) ov.classList.remove("open");
   renderPlanetInfo();
+  // Closing the sheet restores the Planetary console exactly
+  // as it was, prior selection included (v24, spec 3.9).
+  if (typeof renderConsole === "function") renderConsole();
 }
 function facComponentsFromPanel() {
   const get = id => { const e = document.getElementById(id); return e && e.value ? e.value : null; };
@@ -17931,6 +18010,7 @@ function drawCellular() {
   ctx.globalAlpha = 1;
   for (const c of cells) drawCell(c);
   drawFlashes();
+  drawOverlayPass("cellular");
   endCamera();
 }
 
@@ -19147,12 +19227,19 @@ function pickEntityAt(x, y) {
   return null;
 }
 function selectEntity(kind, ref) {
-  selectedEntity = { kind, ref };
-  const chip = document.getElementById("possSelectChip");
-  if (chip) {
-    document.getElementById("possSelectName").textContent = "Selected: " + entityDisplayName(kind, ref);
-    chip.hidden = false;
+  // The console (v24): marking a creature, cell, or ship for
+  // possession IS a console selection now. The floating chips
+  // are deleted; the selection lives in the selection zone as
+  // the entity's card, and Take Possession is its primary
+  // command in the grid.
+  selectedEntity = kind ? { kind, ref } : null;
+  if (kind && ref) {
+    const ckind = kind === "creature" && ref.sentient ? "sentient" : kind;
+    consoleSel = { view, kind: ckind, ref };
+  } else if (!possession) {
+    consoleSel = null;
   }
+  if (typeof renderConsole === "function") renderConsole();
 }
 function defaultFeaturesFor(kind) {
   if (kind === "cell") return { cilia: true, spikeReady: true };
@@ -19171,13 +19258,10 @@ function takePossession(kind, ref) {
     ref.manualPos = null; ref.possOffset = { x: 0, y: 0 };
     possession.shipHome = { ux: p.ux, uy: p.uy };
   }
-  const chip = document.getElementById("possessionChip");
-  if (chip) chip.hidden = false;
-  const sel = document.getElementById("possSelectChip");
-  if (sel) sel.hidden = true;
   const touch = document.getElementById("possTouch");
   if (touch && ("ontouchstart" in window || navigator.maxTouchPoints > 0)) touch.hidden = false;
   renderPossessionChip();
+  if (typeof renderConsole === "function") renderConsole();
   showToast("You are " + entityDisplayName(kind, ref) + ". WASD or arrows to move, P or Esc to release.");
   return possession;
 }
@@ -19195,10 +19279,9 @@ function releasePossession() {
   }
   possession = null;
   possKeys.clear();
-  const chip = document.getElementById("possessionChip");
-  if (chip) chip.hidden = true;
   const touch = document.getElementById("possTouch");
   if (touch) touch.hidden = true;
+  if (typeof renderConsole === "function") renderConsole();
 }
 function setPossessionMode(mode) {
   if (!possession) return null;
@@ -19523,16 +19606,24 @@ function renderPossessionChip() {
   on("possReleaseBtn", "click", () => releasePossession());
   on("possModeSel", "change", e => setPossessionMode(e.target.value));
   on("possActionBtn", "click", () => possAction());
+  // Opening any surface from the menu closes the menu (v24):
+  // the menu overlay never sits on top of a surface it opened.
+  // (Live play found the Explorer's Layer dropdown blocked by
+  // the still-open menu; menuJourney and menuProfile already
+  // hideMenu, and these two now follow the same rule, so the
+  // defect is dead by construction, not by patch.)
   on("menuGuide", "click", () => {
+    hideMenu();
     for (const p of ["journeyPanel", "profilePanel", "explorerPanel"]) document.getElementById(p).classList.remove("open");
     renderGuide();
-    document.getElementById("guidePanel").classList.toggle("open");
+    document.getElementById("guidePanel").classList.add("open");
   });
   on("menuExplorer", "click", () => {
+    hideMenu();
     for (const p of ["journeyPanel", "profilePanel", "guidePanel"]) document.getElementById(p).classList.remove("open");
     instanceAchTick();
     renderExplorer();
-    document.getElementById("explorerPanel").classList.toggle("open");
+    document.getElementById("explorerPanel").classList.add("open");
   });
   on("guideKingdomSel", "change", () => renderGuide());
   on("guideWorldSel", "change", () => renderGuide());
@@ -19568,8 +19659,12 @@ function renderPossessionChip() {
       else if (selectedEntity) takePossession();
     }
     if (k === "escape") {
+      // Esc order (v24, spec 5.1): release a possession, then
+      // clear the selection, then close the topmost surface.
       if (possession) releasePossession();
-      else if (selectedEntity) { selectedEntity = null; const c = document.getElementById("possSelectChip"); if (c) c.hidden = true; }
+      else if (typeof consoleSel !== "undefined" && consoleSel) consoleClearSelection();
+      else if (selectedEntity) selectEntity(null);
+      else if (typeof closeTopSurface === "function") closeTopSurface();
     }
     if (k === "f" && possession) possAction();
   });
@@ -19590,6 +19685,1098 @@ function renderPossessionChip() {
     joy.addEventListener("pointerdown", setFromEvent);
     joy.addEventListener("pointerup", () => { possJoyVec = { x: 0, y: 0 }; });
   }
+})();
+
+/* ================= The Console (v24, PER-VIEW-CONSOLE) =================
+   One fixed bottom grammar replaces the old footer: a readout
+   rail, an overview zone (a map or a ledger), a selection zone
+   (exactly one card), and a command zone (a grid driven by the
+   selection). The strip above the stage keeps tools only. Every
+   view and every feature surface (Accelerator, Workshop,
+   Factory) speaks this grammar through the registries below:
+   CONSOLE_MATRIX says what each surface's zones hold,
+   SELECTION_CARDS renders one card per selection kind, and
+   COMMAND_TABLES returns each context's commands, each one
+   Valid, Dark (rendered disabled with its refusal reason as
+   the sub-line), or Absent (not returned at all). */
+const czEl = id => document.getElementById(id);
+function statPair(label, value) { return "<div class='sg-l'>" + label + "</div><div class='sg-v'>" + value + "</div>"; }
+let openDiscId = null;
+function discHTML(id, title, bodyHTML) {
+  const open = openDiscId === id;
+  return "<div class='disc'><button type='button' class='disc-head' data-disc='" + id + "'>" + (open ? "▾ " : "▸ ") + title +
+    "</button><div class='disc-body' data-disc-body='" + id + "'" + (open ? "" : " hidden") + ">" + bodyHTML + "</div></div>";
+}
+
+/* ----- Info overlays (spec Part 3): one registry, per view.
+   An overlay recolors the stage's existing entities; it never
+   hides the simulation. The legend line prints in the readout
+   rail while one is active, displacing the score, which moves
+   into the view card. The density wash retargets to the active
+   overlay's neutral base so labels stay its only text layer. */
+const CONSOLE_OVERLAYS = {
+  quantum: [
+    { id: "charge", label: "Charge", legend: "Charge: warm reads positive, cool reads negative, dim reads neutral.", base: "#101623" },
+    { id: "energy", label: "Energy", legend: "Energy: low excitation dim, high excitation bright.", base: "#101623" },
+    { id: "pairs", label: "Pairs", legend: "Pairs: linked partners shine; everything else dims.", base: "#0c0f16" }
+  ],
+  particle: [
+    { id: "charge", label: "Charge", legend: "Charge: warm reads positive, cool reads negative, dim reads neutral.", base: "#101623" },
+    { id: "mass", label: "Mass", legend: "Mass: heavier matter reads brighter.", base: "#101623" },
+    { id: "motion", label: "Motion", legend: "Motion: fast matter runs warm, slow matter runs cool.", base: "#101623" }
+  ],
+  molecular: [
+    { id: "bonds", label: "Bonds", legend: "Bonds: bonded atoms shine, free atoms dim.", base: "#0c0f16" },
+    { id: "elements", label: "Elements", legend: "Elements: each element takes its own tint.", base: "#101623" },
+    { id: "molecules", label: "Molecules", legend: "Molecules: each formed molecule takes its own tint.", base: "#101623" }
+  ],
+  cellular: [
+    { id: "food", label: "Food", legend: "Food: the field glows where food gathers.", base: "#0e1410" },
+    { id: "toxin", label: "Toxin", legend: "Toxin: blooms read dark and deep.", base: "#120e14" },
+    { id: "population", label: "Population", legend: "Population: cells tint by diet, carnivore warm, herbivore green, omnivore gold.", base: "#101418" }
+  ],
+  macro: [
+    { id: "climate", label: "Climate", legend: "Climate: zones wash in their climate tint.", base: "#10161c" },
+    { id: "water", label: "Water", legend: "Water: pools and rain shine; the dry land dims.", base: "#0d1218" },
+    { id: "vegetation", label: "Vegetation", legend: "Vegetation: living green shines by niche.", base: "#0e140e" },
+    { id: "creatures", label: "Creatures", legend: "Creatures: bodies tint by niche; sentients ring gold.", base: "#12100c" },
+    { id: "terrain", label: "Terrain", legend: "Terrain: altitude bands, snow above the line.", base: "#12141a" }
+  ],
+  planetary: [
+    { id: "trade", label: "Trade", legend: "Trade: routes glow by value; foreign routes dashed.", base: "#0d1017" },
+    { id: "energy", label: "Energy", legend: "Energy: worlds ring by surplus or deficit.", base: "#0d1017" },
+    { id: "threat", label: "Threat", legend: "Threat: comets and anomalies pulse; quiet space dims.", base: "#140d0d" },
+    { id: "habitability", label: "Habitability", legend: "Habitability: worlds ring by ecosphere score.", base: "#0d140f" }
+  ]
+};
+/* The overlay draw pass: called inside each view's draw,
+   after the entities and before the camera closes, so the
+   recolor rides the same transform. It only reads simulation
+   data and draws marks over it; nothing is hidden, nothing
+   is simulated here. */
+function hashHue(str) { let h = 0; for (let i = 0; i < String(str).length; i++) h = (h * 31 + String(str).charCodeAt(i)) % 360; return h; }
+function drawOverlayPass(v, layout) {
+  const def = overlayDef(v);
+  if (!def) return;
+  const id = def.id;
+  ctx.save();
+  const ring = (x, y, r, style, width) => { ctx.strokeStyle = style; ctx.lineWidth = width || 2; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke(); ctx.lineWidth = 1; };
+  const line = (x1, y1, x2, y2, style, dash) => { ctx.strokeStyle = style; if (dash && ctx.setLineDash) ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); if (ctx.setLineDash) ctx.setLineDash([]); };
+  if (v === "quantum") {
+    const qCharge = q => q.kind === "product" ? (q.type === "proton" ? 1 : 0) : (q.type === "up" ? 1 : (q.type === "down" || q.type === "qelectron") ? -1 : 0);
+    if (id === "charge") for (const q of qparts) { const ch = qCharge(q); ring(q.x, q.y, q.r + 4, ch > 0 ? "rgba(255,120,90,.9)" : ch < 0 ? "rgba(90,140,255,.9)" : "rgba(140,150,165,.35)"); }
+    if (id === "energy") for (const q of qparts) { const s = Math.hypot(q.vx || 0, q.vy || 0); ctx.globalAlpha = 0.2 + Math.min(0.7, s / 5); ctx.fillStyle = "#ffe9a8"; ctx.beginPath(); ctx.arc(q.x, q.y, q.r + 3, 0, 7); ctx.fill(); }
+    if (id === "pairs") {
+      for (const q of qparts) {
+        if (q.kind !== "comp") continue;
+        const want = q.type === "up" ? "down" : q.type === "down" ? "up" : q.type === "qelectron" ? "proton" : null;
+        if (!want) continue;
+        let best = null, bd = 70;
+        for (const o of qparts) { if (o === q || o.type !== want) continue; const d = Math.hypot(o.x - q.x, o.y - q.y); if (d < bd) { bd = d; best = o; } }
+        if (best) line(q.x, q.y, best.x, best.y, "rgba(127,227,255,.55)");
+      }
+    }
+  }
+  if (v === "particle") {
+    if (id === "charge") for (const p of particles) { const ch = (TYPES[p.type] || {}).charge || 0; ring(p.x, p.y, p.r + 4, ch > 0 ? "rgba(255,120,90,.9)" : ch < 0 ? "rgba(90,140,255,.9)" : "rgba(140,150,165,.35)"); }
+    if (id === "mass") for (const p of particles) { const m = (TYPES[p.type] || {}).mass || 0; ctx.globalAlpha = 0.15 + Math.min(0.75, m / 2.2); ctx.fillStyle = "#e8eef7"; ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 3, 0, 7); ctx.fill(); }
+    if (id === "motion") for (const p of particles) { const s = Math.hypot(p.vx || 0, p.vy || 0); ring(p.x, p.y, p.r + 4, s > 2.2 ? "rgba(255,138,92,.9)" : s > 0.8 ? "rgba(255,215,106,.8)" : "rgba(92,138,255,.8)"); }
+    for (const h of holes) ring(h.x, h.y, h.r + 5, "rgba(184,140,255,.7)");
+  }
+  if (v === "molecular") {
+    const bonded = new Set();
+    for (const b of bonds) { bonded.add(b.a); bonded.add(b.b); }
+    if (id === "bonds") for (const a of atoms) {
+      if (bonded.has(a)) ring(a.x, a.y, a.r + 4, "rgba(255,215,106,.9)");
+      else { ctx.fillStyle = "rgba(6,8,14,.45)"; ctx.beginPath(); ctx.arc(a.x, a.y, a.r + 2, 0, 7); ctx.fill(); }
+    }
+    if (id === "elements") for (const a of atoms) ring(a.x, a.y, a.r + 4, (ATOMS[a.elem] || {}).color || "#c9d4e3");
+    if (id === "molecules") for (const m of (detectAndCount._found || [])) {
+      const col = "hsla(" + hashHue(m.formula) + ",80%,65%,.9)";
+      for (const aid of m.ids) { const a = atoms.find(x => x.id === aid); if (a) ring(a.x, a.y, a.r + 4, col); }
+    }
+  }
+  if (v === "cellular") {
+    if (id === "food") for (let i = 0; i < cellFood.length; i += 2) { const f = cellFood[i]; ctx.fillStyle = "rgba(90,220,120,.20)"; ctx.beginPath(); ctx.arc(f.x, f.y, 13, 0, 7); ctx.fill(); }
+    if (id === "toxin") for (const t of cellToxins) { ctx.fillStyle = "rgba(30,8,44,.5)"; ctx.beginPath(); ctx.arc(t.x, t.y, t.r || 16, 0, 7); ctx.fill(); ring(t.x, t.y, (t.r || 16) + 2, "rgba(170,80,220,.8)"); }
+    if (id === "population") for (const c of cells) ring(c.x, c.y, c.r + 3, cellDiet(c) === "carnivore" ? "rgba(255,138,106,.9)" : cellDiet(c) === "herbivore" ? "rgba(127,227,138,.9)" : "rgba(255,215,106,.9)");
+  }
+  if (v === "macro") {
+    const x0 = macroScrollX - 60, x1 = macroScrollX + macroViewportW() + 60;
+    if (id === "climate") {
+      const tints = { temperate: "rgba(110,190,120,.16)", humid: "rgba(70,170,200,.18)", coastal: "rgba(90,150,230,.18)", arid: "rgba(230,180,90,.18)", alpine: "rgba(200,215,235,.20)" };
+      for (let x = x0; x < x1; x += 30) {
+        const key = climateAt(x);
+        ctx.fillStyle = tints[key] || "rgba(150,160,170,.14)";
+        ctx.fillRect(x, groundY(x) - 130, 30, 130);
+      }
+    }
+    if (id === "water") {
+      for (const b of bodies) if (b.mat === "water") ring(b.x, b.y, b.r + 4, "rgba(110,190,255,.9)");
+      if (weather && weather.event && (weather.event.kind === "rain" || weather.event.kind === "storm")) {
+        ctx.strokeStyle = "rgba(140,190,255,.5)";
+        for (let x = x0; x < x1; x += 46) { ctx.beginPath(); ctx.moveTo(x, 30); ctx.lineTo(x - 6, 74); ctx.stroke(); }
+      }
+    }
+    if (id === "vegetation") for (const t of trees) ring(t.x, (t.y != null ? t.y : groundY(t.x)) - 16, 15, t.kind && t.kind !== "tree" ? "rgba(255,215,106,.9)" : "rgba(110,230,130,.8)");
+    if (id === "creatures") for (const c of creatures) {
+      if (c.sentient || c.kind === "sentient") ring(c.x, c.y - 10, 13, "rgba(255,215,106,.95)", 2.5);
+      else ring(c.x, c.y - 6, 10, "hsla(" + hashHue(c.niche || "wild") + ",80%,65%,.85)");
+    }
+    if (id === "terrain") {
+      const datum = H - 6;
+      for (const band of [40, 80, 115]) { line(x0, datum - band, x1, datum - band, "rgba(180,200,225,.35)", [6, 6]); }
+      for (let x = x0; x < x1; x += 24) if (localTempAt(x) <= TERRAIN_RULES.snowTemp) { ctx.fillStyle = "rgba(235,244,255,.85)"; ctx.fillRect(x, groundY(x) - 3, 24, 3); }
+    }
+  }
+  if (v === "planetary" && layout) {
+    if (id === "trade") for (const civ of civs) {
+      if (civ.extinct) continue;
+      for (const r of routesFor(civ)) {
+        const a = layout[r.a], b = layout[r.b];
+        if (a && b) line(a.x, a.y, b.x, b.y, "rgba(255,215,106," + Math.min(0.9, 0.25 + r.value / 40) + ")", r.foreign ? [5, 5] : null);
+      }
+    }
+    if (id === "energy") for (const p of planets) {
+      const pos = layout[p.id]; if (!pos) continue;
+      const civ = civForPlanet(p.id);
+      if (!civ) { ring(pos.x, pos.y, pos.r + 5, "rgba(140,150,165,.35)"); continue; }
+      const pe = planetEnergy(p.id, civ);
+      ring(pos.x, pos.y, pos.r + 5, pe.balance >= 0 ? "rgba(110,230,150,.9)" : "rgba(255,110,90,.9)");
+    }
+    if (id === "threat") {
+      for (const comet of comets) { const pos = layout[comet.targetId]; if (pos) ring(pos.x, pos.y, pos.r + 8 + Math.sin(frame * 0.2) * 2, "rgba(255,80,70,.95)", 2.5); }
+      for (const an of anomalies) for (const p of planets) {
+        const op = planetOrbitPos(p, W, H, false);
+        if (Math.hypot(op.ux - an.ux, op.uy - an.uy) < an.r + 70) { const pos = layout[p.id]; if (pos) ring(pos.x, pos.y, pos.r + 6, "rgba(200,120,255,.8)"); }
+      }
+    }
+    if (id === "habitability") for (const p of planets.concat(moons)) {
+      const pos = layout[p.id]; if (!pos) continue;
+      const s = ecosphereReport(p.id).score;
+      ring(pos.x, pos.y, pos.r + 5, s >= 70 ? "rgba(110,230,150,.9)" : s >= 40 ? "rgba(255,215,106,.9)" : "rgba(255,110,90,.9)");
+    }
+  }
+  ctx.restore();
+}
+const overlayState = { quantum: "off", particle: "off", molecular: "off", cellular: "off", macro: "off", planetary: "off" };
+function overlayOf(v) { return overlayState[v || view] || "off"; }
+function overlayDef(v) {
+  const id = overlayOf(v); if (id === "off") return null;
+  return (CONSOLE_OVERLAYS[v || view] || []).find(o => o.id === id) || null;
+}
+function setOverlay(v, id) { overlayState[v] = id; renderConsole(); }
+
+/* ----- The matrix: what each surface's zones hold. ----- */
+const CONSOLE_MATRIX = {
+  quantum:   { overview: "ledger", label: "Quantum" },
+  particle:  { overview: "ledger", label: "Atomic" },
+  molecular: { overview: "ledger", label: "Molecular" },
+  cellular:  { overview: "strip", label: "Cellular" },
+  macro:     { overview: "strip", label: "Macro" },
+  planetary: { overview: "map", label: "Planetary" },
+  accelerator: { overview: "ledger", label: "Accelerator" },
+  workshop:  { overview: "ledger", label: "Workshop" },
+  factory:   { overview: "roster", label: "Factory" }
+};
+function consoleContext() {
+  const fo = czEl("factoryOverlay");
+  if (facSession && fo && fo.classList && fo.classList.contains("open")) return "factory";
+  return view;
+}
+
+/* ----- The selection model (spec Part 5): one game-wide
+   selection, {view, kind, ref}. It lives in the selection zone
+   as a card and drives the command grid. Possession is a state
+   of a selection, entered from its card's primary command. */
+let consoleSel = null;
+function consoleSelect(kind, ref) {
+  consoleSel = kind ? { view, kind, ref } : null;
+  renderConsole();
+}
+function consoleClearSelection() {
+  consoleSel = null;
+  if (selectedEntity) selectedEntity = null;
+  renderConsole();
+}
+function selectionRefAlive(sel) {
+  if (!sel) return false;
+  const r = sel.ref;
+  switch (sel.kind) {
+    case "qpiece": return qparts.includes(r);
+    case "particle": return particles.includes(r);
+    case "blackhole": return holes.includes(r);
+    case "atom": return atoms.includes(r);
+    case "molecule": return !!(r && r.ids && r.ids.every(id => atoms.some(a => a.id === id)));
+    case "cell": return cells.includes(r);
+    case "creature": case "sentient": return creatures.includes(r);
+    case "plant": return trees.includes(r);
+    case "body": return bodies.includes(r);
+    case "ship": return ships.includes(r);
+    case "planet": case "moon": return !!findWorld(r && r.id);
+    case "star": return true;
+    case "benchpart": return !!(wsSession && wsSession.parts.includes(r));
+    case "lastcollision": return true;
+    default: return !!r;
+  }
+}
+function liveSelection() {
+  if (consoleSel && !selectionRefAlive(consoleSel)) consoleSel = null;
+  return consoleSel;
+}
+/* Widened picking (spec 5.2): the Navigate tool selects in
+   every view. Priority inside a view is the old pickEntityAt
+   order first (cells, creatures and sentients, ships), then
+   the new kinds. Returns {kind, ref} or null. */
+function pickConsoleAt(x, y) {
+  if (view === "quantum") {
+    let best = null, bd = 1e9;
+    for (const q of qparts) { const d = Math.hypot(q.x - x, q.y - y); if (d < q.r + 14 && d < bd) { bd = d; best = q; } }
+    return best ? { kind: "qpiece", ref: best } : null;
+  }
+  if (view === "particle") {
+    for (const h of holes) if (Math.hypot(h.x - x, h.y - y) < h.r + 10) return { kind: "blackhole", ref: h };
+    let best = null, bd = 1e9;
+    for (const p of particles) { const d = Math.hypot(p.x - x, p.y - y); if (d < p.r + 12 && d < bd) { bd = d; best = p; } }
+    return best ? { kind: "particle", ref: best } : null;
+  }
+  if (view === "molecular") {
+    let best = null, bd = 1e9;
+    for (const a of atoms) { const d = Math.hypot(a.x - x, a.y - y); if (d < a.r + 12 && d < bd) { bd = d; best = a; } }
+    return best ? { kind: "atom", ref: best } : null;
+  }
+  if (view === "cellular" || view === "macro" || view === "planetary") {
+    const hit = pickEntityAt(x, y);
+    if (hit) {
+      if (hit.kind === "cell") return { kind: "cell", ref: hit.ref };
+      if (hit.kind === "ship") return { kind: "ship", ref: hit.ref };
+      return { kind: hit.sentient ? "sentient" : "creature", ref: hit.ref };
+    }
+    if (view === "macro") {
+      let bt = null, bd = 1e9;
+      for (const t of trees) { const ty = t.y != null ? t.y : groundY(t.x); const d = Math.hypot(t.x - x, ty - y); if (d < 30 && d < bd) { bd = d; bt = t; } }
+      if (bt) return { kind: "plant", ref: bt };
+      let bb = null; bd = 1e9;
+      for (const b of bodies) { if (b.form === "soil" || b.form === "pool") continue; const d = Math.hypot(b.x - x, b.y - y); if (d < b.r + 10 && d < bd) { bd = d; bb = b; } }
+      return bb ? { kind: "body", ref: bb } : null;
+    }
+  }
+  return null;
+}
+function focusCameraOn(x, y) {
+  if (view === "macro") { macroScrollX = x - macroViewportW() / 2; clampMacroScroll(); return; }
+  const c = camOf(view); if (c) { c.fx = x; c.fy = y; }
+}
+function clickEl(id) { const e = czEl(id); if (!e) return; if (typeof e.click === "function") e.click(); else if (typeof e.fire === "function") e.fire("click"); }
+function closeTopSurface() {
+  const dp = czEl("discPanel"); if (dp && dp.classList.contains("open")) { dp.classList.remove("open"); return; }
+  const ep = czEl("explorerPanel"); if (ep && ep.classList.contains("open")) { ep.classList.remove("open"); return; }
+  const gp = czEl("guidePanel"); if (gp && gp.classList.contains("open")) { gp.classList.remove("open"); return; }
+  const bo = czEl("bankOverlay"); if (bo && bo.classList.contains("open")) { closeBank(); return; }
+}
+/* ----- View cards: what the selection zone shows when
+   nothing is selected (spec Part 3, per view). ----- */
+function scoreLineHTML() {
+  // The headline score, printed in the view card while an
+  // overlay's legend holds the rail (spec 3.0).
+  const def = overlayDef(view);
+  if (!def) return "";
+  return "<div class='card-sub'>Score so far: " + points() + "</div>";
+}
+function viewCardHTML(ctx) {
+  if (ctx === "quantum") {
+    const counts = {};
+    for (const q of qparts) counts[q.type] = (counts[q.type] || 0) + 1;
+    const rows = Object.keys(QCOMPONENTS).map(k => counts[k] ? "<div class='ms'>" + QCOMPONENTS[k].name + ": " + counts[k] + "</div>" : "").join("") +
+      Object.keys(QPRODUCTS).map(k => counts[k] ? "<div class='ms'>" + QPRODUCTS[k].name + ": " + counts[k] + "</div>" : "").join("");
+    return "<div class='card-head'>The Quantum Field</div>" + scoreLineHTML() +
+      "<div class='card-sub'>Up and Down quarks bind through a gluon into protons and neutrons. A proton that captures an electron becomes hydrogen, and hydrogen opens the Atomic view.</div>" + rows;
+  }
+  if (ctx === "particle") {
+    const counts = {};
+    for (const p of particles) counts[p.type] = (counts[p.type] || 0) + 1;
+    const rows = Object.keys(TYPES).map(k => counts[k] ? "<div class='ms'>" + TYPES[k].label + ": " + counts[k] + "</div>" : "").join("");
+    const holeMass = holes.reduce((s, h) => s + (h.mass || 0), 0);
+    return "<div class='card-head'>The Atomic Field</div>" + scoreLineHTML() +
+      "<div class='card-sub'>Free particles drift, collide, and fall into black holes. What a hole captures, it keeps.</div>" + rows +
+      (holes.length ? "<div class='ms'>Black holes: " + holes.length + " - captured mass " + Math.round(holeMass) + "</div>" : "");
+  }
+  if (ctx === "molecular") {
+    const tally = detectAndCount._tally || {};
+    const found = Object.keys(tally);
+    return "<div class='card-head'>The Molecular Field</div>" + scoreLineHTML() +
+      "<div class='card-sub'>Drift compatible atoms together slowly to bond them. Water first, then the building blocks of life.</div>" +
+      (found.length ? found.map(k => "<div class='ms'>" + k + " x" + tally[k] + "</div>").join("") : "<div class='ms'>No molecules formed yet.</div>");
+  }
+  if (ctx === "cellular") {
+    const diets = { carnivore: 0, herbivore: 0, omnivore: 0 };
+    for (const c of cells) diets[cellDiet(c)]++;
+    return "<div class='card-head'>The Living Medium</div>" + scoreLineHTML() +
+      "<div class='card-sub'>Cells swim, eat, divide, and bind into colonies. A colony that endures becomes the seed of Macro life.</div>" +
+      "<div class='stat-grid'>" + statPair("Cells", cells.length) + statPair("Food motes", cellFood.length) +
+      statPair("Carnivores", diets.carnivore) + statPair("Herbivores", diets.herbivore) +
+      statPair("Omnivores", diets.omnivore) + statPair("Evolution pool", cellMeta.evo) + "</div>";
+  }
+  if (ctx === "macro") {
+    const p = currentMacroPlanet();
+    const eco = p ? ecosphereCardHTML(p.id) : "";
+    return "<div class='card-head'>" + (p ? p.name : "The Surface") + "</div>" + scoreLineHTML() + eco;
+  }
+  if (ctx === "planetary") {
+    const ev = drakeEvents.length ? drakeEventsHTML8() : "<div class='ms'>No system events yet.</div>";
+    const more = drakeEvents.length > 8 && !eventsExpanded
+      ? "<div class='ms'><button type='button' class='feat-btn' data-events-more='1'>Show more</button></div>" : "";
+    return "<div class='card-head'>The System</div>" + scoreLineHTML() +
+      "<div class='card-sub'>" + planets.length + (planets.length === 1 ? " planet" : " planets") + ", " + moons.length + (moons.length === 1 ? " moon" : " moons") +
+      ", " + civs.filter(c => !c.extinct).length + " living civilizations. Select a world to open its card.</div>" +
+      discHTML("pv-events", "Events", ev + more);
+  }
+  if (ctx === "accelerator") {
+    const resEl = czEl("accelResult");
+    const last = resEl && resEl.textContent ? resEl.textContent : "";
+    return "<div class='card-head'>The Ring</div>" +
+      "<div class='card-sub'>" + (accelSession && accelSession.cooldown > 0 ? "The ring is cycling. " + Math.ceil(accelSession.cooldown / 60) + "s until it can fire again." : "The ring is ready.") + "</div>" +
+      (last ? "<div class='ms'>Last collision: " + last + "</div>" : "<div class='ms'>No collisions yet this sitting.</div>");
+  }
+  if (ctx === "workshop") {
+    if (!wsSession) return "<div class='card-head'>The Bench</div><div class='card-sub'>No bench open.</div>";
+    const step = TECH_STEPS[wsSession.stepId];
+    return "<div class='card-head'>The Bench: " + (step ? step.name : wsSession.stepId) + "</div>" +
+      "<div class='card-sub'>" + wsSession.parts.length + " parts placed. " + (wsSession.result ? (wsSession.result.pass ? "The last test passed." : "The last test failed: " + (wsSession.result.reason || "")) : "Not tested yet.") + "</div>";
+  }
+  if (ctx === "factory") {
+    return "<div class='card-head'>The Factory</div><div class='card-sub'>Pick a kind, fit her components, and read the verdict. The roster lists every hull this yard has laid down.</div>";
+  }
+  return "";
+}
+let eventsExpanded = false;
+function drakeEventsHTML8() { return drakeEventsHTML(eventsExpanded ? 24 : 8); }
+
+/* ----- Selection cards (spec 5.3): one card per kind. ----- */
+const QCHARGE_TXT = { up: "+2/3", down: "-1/3", qelectron: "-1", qphoton: "0", gluon: "0", proton: "+1", neutron: "0", hydrogen: "0" };
+function needBar(label, v) {
+  const n = Math.max(0, Math.min(100, Math.round(v || 0)));
+  return "<div class='sg-l'>" + label + "</div><div class='sg-v'>" + n + "</div>";
+}
+const SELECTION_CARDS = {
+  qpiece(sel) {
+    const q = sel.ref, def = q.kind === "product" ? QPRODUCTS[q.type] : QCOMPONENTS[q.type];
+    const speed = Math.hypot(q.vx || 0, q.vy || 0);
+    return "<div class='card-head'>" + (def ? def.name : q.type) + "</div>" +
+      "<div class='stat-grid'>" + statPair("Charge", QCHARGE_TXT[q.type] || "0") + statPair("Mass", def ? def.mass : "?") +
+      statPair("State", q.kind === "product" ? "Bound product" : "Free component") + statPair("Speed", speed.toFixed(1)) + "</div>";
+  },
+  particle(sel) {
+    const p = sel.ref, t = TYPES[p.type] || {};
+    return "<div class='card-head'>" + (t.label || p.type) + "</div>" +
+      "<div class='stat-grid'>" + statPair("Charge", p.charge != null ? p.charge : (t.charge != null ? t.charge : "?")) +
+      statPair("Mass", t.mass != null ? t.mass : "?") + statPair("Energy", p.energy != null ? Math.round(p.energy) : "?") +
+      statPair("Speed", Math.hypot(p.vx || 0, p.vy || 0).toFixed(1)) + "</div>";
+  },
+  blackhole(sel) {
+    const h = sel.ref;
+    const cap = h.captured || {};
+    const rows = Object.keys(cap).filter(k => cap[k] > 0).map(k => "<div class='ms'>Captured " + (TYPES[k] ? TYPES[k].label : k) + ": " + cap[k] + "</div>").join("");
+    return "<div class='card-head'>Black Hole</div>" +
+      "<div class='stat-grid'>" + statPair("Mass", Math.round(h.mass || 0)) + statPair("Radius", Math.round(h.r || 0)) + "</div>" + rows;
+  },
+  atom(sel) {
+    const a = sel.ref, def = ATOMS[a.elem] || {};
+    const partners = bonds.filter(b => b.a === a || b.b === a).map(b => { const o = b.a === a ? b.b : b.a; return (ATOMS[o.elem] || {}).sym || o.elem; });
+    const atomicNo = { H: 1, C: 6, N: 7, O: 8, Na: 11, Cl: 17 }[a.elem];
+    return "<div class='card-head'>" + (def.name || a.elem) + " (" + (def.sym || a.elem) + ")</div>" +
+      "<div class='stat-grid'>" + statPair("Number", atomicNo != null ? atomicNo : "?") + statPair("Mass", def.mass != null ? def.mass : "?") +
+      statPair("Bonds", partners.length) + statPair("Partners", partners.join(", ") || "none") + "</div>";
+  },
+  molecule(sel) {
+    const m = sel.ref;
+    const inside = bonds.filter(b => m.ids.includes(b.a.id) && m.ids.includes(b.b.id)).length;
+    return "<div class='card-head'>" + (m.name || m.formula) + "</div>" +
+      "<div class='stat-grid'>" + statPair("Formula", m.formula) + statPair("Atoms", m.ids.length) +
+      statPair("Bonds", inside) + statPair("Stability", m.ids.length >= 2 ? "Holding" : "Loose") + "</div>";
+  },
+  cell(sel) {
+    const c = sel.ref;
+    const orgs = ORGANELLES.filter(o => (c.org && c.org[o.id]) > 0).map(o => o.name + " x" + c.org[o.id]).join(", ") || "none";
+    return "<div class='card-head'>Cell - " + cellDiet(c) + "</div>" +
+      "<div class='stat-grid'>" + needBar("Energy", c.energy) + needBar("Health", c.health) +
+      statPair("Mass", Math.round(c.mass)) + statPair("Colony", c.colony ? c.colony + " bound" : "solitary") +
+      statPair("Lineage", c.lineage || "founder") + statPair("Age", Math.round((c.age || 0) / 60) + "s") + "</div>" +
+      "<div class='ms'>Organelles: " + orgs + "</div>";
+  },
+  creature(sel) { return creatureCardHTML(sel.ref, false); },
+  sentient(sel) { return creatureCardHTML(sel.ref, true); },
+  plant(sel) {
+    const t = sel.ref;
+    const niche = t.kind && t.kind !== "tree" ? (PLANT_NICHE_BY_ID[t.kind] || null) : null;
+    return "<div class='card-head'>" + (niche ? niche.name : "Tree") + "</div>" +
+      "<div class='stat-grid'>" + statPair("Stage", ["Seedling", "Sapling", "Mature"][t.stage] || t.stage) +
+      statPair("Growth", Math.round((t.growth || 0) * 100) + "%") + statPair("Leaves", Math.round(t.leaves || 0)) +
+      statPair("Species", t.speciesId || "unnamed") + "</div>";
+  },
+  body(sel) {
+    const b = sel.ref, m = MATERIALS[b.mat] || {};
+    return "<div class='card-head'>" + (m.name || b.mat) + "</div>" +
+      "<div class='stat-grid'>" + statPair("Form", FORM_LABELS[b.form] || b.form) + statPair("Mass", Math.round(b.mass || 0)) +
+      statPair("Temperature", b.temp != null ? Math.round(b.temp) + " C" : "?") + statPair("State", b.frozen ? "Frozen" : (b.hot ? "Hot" : "Settled")) + "</div>";
+  },
+  ship(sel) {
+    const s = sel.ref;
+    const civ = civs.find(c => c.id === s.civId);
+    const dName = s.factoryDesignId && civ && civ.factory ? ((civ.factory.designs.find(d => d.id === s.factoryDesignId) || {}).name || s.cls)
+      : (civ && civ.designs && civ.designs.classes[s.cls] ? civ.designs.classes[s.cls].name : s.cls);
+    return "<div class='card-head'>" + dName + "</div>" +
+      "<div class='card-sub'>" + (civ ? civ.name : "Unknown banner") + " - " + (s.mission || s.cls) + "</div>" +
+      "<div class='stat-grid'>" + statPair("Route", worldName(s.fromId) + " to " + worldName(s.toId)) +
+      statPair("Durability", Math.round(s.durabilityNow != null ? s.durabilityNow : s.durability) + " / " + Math.round(s.durability || 0)) +
+      statPair("Speed", s.speed) + statPair("Cargo", s.cargo != null ? s.cargo : "none") + "</div>";
+  },
+  benchpart(sel) {
+    const p = sel.ref, item = WORKSHOP_ITEMS[p.itemId] || {};
+    return "<div class='card-head'>" + (item.name || p.itemId) + "</div>" +
+      "<div class='stat-grid'>" + statPair("Material", item.material || "?") + statPair("Mass", item.mass != null ? item.mass : "?") +
+      statPair("Position", Math.round(p.x) + ", " + Math.round(p.y)) + statPair("Rotation", Math.round((p.rot || 0) * 57.3) + " deg") + "</div>";
+  },
+  lastcollision(sel) {
+    const h = sel.ref || {};
+    return "<div class='card-head'>Last Collision</div>" +
+      "<div class='ms'>" + (h.aName || "?") + " met " + (h.bName || "?") + ": " + (h.result || "no record") + "</div>";
+  }
+};
+function creatureCardHTML(c, sentient) {
+  const prof = (typeof nicheProfileOf === "function") ? nicheProfileOf(c) : null;
+  const name = c.speciesName || (prof && prof.name) || (c.niche ? (NICHE_BY_ID[c.niche] || {}).name : null) || "Creature";
+  let h = "<div class='card-head'>" + name + (sentient ? " - Sentient" : "") + "</div>";
+  if (sentient && c.task) h += "<div class='card-sub'>Task: " + c.task + (c.buildKind ? " - building " + c.buildKind : "") + "</div>";
+  h += "<div class='stat-grid'>" + needBar("Food", c.food) + needBar("Water", c.water) + needBar("Health", c.health) +
+    statPair("State", c.state || "living") + statPair("Niche", c.niche || "none") +
+    statPair("Generation", c.gen != null ? c.gen : "?") + "</div>";
+  return h;
+}
+
+/* ----- Overview ledgers (HTML, per surface). ----- */
+function ledgerRow(label, count, hot) { return "<div class='ledger-row" + (hot ? " hot" : "") + "'><span class='lg'>" + label + "</span><span class='lc'>" + count + "</span></div>"; }
+function ledgerHTML(ctx) {
+  if (ctx === "quantum") {
+    const counts = {};
+    for (const q of qparts) counts[q.type] = (counts[q.type] || 0) + 1;
+    return Object.keys(QCOMPONENTS).map(k => ledgerRow(QCOMPONENTS[k].name, counts[k] || 0)).join("") +
+      Object.keys(QPRODUCTS).map(k => ledgerRow(QPRODUCTS[k].name, counts[k] || 0, (counts[k] || 0) > 0)).join("");
+  }
+  if (ctx === "particle") {
+    const counts = {};
+    for (const p of particles) counts[p.type] = (counts[p.type] || 0) + 1;
+    return Object.keys(TYPES).map(k => ledgerRow(TYPES[k].label, counts[k] || 0)).join("") +
+      ledgerRow("Black holes", holes.length + " - mass " + Math.round(holes.reduce((s, h) => s + (h.mass || 0), 0)), holes.length > 0);
+  }
+  if (ctx === "molecular") {
+    const counts = {};
+    for (const a of atoms) counts[a.elem] = (counts[a.elem] || 0) + 1;
+    const tally = detectAndCount._tally || {};
+    return Object.keys(ATOMS).map(k => ledgerRow(ATOMS[k].name, counts[k] || 0)).join("") +
+      Object.keys(tally).map(k => ledgerRow("Found: " + k, "x" + tally[k], true)).join("");
+  }
+  if (ctx === "accelerator") {
+    let h = ledgerRow("Hidden revealed", hiddenUnlocked.size + " this sitting", hiddenUnlocked.size > 0);
+    h += ledgerRow("Collision stock: antimatter", accelStock.antimatter);
+    h += ledgerRow("Collision stock: strange", accelStock.strange);
+    const resEl = czEl("accelResult");
+    if (resEl && resEl.textContent) h += "<div class='ms' style='margin-top:4px'>Last: " + resEl.textContent + "</div>";
+    return h;
+  }
+  if (ctx === "workshop") {
+    if (!wsSession) return ledgerRow("Bench", "closed");
+    const byMat = {};
+    for (const p of wsSession.parts) { const it = WORKSHOP_ITEMS[p.itemId]; const m = it ? it.material : "?"; byMat[m] = (byMat[m] || 0) + 1; }
+    let h = Object.keys(byMat).map(m => ledgerRow(m, byMat[m])).join("");
+    const step = TECH_STEPS[wsSession.stepId];
+    if (step && step.def && step.def.test) h += "<div class='ms' style='margin-top:4px'>Needs: " + step.def.test.describe + "</div>";
+    return h || ledgerRow("Parts", 0);
+  }
+  if (ctx === "factory") {
+    const civ = facSession ? civs.find(c => c.id === facSession.civId) : null;
+    if (!civ || !civ.factory) return ledgerRow("Designs", 0);
+    if (!civ.factory.designs.length) return "<div class='ms'>No designs yet. The first hull waits on the bench below.</div>";
+    return civ.factory.designs.map(d => ledgerRow(d.name, (SHIP_KINDS[d.kind] ? SHIP_KINDS[d.kind].name : d.kind) + " - " + d.stats.durability + "/" + d.stats.speed)).join("");
+  }
+  return "";
+}
+
+/* ----- Overview maps and strips (canvas, HUD cadence). ----- */
+function drawOverviewMap(g, w, h) {
+  g.clearRect(0, 0, w, h);
+  const cx = w / 2, cy = h / 2, maxA = Math.max(1, ...planets.map(p => (ensureOrbit(p).a || 100)));
+  const scale = (Math.min(w, h) / 2 - 6) / maxA;
+  g.fillStyle = "#ffd76a"; g.beginPath(); g.arc(cx, cy, 3.5, 0, 7); g.fill();
+  for (const p of planets) {
+    const o = ensureOrbit(p);
+    g.strokeStyle = "rgba(140,170,200,.25)"; g.beginPath(); g.arc(cx, cy, o.a * scale, 0, 7); g.stroke();
+    const pos = planetOrbitPos(p, W, H, false);
+    const px = cx + pos.ux * scale, py = cy + pos.uy * scale;
+    g.fillStyle = "hsl(" + p.hue + ",70%,62%)";
+    g.beginPath(); g.arc(px, py, p.id === selectedPlanetId ? 4 : 2.6, 0, 7); g.fill();
+    moonsOf(p.id).forEach((m, i) => {
+      const ma = m.moonAngle || 0, md = 6 + i * 4;
+      g.fillStyle = "rgba(200,210,225,.8)";
+      g.fillRect(px + Math.cos(ma) * md - 1, py + Math.sin(ma) * md - 1, 2, 2);
+    });
+  }
+  g.strokeStyle = "rgba(127,227,255,.35)"; strokeRectPath(g, cx - 26, cy - 15, 52, 30);
+}
+function strokeRectPath(g, x, y, w, h) {
+  g.beginPath();
+  g.moveTo(x, y); g.lineTo(x + w, y); g.lineTo(x + w, y + h); g.lineTo(x, y + h); g.closePath();
+  g.stroke();
+}
+function stripWindow(g, w, h, frac, winFrac) {
+  g.strokeStyle = "rgba(127,227,255,.9)"; g.lineWidth = 1.5;
+  strokeRectPath(g, 2 + frac * (w - 4 - winFrac * (w - 4)), 2, Math.max(8, winFrac * (w - 4)), h - 4);
+  g.lineWidth = 1;
+}
+function drawPlaneStrip(g, w, h) {
+  g.clearRect(0, 0, w, h);
+  const ww = Math.max(1, macroWorldW());
+  g.beginPath();
+  for (let i = 0; i <= 24; i++) {
+    const x = (i / 24) * ww, gy = groundY(x);
+    const sx = 2 + (x / ww) * (w - 4), sy = h - 4 - Math.min(1, Math.max(0, (600 - gy) / 600)) * (h - 10);
+    if (i === 0) g.moveTo(sx, sy); else g.lineTo(sx, sy);
+  }
+  g.strokeStyle = "rgba(150,190,140,.8)"; g.stroke();
+  g.fillStyle = "rgba(110,170,255,.75)";
+  for (const b of bodies) if (b.mat === "water" && b.form === "pool") g.fillRect(2 + (b.x / ww) * (w - 4) - 2, h - 9, 4, 3);
+  g.fillStyle = "#7fe3ff";
+  for (const c of creatures) if (c.sentient) g.fillRect(2 + (c.x / ww) * (w - 4) - 1, 4, 2, 2);
+  const sel = liveSelection();
+  if (sel && sel.ref && sel.ref.x != null && (sel.kind === "creature" || sel.kind === "sentient" || sel.kind === "plant" || sel.kind === "body")) {
+    g.strokeStyle = "#ffd76a"; strokeRectPath(g, 2 + (sel.ref.x / ww) * (w - 4) - 3, h / 2 - 4, 6, 8);
+  }
+  const vw = macroViewportW();
+  stripWindow(g, w, h, ww > vw ? macroScrollX / (ww - vw) : 0, Math.min(1, vw / ww));
+}
+function drawMediumStrip(g, w, h) {
+  g.clearRect(0, 0, w, h);
+  const bins = 24, foodBins = new Array(bins).fill(0);
+  for (const f of cellFood) { const i = Math.min(bins - 1, Math.max(0, Math.floor((f.x / W) * bins))); foodBins[i]++; }
+  const maxB = Math.max(1, ...foodBins);
+  for (let i = 0; i < bins; i++) {
+    g.fillStyle = "rgba(90,220,120," + (0.08 + 0.5 * (foodBins[i] / maxB)) + ")";
+    g.fillRect(2 + i * ((w - 4) / bins), h - 4 - (foodBins[i] / maxB) * (h - 10), (w - 4) / bins - 1, (foodBins[i] / maxB) * (h - 10) + 2);
+  }
+  g.fillStyle = "rgba(150,60,180,.8)";
+  for (const t of cellToxins) g.beginPath(), g.arc(2 + (t.x / W) * (w - 4), 2 + (t.y / H) * (h - 4), 3, 0, 7), g.fill();
+  for (const c of cells) {
+    g.fillStyle = cellDiet(c) === "carnivore" ? "#ff8a6a" : cellDiet(c) === "herbivore" ? "#7fe38a" : "#ffd76a";
+    g.fillRect(2 + (c.x / W) * (w - 4) - 1, 2 + (c.y / H) * (h - 4) - 1, 2, 2);
+  }
+  const sel = liveSelection();
+  if (sel && sel.kind === "cell" && sel.ref) { g.strokeStyle = "#ffd76a"; strokeRectPath(g, 2 + (sel.ref.x / W) * (w - 4) - 3, 2 + (sel.ref.y / H) * (h - 4) - 3, 6, 6); }
+  const cam = camOf("cellular");
+  if (cam) stripWindow(g, w, h, Math.max(0, Math.min(1, (cam.fx - W / 2 / cam.scale + W / 2) / W)), Math.min(1, 1 / cam.scale));
+}
+/* ----- Command tables (spec 5.3): each command is Valid,
+   Dark (returned with a dark reason), or Absent (not
+   returned). Tiles invoke the same handlers the sheets' own
+   buttons use, so behavior never forks. ----- */
+function cmd(label, run, opts) {
+  opts = opts || {};
+  return { label, sub: opts.sub || "", primary: !!opts.primary, dark: opts.dark || null, run };
+}
+function accelDoorCommand() {
+  for (const civ of civs) {
+    if (civ.extinct) continue;
+    const worlds = [civ.homePlanetId, ...civ.colonies.map(c => c.planetId)];
+    for (const pid of worlds) {
+      const st = featureState(civ, pid, "accelerator");
+      if (st.ok) return cmd("Accelerator", () => enterAccelerator(pid), { sub: civ.name });
+    }
+  }
+  const civ = civs.find(c => !c.extinct);
+  const reason = civ ? featureState(civ, civ.homePlanetId, "accelerator").reason : "No civilization can run a ring yet.";
+  return cmd("Accelerator", null, { dark: reason });
+}
+function viewCommands(ctx) {
+  const bank = cmd("Open Bank", () => openBank());
+  if (ctx === "quantum" || ctx === "particle") return [bank, accelDoorCommand()];
+  if (ctx === "molecular") return [bank];
+  if (ctx === "cellular") return [
+    cmd("Cell Editor", () => openCellEditor(), { sub: "Design a cell" }),
+    bank
+  ];
+  if (ctx === "macro") {
+    const out = [
+      cmd("Ecosphere", () => { macroEcoCard = !macroEcoCard; renderConsole(); }, { sub: macroEcoCard ? "Showing the report" : "Score this world" }),
+      cmd("Field Guide", () => { const g = czEl("guidePanel"); if (g) { g.classList.add("open"); if (typeof renderGuide === "function") renderGuide(); } })
+    ];
+    if (discoveriesAccess()) out.push(cmd("Discoveries", () => openDiscoveries(), { sub: "Known worlds and peoples" }));
+    out.push(bank);
+    return out;
+  }
+  if (ctx === "planetary") return [
+    cmd("Discoveries", () => openDiscoveries(), { sub: "Known worlds and peoples", primary: false }),
+    bank
+  ];
+  if (ctx === "accelerator") return [
+    cmd("Fire", () => clickEl("accelFire"), { primary: true, dark: accelSession && accelSession.cooldown > 0 ? "The ring is cycling." : null }),
+    cmd("Return", () => exitAccelerator())
+  ];
+  if (ctx === "workshop") {
+    if (wsSession && wsSession.mode === "custom") return [
+      cmd("Cycle Material", () => clickEl("wsCustomMatBtn")),
+      cmd("Bank Custom", () => clickEl("wsCustomBank"), { primary: true, dark: wsSession && wsSession.customResult && wsSession.customResult.pass ? null : "Pass the custom test first." }),
+      cmd("Test", () => clickEl("wsTest")),
+      cmd("Sweep", () => clickEl("wsClear"))
+    ];
+    return [
+      cmd("Test", () => clickEl("wsTest")),
+      cmd("Bank", () => clickEl("wsBank"), { primary: true, dark: wsSession && wsSession.result && wsSession.result.pass && wsSession.result.stepId === wsSession.stepId ? null : "Pass a test first." }),
+      cmd("Pull", () => clickEl("wsLoad")),
+      cmd("Sweep", () => clickEl("wsClear"))
+    ];
+  }
+  if (ctx === "factory") {
+    const civ = facSession ? civs.find(c => c.id === facSession.civId) : null;
+    const av = civ ? factoryAvailability(civ) : { open: false, reason: "The yard is closed." };
+    const v = !facSession ? { ok: false, reason: "The yard is closed." }
+      : av.open ? validateFactoryBuild(civ, facSession.kind, facComponentsFromPanel()) : { ok: false, reason: av.reason };
+    return [
+      cmd("Build Her", () => clickEl("facBuildBtn"), { primary: true, dark: v.ok ? null : v.reason }),
+      cmd("Close the Factory", () => exitFactory())
+    ];
+  }
+  return [];
+}
+let macroEcoCard = false;
+function selectionCommands(ctx, sel) {
+  const focus = (x, y) => cmd("Focus", () => focusCameraOn(x, y));
+  switch (sel.kind) {
+    case "qpiece": return [focus(sel.ref.x, sel.ref.y)];
+    case "particle": return [focus(sel.ref.x, sel.ref.y)];
+    case "blackhole": {
+      const h = sel.ref;
+      const out = [focus(h.x, h.y)];
+      const top = Object.keys(h.captured || {}).filter(k => h.captured[k] > 0).sort((a, b) => h.captured[b] - h.captured[a])[0];
+      if (top) {
+        const item = BANK.find(b => b.type === top && (b.view === "particle" || !b.view));
+        if (item) out.push(cmd("Feed", () => { if (ui.brush) { ui.brush.value = item.id; if (typeof ui.brush.fire === "function") ui.brush.fire("change"); else ui.brush.dispatchEvent(new Event("change")); } }, { sub: "Arm the brush with " + (TYPES[top] ? TYPES[top].label : top) }));
+      }
+      out.push(cmd("Collapse", () => { const i = holes.indexOf(h); if (i !== -1) holes.splice(i, 1); consoleClearSelection(); showToast("The black hole collapses, its mass scattered."); }));
+      return out;
+    }
+    case "atom": {
+      const a = sel.ref, out = [focus(a.x, a.y)];
+      const bonded = bonds.some(b => b.a === a || b.b === a);
+      if (bonded) out.push(cmd("Select Molecule", () => {
+        const found = (detectAndCount._found || []).find(m => m.ids.includes(a.id));
+        if (found) consoleSelect("molecule", found);
+      }));
+      return out;
+    }
+    case "molecule": {
+      const m = sel.ref;
+      const first = atoms.find(a => a.id === m.ids[0]);
+      const out = [];
+      if (first) out.push(focus(first.x, first.y));
+      out.push(cmd("Break Apart", () => {
+        bonds = bonds.filter(b => !(m.ids.includes(b.a.id) && m.ids.includes(b.b.id)));
+        consoleClearSelection(); showToast(m.name + " breaks apart.");
+      }));
+      return out;
+    }
+    case "cell": {
+      const c = sel.ref;
+      return [
+        cmd("Take Possession", () => { selectEntity("cell", c); takePossession(); }, { primary: true }),
+        cmd("Cell Editor", () => { selectEntity("cell", c); openCellEditor(); const t = cellTemplateFromMarked(); if (t) renderCellEditor(); }, { sub: "From this cell" }),
+        focus(c.x, c.y)
+      ];
+    }
+    case "creature": case "sentient": {
+      const c = sel.ref;
+      return [
+        cmd("Take Possession", () => { selectEntity("creature", c); takePossession(); }, { primary: true }),
+        focus(c.x, c.y),
+        cmd("Field Guide", () => { const g = czEl("guidePanel"); if (g) { g.classList.add("open"); if (typeof renderGuide === "function") renderGuide(); } })
+      ];
+    }
+    case "plant": {
+      const t = sel.ref;
+      return [focus(t.x, t.y || groundY(t.x)), cmd("Uproot", () => { uprootTree(t, "player"); consoleClearSelection(); })];
+    }
+    case "body": {
+      const b = sel.ref;
+      return [focus(b.x, b.y),
+        cmd("Grab", () => setTool("macro", "grab")),
+        cmd("Remove", () => { const i = bodies.indexOf(b); if (i !== -1) bodies.splice(i, 1); consoleClearSelection(); })];
+    }
+    case "ship": {
+      const s = sel.ref;
+      return [
+        cmd("Take Possession", () => { selectEntity("ship", s); takePossession(); }, { primary: true }),
+        cmd("Focus", () => { const pos = shipPos(s); focusCameraOn(pos.ux, pos.uy); })
+      ];
+    }
+    default: return viewCommands(ctx);
+  }
+}
+function commandsFor(ctx) {
+  const sel = liveSelection();
+  if (ctx === "factory") return viewCommands(ctx);
+  if (sel && sel.view === view && SELECTION_CARDS[sel.kind] && sel.kind !== "planet" && sel.kind !== "star" && sel.kind !== "moon" && sel.kind !== "benchpart" && sel.kind !== "lastcollision")
+    return selectionCommands(ctx, sel);
+  return viewCommands(ctx);
+}
+
+/* ----- The renderer: rail, overview, card, grid. ----- */
+let cmdGridCurrent = [], cmdPage = 0, cmdPageKey = "";
+function railLeftFor(ctx) {
+  if (ctx === "quantum") return qparts.length + " quantum pieces - " + life.quantumBuilt + " combined";
+  if (ctx === "particle") return particles.length + " particles - " + stats.collisions + " collisions - " + stats.annihilations + " annihilations";
+  if (ctx === "molecular") return atoms.length + " atoms - " + bonds.length + " bonds - " + life.moleculesBuilt + " molecules built";
+  if (ctx === "cellular") return cells.length + " cells - " + cellFood.length + " food - " + cellMeta.evo + " evolution pts in the pool";
+  if (ctx === "macro") return bodies.length + " bodies - " + trees.length + " trees - " + creatures.length + " creatures - wind " +
+    (windSpeedOf(weather) < 0.08 ? "calm" : (windDirXOf(weather) >= 0 ? "east" : "west")) + " " + windStrengthWord(weather).toLowerCase() + " - " + life.bodiesBroken + " broken" +
+    " - Plane " + Math.round(macroScrollX).toLocaleString("en-US") + " m";
+  if (ctx === "planetary") return planets.length + (planets.length === 1 ? " planet" : " planets") +
+    (moons.length ? " - " + moons.length + (moons.length === 1 ? " moon" : " moons") : "") +
+    (seeds.length ? " - " + seeds.length + (seeds.length === 1 ? " seed" : " seeds") + " flying" : "") +
+    " - " + currentPlanet().name + " selected";
+  if (ctx === "accelerator") return "Particle Accelerator - " + (accelSession && accelSession.cooldown > 0 ? "ring cycling " + Math.ceil(accelSession.cooldown / 60) + "s" : "ring ready") +
+    " - " + hiddenUnlocked.size + " hidden revealed this sitting";
+  if (ctx === "workshop") return "Workshop - " + (wsSession ? wsSession.parts.length + " parts on the bench" : "no bench open");
+  if (ctx === "factory") return "Factory - " + (facSession ? worldName(facSession.planetId) : "");
+  return "";
+}
+function railRightFor(ctx) {
+  const def = overlayDef(ctx === "factory" ? "planetary" : ctx);
+  if (def) return def.legend;
+  if (ctx === "molecular") {
+    const tally = detectAndCount._tally || {};
+    const found = Object.keys(tally);
+    return found.length ? "Molecules: " + found.map(k => k + " x" + tally[k]).join(" - ") : "Molecules: none yet";
+  }
+  return "Score so far: " + points();
+}
+let lastOverlayCtx = "";
+function renderConsole() {
+  const rail = czEl("consoleRail"); if (!rail) return;
+  const ctx = consoleContext();
+  czEl("railLeft").textContent = railLeftFor(ctx);
+  czEl("railRight").textContent = railRightFor(ctx);
+  // Overlay dropdown options follow the view.
+  const osel = czEl("overlaySel");
+  if (osel && lastOverlayCtx !== ctx) {
+    lastOverlayCtx = ctx;
+    const defs = CONSOLE_OVERLAYS[ctx] || [];
+    osel.innerHTML = "<option value='off'>Overlay: Off</option>" + defs.map(o => "<option value='" + o.id + "'>" + o.label + "</option>").join("");
+    osel.value = overlayOf(ctx);
+    czEl("overviewLabel").textContent = "Overview";
+  }
+  // Overview zone.
+  const matrix = CONSOLE_MATRIX[ctx] || CONSOLE_MATRIX.quantum;
+  const canvas = czEl("overviewCanvas"), ledger = czEl("overviewLedger");
+  const foot = czEl("overviewFoot");
+  if (matrix.overview === "ledger" || matrix.overview === "roster") {
+    canvas.style.display = "none"; ledger.style.display = "";
+    ledger.innerHTML = ledgerHTML(ctx);
+  } else {
+    canvas.style.display = ""; ledger.style.display = "none";
+    const g = canvas.getContext && canvas.getContext("2d");
+    if (g) {
+      if (matrix.overview === "map") drawOverviewMap(g, canvas.width, canvas.height);
+      else if (ctx === "macro") drawPlaneStrip(g, canvas.width, canvas.height);
+      else drawMediumStrip(g, canvas.width, canvas.height);
+    }
+  }
+  foot.style.display = ctx === "macro" ? "" : "none";
+  // Selection zone: exactly one primary card story at a time.
+  const sel = liveSelection();
+  const possCard = czEl("possCard"), civCard = czEl("civCard"), planetInfo = czEl("planetInfo"),
+    sentDisc = czEl("sentDisc"), consoleCard = czEl("consoleCard");
+  const possessing = !!possession;
+  possCard.style.display = possessing ? "" : "none";
+  const planetContext = (ctx === "planetary") && !possessing && !(sel && sel.kind === "ship");
+  planetInfo.style.display = planetContext ? "" : "none";
+  civCard.style.display = planetContext && civCard.innerHTML ? "" : "none";
+  const scene = planetContext ? sceneForPlanet(selectedPlanetId) : null;
+  const showSent = planetContext && !starSelected && !!scene;
+  sentDisc.style.display = showSent ? "" : "none";
+  if (ctx === "factory") {
+    planetInfo.style.display = "none"; civCard.style.display = "none"; sentDisc.style.display = "none";
+    consoleCard.style.display = "";
+    consoleCard.innerHTML = factoryCardHTML();
+  } else if (possessing) {
+    consoleCard.style.display = "none";
+  } else if (planetContext) {
+    consoleCard.style.display = "none";
+  } else if (sel && sel.view === view && SELECTION_CARDS[sel.kind]) {
+    consoleCard.style.display = "";
+    consoleCard.innerHTML = SELECTION_CARDS[sel.kind](sel);
+  } else if (ctx === "macro" && macroEcoCard) {
+    consoleCard.style.display = "";
+    const p = currentMacroPlanet();
+    consoleCard.innerHTML = "<div class='card-head'>Ecosphere: " + (p ? p.name : "") + "</div>" + (p ? ecosphereCardHTML(p.id) : "");
+  } else {
+    consoleCard.style.display = "";
+    consoleCard.innerHTML = viewCardHTML(ctx);
+  }
+  // Command zone: possession and battle own it while active.
+  const possCmds = czEl("possCmds"), grid = czEl("cmdGrid"), header = czEl("cmdHeader");
+  const battleActive = ctx === "planetary" && !!battle;
+  possCmds.style.display = possessing ? "" : "none";
+  czEl("battlePanel").style.display = battleActive && !possessing ? "" : "none";
+  if (possessing || battleActive) {
+    grid.style.display = "none"; header.textContent = possessing ? "Possession" : "";
+  } else {
+    grid.style.display = "";
+    const cmds = commandsFor(ctx);
+    const key = ctx + "|" + (sel ? sel.kind + ":" + (sel.ref && (sel.ref.id || "")) : "view");
+    if (key !== cmdPageKey) { cmdPageKey = key; cmdPage = 0; }
+    let pageCmds = cmds, totalPages = 1;
+    if (cmds.length > 12) {
+      totalPages = Math.ceil((cmds.length - 1) / 11);
+      const start = cmdPage * 11;
+      pageCmds = cmds.slice(start, start + 11);
+      pageCmds.push({ label: "More", sub: "Page " + (cmdPage + 1) + " of " + totalPages, more: true, run: () => { cmdPage = (cmdPage + 1) % totalPages; renderConsole(); } });
+    }
+    cmdGridCurrent = pageCmds;
+    grid.innerHTML = pageCmds.map((c, i) => {
+      const sub = c.dark ? c.dark : (c.sub || "");
+      return "<button type='button' class='cmd-tile" + (c.primary ? " primary" : "") + "' data-ci='" + i + "'" + (c.dark ? " disabled" : "") + ">" +
+        "<span class='ct-label'>" + c.label + "</span>" + (sub ? "<span class='ct-sub'>" + sub + "</span>" : "") + "</button>";
+    }).join("");
+    const hasSel = !!sel || !!selectedEntity;
+    header.textContent = hasSel ? (ui.toolReadout ? ui.toolReadout.textContent : "") : "";
+    if (ui.toolReadout) ui.toolReadout.style.display = hasSel ? "none" : "";
+  }
+}
+function factoryCardHTML() {
+  if (!facSession) return viewCardHTML("factory");
+  const kind = SHIP_KINDS[facSession.kind] || {};
+  const civ = civs.find(c => c.id === facSession.civId);
+  const av = civ ? factoryAvailability(civ) : { open: false, reason: "The yard is closed." };
+  const comps = facComponentsFromPanel();
+  const v = av.open ? validateFactoryBuild(civ, facSession.kind, comps) : { ok: false, reason: av.reason };
+  const fitted = FACTORY_SLOTS.filter(s => comps && comps[s]).length;
+  let h = "<div class='card-head'>Under construction: " + (kind.name || facSession.kind) + "</div>";
+  h += "<div class='card-sub'>" + fitted + " of " + FACTORY_SLOTS.length + " slots fitted on " + worldName(facSession.planetId) + ".</div>";
+  h += "<div class='ms'>Verdict: " + (v.ok ? "She can be built. " + (v.stats ? "Durability " + v.stats.durability + ", speed " + v.stats.speed + ", endurance " + v.stats.endurance + ", firepower " + v.stats.firepower + ", cargo " + v.stats.cargo + "." : "") : v.reason) + "</div>";
+  return h;
+}
+
+/* ----- Console wiring: overlay select, grid clicks,
+   disclosure toggles, the plane strip's window drag. ----- */
+(function wireConsole() {
+  const osel = czEl("overlaySel");
+  if (osel) osel.addEventListener("change", () => setOverlay(consoleContext() === "factory" ? "planetary" : consoleContext(), osel.value));
+  const grid = czEl("cmdGrid");
+  if (grid) grid.addEventListener("click", e => {
+    const b = e.target && e.target.closest ? e.target.closest("[data-ci]") : null;
+    if (!b || b.disabled) return;
+    const c = cmdGridCurrent[+b.dataset.ci];
+    if (c && c.run) c.run();
+  });
+  const selZone = czEl("consoleSelection");
+  if (selZone) selZone.addEventListener("click", e => {
+    const head = e.target && e.target.closest ? e.target.closest("[data-disc]") : null;
+    if (head) {
+      const id = head.dataset.disc;
+      openDiscId = openDiscId === id ? null : id;
+      renderDrakePanel(); renderSentiencePanel(); renderConsole();
+      return;
+    }
+    const more = e.target && e.target.closest ? e.target.closest("[data-events-more]") : null;
+    if (more) { eventsExpanded = true; renderConsole(); }
+  });
+  const sentHead = czEl("sentDiscHead");
+  if (sentHead) sentHead.addEventListener("click", () => {
+    const body = czEl("sentiencePanel");
+    if (body) { body.hidden = !body.hidden; sentHead.textContent = (body.hidden ? "▸ " : "▾ ") + "Sentience"; }
+  });
+  // The plane strip: dragging its window is the retired
+  // slider's drag, and it works by mouse as well as touch.
+  const cv = czEl("overviewCanvas");
+  if (cv && cv.addEventListener) {
+    let dragging = false;
+    const toStripX = e => { const r = cv.getBoundingClientRect(); return ((e.clientX - r.left) / Math.max(1, r.width)) * cv.width; };
+    cv.addEventListener("pointerdown", e => {
+      if (consoleContext() !== "macro" || planeStripState.disabled) return;
+      dragging = true;
+      const ww = Math.max(1, macroWorldW()), vw = macroViewportW();
+      macroScrollX = Math.max(0, Math.min(ww - vw, (toStripX(e) / cv.width) * ww - vw / 2));
+      clampMacroScroll(); renderConsole();
+    });
+    cv.addEventListener("pointermove", e => {
+      if (!dragging) return;
+      const ww = Math.max(1, macroWorldW()), vw = macroViewportW();
+      macroScrollX = Math.max(0, Math.min(ww - vw, (toStripX(e) / cv.width) * ww - vw / 2));
+      clampMacroScroll(); renderConsole();
+    });
+    cv.addEventListener("pointerup", () => { dragging = false; });
+    cv.addEventListener("pointerleave", () => { dragging = false; });
+  }
+})();
+
+/* ----- Discoveries (Workstream B): the known-worlds
+   register, in the No Man's Sky mold. Two registers behind
+   one dropdown: Known Planets and Known Civilizations. KNOWN
+   means encountered: a planet lists when it forms, a
+   civilization when it is founded or first contacted. Access:
+   the Planetary GUI always; the Macro GUI only when the
+   system holds more than one planet or more than one
+   civilization; nowhere else. ----- */
+let discRegister = "planets", discFilter = "all", discSort = "name";
+const discExpanded = new Set();
+function discoveriesAccess() {
+  if (view === "planetary") return true;
+  if (view === "macro") return planets.length > 1 || civs.length > 1;
+  return false;
+}
+function discPlanets() {
+  return planets.concat(moons).map(p => {
+    const eco = ecosphereReport(p.id);
+    const scene = sceneForPlanet(p.id);
+    const civ = civForPlanet(p.id);
+    const climates = scene ? [...climateSetOf(scene)].map(k => CLIMATES[k] ? CLIMATES[k].name : k) : [];
+    return { id: p.id, name: p.name, moon: !!p.moonOf, parentId: p.moonOf || null,
+      water: p.water, ice: p.ice, atmosphere: p.atmosphere, heat: p.heat,
+      terraformed: !!p.terraformed, climates,
+      nichesFilled: eco ? eco.creatureFilled + eco.plantFilled : 0,
+      nichesTotal: NICHES.length + PLANT_NICHES.length,
+      ecoScore: eco ? eco.score : 0, moons: moonsOf(p.id).length,
+      infra: civ && civ.infra && civ.infra[p.id] ? Object.keys(civ.infra[p.id]).length : 0,
+      dyson: civ ? energyTierName(civ) + " (tier " + (civ.energyTier || 0) + " of " + ENERGY_TIERS.length + ")" : "none",
+      civName: civ ? civ.name : null, civId: civ ? civ.id : null,
+      size: p.seedCount || 1, distance: Math.round(ensureOrbit(p).a || 0),
+      ruined: !!p.ruined };
+  });
+}
+function discCivs() {
+  return civs.map(c => {
+    const perTag = {};
+    const banked = c.tech && c.tech.bank ? Object.values(c.tech.bank) : [];
+    for (const b of banked) {
+      const t = artifactTag(b), s = artifactCountedScore(b);
+      if (t && (!(t in perTag) || s > perTag[t])) perTag[t] = s;
+    }
+    if (c.tech && c.tech.custom) for (const cu of c.tech.custom) {
+      const t = artifactTag(cu);
+      if (t && (!(t in perTag) || countedScore(cu) > perTag[t])) perTag[t] = countedScore(cu);
+    }
+    return { id: c.id, name: c.name, stage: c.stage, stageName: DRAKE_STAGE_NAMES[c.stage],
+      traits: c.traits.slice(), order: c.order || null, extinct: !!c.extinct,
+      population: totalPop(c), resources: Math.round(c.resources * 100),
+      compliance: Math.round(c.compliance), fortitude: Math.round(c.fortitude),
+      techLevel: (techOf(c) || {}).level || 0, techScore: techScoreOf(techOf(c)), perTag,
+      badges: Object.keys(c.badges || {}).map(id => BADGE_BY_ID[id] ? BADGE_BY_ID[id].name : id),
+      designs: c.designs ? Object.keys(c.designs.classes).map(k => c.designs.classes[k]).filter(Boolean).map(d => d.name) : [],
+      factoryDesigns: c.factory ? c.factory.designs.map(d => d.name) : [],
+      worlds: [c.homePlanetId, ...c.colonies.map(x => x.planetId)].map(worldName),
+      homePlanetId: c.homePlanetId,
+      wars: (c.foreign || []).map(f => { const o = civs.find(x => x.id === f.civId); return (o ? o.name : f.civId) + ": " + (f.relation || "contact"); }) };
+  });
+}
+function discFilterOptions(register) {
+  if (register === "planets") {
+    const opts = [["all", "All known planets"], ["inhabited", "Inhabited"], ["uninhabited", "Uninhabited"], ["terraformed", "Terraformed"]];
+    const seen = new Set();
+    for (const p of discPlanets()) for (const cl of p.climates) if (!seen.has(cl)) { seen.add(cl); opts.push(["climate:" + cl, "Climate: " + cl]); }
+    return opts;
+  }
+  return [["all", "All known civilizations"], ["living", "Living"], ["extinct", "Extinct"], ["govern", "Govern"], ["guide", "Guide"],
+    ["stage1", "Stage 1"], ["stage2", "Stage 2"], ["stage3", "Stage 3"], ["stage4", "Stage 4"], ["stage5", "Stage 5"]];
+}
+function discSortOptions(register) {
+  return register === "planets"
+    ? [["name", "Sort: Name"], ["size", "Sort: Size"], ["distance", "Sort: Distance"]]
+    : [["name", "Sort: Name"], ["stage", "Sort: Stage"], ["population", "Sort: Population"]];
+}
+function discFiltered() {
+  if (discRegister === "planets") {
+    let rows = discPlanets();
+    if (discFilter === "inhabited") rows = rows.filter(r => r.civId);
+    else if (discFilter === "uninhabited") rows = rows.filter(r => !r.civId);
+    else if (discFilter === "terraformed") rows = rows.filter(r => r.terraformed);
+    else if (discFilter.startsWith("climate:")) { const cl = discFilter.slice(8); rows = rows.filter(r => r.climates.includes(cl)); }
+    rows.sort((a, b) => discSort === "size" ? b.size - a.size : discSort === "distance" ? a.distance - b.distance : a.name.localeCompare(b.name));
+    return rows;
+  }
+  let rows = discCivs();
+  if (discFilter === "living") rows = rows.filter(r => !r.extinct);
+  else if (discFilter === "extinct") rows = rows.filter(r => r.extinct);
+  else if (discFilter === "govern") rows = rows.filter(r => r.order === "govern");
+  else if (discFilter === "guide") rows = rows.filter(r => r.order === "guide");
+  else if (discFilter.startsWith("stage")) { const s = +discFilter.slice(5); rows = rows.filter(r => r.stage === s); }
+  rows.sort((a, b) => discSort === "stage" ? b.stage - a.stage : discSort === "population" ? b.population - a.population : a.name.localeCompare(b.name));
+  return rows;
+}
+function discPlanetDetail(r) {
+  return "<div class='stat-grid'>" + statPair("Water", Math.round(r.water * 100) + "%") + statPair("Ice", Math.round(r.ice * 100) + "%") +
+    statPair("Atmosphere", Math.round(r.atmosphere * 100) + "%") + statPair("Heat", Math.round(r.heat * 100) + "%") +
+    statPair("Climates", r.climates.join(", ") || "none recorded") + statPair("Niches", r.nichesFilled + " of " + r.nichesTotal + " filled") +
+    statPair("Ecosphere score", r.ecoScore) + statPair("Moons", r.moons) +
+    statPair("Infrastructure", r.infra + " built") + statPair("Dyson standing", r.dyson) +
+    statPair("Owning civ", r.civName || "none") + statPair("Terraformed", r.terraformed ? "Yes" : "No") + "</div>" +
+    "<div class='disc-jumps'><button type='button' data-sys='" + r.id + "'>System</button><button type='button' data-surf='" + r.id + "'>Surface</button></div>";
+}
+function discCivDetail(r) {
+  const tags = Object.keys(r.perTag);
+  return "<div class='stat-grid'>" + statPair("Stage", r.stage + ": " + r.stageName) + statPair("Order", r.order === "govern" ? "Govern" : r.order === "guide" ? "Guide" : "Unchosen") +
+    statPair("Traits", r.traits.join(", ")) + statPair("Population", r.population) +
+    statPair("Resources", r.resources + "%") + statPair("Compliance", r.compliance) +
+    statPair("Fortitude", r.fortitude) + statPair("Tech level", r.techLevel) +
+    statPair("Tech score", r.techScore) + statPair("Badges", r.badges.join(", ") || "none") +
+    statPair("Designs", r.designs.concat(r.factoryDesigns).join(", ") || "none") +
+    statPair("Worlds held", r.worlds.join(", ")) +
+    statPair("Wars and relations", r.wars.join("; ") || "none recorded") + "</div>" +
+    (tags.length ? "<div class='ms'>Bank bests: " + tags.map(t => t + " " + r.perTag[t]).join(", ") + "</div>" : "") +
+    "<div class='disc-jumps'><button type='button' data-home='" + r.homePlanetId + "'>Jump to homeworld</button></div>";
+}
+function renderDisc() {
+  const regSel = czEl("discRegisterSel"), fSel = czEl("discFilterSel"), sSel = czEl("discSortSel"), list = czEl("discList");
+  if (!list) return;
+  if (regSel) regSel.value = discRegister;
+  if (fSel) fSel.innerHTML = discFilterOptions(discRegister).map(o => "<option value='" + o[0] + "'>" + o[1] + "</option>").join("");
+  if (fSel) fSel.value = discFilterOptions(discRegister).some(o => o[0] === discFilter) ? discFilter : "all";
+  discFilter = fSel ? fSel.value : discFilter;
+  if (sSel) sSel.innerHTML = discSortOptions(discRegister).map(o => "<option value='" + o[0] + "'>" + o[1] + "</option>").join("");
+  if (sSel) sSel.value = discSortOptions(discRegister).some(o => o[0] === discSort) ? discSort : "name";
+  discSort = sSel ? sSel.value : discSort;
+  const rows = discFiltered();
+  if (!rows.length) { list.innerHTML = "<div class='ms'>Nothing known matches. The register lists only what you have encountered.</div>"; return; }
+  list.innerHTML = rows.map(r => {
+    const open = discExpanded.has(discRegister + ":" + r.id);
+    const head = discRegister === "planets"
+      ? "<span class='dr-name'>" + r.name + (r.moon ? " (moon)" : "") + "</span><span class='dr-state'>" + (r.civName ? "Held by " + r.civName : "Unclaimed") + " - eco " + r.ecoScore + "</span>"
+      : "<span class='dr-name'>" + r.name + "</span><span class='dr-state'>Stage " + r.stage + (r.extinct ? " - extinct" : "") + "</span>";
+    return "<div class='disc-row'><div class='dr-head' data-expand='" + r.id + "'>" + head + "</div>" +
+      (open ? "<div class='disc-detail'>" + (discRegister === "planets" ? discPlanetDetail(r) : discCivDetail(r)) + "</div>" : "") + "</div>";
+  }).join("");
+}
+function openDiscoveries() {
+  if (!discoveriesAccess()) return;
+  const p = czEl("discPanel");
+  if (p) p.classList.add("open");
+  renderDisc();
+}
+(function wireDisc() {
+  const regSel = czEl("discRegisterSel"), fSel = czEl("discFilterSel"), sSel = czEl("discSortSel"), list = czEl("discList");
+  if (regSel) regSel.addEventListener("change", () => { discRegister = regSel.value; discFilter = "all"; discSort = "name"; renderDisc(); });
+  if (fSel) fSel.addEventListener("change", () => { discFilter = fSel.value; renderDisc(); });
+  if (sSel) sSel.addEventListener("change", () => { discSort = sSel.value; renderDisc(); });
+  if (list) list.addEventListener("click", e => {
+    const t = e.target;
+    if (!t || !t.dataset) return;
+    if (t.dataset.sys) { selectPlanet(t.dataset.sys); starSelected = false; goToView("planetary"); consoleSelect("planet", findWorld(t.dataset.sys)); return; }
+    if (t.dataset.surf) { selectPlanet(t.dataset.surf); setMacroPlanet(t.dataset.surf); goToView("macro"); return; }
+    if (t.dataset.home) { selectPlanet(t.dataset.home); starSelected = false; goToView("planetary"); consoleSelect("planet", findWorld(t.dataset.home)); return; }
+    const head = t.closest ? t.closest("[data-expand]") : null;
+    if (head) {
+      const key = discRegister + ":" + head.dataset.expand;
+      if (discExpanded.has(key)) discExpanded.delete(key); else discExpanded.add(key);
+      renderDisc();
+    }
+  });
 })();
 
 /* Node smoke-test exports (no effect in the browser). */
@@ -19830,6 +21017,18 @@ if (typeof module !== "undefined" && module.exports) {
     renderPossessionChip, entityDisplayName, defaultFeaturesFor,
     get possession() { return possession; },
     get selectedEntity() { return selectedEntity; },
+    // The Console, the login gate, and Discoveries (v24)
+    CONSOLE_MATRIX, CONSOLE_OVERLAYS, overlayOf, setOverlay, overlayDef, drawOverlayPass,
+    getDensity, setDensity,
+    consoleSelect, consoleClearSelection, pickConsoleAt, renderConsole, commandsFor,
+    viewCommands, selectionCommands, SELECTION_CARDS, viewCardHTML, civCardHTML, ledgerHTML,
+    railLeftFor, railRightFor, factoryCardHTML, planeStripState, returnToLogin,
+    discoveriesAccess, discPlanets, discCivs, discFiltered, renderDisc, openDiscoveries,
+    discFilterOptions, discSortOptions,
+    get consoleSel() { return consoleSel; },
+    get discState() { return { register: discRegister, filter: discFilter, sort: discSort, expanded: [...discExpanded] }; },
+    setDiscForTest: (reg, filter, sort) => { if (reg) discRegister = reg; if (filter) discFilter = filter; if (sort) discSort = sort; },
+    toggleDiscExpandForTest: id => { const k = discRegister + ":" + id; if (discExpanded.has(k)) discExpanded.delete(k); else discExpanded.add(k); },
     // Tags, Custom Tech, Weapon Tech, and the Factory (v23)
     TECH_TAGS, QUESTLINE_TAGS, NOVELTY_FACTOR, WEAPON_RULES, FACTORY_RULES, FACTORY_SLOTS, SHIP_KINDS,
     ensureTechShape, artifactTag, artifactCountedScore, bankEntries, findBankEntry, findBankArtifact,

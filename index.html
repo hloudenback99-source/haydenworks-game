@@ -33,8 +33,8 @@ header{display:flex;gap:10px;align-items:center;padding:10px 14px;flex-wrap:wrap
 header h1{font-size:18px;margin:0}.hud{color:var(--muted);font-size:13px;margin-left:auto}
 .controls{display:flex;gap:14px;align-items:end;padding:0 14px 10px;flex-wrap:wrap}
 .controls .grp{display:flex;flex-direction:column}
-.stage-wrap{flex:1;position:relative;margin:0 14px 14px;border:1px solid var(--line);border-radius:14px;overflow:hidden}
-#terrainReadout{position:absolute;left:10px;bottom:8px;color:var(--muted);font-size:11px;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,0.6)}
+.stage-wrap{flex:1;position:relative;margin:0 14px 10px;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+#terrainReadout{color:var(--muted);font-size:11px;min-height:14px}
 canvas{display:block;touch-action:none;cursor:crosshair}
 /* Caption queue stack: the current message full-bright at the
    bottom, the last two shown stacked above it, fading. */
@@ -55,7 +55,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .mode-tag{color:var(--gold);font-size:12px;font-weight:600;letter-spacing:.04em}
 .current-item{display:flex;align-items:center;gap:8px;min-height:38px}
 .current-item .cg{font-size:19px;font-weight:700;min-width:22px;text-align:center}
-#molHud{display:none;color:var(--cyan);font-size:13px}
 /* Particle Bank overlay (Minecraft creative inventory style) */
 .bank-overlay{position:absolute;inset:0;background:rgba(4,8,16,.74);display:none;align-items:center;justify-content:center;z-index:8}
 .bank-overlay.open{display:flex}
@@ -133,12 +132,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .zoom-labels{display:flex;flex-direction:column-reverse;justify-content:space-between;height:176px;font-size:10px;color:var(--muted)}
 .zoom-labels span{text-align:left;line-height:1}
 .zoom-labels span.on{color:var(--gold);font-weight:700}
-/* The Macro plane scroll: a bottom bar that exists only in
-   Macro view (v15). */
-#planeBar{display:none;align-items:center;gap:12px;padding:6px 14px 10px;border-top:1px solid var(--line);background:rgba(10,18,32,.6)}
-#planeSlider{flex:1;width:auto}
-#planePos{font-size:12px;color:var(--muted);min-width:86px;text-align:right}
-#infoBar{padding:2px 14px 8px}
 .cam-btns{display:flex;gap:6px;align-items:center}
 .cam-btns button{padding:6px 12px;font-weight:700}
 #planetInfo{display:flex;gap:14px;align-items:center;margin-top:6px;font-size:13px;color:var(--muted);flex-wrap:wrap}
@@ -151,10 +144,13 @@ canvas{display:block;touch-action:none;cursor:crosshair}
    learned once and used by every feature surface. */
 #accelOverlay,#workshopOverlay,#cellOverlay,#studioOverlay,#factoryOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
 #accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#studioOverlay.open,#factoryOverlay.open{display:block}
-#possessionChip,#possSelectChip{position:absolute;left:50%;transform:translateX(-50%);bottom:64px;z-index:8;background:rgba(6,12,20,.92);border:1px solid var(--gold);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--ink);display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:94%}
-#possessionChip[hidden],#possSelectChip[hidden],#possTouch[hidden]{display:none}
+#possTouch[hidden]{display:none}
 #possName{font-weight:700;color:var(--gold)}
-#possMissionLine{color:var(--muted)}
+#possMissionLine{color:var(--muted);font-size:13px}
+#possCmds{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px}
+#possCmds[hidden]{display:none}
+#possCard{border:1px solid var(--gold);border-radius:10px;padding:8px 12px;margin-bottom:8px}
+#possCard[hidden]{display:none}
 #possTouch{position:absolute;left:0;right:0;bottom:120px;z-index:8;display:flex;justify-content:space-between;padding:0 18px;pointer-events:none}
 #possJoy{width:96px;height:96px;border-radius:50%;border:2px solid rgba(215,179,106,.6);background:rgba(10,18,28,.35);pointer-events:auto}
 #possActionBtn{width:72px;height:72px;border-radius:50%;pointer-events:auto}
@@ -208,6 +204,74 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 #battlePanel[hidden]{display:none}
 #battleTitle{font-weight:700;color:var(--gold)}
 #battleStatus{color:var(--muted)}
+/* The console (v24, PER-VIEW-CONSOLE): one fixed bottom grammar.
+   A readout rail, then three zones: overview (map or ledger),
+   selection (exactly one card), command (a grid driven by the
+   selection). Flat CS2 material on StarCraft zone geometry; the
+   tokens are the shared HaydenWorks set. */
+#console{margin:0 14px 14px;border:1px solid var(--line);border-radius:14px;background:rgba(10,16,28,.88);overflow:hidden;flex:none}
+#consoleRail{display:flex;justify-content:space-between;gap:14px;align-items:center;min-height:26px;padding:3px 12px;font-size:13px;color:var(--muted);border-bottom:1px solid rgba(120,160,190,.14)}
+#railLeft{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#railRight{color:var(--ink);font-weight:600;white-space:nowrap}
+#consoleZones{display:flex;gap:10px;padding:8px 10px;align-items:stretch}
+#consoleOverview{width:216px;flex:none;display:flex;flex-direction:column;gap:4px}
+.cz-head{display:flex;align-items:center;gap:8px}
+.cz-head label{margin:0}
+.cz-head select{flex:1;padding:4px 6px;font-size:12.5px}
+#overviewCanvas{width:216px;height:62px;border:1px solid rgba(120,160,190,.4);border-radius:8px;background:rgba(4,8,16,.5)}
+#overviewLedger{font-size:12.5px}
+.ledger-row{display:flex;justify-content:space-between;gap:10px;padding:1.5px 0;border-bottom:1px solid rgba(120,160,190,.08)}
+.ledger-row .lg{color:var(--muted)}
+.ledger-row .lc{color:var(--ink);font-weight:600}
+.ledger-row.hot .lg{color:var(--ink)}
+#overviewFoot{margin-top:auto}
+#consoleSelection{flex:1;min-width:280px}
+#consoleCommands{width:264px;flex:none}
+#cmdHeader{font-size:12.5px;color:var(--muted);min-height:16px;margin-bottom:5px}
+#cmdGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.cmd-tile{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 9px;min-height:48px;text-align:left;border-radius:10px}
+.cmd-tile .ct-label{font-weight:600;font-size:13px;line-height:1.15}
+.cmd-tile .ct-sub{font-size:11px;color:var(--muted);line-height:1.2}
+.cmd-tile.primary{background:var(--cyan);color:#04222b;border:none}
+.cmd-tile.primary .ct-sub{color:#04222b}
+.cmd-tile:disabled{opacity:.45;cursor:not-allowed}
+.cmd-tile.wide{grid-column:1/-1;min-height:0}
+.console-card .card-head{font-size:14px;font-weight:700;margin-bottom:4px}
+.console-card .card-sub{color:var(--muted);font-size:12.5px;margin-bottom:6px}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;font-size:13px;margin:4px 0}
+.stat-grid .sg-l{color:var(--muted)}
+.stat-grid .sg-v{color:var(--ink);font-weight:600;text-align:right}
+.card-warn{color:#ff9d5c;font-size:12.5px;border-left:3px solid var(--gold);padding:3px 8px;margin-top:6px}
+.disc{border-top:1px solid rgba(120,160,190,.14);margin-top:8px}
+.disc-head{width:100%;text-align:left;background:none;border:none;color:var(--gold);font-weight:600;font-size:13px;padding:6px 2px;cursor:pointer}
+.disc-body{font-size:13px;color:var(--muted);padding:2px 0 6px}
+.disc-body[hidden]{display:none}
+.stage-bar{display:flex;gap:3px;margin:5px 0}
+.stage-bar span{flex:1;height:6px;border-radius:3px;background:rgba(120,160,190,.18)}
+.stage-bar span.on{background:var(--cyan)}
+#civCard{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;background:rgba(16,24,39,.6)}
+#civCard[hidden]{display:none}
+#sentDisc{margin-top:8px}
+#sentDisc[hidden]{display:none}
+/* Discoveries register (v24) */
+.disc-row{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0;background:rgba(255,255,255,.03)}
+.disc-row .dr-head{display:flex;justify-content:space-between;gap:10px;cursor:pointer;align-items:baseline}
+.disc-row .dr-name{font-weight:600}
+.disc-row .dr-state{color:var(--muted);font-size:12.5px;text-align:right}
+.disc-detail{font-size:13px;color:var(--muted);margin-top:6px}
+.disc-detail b{color:var(--ink)}
+.disc-detail .stat-grid{margin:2px 0}
+.disc-jumps{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+@media (max-width:720px){
+  #consoleZones{flex-wrap:wrap}
+  #consoleOverview{width:100%;flex-direction:row;flex-wrap:wrap;align-items:flex-start}
+  #overviewCanvas{width:160px;height:46px}
+  #overviewLedger{flex:1;min-width:150px}
+  #consoleSelection{flex:1 1 100%;min-width:0;order:2}
+  #consoleCommands{width:100%;order:3}
+  #cmdGrid{grid-template-columns:repeat(4,1fr)}
+  #console{max-height:45dvh;overflow:auto}
+}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .manual-section h3:first-child{margin-top:4px}
 </style>
@@ -226,7 +290,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <button class="primary" type="submit">Sign in</button>
     <div><button type="button" class="linkish" id="forgotBtn">Forgot password</button></div>
     <div id="loginMsg" role="status"></div>
-    <button type="button" class="demo" id="demoBtn">Play demo (offline, no sign-in)</button>
   </form>
 </div>
 
@@ -236,8 +299,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <button id="journeyBtn">Journey</button>
     <button id="profileBtn">My Profile</button>
     <button id="menuBtn">Menu</button>
-    <div class="hud" id="hud">0 particles</div>
-    <div id="molHud"></div>
+    <div class="hud" id="hud"></div>
     <div class="visually-hidden" id="captionMirror" aria-live="polite"></div>
     <div class="visually-hidden" id="srViewSummary" role="status"></div>
   </header>
@@ -280,7 +342,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   <div class="stage-wrap">
     <canvas id="stage"></canvas>
     <div id="surfaceLabel"></div>
-    <div id="terrainReadout"></div>
     <div id="storyBar"><span class="sb-label" id="storyPhaseLabel">Story</span><span class="sb-btns"><button id="storyTreeBtn2" type="button">Progression</button><button id="storyExitBtn" type="button">Exit Story</button></span></div>
     <div id="storyCard"><div class="sc-title">STORY GOAL</div><div id="storyGoalText"></div></div>
     <div class="center-overlay" id="checkpointOverlay">
@@ -459,6 +520,18 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       </div>
       <div id="explorerList"></div>
     </div>
+    <div class="panel" id="discPanel">
+      <button class="x" data-close="discPanel">Close</button>
+      <h2>Discoveries</h2>
+      <div class="bank-controls">
+        <div class="grp grow"><label for="discRegisterSel">Register</label><select id="discRegisterSel"><option value="planets">Known Planets</option><option value="civs">Known Civilizations</option></select></div>
+      </div>
+      <div class="bank-controls">
+        <div class="grp grow"><label for="discFilterSel">Filter</label><select id="discFilterSel"></select></div>
+        <div class="grp grow"><label for="discSortSel">Sort</label><select id="discSortSel"></select></div>
+      </div>
+      <div id="discList"></div>
+    </div>
     <div class="panel" id="profilePanel">
       <button class="x" data-close="profilePanel">Close</button>
       <h2>My Profile</h2>
@@ -470,46 +543,60 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <p style="color:var(--muted);font-size:13px">Email and password are managed by your shared HaydenWorks account.</p>
     </div>
   </div>
-  <div id="planeBar"><span class="zoom-cap">SURFACE</span><input type="range" id="planeSlider" min="0" max="0" step="1" value="0" aria-label="Scroll the macro plane"><span id="planePos"></span></div>
-  <div id="possessionChip" hidden>
-    <span id="possName"></span>
-    <span><label for="possModeSel" style="display:inline;margin:0 6px 0 0">Mode</label><select id="possModeSel"><option value="resume">Resume</option><option value="mission">Mission</option><option value="free">Free Play</option></select></span>
-    <span id="possFeatures"></span>
-    <span id="possMissionLine"></span>
-    <button id="possReleaseBtn" type="button">Release</button>
-  </div>
-  <div id="possSelectChip" hidden>
-    <span id="possSelectName"></span>
-    <button id="possTakeBtn" type="button">Take Possession</button>
-  </div>
   <div id="possTouch" hidden>
     <div id="possJoy"></div>
     <button id="possActionBtn" type="button">Act</button>
   </div>
-  <div id="infoBar">
-    <div id="planetInfo" class="planet-card" hidden>
-      <div class="pc-head"><span id="planetInfoText"></span></div>
-      <div class="pc-eco"><span id="ecoScoreLine"></span><span id="ecoWarnFlag"></span></div>
-      <div id="ecoWarnings"></div>
-      <div class="pc-actions">
-        <button id="lockEcoBtn" type="button">Lock In Ecosphere</button>
-        <button id="enterSurfaceBtn" type="button" style="display:none">Enter Surface</button>
-        <span><label for="planetOpenSel" style="display:inline;margin:0 6px 0 0">Open</label><select id="planetOpenSel"><option value="">Choose a surface...</option></select></span>
-        <button id="contactBtn" class="feat-btn" type="button">Signal a World</button>
-        <span id="openFarm" hidden><button id="accelBtn" class="feat-btn" type="button">Particle Accelerator</button><button id="shipyardBtn" class="feat-btn" type="button">Orbital Shipyard</button><button id="xenoBtn" class="feat-btn" type="button">Xenolinguistics Array</button><button id="laserBtn" class="feat-btn" type="button">Orbital Laser</button><button id="workshopBtn" class="feat-btn" type="button">Workshop</button><button id="studioBtn" class="feat-btn" type="button">Design Studio</button><button id="factoryBtn" class="feat-btn" type="button">Factory</button></span>
+  <div id="console">
+    <div id="consoleRail"><span id="railLeft"></span><span id="railRight"></span></div>
+    <div id="consoleZones">
+      <div id="consoleOverview">
+        <div class="cz-head"><label for="overlaySel">Overlay</label><select id="overlaySel"><option value="off">Off</option></select></div>
+        <canvas id="overviewCanvas" width="216" height="62"></canvas>
+        <div id="overviewLedger"></div>
+        <div id="overviewFoot"><div id="terrainReadout"></div></div>
       </div>
-      <div id="ecoCard"></div>
-      <div class="pc-foot"><button id="removePlanetBtn" type="button">Remove planet</button></div>
+      <div id="consoleSelection">
+        <div id="possCard" hidden>
+          <div class="card-head"><span id="possName"></span></div>
+          <div id="possMissionLine"></div>
+        </div>
+        <div id="civCard" hidden></div>
+        <div id="planetInfo" class="planet-card" hidden>
+          <div class="pc-head"><span id="planetInfoText"></span></div>
+          <div class="pc-eco"><span id="ecoScoreLine"></span><span id="ecoWarnFlag"></span></div>
+          <div id="ecoWarnings"></div>
+          <div class="pc-actions">
+            <button id="lockEcoBtn" type="button">Lock In Ecosphere</button>
+            <button id="enterSurfaceBtn" type="button" style="display:none">Enter Surface</button>
+            <span><label for="planetOpenSel" style="display:inline;margin:0 6px 0 0">Open</label><select id="planetOpenSel"><option value="">Choose a surface...</option></select></span>
+            <button id="contactBtn" class="feat-btn" type="button">Signal a World</button>
+            <span id="openFarm" hidden><button id="accelBtn" class="feat-btn" type="button">Particle Accelerator</button><button id="shipyardBtn" class="feat-btn" type="button">Orbital Shipyard</button><button id="xenoBtn" class="feat-btn" type="button">Xenolinguistics Array</button><button id="laserBtn" class="feat-btn" type="button">Orbital Laser</button><button id="workshopBtn" class="feat-btn" type="button">Workshop</button><button id="studioBtn" class="feat-btn" type="button">Design Studio</button><button id="factoryBtn" class="feat-btn" type="button">Factory</button></span>
+          </div>
+          <div id="ecoCard"></div>
+          <div class="pc-foot"><button id="removePlanetBtn" type="button">Remove planet</button></div>
+        </div>
+        <div id="sentDisc" hidden><button type="button" class="disc-head" id="sentDiscHead">Sentience</button><div class="disc-body" id="sentiencePanel" hidden></div></div>
+        <div id="consoleCard"></div>
+      </div>
+      <div id="consoleCommands">
+        <div id="cmdHeader"></div>
+        <div id="cmdGrid"></div>
+        <div id="battlePanel" hidden>
+          <span id="battleTitle">Battle</span>
+          <span><label for="battleInfluence" style="display:inline;margin:0 6px 0 0">Influence</label><select id="battleInfluence"><option value="watch">Watch only</option><option value="attackers">Back the attackers</option><option value="defenders">Back the defenders</option></select></span>
+          <button id="battlePressBtn" type="button">Press</button>
+          <button id="battleWithdrawBtn" type="button">Withdraw</button>
+          <span id="battleStatus"></span>
+        </div>
+        <div id="possCmds" hidden>
+          <span class="poss-row"><label for="possModeSel" style="display:inline;margin:0 6px 0 0">Mode</label><select id="possModeSel"><option value="resume">Resume</option><option value="mission">Mission</option><option value="free">Free Play</option></select></span>
+          <span id="possFeatures"></span>
+          <button id="possReleaseBtn" type="button">Release</button>
+          <button id="possTakeBtn" type="button" hidden>Take Possession</button>
+        </div>
+      </div>
     </div>
-    <div id="battlePanel" hidden>
-      <span id="battleTitle">Battle</span>
-      <span><label for="battleInfluence" style="display:inline;margin:0 6px 0 0">Influence</label><select id="battleInfluence"><option value="watch">Watch only</option><option value="attackers">Back the attackers</option><option value="defenders">Back the defenders</option></select></span>
-      <button id="battlePressBtn" type="button">Press</button>
-      <button id="battleWithdrawBtn" type="button">Withdraw</button>
-      <span id="battleStatus"></span>
-    </div>
-    <div id="sentiencePanel" style="font-size:13px;color:var(--muted);margin-top:4px"></div>
-    <div id="drakePanel" style="font-size:13px;color:var(--muted);margin-top:4px"></div>
   </div>
 </div>
 
@@ -689,7 +776,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <button class="linkish" id="replayWelcome" type="button">Replay welcome</button><br>
       <button class="linkish" data-menuback type="button">Back</button>
     </section>
-    <div id="stateLists" hidden><div id="chainListInfo"></div><div id="fruitListInfo"></div><div id="sentienceListInfo"></div><div id="drakeListInfo"></div><div id="weatherListInfo"></div><div id="qpListInfo"></div></div>
+    <div id="stateLists" hidden><div id="chainListInfo"></div><div id="fruitListInfo"></div><div id="weatherListInfo"></div><div id="qpListInfo"></div></div>
     <section class="menu-screen" id="screenTree" hidden>
       <h2>Progression</h2>
       <p style="color:var(--muted)">This tree tracks Story progression only. Freeplay stays fully open and never gates on the tree.</p>
@@ -709,7 +796,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.22.0-factory1",
+    version: "1.23.0-console1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -720,6 +807,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/simplex-noise.js"></script>
 <script>window.SimplexNoiseLib = exports; exports = undefined;</script>
 <script src="vendor/lindenmayer.js"></script>
-<script src="game.js?v=1.22.0-factory1"></script>
+<script src="game.js?v=1.23.0-console1"></script>
 </body>
 </html>
