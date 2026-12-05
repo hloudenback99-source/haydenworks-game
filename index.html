@@ -36,8 +36,15 @@ header h1{font-size:18px;margin:0}.hud{color:var(--muted);font-size:13px;margin-
 .stage-wrap{flex:1;position:relative;margin:0 14px 14px;border:1px solid var(--line);border-radius:14px;overflow:hidden}
 #terrainReadout{position:absolute;left:10px;bottom:8px;color:var(--muted);font-size:11px;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,0.6)}
 canvas{display:block;touch-action:none;cursor:crosshair}
-#toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%) translateY(20px);background:var(--card);border:1px solid var(--gold);color:var(--gold);padding:10px 16px;border-radius:10px;opacity:0;transition:.3s;pointer-events:none;font-size:14px}
-#toast.show{opacity:1;transform:translateX(-50%)}
+/* Caption queue stack: the current message full-bright at the
+   bottom, the last two shown stacked above it, fading. */
+#toastStack{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none;z-index:6;max-width:92%}
+#toast{background:var(--card);border:1px solid var(--gold);color:var(--gold);padding:10px 16px;border-radius:10px;opacity:0;transition:.3s;font-size:14px;text-align:center}
+#toast.show{opacity:1}
+.toast-prev{background:var(--card);color:var(--gold);padding:5px 12px;border-radius:8px;font-size:12.5px;text-align:center}
+.toast-prev:empty{display:none}
+#toastPrev1{opacity:.55}
+#toastPrev2{opacity:.32}
 .panel{position:absolute;top:64px;right:14px;width:min(360px,92vw);max-height:76dvh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:none;z-index:5}
 .panel.open{display:block}.panel h2{margin:0 0 6px;font-size:17px}.panel .x{float:right}
 .world h3{font-size:14px;margin:14px 0 6px}.world h3 span{color:var(--gold)}
@@ -114,15 +121,26 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .center-overlay.open{display:flex}
 .center-card{background:var(--card);border:1px solid var(--gold);border-radius:16px;padding:24px;width:min(370px,92vw);text-align:center}
 .center-card h2{margin:6px 0 8px}.center-card p{color:var(--muted);margin:0 0 14px}
-/* Sandbox zoom ladder strip (Freeplay only; Story hides it) */
-#zoomBar{padding:6px 14px 10px;border-top:1px solid var(--line);background:rgba(10,18,32,.6)}
-.zoom-row{display:flex;align-items:center;gap:12px}
-.zoom-cap{font-size:12px;color:var(--muted);letter-spacing:.05em}
-#zoomSlider{flex:1;width:auto}
-.zoom-labels{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:3px;padding-left:52px}
-.zoom-labels span{flex:1;text-align:center}
-.zoom-labels span:first-child{text-align:left}.zoom-labels span:last-child{text-align:right}
+/* Sandbox zoom ladder (Freeplay only; Story hides it): a
+   VERTICAL slider on the right side of the stage since v15,
+   Planetary at the top, Quantum at the bottom. The DOM keeps
+   the bands in ladder order (Quantum first); the labels stack
+   in reverse so they read top-down beside the slider. */
+#zoomBar{position:absolute;right:10px;top:50%;transform:translateY(-50%);z-index:3;display:flex;flex-direction:column;align-items:center;gap:7px;background:rgba(10,18,32,.78);border:1px solid var(--line);border-radius:12px;padding:10px 7px}
+.zoom-cap{font-size:10px;color:var(--muted);letter-spacing:.08em}
+.ladder-mid{display:flex;gap:7px;align-items:stretch}
+#zoomSlider{writing-mode:vertical-lr;direction:rtl;width:22px;height:176px;accent-color:var(--cyan)}
+.zoom-labels{display:flex;flex-direction:column-reverse;justify-content:space-between;height:176px;font-size:10px;color:var(--muted)}
+.zoom-labels span{text-align:left;line-height:1}
 .zoom-labels span.on{color:var(--gold);font-weight:700}
+/* The Macro plane scroll: a bottom bar that exists only in
+   Macro view (v15). */
+#planeBar{display:none;align-items:center;gap:12px;padding:6px 14px 10px;border-top:1px solid var(--line);background:rgba(10,18,32,.6)}
+#planeSlider{flex:1;width:auto}
+#planePos{font-size:12px;color:var(--muted);min-width:86px;text-align:right}
+#infoBar{padding:2px 14px 8px}
+.cam-btns{display:flex;gap:6px;align-items:center}
+.cam-btns button{padding:6px 12px;font-weight:700}
 #planetInfo{display:flex;gap:14px;align-items:center;margin-top:6px;font-size:13px;color:var(--muted);flex-wrap:wrap}
 #planetInfo[hidden]{display:none}
 #planetInfoText{color:var(--ink)}
@@ -181,6 +199,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <div class="grp"><label>Brush <span id="bVal"></span></label><input type="range" id="brush" min="4" max="40" step="1" value="14"></div>
     <div class="grp"><label>Trails</label><input type="checkbox" id="trails" checked></div>
     <div class="grp"><label>Labels</label><input type="checkbox" id="labels"></div>
+    <div class="grp"><label>Camera <span id="camPct">100%</span></label>
+      <div class="cam-btns"><button id="camOut" type="button" aria-label="Zoom camera out">-</button><button id="camIn" type="button" aria-label="Zoom camera in">+</button></div></div>
   </div>
   <div class="stage-wrap">
     <canvas id="stage"></canvas>
@@ -197,7 +217,11 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <div class="center-overlay" id="anomalyOverlay">
       <div class="center-card"><div class="mode-tag">THE ANOMALY</div><h2>Something wakes</h2><p>A sudden anomaly in the fabric of existence, sparked from the loneliness of the unimaginable consciousness, gives rise to an autonomous mind.</p><button class="primary" id="anomalyBtn" type="button">Witness it</button></div>
     </div>
-    <div id="toast"></div>
+    <div id="toastStack"><div class="toast-prev" id="toastPrev2"></div><div class="toast-prev" id="toastPrev1"></div><div id="toast"></div></div>
+    <div id="zoomBar">
+      <span class="zoom-cap">ZOOM</span>
+      <div class="ladder-mid"><input type="range" id="zoomSlider" min="0" max="4" step="1" value="1" orient="vertical" aria-label="View zoom"><div class="zoom-labels" id="zoomLabels"><span>Quantum</span><span>Atomic</span><span>Molecular</span><span>Macro</span><span>Planetary</span></div></div>
+    </div>
     <div class="bank-overlay" id="bankOverlay">
       <div class="bank-panel">
         <div class="bank-head"><h2>Particle Bank</h2><button class="x" id="bankClose" type="button">Close</button></div>
@@ -226,9 +250,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <p style="color:var(--muted);font-size:13px">Email and password are managed by your shared HaydenWorks account.</p>
     </div>
   </div>
-  <div id="zoomBar">
-    <div class="zoom-row"><span class="zoom-cap">ZOOM</span><input type="range" id="zoomSlider" min="0" max="4" step="1" value="1" aria-label="View zoom"></div>
-    <div class="zoom-labels" id="zoomLabels"><span>Quantum</span><span>Atomic</span><span>Molecular</span><span>Macro</span><span>Planetary</span></div>
+  <div id="planeBar"><span class="zoom-cap">SURFACE</span><input type="range" id="planeSlider" min="0" max="0" step="1" value="0" aria-label="Scroll the macro plane"><span id="planePos"></span></div>
+  <div id="infoBar">
     <div id="planetInfo" hidden><span id="planetInfoText"></span><button id="lockEcoBtn" type="button">Lock In Ecosphere</button><button id="removePlanetBtn" type="button">Remove planet</button></div>
     <div id="sentiencePanel" style="font-size:13px;color:var(--muted);margin-top:4px"></div>
     <div id="drakePanel" style="font-size:13px;color:var(--muted);margin-top:4px"></div>
@@ -281,7 +304,10 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>Drag on the canvas to spawn and fling with your selected item.</li>
         <li>Particle Bank button, or the B key, opens the item bank.</li>
         <li>The View dropdown switches scale. Each view keeps its own scene.</li>
-        <li>The zoom bar at the bottom does the same thing as a ladder: slide from Quantum out through Atomic, Molecular, and Macro to Planetary. The + and - keys step the zoom too.</li>
+        <li>The zoom ladder on the right side of the stage does the same thing as the dropdown: slide from Quantum at the bottom up through Atomic, Molecular, and Macro to Planetary at the top. The + and - keys step the ladder too.</li>
+        <li>Every view also has a true camera: the mouse wheel zooms toward your pointer, two fingers pinch on touch, the Camera + and - buttons zoom on the center, and a double-click on empty space resets to 100%. The camera remembers its zoom per view, and everything you point at lands where you point, at any magnification.</li>
+        <li>In Macro view you stand on the Macro Plane: the planet's surface, a long plane that loops around itself, as wide as the planet is large. The bottom slider scrolls it (the arrow keys, A and D, and shift+wheel travel it too), and walking off one edge brings you around the other.</li>
+        <li>The yellow line at the bottom is a queue now: each message holds long enough to read, the next ones wait their turn, and the last two stay stacked above, fading.</li>
         <li>In Planetary view, paint the selected planet with cosmic tools from the bank (Cosmic Dust, Plasma, Nebula Gas, Ice Comet, Ocean Seed, Eraser), and double-click a planet (or zoom back to Macro) to land on its surface. Every planet keeps its own macro surface.</li>
         <li>Planets orbit the star now, and new worlds are grown, not placed: drop Planet Seeds into orbit from the bank. Seeds that meet combine, and a cluster of three or more collapses into a planet whose macro world is as wide as its seed count. Inside the green formation band a seed can thrive; too close to the star it burns, too far out it freezes and drifts away. A seed that meets a planet slowly is captured as a moon, with a small world of its own; one that comes in fast crashes in and makes the planet grow.</li>
         <li>Sliders set gravity, temperature, time, and brush size. The Sol slider sets the local star's intensity in Freeplay; in Story it is locked, and the star can only be worked from Planetary view.</li>
@@ -348,12 +374,12 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.13.0-drake1",
+    version: "1.14.0-nav1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
   };
 </script>
-<script src="game.js?v=1.13.0-drake1"></script>
+<script src="game.js?v=1.14.0-nav1"></script>
 </body>
 </html>

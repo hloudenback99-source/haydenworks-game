@@ -442,6 +442,135 @@ window.addEventListener("resize", resize);
 const ui = {};
 ["viewSel","preset","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","molHud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock"].forEach(id => ui[id] = document.getElementById(id));
 
+/* ---------- True camera + the Macro Plane (v15) ----------
+   The zoom ladder switches SCALE (which view you are in); the
+   camera is a separate, honest zoom INSIDE a view: a per-view
+   scale from CAM_MIN to CAM_MAX, remembered per view for the
+   session, anchored on a focus point (the world point sitting
+   at screen center). The wheel zooms toward the pointer, the
+   + and - buttons zoom on center, and a double-click on empty
+   space resets to 100%. Every pointer interaction converts
+   through screenToWorld at the input boundary, so spawning,
+   tools, terrain brushes, anomaly scrubbing, comet swatting,
+   planet selection, and seed placement all land where the
+   player actually points, at any magnification.
+   Macro is the special case: its world is a PLANE, wider than
+   the stage (macroWorldW), and the camera there is a viewport:
+   horizontally it is positioned by macroScrollX (the plane
+   loops, world x wraps modulo the world width), vertically it
+   zooms around the stage center like the other views. */
+const CAM_MIN = 0.5, CAM_MAX = 3;
+const cameras = {
+  quantum:   { scale: 1, fx: null, fy: null },
+  particle:  { scale: 1, fx: null, fy: null },
+  molecular: { scale: 1, fx: null, fy: null },
+  macro:     { scale: 1, fx: null, fy: null },
+  planetary: { scale: 1, fx: null, fy: null }
+};
+function camOf(v) { return cameras[v] || cameras.particle; }
+function getCamScale(v) { return camOf(v || view).scale; }
+function camFocus(v) {
+  const c = camOf(v);
+  return { x: c.fx == null ? W / 2 : c.fx, y: c.fy == null ? H / 2 : c.fy };
+}
+/* The macro plane's scroll: world px at the viewport's left
+   edge. Rides the macro scene like the terrain does. */
+let macroScrollX = 0;
+function macroViewportW() { return (Math.max(W || 320, 320)) / camOf("macro").scale; }
+function macroMaxScroll() { return Math.max(0, macroWorldW() - macroViewportW()); }
+function clampMacroScroll() {
+  macroScrollX = Math.max(0, Math.min(macroMaxScroll(), macroScrollX || 0));
+  return macroScrollX;
+}
+function wrapWorldX(x) {
+  const ww = macroWorldW();
+  if (!(ww > 0)) return x;
+  return ((x % ww) + ww) % ww;
+}
+/* Screen (stage) point to world point, per view. Macro returns
+   an UNWRAPPED plane x (callers wrap when they need to); the
+   y of every view zooms around the stage center. */
+function screenToWorld(p, v) {
+  v = v || view;
+  const s = camOf(v).scale;
+  if (v === "macro") return { x: macroScrollX + p.x / s, y: H / 2 + (p.y - H / 2) / s };
+  const f = camFocus(v);
+  return { x: f.x + (p.x - W / 2) / s, y: f.y + (p.y - H / 2) / s };
+}
+function worldToScreen(p, v) {
+  v = v || view;
+  const s = camOf(v).scale;
+  if (v === "macro") return { x: (p.x - macroScrollX) * s, y: H / 2 + (p.y - H / 2) * s };
+  const f = camFocus(v);
+  return { x: W / 2 + (p.x - f.x) * s, y: H / 2 + (p.y - f.y) * s };
+}
+/* Set a view's camera scale, keeping the world point under the
+   anchor screen point (default: screen center) fixed. In Macro
+   the anchor is honored horizontally by moving the scroll. */
+function setCamScale(v, scale, anchorScreen) {
+  const c = camOf(v);
+  const next = Math.max(CAM_MIN, Math.min(CAM_MAX, scale));
+  const anchor = anchorScreen || { x: W / 2, y: H / 2 };
+  const before = screenToWorld(anchor, v);
+  c.scale = next;
+  if (v === "macro") {
+    macroScrollX = before.x - anchor.x / next;
+    clampMacroScroll();
+  } else {
+    c.fx = before.x - (anchor.x - W / 2) / next;
+    c.fy = before.y - (anchor.y - H / 2) / next;
+  }
+  if (v === view) updateCamUI();
+  return c.scale;
+}
+function resetCamera(v) {
+  const c = camOf(v || view);
+  c.scale = 1; c.fx = null; c.fy = null;
+  if ((v || view) === "macro") clampMacroScroll();
+  if ((v || view) === view) updateCamUI();
+}
+/* Apply the view's camera on top of the DPR transform, and the
+   companion reset back to plain DPR space for screen-space
+   drawing (backgrounds, banners, overlays). */
+function beginCamera(v) {
+  v = v || view;
+  const s = camOf(v).scale;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (v === "macro") {
+    ctx.translate(0, H / 2); ctx.scale(s, s); ctx.translate(-macroScrollX, -H / 2);
+  } else {
+    const f = camFocus(v);
+    ctx.translate(W / 2, H / 2); ctx.scale(s, s); ctx.translate(-f.x, -f.y);
+  }
+}
+function endCamera() { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); }
+function updateCamUI() {
+  const pct = document.getElementById("camPct");
+  if (pct) pct.textContent = Math.round(camOf(view).scale * 100) + "%";
+  syncPlaneSlider();
+}
+/* The bottom slider is Macro's plane scroll, and only Macro's:
+   its range is the world width minus the viewport's world
+   width, and it disables when the viewport swallows the whole
+   plane (zoomed all the way out on a small world). */
+function syncPlaneSlider() {
+  const bar = document.getElementById("planeBar");
+  const slider = document.getElementById("planeSlider");
+  if (!bar || !slider) return;
+  // The plane bar is a Sandbox fixture, like the ladder: Story
+  // keeps its own chrome (and its world is one stage wide, so
+  // there is nothing to scroll until the camera zooms).
+  bar.style.display = view === "macro" && !storyMode ? "flex" : "none";
+  if (view !== "macro") return;
+  clampMacroScroll();
+  const max = Math.round(macroMaxScroll());
+  slider.max = String(Math.max(0, max));
+  slider.value = String(Math.round(macroScrollX));
+  slider.disabled = max <= 0;
+  const pos = document.getElementById("planePos");
+  if (pos) pos.textContent = "Plane " + Math.round(macroScrollX).toLocaleString("en-US") + " m";
+}
+
 /* ---------- State: one scene per view, restored on switch ---------- */
 let view = "particle";
 let particles = [], holes = [], flashes = [];
@@ -462,7 +591,7 @@ function saveScene() {
   else if (view === "particle") scenes.particle = { particles, holes, flashes };
   else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol };
   else if (view === "planetary") { /* the space scene derives from planets state; nothing to stash */ }
-  else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult, sentience };
+  else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult, sentience, scrollX: macroScrollX };
   if (view === "macro" && typeof persistMacroScene === "function") persistMacroScene(currentMacroPlanetId);
 }
 function loadScene(v) {
@@ -476,6 +605,8 @@ function loadScene(v) {
          sentience = s && s.sentience ? s.sentience : freshSentience();
          weather = s && s.weather ? s.weather : freshWeather();
          terrain = s && s.terrain ? normalizeTerrain(s.terrain) : freshTerrain();
+         // The plane scroll (v15) rides the scene like the terrain.
+         macroScrollX = s && typeof s.scrollX === "number" ? s.scrollX : 0;
          // The scene's world width (v12): a stamped scene keeps its
          // width; Story always runs at the standard width; a fresh
          // scene keeps whatever setMacroPlanet just chose.
@@ -636,9 +767,73 @@ function unlock(id) {
   if (typeof celebrate === "function") celebrate();
 }
 function points() { return MILESTONES.filter(m => ach[m[1]]).length * 100; }
+/* ---------- Caption queue (v15) ----------
+   The yellow event line at the bottom of the stage used to be
+   overwritten by the next message the moment it landed, so a
+   burst of news (a discovery and a phenomenon in the same
+   breath) flashed past unread. Now the line is a QUEUE: every
+   message holds the stage for a minimum of TOAST_HOLD_MS, the
+   ones behind it wait their turn in FIFO order, and the last
+   two shown stay stacked above the current one at fading
+   opacity as a short memory. A message that repeats the one
+   showing (or the one last in line) coalesces into it with a
+   count instead of queueing a copy. The queue is capped: past
+   TOAST_QUEUE_MAX waiting messages the OLDEST waiting one is
+   dropped; the one on stage is never dropped. Callers still
+   just call showToast(msg); the game loop drives the clock
+   through toastAdvance, which the smoke suites also drive. */
+const TOAST_HOLD_MS = 2800, TOAST_QUEUE_MAX = 8;
+let toastCurrent = null;         // { msg, count, elapsed, expired }
+const toastQueue = [];           // waiting entries, FIFO
+const toastHistory = [];         // last two shown, oldest first
+function toastLabel(e) { return e && e.count > 1 ? e.msg + " (x" + e.count + ")" : (e ? e.msg : ""); }
+function renderToast() {
+  if (!ui.toast) return;
+  ui.toast.textContent = toastCurrent ? toastLabel(toastCurrent) : "";
+  ui.toast.classList.toggle("show", !!toastCurrent && !toastCurrent.expired);
+  const p1 = document.getElementById("toastPrev1"), p2 = document.getElementById("toastPrev2");
+  if (p1) p1.textContent = toastHistory.length ? toastLabel(toastHistory[toastHistory.length - 1]) : "";
+  if (p2) p2.textContent = toastHistory.length > 1 ? toastLabel(toastHistory[toastHistory.length - 2]) : "";
+}
 function showToast(msg) {
-  ui.toast.textContent = msg; ui.toast.classList.add("show");
-  clearTimeout(showToast._t); showToast._t = setTimeout(() => ui.toast.classList.remove("show"), 3200);
+  if (!msg) return;
+  msg = String(msg);
+  if (toastCurrent && !toastCurrent.expired && toastCurrent.msg === msg) { toastCurrent.count++; renderToast(); return; }
+  const tail = toastQueue[toastQueue.length - 1];
+  if (tail && tail.msg === msg) { tail.count++; return; }
+  if (!toastCurrent) {
+    toastCurrent = { msg, count: 1, elapsed: 0, expired: false };
+    renderToast();
+    return;
+  }
+  toastQueue.push({ msg, count: 1, elapsed: 0, expired: false });
+  while (toastQueue.length > TOAST_QUEUE_MAX) toastQueue.shift();   // oldest waiting drops, never the stage
+}
+function toastAdvance(ms) {
+  let budget = Math.max(0, ms || 0), changed = false;
+  while (toastCurrent && budget > 0) {
+    const remain = TOAST_HOLD_MS - toastCurrent.elapsed;
+    if (budget < remain) { toastCurrent.elapsed += budget; budget = 0; break; }
+    budget -= remain;
+    toastCurrent.elapsed = TOAST_HOLD_MS;
+    if (toastQueue.length) {
+      toastHistory.push(toastCurrent);
+      if (toastHistory.length > 2) toastHistory.shift();
+      toastCurrent = toastQueue.shift();
+      toastCurrent.elapsed = 0;
+      changed = true;
+    } else { toastCurrent.expired = true; changed = true; break; }
+  }
+  if (changed) renderToast();
+}
+function toastState() {
+  return { current: toastCurrent ? toastLabel(toastCurrent) : null,
+           queue: toastQueue.map(toastLabel),
+           history: toastHistory.map(toastLabel) };
+}
+function resetToastForTest() {
+  toastCurrent = null; toastQueue.length = 0; toastHistory.length = 0;
+  renderToast();
 }
 function renderJourney() {
   const el = document.getElementById("journeyList"); if (!el) return;
@@ -1739,8 +1934,10 @@ function stepMacro(dt) {
     // rings down toward a calm baseline after each excitation.
     b.wobble += dt * (0.12 + b.wobbleAmp * 0.3);
     if (b.wobbleAmp > 0.15) b.wobbleAmp = Math.max(0.15, b.wobbleAmp - dt * 0.02);
-    if (b.x < b.r) { b.x = b.r; b.vx = Math.abs(b.vx) * b.rest; }
-    if (b.x > macroWorldW() - b.r) { b.x = macroWorldW() - b.r; b.vx = -Math.abs(b.vx) * b.rest; }
+    // The plane loops (v15): a body that crosses the east edge
+    // comes around the west with its velocity kept. There are
+    // no walls on a cylinder.
+    b.x = wrapWorldX(b.x);
     if (b.y < b.r) { b.y = b.r; b.vy = Math.abs(b.vy) * b.rest; }
     const gy = groundY(b.x);
     const impact = macroFloorHit(b, gy);
@@ -1784,8 +1981,21 @@ function stepMacro(dt) {
     for (let i = 0; i < bodies.length; i++) {
       for (let j = i + 1; j < bodies.length; j++) {
         const a = bodies[i], b = bodies[j];
-        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = a.r + b.r;
+        // Wrapped distance (v15): two bodies on opposite sides
+        // of the seam are neighbors on the cylinder, and collide
+        // as such.
+        let dx = b.x - a.x;
+        const wwp = macroWorldW();
+        let seamShift = 0;
+        if (dx > wwp / 2) { dx -= wwp; seamShift = -wwp; }
+        else if (dx < -wwp / 2) { dx += wwp; seamShift = wwp; }
+        const dy = b.y - a.y, d = Math.hypot(dx, dy), min = a.r + b.r;
         if (d === 0 || d >= min) continue;
+        // While this pair interacts, b stands at its wrapped
+        // copy next to a, so bouncePair (shared with the flat
+        // views, which must never wrap) sees the true geometry;
+        // the shift comes back off when the pair is done.
+        if (seamShift) b.x += seamShift;
         const rest = Math.min(a.rest, b.rest);
         const closing = bouncePair(a, b, rest);
         // Tangential friction so piles grip instead of skating.
@@ -1820,6 +2030,7 @@ function stepMacro(dt) {
             if (b.mat === "water") b.mergeCool = 12;
           }
         }
+        if (seamShift) b.x -= seamShift;
       }
     }
   }
@@ -2148,13 +2359,29 @@ function normalizeTerrain(t) {
    ground). Points are created lazily past the stored end, in the
    default profile's own shape, so a wider canvas never runs off
    the end of the world. */
-function groundOffsetAt(x) {
+function rawGroundOffsetAt(x) {
   const pts = terrain.pts;
   const fx = Math.max(0, x / TERRAIN_RULES.step);
   while (pts.length < Math.ceil(fx) + 2) pts.push(terrainPointDefault(pts.length));
   const i = Math.floor(fx), f = fx - i;
   const a = pts[i], b = pts[Math.min(pts.length - 1, i + 1)];
   return a + (b - a) * f;
+}
+/* The Macro Plane loops (v15): the surface is a cylinder, so the
+   heightfield must meet itself at the seam. Over the last
+   control segment before the world width, the raw profile eases
+   (smoothstep) into the profile at the world's start, which
+   makes groundY(WW) equal groundY(0) and the join invisible;
+   past the seam the profile simply continues periodically. */
+function groundOffsetAt(x) {
+  const ww = macroWorldW();
+  if (ww > 0 && x > ww - TERRAIN_RULES.step) {
+    const t = Math.max(0, Math.min(1, (x - (ww - TERRAIN_RULES.step)) / TERRAIN_RULES.step));
+    const s = t * t * (3 - 2 * t);
+    const a = rawGroundOffsetAt(x), b = rawGroundOffsetAt(x - ww);
+    return a + (b - a) * s;
+  }
+  return rawGroundOffsetAt(x);
 }
 function groundY(x) { return (H - 6) + groundOffsetAt(x); }
 /* Rise over run of the ground at x: positive when the ground
@@ -2912,7 +3139,7 @@ function stepCreatures(dt) {
         if (typeof updateStoryCard === "function") updateStoryCard();
       }
     }
-    c.x = Math.max(c.r, Math.min(macroWorldW() - c.r, c.x));
+    c.x = wrapWorldX(c.x);   // the plane loops (v15): walk off one edge, arrive at the other
   }
   for (const d of deaths) killCreature(d, "gone");
 }
@@ -3910,6 +4137,7 @@ function stepSentients(dt) {
     c.thinkT -= dt;
     if (c.thinkT <= 0) { thinkSentient(c); c.thinkT = 16 + Math.random() * 10; }
     actSentient(c, dt, deaths);
+    c.x = wrapWorldX(c.x);   // the plane loops (v15), for sentients too
     if (c.gut >= 24) {
       c.gut -= 24;
       spawnBody("fertilizer", c.x + (Math.random() - 0.5) * 12, groundY(c.x) - MATERIALS.fertilizer.r - 1, 0, 0);
@@ -5153,48 +5381,50 @@ function bannerMarkerFor(planet) {
   if (!planet || !planet.bannerCivId) return null;
   return { civId: planet.bannerCivId, color: planet.bannerColor || "#d7b36a", glyph: planet.bannerGlyph || "star" };
 }
-function drawGlyphMark(x, y, s, glyph, color) {
-  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  if (glyph === "ring") { ctx.arc(x, y, s, 0, 6.29); ctx.stroke(); return; }
+function drawGlyphMark(x, y, s, glyph, color, gc) {
+  const c2 = gc || ctx;
+  c2.strokeStyle = color; c2.fillStyle = color; c2.lineWidth = 1.4;
+  c2.beginPath();
+  if (glyph === "ring") { c2.arc(x, y, s, 0, 6.29); c2.stroke(); return; }
   if (glyph === "star") {
     for (let i = 0; i < 3; i++) {
       const a = i * Math.PI / 3;
-      ctx.moveTo(x - Math.cos(a) * s, y - Math.sin(a) * s);
-      ctx.lineTo(x + Math.cos(a) * s, y + Math.sin(a) * s);
+      c2.moveTo(x - Math.cos(a) * s, y - Math.sin(a) * s);
+      c2.lineTo(x + Math.cos(a) * s, y + Math.sin(a) * s);
     }
-    ctx.stroke(); return;
+    c2.stroke(); return;
   }
   if (glyph === "peak") {
-    ctx.moveTo(x - s, y + s * 0.7); ctx.lineTo(x, y - s * 0.8); ctx.lineTo(x + s, y + s * 0.7);
-    ctx.stroke(); return;
+    c2.moveTo(x - s, y + s * 0.7); c2.lineTo(x, y - s * 0.8); c2.lineTo(x + s, y + s * 0.7);
+    c2.stroke(); return;
   }
   if (glyph === "wave") {
-    ctx.moveTo(x - s, y);
-    ctx.quadraticCurveTo(x - s * 0.5, y - s, x, y);
-    ctx.quadraticCurveTo(x + s * 0.5, y + s, x + s, y);
-    ctx.stroke(); return;
+    c2.moveTo(x - s, y);
+    c2.quadraticCurveTo(x - s * 0.5, y - s, x, y);
+    c2.quadraticCurveTo(x + s * 0.5, y + s, x + s, y);
+    c2.stroke(); return;
   }
   if (glyph === "flame") {
-    ctx.moveTo(x, y - s);
-    ctx.quadraticCurveTo(x + s, y + s * 0.4, x, y + s);
-    ctx.quadraticCurveTo(x - s, y + s * 0.4, x, y - s);
-    ctx.fill(); return;
+    c2.moveTo(x, y - s);
+    c2.quadraticCurveTo(x + s, y + s * 0.4, x, y + s);
+    c2.quadraticCurveTo(x - s, y + s * 0.4, x, y - s);
+    c2.fill(); return;
   }
-  ctx.ellipse(x, y, s, s * 0.55, -0.6, 0, 6.29); ctx.fill();   // leaf
+  c2.ellipse(x, y, s, s * 0.55, -0.6, 0, 6.29); c2.fill();   // leaf
 }
 /* The reusable banner: a pole, a cloth in the banner color, and
    the civilization's mark on it. Drawn small beside a colonized
    world's disc, and available to any later ceremony. */
-function drawBannerGlyph(x, y, size, color, glyph) {
-  ctx.beginPath(); ctx.moveTo(x, y + size * 1.2); ctx.lineTo(x, y - size);
-  ctx.strokeStyle = "#cfd8e6"; ctx.lineWidth = 1.6; ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(x, y - size); ctx.lineTo(x + size * 1.7, y - size * 0.72);
-  ctx.lineTo(x + size * 1.7, y + size * 0.15); ctx.lineTo(x, y - size * 0.1);
-  ctx.lineTo(x, y - size);
-  ctx.fillStyle = color; ctx.fill();
-  drawGlyphMark(x + size * 0.8, y - size * 0.3, size * 0.42, glyph, "rgba(6,10,18,0.85)");
+function drawBannerGlyph(x, y, size, color, glyph, gc) {
+  const c2 = gc || ctx;
+  c2.beginPath(); c2.moveTo(x, y + size * 1.2); c2.lineTo(x, y - size);
+  c2.strokeStyle = "#cfd8e6"; c2.lineWidth = 1.6; c2.stroke();
+  c2.beginPath();
+  c2.moveTo(x, y - size); c2.lineTo(x + size * 1.7, y - size * 0.72);
+  c2.lineTo(x + size * 1.7, y + size * 0.15); c2.lineTo(x, y - size * 0.1);
+  c2.lineTo(x, y - size);
+  c2.fillStyle = color; c2.fill();
+  drawGlyphMark(x + size * 0.8, y - size * 0.3, size * 0.42, glyph, "rgba(6,10,18,0.85)", c2);
 }
 /* The ceremony itself: the pole climbs, the cloth unfurls, and
    the flag waves, all inside a few seconds of the landing. */
@@ -6937,7 +7167,7 @@ function persistMacroScene(planetId) {
   // persist from inside the view (a terrain edit, a celebration)
   // writes the world as it stands.
   const s = planetId === currentMacroPlanetId && view === "macro"
-    ? { bodies, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult, sentience }
+    ? { bodies, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult, sentience, scrollX: macroScrollX }
     : (planetId === currentMacroPlanetId ? scenes.macro : planetScenes[planetId]);
   if (!s) return;
   try { localStorage.setItem(macroSceneKey(planetId), JSON.stringify({
@@ -6946,6 +7176,7 @@ function persistMacroScene(planetId) {
     weather: s.weather ? JSON.parse(JSON.stringify(s.weather)) : null,
     terrain: s.terrain ? JSON.parse(JSON.stringify(s.terrain)) : null,
     worldMult: typeof s.worldMult === "number" ? s.worldMult : null,
+    scrollX: typeof s.scrollX === "number" ? s.scrollX : null,
     sentience: s.sentience ? JSON.parse(JSON.stringify(s.sentience)) : null
   })); } catch (e) {}
 }
@@ -6962,6 +7193,7 @@ function loadPersistedMacroScene(planetId) {
            weather: data.weather ? Object.assign(freshWeather(), data.weather) : null,
            terrain: data.terrain ? normalizeTerrain(data.terrain) : null,
            worldMult: typeof data.worldMult === "number" && data.worldMult > 0 ? data.worldMult : null,
+           scrollX: typeof data.scrollX === "number" ? data.scrollX : null,
            sentience: data.sentience ? Object.assign(freshSentience(), data.sentience) : null };
 }
 function selectPlanet(id) {
@@ -7159,6 +7391,7 @@ function updateZoomUI() {
     if (show) sl.textContent = "Surface: " + currentMacroPlanet().name;
   }
   syncZoomBar();
+  if (typeof updateCamUI === "function") updateCamUI();
   if (view === "planetary") renderPlanetInfo();
 }
 
@@ -7215,6 +7448,10 @@ function drawPlanetary() {
     ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.29); ctx.fill();
   }
   ctx.globalAlpha = 1;
+  // The system itself sits under the camera (v15): the star stays
+  // at the logical center of the world; the camera is only a
+  // view transform over it, never a change to the world.
+  beginCamera("planetary");
   // The formation band (v12): a faint green annulus around the
   // star, as wide as the sol makes it. Seeds live inside it or
   // suffer outside it.
@@ -7254,6 +7491,7 @@ function drawPlanetary() {
   // share the same sky as the worlds.
   drawDrakeSpace(layout);
   drawFlashes();
+  endCamera();
 }
 function drawPlanetDisc(p, pos, selected) {
   if (!pos) return;
@@ -7437,6 +7675,7 @@ function stepQuantum(dt) {
 }
 function drawQuantum() {
   drawBackground();
+  beginCamera("quantum");
   drawFlashes();
   for (const e of qparts) {
     ctx.globalAlpha = 0.22;
@@ -7457,6 +7696,7 @@ function drawQuantum() {
       ctx.fillStyle = "#9db0c6"; ctx.font = "9px Inter,sans-serif"; ctx.fillText(QCOMPONENTS[e.type].glyph, e.x + e.r + 3, e.y + 3);
     }
   }
+  endCamera();
 }
 
 /* ---------- Drawing ---------- */
@@ -7476,6 +7716,7 @@ function drawBackground() {
 }
 function drawParticle() {
   drawBackground();
+  beginCamera("particle");
   drawFlashes();
   for (const h of holes) {
     const g = ctx.createRadialGradient(h.x, h.y, h.r * 0.4, h.x, h.y, h.r * 3.4);
@@ -7512,9 +7753,11 @@ function drawParticle() {
       ctx.strokeStyle = "rgba(31,226,255,0.7)"; ctx.beginPath(); ctx.arc(m.x, m.y, 8, 0, 6.29); ctx.stroke();
     }
   }
+  endCamera();
 }
 function drawMolecular() {
   drawBackground();
+  beginCamera("molecular");
   ctx.lineWidth = 3; ctx.strokeStyle = "rgba(201,212,227,0.75)";
   for (const b of bonds) { ctx.beginPath(); ctx.moveTo(b.a.x, b.a.y); ctx.lineTo(b.b.x, b.b.y); ctx.stroke(); }
   drawFlashes();
@@ -7535,6 +7778,7 @@ function drawMolecular() {
     ctx.fillText(m.name, mx, my - 20);
   }
   ctx.textAlign = "left";
+  endCamera();
 }
 function drawMacro() {
   drawBackground();
@@ -7545,13 +7789,21 @@ function drawMacro() {
   // following groundY, not a flat line.
   const tint = planetGroundTint(currentMacroPlanet());
   ctx.fillStyle = tint.wash; ctx.globalAlpha = 0.10; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
-  // World space (Orbital Mechanics, v12): everything below is
-  // drawn in world coordinates, with the stage showing the
-  // world's full width scaled to fit. A standard world is 1.6x
-  // the stage; the squeeze is the price of seeing it whole.
+  // The Macro Plane (v15): the world is no longer squeezed to
+  // fit. The camera shows a viewport of the plane at natural
+  // scale, positioned by the scroll, and the plane LOOPS: the
+  // world is drawn in wrapped copies (shifted by its own width)
+  // so the seam is invisible and, zoomed out past the world's
+  // width, the surface simply repeats around the cylinder.
   const ww = macroWorldW();
-  ctx.save();
-  ctx.scale(W / ww, 1);
+  clampMacroScroll();
+  beginCamera("macro");
+  const viewL = macroScrollX, viewR = macroScrollX + macroViewportW();
+  for (let copy = -1; copy <= 1; copy++) {
+    const shift = copy * ww;
+    if (shift + ww <= viewL || shift >= viewR) continue;
+    ctx.save();
+    ctx.translate(shift, 0);
   ctx.beginPath();
   ctx.moveTo(0, groundY(0));
   for (let x = 8; x <= ww; x += 8) ctx.lineTo(x, groundY(x));
@@ -7662,7 +7914,9 @@ function drawMacro() {
   for (const tr of trees) drawTree(tr);
   for (const c of creatures) { if (c.kind === "sentient") drawSentient(c); else drawCreature(c, floorY); }
   drawWeather(floorY);
-  ctx.restore();
+    ctx.restore();
+  }
+  endCamera();
   // A locked ecosphere (v13) says so, plainly, across the top of
   // its surface: the world runs itself here.
   if (macroLockedNow()) {
@@ -7730,12 +7984,14 @@ function drawWeather(floorY) {
     ctx.beginPath(); ctx.ellipse(tx, baseY - 2, 30 + Math.sin(frame * 0.3) * 5, 6, 0, 0, 6.29); ctx.fill();
   }
   // Blizzard whiteout and the lightning flash wash the whole sky.
+  // The wash spans the plane's wrapped copies (v15), not just one
+  // stage width, so it covers the viewport at any scroll or zoom.
   if (weather.event && weather.event.kind === "blizzard") {
-    ctx.fillStyle = "rgba(245,250,255,0.30)"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "rgba(245,250,255,0.30)"; ctx.fillRect(-macroWorldW(), 0, macroWorldW() * 3, H);
   }
   if (weather.flashT > 0) {
     ctx.fillStyle = "rgba(255,255,240," + Math.min(0.5, weather.flashT * 0.07).toFixed(3) + ")";
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(-macroWorldW(), 0, macroWorldW() * 3, H);
   }
 }
 /* A tree: a tapered trunk and a leaf canopy, by growth stage
@@ -7953,8 +8209,13 @@ function drawSentient(c) {
     ctx.fillText("Sentient - " + c.state, c.x + r + 5, headY);
   }
 }
+let lastToastT = 0;
 function loop(t) {
   const rawDt = Math.min((t - lastT) / 16.7, 3); lastT = t;
+  // The caption queue's clock (v15): real elapsed time, capped
+  // per frame so a backgrounded tab does not flush the queue.
+  if (lastToastT) toastAdvance(Math.min(250, t - lastToastT));
+  lastToastT = t;
   fps = fps * 0.92 + (60 / Math.max(rawDt, 0.01)) * 0.08;
   if (!paused) {
     checkAmbient(Math.min(rawDt, 2));
@@ -7996,7 +8257,7 @@ function loop(t) {
       " - " + currentPlanet().name + " selected - " + Math.round(fps) + " fps - " + points() + " pts";
     else ui.hud.textContent = qparts.length + " quantum pieces - " + life.quantumBuilt + " combined - " +
       Math.round(fps) + " fps - " + points() + " pts";
-    if (view === "macro") updateTerrainReadout();
+    if (view === "macro") { updateTerrainReadout(); syncPlaneSlider(); }
   }
   requestAnimationFrame(loop);
 }
@@ -8008,11 +8269,12 @@ function updateTerrainReadout() {
   const elx = document.getElementById("terrainReadout");
   if (!elx) return;
   if (view !== "macro" || !pointerPos) { elx.textContent = ""; return; }
-  const wx = W > 0 ? pointerPos.x * macroWorldW() / W : pointerPos.x;
+  const wx = wrapWorldX(screenToWorld(pointerPos, "macro").x);
   const alt = altitudeAt(wx);
   const lt = localTempAt(wx);
   elx.textContent = "Altitude " + alt.toFixed(0) + " m - local temp " + lt.toFixed(1) + " C - " +
-    (CLIMATES[climateAt(wx)] || CLIMATES.temperate).name + " zone";
+    (CLIMATES[climateAt(wx)] || CLIMATES.temperate).name + " zone - Plane " +
+    Math.round(wx).toLocaleString("en-US") + " m of " + macroWorldW().toLocaleString("en-US") + " m";
 }
 
 /* ---------- Tools ---------- */
@@ -8095,10 +8357,13 @@ function spawnDragAt(p, item, vx, vy, force) {
   }
 }
 canvas.addEventListener("pointerdown", e => {
-  const p = pos(e), item = currentItem();
-  // Macro lives in world coordinates (v12): the stage shows the
-  // whole world scaled to fit, so a stage point maps back out.
-  if (view === "macro" && W > 0) p.x = p.x * macroWorldW() / W;
+  const item = currentItem();
+  // Every view reads world coordinates (v15): the camera turns
+  // the stage point into a world point before anything uses it,
+  // so tools land where the player points at any zoom. Macro's
+  // plane loops, so its x wraps into the world.
+  const p = screenToWorld(pos(e), view);
+  if (view === "macro") p.x = wrapWorldX(p.x);
   // A locked ecosphere (v13) takes no touch at all on its surface:
   // no spawning, no tools, no terrain edits. Watching still works.
   if (view === "macro" && macroLockedNow()) { refuseLocked(); return; }
@@ -8143,8 +8408,16 @@ canvas.addEventListener("pointermove", e => {
   pointerPos = pos(e);
   updateTerrainReadout();
   if (!drag) return;
-  const p = pos(e), now = performance.now(), dtm = Math.max(now - drag.t, 1);
-  if (view === "macro" && W > 0) p.x = p.x * macroWorldW() / W;
+  const p = screenToWorld(pos(e), view), now = performance.now(), dtm = Math.max(now - drag.t, 1);
+  if (view === "macro") {
+    p.x = wrapWorldX(p.x);
+    // A drag that crosses the seam keeps its continuity: the
+    // point unwraps next to the drag's last position instead of
+    // teleporting the width of the world (which would read as a
+    // violent fling). Spawns at an unwrapped x wrap in the step.
+    const ww = macroWorldW();
+    if (Math.abs(p.x - drag.last.x) > ww / 2) p.x += drag.last.x > p.x ? ww : -ww;
+  }
   drag.vx = (p.x - drag.last.x) / dtm * 16; drag.vy = (p.y - drag.last.y) / dtm * 16;
   // Drake (v14): in Planetary view every press-drag also works
   // the sky: it scrubs the anomalies it crosses, and a fast pass
@@ -8174,12 +8447,62 @@ canvas.addEventListener("pointerup", e => {
   }
   drag = null;
 });
+/* Camera gestures (v15): the wheel zooms toward the pointer in
+   every view (shift+wheel scrolls the Macro plane instead), a
+   two-finger pinch zooms on touch, and the on-screen + and -
+   buttons zoom on the center. A double-click on empty space
+   resets the camera to 100%. */
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  if (e.shiftKey && view === "macro") {
+    macroScrollX += (e.deltaY + e.deltaX) * 0.6;
+    clampMacroScroll(); syncPlaneSlider();
+    return;
+  }
+  const f = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  setCamScale(view, camOf(view).scale * f, pos(e));
+}, { passive: false });
+const activePointers = new Map();
+let pinchState = null;
+canvas.addEventListener("pointerdown", e => {
+  activePointers.set(e.pointerId, pos(e));
+  if (activePointers.size === 2) {
+    const [a, b] = [...activePointers.values()];
+    pinchState = { d: Math.hypot(a.x - b.x, a.y - b.y), scale: camOf(view).scale };
+    drag = null;   // the pinch takes the gesture over from any drag in flight
+  }
+});
+canvas.addEventListener("pointermove", e => {
+  if (!activePointers.has(e.pointerId)) return;
+  activePointers.set(e.pointerId, pos(e));
+  if (pinchState && activePointers.size === 2) {
+    const [a, b] = [...activePointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinchState.d > 0) setCamScale(view, pinchState.scale * d / pinchState.d, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  }
+});
+const endPinchPointer = e => { activePointers.delete(e.pointerId); if (activePointers.size < 2) pinchState = null; };
+canvas.addEventListener("pointerup", endPinchPointer);
+canvas.addEventListener("pointercancel", endPinchPointer);
+/* Plane travel keys: arrows or A/D slide the Macro viewport. */
+document.addEventListener("keydown", e => {
+  if (view !== "macro") return;
+  const tag = (e.target && e.target.tagName) || "";
+  if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+  const gv = document.getElementById("gameView");
+  if (!gv || gv.style.display !== "flex") return;
+  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") { macroScrollX -= 70; clampMacroScroll(); syncPlaneSlider(); }
+  else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") { macroScrollX += 70; clampMacroScroll(); syncPlaneSlider(); }
+});
+
 /* Double-click a planet to land on its surface: its own macro scene,
    tinted by its record. Zooming back out returns to the system with
-   that planet still selected. */
+   that planet still selected. A double-click that lands on no
+   planet resets the camera instead (v15). */
 canvas.addEventListener("dblclick", e => {
-  if (view !== "planetary" || storyMode) return;
-  const p = pos(e);
+  if (view !== "planetary") { resetCamera(view); return; }
+  if (storyMode) return;
+  const p = screenToWorld(pos(e), "planetary");
   const layout = planetLayout(planets, selectedPlanetId, W, H);
   for (const m of moons) {
     const spot = moonScreenPos(m, layout);
@@ -8199,6 +8522,7 @@ canvas.addEventListener("dblclick", e => {
       return;
     }
   }
+  resetCamera("planetary");   // empty space: the camera comes home
 });
 
 /* ---------- Particle Bank popup ---------- */
@@ -8314,6 +8638,19 @@ if (zoomSliderEl) zoomSliderEl.addEventListener("input", () => {
   // Atomic included. The discovery gate binds Story only (above).
   if (v !== view) goToView(v);
 });
+/* The Macro plane's bottom slider (v15): dragging it is the
+   same as setting the scroll, nothing more. */
+const planeSliderEl = document.getElementById("planeSlider");
+if (planeSliderEl) planeSliderEl.addEventListener("input", () => {
+  macroScrollX = parseFloat(planeSliderEl.value) || 0;
+  clampMacroScroll();
+  const posEl = document.getElementById("planePos");
+  if (posEl) posEl.textContent = "Plane " + Math.round(macroScrollX).toLocaleString("en-US") + " m";
+});
+/* Camera buttons: zoom the current view on its center. */
+const camInEl = document.getElementById("camIn"), camOutEl = document.getElementById("camOut");
+if (camInEl) camInEl.addEventListener("click", () => setCamScale(view, camOf(view).scale * 1.25));
+if (camOutEl) camOutEl.addEventListener("click", () => setCamScale(view, camOf(view).scale / 1.25));
 const removePlanetBtnEl = document.getElementById("removePlanetBtn");
 if (removePlanetBtnEl) removePlanetBtnEl.addEventListener("click", () => {
   const p = currentPlanet();
@@ -8359,15 +8696,50 @@ document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click
 /* ---------- Welcome animation, main menu, story UI ---------- */
 const el = id => document.getElementById(id);
 
-/* Pure welcome state machine. Points are normalized ({nx, ny}) text
-   targets. Phases by elapsed seconds: gather (specks swirl in toward
-   atom centers), atoms (nuclei with orbiting electrons), form (pieces
-   fly to the text points), hold, fall (scatter with gravity and fade),
-   done. Rendering lives in drawWelcome; tests drive step() directly. */
-function makeWelcome(points, w, h) {
+/* Pure welcome state machine (overhauled, v15). Points are
+   normalized ({nx, ny}) text targets. The sequence is the whole
+   game in miniature, in six stages: A QUANTUM (loose quantum
+   specks combine into the first basic particles), B ATOMIC
+   (particles settle into atoms, and the atoms bond into
+   molecules), C MACRO (the molecules coarsen into macro grains:
+   sand, water, rock, soil), D FORMATION (the grains fly to the
+   text points and become the word), E HOLD (the word holds,
+   longer than it used to, while interplanetary craft rolled
+   from the Drake vehicle design generator zip around it; one
+   colony ship lands on the letter L and raises a random
+   civilization's banner there), F FALL (everything dissolves
+   into the menu). The legacy phase names ride underneath the
+   stages (gather, atoms, form, hold, fall, done) because the
+   caption line and the older suites speak them; sim.stage is
+   the new hook. Rendering lives in drawWelcome; tests drive
+   step() directly. */
+const WELCOME_STAGES = ["quantum", "atomic", "macro", "form", "hold", "fall", "done"];
+const WELCOME_MACRO_COLORS = ["#d9b36a", "#3f8fd2", "#8b93a1", "#7a5a3a", "#c96f4a"];
+/* Where the L lives in "Welcome": the third of seven letters.
+   From the sampled points themselves: take the letter band
+   (2/7 to 3/7 across the ink's span), and the anchor is the
+   middle of its top edge. */
+function welcomeLAnchor(points) {
+  if (!points || !points.length) return { nx: 0.5, ny: 0.45 };
+  let min = 1, max = 0;
+  for (const p of points) { if (p.nx < min) min = p.nx; if (p.nx > max) max = p.nx; }
+  const lo = min + (max - min) * (2 / 7), hi = min + (max - min) * (3 / 7);
+  const inL = points.filter(p => p.nx >= lo && p.nx <= hi);
+  if (!inL.length) return { nx: (lo + hi) / 2, ny: 0.45 };
+  let top = 1;
+  for (const p of inL) if (p.ny < top) top = p.ny;
+  const tops = inL.filter(p => p.ny <= top + 0.03);
+  const midX = tops.reduce((a, p) => a + p.nx, 0) / tops.length;
+  return { nx: midX, ny: top };
+}
+function makeWelcome(points, w, h, opts) {
   const palette = ["#1fe2ff", "#d7b36a", "#ff6b5e", "#b388ff", "#3ddc84", "#ffe066"];
   const centers = [[0.30, 0.42], [0.42, 0.56], [0.50, 0.36], [0.58, 0.52], [0.67, 0.40], [0.38, 0.64], [0.62, 0.65]]
     .map(c => ({ x: c[0] * w, y: c[1] * h }));
+  /* Molecules: three clusters the atom centers drift into during
+     stage B's second half, each atom keeping its own offset. */
+  const molCenters = [[0.40, 0.47], [0.55, 0.55], [0.62, 0.42]].map(c => ({ x: c[0] * w, y: c[1] * h }));
+  const atomOff = centers.map((c, i) => ({ x: Math.cos(i * 2.399) * 30, y: Math.sin(i * 2.399) * 22 }));
   const pts = (points && points.length) ? points : [{ nx: 0.5, ny: 0.5 }];
   /* Density (1.2.2): every sampled text point gets its own speck, up to
      WELCOME_MAX, so the formed word is solid enough to read. If there
@@ -8390,27 +8762,72 @@ function makeWelcome(points, w, h) {
       color: palette[i % palette.length], atom: i % centers.length, nucleus: i % 5 === 0,
       orbitR: 14 + (i % 4) * 9, orbitA: Math.random() * 6.28, orbitS: 1.4 + Math.random() * 1.4,
       tx: tp.nx * w, ty: tp.ny * h, fell: false,
-      formOnly: i >= 280, sx: Math.random() * w, sy: Math.random() * h
+      formOnly: i >= 280, sx: Math.random() * w, sy: Math.random() * h,
+      macroColor: WELCOME_MACRO_COLORS[i % WELCOME_MACRO_COLORS.length],
+      macroR: 1.9 + (i % 4) * 0.45
     });
   }
+  /* The visiting fleet (stage E): designs rolled from the Drake
+     vehicle generator (v14) off a throwaway civilization seed,
+     so the craft over the word fly the same design language as
+     the civilizations in the game. One of them is a colony ship;
+     it lands on the L and raises the banner of a random
+     civilization (a seeded color and glyph). */
+  const seedStr = opts && opts.seed != null ? String(opts.seed) : "welcome:" + Math.floor(Math.random() * 1e9);
+  const pseudo = { seed: seedStr, stage: 3, designs: null };
+  generateDesigns(pseudo);
+  rollClassDesign(pseudo, "hauler");
+  const crng = drakeSeededRng("welcome-craft:" + seedStr);
+  const lang = pseudo.designs.language;
+  const craft = ["scout", "hauler", "colony", "scout"].map((cls, i) => ({
+    cls, design: pseudo.designs.classes[cls],
+    hullStyle: lang.hullStyle, hullLen: lang.hullLen, hullWid: lang.hullWid, finSweep: lang.finSweep,
+    color: hslHex((crng() * 360 + i * 43) % 360, 58, 56),
+    accent: hslHex((crng() * 360 + i * 43) % 360, 80, 74),
+    off: crng() * 6.28, speed: 0.45 + crng() * 0.5, dir: i % 2 ? 1 : -1,
+    rxF: 0.30 + crng() * 0.11, ryF: 0.20 + crng() * 0.09,
+    x: w / 2, y: h / 2, heading: 0, alpha: 0, trail: [],
+    isColony: cls === "colony"
+  }));
+  const la = welcomeLAnchor(pts);
   const sim = {
-    t: 0, phase: "gather", particles: specks,
+    t: 0, phase: "gather", stage: "quantum", particles: specks,
+    centers, molCenters, atomOff, w, h, craft,
+    designs: pseudo.designs,
+    lAnchor: { x: la.nx * w, y: la.ny * h },
+    flag: { color: hslHex(crng() * 360, 62, 55), glyph: bannerGlyph(pseudo), landed: false },
+    dust: null,
     step(dt) {
       this.t += dt;
       const T = this.t;
-      this.phase = T < 1.6 ? "gather" : T < 3.4 ? "atoms" : T < 5.4 ? "form" : T < 6.8 ? "hold" : T < 7.8 ? "fall" : "done";
+      this.phase = T < 1.2 ? "gather" : T < 3.0 ? "atoms" : T < 3.9 ? "form" : T < 7.1 ? "hold" : T < 7.9 ? "fall" : "done";
+      this.stage = T < 1.2 ? "quantum" : T < 2.2 ? "atomic" : T < 3.0 ? "macro" : T < 3.9 ? "form" : T < 7.1 ? "hold" : T < 7.9 ? "fall" : "done";
+      const molU = Math.max(0, Math.min(1, (T - 2.2) / 0.8));
+      const molS = molU * molU * (3 - 2 * molU);
       for (const sp of this.particles) {
         const c = centers[sp.atom];
         if (sp.formOnly && (this.phase === "gather" || this.phase === "atoms")) {
           sp.x += (sp.sx - sp.x) * Math.min(1, dt * 1.5);
           sp.y += (sp.sy - sp.y) * Math.min(1, dt * 1.5);
         } else if (this.phase === "gather") {
+          // Stage A: quantum pieces, jittery with vacuum noise,
+          // catching into the first basic particles.
           const a = sp.orbitA + T * 0.7;
-          sp.x += (c.x + Math.cos(a) * sp.orbitR * 1.7 - sp.x) * Math.min(1, dt * 2.2);
-          sp.y += (c.y + Math.sin(a) * sp.orbitR * 1.7 - sp.y) * Math.min(1, dt * 2.2);
+          const jx = Math.sin(T * 29 + sp.orbitA * 7) * 1.7, jy = Math.cos(T * 34 + sp.orbitA * 5) * 1.7;
+          sp.x += (c.x + Math.cos(a) * sp.orbitR * 1.7 + jx - sp.x) * Math.min(1, dt * 2.2);
+          sp.y += (c.y + Math.sin(a) * sp.orbitR * 1.7 + jy - sp.y) * Math.min(1, dt * 2.2);
         } else if (this.phase === "atoms") {
-          let gx = c.x, gy = c.y;
-          if (!sp.nucleus) { const a = sp.orbitA + T * sp.orbitS; gx = c.x + Math.cos(a) * sp.orbitR; gy = c.y + Math.sin(a) * sp.orbitR; }
+          // Stage B into C: atoms first (nuclei with orbiting
+          // electrons), then the atom centers drift together
+          // into molecules, and the orbits tighten as the
+          // pieces coarsen toward grains.
+          const mc = molCenters[sp.atom % molCenters.length], off = atomOff[sp.atom];
+          const ax = c.x + (mc.x + off.x - c.x) * molS, ay = c.y + (mc.y + off.y - c.y) * molS;
+          let gx = ax, gy = ay;
+          if (!sp.nucleus) {
+            const a = sp.orbitA + T * sp.orbitS, rr = sp.orbitR * (1 - molS * 0.45);
+            gx = ax + Math.cos(a) * rr; gy = ay + Math.sin(a) * rr;
+          }
           sp.x += (gx - sp.x) * Math.min(1, dt * 3.2);
           sp.y += (gy - sp.y) * Math.min(1, dt * 3.2);
         } else if (this.phase === "form" || this.phase === "hold") {
@@ -8422,7 +8839,42 @@ function makeWelcome(points, w, h) {
           sp.vy += 560 * dt;
           sp.x += sp.vx * dt;
           sp.y += sp.vy * dt;
-          sp.alpha = Math.max(0, 1 - (T - 6.8));
+          sp.alpha = Math.max(0, 1 - (T - 7.1) / 0.8);
+        }
+      }
+      /* The fleet flies only while the word holds (and leaves
+         with the fall). The colony ship peels off midway through
+         the hold, descends onto the L, and lands; the landing
+         raises the flag and kicks a little dust off the letter. */
+      if (this.phase === "hold" || this.phase === "fall") {
+        const cx = w / 2, cy = h / 2, ht = T - 3.9;
+        for (const cf of this.craft) {
+          cf.alpha = this.phase === "fall" ? Math.max(0, 1 - (T - 7.1) / 0.7) : Math.min(1, ht / 0.4);
+          const orbitAt = tt => {
+            const a = cf.off + tt * cf.speed * cf.dir;
+            return { x: cx + Math.cos(a) * cf.rxF * w, y: cy + Math.sin(a) * cf.ryF * h };
+          };
+          let pos = orbitAt(T);
+          if (cf.isColony && ht > 1.6) {
+            const u = Math.max(0, Math.min(1, (ht - 1.6) / 1.0));
+            const e = u * u * (3 - 2 * u);
+            const land = { x: this.lAnchor.x, y: this.lAnchor.y - 9 };
+            pos = { x: pos.x + (land.x - pos.x) * e, y: pos.y + (land.y - pos.y) * e };
+            if (u >= 1 && !this.flag.landed) {
+              this.flag.landed = true;
+              this.dust = { x: land.x, y: this.lAnchor.y, t0: T };
+            }
+          }
+          if (this.phase === "fall") {
+            const out = Math.atan2(pos.y - cy, pos.x - cx), push = (T - 7.1) * (T - 7.1) * 320;
+            pos = { x: pos.x + Math.cos(out) * push, y: pos.y + Math.sin(out) * push };
+          }
+          const ahead = orbitAt(T + 0.03);
+          cf.heading = Math.atan2(ahead.y - pos.y, ahead.x - pos.x);
+          if (cf.isColony && this.flag.landed) cf.heading = 0;
+          cf.x = pos.x; cf.y = pos.y;
+          cf.trail.push({ x: pos.x, y: pos.y });
+          if (cf.trail.length > 16) cf.trail.shift();
         }
       }
       return this.phase;
@@ -8465,24 +8917,111 @@ function sampleTextPoints(text) {
   return pts.length ? pts : [{ nx: 0.5, ny: 0.5 }];
 }
 let welcomeAnim = null;
+/* One visiting craft, drawn from its rolled design: the hull
+   style shapes the silhouette, the language's length, width,
+   and fin sweep size it, and the craft's own colors paint it. */
+function drawWelcomeCraft(g, cf) {
+  const L = cf.hullLen * 0.95, Wd = cf.hullWid * 0.95;
+  g.save();
+  g.translate(cf.x, cf.y);
+  g.rotate(cf.heading);
+  g.globalAlpha = cf.alpha == null ? 1 : cf.alpha;
+  // Engine glow at the tail.
+  g.fillStyle = cf.accent;
+  g.beginPath(); g.arc(-L / 2 - 2.5, 0, 2.3, 0, 6.29); g.fill();
+  // Fins, swept by the design language.
+  g.fillStyle = cf.color;
+  const fs = cf.finSweep * 0.10;
+  for (const sgn of [1, -1]) {
+    g.beginPath();
+    g.moveTo(-L / 2 + 5, sgn * Wd * 0.18);
+    g.lineTo(-L / 2 - 3 - Math.abs(fs), sgn * (Wd * 0.95));
+    g.lineTo(-L / 2 + 2, sgn * Wd * 0.42);
+    g.closePath(); g.fill();
+  }
+  // The hull itself, by style.
+  g.beginPath();
+  if (cf.hullStyle === "Needle") {
+    g.moveTo(L / 2, 0); g.lineTo(-L / 2, Wd * 0.34); g.lineTo(-L * 0.28, 0); g.lineTo(-L / 2, -Wd * 0.34); g.closePath();
+    g.fillStyle = cf.color; g.fill();
+  } else if (cf.hullStyle === "Crescent") {
+    const r = L / 2;
+    g.arc(0, 0, r, -1.2, 1.2);
+    g.arc(r * 0.45, 0, r * 0.78, 1.05, -1.05, true);
+    g.closePath();
+    g.fillStyle = cf.color; g.fill();
+  } else if (cf.hullStyle === "Spindle") {
+    g.ellipse(0, 0, L / 2, Wd / 2, 0, 0, 6.29);
+    g.fillStyle = cf.color; g.fill();
+  } else if (cf.hullStyle === "Lattice") {
+    g.strokeStyle = cf.color; g.lineWidth = 1.6;
+    g.strokeRect(-L / 2, -Wd / 2, L, Wd);
+    g.beginPath();
+    g.moveTo(-L / 2, -Wd / 2); g.lineTo(L / 2, Wd / 2);
+    g.moveTo(-L / 2, Wd / 2); g.lineTo(L / 2, -Wd / 2);
+    g.stroke();
+  } else if (cf.hullStyle === "Ark") {
+    g.beginPath(); g.roundRect(-L / 2, -Wd * 0.62, L, Wd * 1.24, Wd * 0.5);
+    g.fillStyle = cf.color; g.fill();
+  } else {   // Bulwark
+    g.beginPath(); g.roundRect(-L / 2, -Wd / 2, L, Wd, Wd / 2);
+    g.fillStyle = cf.color; g.fill();
+  }
+  // Canopy light.
+  g.fillStyle = "rgba(255,255,255,0.85)";
+  g.beginPath(); g.arc(L * 0.16, 0, 1.6, 0, 6.29); g.fill();
+  g.restore();
+  g.globalAlpha = 1;
+}
 function drawWelcome(g, sim) {
   g.fillStyle = "#04070f"; g.fillRect(0, 0, window.innerWidth, window.innerHeight);
   const formed = sim.phase === "form" || sim.phase === "hold";
+  const T = sim.t;
+  /* Bonds: inside a forming particle during stage A, between
+     atoms of a molecule during stage B. Drawn under the specks. */
+  if (sim.stage === "quantum" || sim.stage === "atomic") {
+    g.strokeStyle = "rgba(31,226,255,0.20)"; g.lineWidth = 1;
+    const ps = sim.particles;
+    for (let i = 0; i + 1 < ps.length; i++) {
+      const a = ps[i], b = ps[i + 1];
+      if (a.formOnly || b.formOnly || a.atom !== b.atom || i % 3 === 2) continue;
+      if (Math.hypot(a.x - b.x, a.y - b.y) < 34) {
+        g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+      }
+    }
+    if (sim.stage === "atomic") {
+      g.strokeStyle = "rgba(215,179,106,0.35)";
+      for (let a = 0; a < sim.centers.length; a++) for (let b = a + 1; b < sim.centers.length; b++) {
+        if (a % sim.molCenters.length !== b % sim.molCenters.length) continue;
+        const pa = sim.particles.find(p => p.atom === a && p.nucleus) || { x: sim.centers[a].x, y: sim.centers[a].y };
+        const pb = sim.particles.find(p => p.atom === b && p.nucleus) || { x: sim.centers[b].x, y: sim.centers[b].y };
+        g.beginPath(); g.moveTo(pa.x, pa.y); g.lineTo(pb.x, pb.y); g.stroke();
+      }
+    }
+  }
+  const molU = Math.max(0, Math.min(1, (T - 2.2) / 0.8));
   for (const sp of sim.particles) {
     let a = Math.max(0, sp.alpha);
     if (sp.formOnly && (sim.phase === "gather" || sim.phase === "atoms")) a *= 0.35;
     if (formed) {
-      /* Readability (1.2.2): a wide translucent halo under a solid
-         2.5px core and a tiny bright center reads as a solid letter at
-         1,000+ specks, and costs far less than shadowBlur per speck. */
+      /* The word is made of GRAINS now (stage D on): macro
+         colors, grain sizes, a soft halo to seat them. */
       g.globalAlpha = a * 0.16;
-      g.fillStyle = sp.color;
-      g.beginPath(); g.arc(sp.x, sp.y, 6, 0, 6.29); g.fill();
+      g.fillStyle = sp.macroColor;
+      g.beginPath(); g.arc(sp.x, sp.y, sp.macroR * 2.1, 0, 6.29); g.fill();
       g.globalAlpha = a;
-      g.beginPath(); g.arc(sp.x, sp.y, 2.5, 0, 6.29); g.fill();
-      g.globalAlpha = a * 0.55;
-      g.fillStyle = "#ffffff";
-      g.beginPath(); g.arc(sp.x, sp.y, 0.9, 0, 6.29); g.fill();
+      g.beginPath(); g.arc(sp.x, sp.y, sp.macroR, 0, 6.29); g.fill();
+      g.globalAlpha = a * 0.5;
+      g.fillStyle = "rgba(20,14,8,0.8)";
+      g.beginPath(); g.arc(sp.x + sp.macroR * 0.3, sp.y + sp.macroR * 0.25, sp.macroR * 0.32, 0, 6.29); g.fill();
+    } else if (T > 2.2 && sim.phase === "atoms") {
+      // Stage C: the pieces coarsen, color and size easing from
+      // particle to grain.
+      g.globalAlpha = a;
+      g.fillStyle = hexLerp(sp.color, sp.macroColor, molU);
+      g.beginPath();
+      g.arc(sp.x, sp.y, sp.r + (sp.macroR - sp.r) * molU, 0, 6.29);
+      g.fill();
     } else {
       g.globalAlpha = a;
       g.fillStyle = sp.color;
@@ -8492,6 +9031,40 @@ function drawWelcome(g, sim) {
     }
   }
   g.globalAlpha = 1;
+  /* Stage E traffic: trails first, then the craft, then the
+     little ceremony on the L. */
+  if (sim.phase === "hold" || sim.phase === "fall") {
+    for (const cf of sim.craft) {
+      if (cf.trail.length > 1) {
+        g.strokeStyle = cf.accent; g.lineWidth = 1.4;
+        for (let i = 1; i < cf.trail.length; i++) {
+          g.globalAlpha = (i / cf.trail.length) * 0.4 * (cf.alpha == null ? 1 : cf.alpha);
+          g.beginPath(); g.moveTo(cf.trail[i - 1].x, cf.trail[i - 1].y); g.lineTo(cf.trail[i].x, cf.trail[i].y); g.stroke();
+        }
+        g.globalAlpha = 1;
+      }
+    }
+    for (const cf of sim.craft) drawWelcomeCraft(g, cf);
+    if (sim.dust) {
+      const age = T - sim.dust.t0;
+      if (age >= 0 && age < 0.9) {
+        g.fillStyle = "#d9c9a8";
+        for (let k = 0; k < 12; k++) {
+          const ang = hash01("wdust" + k) * 6.28, rr = age * 34 * (0.4 + hash01("wdustr" + k) * 0.8);
+          g.globalAlpha = Math.max(0, 0.8 * (1 - age / 0.9));
+          g.beginPath();
+          g.arc(sim.dust.x + Math.cos(ang) * rr, sim.dust.y - Math.abs(Math.sin(ang)) * rr * 0.4, 1.6, 0, 6.29);
+          g.fill();
+        }
+        g.globalAlpha = 1;
+      }
+    }
+    if (sim.flag.landed) {
+      // The same hand that raises banners over colonized worlds
+      // (v14), at letter scale.
+      drawBannerGlyph(sim.lAnchor.x + 13, sim.lAnchor.y - 2 - 7 * 1.2, 7, sim.flag.color, sim.flag.glyph, g);
+    }
+  }
 }
 function startWelcome(onDone) {
   const ov = el("welcomeOverlay"), c = el("welcomeCanvas");
@@ -8503,7 +9076,7 @@ function startWelcome(onDone) {
   const g = c.getContext("2d");
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   const sim = makeWelcome(sampleTextPoints("Welcome"), w, h);
-  const captions = { gather: "Before matter, there were only pieces.", atoms: "The pieces became atoms.", form: "", hold: "", fall: "" };
+  const captions = { gather: "Before matter, there were only pieces.", atoms: "The pieces became atoms. The atoms became molecules. The molecules became worlds.", form: "", hold: "", fall: "" };
   ov.classList.add("open"); ov.classList.remove("fade");
   welcomeAnim = { sim, raf: 0, onDone };
   el("welcomeSkip").onclick = () => finishWelcome();
@@ -9236,7 +9809,7 @@ if (typeof module !== "undefined" && module.exports) {
     planRockFuse, fuseRocks, planFracture, fractureBodies, gustAt, eraseAt,
     QCOMPONENTS, QPRODUCTS, findCombine, applyCombine, makeQProduct,
     spawnQ, stepQuantum,
-    makeWelcome, sampleTextPoints, pointsFromAlpha, sampleFromAlpha, WELCOME_MAX,
+    makeWelcome, drawWelcome, sampleTextPoints, pointsFromAlpha, sampleFromAlpha, WELCOME_MAX,
     enterGame, loadProfileAndEnter, getWelcomeAnim: () => welcomeAnim,
     setSessionForTest: x => { session = x; },
     TREE_NODES, treeStates, computeStackHeight,
@@ -9327,6 +9900,14 @@ if (typeof module !== "undefined" && module.exports) {
     reproduceSentient, killSentient, thinkSentient, actSentient, stepSentients,
     bareSoilFor, sentiencePanelHTML, renderSentiencePanel, evalSentGoal,
     drawSentient, noteSentientBorn,
+    // Navigation + Welcome v15 exports
+    CAM_MIN, CAM_MAX, cameras, camOf, getCamScale, setCamScale, resetCamera,
+    screenToWorld, worldToScreen, beginCamera, endCamera, updateCamUI,
+    getMacroScrollX: () => macroScrollX,
+    setMacroScrollX: v => { macroScrollX = v; clampMacroScroll(); },
+    macroViewportW, macroMaxScroll, clampMacroScroll, wrapWorldX, syncPlaneSlider,
+    TOAST_HOLD_MS, TOAST_QUEUE_MAX, showToast, toastAdvance, toastState, resetToastForTest,
+    WELCOME_STAGES, WELCOME_MACRO_COLORS, welcomeLAnchor, drawWelcomeCraft,
     // Drake's Equation v14 exports
     DRAKE_RULES, DRAKE_STAGE_NAMES, WAR_TIERS, CIVS_KEY, DRAKE_KEY,
     getCivs: () => civs, getShips: () => ships, getAnomalies: () => anomalies,
