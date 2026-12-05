@@ -146,29 +146,55 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 #planetInfoText{color:var(--ink)}
 #removePlanetBtn{padding:4px 10px;font-size:12px}
 .feat-btn{padding:4px 10px;font-size:12px}
-#accelOverlay{position:absolute;left:10px;bottom:10px;width:min(460px,94%);z-index:7;display:none}
-#accelOverlay.open{display:block}
-#accelOverlay .accel-panel{background:var(--card);border:1px solid var(--gold);border-radius:14px;padding:14px 16px;box-shadow:0 12px 34px rgba(0,0,0,.5)}
-#accelOverlay h2{margin:0;font-size:17px}
-#workshopOverlay{position:absolute;left:10px;bottom:10px;width:min(520px,94%);z-index:7;display:none}
-#workshopOverlay.open{display:block}
-#cellOverlay{position:absolute;left:10px;bottom:10px;width:min(520px,94%);z-index:7;display:none}
-#cellOverlay.open{display:block}
-#cellOverlay .accel-panel{background:var(--card);border:1px solid var(--gold);border-radius:14px;padding:14px 16px;box-shadow:0 12px 34px rgba(0,0,0,.5)}
-#cellOverlay h2{margin:0;font-size:17px}
+/* The feature sheets share ONE geometry and ONE panel class
+   (GUI pass 4.9): a sheet anchored bottom-center of the stage,
+   learned once and used by every feature surface. */
+#accelOverlay,#workshopOverlay,#cellOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
+#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open{display:block}
+.sheet-panel{background:var(--card);border:1px solid var(--gold);border-radius:14px;padding:14px 16px;box-shadow:0 12px 34px rgba(0,0,0,.5)}
+.sheet-panel h2{margin:0;font-size:17px}
 .cell-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(120,160,190,.12);font-size:13px}
 .cell-row .cr-name{font-weight:600;min-width:118px}
 .cell-row .cr-blurb{color:var(--muted);flex:1}
 .cell-row .cr-count{color:var(--gold);min-width:52px;text-align:center}
 .cell-row button{padding:4px 10px;font-size:13px}
-#workshopOverlay .accel-panel{background:var(--card);border:1px solid var(--gold);border-radius:14px;padding:14px 16px;box-shadow:0 12px 34px rgba(0,0,0,.5)}
-#workshopOverlay h2{margin:0;font-size:17px}
+
 .ws-grid{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .ws-item{padding:5px 10px;font-size:12px;border-radius:8px}
 .ws-item.sel{outline:2px solid var(--gold);font-weight:700}
 .ws-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 #surfaceLabel{position:absolute;top:10px;left:10px;z-index:3;background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:6px 10px;font-size:13px;font-weight:600;display:none}
 .tile:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.tile.sel::after{content:"\2713";position:absolute;top:4px;right:7px;color:var(--cyan);font-size:13px;font-weight:700}
+.tile{position:relative}
+/* The control strip: three groups, Hand, World, Lens (GUI pass 4.6) */
+.controls{display:flex;gap:18px;align-items:flex-start;padding:0 14px 4px;flex-wrap:wrap}
+.strip-group{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.strip-cap{font-size:10px;color:var(--muted);letter-spacing:.1em;writing-mode:initial;align-self:flex-end;padding-bottom:9px;font-weight:700}
+#toolReadout{padding:0 14px 8px;color:var(--muted);font-size:12.5px;min-height:16px}
+/* The planet card (GUI pass 4.10): a framed card, one primary action */
+#planetInfo.planet-card{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-top:6px}
+#planetInfo.planet-card[hidden]{display:none}
+.pc-head{font-size:14px}
+.pc-eco{display:flex;gap:14px;align-items:center;margin-top:5px;font-size:13px;flex-wrap:wrap}
+#ecoScoreLine{color:var(--ink);font-weight:600}
+#ecoWarnFlag{color:#ff9d5c;font-weight:700}
+#ecoWarnings{margin-top:4px}
+.eco-warn{color:#ff9d5c;font-size:12.5px;padding:2px 0}
+.pc-actions{display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.pc-actions .primary-action{background:var(--cyan);color:#04222b;font-weight:700;border:none}
+#removePlanetBtn{color:#ff8a8a;background:none;border:none;padding:4px 6px;font-size:12px;cursor:pointer}
+.pc-foot{margin-top:8px;border-top:1px solid rgba(120,160,190,.14);padding-top:6px}
+#ecoCard{margin-top:8px}
+#ecoCard h4{margin:8px 0 3px;font-size:12px;color:var(--gold);letter-spacing:.05em;text-transform:uppercase}
+#ecoCard .ms{padding:3px 0}
+/* The battle panel (v21): influence and the two levers */
+#battlePanel{display:flex;gap:12px;align-items:center;margin-top:6px;background:var(--card);border:1px solid var(--gold);border-radius:12px;padding:8px 12px;font-size:13px;flex-wrap:wrap}
+#battlePanel[hidden]{display:none}
+#battleTitle{font-weight:700;color:var(--gold)}
+#battleStatus{color:var(--muted)}
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.manual-section h3:first-child{margin-top:4px}
 </style>
 </head>
 <body>
@@ -191,39 +217,50 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 
 <div id="gameView">
   <header>
-    <h1>HWGame</h1><span class="mode-tag">SANDBOX GAME MODE</span>
-    <button id="pauseBtn">Pause</button>
-    <button id="clearBtn">Clear</button>
+    <h1>HWGame</h1><span class="mode-tag" id="modeTag">SANDBOX</span>
     <button id="journeyBtn">Journey</button>
     <button id="profileBtn">My Profile</button>
     <button id="menuBtn">Menu</button>
     <div class="hud" id="hud">0 particles</div>
     <div id="molHud"></div>
+    <div class="visually-hidden" id="captionMirror" aria-live="polite"></div>
+    <div class="visually-hidden" id="srViewSummary" role="status"></div>
   </header>
   <div class="controls">
-    <div class="grp"><label for="viewSel">View</label>
+    <div class="strip-group" id="stripHand"><span class="strip-cap">HAND</span>
+    <div class="grp" id="grpView"><label for="viewSel">View</label>
       <select id="viewSel">
         <option value="particle">Atomic</option>
         <option value="molecular">Molecular</option>
         <option value="macro">Macro</option>
       </select></div>
-    <div class="grp"><label>Selected item</label>
+    <div class="grp" id="grpItem"><label>Selected item</label>
       <div class="current-item"><span class="cg" id="curGlyph">p+</span><span id="curName">Proton</span><button id="bankBtn" type="button">Particle Bank</button></div></div>
-    <div class="grp"><label for="toolSel">Tool</label>
+    <div class="grp" id="grpTool"><label for="toolSel">Tool</label>
       <select id="toolSel"><option value="brush">Brush</option></select></div>
     <div class="grp" id="cellEditorGrp" style="display:none"><label>Evolution</label><button id="cellEditorBtn" type="button">Cell Editor</button></div>
-    <div class="grp"><label>Gravity <span id="gVal"></span></label><input type="range" id="gravity" min="0" max="2" step="0.05" value="0.6"></div>
+    <div class="grp" id="grpClear"><label>Clear</label><button id="clearBtn" type="button">Clear view</button></div>
+    </div>
+    <div class="strip-group" id="stripWorld"><span class="strip-cap">WORLD</span>
+    <div class="grp" id="grpGravity"><label>Gravity <span id="gVal"></span></label><input type="range" id="gravity" min="0" max="2" step="0.05" value="0.6"></div>
     <div class="grp" id="electroGrp"><label>Electromagnetism <span id="eVal"></span></label><input type="range" id="electro" min="0" max="2" step="0.05" value="1"></div>
-    <div class="grp"><label>Temperature <span id="tVal"></span></label><input type="range" id="temp" min="0" max="100" step="1" value="25"></div>
-    <div class="grp"><label>Sol <span id="solVal"></span></label><input type="range" id="sol" min="0" max="100" step="1" value="50"><div id="solLock" hidden style="color:var(--muted);font-size:11px;max-width:130px">The star is beyond your reach</div></div>
-    <div class="grp"><label>Time scale <span id="tsVal"></span></label><input type="range" id="timescale" min="0.05" max="2" step="0.05" value="1"></div>
-    <div class="grp"><label>Brush <span id="bVal"></span></label><input type="range" id="brush" min="4" max="40" step="1" value="14"></div>
-    <div class="grp" id="densityGrp"><label>Density <span id="densityVal">100%</span></label><input type="range" id="density" min="10" max="100" step="5" value="100" title="Visual focus only. Washed-out particles still simulate, collide, combine, and answer your tools exactly as before; only their rendering fades toward the background."><div style="color:var(--muted);font-size:11px;max-width:150px">Visual focus only: faded particles wash toward the background and still simulate.</div></div>
-    <div class="grp"><label>Trails</label><input type="checkbox" id="trails" checked></div>
-    <div class="grp"><label>Labels</label><input type="checkbox" id="labels"></div>
-    <div class="grp"><label>Camera <span id="camPct">100%</span></label>
+    <div class="grp" id="grpTemp"><label>Temperature <span id="tVal"></span></label><input type="range" id="temp" min="0" max="100" step="1" value="25"></div>
+    <div class="grp" id="grpSol"><label>Sol <span id="solVal"></span></label><input type="range" id="sol" min="0" max="100" step="1" value="50"><div id="solLock" hidden style="color:var(--muted);font-size:11px;max-width:130px">The star is beyond your reach</div></div>
+    <div class="grp" id="grpTimescale"><label>Time scale <span id="tsVal"></span></label><input type="range" id="timescale" min="0.05" max="2" step="0.05" value="1"></div>
+    <div class="grp" id="grpBrush"><label>Brush <span id="bVal"></span></label><input type="range" id="brush" min="4" max="40" step="1" value="14"></div>
+    <div class="grp" id="grpWorldMore"><label>World</label><button id="worldMoreBtn" type="button">World settings</button></div>
+    </div>
+    <div class="strip-group" id="stripLens"><span class="strip-cap">LENS</span>
+    <div class="grp" id="densityGrp"><label>Density <span id="densityVal">100%</span></label><input type="range" id="density" min="10" max="100" step="5" value="100" title="Visual focus only. Washed-out particles still simulate, collide, combine, and answer your tools exactly as before; only their rendering fades toward the background."><div style="color:var(--muted);font-size:11px;max-width:150px">Visual focus only.</div></div>
+    <div class="grp" id="grpTrails"><label>Trails</label><input type="checkbox" id="trails" checked></div>
+    <div class="grp" id="grpLabels"><label>Labels</label><input type="checkbox" id="labels"></div>
+    <div class="grp" id="grpCamera"><label>Camera <span id="camPct">100%</span></label>
       <div class="cam-btns"><button id="camOut" type="button" aria-label="Zoom camera out">-</button><button id="camIn" type="button" aria-label="Zoom camera in">+</button></div></div>
+    <div class="grp" id="grpQuality"><label for="qualitySel">Quality</label>
+      <select id="qualitySel"><option value="auto">Auto</option><option value="hd">HD</option><option value="balanced">Balanced</option><option value="classic">Classic</option></select></div>
+    </div>
   </div>
+  <div id="toolReadout" aria-live="off"></div>
   <div class="stage-wrap">
     <canvas id="stage"></canvas>
     <div id="surfaceLabel"></div>
@@ -241,8 +278,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     </div>
     <div id="toastStack"><div class="toast-prev" id="toastPrev2"></div><div class="toast-prev" id="toastPrev1"></div><div id="toast"></div></div>
     <div id="zoomBar">
-      <span class="zoom-cap">ZOOM</span>
-      <div class="ladder-mid"><input type="range" id="zoomSlider" min="0" max="5" step="1" value="1" orient="vertical" aria-label="View zoom"><div class="zoom-labels" id="zoomLabels"><span>Quantum</span><span>Atomic</span><span>Molecular</span><span>Cellular</span><span>Macro</span><span>Planetary</span></div></div>
+      <span class="zoom-cap">SCALE</span>
+      <div class="ladder-mid"><input type="range" id="zoomSlider" min="0" max="5" step="1" value="1" orient="vertical" aria-label="Scale ladder"><div class="zoom-labels" id="zoomLabels"><span>Quantum</span><span>Atomic</span><span>Molecular</span><span>Cellular</span><span>Macro</span><span>Planetary</span></div></div>
     </div>
     <div class="bank-overlay" id="bankOverlay">
       <div class="bank-panel">
@@ -256,7 +293,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       </div>
     </div>
     <div id="accelOverlay">
-      <div class="accel-panel">
+      <div class="accel-panel sheet-panel">
         <div class="bank-head"><h2>Particle Accelerator</h2><button class="x" id="accelExit" type="button">Return to the system</button></div>
         <p id="accelInfo" style="color:var(--muted);font-size:13px;margin:0 0 12px"></p>
         <div class="bank-controls">
@@ -271,7 +308,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       </div>
     </div>
     <div id="workshopOverlay">
-      <div class="accel-panel">
+      <div class="accel-panel sheet-panel">
         <div class="bank-head"><h2 id="wsTitle">The Workshop</h2><button class="x" id="wsExit" type="button">Return to the system</button></div>
         <p id="wsInfo" style="color:var(--muted);font-size:13px;margin:0 0 10px"></p>
         <div class="bank-controls">
@@ -290,7 +327,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       </div>
     </div>
     <div id="cellOverlay">
-      <div class="accel-panel">
+      <div class="accel-panel sheet-panel">
         <div class="bank-head"><h2>Cell Editor</h2><button class="x" id="cellExit" type="button">Back to the water</button></div>
         <p id="cellInfo" style="color:var(--muted);font-size:13px;margin:0 0 8px"></p>
         <div id="cellOrgans"></div>
@@ -316,7 +353,27 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   </div>
   <div id="planeBar"><span class="zoom-cap">SURFACE</span><input type="range" id="planeSlider" min="0" max="0" step="1" value="0" aria-label="Scroll the macro plane"><span id="planePos"></span></div>
   <div id="infoBar">
-    <div id="planetInfo" hidden><span id="planetInfoText"></span><button id="lockEcoBtn" type="button">Lock In Ecosphere</button><button id="accelBtn" class="feat-btn" type="button">Particle Accelerator</button><button id="shipyardBtn" class="feat-btn" type="button">Orbital Shipyard</button><button id="xenoBtn" class="feat-btn" type="button">Xenolinguistics Array</button><button id="contactBtn" class="feat-btn" type="button">Signal a World</button><button id="laserBtn" class="feat-btn" type="button">Orbital Laser</button><button id="workshopBtn" class="feat-btn" type="button">Workshop</button><button id="removePlanetBtn" type="button">Remove planet</button></div>
+    <div id="planetInfo" class="planet-card" hidden>
+      <div class="pc-head"><span id="planetInfoText"></span></div>
+      <div class="pc-eco"><span id="ecoScoreLine"></span><span id="ecoWarnFlag"></span></div>
+      <div id="ecoWarnings"></div>
+      <div class="pc-actions">
+        <button id="lockEcoBtn" type="button">Lock In Ecosphere</button>
+        <button id="enterSurfaceBtn" type="button" style="display:none">Enter Surface</button>
+        <span><label for="planetOpenSel" style="display:inline;margin:0 6px 0 0">Open</label><select id="planetOpenSel"><option value="">Choose a surface...</option></select></span>
+        <button id="contactBtn" class="feat-btn" type="button">Signal a World</button>
+        <span id="openFarm" hidden><button id="accelBtn" class="feat-btn" type="button">Particle Accelerator</button><button id="shipyardBtn" class="feat-btn" type="button">Orbital Shipyard</button><button id="xenoBtn" class="feat-btn" type="button">Xenolinguistics Array</button><button id="laserBtn" class="feat-btn" type="button">Orbital Laser</button><button id="workshopBtn" class="feat-btn" type="button">Workshop</button></span>
+      </div>
+      <div id="ecoCard"></div>
+      <div class="pc-foot"><button id="removePlanetBtn" type="button">Remove planet</button></div>
+    </div>
+    <div id="battlePanel" hidden>
+      <span id="battleTitle">Battle</span>
+      <span><label for="battleInfluence" style="display:inline;margin:0 6px 0 0">Influence</label><select id="battleInfluence"><option value="watch">Watch only</option><option value="attackers">Back the attackers</option><option value="defenders">Back the defenders</option></select></span>
+      <button id="battlePressBtn" type="button">Press</button>
+      <button id="battleWithdrawBtn" type="button">Withdraw</button>
+      <span id="battleStatus"></span>
+    </div>
     <div id="sentiencePanel" style="font-size:13px;color:var(--muted);margin-top:4px"></div>
     <div id="drakePanel" style="font-size:13px;color:var(--muted);margin-top:4px"></div>
   </div>
@@ -329,7 +386,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <p class="menu-sub">A secret sandbox, from quantum pieces to whole worlds.</p>
       <button class="menu-btn primary-menu" id="menuGamemodes" type="button">Gamemodes</button>
       <button class="menu-btn" id="menuSaves" type="button">Saves</button>
-      <button class="menu-btn" id="menuInfo" type="button">Info</button>
+      <button class="menu-btn" id="menuInfo" type="button">Field Manual</button>
+      <button class="menu-btn" id="pauseBtn" type="button">Pause</button>
       <div class="menu-links">
         <button class="linkish" id="menuJourney" type="button">Journey</button>
         <button class="linkish" id="menuProgression" type="button">Progression</button>
@@ -360,7 +418,22 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <button class="linkish" data-menuback type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenInfo" hidden>
-      <h2>Info</h2>
+      <h2>Field Manual</h2>
+      <div class="grp" style="margin-bottom:10px"><label for="manualSel">Section</label>
+      <select id="manualSel">
+        <option value="controls">Controls</option>
+        <option value="toolbank">The Tool Bank</option>
+        <option value="views">The Views</option>
+        <option value="materials">Materials and States</option>
+        <option value="life">Life and the Chain</option>
+        <option value="sentience">Sentience and Tech</option>
+        <option value="civilizations">Civilizations</option>
+        <option value="dyson">The Dyson Accord</option>
+        <option value="chaos">Chaos and Order and Rogues</option>
+        <option value="badges">Badges and Features</option>
+        <option value="credits">Credits</option>
+      </select></div>
+      <div class="manual-section" data-manual="controls">
       <p>HWGame is a physics sandbox that spans every scale: quantum pieces, particles, atoms and molecules, and everyday objects you can stack, soak, and smash.</p>
       <p>In Story mode you are a consciousness older than stars, awake in a void before matter. Nothing exists until you build it, one scale at a time, and your story saves only at the checkpoints between scales.</p>
       <h3>Controls</h3>
@@ -368,8 +441,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>Drag on the canvas to spawn and fling with your selected item.</li>
         <li>Particle Bank button, or the B key, opens the item bank.</li>
         <li>The View dropdown switches scale. Each view keeps its own scene.</li>
-        <li>The zoom ladder on the right side of the stage does the same thing as the dropdown: slide from Quantum at the bottom up through Atomic, Molecular, Cellular, and Macro to Planetary at the top. The + and - keys step the ladder too.</li>
-        <li>Every view also has a true camera: the mouse wheel zooms toward your pointer, two fingers pinch on touch, the Camera + and - buttons zoom on the center, and a double-click on empty space resets to 100%. The camera remembers its zoom per view, and everything you point at lands where you point, at any magnification.</li>
+        <li>The SCALE ladder on the right side of the stage and the View dropdown are twins: both choose the scale of the world, Quantum at the bottom up through Atomic, Molecular, Cellular, and Macro to Planetary at the top. The + and - keys step the ladder too.</li>
+        <li>The Camera is a separate thing from scale: it magnifies inside a scale. The mouse wheel zooms toward your pointer, two fingers pinch on touch, the Camera + and - buttons zoom on the center, and a double-click on empty space resets to 100%. The camera remembers its zoom per view, and tools land where you point, at any magnification.</li>
         <li>In Quantum, Atomic, Molecular, and Cellular views, the Density slider is a visual focus lens: lower it and a share of the particles wash out toward the view's own background color, softening and fading, the deepest of them down to a whisper of their light, so you can follow the rest. The wash follows the scene: its target is whatever the background behind them is doing right now. It changes nothing underneath: the washed particles simulate, collide, combine, and answer your tools exactly as before.</li>
         <li>A ring at your cursor shows the current brush's footprint in every view: a soft tint for placement brushes, a dashed ring for the eraser and other removal tools, and a double ring for the terrain brushes. It scales with camera zoom, and tools without a size slider show their fixed reach.</li>
         <li>In Macro view you stand on the Macro Plane: the planet's surface, a long plane that loops around itself, as wide as the planet is large. The bottom slider scrolls it (the arrow keys, A and D, and shift+wheel travel it too), and walking off one edge brings you around the other.</li>
@@ -382,13 +455,19 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>In Planetary view, once a civilization reaches First Orbit, space itself needs tending: press and drag across an anomaly to scrub it out of the sky, tap a comet to blow it apart, or sweep fast past one to swat it off its course.</li>
         <li>Esc closes the bank. In Story, follow the gold goal card.</li>
       </ul>
+      </div>
+      <div class="manual-section" data-manual="toolbank" hidden>
       <h3>The Tool Bank</h3>
       <p>The Particle Bank chooses WHAT your brush lays down; the Tool dropdown, beside it in the controls, chooses HOW your hand works. The tools follow you from view to view, and each view keeps the tool you last used in it. <b>Brush</b> is the classic hand: it lays the selected item, paints, and works every specialist item in the bank exactly as it always has. <b>Grab</b> takes hold of what is under the ring: press and drag and the particles, bodies, and cells inside it are pulled along with your hand, and letting go mid-motion flings them with your drag's own velocity. In Macro it hauls clusters and creatures too, though a body past a honest mass is too heavy to lift. In Planetary, Grab takes hold of planet seeds and comets: drag a seed to a new orbit and release to throw it onto its new course. <b>Gust</b> is a directional shove: drag and everything in the ring is pushed along your drag, in every view; in Macro it is the old gust, wind and all. <b>Remove</b> erases what the ring touches, and it has a conscience: it refuses your own cell in Cellular view, refuses sentient beings on a Macro surface, and refuses any world a civilization calls home. Macro keeps its specialists in the same dropdown, Raise Land, Lower Land, and Uproot, and Planetary keeps Cosmic Paint (the Brush) and Anomaly Scrub. The ring at your cursor changes with the tool: inward ticks for Grab, chevrons that lean with your drag for Gust, the dashed red ring for Remove. Press G to cycle the tools of the current view.</p>
       <p><b>Navigate</b> is the hand itself, in every view: with it selected, dragging pans across the view instead of applying a tool, the brush ring hides, and the cursor becomes a hand. You do not have to switch tools to borrow it: hold <b>Space</b>, drag with the <b>middle mouse button</b>, or drag with <b>two fingers</b> on touch, and any press becomes a pan while your tool stays selected; a two-finger drag pans as the fingers travel together and zooms as they spread. In Quantum, Atomic, Molecular, and Cellular the pan moves the camera, and tools keep landing exactly where the cursor points afterward. In Macro, panning slides the plane itself, and the plane slider at the bottom follows both ways, with a little vertical give besides. In Planetary, the pan carries you across the orrery, out to orbits that start off the stage. Let go mid-motion and the view keeps a little of your speed and settles. The pan is generous but not endless: it softens at the world's edges, and a double-click brings pan and zoom home together.</p>
+      </div>
+      <div class="manual-section" data-manual="views" hidden>
       <h3>Cellular</h3>
       <p>Between Molecular and Macro there is a living scale: the Cellular view, a viscous medium full of drifting plant matter and protein, slow currents, toxin clouds, and cells. You have one cell of your own, ringed in gold: press and hold on the water and it swims toward your pointer. It eats what it touches and can swallow, grows as it eats, and divides when it is heavy enough and fed enough. Bigger cells bite chunks out of smaller ones; a cell at least a third again your mass is a danger, and toxins burn any cell that lingers in them. Cells with chloroplasts drink the Sol itself. When a cell starves, sickens, or is eaten down, it bursts back into the food it was made of. Your cell, if it dies, returns as a fresh cell in the same water, and your evolution points are kept.</p>
       <p>The Cell Editor (the button appears in Cellular view) is where evolution happens. Eating banks evolution points; spend them on organelles, and each one is real: flagella swim faster, cilia steer and pull food in on a feeding current, chloroplasts photosynthesize, mitochondria convert food better and burn slower, spikes wound whatever crowds you, a jaw bites prey even larger than you, vacuoles store against famine, and a tough membrane shrugs off damage. No menu asks your diet: build teeth and you are a carnivore, build leaves and you are a herbivore, and the water can tell the difference.</p>
       <p>In Story, the Cellular chapter waits between the molecules and the world: wake as a single cell in the primordial pool of your home world, grow, evolve at least two organelles, and divide until your daughters stay bound as one colony. When the colony specializes, the organism emerges, and Macro view, and everything after, begins with what your cell was: a carnivore's legacy leans the first creatures toward the hunt, a herbivore's toward the graze and the drink, and a photosynthesizer's legacy enriches the garden that follows.</p>
+      </div>
+      <div class="manual-section" data-manual="materials" hidden>
       <h3>Materials</h3>
       <ul class="info-list">
         <li>In Macro view, materials combine like real life: water drops merge into pools that slosh and splash apart on hard landings, sand settles into dunes that crumble easily, sand soaked with water becomes heavy wet sand that clumps, stacks, and dries back out in heat, and rock fuses only under a hard impact or strong heat, then fractures only under an extreme impact.</li>
@@ -399,8 +478,12 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <p>Temperature is local now. Each body carries its own heat, conducted between touching bodies, fed by sun, friction, impacts, lightning, and plasma, and always relaxing back toward the scene's ambient. Freezing, melting, and drying read the body's own temperature: a sun-baked rock stays hot in a cold scene. Friction belongs to pairs: ice is slick against everything, rubber grips, and a sliding ice face near melting grows a melt film that slickens it further. Gas compresses under pressure and warms as it squeezes; granular matter compresses by collapsing its voids, which is what compaction is. Wood floats in a pool and rock sinks, by density. And gas driven past the plasma threshold by lightning or extreme heat becomes plasma: glowing, violent, burning what it touches, ionizing its neighbors, and decaying back to gas as it cools.</p>
       <h3>Wind</h3>
       <p>The pattern drives the wind now: Fair is calm, Building raises a rising wind, and fronts swing its direction. Wind slants the rain, carries vapor, seeds, and leaves, creeps dunes downwind, dries pools faster, drags creatures in a gale, and sways the trees. Snow with a real wind behind it is a blizzard; a gale sustained in a building sky is a windstorm, force only, stripping leaves and scattering loose grains. The Macro HUD and the Weather panel both read the wind.</p>
+      </div>
+      <div class="manual-section" data-manual="civilizations" hidden>
       <h3>Civilization Energy</h3>
       <p>Civilizations run on power. Each revolution settles an energy ledger per world: generation from the star, biomass, geothermal depth, orbit, and stellar capture, against demand from population, production, security, and the fleet. Surplus banks; deficit taxes production, compliance, and fortitude. First Orbit attempts wait for a charged bank, colony ships launch at a heavy draw, and trade routes carry energy to deficit colonies, which makes them loyal. A planet can only hold so much infrastructure: its size times its civilization's stage is the capacity, the governor builds toward the need inside it, and paved surface trims the world's resources a little.</p>
+      </div>
+      <div class="manual-section" data-manual="life" hidden>
       <h3>Life</h3>
       <ul class="info-list">
         <li>Macro view is alive: lay Soil, drop a Seed on it, and a tree grows. Fresh pool water and Fertilizer speed growth; water left sitting turns stagnant and helps nothing. The Uproot tool rips a tree up into falling leaves and logs, and logs arranged as two walls with a roof across them make a shelter.</li>
@@ -408,45 +491,70 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       </ul>
       <h3>The Chain of Life</h3>
       <p>When the first creature wakes, the Chain of Life begins: six environmental niches in a hierarchy, and only one creature may hold each. A niche stays locked until its factor exists in the world, fresh water, grown trees, soil, remains, stagnant water, a crowd of creatures. A creature claims an open niche by living it, drinking, grazing, burrowing, scavenging, enduring, hunting, or by lingering near its factor, and the niche bends how it behaves from then on. When the holder dies, the niche opens again.</p>
-      <div id="chainListInfo"></div>
       <h3>The Fruits of Life</h3>
       <p>The Chain has a mirror in the green world. When a second creature first lives in a world, a mutate factor wakes in its seeds, and from then on a planted seed can germinate into something new: a berry bush where grazers feed by fresh water, a decomposer in the remains, reeds at a pool's edge that clean the water, a cactus hoarding drink against the dry heat, a vine wherever logs give it something to climb, and, rarest of all, a golden bloom where an Apex hunts over fertilizer and fresh water. One plant may hold each niche, and no niche can fill before its factors exist, the same law as the Chain. Berries are the best common food in the world; the Fruit of Life heals the creature that eats it and buys it years.</p>
-      <div id="fruitListInfo"></div>
+      </div>
+      <div class="manual-section" data-manual="sentience" hidden>
       <h3>Sentience</h3>
       <p>Any planet can be locked in from Planetary view: select it, then Lock In Ecosphere, and confirm. The lock is permanent. A locked world's surface runs itself from then on: you can enter it and watch, but nothing on it can be spawned, moved, or cleared by hand. From above it stays yours: cosmic painting and the star still answer. In a locked world whose life is rich enough (niches filled in the Chain and the garden, climates side by side, weather witnessed, creatures and trees thriving, fresh water standing), a slow chance runs, and one day a founding pair of sentients may dawn: upright, bipeded, and awake. They eat but never gorge, drink, plant and tend, stir stagnant water clear, carry logs home, raise their children close, and defend them fiercely. They hold no niche in the Chain of Life. They are above it. If they all die, the world remembers, and under the same conditions the dawn can come again.</p>
-      <div id="sentienceListInfo"></div>
       <h3>Tech Levels and the Workshop</h3>
       <p>Between the dawn and the equation, a species has a technological childhood. It starts at Tech Level 0, Sticks &amp; Stones. End a first revolution alive and it turns Curious (Tech Level 1, and the Curious tech badge), the Workshop opens, and the Mecha Discovery questline begins: the Wheel, the Engine, then Power, a generator and a battery, each build tested on the workbench and banked in the Cov'Tech Bank, which every species line carries from birth. The Workshop is a bench, not a form: pick stock from a toolbox that grows with Tech Level and, after founding, with Drake stage, place pieces that bind where they touch, and press Test. The judges check function, never a template: a wheel must be round, of one material, and must roll and hold together; an engine is fire whose jet actually reaches its fans; power is a magnet singing in a coil with cells that still hold the charge when the motion stops. Banking the Wheel makes a Tinkerer and earns the Engineering badge; the Engine brings Combustible Motion; Power brings First Power, and with it the right to found. Later come the Drake builds: a Pressure Hull and Life Support, without which no colony ship launches. Hullwright, Webwright, and Starwright arrive with the stages themselves.</p>
       <p>Every banked build can be pulled back onto the bench, upgraded with better stock, re-tested, and re-banked: the bank keeps the best score each step ever earned, and remembers every version in its lineage. The sum of those bests is the line's Tech Score, and a Tech Score grown past what the civilization was founded with makes its later ship designs stronger and faster, and its production a little richer. A civilization can also be set to manage its own bank, attempting the next step or an honest upgrade each revolution; in Freeplay that is the default, in Story it is not. And if the species dies out, the line ends with it: a re-dawn starts at Sticks &amp; Stones with an empty bank. Nothing is inherited from the dead.</p>
+      </div>
+      <div class="manual-section" data-manual="civilizations" hidden>
       <h3>Drake's Equation</h3>
       <p>Where a dawned species endures, alive, through three full revolutions of its world around the star, and has banked power in the Cov'Tech Bank, it becomes a Planetary Civilization: named from its seed, bannered in its planet's colors, and traited by the world that raised it, Star-Watchers under a fierce sky, Delvers in a burrower's world, Growers, Endurers, Brokers. From there the equation itself is the road: First Signals, First Orbit, Colonization, the Trade Web, and The Long Watch. Their vehicles are theirs too: a design language set at the moment colonization unlocks, each class of ship, scout, colony ship, hauler, warship, designed at the stage the civilization stands at when the class is born, and refit as it climbs. When a colony lands, watch the planet's disc: a pole rises, and the banner unfurls.</p>
       <p>Their economy is their own to balance, and it can kill them without a shot fired. Population stands against working population; workers drafted into security stop producing and stop trading, and compliance falls; fortitude, weighed from resources, compliance, trend, security, and trade, decides whether they grow into another revolution or thin toward extinction. A far colony starved of trade may go rogue and raid the routes; a colony ship that finds another sentient species will be fought off, usually, or, rarely, met with diplomacy, and the strength of the trade web decides which. Hold a large security force long enough and the civilization unlocks Weapons of War, tier on tier, and with them the right to conquer as well as colonize. And the sky turns hostile: electrostatic and magnetic anomalies drift through the system, and comets fall. Scrub, swat, and tap, and know that as a civilization climbs the equation it learns to defend itself, shield, intercept, near-immunity, until your hands are only the backup. Your levers stay godlike and indirect: prepare the worlds they will land on, keep their trade fat, and keep their sky clean.</p>
-      <div id="drakeListInfo"></div>
+      </div>
+      <div class="manual-section" data-manual="dyson" hidden>
       <h3>The Dyson Accord</h3>
       <p>A civilization that keeps ending its revolutions in energy surplus climbs a ladder of energy technologies, Biomass, Solar Fields, Deep Geothermal, Fusion, Orbital Swarm, Dyson Swarm, and at last the Dyson Sphere, each gated by the surplus it has held and the Drake stage it stands at, and each raising its generation further. From Orbital Swarm, the work stops being private: the sphere is a system-wide project, and it advances only while EVERY civilization in the system cooperates, trade routes flowing, no war fleet in flight, no rogue holdout unaccounted for. Cooperating civilizations contribute production and stored energy at their settlements, and the sphere's shares are weighed by diplomacy: trade strength and a content people carry them. Let war break the Accord and the built sphere stands contested: construction halts, shares freeze, fleets may fight swarm wars over segments, and the sphere beams its compensation only to share-holders' worlds. Every other planet's effective sol falls with the captured percentage, and its climates and economy feel the cold until two cooperative settlements restore the Accord. Watch the star in Planetary view: its info line carries the sphere's progress, its sky fills with collectors, arcs, and at last a shell, and its light dims as the shell closes. On a civilization's world below, its industry stands on the surface, never more than the planet's infrastructure capacity allows, and while the Accord beams to that world, a pillar of light stands on it.</p>
+      </div>
+      <div class="manual-section" data-manual="chaos" hidden>
       <h3>Chaos and Order</h3>
       <p>The first time a civilization enters Diplomacy and Conflict, its first rogue world, first contact, or first war, it permanently chooses how it will be run: Govern or Guide, and the choice is made from its own record at that moment, not by you. Wars, a heavy security draft, and the war dead weigh toward Govern; trade, diplomacy that worked, and a compliant people weigh toward Guide. Govern generates more energy and strikes harder, and its governor drafts deep, but its compliance is capped and ground down, and its fortitude swings wildly from revolution to revolution. Guide trades richer, rests its compliance upward, and stands on a stronger, steadier fortitude, but it will not draft deep and its generation runs lean. The difference reaches all the way down to secession: a planet's fortitude feeds its chance of going rogue only under Govern. Under Guide, fortitude has no say in it at all; worlds leave a Guide over neglected trade, never over fear. And the choice is permanent, with exactly two doors out of it: lose a war, or let fortitude fail across every world the civilization holds, and even then the turn is a chance, not a certainty.</p>
       <h3>Rogue Worlds: Breakaway, Sovereign, Gone</h3>
       <p>A world that goes rogue is not a civilization yet. It is a breakaway: an improvised economy on a stolen planet, and while it stays one, its parent holds the window open, able to talk it home along a fattened trade route or recapture it by force at a discount no foreign war enjoys. If the breakaway steadies its own economy, compliance and fortitude held high and its people not dwindling across two revolutions, it claims sovereignty: a full civilization with its own name, banner, and designs, its own fresh choice of Govern or Guide, and the recapture window closed forever. It may instead judge that another civilization in the system serves it better, and join that one whole, planet, people, and economy, which closes the window just the same. A breakaway that does none of this decays, and can go quiet: an empty planet under a ruins marker, in Planetary view and on its surface, waiting for the next ship to land and clear the stones.</p>
+      </div>
+      <div class="manual-section" data-manual="badges" hidden>
       <h3>Civilization Badges and Features</h3>
       <p>A civilization earns badges from its own history, and keeps them: Scientific Revelation for a first colonization that fails, Skybound, Diaspora, Web of Worlds, Phoenix for a people who fell and climbed back, Enduring, Stormtouched, Peacemaker, Warmonger, and Laser Focus where revelation meets a war fleet. Some badges are honors. Some are keys. A civilization holding Scientific Revelation, alive and at Colonization or beyond, can run a Particle Accelerator on a world it manages, if that world generates the power the ring demands: collide two beams at the right energy and the ring reveals hidden particles that exist in no bank, yours for this sitting only. Diaspora raises Orbital Shipyards, where refits finish at once and new designs fly stronger. Peacemakers build the Xenolinguistics Array, which talks better and can signal another dawned world on purpose. And Laser Focus arms the Orbital Laser: pick a managed world, take aim at the anomalies and comets in its orbit, and mind the heat, because the array's overheat budget is the planet's own generation. Hold both science badges with a strong security force and the array grows into a Planetary Laser, longer of reach and far hungrier for heat, and the badge for that one is called That's Not a Moon. The beam fires from the planet, or from its outermost moon when it has one, because a moon is a platform.</p>
       <p>The sky behind every view is alive now, too: each view's background answers its world, the Macro sky to sol, day, storm, and climate, the small views to heat and crowding, and the system view to how much life the system holds.</p>
+      </div>
+      <div class="manual-section" data-manual="materials" hidden>
       <h3>Sol and Weather</h3>
       <p>The local star has an intensity: the Sol. It leans on everything in Macro view, melting ice faster, drying wet sand sooner, growing trees quicker, and aging still water. In Freeplay the Sol slider is yours. In Story the star is beyond your reach: the slider stays locked, and once Planetary view opens, the only way to move the Sol is to work the star itself with cosmic tools, Plasma feeds it, Cosmic Dust dims it, an Ice Comet strikes it cold, and the star ignores the rest. Push it too far at your own risk: a star held fierce can flare, and a star left cold brings a deep freeze.</p>
       <p>Under a strong Sol, water that has gathered enough evaporates: vapor rises off the pools, gathers in the sky, and becomes clouds, the first of the Weather Phenomena. From clouds, all the rest can follow.</p>
-      <div id="weatherListInfo"></div>
+      </div>
+      <div class="manual-section" data-manual="views" hidden>
       <h3>Quantum Phenomena</h3>
       <p>The Atomic view is not reached directly: it is discovered. Combine quarks in Quantum view under the strong force, a gluon inside the binding, to discover the Proton and the Neutron, then let a proton capture an electron into Hydrogen, and the Atomic view opens for good. Until then it stays locked, in Story and Freeplay alike, and the only way in is the quantum work.</p>
       <p>Once you are in, the Atomic view has weather of its own: rare quantum phenomena that break the classical rules. The hotter and more crowded the field runs, the more often the vacuum misbehaves. Each phenomenon you witness is remembered here.</p>
-      <div id="qpListInfo"></div>
+      </div>
+      <div class="manual-section" data-manual="materials" hidden>
       <h3>Terrain, Climate, and Weather Patterns</h3>
       <p>The Macro ground is land, not a floor: it rolls in hills, and everything rests, pools, walks, and snows on its real height. The Terrain tools in the bank, Raise Land and Lower Land, reshape it with a click or a drag. Height is altitude, and altitude is cold: the air thins and chills as the land rises, so peaks freeze sooner, ice up high melts later, trees grow slower, and a storm can snow on the summits while it rains in the valley below. Resting things slide off steep slopes, and water creeps downhill until it finds a basin. Move your pointer over the scene to read the altitude and local temperature under it.</p>
       <p>The world divides into five climate zones, west to east, each derived from its own ground and water: Temperate by default, Humid where water gathers low, Coastal beside a great lowland pool, Arid where heat stands over dry ground, and Alpine on the cold heights. A climate leans on its zone: humid skies load faster and grow lusher, arid air drinks pools dry, alpine cold invites snow. Hold three climates in one world at once and the world notices.</p>
       <p>Weather mostly follows a pattern now, turning with a day of about three minutes: Fair, Building, Overcast, Precipitating, Clearing, and back to Fair. Clouds gather by day and thin at night, rain falls most readily out of an afternoon Overcast, and nights cool the air a few degrees. The violent phenomena keep their own thresholds above the pattern: a thunderstorm still needs a loaded sky under a strong sol, and a tornado or hurricane needs the sky at its most extreme.</p>
       <p>And when you earn an achievement, the world marks it: some phenomenon, gentle or wild, breaks over your Macro world in celebration, whatever the conditions say. If you are looking elsewhere when it happens, the weather waits for you on the home surface.</p>
+      </div>
+      <div class="manual-section" data-manual="credits" hidden>
+      <h3>Credits</h3>
+      <p>HWGame stands on open-source work, credited here as their licenses require. Adopted code is vendored into the game with its license header intact, behind the game's own interfaces.</p>
+      <ul class="info-list">
+        <li>alea, a seeded random number generator (MIT License).</li>
+        <li>simplex-noise, simplex noise for procedural generation (MIT License).</li>
+        <li>Fuse.js, light-weight fuzzy search, adopted for the Particle Bank search (Apache License 2.0).</li>
+        <li>pixelship, a seeded spaceship sprite baker (MIT License).</li>
+        <li>verlet-js, a verlet physics engine (MIT License).</li>
+        <li>lindenmayer, an L-system engine (MIT License).</li>
+      </ul>
+      <p>The game's design owes debts it cannot repay in license text: to The Powder Toy, Powder Game, Noita, Terraria, Spore, No Man's Sky, Galactic Civilizations IV, and Hades' Star, whose systems taught this one how to be a universe. Their art and code are theirs; what was taken was understanding.</p>
+      </div>
       <button class="linkish" id="replayWelcome" type="button">Replay welcome</button><br>
       <button class="linkish" data-menuback type="button">Back</button>
     </section>
+    <div id="stateLists" hidden><div id="chainListInfo"></div><div id="fruitListInfo"></div><div id="sentienceListInfo"></div><div id="drakeListInfo"></div><div id="weatherListInfo"></div><div id="qpListInfo"></div></div>
     <section class="menu-screen" id="screenTree" hidden>
       <h2>Progression</h2>
       <p style="color:var(--muted)">This tree tracks Story progression only. Freeplay stays fully open and never gates on the tree.</p>
@@ -466,12 +574,12 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.19.0-cell1",
+    version: "1.20.0-battle1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
   };
 </script>
-<script src="game.js?v=1.19.0-cell1"></script>
+<script src="game.js?v=1.20.0-battle1"></script>
 </body>
 </html>

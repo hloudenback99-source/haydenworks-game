@@ -1024,7 +1024,7 @@ function resize() {
 window.addEventListener("resize", resize);
 
 const ui = {};
-["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","molHud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal"].forEach(id => ui[id] = document.getElementById(id));
+["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","molHud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal","modeTag","toolReadout","worldMoreBtn","qualitySel","manualSel","captionMirror","srViewSummary","battlePanel","battleTitle","battleInfluence","battlePressBtn","battleWithdrawBtn","battleStatus","enterSurfaceBtn","planetOpenSel","ecoScoreLine","ecoWarnFlag","ecoWarnings","ecoCard","grpView","grpItem","grpTool","grpClear","grpGravity","grpTemp","grpSol","grpTimescale","grpBrush","grpWorldMore","grpTrails","grpLabels","grpCamera","grpQuality","stripWorld","openFarm"].forEach(id => ui[id] = document.getElementById(id));
 
 /* ---------- True camera + the Macro Plane (v15) ----------
    The zoom ladder switches SCALE (which view you are in); the
@@ -1492,6 +1492,9 @@ function toastLabel(e) { return e && e.count > 1 ? e.msg + " (x" + e.count + ")"
 function renderToast() {
   if (!ui.toast) return;
   ui.toast.textContent = toastCurrent ? toastLabel(toastCurrent) : "";
+  // The caption mirror (v21): the same caption, in a polite
+  // live region, for anyone not watching the stage.
+  if (ui.captionMirror) ui.captionMirror.textContent = toastCurrent && !toastCurrent.expired ? toastCurrent.msg : "";
   ui.toast.classList.toggle("show", !!toastCurrent && !toastCurrent.expired);
   const p1 = document.getElementById("toastPrev1"), p2 = document.getElementById("toastPrev2");
   if (p1) p1.textContent = toastHistory.length ? toastLabel(toastHistory[toastHistory.length - 1]) : "";
@@ -6034,8 +6037,13 @@ function shipPos(ship) {
 function makeShip(civ, cls, fromId, toId, mission) {
   if (!civ || civ.extinct) return null;
   const d = civ.designs && civ.designs.classes[cls];
+  // Battle wear (v21): a design that has fought carries its
+  // damage home; new hulls of that class launch worn until
+  // the wear is repaired away by refits over time (wear
+  // itself never blocks a launch, it only thins the hull).
+  const effDur = d ? Math.max(5, Math.round(d.durability * (1 - (d.wear || 0)))) : 30;
   const ship = { id: "ship" + (++shipSeq), civId: civ.id, cls, fromId, toId, t: 0,
-    speed: d ? d.speed : 1, durability: d ? d.durability : 30, durabilityNow: d ? d.durability : 30,
+    speed: d ? d.speed : 1, durability: effDur, durabilityNow: effDur,
     mission: mission || cls, routeKey: mission === "trade" ? routeKey(fromId, toId) : null,
     planetId: null, patrolA: 0, ux: 0, uy: 0 };
   const pos = shipPos(ship);
@@ -6120,7 +6128,14 @@ function arriveShip(ship) {
     const targetId = ship.toId;
     removeShip(ship);
     persistDrake();
-    if (civ) return resolveConquest(civ, targetId);
+    if (civ) {
+      // The Battle Spectacle (v21): the arrival stages the
+      // fight when the presentation is armed; the resolution
+      // lands when the battle does. Unarmed, it resolves at
+      // once, exactly as it always has.
+      if (stageBattleFor("conquest", civ, targetId, null, undefined)) return "staged";
+      return resolveConquest(civ, targetId);
+    }
     return null;
   }
   removeShip(ship);
@@ -6397,30 +6412,53 @@ function maybeLaunchConquest(civ) {
   }
   return makeShip(civ, "warship", civ.homePlanetId, target, "conquest");
 }
-function resolveConquest(civ, targetId, roll) {
-  if (!civ || civ.extinct) return null;
+/* The conquest comparison, pure (v21): the same arithmetic
+   resolveConquest has always used, lifted out so the Battle
+   Spectacle can read the outcome it must stage before it
+   stages it. Chaos & Order arms its sides (v19): Govern's
+   security strikes a third harder, Guide's a shade softer,
+   and the unchosen fight at the old weight. A recapture is
+   not a foreign war: a parent retaking its own breakaway
+   fights a world whose will to resist is discounted by the
+   claim, so the same fleet costs less. */
+function conquestStrengths(civ, targetId, roll) {
   const defender = civForPlanet(targetId);
-  if (defender && defender.id === civ.id) return null;
-  const r = roll === undefined ? drakeRng() : roll;
-  // Chaos & Order arms its sides (v19): Govern's security
-  // strikes a third harder, Guide's a shade softer, and the
-  // unchosen fight at the old weight.
+  const r = roll === undefined ? 0.5 : roll;
   const atk = securityPop(civ) * orderSecMult(civ) * Math.max(1, civ.warTier) * (0.7 + civ.fortitude / 100) * (0.9 + r * 0.2);
   let def = 0;
   if (defender) def = securityPop(defender) * orderSecMult(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2);
-  // A recapture is not a foreign war (v19): a parent retaking
-  // its own breakaway fights a world whose will to resist is
-  // discounted by the claim, so the same fleet costs less.
   const recapture = !!(defender && defender.breakaway && !defender.sovereign && defender.parentCivId === civ.id);
   if (recapture) def *= BREAKAWAY_RULES.recaptureDefMult;
+  return { atk, def, defender, recapture };
+}
+/* opts (v21, the Battle Spectacle's levers, all optional):
+   atkMult/defMult scale a side's strength (Press), concede
+   ("attacker" or "defender") forces the outcome to the other
+   side (Withdraw), and casMultAtk/casMultDef scale the
+   casualty counts (Press makes both sides bleed more;
+   Withdraw makes the conceding side bleed less). With no
+   opts this is exactly the resolution it has always been. */
+function resolveConquest(civ, targetId, roll, opts) {
+  if (!civ || civ.extinct) return null;
+  const defender0 = civForPlanet(targetId);
+  if (defender0 && defender0.id === civ.id) return null;
+  const r = roll === undefined ? drakeRng() : roll;
+  const S = conquestStrengths(civ, targetId, r);
+  const defender = S.defender, recapture = S.recapture;
+  const atk = S.atk * (opts && opts.atkMult ? opts.atkMult : 1);
+  const def = S.def * (opts && opts.defMult ? opts.defMult : 1);
+  const casA = opts && opts.casMultAtk ? opts.casMultAtk : 1;
+  const casD = opts && opts.casMultDef ? opts.casMultDef : 1;
+  const attackerWins = opts && opts.concede === "attacker" ? false
+    : opts && opts.concede === "defender" ? true : atk > def;
   // The war record is counted before the banners move (v19):
   // casualties are the people each side loses from its own
   // rolls in this resolution, winners lightly, losers heavily.
   const defColony = defender && defender.homePlanetId !== targetId ? defender.colonies.find(c => c.planetId === targetId) : null;
   const planet = findWorld(targetId);
-  if (atk > def) {
-    const atkCas = Math.round(securityPop(civ) * 0.04);
-    const defCas = defender ? Math.round((defender.homePlanetId === targetId ? defender.pop : (defColony ? defColony.pop : 0)) * 0.5) : 0;
+  if (attackerWins) {
+    const atkCas = Math.round(securityPop(civ) * 0.04 * casA);
+    const defCas = defender ? Math.round((defender.homePlanetId === targetId ? defender.pop : (defColony ? defColony.pop : 0)) * 0.5 * casD) : 0;
     if (recapture) {
       transferInfra(defender, civ, targetId);
       const homePop = defender.pop;
@@ -6429,7 +6467,7 @@ function resolveConquest(civ, targetId, roll) {
       civ.compliance = drakeClamp100(civ.compliance - 4);
       raiseBanner(planet, civ, { silent: true });
       drakeEvent(civ.name + " recaptures " + worldName(targetId) + ": the breakaway ends, its fleet stands down, and its people are home again under one banner.", true);
-      noteWar(civ, defender, true, atkCas, Math.round(homePop * 0.1));
+      noteWar(civ, defender, true, atkCas, Math.round(homePop * 0.1 * casD));
       persistCivs();
       if (typeof syncProgress === "function") syncProgress();
       return "recapture";
@@ -6473,7 +6511,7 @@ function resolveConquest(civ, targetId, roll) {
   civ.tension = Math.min(100, civ.tension + 10);
   if (defender) defender.tension = Math.min(100, defender.tension + 15);
   drakeEvent(worldName(targetId) + " holds against the fleet of " + civ.name + ". The conquest fails, and the failure is remembered on both sides.", true);
-  noteWar(civ, defender, false, Math.round(securityPop(civ) * 0.08), defender ? Math.round(securityPop(defender) * 0.03) : 0);
+  noteWar(civ, defender, false, Math.round(securityPop(civ) * 0.08 * casA), defender ? Math.round(securityPop(defender) * 0.03 * casD) : 0);
   persistCivs();
   return "defender";
 }
@@ -7617,28 +7655,47 @@ function featureLinesHTML(civ, planetId) {
   h += line((civ.laserTier || 1) >= 2 ? "Planetary Laser" : "Orbital Laser", lz, extra);
   return h;
 }
+/* The planet card's Open dropdown (v21, GUI pass 4.10): the
+   feature surfaces live behind ONE dropdown on the card, not
+   a farm of buttons. The legacy buttons stay in the DOM
+   (hidden, in the card's farm span) with their handlers and
+   labels untouched; the dropdown mirrors their availability
+   and fires the same handlers, so refusal text and behavior
+   are the features' own. */
+function syncPlanetOpenSel(entries) {
+  const sel = document.getElementById("planetOpenSel");
+  if (!sel) return;
+  sel.innerHTML = "<option value=''>Choose a surface...</option>" + entries.map(en =>
+    "<option value='" + en.id + "'>" + en.label + "</option>").join("");
+  sel.value = "";
+}
 function renderFeatureButtons(p) {
   const ids = ["accelBtn", "shipyardBtn", "xenoBtn", "contactBtn", "laserBtn", "workshopBtn"];
   const els = {};
   for (const id of ids) { els[id] = document.getElementById(id); if (els[id]) els[id].style.display = "none"; }
-  if (!p) return;
-  const show = (id, label) => { const e = els[id]; if (e) { e.style.display = ""; e.textContent = label; } };
+  if (!p) { syncPlanetOpenSel([]); return; }
+  const entries = [];
+  const show = (id, label) => {
+    const e = els[id]; if (e) { e.style.display = ""; e.textContent = label; }
+    if (id !== "contactBtn") entries.push({ id, label });
+  };
   // The Workshop (v18) belongs to the species line, not only to
   // a founded civ: it opens the revolution the species turns
   // Curious, long before any founding.
   const wtech = techForPlanet(p.id);
   if (wtech && wtech.level >= 1) show("workshopBtn", "Workshop");
   const civ = civForPlanet(p.id);
-  if (!civ || civ.extinct) return;
+  if (!civ || civ.extinct) { syncPlanetOpenSel(entries); return; }
   show("accelBtn", "Particle Accelerator");
   const sy = featureState(civ, p.id, "shipyard");
-  show("shipyardBtn", "Orbital Shipyard" + (sy.active ? ": On" : ""));
+  show("shipyardBtn", "Orbital Shipyard" + (sy.active ? ": On" : "") + (sy.ok ? "" : " (needs: " + sy.reason + ")"));
   const xe = featureState(civ, p.id, "xeno");
-  show("xenoBtn", "Xenolinguistics Array" + (xe.active ? ": On" : ""));
+  show("xenoBtn", "Xenolinguistics Array" + (xe.active ? ": On" : "") + (xe.ok ? "" : " (needs: " + xe.reason + ")"));
   if (xe.active) show("contactBtn", contactArm === civ.id ? "Signaling: choose a world" : "Signal a World");
   const lz = featureState(civ, p.id, "laser");
   show("laserBtn", ((civ.laserTier || 1) >= 2 ? "Planetary Laser" : "Orbital Laser") +
-    (laserArm === p.id ? ": Targeting" : "") + (lz.overheated ? " (overheated)" : ""));
+    (laserArm === p.id ? ": Targeting" : "") + (lz.overheated ? " (overheated)" : "") + (lz.ok ? "" : " (needs: " + lz.reason + ")"));
+  syncPlanetOpenSel(entries);
 }
 
 /* ---------- Dynamic Backgrounds (v17) ----------
@@ -9610,6 +9667,101 @@ function applyCosmicStamp(planet, tool) {
   if (typeof syncProgress === "function") syncProgress();
   return changed;
 }
+/* ----- The Ecosphere Score and Card (v21) ----- */
+/* The score beside the Lock-In button: how close this world
+   is to carrying a dawn, and how habitable it is in general.
+   Two parts, one number: (a) the seven sentience factors as
+   a locked-in fraction, worth 60 of the 100; (b) general
+   habitability, worth 40: niche breadth across vegetation
+   and creature niches, climate diversity, water presence,
+   and foliage cover, each an equal fifth of its part.
+   CRITICAL WARNINGS name what is missing and what it blocks:
+   no fresh pool, fewer than two climates, no mature trees,
+   creature or plant niches below the sentience line, or no
+   living creatures. They ride the card AND flag the score
+   line itself, and they are computed before any lock-in
+   confirm, so the player sees them before the second click. */
+function ecosphereReport(planetId) {
+  const scene = sceneForPlanet(planetId);
+  const conds = sentienceConditions(scene);
+  const byId = {};
+  for (const c of conds) byId[c.id] = c;
+  const met = conds.filter(c => c.ok).length;
+  const frac = met / conds.length;
+  const ws = nicheWorldState(scene.bodies, scene.trees, scene.creatures);
+  const creatureFilled = NICHES.filter(n => scene.creatures.some(c => c.kind !== "sentient" && c.niche === n.id)).length;
+  const plantFilled = PLANT_NICHES.filter(n => scene.trees.some(t => t.kind === n.id)).length;
+  const climates = climateSetOf(scene);
+  const water = ws.freshPools > 0 ? 1 : ws.stagnantPools > 0 ? 0.4 : 0;
+  const foliage = Math.min(1, (scene.trees || []).length / 10);
+  const habitability = (creatureFilled / NICHES.length + plantFilled / PLANT_NICHES.length +
+    climates.size / Object.keys(CLIMATES).length + water + foliage) / 5;
+  const score = Math.round(100 * (0.6 * frac + 0.4 * habitability));
+  const warnings = [];
+  if (!byId["fresh-pool"].ok) warnings.push({ id: "fresh-pool", text: "No fresh pool: creatures cannot drink and the dawn cannot come. Paint water and let it settle fresh." });
+  if (climates.size < 2) warnings.push({ id: "climates", text: "Fewer than 2 climates: the world is one-note, and the dawn needs 3. Raise and lower land until altitude bands form." });
+  if (!byId["trees"].ok && byId["trees"].have === 0) warnings.push({ id: "trees", text: "No mature trees: there is no shelter and no canopy, and the dawn needs 3 mature trees. Plant seeds and let them grow." });
+  if (!byId["creature-niches"].ok) warnings.push({ id: "creature-niches", text: "Creature niches below the sentience line: " + byId["creature-niches"].have + " of " + SENTIENCE_RULES.creatureNiches + " needed filled. A dawn cannot come until the Chain of Life fills out." });
+  if (!byId["plant-niches"].ok) warnings.push({ id: "plant-niches", text: "Plant niches below the sentience line: " + byId["plant-niches"].have + " of " + SENTIENCE_RULES.plantNiches + " needed filled. The Fruits of Life must take root before a dawn." });
+  if (byId["creatures"].have === 0) warnings.push({ id: "creatures", text: "No living creatures: nothing can evolve here, and the dawn needs " + SENTIENCE_RULES.creatures + " living creatures. Life must dawn in the small before it dawns in the great." });
+  const groups = {
+    environments: [
+      { label: "Fresh pools", count: ws.freshPools, filled: ws.freshPools > 0 },
+      { label: "Stagnant pools", count: ws.stagnantPools, filled: ws.stagnantPools > 0 },
+      { label: "Soil patches", count: ws.soilPatches, filled: ws.soilPatches > 0 },
+      { label: "Remains", count: ws.remains, filled: ws.remains > 0 },
+      { label: "Mature trees", count: ws.matureTrees, filled: ws.matureTrees > 0 },
+      { label: "Living creatures", count: scene.creatures.length, filled: scene.creatures.length > 0 }
+    ],
+    climates: Object.keys(CLIMATES).map(id => ({ label: CLIMATES[id].name, count: climates.has(id) ? 1 : 0, filled: climates.has(id) })),
+    plants: PLANT_NICHES.map(n => ({ label: n.name, count: scene.trees.filter(t => t.kind === n.id).length, filled: scene.trees.some(t => t.kind === n.id) })),
+    creatures: NICHES.map(n => ({ label: n.name, count: scene.creatures.filter(c => c.kind !== "sentient" && c.niche === n.id).length, filled: scene.creatures.some(c => c.kind !== "sentient" && c.niche === n.id) }))
+  };
+  return { planetId, score, frac, met, total: conds.length, habitability, warnings, groups,
+           creatureFilled, plantFilled, climates: climates.size };
+}
+function ecosphereCardHTML(planetId, precomputed) {
+  const rep = precomputed || ecosphereReport(planetId);
+  const row = e => "<div class='ms" + (e.filled ? " done" : "") + "'><b>" + (e.filled ? "Present" : "Missing") + "</b> " + e.label + " - " + e.count + "</div>";
+  let h = "<h4>Environments</h4>" + rep.groups.environments.map(row).join("");
+  h += "<h4>Climates</h4>" + rep.groups.climates.map(row).join("");
+  h += "<h4>Vegetation niches (" + rep.plantFilled + " of " + PLANT_NICHES.length + " filled)</h4>" + rep.groups.plants.map(row).join("");
+  h += "<h4>Creature niches (" + rep.creatureFilled + " of " + NICHES.length + " filled)</h4>" + rep.groups.creatures.map(row).join("");
+  return h;
+}
+/* The card's ecosphere block: the score beside the Lock-In
+   button, the critical flag on the score line itself, the
+   warnings in full, and the grouped qualities card. Also
+   keeps the card's ONE primary action: exactly one element
+   carries the primary treatment at a time. */
+function renderEcosphereCard(p) {
+  const scoreEl = document.getElementById("ecoScoreLine");
+  const flagEl = document.getElementById("ecoWarnFlag");
+  const warnEl = document.getElementById("ecoWarnings");
+  const cardEl = document.getElementById("ecoCard");
+  const enterBtn = document.getElementById("enterSurfaceBtn");
+  const lockBtn = document.getElementById("lockEcoBtn");
+  if (!scoreEl) return;
+  // The card is a report, not an interaction: the climate
+  // derivation it reads samples the heightfield, whose lazy
+  // point extension would otherwise restamp the live terrain
+  // as a side effect of merely LOOKING at the card. Snapshot
+  // the point count and put back any points the read grew.
+  const pts = terrain && terrain.pts;
+  const ptsLen = pts ? pts.length : 0;
+  const rep = ecosphereReport(p.id);
+  scoreEl.textContent = "Ecosphere score: " + rep.score + "/100 (" + rep.met + " of " + rep.total + " dawn factors locked in)";
+  flagEl.textContent = rep.warnings.length ? "⚠ " + rep.warnings.length + " critical gap" + (rep.warnings.length > 1 ? "s" : "") : "";
+  warnEl.innerHTML = rep.warnings.map(w => "<div class='eco-warn'>⚠ " + w.text + "</div>").join("");
+  cardEl.innerHTML = ecosphereCardHTML(p.id, rep);
+  if (pts && pts.length > ptsLen) pts.length = ptsLen;
+  if (enterBtn) {
+    enterBtn.style.display = p.ecosphereLocked ? "" : "none";
+    if (p.ecosphereLocked) enterBtn.classList.add("primary-action"); else enterBtn.classList.remove("primary-action");
+  }
+  if (lockBtn) { if (!p.ecosphereLocked) lockBtn.classList.add("primary-action"); else lockBtn.classList.remove("primary-action"); }
+}
+
 function renderPlanetInfo() {
   const text = document.getElementById("planetInfoText");
   if (!text) return;
@@ -9623,6 +9775,13 @@ function renderPlanetInfo() {
     if (btn) btn.style.display = "none";
     if (lockBtn) lockBtn.style.display = "none";
     renderFeatureButtons(null);
+    // A star has no ecosphere: the card's eco block hides.
+    for (const id of ["ecoScoreLine", "ecoWarnFlag", "ecoWarnings", "ecoCard"]) {
+      const el = document.getElementById(id);
+      if (el) { el.textContent = ""; el.innerHTML = ""; }
+    }
+    const eb = document.getElementById("enterSurfaceBtn");
+    if (eb) eb.style.display = "none";
     renderSentiencePanel();
     renderDrakePanel();
     return;
@@ -9654,6 +9813,7 @@ function renderPlanetInfo() {
     lockBtn.textContent = lockConfirmId === p.id ? "Confirm lock-in: this cannot be undone" : "Lock In Ecosphere";
   }
   if (btn) btn.style.display = p.id === "home" ? "none" : "";
+  renderEcosphereCard(p);
   renderFeatureButtons(p);
   renderSentiencePanel();
   renderDrakePanel();
@@ -9725,6 +9885,10 @@ function stepPlanetary(dt) {
   // Drake (v14): civilizations fly, trade, fight, and endure,
   // and the sky over them needs tending.
   stepDrake(dt);
+  // The Battle Spectacle (v21): a staged battle plays out
+  // here, on Planetary time, and its debris outlives it.
+  stepBattle(dt);
+  stepSpaceDebris(dt);
 }
 function drawPlanetary() {
   // The starfield is a pre-rendered layer (v17): its density and
@@ -9789,6 +9953,9 @@ function drawPlanetary() {
   // Drake (v14): trade threads, ships, anomalies, and comets
   // share the same sky as the worlds.
   drawDrakeSpace(layout);
+  // The Battle Spectacle (v21): the staged fight and its
+  // debris draw over the same sky.
+  drawBattle(ctx);
   drawFlashes();
   endCamera();
 }
@@ -10689,19 +10856,19 @@ function loop(t) {
   if (view !== "accelerator" && view !== "workshop") drawBrushRing();   // the cursor's footprint rides on top of every view (v16)
   if ((frame++ & 7) === 0) {
     if (view === "particle") ui.hud.textContent = particles.length + " particles - " + Math.round(fps) + " fps - " +
-      stats.collisions + " collisions - " + stats.annihilations + " annihilations - " + points() + " pts";
+      stats.collisions + " collisions - " + stats.annihilations + " annihilations";
     else if (view === "molecular") ui.hud.textContent = atoms.length + " atoms - " + bonds.length + " bonds - " +
-      life.moleculesBuilt + " molecules built - " + Math.round(fps) + " fps - " + points() + " pts";
+      life.moleculesBuilt + " molecules built - " + Math.round(fps) + " fps";
     else if (view === "cellular") { const pc = playerCell(); ui.hud.textContent = cells.length + " cells - " + cellFood.length + " food - " +
       (pc ? "your cell: mass " + Math.round(pc.mass) + ", " + cellMeta.evo + " evolution pts - " : "") +
-      Math.round(fps) + " fps - " + points() + " pts"; }
+      Math.round(fps) + " fps"; }
     else if (view === "macro") ui.hud.textContent = bodies.length + " bodies - " + trees.length + " trees - " + creatures.length + " creatures - " +
       "wind " + (windSpeedOf(weather) < 0.08 ? "calm" : (windDirXOf(weather) >= 0 ? "→" : "←")) + " " + windStrengthWord(weather).toLowerCase() + " - " +
-      life.bodiesBroken + " broken - " + Math.round(fps) + " fps - " + points() + " pts";
+      life.bodiesBroken + " broken - " + Math.round(fps) + " fps";
     else if (view === "planetary") ui.hud.textContent = planets.length + (planets.length === 1 ? " planet" : " planets") +
       (moons.length ? " - " + moons.length + (moons.length === 1 ? " moon" : " moons") : "") +
       (seeds.length ? " - " + seeds.length + (seeds.length === 1 ? " seed" : " seeds") + " flying" : "") +
-      " - " + currentPlanet().name + " selected - " + Math.round(fps) + " fps - " + points() + " pts";
+      " - " + currentPlanet().name + " selected - " + Math.round(fps) + " fps";
     else if (view === "accelerator") ui.hud.textContent = "Particle Accelerator - " +
       (accelSession && accelSession.cooldown > 0 ? "ring cycling " + Math.ceil(accelSession.cooldown / 60) + "s" : "ring ready") +
       " - " + hiddenUnlocked.size + " hidden revealed this sitting - " + Math.round(fps) + " fps";
@@ -10709,7 +10876,7 @@ function loop(t) {
       (wsSession ? wsSession.parts.length + " parts on the bench" : "no bench open") +
       " - " + Math.round(fps) + " fps";
     else ui.hud.textContent = qparts.length + " quantum pieces - " + life.quantumBuilt + " combined - " +
-      Math.round(fps) + " fps - " + points() + " pts";
+      Math.round(fps) + " fps";
     if (view === "macro") { updateTerrainReadout(); syncPlaneSlider(); }
   }
   requestAnimationFrame(loop);
@@ -11277,6 +11444,7 @@ function updateReadout() {
   const item = currentItem();
   ui.curGlyph.textContent = item.glyph; ui.curGlyph.style.color = item.color;
   ui.curName.textContent = item.name;
+  updateToolReadout();
 }
 function buildBankCats() {
   const cur = ui.bankCat.value;
@@ -11369,6 +11537,128 @@ function switchView(v, silent) {
   // and finishes the story.
   if (storyMode && v === "planetary" && story.planetaryUnlocked && !story.epilogueDone &&
       typeof completeEpilogue === "function") completeEpilogue();
+  // The GUI pass (v21): every view change re-runs the strip
+  // matrix, the mode tag, the tool readout, and the
+  // screen-reader view summary, so the chrome always agrees
+  // with the view on stage.
+  applyStripMatrix();
+  updateModeTag();
+  updateToolReadout();
+  updateSrSummary();
+}
+
+/* ----- The GUI structural pass (v21) -----
+   The control strip is three groups: HAND (what you hold,
+   every view), WORLD (the view's own physics, a few primary
+   sliders per view), and LENS (how you look, every view).
+   The per-view visibility matrix is DATA: which World
+   sliders are primary in each view, and which ride behind
+   the World settings disclosure. A slider a view never reads
+   never renders there. The Accelerator and the Workshop are
+   focused instruments: their strips are empty and the sheet
+   on stage is the whole interface. */
+const STRIP_MATRIX = {
+  quantum:     { world: ["gravity", "temp", "timescale"], extra: ["sol", "brush"] },
+  particle:    { world: ["electro", "temp", "timescale"], extra: ["gravity", "sol", "brush"] },
+  molecular:   { world: ["temp", "timescale", "brush"], extra: ["gravity", "electro", "sol"] },
+  cellular:    { world: ["sol", "timescale", "brush"], extra: ["gravity", "electro", "temp"] },
+  macro:       { world: ["gravity", "temp", "timescale"], extra: ["electro", "sol", "brush"] },
+  planetary:   { world: ["timescale", "brush"], extra: ["gravity", "electro", "temp", "sol"] },
+  accelerator: { world: [], extra: [] },
+  workshop:    { world: [], extra: [] }
+};
+const STRIP_SLIDERS = { gravity: "grpGravity", electro: "electroGrp", temp: "grpTemp", sol: "grpSol", timescale: "grpTimescale", brush: "grpBrush" };
+const STRIP_CLEAR_VIEWS = ["quantum", "particle", "molecular", "cellular", "macro"];
+let worldMoreOpen = false;
+function applyStripMatrix() {
+  const m = STRIP_MATRIX[view] || STRIP_MATRIX.macro;
+  for (const key of Object.keys(STRIP_SLIDERS)) {
+    const el = ui[STRIP_SLIDERS[key]];
+    if (!el) continue;
+    // Electromagnetism is Atomic's own slider: it renders
+    // there and nowhere else, whatever the matrix says.
+    if (key === "electro") { el.style.display = view === "particle" ? "" : "none"; continue; }
+    // In Story the Sol slider does not render at all: the
+    // star is the story's to move, and the goal card says so.
+    if (key === "sol" && storyMode) { el.style.display = "none"; continue; }
+    if (m.world.includes(key)) el.style.display = "";
+    else if (m.extra.includes(key)) el.style.display = worldMoreOpen ? "" : "none";
+    else el.style.display = "none";
+  }
+  if (ui.grpWorldMore) ui.grpWorldMore.style.display = m.extra.length ? "" : "none";
+  if (ui.stripWorld) ui.stripWorld.style.display = (m.world.length || m.extra.length) ? "" : "none";
+  // Clear lives in the Hand group, in exactly the views that
+  // own a clearable scene. It never renders in Planetary,
+  // where Clear used to fall through and clear Macro's world.
+  if (ui.grpClear) ui.grpClear.style.display = STRIP_CLEAR_VIEWS.includes(view) ? "" : "none";
+  if (ui.worldMoreBtn) ui.worldMoreBtn.textContent = worldMoreOpen ? "Fewer world settings" : "World settings";
+}
+/* The header's mode tag: the mode and, in Story, the phase
+   you are in. Points never ride the header; they live in
+   the Journey panel, where they are explained. */
+function updateModeTag() {
+  if (!ui.modeTag) return;
+  if (!storyMode) { ui.modeTag.textContent = "SANDBOX"; return; }
+  const phaseName = story.phase === 4 && !(story.cell && story.cell.emerged) ? "Cellular" : (PHASE_NAMES[story.phase] || "Story");
+  ui.modeTag.textContent = "STORY: " + phaseName.toUpperCase();
+}
+/* The tool readout: one line under the strip saying what the
+   tool in hand does HERE: its reach, its limit, its refusal.
+   The ring shows the reach; the line names it. */
+function updateToolReadout() {
+  const el = ui.toolReadout;
+  if (!el) return;
+  const tool = activeTool(view);
+  const r = Math.round(brushRadiusFor(view));
+  let line = "";
+  if (tool === "brush") {
+    const item = currentItem();
+    line = "Brush: " + (item ? item.name : "nothing selected") + ", radius " + r + ". Click or drag to paint; hold Shift for a straight line.";
+  } else if (tool === "navigate") {
+    line = "Navigate: drag to pan this view. Double-click empty space to reset the camera.";
+  } else if (tool === "grab") {
+    line = view === "macro"
+      ? "Grab: reach " + r + ". Bodies over " + GRAB_BODY_MASS + " mass are too heavy to lift; living creatures and trees refuse the hand entirely."
+      : "Grab: reach " + r + ". Click a body to lift it, drag to carry, release to set it down.";
+  } else if (tool === "gust") {
+    line = "Gust: reach " + r + ". Click to push the air; the wind takes light bodies and leaves heavy ones.";
+  } else if (tool === "remove") {
+    line = view === "planetary" ? "Remove: refuses civilization home worlds."
+      : view === "cellular" ? "Remove: refuses your own cell."
+      : view === "macro" ? "Remove: reach " + r + ". Refuses sentient beings."
+      : "Remove: reach " + r + ". Click a body to take it out of the world.";
+  } else if (tool === "raiseland") {
+    line = "Raise Land: raises the terrain under the brush and dries what it lifts clear of the water.";
+  } else if (tool === "lowerland") {
+    line = "Lower Land: lowers the terrain under the brush; what sinks below the waterline floods.";
+  } else if (tool === "uproot") {
+    line = "Uproot: reach 32. Tears out trees and shrubs whole, so the seed chooses again.";
+  } else if (tool === "scrub") {
+    line = "Scrub: clears phenomena and loose energy where you point.";
+  }
+  el.textContent = line;
+}
+/* Accessibility (v21, GUI pass 4.17): the caption queue is
+   mirrored into a polite live region, and every view change
+   posts a one-line summary for screen readers. */
+function updateSrSummary() {
+  const el = ui.srViewSummary;
+  if (!el) return;
+  const name = ZOOM_LABELS[view] || (view[0].toUpperCase() + view.slice(1));
+  let counts = "";
+  if (view === "quantum") counts = qparts.length + " quantum particles";
+  else if (view === "particle") counts = particles.length + " particles";
+  else if (view === "molecular") counts = atoms.length + " atoms, " + bonds.length + " bonds";
+  else if (view === "cellular") counts = cells.length + " cells in the medium";
+  else if (view === "macro") counts = bodies.length + " bodies, " + creatures.length + " creatures";
+  else if (view === "planetary") counts = planets.length + " worlds, " + civs.filter(c => !c.extinct).length + " living civilizations";
+  el.textContent = name + " view. " + counts + ".";
+}
+/* The Field Manual's sections, one at a time (GUI pass 4.4). */
+function showManualSection(key) {
+  const secs = document.querySelectorAll(".manual-section");
+  for (const sec of secs) sec.hidden = sec.getAttribute("data-manual") !== key;
+  if (ui.manualSel && ui.manualSel.value !== key) ui.manualSel.value = key;
 }
 ui.viewSel.addEventListener("change", () => {
   // In Story the dropdown is the epilogue's second door (Macro and
@@ -11485,6 +11775,7 @@ function syncLabels() {
   if (typeof updateSolUI === "function") updateSolUI();
 }
 ["gravity","electro","temp","timescale","brush"].forEach(id => ui[id].addEventListener("input", syncLabels));
+ui.brush.addEventListener("input", () => updateToolReadout());
 /* The Sol slider drives the star in Freeplay only. In Story it is
    disabled (updateSolUI), and this handler refuses regardless:
    the Story star moves only from Planetary view. */
@@ -11503,6 +11794,36 @@ ui.clearBtn.addEventListener("click", () => {
   else { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; weather = freshWeather(); terrain = freshTerrain(); }
   flashes = []; stats = freshStats(); showToast("Sandbox cleared");
 });
+/* The GUI pass wiring (v21): the World settings disclosure,
+   the Quality setting (chosen here, rendered by the texture
+   pass it belongs to), the Field Manual's section dropdown,
+   the planet card's Open dropdown and Enter Surface button,
+   and the battle panel's three controls. */
+if (ui.worldMoreBtn) ui.worldMoreBtn.addEventListener("click", () => { worldMoreOpen = !worldMoreOpen; applyStripMatrix(); });
+if (ui.qualitySel) {
+  try { ui.qualitySel.value = localStorage.getItem("hwgame_quality") || "auto"; } catch (e) { /* storage off */ }
+  ui.qualitySel.addEventListener("change", () => {
+    try { localStorage.setItem("hwgame_quality", ui.qualitySel.value); } catch (e) { /* storage off */ }
+  });
+}
+if (ui.manualSel) ui.manualSel.addEventListener("change", () => showManualSection(ui.manualSel.value));
+if (ui.planetOpenSel) ui.planetOpenSel.addEventListener("change", () => {
+  const id = ui.planetOpenSel.value;
+  ui.planetOpenSel.value = "";
+  if (!id) return;
+  const b = document.getElementById(id);
+  if (b && b.click) b.click();
+});
+const enterSurfaceBtnEl = document.getElementById("enterSurfaceBtn");
+if (enterSurfaceBtnEl) enterSurfaceBtnEl.addEventListener("click", () => {
+  const p = currentPlanet();
+  if (!p) return;
+  setMacroPlanet(p.id);
+  goToView("macro");
+});
+if (ui.battleInfluence) ui.battleInfluence.addEventListener("change", () => setBattleInfluence(ui.battleInfluence.value));
+if (ui.battlePressBtn) ui.battlePressBtn.addEventListener("click", () => battlePress());
+if (ui.battleWithdrawBtn) ui.battleWithdrawBtn.addEventListener("click", () => battleWithdraw());
 ui.journeyBtn.addEventListener("click", () => { renderJourney(); document.getElementById("journeyPanel").classList.toggle("open"); document.getElementById("profilePanel").classList.remove("open"); });
 ui.profileBtn.addEventListener("click", () => { document.getElementById("profilePanel").classList.toggle("open"); document.getElementById("journeyPanel").classList.remove("open"); });
 document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => document.getElementById(b.dataset.close).classList.remove("open")));
@@ -13872,6 +14193,498 @@ function noteWar(attacker, defender, attackerWon, atkCas, defCas) {
   }
 }
 
+/* ----- The Battle Spectacle (v21) ----- */
+/* Conquests and swarm wars used to resolve the instant the
+   strength math landed. Now, when the presentation is armed
+   (the live page; tests arm it explicitly), the resolution
+   STAGES as a visible fleet battle in Planetary view and the
+   math lands when the battle does. Outcome integrity is the
+   contract: the battle's result equals resolveConquest /
+   resolveSwarmWar on the roll drawn at staging, unless the
+   player's levers change it through the documented opts.
+   The visuals distribute the outcome across the fight; they
+   never contradict it. Damage the visuals show is real in
+   one place that matters: surviving designs carry wear home
+   on their persisted design state, and new hulls of a worn
+   class launch thinner (makeShip reads design.wear).
+   Rogue raids are continuous pressure, not a resolution
+   moment, so they stage no battle of their own; a raid's
+   world changes hands only through a conquest, and that
+   conquest stages here like any other. */
+const BATTLE_RULES = {
+  duration: 24,        // battle-seconds, warp-in to resolution
+  timeScale: 0.5,      // the battle clock runs at half speed: presentation slows so the fight can be watched and the levers reached
+  maxShipsPerSide: 9,  // display cap; overflow folds into reinforced squadrons (hull strength scales, the count does not)
+  pressMult: 1.3,      // Press: the backed side's strength is multiplied by this at resolution
+  pressCasMult: 1.5,   // Press: BOTH sides' casualty counts are multiplied by this (it deals and takes more)
+  withdrawLossMult: 0.4, // Withdraw: the conceding side's casualty count is multiplied by this (the fleet is saved)
+  debrisLife: 90,      // seconds a debris field lingers in orbit after a battle
+  loserDps: 0.028,     // fraction of the projected loser's fleet hull lost per battle-second in the exchange
+  winnerDps: 0.010,    // the same, for the projected winner: winning a battle still costs hull
+  batteryDps: 0.006,   // extra fraction per battle-second ground batteries deal to the attacker, scaled by built infrastructure
+  shieldFrac: 0.35,    // a stage 3+ world raises a shield worth this fraction of its defending fleet's hull
+  laserPeriod: 2.2,    // battle-seconds between defensive laser shots
+  laserChunk: 0.10     // fraction of the target hull one laser shot takes
+};
+let battle = null;               // the one staged battle, or null
+let battleSeq = 0;
+let spaceDebris = [];            // {planetId, ox, oy, life, seed}: wreckage that outlives its battle
+let battlePresentation = (typeof location !== "undefined" && /^https?:$/.test(location.protocol || ""));
+function setBattlePresentation(v) { battlePresentation = !!v; }
+function activeBattle() { return battle; }
+/* A design to draw and fight with: the civ's real class
+   design when it has one, a plain display fallback when it
+   does not (never written back into the civ's designs). */
+function battleDesignFor(civ, cls) {
+  const d = civ && civ.designs && civ.designs.classes ? civ.designs.classes[cls] : null;
+  if (d) return { design: d, real: true };
+  return { design: { cls, name: cls, durability: 40, speed: 1, stage: 1 }, real: false };
+}
+/* Formation slots in facing space (the fleet faces +x; the
+   defender's fleet is mirrored at placement). Doctrine
+   shapes the array: Govern wedges and presses, Guide holds
+   a deep screen, the unchosen fly a plain line. */
+function formationSlot(civ, cls, idx) {
+  const order = civ ? civ.order : null;
+  if (cls === "warship") {
+    if (order === "govern") return [{ x: 30, y: 0 }, { x: 15, y: -15 }, { x: 15, y: 15 }, { x: 2, y: -28 }, { x: 2, y: 28 }][idx % 5];
+    if (order === "guide") return [{ x: 6, y: -36 }, { x: 11, y: -18 }, { x: 13, y: 0 }, { x: 11, y: 18 }, { x: 6, y: 36 }][idx % 5];
+    return { x: 14, y: (idx - 2) * 11 };
+  }
+  if (cls === "scout") {
+    if (order === "govern") return idx % 2 ? { x: 42, y: 32 } : { x: 42, y: -32 };
+    if (order === "guide") return idx % 2 ? { x: 22, y: 46 } : { x: 22, y: -46 };
+    return idx % 2 ? { x: 26, y: 28 } : { x: 26, y: -28 };
+  }
+  // The protected core: haulers and colony ships.
+  if (order === "guide") return idx % 2 ? { x: -34, y: 9 } : { x: -34, y: -7 };
+  if (order === "govern") return idx % 2 ? { x: -20, y: 11 } : { x: -20, y: -9 };
+  return idx % 2 ? { x: -16, y: 9 } : { x: -16, y: -7 };
+}
+/* One side's displayed fleet: warships by war tier in the
+   vanguard, two scouts on the screen, a hauler and a colony
+   ship in the core, capped with squadron aggregation. */
+function battleFleetFor(civ, side) {
+  const ships = [];
+  if (!civ) return ships;
+  const plan = [];
+  const war = Math.max(2, Math.min(5, 1 + (civ.warTier || 0)));
+  for (let i = 0; i < war; i++) plan.push("warship");
+  plan.push("scout", "scout", "hauler", "colony");
+  let mult = 1, list = plan;
+  if (plan.length > BATTLE_RULES.maxShipsPerSide) {
+    mult = plan.length / BATTLE_RULES.maxShipsPerSide;
+    list = plan.slice(0, BATTLE_RULES.maxShipsPerSide);
+  }
+  const facing = side === "attacker" ? 1 : -1;
+  const anchorX = side === "attacker" ? -104 : 40;
+  const counts = {};
+  for (const cls of list) {
+    const idx = counts[cls] || 0; counts[cls] = idx + 1;
+    const got = battleDesignFor(civ, cls);
+    const d = got.design;
+    const worn = Math.max(5, Math.round((d.durability || 40) * (1 - (d.wear || 0))));
+    const hp = Math.max(5, Math.round(worn * mult));
+    const slot = formationSlot(civ, cls, idx);
+    ships.push({ side, cls, real: got.real, hp, hpMax: hp, alive: true, vent: 0,
+      slotX: anchorX + facing * slot.x, slotY: slot.y,
+      ox: anchorX + facing * (slot.x - 170), oy: slot.y * 1.6, wob: (idx * 1.7 + slot.y) % 6.28 });
+  }
+  return ships;
+}
+function battleCaption(key, msg) {
+  if (!battle || battle.captions[key]) return;
+  battle.captions[key] = 1;
+  showToast(msg);
+}
+/* Stage a battle. Returns the battle, or null when one is
+   already running or the attacker cannot fight. The roll is
+   drawn here, once, and the resolution at the end spends
+   exactly that roll: staging changes nothing about the math. */
+function beginBattle(kind, attacker, planetId, defender, roll) {
+  if (battle || !attacker || attacker.extinct) return null;
+  const r = roll === undefined ? drakeRng() : roll;
+  let baseAtk = 0, baseDef = 0;
+  if (kind === "swarm") {
+    if (!defender) return null;
+    const SS = swarmStrengths(attacker, defender, r);
+    baseAtk = SS.atk; baseDef = SS.def;
+  } else {
+    const S = conquestStrengths(attacker, planetId, r);
+    baseAtk = S.atk; baseDef = S.def;
+    if (!defender) defender = S.defender;
+  }
+  battle = { id: ++battleSeq, kind, planetId, attackerId: attacker.id,
+    defenderId: defender ? defender.id : null, roll: r, t: 0, phase: "approach",
+    influence: "watch", backedSide: null, pressed: null, withdrawn: null,
+    resolved: false, result: null, baseAtk, baseDef,
+    atkFleet: battleFleetFor(attacker, "attacker"),
+    defFleet: defender ? battleFleetFor(defender, "defender") : [],
+    shieldHp: 0, shieldMax: 0, laserTimer: 0, laserFired: false, batteryOn: false,
+    fx: [], captions: {}, rng: drakeSeededRng("battlefx:" + battleSeq + ":" + attacker.id) };
+  const planet = findWorld(planetId);
+  // A developed world (its civilization at Drake stage 3 or
+  // beyond) fights behind a shield; a young one has none.
+  if (defender && planet && (defender.stage || 1) >= 3) {
+    const tot = battle.defFleet.reduce((a, s) => a + s.hpMax, 0);
+    battle.shieldMax = Math.round(tot * BATTLE_RULES.shieldFrac);
+    battle.shieldHp = battle.shieldMax;
+  }
+  if (defender) {
+    const infra = (defender.infra && defender.infra[planetId]) || {};
+    battle.batteryOn = infraUsed(infra) > 0;
+  }
+  // The camera focuses the contested world ONCE, at staging;
+  // the player's pan and zoom own it from then on.
+  if (view === "planetary" && planet) {
+    const pos = planetOrbitPos(planet, W, H, false);
+    if (pos && isFinite(pos.x) && isFinite(pos.y)) { const cam = camOf("planetary"); cam.fx = pos.x; cam.fy = pos.y; }
+  }
+  battleCaption("start", "Battle over " + worldName(planetId) + ": " + attacker.name +
+    (defender ? " moves on " + defender.name + "." : " moves on an undefended world."));
+  renderBattlePanel();
+  return battle;
+}
+/* The staging gate the resolution call sites use: a battle
+   stages only when the presentation is armed and no battle
+   is already running; otherwise the caller resolves at once,
+   exactly as it always has. */
+function stageBattleFor(kind, attacker, planetId, defender, roll) {
+  if (!battlePresentation || battle) return null;
+  return beginBattle(kind, attacker, planetId, defender, roll);
+}
+/* Who a fleet shoots at, per its doctrine and its Tech
+   Score: Govern breaks the screen and then hunts the core;
+   Guide and the unchosen focus the weakest hull. A high Tech
+   Score concentrates the fire on one hull at a time; a low
+   one splits it across two. */
+function battleTargets(fleet, civ) {
+  const aliveShips = fleet.filter(s => s.alive);
+  if (!aliveShips.length) return [];
+  const excess = civ ? Math.max(0, techScoreOf(civ.tech) - (civ.techBaseline || 0)) : 0;
+  const n = excess >= 25 ? 1 : 2;
+  let pool;
+  if (civ && civ.order === "govern") {
+    const screen = aliveShips.filter(s => s.cls === "warship");
+    pool = (screen.length ? screen : aliveShips).slice().sort((a, b2) => a.hp - b2.hp);
+  } else {
+    pool = aliveShips.slice().sort((a, b2) => a.hp - b2.hp);
+  }
+  return pool.slice(0, n);
+}
+function battleKillShip(b, s) {
+  s.alive = false; s.hp = 0;
+  b.fx.push({ kind: "burst", x: s.ox, y: s.oy, life: 1 });
+  spaceDebris.push({ planetId: b.planetId, ox: s.ox, oy: s.oy, life: BATTLE_RULES.debrisLife, seed: b.rng() * 6.28 });
+  battleCaption("firstkill-" + s.side, s.side === "attacker" ? "An attacking hull breaks apart." : "A defending hull breaks apart.");
+}
+function battleDamageFleet(b, fleet, amount, byCiv) {
+  if (amount <= 0) return;
+  const targets = battleTargets(fleet, byCiv);
+  if (!targets.length) return;
+  const each = amount / targets.length;
+  for (const s of targets) {
+    if (!s.alive) continue;
+    s.hp -= each;
+    s.vent = Math.min(1, s.vent + 0.5);
+    b.fx.push({ kind: "hit", x: s.ox, y: s.oy, life: 1 });
+    if (s.hp <= 0) battleKillShip(b, s);
+  }
+}
+/* Damage to the defender passes through the world's shield
+   first: the shield flares, absorbs, and can collapse. */
+function battleHitDefender(b, amount, byCiv) {
+  let rest = amount;
+  if (b.shieldHp > 0) {
+    const absorbed = Math.min(b.shieldHp, rest);
+    b.shieldHp -= absorbed; rest -= absorbed;
+    b.fx.push({ kind: "shield", x: 24, y: 0, life: 1 });
+    if (b.shieldHp <= 0) battleCaption("shielddown", "The shield over " + worldName(b.planetId) + " collapses.");
+  }
+  if (rest > 0) battleDamageFleet(b, b.defFleet, rest, byCiv);
+}
+/* The outcome the fight is distributing, recomputed from
+   the base strengths and the levers pulled so far. */
+function battleProjected(b) {
+  if (b.withdrawn === "attacker") return "defender";
+  if (b.withdrawn === "defender") return "attacker";
+  let atk = b.baseAtk, def = b.baseDef;
+  if (b.pressed === "attacker") atk *= BATTLE_RULES.pressMult;
+  if (b.pressed === "defender") def *= BATTLE_RULES.pressMult;
+  return atk > def ? "attacker" : "defender";
+}
+/* The world's own laser shoots in its defense: real shots
+   through the real laser state (heat and overheat included),
+   at the attacking screen. */
+function battleLaserShot(b) {
+  const defCiv = civs.find(c => c.id === b.defenderId);
+  if (!defCiv) return false;
+  const st = featureState(defCiv, b.planetId, "laser");
+  if (!st.ok) return false;
+  const ls = laserStateFor(defCiv, b.planetId);
+  if (ls.overheated) return false;
+  const targets = b.atkFleet.filter(s => s.alive && (s.cls === "warship" || s.cls === "scout"));
+  if (!targets.length) return false;
+  const t = targets[Math.floor(b.rng() * targets.length)];
+  const cap = laserCapacityFor(defCiv, b.planetId);
+  ls.heat = Math.min(cap, ls.heat + cap * LASER_RULES.cometHeat);
+  if (ls.heat >= cap - 0.001) { ls.heat = cap; ls.overheated = true; }
+  b.fx.push({ kind: "laser", x: t.ox, y: t.oy, life: 1 });
+  t.hp -= t.hpMax * BATTLE_RULES.laserChunk;
+  t.vent = 1;
+  if (t.hp <= 0 && t.alive) battleKillShip(b, t);
+  if (!b.laserFired) { b.laserFired = true; battleCaption("laser", "The laser over " + worldName(b.planetId) + " fires in its defense."); }
+  persistCivs();
+  return true;
+}
+function battleCloseShift(b, s) {
+  if (b.phase !== "press" && b.phase !== "resolution") return 0;
+  if (b.withdrawn === s.side) return 0;
+  const civ = civs.find(c => c.id === (s.side === "attacker" ? b.attackerId : b.defenderId));
+  const pressing = b.pressed === s.side || (civ && civ.order === "govern");
+  return pressing ? (s.side === "attacker" ? 1 : -1) * 16 : 0;
+}
+function stepBattle(dt) {
+  if (!battle) return null;
+  const b = battle;
+  const step = dt * BATTLE_RULES.timeScale;
+  b.t += step;
+  for (const f of b.fx) f.life -= step * 1.6;
+  b.fx = b.fx.filter(f => f.life > 0);
+  if (b.resolved) {
+    if (b.t >= (b.clearAt || 0)) { battle = null; renderBattlePanel(); }
+    return null;
+  }
+  const frac = Math.min(1, b.t / BATTLE_RULES.duration);
+  b.phase = frac < 0.2 ? "approach" : frac < 0.55 ? "exchange" : frac < 0.85 ? "press" : "resolution";
+  if (b.phase === "exchange") battleCaption("exchange", "First exchange over " + worldName(b.planetId) + ".");
+  if (b.phase === "press") {
+    const atkCiv = civs.find(c => c.id === b.attackerId);
+    if (atkCiv && atkCiv.order === "govern") battleCaption("wedge", "The wedge presses in.");
+    else if (battleProjected(b) === "attacker") battleCaption("pressphase", "The attackers press for a decision.");
+    else battleCaption("pressphase", "The defenders press for a decision.");
+  }
+  for (const fleet of [b.atkFleet, b.defFleet]) for (const s of fleet) {
+    if (!s.alive) continue;
+    let tx = s.slotX + battleCloseShift(b, s);
+    if (b.withdrawn === s.side) tx = s.slotX + (s.side === "attacker" ? -70 : 70);
+    s.ox += (tx - s.ox) * Math.min(1, step * 1.5);
+    s.oy += (s.slotY + Math.sin(b.t * 0.7 + s.wob) * 2.2 - s.oy) * Math.min(1, step * 1.5);
+    if (s.vent > 0) s.vent = Math.max(0, s.vent - step * 0.25);
+  }
+  if (frac >= 0.2) {
+    const winner = battleProjected(b);
+    const pressBoost = b.pressed ? BATTLE_RULES.pressCasMult : 1;
+    const atkCiv = civs.find(c => c.id === b.attackerId);
+    const defCiv = civs.find(c => c.id === b.defenderId);
+    const atkTot = b.atkFleet.reduce((a, s) => a + s.hpMax, 0);
+    const defTot = b.defFleet.reduce((a, s) => a + s.hpMax, 0);
+    let dmgAtk = (winner === "attacker" ? BATTLE_RULES.winnerDps : BATTLE_RULES.loserDps) * atkTot * step * pressBoost;
+    let dmgDef = (winner === "defender" ? BATTLE_RULES.winnerDps : BATTLE_RULES.loserDps) * defTot * step * pressBoost;
+    if (b.batteryOn && defCiv) {
+      const used = infraUsed((defCiv.infra && defCiv.infra[b.planetId]) || {});
+      dmgAtk += BATTLE_RULES.batteryDps * atkTot * step * Math.min(1, used / 8);
+      battleCaption("battery", "Ground batteries fire from " + worldName(b.planetId) + ".");
+    }
+    if (b.withdrawn === "attacker") dmgAtk *= 0.3;
+    if (b.withdrawn === "defender") dmgDef *= 0.3;
+    battleDamageFleet(b, b.atkFleet, dmgAtk, defCiv);
+    battleHitDefender(b, dmgDef, atkCiv);
+    b.laserTimer += step;
+    if (b.laserTimer >= BATTLE_RULES.laserPeriod) { b.laserTimer = 0; battleLaserShot(b); }
+  }
+  if (b.t >= BATTLE_RULES.duration) resolveBattle();
+  renderBattlePanel();
+  return b;
+}
+/* The lever contract, translated into resolution opts. */
+function battleOpts(b) {
+  const o = {};
+  if (b.pressed === "attacker") { o.atkMult = BATTLE_RULES.pressMult; o.casMultAtk = BATTLE_RULES.pressCasMult; o.casMultDef = BATTLE_RULES.pressCasMult; }
+  if (b.pressed === "defender") { o.defMult = BATTLE_RULES.pressMult; o.casMultAtk = BATTLE_RULES.pressCasMult; o.casMultDef = BATTLE_RULES.pressCasMult; }
+  if (b.withdrawn === "attacker") { o.concede = "attacker"; o.casMultAtk = BATTLE_RULES.withdrawLossMult; }
+  if (b.withdrawn === "defender") { o.concede = "defender"; o.casMultDef = BATTLE_RULES.withdrawLossMult; }
+  return o;
+}
+/* Survivors carry their damage home: each class design of
+   each fighting civ gains wear from the average damage of
+   the hulls that flew it (the dead count in full when a
+   class lost every hull). Persisted on the design state. */
+function applyBattleWear(b) {
+  for (const pair of [[b.attackerId, b.atkFleet], [b.defenderId, b.defFleet]]) {
+    const civ = civs.find(c => c.id === pair[0]);
+    if (!civ || !civ.designs || !civ.designs.classes) continue;
+    const byCls = {};
+    for (const s of pair[1]) { if (s.real) (byCls[s.cls] = byCls[s.cls] || []).push(s); }
+    for (const cls of Object.keys(byCls)) {
+      const d = civ.designs.classes[cls];
+      if (!d) continue;
+      const group = byCls[cls];
+      const survivors = group.filter(s => s.alive);
+      const base = survivors.length ? survivors : group;
+      const fracLost = base.reduce((a, s) => a + (1 - s.hp / s.hpMax), 0) / base.length;
+      d.wear = Math.min(0.6, (d.wear || 0) + fracLost * 0.5);
+    }
+  }
+}
+function resolveBattle() {
+  const b = battle;
+  if (!b || b.resolved) return null;
+  b.resolved = true;
+  const attacker = civs.find(c => c.id === b.attackerId);
+  const o = battleOpts(b);
+  let result = null;
+  if (attacker) {
+    result = b.kind === "swarm" ? resolveSwarmWar(attacker, b.defenderId, b.roll, o)
+                                : resolveConquest(attacker, b.planetId, b.roll, o);
+  }
+  b.result = result;
+  b.clearAt = b.t + 8;
+  applyBattleWear(b);
+  persistCivs();
+  battleCaption("done", result === "attacker" ? "The day is theirs: " + worldName(b.planetId) + " changes hands in fact as it did in fire."
+                                               : "The world holds: the defense over " + worldName(b.planetId) + " stands.");
+  renderBattlePanel();
+  return result;
+}
+/* The player's levers: the influence dropdown and, for the
+   backed side only, Press and Withdraw. Nothing else. */
+function setBattleInfluence(v) {
+  if (!battle || battle.resolved) return;
+  battle.influence = v;
+  battle.backedSide = v === "attackers" ? "attacker" : v === "defenders" ? "defender" : null;
+  renderBattlePanel();
+}
+function battlePress() {
+  if (!battle || battle.resolved || !battle.backedSide || battle.pressed || battle.withdrawn) return false;
+  battle.pressed = battle.backedSide;
+  battleCaption("press", (battle.backedSide === "attacker" ? "The attackers" : "The defenders") + " press the attack: more damage dealt, more taken, and the odds shift their way.");
+  renderBattlePanel();
+  return true;
+}
+function battleWithdraw() {
+  if (!battle || battle.resolved || !battle.backedSide || battle.withdrawn) return false;
+  battle.withdrawn = battle.backedSide;
+  battle.t = Math.max(battle.t, BATTLE_RULES.duration * 0.8);
+  battleCaption("withdraw", "The backed fleet withdraws in order, conceding the objective to save its hulls.");
+  renderBattlePanel();
+  return true;
+}
+let battlePanelCache = "";
+function renderBattlePanel() {
+  const el = ui.battlePanel;
+  if (!el) return;
+  if (!battle) { el.hidden = true; battlePanelCache = ""; return; }
+  const b = battle;
+  const atkCiv = civs.find(c => c.id === b.attackerId);
+  const defCiv = civs.find(c => c.id === b.defenderId);
+  const key = [b.id, b.phase, b.influence, b.pressed, b.withdrawn, b.resolved, b.result].join("|");
+  el.hidden = false;
+  if (key === battlePanelCache) return;
+  battlePanelCache = key;
+  ui.battleTitle.textContent = "Battle over " + worldName(b.planetId);
+  if (ui.battleInfluence && ui.battleInfluence.value !== b.influence) ui.battleInfluence.value = b.influence;
+  const canLever = !b.resolved && !!b.backedSide;
+  ui.battlePressBtn.style.display = canLever && !b.pressed ? "" : "none";
+  ui.battleWithdrawBtn.style.display = canLever && !b.withdrawn ? "" : "none";
+  const phaseName = { approach: "Approach", exchange: "First Exchange", press: "Decisive Press", resolution: "Resolution" }[b.phase] || b.phase;
+  ui.battleStatus.textContent = b.resolved
+    ? (b.result === "attacker" ? (atkCiv ? atkCiv.name : "The attackers") + " take the day." : (defCiv ? defCiv.name : "The defenders") + " hold the world.")
+    : phaseName + ": " + (atkCiv ? atkCiv.name : "Attackers") + " vs " + (defCiv ? defCiv.name : "no defenders") +
+      (b.shieldMax ? " - shield " + Math.max(0, Math.round(b.shieldHp / b.shieldMax * 100)) + "%" : "");
+}
+/* Debris outlives its battle, then clears. */
+function stepSpaceDebris(dt) {
+  if (!spaceDebris.length) return;
+  for (const d of spaceDebris) d.life -= dt;
+  spaceDebris = spaceDebris.filter(d => d.life > 0);
+}
+function battleCraftFor(civ, s) {
+  const lang = civ && civ.designs && civ.designs.language ? civ.designs.language
+    : { hullStyle: "Spindle", engine: "Ion", finSweep: 0, hullLen: 26, hullWid: 9 };
+  const scale = s.cls === "scout" ? 0.55 : s.cls === "hauler" ? 0.95 : s.cls === "colony" ? 1.25 : 1.0;
+  const widScale = s.cls === "hauler" ? 1.6 : s.cls === "colony" ? 1.35 : 1.0;
+  return { x: 0, y: 0, heading: s.side === "attacker" ? 0 : Math.PI,
+    hullLen: lang.hullLen * scale, hullWid: lang.hullWid * widScale, finSweep: lang.finSweep,
+    hullStyle: lang.hullStyle, color: civ ? civ.bannerColor : "#cfe6ff",
+    accent: "#9adcff", alpha: s.alive ? Math.max(0.45, s.hp / s.hpMax) : 0 };
+}
+/* The fight, drawn in Planetary view over the contested
+   world: warp-in streaks in approach, beams and bursts in
+   the exchange, the shield's ring and flare, the laser's
+   line, venting hulls, and the debris that stays behind. */
+function drawBattle(g) {
+  const byId = planetLayout(planets, selectedPlanetId, W, H);
+  for (const d of spaceDebris) {
+    const e = byId[d.planetId];
+    if (!e) continue;
+    g.save();
+    g.globalAlpha = Math.max(0, Math.min(0.8, d.life / BATTLE_RULES.debrisLife));
+    g.fillStyle = "#8fa8bd";
+    for (let i = 0; i < 5; i++) {
+      const a = d.seed + i * 1.9, rr = 3 + (i % 3) * 3.5;
+      g.fillRect(e.x + d.ox + Math.cos(a) * rr - 1, e.y + d.oy + Math.sin(a) * rr - 1, 2.4, 2.4);
+    }
+    g.restore();
+  }
+  if (!battle) return;
+  const b = battle;
+  const e = byId[b.planetId];
+  if (!e) return;
+  const atkCiv = civs.find(c => c.id === b.attackerId);
+  const defCiv = civs.find(c => c.id === b.defenderId);
+  if (b.shieldMax > 0 && b.shieldHp > 0) {
+    const flare = b.fx.some(f => f.kind === "shield" && f.life > 0.4) ? 0.3 : 0;
+    g.save();
+    g.globalAlpha = 0.22 + flare + 0.2 * (b.shieldHp / b.shieldMax);
+    g.strokeStyle = "#7fd8ff";
+    g.lineWidth = 2;
+    g.beginPath(); g.arc(e.x, e.y, e.r + 15, 0, 6.29); g.stroke();
+    g.restore();
+  }
+  for (const pair of [[b.atkFleet, atkCiv], [b.defFleet, defCiv]]) {
+    for (const s of pair[0]) {
+      if (!s.alive) continue;
+      const cf = battleCraftFor(pair[1], s);
+      cf.x = e.x + s.ox; cf.y = e.y + s.oy;
+      if (b.phase === "approach") {
+        g.save();
+        g.globalAlpha = 0.35;
+        g.strokeStyle = cf.color;
+        g.beginPath(); g.moveTo(cf.x - (s.side === "attacker" ? 46 : -46), cf.y); g.lineTo(cf.x, cf.y); g.stroke();
+        g.restore();
+      }
+      drawWelcomeCraft(g, cf);
+      if (s.vent > 0.15 || s.hp < s.hpMax * 0.55) {
+        g.save();
+        g.globalAlpha = 0.5 * Math.max(s.vent, 0.3);
+        g.fillStyle = "#ffb35c";
+        g.fillRect(cf.x - 2, cf.y - 6, 2, 2); g.fillRect(cf.x + 2, cf.y + 3, 2, 2); g.fillRect(cf.x - 5, cf.y + 1, 2, 2);
+        g.restore();
+      }
+    }
+  }
+  for (const f of b.fx) {
+    g.save();
+    if (f.kind === "laser") {
+      g.globalAlpha = Math.max(0, f.life);
+      g.strokeStyle = "#ffd76a"; g.lineWidth = 2.5;
+      g.beginPath(); g.moveTo(e.x, e.y); g.lineTo(e.x + f.x, e.y + f.y); g.stroke();
+    } else if (f.kind === "burst") {
+      g.globalAlpha = Math.max(0, f.life);
+      g.fillStyle = "#cfe9ff";
+      g.beginPath(); g.arc(e.x + f.x, e.y + f.y, 5 + (1 - f.life) * 15, 0, 6.29); g.fill();
+      g.fillStyle = "#7fd8ff";
+      g.beginPath(); g.arc(e.x + f.x, e.y + f.y, 3 + (1 - f.life) * 8, 0, 6.29); g.fill();
+    } else if (f.kind === "hit") {
+      g.globalAlpha = Math.max(0, f.life) * 0.8;
+      g.fillStyle = "#ffb35c";
+      g.beginPath(); g.arc(e.x + f.x, e.y + f.y, 3.5, 0, 6.29); g.fill();
+    }
+    g.restore();
+  }
+}
+
 /* ----- The Dyson Accord ----- */
 /* Cooperation, evaluated live: every living civilization in
    the system, trade routes flowing somewhere among them, no
@@ -13972,22 +14785,36 @@ function dysonStarLine() {
    instead of a planet. Only a contested sphere can be
    fought over; the winner tears share points from the
    loser, and the war enters both records like any other. */
-function resolveSwarmWar(attacker, defenderId, roll) {
+/* The swarm war comparison, pure (v21), for the same
+   staging reason as conquestStrengths above. */
+function swarmStrengths(attacker, defender, roll) {
+  const r = roll === undefined ? 0.5 : roll;
+  return { atk: securityPop(attacker) * orderSecMult(attacker) * Math.max(1, attacker.warTier) * (0.7 + attacker.fortitude / 100) * (0.9 + r * 0.2),
+           def: securityPop(defender) * orderSecMult(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2) };
+}
+/* opts: the same Battle Spectacle lever contract as
+   resolveConquest (v21). */
+function resolveSwarmWar(attacker, defenderId, roll, opts) {
   if (!attacker || attacker.extinct || !dyson.active || dyson.progress <= 0 || !dyson.contested) return null;
   const defender = civs.find(c => c.id === defenderId && !c.extinct);
   if (!defender || defender.id === attacker.id) return null;
   const r = roll === undefined ? drakeRng() : roll;
-  const atk = securityPop(attacker) * orderSecMult(attacker) * Math.max(1, attacker.warTier) * (0.7 + attacker.fortitude / 100) * (0.9 + r * 0.2);
-  const def = securityPop(defender) * orderSecMult(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2);
+  const SS = swarmStrengths(attacker, defender, r);
+  const atk = SS.atk * (opts && opts.atkMult ? opts.atkMult : 1);
+  const def = SS.def * (opts && opts.defMult ? opts.defMult : 1);
+  const casA = opts && opts.casMultAtk ? opts.casMultAtk : 1;
+  const casD = opts && opts.casMultDef ? opts.casMultDef : 1;
+  const attackerWins = opts && opts.concede === "attacker" ? false
+    : opts && opts.concede === "defender" ? true : atk > def;
   const atkHad = !!attacker.order, defHad = !!defender.order;
-  if (atk > def) {
+  if (attackerWins) {
     const take = Math.min(dyson.shares[defender.id] || 0, DYSON_RULES.swarmWarTake + Math.floor(r * 10));
     dyson.shares[defender.id] = Math.round(((dyson.shares[defender.id] || 0) - take) * 10) / 10;
     dyson.shares[attacker.id] = Math.round(((dyson.shares[attacker.id] || 0) + take) * 10) / 10;
     attacker.warsWon = (attacker.warsWon || 0) + 1;
     defender.warsLost = (defender.warsLost || 0) + 1;
-    attacker.warCasualties = (attacker.warCasualties || 0) + Math.round(securityPop(attacker) * 0.03);
-    defender.warCasualties = (defender.warCasualties || 0) + Math.round(securityPop(defender) * 0.06);
+    attacker.warCasualties = (attacker.warCasualties || 0) + Math.round(securityPop(attacker) * 0.03 * casA);
+    defender.warCasualties = (defender.warCasualties || 0) + Math.round(securityPop(defender) * 0.06 * casD);
     activateOrder(attacker, "war"); activateOrder(defender, "war");
     if (defHad) flipOrder(defender, "war");
     drakeEvent(attacker.name + " tears " + take + " points of the sphere's share from " + defender.name + " in a swarm war. The worlds under no share grow colder.", true);
@@ -13996,8 +14823,8 @@ function resolveSwarmWar(attacker, defenderId, roll) {
   }
   attacker.warsLost = (attacker.warsLost || 0) + 1;
   defender.warsWon = (defender.warsWon || 0) + 1;
-  attacker.warCasualties = (attacker.warCasualties || 0) + Math.round(securityPop(attacker) * 0.06);
-  defender.warCasualties = (defender.warCasualties || 0) + Math.round(securityPop(defender) * 0.03);
+  attacker.warCasualties = (attacker.warCasualties || 0) + Math.round(securityPop(attacker) * 0.06 * casA);
+  defender.warCasualties = (defender.warCasualties || 0) + Math.round(securityPop(defender) * 0.03 * casD);
   activateOrder(attacker, "war"); activateOrder(defender, "war");
   if (atkHad) flipOrder(attacker, "war");
   drakeEvent(defender.name + " holds its segment of the sphere against " + attacker.name + ". The swarm war moves no shares, and both sides count their dead.", true);
@@ -14015,6 +14842,9 @@ function maybeSwarmWar(civ, roll) {
   const r = roll === undefined ? drakeRng() : roll;
   if (r >= DYSON_RULES.swarmWarChance) return null;
   const target = others.reduce((m, c) => ((dyson.shares[c.id] || 0) > (dyson.shares[m.id] || 0) ? c : m), others[0]);
+  // The Battle Spectacle (v21): a swarm war stages over the
+  // defender's home world when the presentation is armed.
+  if (stageBattleFor("swarm", civ, target.homePlanetId, target, r)) return "staged";
   return resolveSwarmWar(civ, target.id, r);
 }
 
@@ -14334,6 +15164,7 @@ function syncToolUI() {
   sel.innerHTML = list.map(t => "<option value='" + t + "'>" + TOOL_DEFS[t].name + "</option>").join("");
   sel.value = activeTool(view);
   syncNavCursor();
+  updateToolReadout();
 }
 
 /* The Tool Bank's Gust, dispatched by view (v20): in the small
@@ -15559,6 +16390,11 @@ if (typeof module !== "undefined" && module.exports) {
     setMacroScrollX: v => { macroScrollX = v; clampMacroScroll(); },
     macroViewportW, macroMaxScroll, clampMacroScroll, wrapWorldX, syncPlaneSlider,
     TOAST_HOLD_MS, TOAST_QUEUE_MAX, showToast, toastAdvance, toastState, resetToastForTest,
+    BATTLE_RULES, beginBattle, activeBattle, stepBattle, resolveBattle, battlePress, battleWithdraw,
+    setBattleInfluence, setBattlePresentation, battleFleetFor, formationSlot, battleProjected, battleOpts,
+    conquestStrengths, swarmStrengths, getSpaceDebris: () => spaceDebris, stepSpaceDebris,
+    ecosphereReport, ecosphereCardHTML, STRIP_MATRIX, applyStripMatrix, updateModeTag, updateToolReadout,
+    showManualSection, renderBattlePanel, syncPlanetOpenSel,
     WELCOME_STAGES, WELCOME_MACRO_COLORS, welcomeLAnchor, drawWelcomeCraft,
     // Drake's Equation v14 exports
     DRAKE_RULES, DRAKE_STAGE_NAMES, WAR_TIERS, CIVS_KEY, DRAKE_KEY,
