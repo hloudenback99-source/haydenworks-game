@@ -278,6 +278,31 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .manual-section h3:first-child{margin-top:4px}
 </style>
+<style id="hdFinish">
+/* HD finish (v26): the GUI pass's final tranche. Design
+   tokens in the flat material language of the console spec:
+   chrome stays darker and duller than the world, state reads
+   as brightness, and a civilization's card wears its own
+   color. Skin only; no structure changed. */
+:root{
+  --panel:rgba(10,16,28,.72);
+  --panel-line:rgba(127,200,255,.16);
+  --flat:#0d1524;
+  --flat2:#111c30;
+  --glow-cyan:rgba(31,226,255,.35);
+}
+.tile .tg{text-shadow:0 0 9px currentColor}
+.tile .tsw{display:block;width:72%;height:6px;border-radius:3px;opacity:.85}
+#civCard{
+  background:var(--panel);
+  border:1px solid var(--civ,var(--panel-line));
+  backdrop-filter:blur(6px);
+  box-shadow:0 0 18px rgba(0,0,0,.35),inset 0 0 24px rgba(0,0,0,.25);
+}
+.sheet-panel{background:linear-gradient(180deg,var(--flat2),var(--flat));border-color:var(--panel-line)}
+.menu-screen{background:linear-gradient(180deg,var(--flat2),var(--flat))}
+.card-head{letter-spacing:.04em;color:var(--ink)}
+</style>
 </head>
 <body>
 
@@ -783,6 +808,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>Fuse.js, light-weight fuzzy search, adopted for the Particle Bank search (Apache License 2.0).</li>
         <li>pixelship, a seeded spaceship sprite baker, whose lab pipeline (shape, mounts, shading, palette, bank) this game's ship baker adapts behind its own interface (MIT License).</li>
         <li>lindenmayer, an L-system engine (MIT License).</li>
+        <li>tween.js, whose Easing functions (the Penner equations) drive the cinematic zoom through the game's own retargeting runner (MIT License).</li>
+        <li>chroma.js, adopted for perceptual palette and ramp generation: the game's color adapter speaks its API and runs a local LCH interpolation until a faithful vendor copy of the library (BSD-3-Clause; its ColorBrewer data Apache License 2.0) can be captured, at which point it takes over with no call-site changes.</li>
       </ul>
       <p>The game's design owes debts it cannot repay in license text: to The Powder Toy, Powder Game, Noita, Terraria, Spore, No Man's Sky, Galactic Civilizations IV, and Hades' Star, whose systems taught this one how to be a universe. Their art and code are theirs; what was taken was understanding.</p>
       </div>
@@ -809,7 +836,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.24.0-creations1",
+    version: "1.25.0-hd1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -820,6 +847,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/simplex-noise.js"></script>
 <script>window.SimplexNoiseLib = exports; exports = undefined;</script>
 <script src="vendor/lindenmayer.js"></script>
-<script src="game.js?v=1.24.0-creations1"></script>
+<script src="vendor/tween.js"></script>
+<script src="game.js?v=1.25.0-hd1"></script>
 </body>
 </html>

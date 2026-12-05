@@ -1237,6 +1237,13 @@ function beginCamera(v) {
     const f = camEffFocus(v);
     ctx.translate(W / 2, H / 2); ctx.scale(s, s); ctx.translate(-f.x, -f.y);
   }
+  // Cinematic zoom (v26): the dive's settle-in frame rides
+  // on top of every camera while it lasts.
+  if (typeof ZOOM !== "undefined" && ZOOM && ZOOM.frame) {
+    ctx.translate(ZOOM.frame.cx, ZOOM.frame.cy);
+    ctx.scale(ZOOM.frame.s, ZOOM.frame.s);
+    ctx.translate(-ZOOM.frame.cx, -ZOOM.frame.cy);
+  }
 }
 function endCamera() { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); }
 function updateCamUI() {
@@ -6964,6 +6971,8 @@ function drawDrakeSpace(layout) {
     ctx.fillStyle = an.kind === "electrostatic" ? "rgba(120,200,255,0.13)" : "rgba(200,120,255,0.13)"; ctx.fill();
     ctx.beginPath(); ctx.arc(sp.x, sp.y, Math.max(2, rr * pulse), -1.57, -1.57 + 6.29 * Math.max(0, an.integrity) / 100);
     ctx.strokeStyle = an.kind === "electrostatic" ? "rgba(120,200,255,0.8)" : "rgba(200,120,255,0.8)"; ctx.lineWidth = 2; ctx.stroke();
+    // The anomaly's light feeds the field and the bloom (v26).
+    texGlow(sp.x, sp.y, rr * 2.2, phenomenaArt(an.kind === "electrostatic" ? "lightningstorm" : "anomaly").hue, 0.5);
   }
   for (const comet of comets) {
     const sp = unitsToStage(comet.ux, comet.uy);
@@ -6982,6 +6991,16 @@ function drawDrakeSpace(layout) {
   for (const ship of ships) {
     const civ = civs.find(c => c.id === ship.civId);
     const pos = shipPos(ship);
+    // A civ-colored trail (v26): a short luminous wake behind
+    // the mote, in the civ's ramp glow channel. Presentation
+    // only: the previous position rides on the ship record
+    // and is never saved.
+    if (civ && typeof ship._tx === "number" && Math.hypot(pos.x - ship._tx, pos.y - ship._ty) < 60) {
+      ctx.strokeStyle = civRampFor(civ).glow; ctx.globalAlpha = 0.45; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(ship._tx, ship._ty); ctx.lineTo(pos.x, pos.y); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ship._tx = pos.x; ship._ty = pos.y;
     // The LOD bake (v22): a designed class flies as its baked
     // sprite, silhouette, two-tone, and glow. Undesigned hulls
     // keep the plain diamond. A Factory ship flies its own
@@ -7203,6 +7222,11 @@ function renderDrakePanel() {
   const h = civCardHTML(selectedPlanetId);
   card.innerHTML = h;
   card.hidden = !h;
+  // The Hades' Star finish (v26): the card wears its
+  // civilization's own color on its border, derived through
+  // the perceptual ramp, over a translucent panel.
+  const cc = civForPlanet(selectedPlanetId);
+  if (cc) { try { card.style.setProperty("--civ", cc.bannerColor); } catch (e) { /* plain style object */ } card.style.borderColor = civRampFor(cc).line; }
 }
 
 /* ----- Story Phase 9: Drake's Equation ----- */
@@ -8580,6 +8604,7 @@ function lightningStrike(x) {
   const floorY = groundY(x), R = WEATHER_RULES.strikeRadius;
   flashes.push({ x, y: floorY - 70, r: 26, life: 1 });
   weather.flashT = 6;
+  weather.lastBoltX = x;   // the bolt's draw reads it (v26)
   // The strike leaves a plasma core (addition 3): a breath of
   // vapor flash-heated past ionization at the strike point,
   // dangerous and brief.
@@ -9066,10 +9091,28 @@ function drawStar() {
   glow.addColorStop(1, "rgba(255,150,50,0)");
   ctx.fillStyle = glow;
   ctx.beginPath(); ctx.arc(st.x, st.y, glowR, 0, 6.29); ctx.fill();
+  // The corona and the granulated surface (v26): the baked
+  // crown of rays rides over the glow, and the shipped star
+  // surface textures the disc when it has loaded. Both are
+  // enrichment only; the gradients below are the fallback.
+  const corona = bakeStarCorona();
+  if (corona && corona.canvas) {
+    const cs = glowR * 2.7;
+    ctx.drawImage(corona.canvas, st.x - cs / 2, st.y - cs / 2, cs, cs);
+  }
   const g = ctx.createRadialGradient(st.x - st.r * 0.3, st.y - st.r * 0.3, st.r * 0.2, st.x, st.y, st.r);
   g.addColorStop(0, "#fff3b0");
   g.addColorStop(1, solValue >= 75 ? "#ff9a3c" : (solValue <= 20 ? "#d8b25e" : "#f4c95d"));
   ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, 6.29); ctx.fillStyle = g; ctx.fill();
+  const starTex = texImage("star-surface");
+  if (starTex && texCanvasOK()) {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, 6.29); ctx.clip();
+    ctx.globalAlpha = 0.30;
+    ctx.drawImage(starTex, st.x - st.r, st.y - st.r, st.r * 2, st.r * 2);
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
   if (starSelected) {
     ctx.beginPath(); ctx.arc(st.x, st.y, st.r + 8, 0, 6.29);
     ctx.strokeStyle = "#d7b36a"; ctx.lineWidth = 2; ctx.stroke();
@@ -10082,6 +10125,12 @@ function drawPlanetary() {
   // and the layer regenerates only when that read changes in
   // bucket, never per frame.
   const spec = paintBackground("planetary");
+  // The deep-space backdrop (v26): one of the shipped nebula
+  // washes lies over the painted field, under the starfield,
+  // when its file has loaded. The painted field is the
+  // fallback and the Classic path.
+  const neb = texNebulaImage();
+  if (neb) { ctx.globalAlpha = 0.55; ctx.drawImage(neb, 0, 0, W, H); ctx.globalAlpha = 1; }
   const key = W + "x" + H + ":" + spec.starCount;
   if (planetStarsKey !== key) {
     planetStarsKey = key;
@@ -10109,11 +10158,18 @@ function drawPlanetary() {
   drawStar();
   drawDysonSwarm();
   const layout = planetLayout(planets, selectedPlanetId, W, H);
-  // Orbit rings, drawn faintly under the worlds that ride them.
-  ctx.strokeStyle = "rgba(157,176,198,0.16)"; ctx.lineWidth = 1;
+  // Orbit rings, drawn faintly under the worlds that ride
+  // them, tinted by habitability across the formation band
+  // (v26): orange where the band burns, green in the cradle,
+  // blue where it freezes.
+  ctx.lineWidth = 1;
   for (const p of planets) {
-    ctx.beginPath(); ctx.arc(W / 2, H / 2, ensureOrbit(p, 0).a * sc, 0, 6.29); ctx.stroke();
+    const oa = ensureOrbit(p, 0).a;
+    const tt = (oa - band.inner) / Math.max(1, band.outer - band.inner);
+    ctx.strokeStyle = habitabilityTint(tt); ctx.globalAlpha = 0.38;
+    ctx.beginPath(); ctx.arc(W / 2, H / 2, oa * sc, 0, 6.29); ctx.stroke();
   }
+  ctx.globalAlpha = 1;
   const ordered = planets.filter(p => p.id !== selectedPlanetId);
   if (planets.some(p => p.id === selectedPlanetId)) ordered.push(currentPlanet());
   for (const p of ordered) drawPlanetDisc(p, layout[p.id], p.id === selectedPlanetId);
@@ -10155,6 +10211,14 @@ function drawPlanetDisc(p, pos, selected) {
     ctx.strokeStyle = "rgba(127,200,255," + (0.10 + p.atmosphere * 0.38).toFixed(3) + ")";
     ctx.lineWidth = 2 + p.atmosphere * 6; ctx.stroke();
   }
+  // HD (v26): a baked disc sprite carries the surface when
+  // the texture system has one for this world; the procedural
+  // body below is the Classic path and the fallback, and the
+  // rim, highlight, banner, and labels draw either way.
+  const discSpr = texDiscSprite(p);
+  if (discSpr) {
+    ctx.drawImage(discSpr.canvas, x - r, y - r, r * 2, r * 2);
+  } else {
   // Terrain body.
   const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.15, x, y, r);
   g.addColorStop(0, hexLerp(p.hue, "#ffffff", 0.18));
@@ -10189,6 +10253,7 @@ function drawPlanetDisc(p, pos, selected) {
       }
     }
     ctx.restore();
+  }
   }
   // Rotating highlight arc: a slow shimmer sweeping the limb.
   ctx.beginPath(); ctx.arc(x, y, r * 0.86, planetSpin + hash01(p.id) * 6.28, planetSpin + hash01(p.id) * 6.28 + 0.9);
@@ -10357,10 +10422,14 @@ function drawQuantum() {
       ctx.globalAlpha = 1;
       continue;
     }
-    ctx.globalAlpha = 0.22;
-    ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 2.3, 0, 6.29); ctx.fillStyle = e.color; ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 6.29); ctx.fillStyle = e.color; ctx.fill();
+    const qSpr = texSpriteFor("quantum", e.type, e.color, e.type === "qphoton");
+    if (qSpr) { const qs = e.r * 2 * (qSpr.glow ? 2.2 : 1.35); ctx.drawImage(qSpr.canvas, e.x - qs / 2, e.y - qs / 2, qs, qs); }
+    else {
+      ctx.globalAlpha = 0.22;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 2.3, 0, 6.29); ctx.fillStyle = e.color; ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 6.29); ctx.fillStyle = e.color; ctx.fill();
+    }
     if (e.kind === "product") {
       const t = QPRODUCTS[e.type];
       ctx.fillStyle = "rgba(4,10,20,0.85)"; ctx.font = "bold " + Math.max(8, e.r) + "px Inter,sans-serif";
@@ -10416,7 +10485,9 @@ function drawParticle() {
       ctx.globalAlpha = 1;
       continue;
     }
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.29); ctx.fillStyle = p.color; ctx.fill();
+    const pSpr = texSpriteFor("particle", p.type, p.color, p.type === "photon" || p.type === "antimatter");
+    if (pSpr) { const ss = p.r * 2 * (pSpr.glow ? 2.1 : 1.3); ctx.drawImage(pSpr.canvas, p.x - ss / 2, p.y - ss / 2, ss, ss); }
+    else { ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.29); ctx.fillStyle = p.color; ctx.fill(); }
     if (p.charge > 0) { ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.font = "bold 8px Inter"; ctx.fillText("+", p.x - 2, p.y + 3); }
     if (p.charge < 0) { ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.font = "bold 8px Inter"; ctx.fillText("-", p.x - 2, p.y + 3); }
     if (ui.labels.checked && p.r >= 5) { ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(p.type, p.x + 7, p.y - 6); }
@@ -10468,7 +10539,9 @@ function drawMolecular() {
       ctx.globalAlpha = 1;
       continue;
     }
-    ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, 6.29); ctx.fillStyle = a.color; ctx.fill();
+    const aSpr = texSpriteFor("molecular", a.elem, a.color, false);
+    if (aSpr) { const as = a.r * 2 * 1.3; ctx.drawImage(aSpr.canvas, a.x - as / 2, a.y - as / 2, as, as); }
+    else { ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, 6.29); ctx.fillStyle = a.color; ctx.fill(); }
     ctx.fillStyle = "rgba(4,10,20,0.8)"; ctx.font = "bold " + Math.max(8, a.r) + "px Inter,sans-serif";
     ctx.textAlign = "center"; ctx.fillText(a.elem, a.x, a.y + a.r * 0.38); ctx.textAlign = "left";
     if (ui.labels.checked) { ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(ATOMS[a.elem].name, a.x + a.r + 4, a.y - 4); }
@@ -10609,13 +10682,14 @@ function drawMacro() {
       g.addColorStop(0, "rgba(255,255,240,0.95)"); g.addColorStop(0.35, "rgba(150,200,255,0.55)"); g.addColorStop(1, "rgba(120,80,255,0)");
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, b.r * 3.2, 0, 6.29); ctx.fill();
       ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(0, 0, b.r * 0.62, 0, 6.29); ctx.fill();
+      texGlow(b.x, b.y, b.r * 3.2, "#a8ccff", 0.7);
       ctx.restore();
       continue;
     }
     if (b.mat === "soil") {
       // Soil: a flat soft mound that sits on the ground, wider than
       // it is tall, with darker speckles worked through it.
-      ctx.fillStyle = b.color;
+      ctx.fillStyle = texBodyColor(b);
       ctx.beginPath(); ctx.ellipse(0, b.r * 0.32, b.r * 1.45, b.r * 0.72, 0, 0, 6.29); ctx.fill();
       ctx.fillStyle = "rgba(30,18,8,0.5)";
       for (let k = 0; k < 4; k++) {
@@ -10626,7 +10700,7 @@ function drawMacro() {
       // A log: a long rounded body (length r x LOG_LEN, shared with
       // the shelter detector) with a ring at the cut end.
       ctx.rotate(b.angle);
-      ctx.fillStyle = b.color;
+      ctx.fillStyle = texBodyColor(b);
       const len = b.r * LOG_LEN, wid = b.r * 1.25;
       ctx.beginPath(); ctx.roundRect(-len / 2, -wid / 2, len, wid, wid / 2); ctx.fill();
       ctx.strokeStyle = "rgba(60,35,15,0.65)"; ctx.lineWidth = 1.4;
@@ -10634,7 +10708,7 @@ function drawMacro() {
       ctx.beginPath(); ctx.moveTo(-len / 2 + 4, -wid * 0.18); ctx.lineTo(len / 2 - wid - 2, -wid * 0.18); ctx.stroke();
     } else if (b.mat === "ice" || b.mat === "wood") {
       ctx.rotate(b.angle);
-      ctx.fillStyle = b.color;
+      ctx.fillStyle = texBodyColor(b);
       const s = b.r * 1.55;
       ctx.beginPath(); ctx.roundRect(-s / 2, -s / 2, s, s, 3); ctx.fill();
       if (b.mat === "wood") { ctx.strokeStyle = "rgba(60,35,15,0.6)"; ctx.beginPath(); ctx.moveTo(-s / 2 + 3, 0); ctx.lineTo(s / 2 - 3, 0); ctx.stroke(); }
@@ -10644,7 +10718,7 @@ function drawMacro() {
       else if (b.mat === "sinew") ctx.scale(1.35, 0.6);
       ctx.beginPath(); ctx.arc(0, 0, b.r, 0, 6.29);
       // Stagnant water goes green: bacteria have moved in.
-      ctx.fillStyle = b.mat === "water" && poolIsStagnant(b) ? "#5f9e4e" : b.color;
+      ctx.fillStyle = b.mat === "water" && poolIsStagnant(b) ? "#5f9e4e" : texBodyColor(b);
       ctx.globalAlpha = b.mat === "water" ? 0.82 : 1; ctx.fill(); ctx.globalAlpha = 1;
       if (b.mat === "meat") { ctx.fillStyle = "rgba(120,30,45,0.55)"; ctx.beginPath(); ctx.arc(-b.r * 0.25, -b.r * 0.15, b.r * 0.34, 0, 6.29); ctx.fill(); }
       if (b.mat === "fertilizer") {
@@ -10808,6 +10882,25 @@ function drawWeather(floorY) {
   if (weather.flashT > 0) {
     ctx.fillStyle = "rgba(255,255,240," + Math.min(0.5, weather.flashT * 0.07).toFixed(3) + ")";
     ctx.fillRect(-macroWorldW(), 0, macroWorldW() * 3, H);
+    // The bolt itself (v26): one of three baked polylines,
+    // chosen by the strike's own position, drawn from the
+    // cloud base to the ground the strike touched.
+    if (typeof weather.lastBoltX === "number") {
+      const bx = weather.lastBoltX, gy = groundY(bx), top = 46;
+      const art = phenomenaArt(weather.event && weather.event.kind === "lightningstorm" ? "lightningstorm" : "lightning");
+      const pts = lightningBoltPoints(Math.floor(Math.abs(bx)) + (art.bolt || 0));
+      ctx.strokeStyle = art.hue;
+      ctx.globalAlpha = Math.min(0.95, 0.3 + weather.flashT * 0.12);
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      pts.forEach((pt, i) => {
+        const px = bx + (pt[0] - 0.5) * 64, py = top + pt[1] * Math.max(10, gy - top);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      texGlow(bx, gy - 30, 90, art.hue, 1.1);
+    }
   }
 }
 /* A tree: a tapered trunk and a leaf canopy, by growth stage
@@ -10969,9 +11062,9 @@ function drawCreature(c) {
   // stripes and bands draw as bands, rings as rings, and a
   // glowing species carries its light on its back.
   const g2 = g.gen;
-  ctx.fillStyle = "hsl(" + g.hue + ",55%,55%)";
+  ctx.fillStyle = texCoatBase(g);
   ctx.beginPath(); ctx.ellipse(c.x, c.y, r, r * 0.72, 0, 0, 6.29); ctx.fill();
-  ctx.fillStyle = "hsl(" + g.hue + ",50%,38%)";
+  ctx.fillStyle = texCoatDark(g);
   if (g2 && (g2.pattern === "stripes" || g2.pattern === "bands")) {
     for (let k = -1; k <= 1; k++) ctx.fillRect(c.x + k * r * 0.5 - r * 0.09, c.y - r * 0.68, r * 0.18, r * 1.36);
   } else if (g2 && g2.pattern === "rings") {
@@ -11077,6 +11170,7 @@ function loop(t) {
   if (lastToastT) toastAdvance(Math.min(250, t - lastToastT));
   lastToastT = t;
   fps = fps * 0.92 + (60 / Math.max(rawDt, 0.01)) * 0.08;
+  texFrameTick(rawDt);
   if (!paused) {
     checkAmbient(Math.min(rawDt, 2));
     stepNavInertia(Math.min(rawDt, 2));
@@ -11118,6 +11212,7 @@ function loop(t) {
   else if (view === "workshop") drawWorkshop();
   else drawQuantum();
   if (view !== "accelerator" && view !== "workshop") drawBrushRing();   // the cursor's footprint rides on top of every view (v16)
+  texFrameEnd();
   if ((frame++ & 7) === 0) {
     // The header HUD is split (v24, the console reckoning): the
     // per-view counts moved to the console's readout rail, and
@@ -11399,6 +11494,9 @@ function spawnDragAt(p, item, vx, vy, force) {
   }
 }
 canvas.addEventListener("pointerdown", e => {
+  // Cinematic zoom (v26): a click during the dive skips it
+  // and is spent on the skip, nothing else.
+  if (typeof ZOOM !== "undefined" && ZOOM.active) { skipZoom(); return; }
   // The accelerator view is a console, not a canvas sandbox:
   // the ring takes no brush.
   if (view === "accelerator") return;
@@ -11739,7 +11837,7 @@ function renderBank() {
   const items = storyBankItems(view).filter(i => (cat === "All" || i.cat === cat) && (!q || i.name.toLowerCase().includes(q)));
   ui.bankGrid.innerHTML = items.map(i => {
     return "<button type='button' class='tile" + (brush[view] === i.id ? " sel" : "") + "' data-item='" + i.id + "'>" +
-      "<span class='tg' style='color:" + i.color + "'>" + i.glyph + "</span><span class='tn'>" + i.name + "</span></button>";
+      "<span class='tg' style='color:" + i.color + "'>" + i.glyph + "</span><span class='tsw' style='background:" + texTileGradient(i.color) + "'></span><span class='tn'>" + i.name + "</span></button>";
   }).join("") ||
     "<p style='color:var(--muted);font-size:13px'>Nothing in the bank matches that search.</p>";
 }
@@ -11759,6 +11857,8 @@ ui.bankGrid.addEventListener("click", e => {
 ui.bankOverlay.addEventListener("click", e => { if (e.target === ui.bankOverlay) closeBank(); });
 document.addEventListener("keydown", e => {
   const tag = (e.target && e.target.tagName) || "";
+  // Cinematic zoom (v26): any key during the dive skips it.
+  if (typeof ZOOM !== "undefined" && ZOOM.active) { skipZoom(); return; }
   if (e.key === "Escape") { closeBank(); return; }
   if ((e.key === "b" || e.key === "B") && !/INPUT|TEXTAREA|SELECT/.test(tag)) {
     ui.bankOverlay.classList.contains("open") ? closeBank() : openBank();
@@ -11780,6 +11880,18 @@ document.addEventListener("keydown", e => {
 /* ---------- View switching ---------- */
 function switchView(v, silent) {
   if (!BANK[v]) return;
+  // Cinematic zoom (v26): a UI-driven hop between the surface
+  // and the system plays the Spore dive. The switch itself is
+  // never deferred; the zoom is a visual layer over it, and
+  // programmatic switches (Story, the suites) never trigger
+  // it because they never raise the UI flag.
+  if (ZOOM.uiNav) {
+    ZOOM.uiNav = false;
+    if (!storyMode && view !== v && ((view === "macro" && v === "planetary") || (view === "planetary" && v === "macro"))) {
+      if (ZOOM.active) skipZoom();
+      beginCinematicZoom(view, v);
+    }
+  }
   // Leaving the accelerator always goes through its own door
   // (v17): the console closes and the view settles back first.
   if (view === "accelerator" && v !== "accelerator") exitAccelerator();
@@ -11964,6 +12076,7 @@ function showManualSection(key) {
   if (ui.manualSel && ui.manualSel.value !== key) ui.manualSel.value = key;
 }
 ui.viewSel.addEventListener("change", () => {
+  ZOOM.uiNav = true;   // a hand on the controls: the cinematic zoom may play (v26)
   // In Story the dropdown is the epilogue's second door (Macro and
   // Planetary only, per refreshViewOptions); it must go through
   // switchView so the story's own scenes are used, never goToView's
@@ -11982,6 +12095,7 @@ if (ui.macroPlanetSel) ui.macroPlanetSel.addEventListener("change", () => {
    surface (goToView handles the planet's scene swap). */
 const zoomSliderEl = document.getElementById("zoomSlider");
 if (zoomSliderEl) zoomSliderEl.addEventListener("input", () => {
+  ZOOM.uiNav = true;   // a hand on the ladder: the cinematic zoom may play (v26)
   const v = zoomViewForValue(parseFloat(zoomSliderEl.value));
   if (!v) return;
   if (storyMode) {
@@ -17949,6 +18063,10 @@ function drawCell(c) {
   ctx.save();
   const base = "hsl(" + Math.round(c.hue) + ",55%,62%)";
   const fill = wash.ghosted && wash.color ? wash.color : base;
+  // The membrane's soft sprite underlay (v26): a baked glow
+  // in the cell's own coat color, under the XPBD membrane.
+  const cellSpr = texCellSprite(c);
+  if (cellSpr) { ctx.globalAlpha = 0.5; ctx.drawImage(cellSpr.canvas, c.x - c.r * 1.3, c.y - c.r * 1.3, c.r * 2.6, c.r * 2.6); ctx.globalAlpha = 1; }
   const N = c.nodes;
   ctx.beginPath();
   ctx.moveTo((N[N.length - 1].x + N[0].x) / 2, (N[N.length - 1].y + N[0].y) / 2);
@@ -21543,3 +21661,1119 @@ if (typeof module !== "undefined" && module.exports) {
 
 refreshViewOptions(); buildBankCats(); updateReadout();
 syncLabels(); renderJourney(); resize(); requestAnimationFrame(loop);
+
+
+/* ============================================================
+   v26 (1.25.0-hd1): The HD Build.
+   The texture system: a manifest of shipped art with a
+   procedural fallback behind every file, a seven-slot layer
+   compositor that pre-bakes per-seed sprites into an LRU
+   cache (per-frame cost is a drawImage, never layering), the
+   quality governor wired to the Lens dropdown, the elevated
+   orrery (baked planet discs in eight surface classes,
+   habitability-tinted orbits, a layered corona, ship trails),
+   per-view texture application, the Spore-style cinematic
+   zoom between the surface and the system, and the two
+   benchmark gates from the reference pass. Design authority:
+   HD-RETEXTURE-PLAN.md, TEXTURE-ASSET-PLAN.md, and
+   TEXTURE-PACK-RESEARCH.md section 11. Canvas 2D stays the
+   renderer: the Part 4.1 benchmark's Pixi adoption conditions
+   were not met (see runRenderBenchmark and the README).
+   ============================================================ */
+
+/* ---------- Color helpers and the texChroma adapter ----------
+   Workstream G: chroma.js was the survey's ADOPT verdict
+   (BSD-3-Clause code, Apache-2.0 ColorBrewer data). The
+   adapter below speaks the subset of the chroma API the
+   texture system uses. It prefers a real chroma global the
+   moment a faithful vendor file lands at vendor/chroma.js,
+   and otherwise runs a local LCH interpolation implemented
+   here: perceptual ramps either way, one call shape, no
+   call-site changes when the library itself arrives. The
+   full story is in vendor/VENDOR.md. */
+function texHexRgb(hex) {
+  const n = parseInt(String(hex || "#888888").replace("#", ""), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function texRgbHex(r, g, b) {
+  const c = v => Math.max(0, Math.min(255, Math.round(v)));
+  return "#" + [c(r), c(g), c(b)].map(v => v.toString(16).padStart(2, "0")).join("");
+}
+function texRgba(hex, a) {
+  const [r, g, b] = texHexRgb(hex);
+  return "rgba(" + r + "," + g + "," + b + "," + Math.max(0, Math.min(1, a)).toFixed(3) + ")";
+}
+function texHslToHex(h, s, l) {
+  h = ((h % 360) + 360) % 360; s = Math.max(0, Math.min(100, s)) / 100; l = Math.max(0, Math.min(100, l)) / 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = l - c / 2;
+  let r = 0, g = 0, b = 0;
+  if (h < 60) { r = c; g = x; } else if (h < 120) { r = x; g = c; }
+  else if (h < 180) { g = c; b = x; } else if (h < 240) { g = x; b = c; }
+  else if (h < 300) { r = x; b = c; } else { r = c; b = x; }
+  return texRgbHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
+}
+function texRgbToLch(r, g, b) {
+  const lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const R = lin(r), G = lin(g), B = lin(b);
+  const X = (R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047;
+  const Y = (R * 0.2126 + G * 0.7152 + B * 0.0722);
+  const Z = (R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883;
+  const f = t => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+  const fx = f(X), fy = f(Y), fz = f(Z);
+  const L = 116 * fy - 16, a = 500 * (fx - fy), bb = 200 * (fy - fz);
+  return [L, Math.hypot(a, bb), (Math.atan2(bb, a) * 180 / Math.PI + 360) % 360];
+}
+function texLchToRgb(L, C, Hdeg) {
+  const hr = Hdeg * Math.PI / 180, a = C * Math.cos(hr), bb = C * Math.sin(hr);
+  const fy = (L + 16) / 116, fx = fy + a / 500, fz = fy - bb / 200;
+  const finv = t => { const t3 = t * t * t; return t3 > 0.008856 ? t3 : (t - 16 / 116) / 7.787; };
+  const X = finv(fx) * 0.95047, Y = finv(fy), Z = finv(fz) * 1.08883;
+  let R = X * 3.2406 + Y * -1.5372 + Z * -0.4986;
+  let G = X * -0.9689 + Y * 1.8758 + Z * 0.0415;
+  let B = X * 0.0557 + Y * -0.2040 + Z * 1.0570;
+  const gam = v => { const o = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(Math.max(0, v), 1 / 2.4) - 0.055; return Math.max(0, Math.min(255, o * 255)); };
+  return [gam(R), gam(G), gam(B)];
+}
+const texChroma = {
+  isNative() { try { return typeof chroma !== "undefined" && !!chroma; } catch (e) { return false; } },
+  scale(anchors, n) {
+    if (this.isNative()) { try { return chroma.scale(anchors).mode("lch").colors(n); } catch (e) { /* fall through to the local ramp */ } }
+    const cols = anchors.map(hx => { const [r, g, b] = texHexRgb(hx); const [L, C, H] = texRgbToLch(r, g, b); return { L, C, H }; });
+    if (cols.length === 1) return Array.from({ length: n }, () => anchors[0]);
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const t = n === 1 ? 0 : i / (n - 1);
+      const seg = Math.min(cols.length - 2, Math.floor(t * (cols.length - 1)));
+      const lt = t * (cols.length - 1) - seg;
+      const A = cols[seg], B = cols[seg + 1];
+      let dh = B.H - A.H; if (dh > 180) dh -= 360; if (dh < -180) dh += 360;
+      const L = A.L + (B.L - A.L) * lt, C = A.C + (B.C - A.C) * lt, H = (A.H + dh * lt + 360) % 360;
+      const [r, g, b] = texLchToRgb(L, C, H);
+      out.push(texRgbHex(r, g, b));
+    }
+    return out;
+  },
+  mix(a, b, f) { const A = texHexRgb(a), B = texHexRgb(b); return texRgbHex(A[0] + (B[0] - A[0]) * f, A[1] + (B[1] - A[1]) * f, A[2] + (B[2] - A[2]) * f); },
+  shade(hex, f) { return f >= 0 ? this.mix(hex, "#ffffff", f) : this.mix(hex, "#000000", -f); },
+  luminance(hex) { const [r, g, b] = texHexRgb(hex); const lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b); }
+};
+/* The civ color path runs through the adapter: a civilization's
+   banner color becomes a five-step perceptual ramp, and the
+   channels (deep, icon, paint, line, glow) are picked off it.
+   Stored civ colors are never rewritten; this is draw-time
+   derivation only, so the same seed gives the same ramp. */
+const CIV_RAMP_CACHE = new Map();
+function civRampFor(civ) {
+  const base = (civ && civ.bannerColor) || "#7fe7ff";
+  if (CIV_RAMP_CACHE.has(base)) return CIV_RAMP_CACHE.get(base);
+  const ramp = texChroma.scale([texChroma.shade(base, -0.5), base, texChroma.shade(base, 0.45)], 5);
+  const out = { deep: ramp[0], icon: ramp[1], paint: ramp[2], line: ramp[3], glow: ramp[4], ramp };
+  if (CIV_RAMP_CACHE.size > 64) CIV_RAMP_CACHE.clear();
+  CIV_RAMP_CACHE.set(base, out);
+  return out;
+}
+/* Species coats through the same adapter: a genome's hue
+   becomes base, dark, deep, lite, and glow hexes. Classic
+   quality keeps the historical hsl strings untouched. */
+const COAT_CACHE = new Map();
+function creatureCoatFor(g) {
+  const hue = (g && typeof g.hue === "number") ? g.hue : 200;
+  const pattern = (g && g.gen && g.gen.pattern) || "spots";
+  const key = "coat:" + Math.round(hue) + ":" + pattern;
+  if (COAT_CACHE.has(key)) return COAT_CACHE.get(key);
+  const baseHex = texHslToHex(hue, 55, 55);
+  const ramp = texChroma.scale([texChroma.shade(baseHex, -0.45), baseHex, texChroma.shade(baseHex, 0.4)], 5);
+  const coat = { base: ramp[2], dark: ramp[1], deep: ramp[0], lite: ramp[3], glow: ramp[4], pattern, ramp };
+  if (COAT_CACHE.size > 96) COAT_CACHE.clear();
+  COAT_CACHE.set(key, coat);
+  return coat;
+}
+function texCoatBase(g) { return effectiveQuality().rung === "classic" ? "hsl(" + g.hue + ",55%,55%)" : creatureCoatFor(g).base; }
+function texCoatDark(g) { return effectiveQuality().rung === "classic" ? "hsl(" + g.hue + ",50%,38%)" : creatureCoatFor(g).dark; }
+/* Bank tile swatches (GUI finish): a tile's color as a
+   three-stop perceptual gradient string. */
+function texTileGradient(color) {
+  const r = texChroma.scale([texChroma.shade(color, -0.35), color, texChroma.shade(color, 0.35)], 3);
+  return "linear-gradient(135deg," + r[0] + "," + r[1] + " 55%," + r[2] + ")";
+}
+
+/* ---------- Workstream A: the asset manifest ----------
+   Every shipped file: id, versioned src, real byte size,
+   role, and the procedural fallback key that replaces it.
+   Byte sizes are the generator's measured output
+   (build-v26/gen_assets.py); the v26 suite re-measures the
+   files on disk and holds the manifest to them. */
+const ASSET_MANIFEST = [
+  { id: "nebula-a", src: "assets/tex/nebula-a.v1.webp", bytes: 7252, role: "backdrop", fallback: "nebula" },
+  { id: "nebula-b", src: "assets/tex/nebula-b.v1.webp", bytes: 6900, role: "backdrop", fallback: "nebula" },
+  { id: "nebula-c", src: "assets/tex/nebula-c.v1.webp", bytes: 6654, role: "backdrop", fallback: "nebula" },
+  { id: "backdrop", src: "assets/tex/backdrop.v1.webp", bytes: 6448, role: "backdrop", fallback: "backdrop" },
+  { id: "disc-ice", src: "assets/tex/disc-ice.v1.webp", bytes: 3410, role: "disc", fallback: "disc" },
+  { id: "disc-lava", src: "assets/tex/disc-lava.v1.webp", bytes: 10214, role: "disc", fallback: "disc" },
+  { id: "disc-rocky", src: "assets/tex/disc-rocky.v1.webp", bytes: 5448, role: "disc", fallback: "disc" },
+  { id: "disc-water", src: "assets/tex/disc-water.v1.webp", bytes: 1984, role: "disc", fallback: "disc" },
+  { id: "disc-arid", src: "assets/tex/disc-arid.v1.webp", bytes: 2282, role: "disc", fallback: "disc" },
+  { id: "disc-flurry", src: "assets/tex/disc-flurry.v1.webp", bytes: 3376, role: "disc", fallback: "disc" },
+  { id: "disc-boiling", src: "assets/tex/disc-boiling.v1.webp", bytes: 9628, role: "disc", fallback: "disc" },
+  { id: "disc-melting", src: "assets/tex/disc-melting.v1.webp", bytes: 2298, role: "disc", fallback: "disc" },
+  { id: "star-surface", src: "assets/tex/star-surface.v1.webp", bytes: 12914, role: "star", fallback: "star" },
+  { id: "terrain-crust", src: "assets/tex/terrain-crust.v1.png", bytes: 26788, role: "terrain", fallback: "crust" },
+  { id: "terrain-strata", src: "assets/tex/terrain-strata.v1.png", bytes: 52276, role: "terrain", fallback: "strata" },
+  { id: "grain-rock", src: "assets/tex/grain-rock.v1.png", bytes: 27303, role: "grain", fallback: "grain" },
+  { id: "grain-wood", src: "assets/tex/grain-wood.v1.png", bytes: 34307, role: "grain", fallback: "grain" },
+  { id: "grain-water", src: "assets/tex/grain-water.v1.png", bytes: 21167, role: "grain", fallback: "grain" },
+  { id: "grain-soil", src: "assets/tex/grain-soil.v1.png", bytes: 25064, role: "grain", fallback: "grain" },
+  { id: "grain-leaf", src: "assets/tex/grain-leaf.v1.png", bytes: 39988, role: "grain", fallback: "grain" },
+  { id: "mat-tiles", src: "assets/tex/mat-tiles.v1.png", bytes: 332690, role: "atlas", fallback: "atlas" },
+  { id: "finish-tiles", src: "assets/tex/finish-tiles.v1.png", bytes: 94223, role: "atlas", fallback: "atlas" },
+  { id: "noise-pattern", src: "assets/tex/noise-pattern.v1.png", bytes: 117955, role: "atlas", fallback: "atlas" },
+  { id: "clouds", src: "assets/tex/clouds.v1.png", bytes: 103632, role: "clouds", fallback: "clouds" },
+  { id: "silhouettes", src: "assets/tex/silhouettes.v1.png", bytes: 18213, role: "silhouette", fallback: "silhouette" }
+];
+const ASSET_TOTAL_BYTES = ASSET_MANIFEST.reduce((s, e) => s + e.bytes, 0);
+const TEX_BUDGET_BYTES = 6 * 1024 * 1024;
+
+/* Procedural fallbacks: one painter per fallback key. These
+   are the Classic path's texture voice: when a file is
+   missing, blocked, or still loading, the compositor paints
+   the layer from these instead, and the game never waits. */
+function texSpeckle(x, w, h, seedStr, n, colorFn) {
+  for (let k = 0; k < n; k++) {
+    const px = hash01(seedStr + ":x" + k) * w, py = hash01(seedStr + ":y" + k) * h;
+    const r = 0.6 + hash01(seedStr + ":r" + k) * 2.2;
+    x.fillStyle = colorFn(k);
+    x.beginPath(); x.arc(px, py, r, 0, 6.29); x.fill();
+  }
+}
+const TEX_FALLBACKS = {
+  nebula(x, w, h, seed) {
+    x.fillStyle = "#04060e"; x.fillRect(0, 0, w, h);
+    for (let k = 0; k < 7; k++) {
+      const gx = hash01(seed + ":gx" + k) * w, gy = hash01(seed + ":gy" + k) * h, gr = (0.2 + hash01(seed + ":gr" + k) * 0.3) * w;
+      const g = x.createRadialGradient(gx, gy, 2, gx, gy, gr);
+      g.addColorStop(0, "rgba(96,120,190,0.20)"); g.addColorStop(1, "rgba(96,120,190,0)");
+      x.fillStyle = g; x.fillRect(0, 0, w, h);
+    }
+    texSpeckle(x, w, h, seed + ":stars", 200, k => "rgba(210,228,255," + (0.25 + hash01(seed + ":sa" + k) * 0.6).toFixed(3) + ")");
+  },
+  backdrop(x, w, h, seed) { TEX_FALLBACKS.nebula(x, w, h, seed); },
+  disc(x, w, h, seed) {
+    const c = w / 2, rad = w / 2 - 2;
+    const g = x.createRadialGradient(c - rad * 0.3, c - rad * 0.3, rad * 0.15, c, c, rad);
+    g.addColorStop(0, "#8a97a8"); g.addColorStop(1, "#46505e");
+    x.fillStyle = g; x.beginPath(); x.arc(c, c, rad, 0, 6.29); x.fill();
+    texSpeckle(x, w, h, seed, 120, () => "rgba(0,0,0,0.13)");
+    texSpeckle(x, w, h, seed + ":lite", 60, () => "rgba(255,255,255,0.07)");
+  },
+  star(x, w, h, seed) {
+    x.fillStyle = "#e8a83c"; x.fillRect(0, 0, w, h);
+    texSpeckle(x, w, h, seed, 320, k => (k % 3 ? "rgba(255,220,140,0.25)" : "rgba(160,90,20,0.22)"));
+  },
+  crust(x, w, h, seed) { x.fillStyle = "#5c5348"; x.fillRect(0, 0, w, h); texSpeckle(x, w, h, seed, 420, () => "rgba(0,0,0,0.16)"); texSpeckle(x, w, h, seed + ":l", 160, () => "rgba(255,244,220,0.08)"); },
+  strata(x, w, h, seed) {
+    x.fillStyle = "#4a4238"; x.fillRect(0, 0, w, h);
+    let y = 0, k = 0;
+    while (y < h) { const bh = 8 + hash01(seed + ":b" + k) * 15; x.fillStyle = k % 2 ? "rgba(0,0,0,0.20)" : "rgba(255,240,210,0.06)"; x.fillRect(0, y, w, bh); y += bh; k++; }
+    texSpeckle(x, w, h, seed, 200, () => "rgba(0,0,0,0.12)");
+  },
+  grain(x, w, h, seed) { x.fillStyle = "#7a7268"; x.fillRect(0, 0, w, h); texSpeckle(x, w, h, seed, 380, () => "rgba(0,0,0,0.15)"); texSpeckle(x, w, h, seed + ":l", 150, () => "rgba(255,255,255,0.07)"); },
+  atlas(x, w, h, seed) { x.fillStyle = "#6a6258"; x.fillRect(0, 0, w, h); texSpeckle(x, w, h, seed, 500, () => "rgba(0,0,0,0.14)"); },
+  clouds(x, w, h, seed) {
+    x.clearRect ? x.clearRect(0, 0, w, h) : x.fillRect(0, 0, 0, 0);
+    for (let k = 0; k < 12; k++) {
+      const gx = hash01(seed + ":cx" + k) * w, gy = hash01(seed + ":cy" + k) * h, gr = 18 + hash01(seed + ":cr" + k) * 42;
+      const g = x.createRadialGradient(gx, gy, 1, gx, gy, gr);
+      g.addColorStop(0, "rgba(255,255,255,0.5)"); g.addColorStop(1, "rgba(255,255,255,0)");
+      x.fillStyle = g; x.beginPath(); x.arc(gx, gy, gr, 0, 6.29); x.fill();
+    }
+  },
+  silhouette(x, w, h, seed) {
+    x.fillStyle = "#090d17"; x.fillRect(0, h * 0.55, w, h * 0.45);
+    for (let k = 0; k < 9; k++) { const bx = hash01(seed + ":bx" + k) * w, bh = h * (0.12 + hash01(seed + ":bh" + k) * 0.3), bw = 14 + hash01(seed + ":bw" + k) * 40; x.fillRect(bx, h - bh - h * 0.45 + bh * 0, bw, bh); }
+  }
+};
+
+/* ---------- The compositor and its LRU cache ----------
+   A bake is a record: key, size, a hash of its resolved
+   layer parameters, and a canvas when a real 2D context is
+   available. The hash comes from the layer parameters, not
+   the pixels, so determinism is testable headlessly: same
+   seed and layers, same hash; a different layer salt, a
+   different bake. Per frame, views drawImage the record. */
+const TEX_CACHE_CAP = 220;
+const TEX_LAYER_NAMES = ["L0", "L1", "L2", "L3", "L4", "L5", "L6"];
+const TEX = { images: new Map(), cache: new Map(), stats: { hits: 0, misses: 0, evictions: 0, bakes: 0 }, blocked: false, loadStarted: false, _canvasOK: undefined };
+function texCanvasOK() {
+  if (TEX._canvasOK !== undefined) return TEX._canvasOK;
+  let ok = false;
+  try {
+    const c = document.createElement("canvas");
+    const x = c && c.getContext ? c.getContext("2d") : null;
+    ok = !!(x && typeof x.drawImage === "function");
+  } catch (e) { ok = false; }
+  TEX._canvasOK = ok;
+  return ok;
+}
+function texFnv(str) {
+  let hsh = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) { hsh ^= str.charCodeAt(i); hsh = Math.imul(hsh, 0x01000193); }
+  return ("0000000" + (hsh >>> 0).toString(16)).slice(-8);
+}
+function texLayerRoll(seed, layer, salt) { return hash01("tex:" + seed + ":" + layer + ":" + (salt || "")); }
+function texResolveLayers(seed, layers) {
+  const out = {};
+  for (const name of TEX_LAYER_NAMES) {
+    const spec = (layers && layers[name]) || null;
+    out[name] = spec ? Object.assign({ roll: texLayerRoll(seed, name, spec.salt) }, spec) : null;
+  }
+  return out;
+}
+function texBakeHash(key, resolved) {
+  let s = key;
+  for (const name of TEX_LAYER_NAMES) {
+    const L = resolved[name];
+    s += "|" + name + ":" + (L ? (L.roll.toFixed(6) + ":" + (L.kind || "") + ":" + (L.value !== undefined ? String(L.value) : "")) : "-");
+  }
+  return texFnv(s);
+}
+const TEX_HELP = {
+  img(id) { return texImage(id); },
+  roll(seedStr) { return hash01(seedStr); },
+  fallback(key, x, w, h, seed) { const f = TEX_FALLBACKS[key]; if (f) f(x, w, h, seed); }
+};
+function texBake(key, spec) {
+  const hit = TEX.cache.get(key);
+  if (hit) { TEX.cache.delete(key); TEX.cache.set(key, hit); TEX.stats.hits++; return hit; }
+  TEX.stats.misses++;
+  const resolved = texResolveLayers(spec.seed || key, spec.layers || {});
+  const rec = { key, w: spec.w || 64, h: spec.h || 64, hash: texBakeHash(key, resolved), canvas: null, layers: resolved };
+  if (texCanvasOK() && typeof spec.paint === "function") {
+    try {
+      const c = document.createElement("canvas");
+      c.width = rec.w; c.height = rec.h;
+      const x = c.getContext("2d");
+      spec.paint(x, rec.w, rec.h, resolved, TEX_HELP);
+      rec.canvas = c;
+    } catch (e) { rec.canvas = null; }
+  }
+  TEX.stats.bakes++;
+  TEX.cache.set(key, rec);
+  while (TEX.cache.size > TEX_CACHE_CAP) {
+    const oldest = TEX.cache.keys().next().value;
+    TEX.cache.delete(oldest);
+    TEX.stats.evictions++;
+  }
+  return rec;
+}
+function texCacheStats() {
+  return { size: TEX.cache.size, cap: TEX_CACHE_CAP, hits: TEX.stats.hits, misses: TEX.stats.misses, evictions: TEX.stats.evictions, bakes: TEX.stats.bakes };
+}
+/* Progressive, non-blocking loading: every file gets a 4
+   second budget; a timeout or an error marks it failed and
+   the fallback painters carry the game from that moment.
+   Nothing waits on the network. */
+function texSetBlocked(b) { TEX.blocked = !!b; }
+function texLoadAll() {
+  if (TEX.loadStarted) return;
+  TEX.loadStarted = true;
+  if (typeof Image === "undefined" || typeof document === "undefined") return;
+  for (const e of ASSET_MANIFEST) {
+    const rec = { status: "pending", img: null };
+    TEX.images.set(e.id, rec);
+    try {
+      const img = new Image();
+      const to = setTimeout(() => { if (rec.status === "pending") rec.status = "failed"; }, 4000);
+      img.onload = () => { clearTimeout(to); rec.status = "loaded"; rec.img = img; };
+      img.onerror = () => { clearTimeout(to); rec.status = "failed"; };
+      img.src = e.src;
+    } catch (err) { rec.status = "failed"; }
+  }
+}
+function texImage(id) {
+  if (TEX.blocked) return null;
+  const r = TEX.images.get(id);
+  return r && r.status === "loaded" ? r.img : null;
+}
+function texImageStatus(id) {
+  if (TEX.blocked) return "blocked";
+  const r = TEX.images.get(id);
+  return r ? r.status : "missing";
+}
+
+
+/* ---------- Workstream B: the quality governor ----------
+   The Lens Quality dropdown (Auto, HD, Balanced, Classic)
+   finally drives the renderer. HD runs the full texture
+   system with the light grid and fake bloom; Balanced keeps
+   sprites, drops bloom, and coarsens the grid; Classic IS
+   the procedural fallback path. Auto is the plan's FPS
+   governor: step down after 1.5 s of sustained low frames,
+   step up only after 10 calm seconds, and a 10 s cooldown
+   after any switch, so the rung can never oscillate. Hard
+   rules from the plan: DPR capped at 2 (enforced at the
+   canvas), shadowBlur banned (the v26 suite greps the
+   render path for it), particle caps unchanged. */
+const TEXGOV = { mode: "auto", rung: "hd", lowMs: 0, highMs: 0, coolMs: 0, switches: 0 };
+function texQualityMode() {
+  let v = null;
+  try { const sel = document.getElementById("qualitySel"); if (sel && sel.value) v = sel.value; } catch (e) { /* no DOM in harness */ }
+  if (!v) { try { v = localStorage.getItem("hwgame_quality"); } catch (e) { /* storage off */ } }
+  return ["auto", "hd", "balanced", "classic"].includes(v) ? v : "auto";
+}
+function governorStep(gov, fpsNow, dtMs) {
+  gov.mode = texQualityMode();
+  if (gov.mode !== "auto") { gov.rung = gov.mode; gov.lowMs = 0; gov.highMs = 0; return gov.rung; }
+  gov.coolMs = Math.max(0, gov.coolMs - dtMs);
+  if (fpsNow < 50) { gov.lowMs += dtMs; gov.highMs = 0; }
+  else if (fpsNow > 57) { gov.highMs += dtMs; gov.lowMs = 0; }
+  else { gov.lowMs = 0; gov.highMs = 0; }
+  const order = ["classic", "balanced", "hd"];
+  const idx = order.indexOf(gov.rung);
+  if (gov.lowMs >= 1500 && idx > 0) {
+    gov.rung = order[idx - 1]; gov.lowMs = 0; gov.highMs = 0; gov.coolMs = 10000; gov.switches++;
+  } else if (gov.highMs >= 10000 && gov.coolMs <= 0 && idx < 2) {
+    gov.rung = order[idx + 1]; gov.highMs = 0; gov.lowMs = 0; gov.coolMs = 10000; gov.switches++;
+  }
+  return gov.rung;
+}
+function effectiveQuality() {
+  const rung = TEXGOV.rung;
+  return {
+    rung,
+    sprites: rung !== "classic",
+    bloom: rung === "hd",
+    light: rung === "classic" ? 0 : (rung === "balanced" ? 2 : 1),
+    lightCell: rung === "balanced" ? 36 : 24,
+    texDetail: rung === "hd" ? 1 : (rung === "balanced" ? 0.7 : 0),
+    artScale: rung === "hd" ? 1 : (rung === "balanced" ? 0.75 : 0.5)
+  };
+}
+
+/* ---------- Material ramps and the Powder Toy byte ----------
+   Every Macro material owns a five-step perceptual ramp
+   through the chroma adapter. A body carries ONE stored
+   random byte (derived from its stable id, so the save
+   format never changed), and the byte picks its ramp step:
+   granular matter reads as varied grain, never as noise
+   repainted per frame. State (wet, hot, settled) stays a
+   separate channel drawn over the shade, never new art. */
+const MAT_RAMP_CACHE = new Map();
+function materialRamp(matId) {
+  if (MAT_RAMP_CACHE.has(matId)) return MAT_RAMP_CACHE.get(matId);
+  const m = MATERIALS[matId];
+  const base = m && m.color ? m.color : "#888888";
+  const ramp = texChroma.scale([texChroma.shade(base, -0.42), texChroma.shade(base, -0.18), base, texChroma.shade(base, 0.18), texChroma.shade(base, 0.4)], 5);
+  MAT_RAMP_CACHE.set(matId, ramp);
+  return ramp;
+}
+function bodyByte(b) {
+  if (typeof b._vb === "number") return b._vb;
+  const v = Math.floor(hash01("varbyte:" + b.id) * 256);
+  try { b._vb = v; } catch (e) { /* frozen record: recompute each call, same value */ }
+  return v;
+}
+function bodyRampIndex(byte) { return byte < 26 ? 0 : byte < 90 ? 1 : byte < 166 ? 2 : byte < 230 ? 3 : 4; }
+function texBodyColor(b) {
+  if (!b || !MATERIALS[b.mat]) return b ? b.color : "#888888";
+  if (effectiveQuality().rung === "classic") return b.color;
+  let col = materialRamp(b.mat)[bodyRampIndex(bodyByte(b))];
+  const lt = typeof b.localTemp === "number" ? b.localTemp : null;
+  if (lt !== null && lt > 120) col = texChroma.mix(col, "#ffb36b", Math.min(0.6, (lt - 120) / 600));
+  return col;
+}
+/* World-space texture sampling: the variant under a world
+   coordinate is a pure function of that coordinate, so the
+   same ground shows the same variant no matter where the
+   camera sits. */
+function texVariantAt(matId, wx, wy) {
+  return Math.floor(hash01("texv:" + matId + ":" + Math.floor(wx / 128) + ":" + Math.floor(wy / 128)) * 3);
+}
+
+/* ---------- The light grid and fake bloom ----------
+   A coarse field over the view's draw space. Bright things
+   deposit; the field decays (faster underground in Macro,
+   where the ground drinks light); once per frame the field
+   is drawn back as soft warm cells under the camera. Bloom
+   is a quarter-resolution sprite pass composited additively
+   over the same space. Classic turns both off, and the
+   procedural glows in the draw code carry the look alone. */
+const LIGHT = { cell: 24, cols: 0, rows: 0, data: null, max: 0 };
+function lightWorldW() { return (view === "macro" && typeof macroWorldW === "function") ? Math.max(W, macroWorldW()) : W; }
+function lightEnsure() {
+  const cell = effectiveQuality().lightCell;
+  const cols = Math.ceil(lightWorldW() / cell) + 1, rows = Math.ceil(H / cell) + 1;
+  if (!LIGHT.data || LIGHT.cols !== cols || LIGHT.rows !== rows || LIGHT.cell !== cell) {
+    LIGHT.cell = cell; LIGHT.cols = cols; LIGHT.rows = rows;
+    LIGHT.data = new Float32Array(cols * rows); LIGHT.max = 0;
+  }
+}
+function lightDeposit(x, y, amt) {
+  if (!LIGHT.data) lightEnsure();
+  const cx = Math.floor(x / LIGHT.cell), cy = Math.floor(y / LIGHT.cell);
+  if (cx < 0 || cy < 0 || cx >= LIGHT.cols || cy >= LIGHT.rows) return;
+  const i = cy * LIGHT.cols + cx;
+  LIGHT.data[i] = Math.min(3, LIGHT.data[i] + amt);
+  if (LIGHT.data[i] > LIGHT.max) LIGHT.max = LIGHT.data[i];
+}
+function lightAt(x, y) {
+  if (!LIGHT.data) return 0;
+  const cx = Math.floor(x / LIGHT.cell), cy = Math.floor(y / LIGHT.cell);
+  if (cx < 0 || cy < 0 || cx >= LIGHT.cols || cy >= LIGHT.rows) return 0;
+  return LIGHT.data[cy * LIGHT.cols + cx];
+}
+function lightStepFrame() {
+  const q = effectiveQuality();
+  lightEnsure();
+  if (q.light === 0) { LIGHT.data.fill(0); LIGHT.max = 0; return; }
+  const groundFn = (view === "macro" && typeof groundYAt === "function") ? groundYAt : null;
+  let max = 0;
+  for (let cy = 0; cy < LIGHT.rows; cy++) {
+    for (let cx = 0; cx < LIGHT.cols; cx++) {
+      const i = cy * LIGHT.cols + cx;
+      let v = LIGHT.data[i];
+      if (v <= 0.002) { LIGHT.data[i] = 0; continue; }
+      let d = 0.90;
+      if (groundFn && cy * LIGHT.cell > groundFn(cx * LIGHT.cell)) d = 0.55;
+      v *= d;
+      LIGHT.data[i] = v;
+      if (v > max) max = v;
+    }
+  }
+  LIGHT.max = max;
+  if (view === "macro" && typeof bodies !== "undefined") {
+    for (const b of bodies) if (b.plasma) lightDeposit(b.x, b.y, 0.55);
+  }
+  if ((view === "particle" || view === "quantum") && typeof particles !== "undefined") {
+    for (const p of particles) if (p.type === "photon" || p.type === "antimatter") lightDeposit(p.x, p.y, 0.30);
+  }
+  if (view === "planetary") lightDeposit(W / 2, H / 2, 0.8);
+  if (view === "macro" && typeof weather !== "undefined" && weather && weather.flashT > 0 && typeof weather.lastBoltX === "number") {
+    lightDeposit(weather.lastBoltX, 60, 1.1);
+  }
+}
+function texDrawLightField() {
+  const q = effectiveQuality();
+  if (q.light === 0 || !LIGHT.data || LIGHT.max < 0.04) return;
+  beginCamera(view);
+  ctx.save();
+  ctx.fillStyle = "#ffc482";
+  for (let cy = 0; cy < LIGHT.rows; cy++) {
+    for (let cx = 0; cx < LIGHT.cols; cx++) {
+      const v = LIGHT.data[cy * LIGHT.cols + cx];
+      if (v < 0.04) continue;
+      ctx.globalAlpha = Math.min(0.30, v * 0.18);
+      ctx.fillRect(cx * LIGHT.cell, cy * LIGHT.cell, LIGHT.cell, LIGHT.cell);
+    }
+  }
+  ctx.restore();
+  endCamera();
+}
+const BLOOM = { canvas: null, ctx: null, on: false };
+function texBloomBegin() {
+  BLOOM.on = false;
+  if (!effectiveQuality().bloom || !texCanvasOK()) return;
+  try {
+    const w = Math.max(2, Math.ceil(W / 4)), h = Math.max(2, Math.ceil(H / 4));
+    if (!BLOOM.canvas || BLOOM.canvas.width !== w || BLOOM.canvas.height !== h) {
+      BLOOM.canvas = document.createElement("canvas");
+      BLOOM.canvas.width = w; BLOOM.canvas.height = h;
+      BLOOM.ctx = BLOOM.canvas.getContext("2d");
+    }
+    if (BLOOM.ctx && typeof BLOOM.ctx.clearRect === "function") BLOOM.ctx.clearRect(0, 0, w, h);
+    BLOOM.on = true;
+  } catch (e) { BLOOM.on = false; }
+}
+function texBloomSprite(x, y, r, color, alpha) {
+  if (!BLOOM.on || !BLOOM.ctx) return;
+  const b = BLOOM.ctx;
+  b.globalAlpha = alpha;
+  b.fillStyle = color;
+  b.beginPath(); b.arc(x / 4, y / 4, Math.max(1, r / 4), 0, 6.29); b.fill();
+  b.globalAlpha = 1;
+}
+function texBloomFlush() {
+  if (!BLOOM.on || !BLOOM.canvas) return;
+  beginCamera(view);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = 0.9;
+  ctx.drawImage(BLOOM.canvas, 0, 0, W, H);
+  ctx.restore();
+  endCamera();
+  BLOOM.on = false;
+}
+/* One call for every bright thing in the world: deposit
+   into the light field and feed the bloom pass. Classic
+   quality makes it a no-op by design. */
+function texGlow(x, y, r, color, strength) {
+  const q = effectiveQuality();
+  if (q.rung === "classic") return;
+  lightDeposit(x, y, strength || 0.4);
+  texBloomSprite(x, y, r, color, Math.min(0.5, 0.16 + (strength || 0.4) * 0.3));
+}
+
+/* ---------- Workstream C: the elevated orrery ----------
+   Planets bake to discs by SURFACE CLASS, the research's
+   eight bases, each a layer stack: class art (L0), grain
+   (L1), a seeded pattern (L2), the world's own state (L3:
+   oceans, caps, heat), the planet's hue as tint (L4), an
+   emissive channel for the hot classes (L5), and clouds
+   riding the atmosphere (L6). A world's bake is keyed by
+   its quantized state, so painting a world re-bakes it and
+   a still world never does. */
+const DISC_CLASSES = {
+  ice:     { anchors: ["#5d7d94", "#a8c8de", "#eef8ff"], rim: "#bfe2ff" },
+  lava:    { anchors: ["#160b08", "#5c1e0c", "#ff7a2a"], rim: "#ff9a4d" },
+  rocky:   { anchors: ["#3d362d", "#7d6f5c", "#b3a58c"], rim: "#9db0c6" },
+  water:   { anchors: ["#0d2c52", "#1d5fa8", "#3fa7ff"], rim: "#7fc8ff" },
+  arid:    { anchors: ["#6e4f26", "#b98d4f", "#e6c98c"], rim: "#e8cf9a" },
+  flurry:  { anchors: ["#54677c", "#93a9bd", "#dfeaf2"], rim: "#cfe2f2" },
+  boiling: { anchors: ["#12333d", "#1f6f7a", "#7fe0d4"], rim: "#8fe8ff" },
+  melting: { anchors: ["#4d6076", "#7d94a8", "#cfe0ea"], rim: "#a8d4f0" }
+};
+function discClassFor(p) {
+  const water = p.water || 0, ice = p.ice || 0, heat = p.heat || 0;
+  if (heat >= 0.78 && water <= 0.22) return "lava";
+  if (heat >= 0.68 && water > 0.22) return "boiling";
+  if (ice >= 0.55) return "ice";
+  if (ice >= 0.28 && heat >= 0.48) return "melting";
+  if (ice >= 0.28) return "flurry";
+  if (water >= 0.58) return "water";
+  if (water <= 0.16 && heat >= 0.38) return "arid";
+  return "rocky";
+}
+const DISC_PAL_CACHE = new Map();
+function discPalette(cls) {
+  if (DISC_PAL_CACHE.has(cls)) return DISC_PAL_CACHE.get(cls);
+  const def = DISC_CLASSES[cls] || DISC_CLASSES.rocky;
+  const ramp = texChroma.scale(def.anchors, 5);
+  const out = { deep: ramp[0], base: ramp[2], lite: ramp[4], rim: def.rim, ramp };
+  DISC_PAL_CACHE.set(cls, out);
+  return out;
+}
+function discStateKey(p) {
+  const q = v => Math.round((v || 0) * 10) / 10;
+  return [discClassFor(p), q(p.water), q(p.ice), q(p.heat), q(p.atmosphere), p.terraformed ? 1 : 0, p.ruined ? 1 : 0].join(":");
+}
+function paintDiscBake(x, w, h, R, p, cls) {
+  const c = w / 2, rad = w / 2 - 2;
+  const pal = discPalette(cls);
+  x.save();
+  x.beginPath(); x.arc(c, c, rad, 0, 6.29); x.clip();
+  const img = texImage("disc-" + cls);
+  if (img && typeof x.drawImage === "function") x.drawImage(img, c - rad, c - rad, rad * 2, rad * 2);
+  else {
+    x.fillStyle = pal.base; x.fillRect(c - rad, c - rad, rad * 2, rad * 2);
+    texSpeckle(x, w, h, "discfb:" + cls, 130, () => "rgba(0,0,0,0.12)");
+    texSpeckle(x, w, h, "discfb2:" + cls, 60, () => "rgba(255,255,255,0.06)");
+  }
+  // L2 pattern: a seeded speckle field, stable per world.
+  texSpeckle(x, w, h, "discpat:" + p.id, 70, () => "rgba(255,255,255,0.05)");
+  texSpeckle(x, w, h, "discpatd:" + p.id, 50, () => "rgba(0,0,0,0.08)");
+  // L4 tint: the planet's own hue washes the class art.
+  if (p.hue) { x.globalAlpha = 0.20; x.fillStyle = p.hue; x.beginPath(); x.arc(c, c, rad, 0, 6.29); x.fill(); x.globalAlpha = 1; }
+  // L3 state: oceans, caps, and heat, the same salts the
+  // procedural disc reads, so the two paths agree.
+  if ((p.water || 0) > 0.02) {
+    x.fillStyle = "rgba(43,120,220,0.50)";
+    const blobs = 2 + Math.round(p.water * 6);
+    for (let i = 0; i < blobs; i++) {
+      const bx = c + (hash01(p.id + "wx" + i) - 0.5) * rad * 1.5;
+      const by = c + (hash01(p.id + "wy" + i) - 0.5) * rad * 1.5;
+      x.beginPath(); x.arc(bx, by, rad * (0.14 + p.water * 0.22) * (0.6 + hash01(p.id + "wr" + i) * 0.7), 0, 6.29); x.fill();
+    }
+  }
+  if ((p.ice || 0) > 0.02) {
+    x.fillStyle = "rgba(240,250,255,0.9)";
+    const cap = rad * (0.25 + p.ice * 0.55);
+    x.beginPath(); x.arc(c, c - rad * 0.92, cap, 0, 6.29); x.fill();
+    x.beginPath(); x.arc(c, c + rad * 0.95, cap * 0.8, 0, 6.29); x.fill();
+  }
+  if ((p.heat || 0) > 0.02) {
+    const hot = cls === "lava" || cls === "boiling";
+    const dots = Math.round(p.heat * 16);
+    for (let i = 0; i < dots; i++) {
+      const dx = c + (hash01(p.id + "hx" + i) - 0.5) * rad * 1.6;
+      const dy = c + (hash01(p.id + "hy" + i) - 0.5) * rad * 1.6;
+      const dr = (1.6 + hash01(p.id + "hr" + i) * 2.2) * (w / 96);
+      if (hot) {
+        const g = x.createRadialGradient(dx, dy, 0.2, dx, dy, dr * 2.4);
+        g.addColorStop(0, "rgba(255,190,90,0.95)"); g.addColorStop(1, "rgba(255,110,30,0)");
+        x.fillStyle = g;
+      } else x.fillStyle = "rgba(255,120,40,0.8)";
+      x.beginPath(); x.arc(dx, dy, hot ? dr * 2.4 : dr, 0, 6.29); x.fill();
+    }
+  }
+  // L6 clouds: soft banks riding the atmosphere.
+  if ((p.atmosphere || 0) > 0.15) {
+    x.fillStyle = "rgba(255,255,255," + (0.08 + p.atmosphere * 0.20).toFixed(3) + ")";
+    for (let i = 0; i < 5; i++) {
+      const bx = c + (hash01(p.id + "dcx" + i) - 0.5) * rad * 1.3;
+      const by = c + (hash01(p.id + "dcy" + i) - 0.5) * rad * 1.1;
+      x.beginPath(); x.ellipse(bx, by, rad * (0.2 + hash01(p.id + "dcr" + i) * 0.22), rad * 0.09, 0, 0, 6.29); x.fill();
+    }
+  }
+  // Limb shading: light from the upper left, dark at the rim.
+  const lg = x.createRadialGradient(c - rad * 0.35, c - rad * 0.35, rad * 0.15, c, c, rad);
+  lg.addColorStop(0, "rgba(255,255,255,0.10)");
+  lg.addColorStop(0.7, "rgba(0,0,0,0)");
+  lg.addColorStop(1, "rgba(0,0,0,0.38)");
+  x.fillStyle = lg; x.beginPath(); x.arc(c, c, rad, 0, 6.29); x.fill();
+  x.restore();
+}
+function bakePlanetDisc(p) {
+  const cls = discClassFor(p);
+  const key = "disc:" + p.id + ":" + discStateKey(p);
+  return texBake(key, {
+    w: 160, h: 160, seed: "disc:" + p.id,
+    layers: {
+      L0: { kind: "image", value: "disc-" + cls },
+      L1: { kind: "grain", value: "grain-rock" },
+      L2: { kind: "pattern", value: Math.floor(hash01("discpat:" + p.id) * 10) },
+      L3: { kind: "state", value: discStateKey(p) },
+      L4: { kind: "tint", value: p.hue || "" },
+      L5: { kind: "emissive", value: (cls === "lava" || cls === "boiling") ? 1 : 0 },
+      L6: { kind: "clouds", value: Math.round((p.atmosphere || 0) * 10) / 10 }
+    },
+    paint: (x, w, h, R) => paintDiscBake(x, w, h, R, p, cls)
+  });
+}
+function texDiscSprite(p) {
+  if (!effectiveQuality().sprites) return null;
+  const b = bakePlanetDisc(p);
+  return b && b.canvas ? b : null;
+}
+/* Habitability tinting (Spore's grammar): orange where the
+   band burns, green in the cradle, blue where it freezes. */
+function habitabilityTint(t) {
+  t = Math.max(0, Math.min(1, t));
+  return t < 0.5 ? hexLerp("#ff8c3a", "#59d977", t * 2) : hexLerp("#59d977", "#4db8ff", (t - 0.5) * 2);
+}
+function texNebulaImage() {
+  if (!texCanvasOK()) return null;
+  const ids = ["nebula-a", "nebula-b", "nebula-c"];
+  const idx = Math.floor(hash01("sysneb:" + planets.length + ":" + (planets[0] ? planets[0].id : "void")) * 3);
+  return texImage(ids[Math.min(2, idx)]);
+}
+/* The star's corona: a baked crown of rays and glow, keyed
+   by the sol bucket so a warming star re-bakes rarely. The
+   Dyson progression art still draws from its own code. */
+function bakeStarCorona() {
+  const solBucket = Math.round((typeof solValue === "number" ? solValue : 50) / 10);
+  return texBake("corona:" + solBucket, {
+    w: 256, h: 256, seed: "corona",
+    layers: { L5: { kind: "emissive", value: solBucket } },
+    paint: (x, w, h) => {
+      const c = w / 2;
+      const g = x.createRadialGradient(c, c, 4, c, c, c);
+      g.addColorStop(0, "rgba(255,244,200,0.85)");
+      g.addColorStop(0.25, "rgba(255,205,110,0.36)");
+      g.addColorStop(0.6, "rgba(255,150,60,0.12)");
+      g.addColorStop(1, "rgba(255,120,40,0)");
+      x.fillStyle = g; x.beginPath(); x.arc(c, c, c, 0, 6.29); x.fill();
+      x.strokeStyle = "rgba(255,220,150,0.32)"; x.lineWidth = 1.4;
+      for (let k = 0; k < 26; k++) {
+        const a = hash01("coray:" + k) * 6.283;
+        const r0 = c * 0.30, r1 = c * (0.55 + hash01("corayl:" + k) * 0.45);
+        x.beginPath();
+        x.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0);
+        x.lineTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1);
+        x.stroke();
+      }
+    }
+  });
+}
+
+/* ---------- Workstream D: particle sprites and phenomena art ----------
+   Quantum, Atomic, Molecular, and Cellular entities draw
+   from baked sprites when the texture system is live: a
+   soft body, a lit crown, and an emissive halo for the
+   energetic kinds. The bakes are data in the harness and
+   canvases in the browser; the draw code takes the sprite
+   path only when a real canvas exists, so the procedural
+   arcs remain the Classic path and the fallback. */
+function bakeParticleSprite(viewName, typeKey, colorHex, glow) {
+  const key = "pspr:" + viewName + ":" + typeKey + ":" + colorHex;
+  return texBake(key, {
+    w: 48, h: 48, seed: key,
+    layers: {
+      L0: { kind: "sprite", value: typeKey },
+      L4: { kind: "tint", value: colorHex },
+      L5: { kind: "emissive", value: glow ? 1 : 0 }
+    },
+    paint: (x, w, h) => {
+      const c = w / 2;
+      if (glow) {
+        const g = x.createRadialGradient(c, c, 1, c, c, c);
+        g.addColorStop(0, texRgba(colorHex, 0.85));
+        g.addColorStop(0.4, texRgba(colorHex, 0.30));
+        g.addColorStop(1, texRgba(colorHex, 0));
+        x.fillStyle = g; x.beginPath(); x.arc(c, c, c, 0, 6.29); x.fill();
+      }
+      x.fillStyle = colorHex;
+      x.beginPath(); x.arc(c, c, w * 0.30, 0, 6.29); x.fill();
+      x.fillStyle = "rgba(255,255,255,0.55)";
+      x.beginPath(); x.arc(c - w * 0.10, c - w * 0.10, w * 0.085, 0, 6.29); x.fill();
+    }
+  });
+}
+function texSpriteFor(viewName, typeKey, colorHex, glow) {
+  if (!effectiveQuality().sprites || !texCanvasOK()) return null;
+  const b = bakeParticleSprite(viewName, typeKey, colorHex, glow);
+  return b && b.canvas ? { canvas: b.canvas, glow: !!glow } : null;
+}
+function bakeCellSprite(cell) {
+  const bucket = Math.round((cell.hue || 0) / 15) * 15;
+  const key = "cell:" + bucket + ":" + (cell.pattern || "plain");
+  return texBake(key, {
+    w: 64, h: 64, seed: key,
+    layers: { L0: { kind: "sprite", value: "cell" }, L4: { kind: "tint", value: bucket } },
+    paint: (x, w, h) => {
+      const c = w / 2;
+      const col = texHslToHex(bucket, 55, 62);
+      const g = x.createRadialGradient(c, c, 2, c, c, c);
+      g.addColorStop(0, texRgba(col, 0.5));
+      g.addColorStop(0.75, texRgba(col, 0.28));
+      g.addColorStop(1, texRgba(col, 0));
+      x.fillStyle = g; x.beginPath(); x.arc(c, c, c, 0, 6.29); x.fill();
+    }
+  });
+}
+function texCellSprite(cell) {
+  if (!effectiveQuality().sprites || !texCanvasOK()) return null;
+  const b = bakeCellSprite(cell);
+  return b && b.canvas ? b : null;
+}
+/* Phenomena art: every phenomenon kind owns a hue, a glyph
+   family, and a pulse character. This build ships the ART
+   side (bolt bakes, glow colors, pulse rates); the
+   enforcement registry that fails the suite when a kind
+   lacks art lands in the Filling Pass, per the queue. */
+const PHENOMENA_ART = {
+  clouds:        { hue: "#cfe4f2", glyph: "cloud", pulse: 0.20 },
+  rain:          { hue: "#6fb7ff", glyph: "rain", pulse: 0.30 },
+  thunderstorm:  { hue: "#ffd94d", glyph: "bolt", pulse: 0.90, bolt: 0 },
+  lightningstorm:{ hue: "#ffe98a", glyph: "bolt", pulse: 1.00, bolt: 1 },
+  lightning:     { hue: "#fff3b0", glyph: "bolt", pulse: 1.00, bolt: 2 },
+  hail:          { hue: "#dff4ff", glyph: "hail", pulse: 0.40 },
+  snow:          { hue: "#eef7ff", glyph: "snow", pulse: 0.25 },
+  blizzard:      { hue: "#f4fbff", glyph: "snow", pulse: 0.70 },
+  windstorm:     { hue: "#a8c8de", glyph: "wind", pulse: 0.50 },
+  tornado:       { hue: "#b8c4d4", glyph: "funnel", pulse: 0.80 },
+  hurricane:     { hue: "#8fd4e8", glyph: "spiral", pulse: 0.85 },
+  anomaly:       { hue: "#c878ff", glyph: "anomaly", pulse: 0.80 },
+  comet:         { hue: "#bfe8ff", glyph: "comet", pulse: 0.60 },
+  solarflare:    { hue: "#ffb35e", glyph: "flare", pulse: 1.00 },
+  deepfreeze:    { hue: "#a8d8ff", glyph: "frost", pulse: 0.50 }
+};
+function phenomenaArt(kind) { return PHENOMENA_ART[kind] || { hue: "#cfe4ff", glyph: "mote", pulse: 0.3 }; }
+/* Three baked lightning bolts: midpoint-displaced polylines
+   on the game's own seeded stream, so a strike's shape is
+   art, not per-frame dice. */
+const LIGHTNING_BOLTS = (() => {
+  const out = [];
+  for (let b = 0; b < 3; b++) {
+    const rng = genAlea("bolt:" + b);
+    let pts = [[0.5, 0], [0.44 + rng() * 0.1, 1]];
+    for (let it = 0; it < 5; it++) {
+      const next = [pts[0]];
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], cq = pts[i];
+        next.push([(a[0] + cq[0]) / 2 + (rng() - 0.5) * 0.16 * Math.max(0.2, cq[1] - a[1]), (a[1] + cq[1]) / 2]);
+        next.push(cq);
+      }
+      pts = next;
+    }
+    out.push(pts);
+  }
+  return out;
+})();
+function lightningBoltPoints(i) { return LIGHTNING_BOLTS[((i % 3) + 3) % 3]; }
+
+
+/* ---------- Workstream E: the cinematic zoom ----------
+   The Spore dive between the surface and the system. The
+   view switch itself is never deferred (switchView completes
+   instantly, as every suite expects); the zoom is a visual
+   layer over it: a snapshot of the world you left scales and
+   fades over the world you entered, then the new view
+   settles from a gentle push-in on the planet you traveled
+   to. It triggers only from the view controls (the dropdown
+   and the SCALE ladder set ZOOM.uiNav), only between Macro
+   and Planetary, never in Story. Any click or key during
+   the dive skips it. The motion rides the vendored tween.js
+   Easing functions through a retargeting runner: reversing
+   mid-dive continues from the current eased value instead
+   of snapping, which the benchmark below measures. */
+var ZOOM = { active: false, from: null, to: null, planetId: null, startedAt: 0, dur: 1500, runner: null, snap: null, frame: null, uiNav: false };
+function texEasing() {
+  let lib = null;
+  if (typeof TweenEasing !== "undefined") lib = TweenEasing;
+  else if (typeof module !== "undefined" && module.exports) { try { lib = require("./vendor/tween.js"); } catch (e) { try { lib = require("../vendor/tween.js"); } catch (e2) { lib = null; } } }
+  return lib;
+}
+function zoomEaseFn() {
+  const lib = texEasing();
+  return lib && lib.Cubic ? lib.Cubic.InOut : (t => t * t * (3 - 2 * t));
+}
+function makeZoomRunner(easeFn, naive) {
+  return {
+    ease: typeof easeFn === "function" ? easeFn : (t => t), naive: !!naive,
+    from: 0, to: 0, start: 0, dur: 1500, value: 0, active: false,
+    begin(now, from, to, dur) { this.from = from; this.to = to; this.start = now; this.dur = dur || 1500; this.value = from; this.active = true; },
+    update(now) {
+      if (!this.active) return this.value;
+      const t = Math.min(1, Math.max(0, (now - this.start) / this.dur));
+      this.value = this.from + (this.to - this.from) * this.ease(t);
+      if (t >= 1) this.active = false;
+      return this.value;
+    },
+    retarget(now, newTo) {
+      const cur = this.update(now);
+      if (this.naive) { this.begin(now, 0, newTo, this.dur); return cur; }
+      const dist = Math.abs(newTo - cur);
+      this.begin(now, cur, newTo, Math.max(280, Math.round(this.dur * dist)));
+      return cur;
+    },
+    jumpToEnd() { this.value = this.to; this.active = false; }
+  };
+}
+/* The tween benchmark (JS-SURVEY-2 Part 3.4): the zoom built
+   both ways, judged on interruption. A restart runner snaps
+   by half the journey when reversed at the midpoint; the
+   retargeting runner moves by a frame's worth. The Easing
+   module ships either way (the survey's guaranteed keep);
+   the runner that ships is the retargeting one. */
+function zoomBench() {
+  const ease = zoomEaseFn();
+  const mk = naive => { const r = makeZoomRunner(ease, naive); r.begin(0, 0, 1, 1500); return r; };
+  const rt = mk(false), nv = mk(true);
+  rt.update(750); nv.update(750);
+  const atReverse = rt.value;
+  rt.retarget(750, 0); nv.retarget(750, 0);
+  const jumpRetarget = Math.abs(rt.update(751) - atReverse);
+  const jumpNaive = Math.abs(nv.update(751) - atReverse);
+  const endRetarget = rt.update(751 + 1500);
+  const endNaive = nv.update(751 + 1500);
+  return {
+    easeUsed: texEasing() ? "tween.js Cubic.InOut (vendored Easing module)" : "smoothstep fallback",
+    atReverse, jumpRetarget, jumpNaive, endRetarget, endNaive,
+    verdict: "retargeting runner ships; the restart runner snaps by " + jumpNaive.toFixed(3) + " of the journey on reversal, the retargeting runner by " + jumpRetarget.toFixed(4)
+  };
+}
+function texSnapshotCanvas() {
+  if (!texCanvasOK()) return null;
+  try {
+    const c = document.createElement("canvas");
+    c.width = canvas.width; c.height = canvas.height;
+    const x = c.getContext("2d");
+    x.drawImage(canvas, 0, 0);
+    return c;
+  } catch (e) { return null; }
+}
+function beginCinematicZoom(fromView, toView) {
+  ZOOM.runner = makeZoomRunner(zoomEaseFn(), false);
+  ZOOM.from = fromView; ZOOM.to = toView;
+  ZOOM.planetId = selectedPlanetId;
+  ZOOM.startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+  ZOOM.runner.begin(ZOOM.startedAt, 0, 1, ZOOM.dur);
+  ZOOM.snap = texSnapshotCanvas();
+  ZOOM.frame = null;
+  ZOOM.active = true;
+  return ZOOM;
+}
+function zoomFocusPoint() {
+  if (ZOOM.to === "planetary" && ZOOM.planetId) {
+    try {
+      const layout = planetLayout(planets, selectedPlanetId, W, H);
+      const pos = layout[ZOOM.planetId];
+      if (pos) return { x: pos.x, y: pos.y };
+    } catch (e) { /* fall through to center */ }
+  }
+  return { x: W / 2, y: H / 2 };
+}
+function zoomTick(now) {
+  if (!ZOOM.active || !ZOOM.runner) return ZOOM;
+  const p = ZOOM.runner.update(now);
+  if (p >= 1) { endZoom(); return ZOOM; }
+  if (p < 0.5) ZOOM.frame = null;
+  else { const f = zoomFocusPoint(); ZOOM.frame = { cx: f.x, cy: f.y, s: 1 + (1 - p) * 0.85 }; }
+  return ZOOM;
+}
+function endZoom() {
+  ZOOM.active = false;
+  ZOOM.snap = null;
+  ZOOM.frame = null;
+  if (ZOOM.runner) ZOOM.runner.active = false;
+}
+function skipZoom() {
+  if (ZOOM.runner) ZOOM.runner.jumpToEnd();
+  endZoom();
+}
+function drawZoomOverlay() {
+  if (!ZOOM.active || !ZOOM.snap || !ZOOM.runner) return;
+  const p = ZOOM.runner.value;
+  if (p >= 0.55) return;
+  const f = zoomFocusPoint();
+  const grow = ZOOM.from === "macro";
+  const s = grow ? 1 + p * 1.7 : Math.max(0.2, 1 - p * 0.85);
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, 1 - p * 1.8);
+  ctx.translate(f.x, f.y); ctx.scale(s, s); ctx.translate(-f.x, -f.y);
+  ctx.drawImage(ZOOM.snap, 0, 0, W, H);
+  ctx.restore();
+  if (typeof ctx.createRadialGradient === "function") {
+    const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+    vg.addColorStop(0, "rgba(2,4,10,0)");
+    vg.addColorStop(1, "rgba(2,4,10," + (p * 0.85).toFixed(3) + ")");
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+/* ---------- The Part 4.1 rendering benchmark ----------
+   Seeded scenes at the real caps, draw-only, 120 warmup
+   frames and 600 measured, median and p95, with an
+   op-counting wrap on the context so the numbers mean
+   something even headlessly. The Pixi arm is recorded, not
+   assumed: adoption requires EVERY condition in the
+   reference pass, and a condition that cannot be
+   demonstrated in the harness is a condition unmet. */
+let RENDER_BENCH = null;
+function benchSwap(arr, items) { const saved = arr.slice(); arr.length = 0; for (const it of items) arr.push(it); return saved; }
+function benchRestore(arr, saved) { arr.length = 0; for (const it of saved) arr.push(it); }
+function runRenderBenchmark() {
+  const OPS = ["arc", "fill", "stroke", "fillRect", "strokeRect", "beginPath", "moveTo", "lineTo", "fillText", "save", "restore", "translate", "rotate", "scale", "drawImage", "ellipse", "roundRect", "quadraticCurveTo", "clip", "setTransform"];
+  let ops = 0;
+  const originals = {};
+  for (const m of OPS) {
+    if (typeof ctx[m] === "function") { originals[m] = ctx[m]; ctx[m] = function (...a) { ops++; return originals[m].apply(ctx, a); }; }
+  }
+  const restoreCtx = () => { for (const m of Object.keys(originals)) ctx[m] = originals[m]; };
+  const measure = (fn, warmup, frames) => {
+    for (let i = 0; i < warmup; i++) fn();
+    const times = [];
+    ops = 0;
+    for (let i = 0; i < frames; i++) {
+      const t0 = performance.now();
+      fn();
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    return {
+      medianMs: +times[Math.floor(times.length / 2)].toFixed(3),
+      p95Ms: +times[Math.floor(times.length * 0.95)].toFixed(3),
+      opsPerFrame: Math.round(ops / frames)
+    };
+  };
+  const scenes = {};
+  const savedSel = selectedPlanetId;
+  // The full Part 4.1 protocol (120 warmup + 600 measured)
+  // runs in the browser bench mode; the headless harness
+  // runs the same scenes at 12 + 60 so the suite stays fast,
+  // and says so in the result.
+  const WARM = texCanvasOK() ? 120 : 12;
+  const FRAMES = texCanvasOK() ? 600 : 60;
+  try {
+    // R1: Atomic storm at MAXP, high temperature, trails on.
+    const r1 = [];
+    for (let i = 0; i < 1200; i++) r1.push({ id: 910000 + i, x: (i * 37) % Math.max(50, W), y: (i * 53) % Math.max(50, H), vx: 0, vy: 0, r: 3, type: i % 5 === 0 ? "photon" : "proton", color: i % 5 === 0 ? "#ffe98a" : "#ffd94d", charge: 1 });
+    const sp = benchSwap(particles, r1);
+    scenes.R1 = Object.assign({ label: "Atomic storm: 1200 particles at MAXP, trails on, density 100%", entities: 1200 }, measure(() => drawParticle(), WARM, FRAMES));
+    benchRestore(particles, sp);
+    // R2: Macro full world at MAXB. Creatures are omitted
+    // from the harness fabrication (their genomes belong to
+    // the live sim); bodies, pools, terrain, and weather run.
+    const r2 = [];
+    const mats = ["sand", "water", "soil", "rock", "wood", "ice"];
+    for (let i = 0; i < 420; i++) { const b = makeMacroBody(mats[i % mats.length], (i * 41) % Math.max(50, W), (i * 29) % Math.max(50, H), 0, 0); if (i % 47 === 0) b.form = "pool"; r2.push(b); }
+    const sb = benchSwap(bodies, r2);
+    scenes.R2 = Object.assign({ label: "Macro full world: 420 bodies at MAXB, pool forms, terrain and weather live", entities: 420 }, measure(() => drawMacro(), WARM, FRAMES));
+    benchRestore(bodies, sb);
+    // R3: Planetary full system: six worlds with baked
+    // discs, the corona, Dyson art, and the field. Moons and
+    // traffic belong to the live sim; the bake path runs.
+    const r3 = [];
+    for (let i = 0; i < 6; i++) { const p = makePlanetRecord("bench" + i, "Bench " + i, PLANET_PALETTE[i % PLANET_PALETTE.length]); p.water = 0.2 + i * 0.12; p.ice = i * 0.1; p.heat = 0.2 + (i % 3) * 0.25; p.atmosphere = 0.3 + i * 0.1; ensureOrbit(p, i); r3.push(p); }
+    const spl = benchSwap(planets, r3);
+    selectedPlanetId = "bench0";
+    scenes.R3 = Object.assign({ label: "Planetary full system: 6 baked planet discs, corona, Dyson art, orbit field", entities: 6 }, measure(() => drawPlanetary(), WARM, FRAMES));
+    benchRestore(planets, spl);
+    // R4: Molecular dense at MAXA with a full bond set.
+    const r4 = [];
+    for (let i = 0; i < 500; i++) r4.push({ id: 920000 + i, x: (i * 31) % Math.max(50, W), y: (i * 47) % Math.max(50, H), vx: 0, vy: 0, r: 9, elem: i % 3 === 0 ? "O" : "H", color: i % 3 === 0 ? "#ff7a6b" : "#cfe4ff" });
+    const rb = [];
+    for (let i = 0; i + 1 < r4.length; i += 2) rb.push({ a: r4[i], b: r4[i + 1] });
+    const sa = benchSwap(atoms, r4);
+    const sbo = benchSwap(bonds, rb);
+    scenes.R4 = Object.assign({ label: "Molecular dense: 500 atoms at MAXA, 250 bonds", entities: 500 }, measure(() => drawMolecular(), WARM, FRAMES));
+    benchRestore(atoms, sa);
+    benchRestore(bonds, sbo);
+  } finally {
+    selectedPlanetId = savedSel;
+    restoreCtx();
+  }
+  const browser = texCanvasOK();
+  const anyOver = Object.values(scenes).some(s => s.p95Ms > 16.7);
+  RENDER_BENCH = {
+    protocol: "JS-REFERENCE-PASS Part 4.1: seeded scenes at real caps, draw only, warmup + measured frames, median and p95",
+    framesMeasured: FRAMES, warmupFrames: WARM,
+    harness: browser ? "browser canvas (real 2D context)" : "headless stub context: op counts are exact, wall times are stub timings and do not measure a GPU",
+    scenes,
+    pixi: {
+      adopted: false,
+      conditions: {
+        a_canvasOverBudget: browser ? anyOver : "indeterminate in the headless harness (no real canvas): not demonstrated",
+        b_pxiMedianBeatsCanvas30: false,
+        c_pxiP95WithinBudgetAllScenes: false,
+        d_zeroCapabilityLoss: "not demonstrated (no Pixi build exists to compare)",
+        e_fullSuiteRangePasses: "not demonstrated",
+        f_fallbackDrillPasses: true
+      },
+      verdict: "Canvas 2D retained. PixiJS adoption requires every condition demonstrated; the Pixi arm was not runnable in this harness (the library is not vendored and WebGL is unavailable headlessly), so conditions b, c, and e are unmet by the survey's own rule. The Canvas numbers above stand as the baseline any future Pixi arm must beat."
+    },
+    ranAt: new Date().toISOString()
+  };
+  return RENDER_BENCH;
+}
+
+/* ---------- Frame wiring (called from the main loop) ---------- */
+function texFrameTick(rawDt) {
+  governorStep(TEXGOV, fps, rawDt * 1000);
+  zoomTick(typeof performance !== "undefined" ? performance.now() : Date.now());
+  lightStepFrame();
+  texBloomBegin();
+}
+function texFrameEnd() {
+  texDrawLightField();
+  texBloomFlush();
+  drawZoomOverlay();
+}
+
+/* Boot: start the progressive load (a no-op without a DOM
+   image loader) and expose the benchmark in bench mode. */
+texLoadAll();
+if (typeof window !== "undefined" && typeof location !== "undefined" && /[?&]bench/.test(location.search || "")) {
+  window.__HW_BENCH = runRenderBenchmark;
+  window.__HW_ZOOM_BENCH = zoomBench;
+}
+
+/* v26 exports for the suites. */
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    ASSET_MANIFEST, ASSET_TOTAL_BYTES, TEX_BUDGET_BYTES, TEX_FALLBACKS, TEX_LAYER_NAMES, TEX_CACHE_CAP,
+    texChroma, civRampFor, creatureCoatFor, texCoatBase, texCoatDark, texTileGradient,
+    texFnv, texLayerRoll, texResolveLayers, texBakeHash, texBake, texCacheStats, texCanvasOK,
+    texSetBlocked, texLoadAll, texImage, texImageStatus,
+    TEXGOV, texQualityMode, governorStep, effectiveQuality,
+    materialRamp, bodyByte, bodyRampIndex, texBodyColor, texVariantAt,
+    lightAt, lightDeposit, lightStepFrame, texGlow,
+    DISC_CLASSES, discClassFor, discPalette, discStateKey, bakePlanetDisc, texDiscSprite,
+    habitabilityTint, texNebulaImage, bakeStarCorona,
+    bakeParticleSprite, texSpriteFor, bakeCellSprite, texCellSprite,
+    PHENOMENA_ART, phenomenaArt, lightningBoltPoints,
+    ZOOM, texEasing, makeZoomRunner, zoomBench, beginCinematicZoom, zoomTick, skipZoom, endZoom, drawZoomOverlay,
+    runRenderBenchmark, get RENDER_BENCH() { return RENDER_BENCH; },
+    texFrameTick, texFrameEnd
+  });
+}
