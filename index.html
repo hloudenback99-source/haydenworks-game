@@ -150,6 +150,14 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 #accelOverlay.open{display:block}
 #accelOverlay .accel-panel{background:var(--card);border:1px solid var(--gold);border-radius:14px;padding:14px 16px;box-shadow:0 12px 34px rgba(0,0,0,.5)}
 #accelOverlay h2{margin:0;font-size:17px}
+#workshopOverlay{position:absolute;left:10px;bottom:10px;width:min(520px,94%);z-index:7;display:none}
+#workshopOverlay.open{display:block}
+#workshopOverlay .accel-panel{background:var(--card);border:1px solid var(--gold);border-radius:14px;padding:14px 16px;box-shadow:0 12px 34px rgba(0,0,0,.5)}
+#workshopOverlay h2{margin:0;font-size:17px}
+.ws-grid{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.ws-item{padding:5px 10px;font-size:12px;border-radius:8px}
+.ws-item.sel{outline:2px solid var(--gold);font-weight:700}
+.ws-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 #surfaceLabel{position:absolute;top:10px;left:10px;z-index:3;background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:6px 10px;font-size:13px;font-weight:600;display:none}
 .tile:disabled{opacity:.45;cursor:not-allowed;transform:none}
 </style>
@@ -250,6 +258,25 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <p class="bank-hint">What the ring finds, it finds for this sitting only: hidden particles revealed here join the Quantum and Atomic banks until the game is closed. They are not saved.</p>
       </div>
     </div>
+    <div id="workshopOverlay">
+      <div class="accel-panel">
+        <div class="bank-head"><h2 id="wsTitle">The Workshop</h2><button class="x" id="wsExit" type="button">Return to the system</button></div>
+        <p id="wsInfo" style="color:var(--muted);font-size:13px;margin:0 0 10px"></p>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="wsStep">Building for</label><select id="wsStep"></select></div>
+        </div>
+        <p id="wsBlurb" style="color:var(--muted);font-size:13px;margin:6px 0 0"></p>
+        <div class="ws-grid" id="wsToolbox"></div>
+        <div class="ws-btns">
+          <button class="primary" id="wsTest" type="button">Test the build</button>
+          <button id="wsBank" type="button">Bank it</button>
+          <button id="wsLoad" type="button">Pull banked build</button>
+          <button id="wsClear" type="button">Sweep the bench</button>
+        </div>
+        <div id="wsMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:10px"></div>
+        <p class="bank-hint">Pick stock, click the bench to place it, drag pieces to arrange them. Pieces that touch, bind: vine and wire bind hardest. Test judges function, never a template. Banked builds live in the Cov'Tech Bank; pull one back to upgrade it, and a worse test never lowers its banked best.</p>
+      </div>
+    </div>
     <div class="panel" id="journeyPanel">
       <button class="x" data-close="journeyPanel">Close</button>
       <h2>Journey</h2><div id="pointsLine" style="color:var(--gold)"></div>
@@ -269,7 +296,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   </div>
   <div id="planeBar"><span class="zoom-cap">SURFACE</span><input type="range" id="planeSlider" min="0" max="0" step="1" value="0" aria-label="Scroll the macro plane"><span id="planePos"></span></div>
   <div id="infoBar">
-    <div id="planetInfo" hidden><span id="planetInfoText"></span><button id="lockEcoBtn" type="button">Lock In Ecosphere</button><button id="accelBtn" class="feat-btn" type="button">Particle Accelerator</button><button id="shipyardBtn" class="feat-btn" type="button">Orbital Shipyard</button><button id="xenoBtn" class="feat-btn" type="button">Xenolinguistics Array</button><button id="contactBtn" class="feat-btn" type="button">Signal a World</button><button id="laserBtn" class="feat-btn" type="button">Orbital Laser</button><button id="removePlanetBtn" type="button">Remove planet</button></div>
+    <div id="planetInfo" hidden><span id="planetInfoText"></span><button id="lockEcoBtn" type="button">Lock In Ecosphere</button><button id="accelBtn" class="feat-btn" type="button">Particle Accelerator</button><button id="shipyardBtn" class="feat-btn" type="button">Orbital Shipyard</button><button id="xenoBtn" class="feat-btn" type="button">Xenolinguistics Array</button><button id="contactBtn" class="feat-btn" type="button">Signal a World</button><button id="laserBtn" class="feat-btn" type="button">Orbital Laser</button><button id="workshopBtn" class="feat-btn" type="button">Workshop</button><button id="removePlanetBtn" type="button">Remove planet</button></div>
     <div id="sentiencePanel" style="font-size:13px;color:var(--muted);margin-top:4px"></div>
     <div id="drakePanel" style="font-size:13px;color:var(--muted);margin-top:4px"></div>
   </div>
@@ -361,8 +388,11 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <h3>Sentience</h3>
       <p>Any planet can be locked in from Planetary view: select it, then Lock In Ecosphere, and confirm. The lock is permanent. A locked world's surface runs itself from then on: you can enter it and watch, but nothing on it can be spawned, moved, or cleared by hand. From above it stays yours: cosmic painting and the star still answer. In a locked world whose life is rich enough (niches filled in the Chain and the garden, climates side by side, weather witnessed, creatures and trees thriving, fresh water standing), a slow chance runs, and one day a founding pair of sentients may dawn: upright, bipeded, and awake. They eat but never gorge, drink, plant and tend, stir stagnant water clear, carry logs home, raise their children close, and defend them fiercely. They hold no niche in the Chain of Life. They are above it. If they all die, the world remembers, and under the same conditions the dawn can come again.</p>
       <div id="sentienceListInfo"></div>
+      <h3>Tech Levels and the Workshop</h3>
+      <p>Between the dawn and the equation, a species has a technological childhood. It starts at Tech Level 0, Sticks &amp; Stones. End a first revolution alive and it turns Curious (Tech Level 1, and the Curious tech badge), the Workshop opens, and the Mecha Discovery questline begins: the Wheel, the Engine, then Power, a generator and a battery, each build tested on the workbench and banked in the Cov'Tech Bank, which every species line carries from birth. The Workshop is a bench, not a form: pick stock from a toolbox that grows with Tech Level and, after founding, with Drake stage, place pieces that bind where they touch, and press Test. The judges check function, never a template: a wheel must be round, of one material, and must roll and hold together; an engine is fire whose jet actually reaches its fans; power is a magnet singing in a coil with cells that still hold the charge when the motion stops. Banking the Wheel makes a Tinkerer and earns the Engineering badge; the Engine brings Combustible Motion; Power brings First Power, and with it the right to found. Later come the Drake builds: a Pressure Hull and Life Support, without which no colony ship launches. Hullwright, Webwright, and Starwright arrive with the stages themselves.</p>
+      <p>Every banked build can be pulled back onto the bench, upgraded with better stock, re-tested, and re-banked: the bank keeps the best score each step ever earned, and remembers every version in its lineage. The sum of those bests is the line's Tech Score, and a Tech Score grown past what the civilization was founded with makes its later ship designs stronger and faster, and its production a little richer. A civilization can also be set to manage its own bank, attempting the next step or an honest upgrade each revolution; in Freeplay that is the default, in Story it is not. And if the species dies out, the line ends with it: a re-dawn starts at Sticks &amp; Stones with an empty bank. Nothing is inherited from the dead.</p>
       <h3>Drake's Equation</h3>
-      <p>Where a dawned species endures, alive, through three full revolutions of its world around the star, it becomes a Planetary Civilization: named from its seed, bannered in its planet's colors, and traited by the world that raised it, Star-Watchers under a fierce sky, Delvers in a burrower's world, Growers, Endurers, Brokers. From there the equation itself is the road: First Signals, First Orbit, Colonization, the Trade Web, and The Long Watch. Their vehicles are theirs too: a design language set at the moment colonization unlocks, each class of ship, scout, colony ship, hauler, warship, designed at the stage the civilization stands at when the class is born, and refit as it climbs. When a colony lands, watch the planet's disc: a pole rises, and the banner unfurls.</p>
+      <p>Where a dawned species endures, alive, through three full revolutions of its world around the star, and has banked power in the Cov'Tech Bank, it becomes a Planetary Civilization: named from its seed, bannered in its planet's colors, and traited by the world that raised it, Star-Watchers under a fierce sky, Delvers in a burrower's world, Growers, Endurers, Brokers. From there the equation itself is the road: First Signals, First Orbit, Colonization, the Trade Web, and The Long Watch. Their vehicles are theirs too: a design language set at the moment colonization unlocks, each class of ship, scout, colony ship, hauler, warship, designed at the stage the civilization stands at when the class is born, and refit as it climbs. When a colony lands, watch the planet's disc: a pole rises, and the banner unfurls.</p>
       <p>Their economy is their own to balance, and it can kill them without a shot fired. Population stands against working population; workers drafted into security stop producing and stop trading, and compliance falls; fortitude, weighed from resources, compliance, trend, security, and trade, decides whether they grow into another revolution or thin toward extinction. A far colony starved of trade may go rogue and raid the routes; a colony ship that finds another sentient species will be fought off, usually, or, rarely, met with diplomacy, and the strength of the trade web decides which. Hold a large security force long enough and the civilization unlocks Weapons of War, tier on tier, and with them the right to conquer as well as colonize. And the sky turns hostile: electrostatic and magnetic anomalies drift through the system, and comets fall. Scrub, swat, and tap, and know that as a civilization climbs the equation it learns to defend itself, shield, intercept, near-immunity, until your hands are only the backup. Your levers stay godlike and indirect: prepare the worlds they will land on, keep their trade fat, and keep their sky clean.</p>
       <div id="drakeListInfo"></div>
       <h3>Civilization Badges and Features</h3>
@@ -403,12 +433,12 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.16.0-badges1",
+    version: "1.17.0-tech1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
   };
 </script>
-<script src="game.js?v=1.16.0-badges1"></script>
+<script src="game.js?v=1.17.0-tech1"></script>
 </body>
 </html>

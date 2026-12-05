@@ -1227,6 +1227,7 @@ function saveScene() {
   else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol };
   else if (view === "planetary") { /* the space scene derives from planets state; nothing to stash */ }
   else if (view === "accelerator") { /* the ring keeps no scene (v17) */ }
+  else if (view === "workshop") { /* the bench keeps its own session (v18) */ }
   else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult, sentience, scrollX: macroScrollX };
   if (view === "macro" && typeof persistMacroScene === "function") persistMacroScene(currentMacroPlanetId);
 }
@@ -1522,7 +1523,12 @@ function freshStory() {
            // by Story. The civilization itself lives in the civs
            // store; these flags only record that Story saw each
            // step happen.
-           drake: { founded: false, signals: false, colony: false, trade: false, watch: false } };
+           drake: { founded: false, signals: false, colony: false, trade: false, watch: false },
+           // The Tech Phase (v18): between Sentience and Drake.
+           // No checkpoint of its own: completion is a marker in
+           // the story record (tech.complete), which rides into
+           // the Checkpoint 10 save when Drake's Equation closes.
+           tech: { curious: false, wheel: false, engine: false, power: false, complete: false } };
 }
 let story = freshStory();
 try {
@@ -1531,7 +1537,8 @@ try {
     { built: Object.assign(freshStory().built, savedStory.built),
       life: Object.assign(freshLife5(), savedStory.life || {}),
       sent: Object.assign(freshStory().sent, savedStory.sent || {}),
-      drake: Object.assign(freshStory().drake, savedStory.drake || {}) });
+      drake: Object.assign(freshStory().drake, savedStory.drake || {}),
+      tech: Object.assign(freshStory().tech, savedStory.tech || {}) });
 } catch (e) { story = freshStory(); }
 let storySaves = [];
 try { storySaves = JSON.parse(localStorage.getItem(STORY_SAVES_KEY) || "[]"); if (!Array.isArray(storySaves)) storySaves = []; } catch (e) { storySaves = []; }
@@ -4406,7 +4413,11 @@ const LOCKED_REASON = "Ecosphere locked: this world runs itself now. Explore, bu
 function freshSentience() {
   return { dawned: false, everDawned: false, extinct: false, dawnCount: 0,
            planted: 0, tended: 0, consumed: 0, cultivated: 0,
-           bornSeen: false, rollT: 0 };
+           bornSeen: false, rollT: 0,
+           // Tech Levels + the Cov'Tech Bank (v18): the species'
+           // technological childhood rides here until founding,
+           // when the civ record inherits it whole.
+           tech: freshTech() };
 }
 /* A planet's macro scene, wherever it currently lives: the live
    globals when that world is on screen in Macro, the scene stash,
@@ -4518,6 +4529,10 @@ function maybeDawn(planetId, roll, scene, state) {
 }
 function dawnSentience(planetId, scene, state) {
   const rec = findWorld(planetId);
+  // A re-dawn is a new species line (v18): if this world dawned
+  // before and no living civilization carries the old line, the
+  // Cov'Tech Bank starts empty at Sticks & Stones again.
+  if (state.everDawned && !civForHome(planetId)) state.tech = freshTech();
   const w = Math.round(Math.max(W || 0, 320) * (scene.worldMult || 1));
   const shelter = detectShelter(scene.bodies || []);
   let baseX = shelter ? shelter.x : 0;
@@ -4895,6 +4910,7 @@ function sentiencePanelHTML(planetId) {
       ["Flourishing", pop >= 6 && st.consumed > 0 && st.cultivated >= st.consumed]];
     for (const [name, on] of stages) h += "<div class='ms'>" + (on ? "&#10003; " : "&#183; ") + name + "</div>";
     h += "<div class='ms'>Planted " + st.planted + " - Tended " + st.tended + " - Cultivation " + st.cultivated + " vs consumption " + st.consumed + "</div>";
+    h += techLineHTML(planetId);
     h += "<div class='ms'>Sentients hold no niche in the Chain of Life. They are above it.</div>";
   } else {
     if (st.extinct) h += "<div class='ms'>Dawned once. If the conditions are made right again, it can dawn again.</div>";
@@ -5027,6 +5043,10 @@ function normalizeCiv(civ) {
   if (typeof civ.laserHoldRevs !== "number") civ.laserHoldRevs = 0;
   if (!civ.lasers) civ.lasers = {};
   if (typeof civ.lastContactSettle !== "number") civ.lastContactSettle = -99;
+  // Tech Levels (v18): older records wake with an empty bank.
+  if (!civ.tech) civ.tech = freshTech();
+  if (typeof civ.techBaseline !== "number") civ.techBaseline = techScoreOf(civ.tech);
+  if (!("techBlock" in civ)) civ.techBlock = null;
   return civ;
 }
 function restoreCivs() {
@@ -5329,7 +5349,14 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            // read, and the laser's per-planet heat state.
            badges: {}, peakPop: 0, fellToAshes: false, diplomacyWins: 0,
            coloniesLifetime: 0, firstAttemptOutcome: null, stormPending: false,
-           laserTier: 1, laserHoldRevs: 0, lasers: {}, lastContactSettle: -99 };
+           laserTier: 1, laserHoldRevs: 0, lasers: {}, lastContactSettle: -99,
+           // Tech Levels + Cov'Tech Bank (v18): inherited from the
+           // species line at a real founding; a bare record starts
+           // empty. techBaseline is the Tech Score the civ was
+           // founded with: design and production factors read the
+           // growth ABOVE it, so the mandatory questline is priced
+           // into the base numbers and only later gains compound.
+           tech: freshTech(), techBaseline: 0, techBlock: null };
 }
 function civForHome(planetId) { return civs.find(c => !c.extinct && c.homePlanetId === planetId) || null; }
 function civForPlanet(planetId) {
@@ -5352,6 +5379,14 @@ function foundCivilization(planetId) {
   const identity = generateCivIdentity(planetId, genomeRef, scene);
   const planet = findWorld(planetId);
   const civ = freshCiv("civ" + (++civSeq), planetId, identity, genomeRef, currentRev(planetId));
+  // The species' tech line is inherited whole (v18): level,
+  // badges, and the Cov'Tech Bank cross into the civ record,
+  // and the score it was founded with becomes the baseline the
+  // design and production factors measure growth against.
+  civ.tech = JSON.parse(JSON.stringify(techOf(st)));
+  civ.techBaseline = techScoreOf(civ.tech);
+  if (civ.tech.autoManage === null || civ.tech.autoManage === undefined)
+    civ.tech.autoManage = storyMode ? false : true;
   civ.pop = Math.max(600, sentientCount(scene.creatures) * 120);
   civ.lastTotal = civ.pop;
   civs.push(civ);
@@ -5377,7 +5412,14 @@ function onPlanetRevolution(planet) {
     const alive = st.dawned && scene.creatures && scene.creatures.some(c => c.kind === "sentient");
     if (alive && !civForHome(planet.id)) {
       st.dawnRevsAlive = (st.dawnRevsAlive || 0) + 1;
-      if (st.dawnRevsAlive >= DRAKE_RULES.gateRevs) foundCivilization(planet.id);
+      // The tech phase (v18): the first revolution a dawned
+      // species ends alive makes it Curious, opens the Workshop,
+      // and starts the Mecha Discovery questline.
+      const tech = techOf(st);
+      if (st.dawnRevsAlive >= 1 && tech.level < 1) advanceTechLevel(planet.id, 1);
+      // Founding takes both clocks now (v18): three revolutions
+      // endured AND power banked in the Cov'Tech Bank.
+      if (st.dawnRevsAlive >= DRAKE_RULES.gateRevs && techStepBanked(tech, "power")) foundCivilization(planet.id);
     } else if (!alive) st.dawnRevsAlive = 0;
   }
   for (const civ of [...civs]) {
@@ -5504,6 +5546,10 @@ function settleCivRevolution(civ) {
   civ.resources = civResources(civ);
   const producers = totalPop(civ) * (civ.workingPct / 100) * (1 - civ.securityPct / 100);
   civ.production = Math.round(producers * civ.resources * (0.7 + civ.stage * 0.15));
+  // A grown Cov'Tech Bank makes everything a little easier to
+  // build (v18): production reads the Tech Score above the
+  // founding baseline, up to a quarter again.
+  civ.production = Math.round(civ.production * techProductionFactor(civ));
   const routes = routesFor(civ);
   let income = 0, anyPaid = false;
   for (const r of routes) {
@@ -5588,6 +5634,9 @@ function settleCivRevolution(civ) {
   // Badges settle last (v17): a badge earned this revolution is
   // earned by a civilization that demonstrably survived it.
   checkCivBadges(civ);
+  // The tech bank settles with the year (v18): a civ set to
+  // auto-manage works its own bank here, one step or upgrade.
+  autoManageTech(civ);
   civ.lastTotal = totalPop(civ);
   life.revolutionsSurvived++;
   persistCivs();
@@ -5633,14 +5682,17 @@ function advanceStage(civ, n) {
   }
   if (n === 3) {
     if (!civ.designs) generateDesigns(civ);
+    advanceTechLevel(civ.homePlanetId, 5);   // Hullwright (v18)
     drakeEvent(civ.name + " breaks orbit. Colonization, and the dangers of open space, begin.", true);
   }
   if (n === 4) {
     rollClassDesign(civ, "hauler");
+    advanceTechLevel(civ.homePlanetId, 6);   // Webwright (v18)
     drakeEvent(civ.name + " weaves the first strands of a Trade Web.", true);
   }
   if (n === 5) {
     life.flag_trade_web = 1; unlock("trade-web");
+    advanceTechLevel(civ.homePlanetId, 7);   // Starwright (v18)
     drakeEvent(civ.name + " begins The Long Watch.", true);
   }
   persistCivs();
@@ -5747,6 +5799,16 @@ function rollClassDesign(civ, cls) {
     durability: 25 + civ.stage * 16 + Math.floor(rng() * 11),
     speed: +(CLASS_BASE_SPEED[cls] * (0.8 + civ.stage * 0.08)).toFixed(3),
     stage: civ.stage };
+  // A grown Cov'Tech Bank designs better ships (v18): the Tech
+  // Score above the founding baseline feeds durability and
+  // speed, capped, because the mandatory questline is already
+  // priced into the base numbers above.
+  const techExcess = Math.max(0, techScoreOf(civ.tech) - (civ.techBaseline || 0));
+  if (techExcess > 0) {
+    design.durability = Math.round(design.durability * (1 + Math.min(0.6, techExcess / 600)));
+    design.speed = +(design.speed * (1 + Math.min(0.3, techExcess / 1200))).toFixed(3);
+    design.techScore = techExcess;
+  }
   // An active Orbital Shipyard builds stronger hulls (v17):
   // classes designed while one flies over a managed world gain
   // a quarter again their durability.
@@ -5914,6 +5976,19 @@ function launchScout(civ, targetId) {
 }
 function launchColonyShip(civ, targetId) {
   if (!civ || civ.extinct || civ.stage < 3 || !findWorld(targetId)) return null;
+  // No hull, no launch (v18): colonization waits on the
+  // workbench. The Pressure Hull and Life Support builds must
+  // sit in the Cov'Tech Bank before any colony ship flies.
+  const block = colonyLaunchBlock(civ);
+  if (block) {
+    if (civ.techBlock !== block) {
+      civ.techBlock = block;
+      drakeEvent(civ.name + " cannot launch colony ships yet: the Cov'Tech Bank holds no " + block + ". The Workshop comes first.", true);
+      persistCivs();
+    }
+    return null;
+  }
+  if (civ.techBlock) { civ.techBlock = null; persistCivs(); }
   if (!civ.designs || !civ.designs.classes.colony) rollClassDesign(civ, "colony");
   // A colony ship is the most expensive thing a civilization
   // flies (v16): the launch draws the cost from the bank,
@@ -6617,8 +6692,15 @@ function drakePanelHTML(planetId) {
     const scene = sceneForPlanet(planetId);
     const st = scene.sentience;
     if (st && st.dawned) {
-      return "<div class='ms'><b>Drake's Equation</b> - a dawned species, not yet a civilization. Revolutions survived since the dawn: " +
-        Math.min(st.dawnRevsAlive || 0, DRAKE_RULES.gateRevs) + "/" + DRAKE_RULES.gateRevs + ". Keep them alive, and a civilization follows.</div>";
+      const tech = techOf(st);
+      let h = "<div class='ms'><b>Drake's Equation</b> - a dawned species, not yet a civilization. Revolutions survived since the dawn: " +
+        Math.min(st.dawnRevsAlive || 0, DRAKE_RULES.gateRevs) + "/" + DRAKE_RULES.gateRevs + ".</div>";
+      h += techLineHTML(planetId);
+      if ((st.dawnRevsAlive || 0) >= DRAKE_RULES.gateRevs && !techStepBanked(tech, "power"))
+        h += "<div class='ms'>Ready in every way but power: bank a generator and battery in the Workshop, and the founding follows.</div>";
+      else if (!techStepBanked(tech, "power"))
+        h += "<div class='ms'>A civilization follows when they endure, and when the Cov'Tech Bank holds power: a generator and a battery, built by hand.</div>";
+      return h;
     }
     return "<div class='ms'><b>Drake's Equation</b> - no civilization here. Where sentience dawns and endures three revolutions, a civilization follows.</div>";
   }
@@ -6627,6 +6709,9 @@ function drakePanelHTML(planetId) {
     " - Stage " + civ.stage + ": " + DRAKE_STAGE_NAMES[civ.stage] + (civ.drakeComplete ? " - the equation complete" : "") + "</div>";
   h += "<div class='ms'>Traits: " + civ.traits.join(", ") + " - Banner glyph: " + bannerGlyph(civ) + "</div>";
   h += badgeRowHTML(civ);
+  h += techLineHTML(planetId);
+  h += "<div class='ms'>Auto-manage Tech Bank: <b>" + (techAutoEnabled(civ) ? "On" : "Off") + "</b> " +
+    "<button type='button' class='feat-btn' data-autotech='" + civ.id + "'>" + (techAutoEnabled(civ) ? "Turn off" : "Turn on") + "</button></div>";
   h += drakeFactorsHTML(civ);
   h += "<div class='ms'>Population " + totalPop(civ) + " - Working " + Math.round(civ.workingPct) + "% - Security " + Math.round(civ.securityPct) + "%</div>";
   h += "<div class='ms'>Compliance " + Math.round(civ.compliance) + " - Fortitude " + Math.round(civ.fortitude) + " - Resources " + Math.round(civ.resources * 100) + "%</div>";
@@ -7280,13 +7365,18 @@ function featureLinesHTML(civ, planetId) {
   return h;
 }
 function renderFeatureButtons(p) {
-  const ids = ["accelBtn", "shipyardBtn", "xenoBtn", "contactBtn", "laserBtn"];
+  const ids = ["accelBtn", "shipyardBtn", "xenoBtn", "contactBtn", "laserBtn", "workshopBtn"];
   const els = {};
   for (const id of ids) { els[id] = document.getElementById(id); if (els[id]) els[id].style.display = "none"; }
   if (!p) return;
+  const show = (id, label) => { const e = els[id]; if (e) { e.style.display = ""; e.textContent = label; } };
+  // The Workshop (v18) belongs to the species line, not only to
+  // a founded civ: it opens the revolution the species turns
+  // Curious, long before any founding.
+  const wtech = techForPlanet(p.id);
+  if (wtech && wtech.level >= 1) show("workshopBtn", "Workshop");
   const civ = civForPlanet(p.id);
   if (!civ || civ.extinct) return;
-  const show = (id, label) => { const e = els[id]; if (e) { e.style.display = ""; e.textContent = label; } };
   show("accelBtn", "Particle Accelerator");
   const sy = featureState(civ, p.id, "shipyard");
   show("shipyardBtn", "Orbital Shipyard" + (sy.active ? ": On" : ""));
@@ -9551,6 +9641,14 @@ function planetaryPointer(p, item) {
   return null;
 }
 function resetPlanetsForTest() {
+  // Every outgoing world's persisted scene goes with it (v18):
+  // planet ids recycle across resets, and a scene key left
+  // behind would dawn the next world that takes the id.
+  try {
+    for (const p of planets) localStorage.removeItem(macroSceneKey(p.id));
+    for (const m of moons) localStorage.removeItem(macroSceneKey(m.id));
+    for (const id of Object.keys(planetScenes)) localStorage.removeItem(macroSceneKey(id));
+  } catch (e) {}
   planets = [makePlanetRecord("home", "Home", PLANET_PALETTE[0])];
   ensureOrbit(planets[0], 0);
   selectedPlanetId = "home"; currentMacroPlanetId = "home"; planetSeq = 1;
@@ -10271,9 +10369,11 @@ function loop(t) {
     }
     else if (view === "planetary") {
       stepPlanetary(Math.min(rawDt, 2));
+      if (storyMode && story.phase === 9 && !(story.tech && story.tech.complete)) evalTechGoal(Math.min(rawDt, 2));
       if (storyMode && story.phase === 9) evalDrakeGoal(Math.min(rawDt, 2));
     }
     else if (view === "accelerator") stepAccelerator(Math.min(rawDt, 2));
+    else if (view === "workshop") stepWorkshop(Math.min(rawDt, 2));
     else stepQuantum(Math.min(rawDt, 2));
   }
   if (view === "particle") drawParticle();
@@ -10281,8 +10381,9 @@ function loop(t) {
   else if (view === "macro") drawMacro();
   else if (view === "planetary") drawPlanetary();
   else if (view === "accelerator") drawAccelerator();
+  else if (view === "workshop") drawWorkshop();
   else drawQuantum();
-  if (view !== "accelerator") drawBrushRing();   // the cursor's footprint rides on top of every view (v16)
+  if (view !== "accelerator" && view !== "workshop") drawBrushRing();   // the cursor's footprint rides on top of every view (v16)
   if ((frame++ & 7) === 0) {
     if (view === "particle") ui.hud.textContent = particles.length + " particles - " + Math.round(fps) + " fps - " +
       stats.collisions + " collisions - " + stats.annihilations + " annihilations - " + points() + " pts";
@@ -10298,6 +10399,9 @@ function loop(t) {
     else if (view === "accelerator") ui.hud.textContent = "Particle Accelerator - " +
       (accelSession && accelSession.cooldown > 0 ? "ring cycling " + Math.ceil(accelSession.cooldown / 60) + "s" : "ring ready") +
       " - " + hiddenUnlocked.size + " hidden revealed this sitting - " + Math.round(fps) + " fps";
+    else if (view === "workshop") ui.hud.textContent = "Workshop - " +
+      (wsSession ? wsSession.parts.length + " parts on the bench" : "no bench open") +
+      " - " + Math.round(fps) + " fps";
     else ui.hud.textContent = qparts.length + " quantum pieces - " + life.quantumBuilt + " combined - " +
       Math.round(fps) + " fps - " + points() + " pts";
     if (view === "macro") { updateTerrainReadout(); syncPlaneSlider(); }
@@ -10508,6 +10612,13 @@ canvas.addEventListener("pointerdown", e => {
   // The accelerator view is a console, not a canvas sandbox:
   // the ring takes no brush.
   if (view === "accelerator") return;
+  // The Workshop (v18) works its own bench: parts are placed,
+  // dragged, and bound there, in raw stage coordinates.
+  if (view === "workshop") {
+    workshopPointerDown(pos(e));
+    canvas.setPointerCapture(e.pointerId);
+    return;
+  }
   const item = currentItem();
   // Every view reads world coordinates (v15): the camera turns
   // the stage point into a world point before anything uses it,
@@ -10587,6 +10698,7 @@ canvas.addEventListener("pointerleave", () => { pointerPos = null; });
 canvas.addEventListener("pointermove", e => {
   pointerPos = pos(e);
   updateTerrainReadout();
+  if (view === "workshop") { workshopPointerMove(pos(e)); return; }
   if (!drag) return;
   const p = screenToWorld(pos(e), view), now = performance.now(), dtm = Math.max(now - drag.t, 1);
   if (view === "macro") {
@@ -10614,6 +10726,7 @@ canvas.addEventListener("pointermove", e => {
   drag.last = p; drag.t = now;
 });
 canvas.addEventListener("pointerup", e => {
+  if (view === "workshop") { workshopPointerUp(); return; }
   if (!drag) return;
   if (drag.mode === "seed" && drag.seedId && drag.seedStart) {
     const dx = drag.last.x - drag.seedStart.x, dy = drag.last.y - drag.seedStart.y;
@@ -10634,7 +10747,7 @@ canvas.addEventListener("pointerup", e => {
    resets the camera to 100%. */
 canvas.addEventListener("wheel", e => {
   e.preventDefault();
-  if (view === "accelerator") return;
+  if (view === "accelerator" || view === "workshop") return;
   if (e.shiftKey && view === "macro") {
     macroScrollX += (e.deltaY + e.deltaX) * 0.6;
     clampMacroScroll(); syncPlaneSlider();
@@ -10646,7 +10759,7 @@ canvas.addEventListener("wheel", e => {
 const activePointers = new Map();
 let pinchState = null;
 canvas.addEventListener("pointerdown", e => {
-  if (view === "accelerator") return;
+  if (view === "accelerator" || view === "workshop") return;
   activePointers.set(e.pointerId, pos(e));
   if (activePointers.size === 2) {
     const [a, b] = [...activePointers.values()];
@@ -11558,7 +11671,8 @@ function startStory(snapshot, chapter) {
       { built: Object.assign(freshStory().built, snapshot.built || {}),
         life: Object.assign(freshLife5(), snapshot.life || {}),
         sent: Object.assign(freshStory().sent, snapshot.sent || {}),
-        drake: Object.assign(freshStory().drake, snapshot.drake || {}) });
+        drake: Object.assign(freshStory().drake, snapshot.drake || {}),
+        tech: Object.assign(freshStory().tech, snapshot.tech || {}) });
     persistStory();
   }
   if (chapter === "sentience" && story.complete && story.checkpoints === 7 && story.epilogueDone) {
@@ -11619,6 +11733,7 @@ function renderStoryScreen() {
   if (!st || !btn) return;
   if (!story.started) { st.textContent = "Not started yet. Nine phases: Quantum, Atomic, Molecular, Macro, First Life, Chain of Life, Fruits of Life, Sentience, Drake's Equation."; btn.textContent = "Start Story"; }
   else if (story.complete && story.checkpoints >= 10) { st.textContent = "Story complete. You built a universe from nothing, filled its Chain of Life, saw it whole, taught it to bloom, watched someone look back, and balanced the equation itself. For now. Replay any time."; btn.textContent = "Replay Story"; }
+  else if (story.complete && story.checkpoints === 9 && !(story.tech && story.tech.complete)) { st.textContent = "Someone looked back. Before the stars, the workbench: a species must grow curious, bank a wheel, an engine, and power itself, before any civilization can be founded in its name."; btn.textContent = "Continue: The Workshop"; }
   else if (story.complete && story.checkpoints === 9) { st.textContent = "Someone looked back. One last chapter waits among the stars: Drake's Equation. Keep them alive long enough, and the equation balances."; btn.textContent = "Continue: Drake's Equation"; }
   else if (story.complete && story.checkpoints >= 9) { st.textContent = "Story complete. You built a universe from nothing, filled its Chain of Life, saw it whole, taught it to bloom, and one day, someone looked back. Replay any time."; btn.textContent = "Replay Story"; }
   else if (story.complete && story.checkpoints >= 8) { st.textContent = "The world learned to bloom. One last chapter waits beyond the garden: Sentience."; btn.textContent = "Continue: Sentience"; }
@@ -11675,6 +11790,18 @@ function updateStoryCard() {
       mark(S.settled) + " Raise the species to Settled: a first sentient child is born<br>" +
       sentiencePanelHTML("home") +
       "<br>From the surface, a locked world cannot be touched. From Planetary view it can still be painted, and its star still worked.";
+  }
+  else if (story.phase === 9 && !(story.tech && story.tech.complete)) {
+    const T = story.tech || {};
+    const mark = x => x ? "&#10003;" : "&#183;";
+    const tech = techForPlanet("home");
+    g.innerHTML = "The Tech Phase: tools before stars. A civilization is not founded on endurance alone; it is founded on power.<br>" +
+      mark(T.curious) + " Reach Curious: the species ends a revolution alive (Tech Level 1)<br>" +
+      mark(T.wheel) + " Bank the Wheel in the Cov'Tech Bank (Workshop, from Home's panel in Planetary view)<br>" +
+      mark(T.engine) + " Bank the Engine: fire that turns a fan<br>" +
+      mark(T.power) + " Bank Power: a generator and a battery<br>" +
+      (tech ? "<br>Tech Level " + tech.level + ": " + TECH_LEVEL_NAMES[tech.level] + " - Tech Score " + techScoreOf(tech) + "<br>" : "") +
+      "<br>The Workshop opens from Home's planet panel once the species is Curious. Stone wheels bank higher than wooden ones. Choose like it matters, because it does.";
   }
   else if (story.phase === 9) {
     const D = story.drake || {};
@@ -12050,6 +12177,933 @@ if (DEPLOY.live) {
   document.getElementById("loginMsg").textContent = "This copy is not connected to live services. Demo play works, progress saves on this device only.";
 }
 
+
+/* ================= Tech Levels, the Workshop, and the Cov'Tech Bank (v18) =================
+   A technological childhood between Sentience and Drake's
+   Equation. A dawned species starts at Tech Level 0, "Sticks &
+   Stones". Ending its first revolution alive makes it Curious
+   (Tech Level 1), opens the Workshop, and starts the Mecha
+   Discovery questline: the Wheel, the Engine, then Power, each
+   build banked in the Cov'Tech Bank. Founding takes both
+   clocks now: three revolutions endured AND power banked.
+   After founding, the Pressure Hull and Life Support builds
+   gate colonization, Tech Levels 5 to 7 arrive with Drake
+   stages 3 to 5, and the bank's Tech Score (the sum of each
+   step's best score) feeds ship design quality and production,
+   measured as growth above the score the civ was founded with:
+   the mandatory questline is priced into the base numbers, and
+   only later gains compound. A re-dawn after extinction starts
+   a fresh line at Level 0 with an empty bank. */
+
+const TECH_LEVEL_NAMES = ["Sticks & Stones", "Curious", "Tinkerer", "Combustible Motion",
+  "First Power", "Hullwright", "Webwright", "Starwright"];
+const TECH_BADGES = {
+  curious: { name: "Curious", desc: "Ended a first revolution alive, and started asking what things are for." },
+  engineering: { name: "Engineering", desc: "Banked the Wheel: the first machine that keeps its shape while it moves." }
+};
+const TECH_STEPS = [
+  { id: "wheel", name: "The Wheel", need: { level: 1 }, blurb: "A ring of one material around a hub that rolls and keeps its shape." },
+  { id: "engine", name: "The Engine", need: { level: 2 }, blurb: "Fire, aimed: a burning fuel whose jet turns fans." },
+  { id: "power", name: "Generator and Battery", need: { level: 3 }, blurb: "A magnet moving through a coil makes charge; a cell holds it after the motion stops." },
+  { id: "hull", name: "Pressure Hull", need: { stage: 2 }, blurb: "A sealed ring of hull plates that holds its air under a shaking." },
+  { id: "life-support", name: "Life Support", need: { stage: 3 }, blurb: "An enclosure with green life and water whose air stays kind." }
+];
+function techStepDef(stepId) { return TECH_STEPS.find(s => s.id === stepId) || null; }
+
+/* The toolbox. tier: where the stock appears (a Tech Level, or a
+   Drake stage once founded). dur: the durability the material
+   lends a banked build. base: the Wheel evaluator's material
+   base score. power: a fuel's jet strength. capacity: a cell's
+   charge store. binder: links harder than plain contact. */
+const WORKSHOP_ITEMS = {
+  stick:       { name: "Stick",         tier: { level: 1 }, r: 9,  mass: 0.5, color: "#b08954", dur: 20, base: 34 },
+  stone:       { name: "Stone",         tier: { level: 1 }, r: 10, mass: 2.2, color: "#9aa3ad", dur: 60, base: 75 },
+  plank:       { name: "Wood Plank",    tier: { level: 1 }, r: 11, mass: 0.9, color: "#c99a5b", dur: 35, base: 40 },
+  vine:        { name: "Vine",          tier: { level: 1 }, r: 7,  mass: 0.3, color: "#7fae5a", dur: 15, binder: true },
+  clay:        { name: "Clay",          tier: { level: 1 }, r: 10, mass: 1.4, color: "#b06a4a", dur: 25, base: 30 },
+  fuel:        { name: "Fuel",          tier: { level: 2 }, r: 10, mass: 0.8, color: "#e07b39", dur: 10, power: 30 },
+  piston:      { name: "Piston",        tier: { level: 3 }, r: 10, mass: 1.6, color: "#c7ccd4", dur: 70 },
+  strongmetal: { name: "Strong Metal",  tier: { level: 3 }, r: 10, mass: 2.6, color: "#d7dee8", dur: 95, base: 110 },
+  strongfuel:  { name: "Strong Fuel",   tier: { level: 3 }, r: 10, mass: 0.9, color: "#e85454", dur: 12, power: 60 },
+  coil:        { name: "Coil",          tier: { level: 3 }, r: 11, mass: 1.0, color: "#d8a03c", dur: 40 },
+  magnet:      { name: "Magnet",        tier: { level: 3 }, r: 9,  mass: 1.8, color: "#7a86e8", dur: 55 },
+  wire:        { name: "Wire",          tier: { level: 3 }, r: 6,  mass: 0.2, color: "#e8e2c8", dur: 20, binder: true },
+  cell:        { name: "Battery Cell",  tier: { level: 3 }, r: 10, mass: 1.2, color: "#8fd14f", dur: 45, capacity: 40 },
+  hull:        { name: "Hull Plate",    tier: { stage: 2 }, r: 11, mass: 2.0, color: "#aebfd4", dur: 85, base: 85 },
+  sealant:     { name: "Sealant",       tier: { stage: 2 }, r: 8,  mass: 0.4, color: "#e8eef4", dur: 30, binder: true },
+  plant:       { name: "Plant Cutting", tier: { stage: 2 }, r: 9,  mass: 0.4, color: "#5fbf6e", dur: 15 },
+  tank:        { name: "Water Tank",    tier: { stage: 2 }, r: 10, mass: 1.6, color: "#5aa7d6", dur: 50 },
+  composite:   { name: "Composite",     tier: { stage: 3 }, r: 10, mass: 1.4, color: "#c9b8e8", dur: 90, base: 95 },
+  fuelcell:    { name: "Fuel Cell",     tier: { stage: 3 }, r: 10, mass: 1.1, color: "#e8c85a", dur: 50, power: 45 },
+  circuit:     { name: "Circuit",       tier: { stage: 4 }, r: 9,  mass: 0.5, color: "#5ad6c2", dur: 35 },
+  servo:       { name: "Servo",         tier: { stage: 4 }, r: 10, mass: 1.3, color: "#d68ab0", dur: 65 },
+  starmetal:   { name: "Starmetal",     tier: { stage: 5 }, r: 10, mass: 2.4, color: "#f2e6b8", dur: 120, base: 130 },
+  conduit:     { name: "Plasma Conduit", tier: { stage: 5 }, r: 9, mass: 0.9, color: "#b06ae8", dur: 60 }
+};
+const TECH_RULES = {
+  linkReach: 16,           // parts bind when their edges come this close
+  wheelMinParts: 5,
+  wheelMinRoundness: 0.55,
+  wheelRollDistance: 120,  // bench units a banking wheel must travel
+  wheelMinRetention: 0.5,  // fraction of links that must survive the roll
+  engineRange: 300,        // a jet's reach in bench units
+  engineMaxSpin: 40,       // the assumed maximum fan speed in the score
+  powerStoreThreshold: 25, // stored charge a banking battery must hold
+  hullMinPlates: 8,
+  hullMinClosure: 0.75,
+  hullMinRetention: 0.88,  // plate links surviving the agitation test
+  lifeMinPlates: 6,
+  lifeMinClosure: 0.7,
+  lifeMinReading: 0.72     // the creature-safe atmosphere line
+};
+const WS_FLOOR = 470, WS_W = 900;
+
+function freshTech() {
+  return { level: 0, badges: {}, bank: {}, autoManage: null, autoMark: -1 };
+}
+function techOf(state) {
+  if (!state) return null;
+  if (!state.tech) state.tech = freshTech();
+  return state.tech;
+}
+/* The one door to a line's tech state: the civ record once a
+   civilization lives on the planet, the sentience state before. */
+function techForPlanet(planetId) {
+  const civ = civForHome(planetId);
+  if (civ) { normalizeCiv(civ); return civ.tech; }
+  const scene = sceneForPlanet(planetId);
+  return scene && scene.sentience ? techOf(scene.sentience) : null;
+}
+function techScoreOf(tech) {
+  if (!tech || !tech.bank) return 0;
+  let s = 0;
+  for (const id of Object.keys(tech.bank)) s += tech.bank[id].score || 0;
+  return Math.round(s);
+}
+function techStepBanked(tech, stepId) { return !!(tech && tech.bank && tech.bank[stepId]); }
+function techStepOpen(tech, stepId, civ) {
+  const def = techStepDef(stepId);
+  if (!def || !tech) return false;
+  if (def.need.level) return tech.level >= def.need.level;
+  if (def.need.stage) return !!civ && civ.stage >= def.need.stage;
+  return false;
+}
+/* Production reads the Tech Score above the founding baseline,
+   capped at a quarter again (v18). */
+function techProductionFactor(civ) {
+  if (!civ || !civ.tech) return 1;
+  const excess = Math.max(0, techScoreOf(civ.tech) - (civ.techBaseline || 0));
+  return 1 + Math.min(0.25, excess / 2000);
+}
+function techAutoEnabled(civ) {
+  if (!civ || !civ.tech) return false;
+  if (civ.tech.autoManage === true) return true;
+  if (civ.tech.autoManage === false) return false;
+  return !storyMode;   // Freeplay on, Story off, until the player rules per civ
+}
+function persistTech(planetId) {
+  if (civForHome(planetId)) persistCivs();
+  else persistMacroScene(planetId);
+}
+function techEvent(planetId, msg) {
+  const civ = civForHome(planetId);
+  const rec = findWorld(planetId);
+  const who = civ ? civ.name : ("The species of " + (rec ? rec.name : "a young world"));
+  drakeEvent(who + ": " + msg, true);
+}
+function awardTechBadge(planetId, id) {
+  const tech = techForPlanet(planetId);
+  if (!tech || tech.badges[id]) return false;
+  tech.badges[id] = currentRev(planetId);
+  const b = TECH_BADGES[id];
+  if (b) techEvent(planetId, "Tech Badge earned: " + b.name + ".");
+  persistTech(planetId);
+  return true;
+}
+function advanceTechLevel(planetId, n) {
+  const tech = techForPlanet(planetId);
+  if (!tech || tech.level >= n) return false;
+  tech.level = n;
+  if (n === 1) awardTechBadge(planetId, "curious");
+  techEvent(planetId, "Tech Level " + n + " reached: " + TECH_LEVEL_NAMES[n] + ".");
+  persistTech(planetId);
+  renderDrakePanel(); renderSentiencePanel();
+  return true;
+}
+
+/* ---------- The Cov'Tech Bank ---------- */
+function bankedComposition(materials) {
+  const parts = [];
+  for (const id of Object.keys(materials || {})) {
+    const it = WORKSHOP_ITEMS[id];
+    parts.push((it ? it.name : id) + " x" + materials[id]);
+  }
+  return parts.join(", ") || "nothing";
+}
+/* Banking never lowers a best: a worse re-test is recorded in
+   the lineage and the best stands. First banking carries the
+   questline's level grants and badges. */
+function bankIntoTech(tech, planetId, stepId, result, opts) {
+  const def = techStepDef(stepId);
+  if (!def || !tech || !result) return null;
+  opts = opts || {};
+  const prev = tech.bank[stepId] || null;
+  const rev = Math.max(0, currentRev(planetId) || 0);
+  const entry = { version: (prev ? prev.version : 0) + 1, score: Math.round(result.score),
+    durability: Math.round(result.durability || 0), materials: result.materials || {},
+    builtRev: rev, manual: !!opts.manual };
+  const lineage = prev ? prev.lineage.concat([entry]) : [entry];
+  const isBest = !prev || entry.score > prev.score;
+  const art = { stepId, name: def.name,
+    score: isBest ? entry.score : prev.score,
+    durability: isBest ? entry.durability : prev.durability,
+    materials: isBest ? entry.materials : prev.materials,
+    assembly: isBest ? (result.assembly || null) : prev.assembly,
+    version: entry.version, lineage,
+    builtRev: isBest ? rev : prev.builtRev,
+    manual: isBest ? !!opts.manual : prev.manual,
+    lastManualSettle: opts.manual ? (opts.settle || 0) : (prev ? prev.lastManualSettle : -1) };
+  tech.bank[stepId] = art;
+  if (!prev) {
+    if (stepId === "wheel") {
+      if (!tech.badges.engineering) tech.badges.engineering = rev;
+      if (tech.level < 2) tech.level = 2;
+    } else if (stepId === "engine" && tech.level < 3) tech.level = 3;
+    else if (stepId === "power" && tech.level < 4) tech.level = 4;
+  }
+  techEvent(planetId, def.name + " banked in the Cov'Tech Bank (score " + art.score + ", version " + art.version + ").");
+  persistTech(planetId);
+  renderDrakePanel(); renderSentiencePanel();
+  if (storyMode) updateStoryCard();
+  return art;
+}
+function bankTechResult(planetId, stepId, result, opts) {
+  const tech = techForPlanet(planetId);
+  if (!tech) return null;
+  return bankIntoTech(tech, planetId, stepId, result, opts);
+}
+/* Colonization's gate (v18): the missing build's name, or null. */
+function colonyLaunchBlock(civ) {
+  if (!civ || !civ.tech) return "Pressure Hull";
+  if (!techStepBanked(civ.tech, "hull")) return "Pressure Hull";
+  if (!techStepBanked(civ.tech, "life-support")) return "Life Support";
+  return null;
+}
+
+/* ---------- Bench geometry and physics ---------- */
+function wsLinks(parts) {
+  const links = [];
+  for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+    const A = WORKSHOP_ITEMS[parts[i].item], B = WORKSHOP_ITEMS[parts[j].item];
+    if (!A || !B) continue;
+    const d = Math.hypot(parts[i].x - parts[j].x, parts[i].y - parts[j].y);
+    if (d <= A.r + B.r + TECH_RULES.linkReach) links.push({ a: i, b: j, binder: !!(A.binder || B.binder) });
+  }
+  return links;
+}
+function wsAdjacency(n, links) {
+  const adj = [];
+  for (let i = 0; i < n; i++) adj.push([]);
+  for (const l of links) { adj[l.a].push(l.b); adj[l.b].push(l.a); }
+  return adj;
+}
+function wsComponents(parts, links) {
+  const adj = wsAdjacency(parts.length, links);
+  const seen = new Set(), comps = [];
+  for (let i = 0; i < parts.length; i++) {
+    if (seen.has(i)) continue;
+    const comp = [], stack = [i];
+    seen.add(i);
+    while (stack.length) {
+      const k = stack.pop(); comp.push(k);
+      for (const m of adj[k]) if (!seen.has(m)) { seen.add(m); stack.push(m); }
+    }
+    comps.push(comp);
+  }
+  return comps;
+}
+function wsCentroid(parts, idxs) {
+  let x = 0, y = 0;
+  for (const i of idxs) { x += parts[i].x; y += parts[i].y; }
+  return { x: x / idxs.length, y: y / idxs.length };
+}
+function assemblyMaterials(parts) {
+  const m = {};
+  for (const p of parts) m[p.item] = (m[p.item] || 0) + 1;
+  return m;
+}
+function assemblyDurability(parts) {
+  let w = 0, s = 0;
+  for (const p of parts) {
+    const it = WORKSHOP_ITEMS[p.item];
+    if (!it) continue;
+    w += it.mass; s += it.dur * it.mass;
+  }
+  return w > 0 ? Math.round(s / w) : 0;
+}
+/* The bench's small physics: gravity, a floor, and spring links.
+   The same stepper runs the live bench and the evaluators'
+   cloned test rigs, so what the player watches is what is
+   judged. Deterministic: no randomness anywhere in it. */
+function wsStepParts(parts, links, dt) {
+  for (const p of parts) {
+    const it = WORKSHOP_ITEMS[p.item];
+    if (!it) continue;
+    p.vy = (p.vy || 0) + 520 * dt;
+    p.x += (p.vx || 0) * dt;
+    p.y += p.vy * dt;
+    if (p.y + it.r > WS_FLOOR) {
+      p.y = WS_FLOOR - it.r;
+      p.vy = 0;
+      p.vx = (p.vx || 0) * Math.pow(0.8, dt * 3);
+      if (Math.abs(p.vx) < 2) p.vx = 0;
+    }
+    if (p.x < it.r) { p.x = it.r; p.vx = Math.abs(p.vx || 0) * 0.4; }
+    if (p.x > WS_W - it.r) { p.x = WS_W - it.r; p.vx = -Math.abs(p.vx || 0) * 0.4; }
+    if (p.y < it.r) { p.y = it.r; p.vy = Math.abs(p.vy) * 0.3; }
+  }
+  for (let k = 0; k < 3; k++) for (const l of links) {
+    const A = parts[l.a], B = parts[l.b];
+    if (!A || !B) continue;
+    const rest = WORKSHOP_ITEMS[A.item].r + WORKSHOP_ITEMS[B.item].r + 2;
+    const dx = B.x - A.x, dy = B.y - A.y;
+    const d = Math.hypot(dx, dy) || 0.001;
+    const pull = (d - rest) / d * (l.binder ? 0.42 : 0.3);
+    A.x += dx * pull; A.y += dy * pull;
+    B.x -= dx * pull; B.y -= dy * pull;
+  }
+}
+function wsLinkRetention(parts, links, before) {
+  if (!links.length) return 0;
+  let kept = 0;
+  for (const l of links) {
+    const rest = WORKSHOP_ITEMS[parts[l.a].item].r + WORKSHOP_ITEMS[parts[l.b].item].r + 2;
+    const d = Math.hypot(parts[l.a].x - parts[l.b].x, parts[l.a].y - parts[l.b].y);
+    if (d <= rest * 1.9) kept++;
+  }
+  return kept / links.length;
+}
+/* An enclosure read: plates of the given kinds, their angular
+   coverage around their own centroid (closure), and what sits
+   inside the ring. Shared by the Hull and Life Support judges. */
+function enclosureOf(parts, plateIds) {
+  const plates = [];
+  parts.forEach((p, i) => { if (plateIds.includes(p.item)) plates.push(i); });
+  if (plates.length < 3) return null;
+  const c = wsCentroid(parts, plates);
+  const angs = plates.map(i => Math.atan2(parts[i].y - c.y, parts[i].x - c.x)).sort((a, b) => a - b);
+  let maxGap = 0;
+  for (let k = 0; k < angs.length; k++) {
+    const gap = (k === angs.length - 1) ? (angs[0] + Math.PI * 2 - angs[k]) : (angs[k + 1] - angs[k]);
+    if (gap > maxGap) maxGap = gap;
+  }
+  const closure = Math.max(0, 1 - maxGap / (Math.PI * 2));
+  let meanR = 0;
+  for (const i of plates) meanR += Math.hypot(parts[i].x - c.x, parts[i].y - c.y);
+  meanR /= plates.length;
+  const inside = [];
+  parts.forEach((p, i) => {
+    if (plates.includes(i)) return;
+    if (Math.hypot(p.x - c.x, p.y - c.y) < meanR * 0.8) inside.push(i);
+  });
+  return { plates, closure, cx: c.x, cy: c.y, meanR, inside };
+}
+
+/* ---------- The evaluators ----------
+   Each judge takes a freeform assembly ({ parts: [{item, x, y}] })
+   and returns a verdict. No ghost outlines: function is checked,
+   never shape-matching against a template. */
+
+/* The Wheel: one material around a hub, round enough, bound
+   enough, and proven by a cloned roll across the bench. */
+function evalWheelAssembly(asm) {
+  const parts = (asm && asm.parts) || [];
+  const fail = (reason, extra) => Object.assign({ pass: false, stepId: "wheel", score: 0, reason }, extra || {});
+  if (parts.length < TECH_RULES.wheelMinParts)
+    return fail("Too few parts: a wheel wants at least " + TECH_RULES.wheelMinParts + " pieces bound as one.");
+  const links = wsLinks(parts);
+  const comps = wsComponents(parts, links).sort((a, b) => b.length - a.length);
+  const ring = comps[0];
+  if (!ring || ring.length < TECH_RULES.wheelMinParts)
+    return fail("The pieces do not hold together as one piece. Build closer, or bind with vine.");
+  const solids = [...new Set(ring.map(i => parts[i].item))].filter(id => !WORKSHOP_ITEMS[id].binder);
+  if (solids.length !== 1)
+    return fail("A wheel is one material bound as one piece: this build mixes " + solids.length + " solid materials.");
+  const mat = WORKSHOP_ITEMS[solids[0]];
+  if (!mat.base) return fail(mat.name + " cannot be a wheel. Stone, wood, clay, and the strong metals can.");
+  const c = wsCentroid(parts, ring);
+  let hub = ring[0], hd = Infinity;
+  for (const i of ring) { const d = Math.hypot(parts[i].x - c.x, parts[i].y - c.y); if (d < hd) { hd = d; hub = i; } }
+  const rim = ring.filter(i => i !== hub);
+  if (rim.length < 4) return fail("A hub and at least four rim pieces make a wheel.");
+  const radii = rim.map(i => Math.hypot(parts[i].x - c.x, parts[i].y - c.y));
+  const mean = radii.reduce((s, v) => s + v, 0) / radii.length;
+  if (mean < 18) return fail("Too small to roll anywhere worth going.");
+  const sd = Math.sqrt(radii.reduce((s, v) => s + (v - mean) * (v - mean), 0) / radii.length);
+  const roundness = Math.max(0, 1 - sd / mean);
+  const linkSet = new Set(links.map(l => Math.min(l.a, l.b) + ":" + Math.max(l.a, l.b)));
+  const has = (a, b) => linkSet.has(Math.min(a, b) + ":" + Math.max(a, b));
+  const sorted = rim.slice().sort((a, b) => Math.atan2(parts[a].y - c.y, parts[a].x - c.x) - Math.atan2(parts[b].y - c.y, parts[b].x - c.x));
+  let adj = 0;
+  for (let k = 0; k < sorted.length; k++) if (has(sorted[k], sorted[(k + 1) % sorted.length])) adj++;
+  const hubLinks = rim.filter(i => has(hub, i)).length;
+  const cohesion = (adj / sorted.length) * 0.7 + (hubLinks / rim.length) * 0.3;
+  if (roundness < TECH_RULES.wheelMinRoundness)
+    return fail("It would wobble, not roll: roundness " + roundness.toFixed(2) + " against the " + TECH_RULES.wheelMinRoundness + " line.", { roundness, cohesion });
+  // The roll test: a clone of the whole bench, the assembly set
+  // down on the floor at the left and pushed.
+  const sim = parts.map(p => ({ item: p.item, x: p.x, y: p.y, vx: 0, vy: 0 }));
+  const simLinks = wsLinks(sim);
+  let lowest = 0;
+  for (const i of ring) lowest = Math.max(lowest, sim[i].y + WORKSHOP_ITEMS[sim[i].item].r);
+  const dy = (WS_FLOOR - 1) - lowest;
+  let minX = Infinity;
+  for (const i of ring) minX = Math.min(minX, sim[i].x);
+  const dx = 130 - minX;
+  for (const i of ring) { sim[i].x += dx; sim[i].y += dy; sim[i].vx = 120; }
+  const startC = wsCentroid(sim, ring);
+  for (let s = 0; s < 120; s++) wsStepParts(sim, simLinks, 1 / 30);
+  const endC = wsCentroid(sim, ring);
+  const distance = Math.max(0, endC.x - startC.x);
+  const ringLinks = simLinks.filter(l => ring.includes(l.a) && ring.includes(l.b));
+  const retention = wsLinkRetention(sim, ringLinks);
+  if (distance < TECH_RULES.wheelRollDistance || retention < TECH_RULES.wheelMinRetention)
+    return fail("It starts to roll and comes apart " + Math.round(distance) + " units in. Bind it tighter.", { roundness, cohesion, distance, retention });
+  const quality = Math.max(0.5, Math.min(1.3, (roundness * 0.6 + cohesion * 0.4) * (0.85 + retention * 0.3)));
+  const score = Math.round(mat.base * quality);
+  return { pass: true, stepId: "wheel", score, durability: assemblyDurability(ring.map(i => parts[i])),
+    materials: assemblyMaterials(parts), roundness, cohesion, distance, retention,
+    reason: "It rolls " + Math.round(distance) + " units and holds its shape. " + mat.name + " banks " + score + "." };
+}
+
+/* The Engine: fuel burns, the jet falls off with distance, and
+   fans (three or more blades on a hub) inside the reach spin.
+   The score reads the spinning fans against the assumed best
+   the fuel could do: two fans at maximum speed. */
+function evalEngineAssembly(asm) {
+  const parts = (asm && asm.parts) || [];
+  const fail = (reason, extra) => Object.assign({ pass: false, stepId: "engine", score: 0, reason }, extra || {});
+  const links = wsLinks(parts);
+  const adj = wsAdjacency(parts.length, links);
+  const fuels = [];
+  parts.forEach((p, i) => { if (WORKSHOP_ITEMS[p.item] && WORKSHOP_ITEMS[p.item].power) fuels.push(i); });
+  if (!fuels.length) return fail("Nothing here burns. Add a fuel; the test lights it.");
+  const fans = [];
+  for (let i = 0; i < parts.length; i++) {
+    if (WORKSHOP_ITEMS[parts[i].item].power) continue;
+    const blades = (adj[i] || []).filter(j => parts[j].item === "plank" || parts[j].item === "stick");
+    if (blades.length < 3) continue;
+    // A fan's blades surround their hub: seen from the hub they
+    // spread around the circle, with no empty half. (A blade
+    // linked to its neighbours fails this: its fellow blades
+    // all stand on one side of it.)
+    const angs = blades.map(j => Math.atan2(parts[j].y - parts[i].y, parts[j].x - parts[i].x)).sort((a, b) => a - b);
+    let maxGap = 0;
+    for (let k = 0; k < angs.length; k++) {
+      const gap = (k === angs.length - 1) ? (angs[0] + Math.PI * 2 - angs[k]) : (angs[k + 1] - angs[k]);
+      if (gap > maxGap) maxGap = gap;
+    }
+    if (maxGap < Math.PI) fans.push({ hub: i, blades: blades.length });
+  }
+  if (!fans.length) return fail("No fan: three or more blades bound to one hub are what fire can turn.");
+  const spins = fans.map(fan => {
+    let force = 0;
+    for (const f of fuels) {
+      const d = Math.hypot(parts[fan.hub].x - parts[f].x, parts[fan.hub].y - parts[f].y);
+      force += WORKSHOP_ITEMS[parts[f].item].power * Math.max(0, 1 - d / TECH_RULES.engineRange);
+    }
+    return force * (0.7 + fan.blades * 0.1);
+  });
+  let spinning = 0, total = 0;
+  for (const s of spins) if (s > 1) { spinning++; total += s; }
+  if (!spinning) return fail("The jet dies before it reaches a fan. Fire falls off with distance: build closer.", { spins });
+  const mean = total / spinning;
+  const pct = Math.min(1, (spinning * mean) / (TECH_RULES.engineMaxSpin * 2));
+  const score = Math.round(40 + 110 * pct);
+  return { pass: true, stepId: "engine", score, spins, durability: assemblyDurability(parts),
+    materials: assemblyMaterials(parts),
+    reason: spinning + (spinning === 1 ? " fan spins" : " fans spin") + " at a mean speed of " + mean.toFixed(1) + ". The Engine banks " + score + "." };
+}
+
+/* Power: one step, two artifacts. The generator (a magnet bound
+   near a coil: the test rig swings it through the coil and
+   charge accumulates from the flux change) and the battery
+   (cells bound into the same assembly, storing most of the
+   charge up to their capacity, judged after generation stops). */
+function evalPowerAssembly(asm) {
+  const parts = (asm && asm.parts) || [];
+  const fail = (reason, extra) => Object.assign({ pass: false, stepId: "power", score: 0, reason }, extra || {});
+  const links = wsLinks(parts);
+  const comps = wsComponents(parts, links);
+  const compOf = new Map();
+  comps.forEach((comp, ci) => comp.forEach(i => compOf.set(i, ci)));
+  const coils = [], magnets = [], cells = [];
+  parts.forEach((p, i) => {
+    if (p.item === "coil") coils.push(i);
+    else if (p.item === "magnet") magnets.push(i);
+    else if (p.item === "cell") cells.push(i);
+  });
+  if (!coils.length || !magnets.length)
+    return fail("A generator is a coil and a magnet in relative motion, bound into one assembly. This bench holds no such pair.");
+  if (!cells.length)
+    return fail("Generation is not storage. Add Battery Cells, bound into the same assembly, to hold the charge.");
+  let charge = 0;
+  for (const ci of coils) for (const mi of magnets) {
+    if (compOf.get(ci) !== compOf.get(mi)) continue;   // unbound: the rig cannot swing it
+    const d0 = Math.hypot(parts[mi].x - parts[ci].x, parts[mi].y - parts[ci].y);
+    if (d0 > 170) continue;                            // too far apart to couple
+    let prev = 1 / (1 + d0), local = 0;
+    for (let s = 1; s <= 20; s++) {
+      const u = Math.abs(1 - s / 10);                  // the magnet passes through the coil and back
+      const flux = 1 / (1 + u * d0);
+      local += Math.abs(flux - prev) * 30;
+      prev = flux;
+    }
+    charge += local;
+  }
+  if (charge <= 0)
+    return fail("The magnet never couples with the coil. Bind them together, close, and try again.");
+  let capacity = 0;
+  for (const ci of cells) if (coils.some(k => compOf.get(k) === compOf.get(ci))) capacity += WORKSHOP_ITEMS.cell.capacity;
+  const stored = Math.min(charge * 0.85, capacity);
+  if (stored < TECH_RULES.powerStoreThreshold)
+    return fail("The charge fades to " + stored.toFixed(1) + " once the motion stops, under the " + TECH_RULES.powerStoreThreshold + " line. More cells, wired in, hold more.", { charge, stored });
+  const score = Math.round(50 + stored * 1.2 + (coils.length + magnets.length) * 4);
+  return { pass: true, stepId: "power", score, charge, stored, durability: assemblyDurability(parts),
+    materials: assemblyMaterials(parts),
+    reason: "The magnet sings in the coil: " + charge.toFixed(1) + " charge made, " + stored.toFixed(1) + " still held after the motion stops. Power banks " + score + "." };
+}
+
+/* The Pressure Hull: a sealed ring of plates, shaken on the
+   test rig with a seeded hand (deterministic: the same build
+   always earns the same verdict). */
+function evalHullAssembly(asm) {
+  const parts = (asm && asm.parts) || [];
+  const fail = (reason, extra) => Object.assign({ pass: false, stepId: "hull", score: 0, reason }, extra || {});
+  const enc = enclosureOf(parts, ["hull", "composite"]);
+  if (!enc || enc.plates.length < TECH_RULES.hullMinPlates)
+    return fail("A pressure hull is a ring of at least " + TECH_RULES.hullMinPlates + " hull plates. This bench holds no such ring.");
+  if (enc.closure < TECH_RULES.hullMinClosure)
+    return fail("The ring gapes: closure " + enc.closure.toFixed(2) + " against the " + TECH_RULES.hullMinClosure + " line. Close the gap, or seal it.", { closure: enc.closure });
+  const sim = parts.map(p => ({ item: p.item, x: p.x, y: p.y, vx: 0, vy: 0 }));
+  const simLinks = wsLinks(sim);
+  const rng = drakeSeededRng("hull:" + parts.length + ":" + Math.round(enc.cx) + ":" + Math.round(enc.cy));
+  for (let s = 0; s < 75; s++) {
+    if (s % 15 === 0) for (const i of enc.plates) { sim[i].vx += (rng() - 0.5) * 160; sim[i].vy += (rng() - 0.5) * 120; }
+    wsStepParts(sim, simLinks, 1 / 30);
+  }
+  const plateLinks = simLinks.filter(l => enc.plates.includes(l.a) && enc.plates.includes(l.b));
+  const retention = wsLinkRetention(sim, plateLinks);
+  if (retention < TECH_RULES.hullMinRetention)
+    return fail("Under the shaking, the seams give: " + Math.round(retention * 100) + " percent of the ring holds, under the " + Math.round(TECH_RULES.hullMinRetention * 100) + " line. Sealant earns its keep here.", { closure: enc.closure, retention });
+  const score = Math.round(50 + enc.closure * 40 + retention * 30);
+  return { pass: true, stepId: "hull", score, closure: enc.closure, retention, durability: assemblyDurability(enc.plates.map(i => parts[i])),
+    materials: assemblyMaterials(parts),
+    reason: "Sealed and shaken, the ring holds: closure " + enc.closure.toFixed(2) + ", " + Math.round(retention * 100) + " percent of seams intact. The Pressure Hull banks " + score + "." };
+}
+
+/* Life Support ships as a scored checklist simulation (the
+   honest simplification, stated in the panel copy): enclosure
+   closure, green life inside, water inside, and the atmosphere
+   reading they add up to after the timed test. */
+function evalLifeSupportAssembly(asm) {
+  const parts = (asm && asm.parts) || [];
+  const fail = (reason, extra) => Object.assign({ pass: false, stepId: "life-support", score: 0, reason }, extra || {});
+  const enc = enclosureOf(parts, ["hull", "composite"]);
+  if (!enc || enc.plates.length < TECH_RULES.lifeMinPlates)
+    return fail("Life support starts with an enclosure: at least " + TECH_RULES.lifeMinPlates + " hull plates in a ring.");
+  const hasPlant = enc.inside.some(i => parts[i].item === "plant");
+  const hasWater = enc.inside.some(i => parts[i].item === "tank");
+  const reading = 0.45 * enc.closure + (hasPlant ? 0.3 : 0) + (hasWater ? 0.25 : 0);
+  const checks = { closure: enc.closure, plant: hasPlant, water: hasWater, reading };
+  if (enc.closure < TECH_RULES.lifeMinClosure)
+    return fail("The enclosure leaks: closure " + enc.closure.toFixed(2) + " against the " + TECH_RULES.lifeMinClosure + " line.", checks);
+  if (!hasPlant) return fail("Nothing green inside. A Plant Cutting turns breath back into air.", checks);
+  if (!hasWater) return fail("No water inside. A Water Tank buffers everything living things do.", checks);
+  if (reading < TECH_RULES.lifeMinReading)
+    return fail("The air reads " + reading.toFixed(2) + ", under the creature-safe " + TECH_RULES.lifeMinReading + " line.", checks);
+  const score = Math.round(30 + reading * 70);
+  return { pass: true, stepId: "life-support", score, checks, durability: assemblyDurability(parts),
+    materials: assemblyMaterials(parts),
+    reason: "The timed test ends with the air at " + reading.toFixed(2) + ": creature-safe. Life Support banks " + score + "." };
+}
+function evalTechStep(stepId, asm) {
+  if (stepId === "wheel") return evalWheelAssembly(asm);
+  if (stepId === "engine") return evalEngineAssembly(asm);
+  if (stepId === "power") return evalPowerAssembly(asm);
+  if (stepId === "hull") return evalHullAssembly(asm);
+  if (stepId === "life-support") return evalLifeSupportAssembly(asm);
+  return { pass: false, stepId, score: 0, reason: "No such step." };
+}
+
+/* ---------- Competent hands: the auto builds ----------
+   Fixed mid-tier assemblies, judged by the same evaluators as
+   any player's work. Because the assemblies never change, an
+   auto rebuild of an already-banked step reproduces its score
+   exactly and never disturbs a best, manual or otherwise,
+   unless a genuinely better competent build exists (a wooden
+   wheel the player banked, say, against the stone one the civ
+   would raise). */
+function wsRing(itemId, n, R, cx, cy, jitter) {
+  const parts = [];
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * Math.PI * 2;
+    // The jittered ring is the auto wheel: sound, but placed by
+    // eye rather than by measure, which is what keeps its score
+    // competent rather than masterful.
+    const jr = jitter ? ((k * 37) % 13) - 6 : 0;
+    parts.push({ item: itemId, x: Math.round(cx + Math.cos(a) * (R + jr)), y: Math.round(cy + Math.sin(a) * (R + jr)) });
+  }
+  return parts;
+}
+function autoAssemble(stepId) {
+  if (stepId === "wheel") {
+    const parts = wsRing("stone", 8, 34, 450, 270, true);
+    parts.push({ item: "stone", x: 450, y: 270 });
+    return { parts };
+  }
+  if (stepId === "engine") {
+    const parts = [{ item: "fuel", x: 300, y: 430 }];
+    for (const hx of [390, 520]) {
+      parts.push({ item: "stone", x: hx, y: 430 });
+      parts.push({ item: "plank", x: hx, y: 412 }, { item: "plank", x: hx, y: 448 },
+                  { item: "plank", x: hx - 18, y: 430 }, { item: "plank", x: hx + 18, y: 430 });
+    }
+    return { parts };
+  }
+  if (stepId === "power")
+    return { parts: [{ item: "coil", x: 450, y: 300 }, { item: "magnet", x: 482, y: 300 }, { item: "cell", x: 418, y: 300 }] };
+  if (stepId === "hull") {
+    const parts = wsRing("hull", 10, 55, 450, 280, false);
+    parts.push({ item: "sealant", x: 450 + 55, y: 280 - 17 }, { item: "sealant", x: 450 - 55, y: 280 + 17 });
+    return { parts };
+  }
+  if (stepId === "life-support") {
+    const parts = wsRing("hull", 8, 48, 450, 280, false);
+    parts.push({ item: "plant", x: 435, y: 280 }, { item: "tank", x: 468, y: 280 });
+    return { parts };
+  }
+  return { parts: [] };
+}
+function autoBankStep(target, stepId) {
+  const asm = autoAssemble(stepId);
+  const res = evalTechStep(stepId, asm);
+  if (!res || !res.pass) return null;
+  const payload = { score: res.score, durability: res.durability, materials: res.materials, assembly: asm };
+  if (typeof target === "string") return bankTechResult(target, stepId, payload, { manual: false });
+  if (target && target.tech) return bankIntoTech(target.tech, target.homePlanetId, stepId, payload, { manual: false });
+  return null;
+}
+/* Once per settlement, a civ set to auto-manage works its own
+   bank: the next unbanked step, or one honest upgrade. */
+function autoManageTech(civ) {
+  if (!civ || civ.extinct || !civ.tech) return null;
+  if (!techAutoEnabled(civ)) return null;
+  const tech = civ.tech;
+  for (const step of TECH_STEPS) {
+    if (!techStepBanked(tech, step.id) && techStepOpen(tech, step.id, civ)) {
+      const art = autoBankStep(civ.homePlanetId, step.id);
+      if (art) { tech.autoMark = civ.settleCount || 0; persistCivs(); }
+      return art;
+    }
+  }
+  let pick = null, pickGain = 0;
+  for (const step of TECH_STEPS) {
+    const art = tech.bank[step.id];
+    if (!art) continue;
+    const res = evalTechStep(step.id, autoAssemble(step.id));
+    if (!res || !res.pass) continue;
+    const gain = res.score - art.score;
+    if (gain > pickGain) { pick = { stepId: step.id, res }; pickGain = gain; }
+  }
+  if (pick) {
+    const art = bankTechResult(civ.homePlanetId, pick.stepId,
+      { score: pick.res.score, durability: pick.res.durability, materials: pick.res.materials, assembly: autoAssemble(pick.stepId) },
+      { manual: false });
+    if (art) { tech.autoMark = civ.settleCount || 0; persistCivs(); }
+    return art;
+  }
+  return null;
+}
+
+/* ---------- Panels ---------- */
+function techLineHTML(planetId) {
+  const tech = techForPlanet(planetId);
+  if (!tech) return "";
+  let h = "<div class='ms'><b>Tech Level " + tech.level + ": " + TECH_LEVEL_NAMES[tech.level] + "</b> - Tech Score " + techScoreOf(tech) + "</div>";
+  const badgeNames = Object.keys(tech.badges).map(id => TECH_BADGES[id] ? TECH_BADGES[id].name : id);
+  if (badgeNames.length) h += "<div class='ms'>Tech Badges: " + badgeNames.join(", ") + "</div>";
+  const banked = TECH_STEPS.filter(s => techStepBanked(tech, s.id)).map(s => s.name + " (" + tech.bank[s.id].score + ")");
+  h += "<div class='ms'>Cov'Tech Bank: " + (banked.length ? banked.join(" - ") : "empty") + "</div>";
+  if (tech.level >= 1)
+    h += "<div class='ms'><button type='button' class='feat-btn' data-workshop='" + planetId + "'>Open the Workshop</button></div>";
+  else
+    h += "<div class='ms'>The Workshop opens when the species turns Curious. A re-dawn after extinction starts a fresh line at Sticks & Stones with an empty bank: nothing is inherited from the dead.</div>";
+  return h;
+}
+
+/* ---------- The Story's tech phase ---------- */
+/* No checkpoint of its own: the objectives are witnessed here,
+   completion is a marker inside the story record, and the
+   marker rides into the Checkpoint 10 save when Drake's
+   Equation closes, because saves carry the whole story. */
+function evalTechGoal(dt) {
+  if (!story || story.phase !== 9 || (story.tech && story.tech.complete)) return;
+  const tech = techForPlanet("home");
+  if (!tech) return;
+  const T = story.tech;
+  let changed = false;
+  if (tech.level >= 1 && !T.curious) { T.curious = true; changed = true; }
+  if (techStepBanked(tech, "wheel") && !T.wheel) { T.wheel = true; changed = true; }
+  if (techStepBanked(tech, "engine") && !T.engine) { T.engine = true; changed = true; }
+  if (techStepBanked(tech, "power") && !T.power) { T.power = true; changed = true; }
+  if (T.curious && T.wheel && T.engine && T.power && !T.complete) {
+    T.complete = true; changed = true;
+    showToast("The Tech Phase is complete: power is banked, and Drake's Equation stands open.");
+    drakeEvent("Power is banked on Home. The Tech Phase closes; the founding can follow.", true);
+  }
+  if (changed) { persistStory(); updateStoryCard(); }
+}
+
+/* ---------- The Workshop bench ---------- */
+let wsSession = null;
+function workshopToolbox(planetId) {
+  const tech = techForPlanet(planetId);
+  if (!tech) return [];
+  const civ = civForHome(planetId);
+  const stage = civ ? civ.stage : 0;
+  return Object.keys(WORKSHOP_ITEMS).filter(id => {
+    const t = WORKSHOP_ITEMS[id].tier;
+    return t.level ? tech.level >= t.level : stage >= t.stage;
+  });
+}
+function nextWorkshopStep(planetId) {
+  const tech = techForPlanet(planetId);
+  const civ = civForHome(planetId);
+  for (const s of TECH_STEPS) if (!techStepBanked(tech, s.id) && techStepOpen(tech, s.id, civ)) return s.id;
+  for (const s of TECH_STEPS) if (techStepBanked(tech, s.id) && techStepOpen(tech, s.id, civ)) return s.id;
+  return "wheel";
+}
+function enterWorkshop(planetId) {
+  const tech = techForPlanet(planetId);
+  if (!tech || tech.level < 1) { showToast("The Workshop opens when the species turns Curious: one revolution survived."); return; }
+  wsSession = { planetId, parts: [], selected: null, drag: -1, stepId: nextWorkshopStep(planetId),
+    result: null, testT: 0, message: "Choose stock from the toolbox, click the bench to place it, drag pieces to arrange them. Pieces that touch, bind." };
+  view = "workshop";
+  const ov = document.getElementById("workshopOverlay");
+  if (ov) ov.classList.add("open");
+  renderWorkshopPanel();
+}
+function exitWorkshop() {
+  view = "planetary";
+  wsSession = null;
+  const ov = document.getElementById("workshopOverlay");
+  if (ov) ov.classList.remove("open");
+  renderPlanetInfo();
+}
+function wsSnapshot() {
+  if (!wsSession) return { parts: [] };
+  return { parts: wsSession.parts.map(p => ({ item: p.item, x: Math.round(p.x), y: Math.round(p.y) })) };
+}
+function runWorkshopTest() {
+  if (!wsSession) return null;
+  const res = evalTechStep(wsSession.stepId, wsSnapshot());
+  wsSession.result = res;
+  wsSession.testT = 2.5;
+  if (wsSession.stepId === "wheel" && res.pass) for (const p of wsSession.parts) p.vx = 95;
+  if (wsSession.stepId === "engine") wsSession.testT = 2.5;
+  wsSession.message = res.reason;
+  renderWorkshopPanel();
+  return res;
+}
+function bankWorkshopBuild() {
+  if (!wsSession || !wsSession.result || !wsSession.result.pass || wsSession.result.stepId !== wsSession.stepId) return null;
+  const civ = civForHome(wsSession.planetId);
+  const art = bankTechResult(wsSession.planetId, wsSession.stepId,
+    { score: wsSession.result.score, durability: wsSession.result.durability,
+      materials: wsSession.result.materials, assembly: wsSnapshot() },
+    { manual: true, settle: civ ? (civ.settleCount || 0) : 0 });
+  if (art) {
+    wsSession.message = art.name + " is in the Cov'Tech Bank at score " + art.score + " (version " + art.version + "). Pull it back any time to upgrade it.";
+    wsSession.result = null;
+    wsSession.stepId = nextWorkshopStep(wsSession.planetId);
+  }
+  renderWorkshopPanel();
+  return art;
+}
+function loadBankedIntoWorkshop() {
+  if (!wsSession) return;
+  const tech = techForPlanet(wsSession.planetId);
+  const art = tech && tech.bank[wsSession.stepId];
+  if (!art || !art.assembly) { wsSession.message = "Nothing banked for this step yet."; renderWorkshopPanel(); return; }
+  wsSession.parts = art.assembly.parts.map(p => ({ item: p.item, x: p.x, y: p.y, vx: 0, vy: 0 }));
+  wsSession.result = null;
+  wsSession.message = art.name + " version " + art.version + " is back on the bench. Upgrade it, test it, bank it: a worse test never lowers the banked best.";
+  renderWorkshopPanel();
+}
+function stepWorkshop(dt) {
+  if (!wsSession) return;
+  if (wsSession.testT > 0) wsSession.testT = Math.max(0, wsSession.testT - dt);
+  const links = wsLinks(wsSession.parts);
+  const sub = Math.max(1, Math.min(4, Math.round(dt * 60)));
+  for (let s = 0; s < sub; s++) wsStepParts(wsSession.parts, links, dt / sub);
+}
+function drawWorkshop() {
+  ctx.fillStyle = "#10131c";
+  ctx.fillRect(0, 0, W, H);
+  if (!wsSession) return;
+  // The bench: a heavy table line and its surface.
+  ctx.fillStyle = "#2a2118";
+  ctx.fillRect(0, WS_FLOOR, W, H - WS_FLOOR);
+  ctx.fillStyle = "#4a3826";
+  ctx.fillRect(0, WS_FLOOR, W, 5);
+  ctx.fillStyle = "rgba(232,226,200,.25)";
+  ctx.font = "12px system-ui";
+  ctx.fillText("THE WORKBENCH", 14, WS_FLOOR + 26);
+  const links = wsLinks(wsSession.parts);
+  ctx.strokeStyle = "rgba(216,160,60,.55)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (const l of links) {
+    ctx.moveTo(wsSession.parts[l.a].x, wsSession.parts[l.a].y);
+    ctx.lineTo(wsSession.parts[l.b].x, wsSession.parts[l.b].y);
+  }
+  ctx.stroke();
+  for (const p of wsSession.parts) {
+    const it = WORKSHOP_ITEMS[p.item];
+    if (!it) continue;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, it.r, 0, Math.PI * 2);
+    ctx.fillStyle = it.color;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,.45)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = "rgba(10,10,14,.75)";
+    ctx.font = "bold 10px system-ui";
+    ctx.textAlign = "center";
+    ctx.fillText(it.name.split(" ").map(w => w[0]).join("").slice(0, 2), p.x, p.y + 3);
+    ctx.textAlign = "left";
+  }
+  if (wsSession.testT > 0) {
+    ctx.fillStyle = "rgba(232,200,90,.9)";
+    ctx.font = "bold 15px system-ui";
+    ctx.fillText("TESTING...", 14, 30);
+  }
+}
+function workshopPointerDown(p) {
+  if (!wsSession) return;
+  // A piece under the hand drags; empty bench with stock chosen places.
+  let best = -1, bd = Infinity;
+  wsSession.parts.forEach((part, i) => {
+    const d = Math.hypot(part.x - p.x, part.y - p.y);
+    if (d <= WORKSHOP_ITEMS[part.item].r + 8 && d < bd) { bd = d; best = i; }
+  });
+  if (best >= 0) { wsSession.drag = best; return; }
+  if (wsSession.selected) {
+    const it = WORKSHOP_ITEMS[wsSession.selected];
+    wsSession.parts.push({ item: wsSession.selected, x: Math.min(Math.max(p.x, it.r), WS_W - it.r),
+      y: Math.min(Math.max(p.y, it.r), WS_FLOOR - it.r), vx: 0, vy: 0 });
+    wsSession.result = null;
+  }
+}
+function workshopPointerMove(p) {
+  if (!wsSession || wsSession.drag < 0) return;
+  const part = wsSession.parts[wsSession.drag];
+  if (!part) return;
+  const it = WORKSHOP_ITEMS[part.item];
+  part.x = Math.min(Math.max(p.x, it.r), WS_W - it.r);
+  part.y = Math.min(Math.max(p.y, it.r), WS_FLOOR - it.r);
+  part.vx = 0; part.vy = 0;
+}
+function workshopPointerUp() { if (wsSession) wsSession.drag = -1; }
+function renderWorkshopPanel() {
+  const ov = document.getElementById("workshopOverlay");
+  if (!ov || !wsSession) return;
+  const tech = techForPlanet(wsSession.planetId);
+  const civ = civForHome(wsSession.planetId);
+  const rec = findWorld(wsSession.planetId);
+  const title = document.getElementById("wsTitle");
+  if (title) title.textContent = "The Workshop - " + (rec ? rec.name : "Home");
+  const info = document.getElementById("wsInfo");
+  if (info && tech) info.innerHTML =
+    "Tech Level " + tech.level + ": " + TECH_LEVEL_NAMES[tech.level] + " - Tech Score " + techScoreOf(tech) +
+    "<br>Cov'Tech Bank: " + (TECH_STEPS.filter(s => techStepBanked(tech, s.id)).map(s => s.name + " (" + tech.bank[s.id].score + ")").join(" - ") || "empty") +
+    "<br>Life Support is judged as a scored checklist: enclosure, green life, water, and the air they make. Everything else is judged by simulation on this bench.";
+  const sel = document.getElementById("wsStep");
+  if (sel) {
+    const cur = wsSession.stepId;
+    sel.innerHTML = "";
+    for (const s of TECH_STEPS) {
+      const open = techStepOpen(tech, s.id, civ);
+      const banked = techStepBanked(tech, s.id);
+      if (!open && !banked) continue;
+      const o = document.createElement("option");
+      o.value = s.id;
+      o.textContent = s.name + (banked ? " (banked " + tech.bank[s.id].score + ")" : "");
+      sel.appendChild(o);
+    }
+    sel.value = cur;
+    const def = techStepDef(wsSession.stepId);
+    const blurb = document.getElementById("wsBlurb");
+    if (blurb && def) blurb.textContent = def.blurb;
+  }
+  const grid = document.getElementById("wsToolbox");
+  if (grid) {
+    grid.innerHTML = "";
+    for (const id of workshopToolbox(wsSession.planetId)) {
+      const it = WORKSHOP_ITEMS[id];
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ws-item" + (wsSession.selected === id ? " sel" : "");
+      b.textContent = it.name;
+      b.addEventListener("click", () => { wsSession.selected = wsSession.selected === id ? null : id; renderWorkshopPanel(); });
+      grid.appendChild(b);
+    }
+  }
+  const msg = document.getElementById("wsMsg");
+  if (msg) msg.textContent = wsSession.message || "";
+  const bankBtn = document.getElementById("wsBank");
+  if (bankBtn) bankBtn.disabled = !(wsSession.result && wsSession.result.pass && wsSession.result.stepId === wsSession.stepId);
+}
+/* Workshop wiring: the planet-info button, the overlay's own
+   controls, and delegated clicks from the panels. */
+wireFeatureButton("workshopBtn", () => enterWorkshop(selectedPlanetId));
+wireFeatureButton("wsExit", () => exitWorkshop());
+wireFeatureButton("wsTest", () => runWorkshopTest());
+wireFeatureButton("wsBank", () => bankWorkshopBuild());
+wireFeatureButton("wsLoad", () => loadBankedIntoWorkshop());
+wireFeatureButton("wsClear", () => {
+  if (!wsSession) return;
+  wsSession.parts = []; wsSession.result = null;
+  wsSession.message = "The bench is swept clean.";
+  renderWorkshopPanel();
+});
+(function () {
+  const sel = document.getElementById("wsStep");
+  if (sel) sel.addEventListener("change", () => {
+    if (!wsSession) return;
+    wsSession.stepId = sel.value;
+    wsSession.result = null;
+    wsSession.message = "Building for: " + (techStepDef(sel.value) || {}).name + ".";
+    renderWorkshopPanel();
+  });
+})();
+document.addEventListener("click", e => {
+  const w = e.target && e.target.closest ? e.target.closest("[data-workshop]") : null;
+  if (w) { enterWorkshop(w.getAttribute("data-workshop")); return; }
+  const a = e.target && e.target.closest ? e.target.closest("[data-autotech]") : null;
+  if (a) {
+    const civ = getCivs().find(c => c.id === a.getAttribute("data-autotech"));
+    if (civ && civ.tech) {
+      civ.tech.autoManage = !techAutoEnabled(civ);
+      persistCivs();
+      showToast("Auto-manage Tech Bank is " + (civ.tech.autoManage ? "on" : "off") + " for " + civ.name + ".");
+      renderDrakePanel();
+    }
+  }
+});
+
 /* Node smoke-test exports (no effect in the browser). */
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { TYPES, ATOMS, MATERIALS, BANK, BANK_CATS, MILESTONES, WORLDS,
@@ -12210,6 +13264,17 @@ if (typeof module !== "undefined" && module.exports) {
     hiddenBankItems, enterAccelerator, exitAccelerator, acceleratorFire,
     stepAccelerator, drawAccelerator, backgroundSpec, paintBackground,
     badgeRowHTML, featureLinesHTML, renderFeatureButtons, seedOpeningScene, OPENING_SCENES,
+    // Tech Levels, the Workshop, and the Cov'Tech Bank (v18)
+    TECH_LEVEL_NAMES, TECH_BADGES, TECH_STEPS, WORKSHOP_ITEMS, TECH_RULES,
+    freshTech, techOf, techForPlanet, techScoreOf, techStepBanked, techStepOpen,
+    techProductionFactor, techAutoEnabled, advanceTechLevel, awardTechBadge,
+    bankTechResult, bankIntoTech, bankedComposition, colonyLaunchBlock,
+    wsLinks, wsAdjacency, wsComponents, enclosureOf,
+    evalWheelAssembly, evalEngineAssembly, evalPowerAssembly, evalHullAssembly,
+    evalLifeSupportAssembly, evalTechStep, autoAssemble, autoBankStep, autoManageTech,
+    workshopToolbox, techLineHTML, evalTechGoal,
+    enterWorkshop, exitWorkshop, runWorkshopTest, bankWorkshopBuild,
+    get wsSession() { return wsSession; },
     get hiddenUnlocked() { return hiddenUnlocked; },
     get accelStock() { return accelStock; },
     get accelSession() { return accelSession; },
