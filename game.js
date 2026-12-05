@@ -154,6 +154,7 @@ const MATERIALS = {
   metal:  { name: "Metal Ball", glyph: "M",  color: "#9aa7b8", r: 10, mass: 8,   rest: 0.25, fric: 0.3,  gscale: 1 },
   ice:    { name: "Ice Cube",   glyph: "Ic", color: "#bfe9ff", r: 11, mass: 1.5, rest: 0.15, fric: 0.06, gscale: 1, breakable: true, hp: 14 },
   wood:   { name: "Wood Block", glyph: "W",  color: "#b07a45", r: 12, mass: 0.7, rest: 0.3,  fric: 0.45, gscale: 0.35, breakable: true, hp: 20 },
+  rock:   { name: "Rock",       glyph: "R",  color: "#7d8794", r: 10, mass: 6,   rest: 0.2,  fric: 0.45, gscale: 1 },
   boulder:{ name: "Boulder",    glyph: "B",  color: "#6b7686", r: 16, mass: 20,  rest: 0.1,  fric: 0.4,  gscale: 1 }
 };
 const MAXB = 420;
@@ -170,6 +171,132 @@ function macroFloorHit(b, floorY) {
   b.vx *= Math.max(0, 1 - b.fric * 0.45);
   if (Math.abs(b.vx) < 0.02) b.vx = 0;
   return impact;
+}
+
+/* ---------- Macro Combine: material states (v4) ----------
+   Every macro body carries a state layer on top of its base material:
+   volume (how many original bodies it holds), form (null, "pool",
+   "dune", "wet", "mud", "fused"), cohesion, and reaction timers.
+   Materials combine the way they do in real life, and combined states
+   change the physics. Rubber, metal, and wood never combine.
+   Time thresholds are in stepMacro dt units (about 60 per second). */
+const MACRO_RULES = {
+  waterMergeMaxVol: 6,     // a pool holds at most this many drops
+  waterMergeSpeed: 2.2,    // water merges only below this relative speed
+  splashSpeed: 7.5,        // a pool breaks apart above this impact speed
+  duneSettleTime: 30,      // resting time before loose sand locks into a dune
+  duneMinCluster: 6,       // grains that count as one formed dune
+  duneBreakSpeed: 2.6,     // LOW impact that frees dune grains (dunes crumble easily)
+  duneSlopeRatio: 0.8,     // steeper than this, a perched dune grain avalanches
+  wetContactTime: 6,       // a few frames of sand touching water soaks it
+  wetMassFactor: 1.7,      // wet sand is heavier than dry sand
+  wetBreakSpeed: 5.5,      // MEDIUM impact that breaks a wet sand clump
+  dryTemp: 60,             // heat that dries wet sand back out
+  dryTime: 60,
+  mudDryTemp: 35,          // moderate heat dries mud back to wet sand
+  mudDryTime: 90,
+  freezeTemp: 8,           // cold that freezes water into ice
+  freezeTime: 90,
+  fuseImpactSpeed: 9.5,    // HIGH closing speed that welds rock on impact
+  fuseHeatTemp: 75,        // heat that fuses resting rock
+  fuseHeatTime: 90,
+  fractureSpeed: 13        // EXTREME impact that fractures fused rock
+};
+const FORM_LABELS = { pool: "Pool", dune: "Dune", wet: "Wet Sand", mud: "Mud", fused: "Fused Rock" };
+const WET_SAND_COLOR = "#b0824a", MUD_COLOR = "#77572f", DUNE_COLOR = "#c9a05e";
+function isRockFamily(b) { return !!b && (b.mat === "rock" || b.mat === "boulder"); }
+function macroBodyVolume(b) { return b.volume || 1; }
+/* Pure: Story Phase 4 body count. A combined body counts as the volume
+   it holds, so merging never makes the 25-body goal harder mid-play. */
+function macroWeightedCount(list) { return list.reduce((s, b) => s + macroBodyVolume(b), 0); }
+function waterRadius(vol) { return MATERIALS.water.r * Math.sqrt(vol); }
+/* Pure: two water bodies merge when they touch slowly and the combined
+   volume stays under the cap. Fast water just bounces off. */
+function planWaterMerge(a, b) {
+  if (!a || !b || a.mat !== "water" || b.mat !== "water") return false;
+  if (macroBodyVolume(a) + macroBodyVolume(b) > MACRO_RULES.waterMergeMaxVol) return false;
+  if (Math.hypot(a.x - b.x, a.y - b.y) > a.r + b.r + 2.5) return false;
+  return Math.hypot(a.vx - b.vx, a.vy - b.vy) < MACRO_RULES.waterMergeSpeed;
+}
+/* Pure: build the merged pool body for two water bodies. */
+function mergedWaterBody(a, b) {
+  const vol = macroBodyVolume(a) + macroBodyVolume(b), tm = a.mass + b.mass;
+  const m = makeMacroBody("water",
+    (a.x * a.mass + b.x * b.mass) / tm, (a.y * a.mass + b.y * b.mass) / tm,
+    (a.vx * a.mass + b.vx * b.mass) / tm, (a.vy * a.mass + b.vy * b.mass) / tm);
+  m.volume = vol;
+  m.form = vol >= 2 ? "pool" : null;
+  m.r = waterRadius(vol);
+  m.mass = MATERIALS.water.mass * vol;
+  m.rest = 0.15; m.fric = 0.03;   // pools slip and flow, barely bounce
+  m.wobbleAmp = 1;
+  return m;
+}
+/* Pure: apply a water merge to a body list, returning a new list. */
+function applyWaterMerge(list, a, b) {
+  const m = mergedWaterBody(a, b);
+  return list.filter(x => x !== a && x !== b).concat([m]);
+}
+/* Pure: a combined pool splashes apart only on a hard impact. A single
+   drop is already minimal and never splash-splits. */
+function planSplash(b, impact) {
+  return !!b && b.mat === "water" && macroBodyVolume(b) >= 2 && impact > MACRO_RULES.splashSpeed;
+}
+/* Pure: the drops a splashing pool breaks into, fanned radially with an
+   upward bias so some of the splash flies up. */
+function splashBodies(b) {
+  const n = Math.max(2, macroBodyVolume(b)), out = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    out.push(makeMacroBody("water",
+      b.x + Math.cos(a) * b.r * 0.45, b.y + Math.sin(a) * b.r * 0.45,
+      b.vx * 0.3 + Math.cos(a) * 2.6, b.vy * 0.2 + Math.sin(a) * 2.6 - 1.2));
+  }
+  return out;
+}
+/* Pure: rock fuses ONLY on a hard impact (compaction welding). Gentle
+   contact never fuses rock. Heat fusion is a timer rule in the
+   reaction pass, not here. */
+function planRockFuse(a, b, closing) {
+  return !!a && !!b && isRockFamily(a) && isRockFamily(b) && closing > MACRO_RULES.fuseImpactSpeed;
+}
+/* Pure: build the fused rock body for two rock-family bodies. Volume
+   sums, area sums (radius from combined area), with a darker tone. */
+function fuseRocks(a, b) {
+  const tm = a.mass + b.mass, big = a.r >= b.r ? a : b;
+  const m = makeMacroBody(big.mat,
+    (a.x * a.mass + b.x * b.mass) / tm, (a.y * a.mass + b.y * b.mass) / tm,
+    (a.vx * a.mass + b.vx * b.mass) / tm, (a.vy * a.mass + b.vy * b.mass) / tm);
+  m.volume = macroBodyVolume(a) + macroBodyVolume(b);
+  m.form = "fused";
+  m.cohesion = 3;
+  m.r = Math.min(34, Math.sqrt(a.r * a.r + b.r * b.r));
+  m.mass = a.mass + b.mass;
+  m.fric = Math.max(a.fric, b.fric);
+  m.color = big.mat === "boulder" ? "#525b68" : "#5d6672";
+  return m;
+}
+/* Pure: fused rock fractures ONLY under an extreme impact. Ordinary
+   play impacts never split it, and a single rock never splits at all. */
+function planFracture(b, impact) {
+  return !!b && b.form === "fused" && impact > MACRO_RULES.fractureSpeed;
+}
+/* Pure: the 2 to 3 smaller rocks a fractured fused rock breaks into. */
+function fractureBodies(b) {
+  const n = macroBodyVolume(b) >= 3 ? 3 : 2, out = [];
+  const pieceR = Math.max(8, b.r / Math.sqrt(n));
+  let remaining = macroBodyVolume(b);
+  for (let i = 0; i < n; i++) {
+    const vol = i === n - 1 ? remaining : Math.max(1, Math.round(macroBodyVolume(b) / n));
+    remaining -= vol;
+    const a = (i / n) * Math.PI * 2 + 0.5;
+    const p = makeMacroBody(pieceR >= 14 ? "boulder" : "rock",
+      b.x + Math.cos(a) * b.r * 0.4, b.y + Math.sin(a) * b.r * 0.4,
+      b.vx * 0.4 + Math.cos(a) * 2.4, b.vy * 0.3 + Math.sin(a) * 2.4 - 0.6);
+    p.volume = vol; p.r = pieceR; p.mass = b.mass / n;
+    out.push(p);
+  }
+  return out;
 }
 
 /* ---------- Particle Bank catalog (per view) ---------- */
@@ -211,6 +338,7 @@ const BANK = {
     { id: "ice",     name: "Ice Cube",    cat: "Materials", glyph: "Ic", color: "#bfe9ff", kind: "spawn", type: "ice" },
     { id: "wood",    name: "Wood Block",  cat: "Materials", glyph: "W",  color: "#b07a45", kind: "spawn", type: "wood" },
     { id: "boulder", name: "Boulder",     cat: "Materials", glyph: "B",  color: "#6b7686", kind: "spawn", type: "boulder" },
+    { id: "rock",    name: "Rock",        cat: "Materials", glyph: "R",  color: "#7d8794", kind: "spawn", type: "rock" },
     { id: "gust",    name: "Gust Push",   cat: "Tools", glyph: ">>", color: "#1fe2ff", kind: "tool", tool: "gust" },
     { id: "eraser",  name: "Eraser",      cat: "Tools", glyph: "X",  color: "#ff5252", kind: "tool", tool: "eraser" }
   ]
@@ -270,16 +398,19 @@ function loadScene(v) {
 let stats = freshStats();
 let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen: 0, maxPhotons: 0, maxHoleMass: 0, holesCreated: 0, slowSeconds: 0, coldSeconds: 0,
              moleculesBuilt: 0, waterBuilt: 0, bondsFormed: 0, bodiesBroken: 0, viewsVisited: 1,
-             quantumBuilt: 0, atomsBuilt: 0, co2Built: 0 };
+             quantumBuilt: 0, atomsBuilt: 0, co2Built: 0,
+             waterMerges: 0, splashes: 0, dunesFormed: 0, duneBreaks: 0,
+             wetSandMade: 0, wetSandDried: 0, rocksFused: 0, rocksFractured: 0, combinedBreaks: 0 };
 function freshStats() {
   return { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, collisionTimes: [], burstStart: 0, burstCount: 0, slowTime: 0, maxTempSeen: false, orbitTime: 0 };
 }
 
 /* ---------- Journey / achievements ---------- */
 /* The first 22 milestones are the canonical v1 set (ids and order match
-   the server catalog). The last 5 are Sandbox Game Mode v2 additions,
-   appended with new ids only; they unlock locally now and sync once the
-   server catalog gains them (follow-up push, see README). */
+   the server catalog). Later sets (v2 Sandbox Game Mode, v3 Story, v4
+   Macro Combine) are appended with new ids only, originals untouched;
+   they unlock locally now and sync once the server catalog gains them
+   (follow-up push, see README). */
 const MILESTONES = [
   // world, id, name, desc, points
   [1,"first-particle","First Particle","Spawn your first particle",100],
@@ -315,7 +446,13 @@ const MILESTONES = [
   [2,"first-matter","First Matter","Story: build a Proton, a Neutron, and Hydrogen",100],
   [3,"first-atom","First Atom","Story: hold a stable atom together for 3 seconds",100],
   [4,"first-molecules","First Molecules","Story: build H2O and CO2",100],
-  [6,"first-world","First World","Story: shape a first world in Macro view",100]
+  [6,"first-world","First World","Story: shape a first world in Macro view",100],
+  // Macro Combine v4 additions (appended ids, client-side until the server catalog gains them)
+  [3,"make-waves","Make Waves","Splash a combined water pool apart on a hard landing in Macro view",100],
+  [4,"wet-sand","Wet Sand","Soak a sand grain into wet sand in Macro view",100],
+  [5,"dune-builder","Dune Builder","Grow a sand dune of 10 or more grains in Macro view",100],
+  [5,"rock-solid","Rock Solid","Fuse two rocks with a hard impact or strong heat in Macro view",100],
+  [6,"break-it-down","Break It Down","Break apart 10 combined things in Macro view: splashes, dune breaks, and fractures",100]
 ];
 const WORLDS = ["First Light","Forces at Play","Collision Course","Antimatter","Gravity Wells","Singularity"];
 let ach = {};
@@ -499,13 +636,17 @@ function evalAtomStability(dt) {
   }
   return null;
 }
-/* Phase 4 goal: 25+ bodies on screen and a standing stack 4 high, held. */
+/* Phase 4 goal: 25+ bodies on screen and a standing stack 4 high, held.
+   The body count is volume-weighted (Macro Combine): a combined pool
+   or fused rock counts as the bodies it holds, so merging two drops
+   never makes the goal harder mid-play. */
 function evalWorldGoal(dt) {
   const floorY = H - 6;
   const stack = computeStackHeight(bodies, floorY);
-  storyWorldInfo = { bodies: bodies.length, stack };
+  const weighted = macroWeightedCount(bodies);
+  storyWorldInfo = { bodies: weighted, stack };
   const slowStack = bodies.filter(b => Math.hypot(b.vx, b.vy) < 0.6).length;
-  if (bodies.length >= 25 && stack >= 4 && slowStack >= 4) storyWorldTimer += dt;
+  if (weighted >= 25 && stack >= 4 && slowStack >= 4) storyWorldTimer += dt;
   else storyWorldTimer = 0;
   if ((frame % 10) === 0 && typeof updateStoryCard === "function") updateStoryCard();
   if (storyWorldTimer >= 3) {
@@ -566,12 +707,22 @@ function addBond(a, b) {
 }
 
 /* ---------- Spawning: Macro view ---------- */
+/* Pure-ish factory: every macro body starts loose and single, with the
+   full Macro Combine state layer attached (see MACRO_RULES). */
+function makeMacroBody(mat, x, y, vx, vy) {
+  const t = MATERIALS[mat];
+  return { kind: "body", mat, x, y, vx: vx || 0, vy: vy || 0, r: t.r, mass: t.mass, rest: t.rest,
+           fric: t.fric, gscale: t.gscale, color: t.color, hp: t.hp || Infinity, melt: 0,
+           angle: Math.random() * 0.6 - 0.3, id: bodySeq++,
+           volume: 1, form: null, cohesion: 0,
+           wobble: Math.random() * 6.28, wobbleAmp: 0.2,
+           wetT: 0, mudT: 0, fuseT: 0, fuseWith: 0, freezeT: 0, dryT: 0, mudDryT: 0,
+           duneT: 0, supported: false, lockX: 0, lockY: 0,
+           clumped: false, clumpCool: 0, mergeCool: 0, _splash: 0, _fracture: 0 };
+}
 function spawnBody(mat, x, y, vx, vy) {
   if (bodies.length >= MAXB) bodies.splice(0, bodies.length - MAXB + 1);
-  const t = MATERIALS[mat];
-  const b = { kind: "body", mat, x, y, vx: vx || 0, vy: vy || 0, r: t.r, mass: t.mass, rest: t.rest,
-              fric: t.fric, gscale: t.gscale, color: t.color, hp: t.hp || Infinity, melt: 0,
-              angle: Math.random() * 0.6 - 0.3, id: bodySeq++ };
+  const b = makeMacroBody(mat, x, y, vx, vy);
   bodies.push(b);
   return b;
 }
@@ -889,9 +1040,24 @@ function damageBody(b, amount, byBoulder) {
   b.hp -= amount;
   if (b.hp <= 0) breakBody(b, byBoulder ? "boulder" : "impact");
 }
+/* Macro Combine shared state: a rock fusion recorded during the
+   collision passes (applied in the reaction pass, never mid-loop), a
+   per-step dune-break flag (counted once per step), and the set of
+   grain ids already counted into a formed dune. */
+let pendingFuse = null, macroDuneBroke = false;
+let countedDuneMembers = new Set();
+function checkCombinedBreaks() { if (life.combinedBreaks >= 10) unlock("break-it-down"); }
+/* Free one dune grain back to loose sand. Returns true if it was dune. */
+function freeDuneGrain(b) {
+  if (!b || b.form !== "dune") return false;
+  b.form = null; b.cohesion = 0; b.duneT = 0; b.color = MATERIALS.sand.color;
+  macroDuneBroke = true;
+  return true;
+}
 function stepMacro(dt) {
   const G = parseFloat(ui.gravity.value), temp = parseFloat(ui.temp.value), ts = parseFloat(ui.timescale.value);
   const floorY = H - 6, grav = G * 0.16;
+  for (const b of bodies) { b.supported = false; if (b.clumpCool > 0) b.clumpCool -= dt; if (b.mergeCool > 0) b.mergeCool -= dt; }
   for (const b of [...bodies]) {
     // Ice melts at high temperature and becomes a water drop.
     if (b.mat === "ice" && temp > 55) {
@@ -901,20 +1067,39 @@ function stepMacro(dt) {
         if (b.r <= 5) {
           const w = MATERIALS.water;
           b.mat = "water"; b.r = w.r; b.mass = w.mass; b.rest = w.rest; b.fric = w.fric; b.color = w.color; b.hp = Infinity;
+          // A frozen pool melts back into a pool, not a single drop.
+          if (macroBodyVolume(b) > 1) { b.form = "pool"; b.r = waterRadius(b.volume); b.mass = w.mass * b.volume; b.rest = 0.15; b.fric = 0.03; }
           flashes.push({ x: b.x, y: b.y, r: 5, life: 0.7 });
           continue;
         }
       }
     }
-    b.vy += grav * b.gscale * dt * ts * 3.2;
+    // Dune grains are locked piles: gravity barely moves them.
+    b.vy += grav * b.gscale * (b.form === "dune" ? 0.15 : 1) * dt * ts * 3.2;
     b.vx *= 0.999; b.vy *= 0.999;
     b.x += b.vx * dt * ts * 1.6; b.y += b.vy * dt * ts * 1.6;
     b.angle += b.vx * 0.008 * dt;
+    // Pool slosh: the wobble phase always advances, the amplitude
+    // rings down toward a calm baseline after each excitation.
+    b.wobble += dt * (0.12 + b.wobbleAmp * 0.3);
+    if (b.wobbleAmp > 0.15) b.wobbleAmp = Math.max(0.15, b.wobbleAmp - dt * 0.02);
     if (b.x < b.r) { b.x = b.r; b.vx = Math.abs(b.vx) * b.rest; }
     if (b.x > W - b.r) { b.x = W - b.r; b.vx = -Math.abs(b.vx) * b.rest; }
     if (b.y < b.r) { b.y = b.r; b.vy = Math.abs(b.vy) * b.rest; }
     const impact = macroFloorHit(b, floorY);
+    if (b.y + b.r >= floorY - 0.5) b.supported = true;
+    if (b.mat === "water" && impact > 1.5) b.wobbleAmp = Math.min(1.2, 0.3 + impact * 0.07);
+    if (planSplash(b, impact)) b._splash = Math.max(b._splash, impact);
+    if (planFracture(b, impact)) b._fracture = Math.max(b._fracture, impact);
+    if (b.form === "dune" && impact > MACRO_RULES.duneBreakSpeed) freeDuneGrain(b);
     if (impact > 10) damageBody(b, impact - 7, false);
+    // Dune lock: hold the grain at its locked spot. A hard knock that
+    // displaces it past the lock radius frees it back to loose sand.
+    if (b.form === "dune") {
+      const disp = Math.hypot(b.x - b.lockX, b.y - b.lockY);
+      if (disp > b.r * 1.2) freeDuneGrain(b);
+      else { b.x += (b.lockX - b.x) * 0.55; b.y += (b.lockY - b.y) * 0.55; b.vx *= 0.4; b.vy *= 0.4; }
+    }
   }
   // Pair collisions, two relaxation passes so stacks settle and pile.
   for (let pass = 0; pass < 2; pass++) {
@@ -932,10 +1117,267 @@ function stepMacro(dt) {
         a.vx += tx * fImp * (2 * b.mass / tm); a.vy += ty * fImp * (2 * b.mass / tm);
         b.vx -= tx * fImp * (2 * a.mass / tm); b.vy -= ty * fImp * (2 * a.mass / tm);
         if (pass === 0 && closing > 6) {
-          if (a.mat === "boulder") damageBody(b, (closing - 4.5) * 2.2, true);
-          if (b.mat === "boulder") damageBody(a, (closing - 4.5) * 2.2, true);
+          if (a.mat === "boulder" || a.form === "fused") damageBody(b, (closing - 4.5) * 2.2, true);
+          if (b.mat === "boulder" || b.form === "fused") damageBody(a, (closing - 4.5) * 2.2, true);
+        }
+        if (pass === 0 && closing > 0) {
+          // Macro Combine impact events, applied in the reaction pass.
+          if (closing > MACRO_RULES.duneBreakSpeed) { freeDuneGrain(a); freeDuneGrain(b); }
+          if (closing > MACRO_RULES.wetBreakSpeed) {
+            if (a.form === "wet") { a.clumped = false; a.clumpCool = 40; }
+            if (b.form === "wet") { b.clumped = false; b.clumpCool = 40; }
+          }
+          if (planSplash(a, closing)) a._splash = Math.max(a._splash, closing);
+          if (planSplash(b, closing)) b._splash = Math.max(b._splash, closing);
+          if (planFracture(a, closing)) a._fracture = Math.max(a._fracture, closing);
+          if (planFracture(b, closing)) b._fracture = Math.max(b._fracture, closing);
+          if (!pendingFuse && planRockFuse(a, b, closing)) pendingFuse = [a, b];
+          if (a.mat === "water" && closing > 1.5) a.wobbleAmp = Math.min(1.2, 0.3 + closing * 0.07);
+          if (b.mat === "water" && closing > 1.5) b.wobbleAmp = Math.min(1.2, 0.3 + closing * 0.07);
+          // Water that just slammed together does not merge this
+          // moment, even though the bounce leaves it moving slowly:
+          // merging is for drops that meet gently.
+          if (closing > MACRO_RULES.waterMergeSpeed) {
+            if (a.mat === "water") a.mergeCool = 12;
+            if (b.mat === "water") b.mergeCool = 12;
+          }
         }
       }
+    }
+  }
+  macroReactions(dt, temp, floorY);
+  if (macroDuneBroke) { macroDuneBroke = false; life.duneBreaks++; life.combinedBreaks++; checkCombinedBreaks(); }
+}
+
+/* ---------- Macro Combine: reaction pass ----------
+   Runs once per stepMacro, after movement and collisions. Applies the
+   recorded fusions and splits, then the contact and temperature rules:
+   water merging, sand soaking, mud, rock heat fusion, freezing,
+   drying, and dune settling, avalanching, and cluster counting. */
+function absorbWaterUnit(s, w) {
+  // Consume one drop of volume from w; returns true if w is used up.
+  if (macroBodyVolume(w) > 1) {
+    w.volume -= 1;
+    w.r = waterRadius(w.volume);
+    w.mass = MATERIALS.water.mass * w.volume;
+    if (w.volume < 2) w.form = null;
+    return false;
+  }
+  return true;
+}
+function soakSand(s, w) {
+  if (absorbWaterUnit(s, w)) bodies = bodies.filter(x => x !== w);
+  s.form = "wet"; s.cohesion = 2;
+  s.mass = MATERIALS.sand.mass * MACRO_RULES.wetMassFactor;
+  s.color = WET_SAND_COLOR; s.fric = 0.85; s.rest = 0.02;
+  s.wetT = 0; s.clumped = false;
+  life.wetSandMade++;
+  unlock("wet-sand");
+  flashes.push({ x: s.x, y: s.y, r: 5, life: 0.7 });
+}
+function muddySand(s, w) {
+  // absorbWaterUnit always takes exactly one drop of volume from w.
+  if (absorbWaterUnit(s, w)) bodies = bodies.filter(x => x !== w);
+  s.form = "mud"; s.cohesion = 0.5;
+  s.volume = macroBodyVolume(s) + 1;
+  s.mass = MATERIALS.sand.mass * MACRO_RULES.wetMassFactor + MATERIALS.water.mass;
+  s.color = MUD_COLOR; s.fric = 0.08; s.rest = 0.3;
+  s.mudT = 0; s.clumped = false;
+  flashes.push({ x: s.x, y: s.y, r: 5, life: 0.7 });
+}
+function dryWetSand(b, floorY) {
+  b.form = null; b.cohesion = 0; b.clumped = false;
+  b.mass = MATERIALS.sand.mass; b.color = MATERIALS.sand.color;
+  b.fric = MATERIALS.sand.fric; b.rest = MATERIALS.sand.rest;
+  b.dryT = 0;
+  life.wetSandDried++;
+  // The water leaves as a drop beside the grain (steam puff flash).
+  flashes.push({ x: b.x, y: b.y - b.r - 2, r: 7, life: 0.8 });
+  if (bodies.length < MAXB) {
+    bodies.push(makeMacroBody("water", b.x + b.r + MATERIALS.water.r + 4, Math.min(b.y, floorY - MATERIALS.water.r), 0.6, -0.5));
+  }
+}
+function dryMud(b) {
+  b.form = "wet"; b.cohesion = 2; b.volume = 1;
+  b.mass = MATERIALS.sand.mass * MACRO_RULES.wetMassFactor;
+  b.color = WET_SAND_COLOR; b.fric = 0.85; b.rest = 0.02;
+  b.mudDryT = 0;
+}
+function freezeBody(b) {
+  const t = MATERIALS.ice;
+  b.mat = "ice"; b.form = null; b.color = t.color; b.rest = t.rest; b.fric = t.fric;
+  b.hp = t.hp; b.melt = 0; b.freezeT = 0;
+  flashes.push({ x: b.x, y: b.y, r: 6, life: 0.8 });
+}
+function formDune(b) {
+  b.form = "dune"; b.cohesion = 1;
+  b.lockX = b.x; b.lockY = b.y; b.duneT = 0;
+  b.color = DUNE_COLOR;
+}
+function macroReactions(dt, temp, floorY) {
+  // 1. A recorded rock fusion (hard impact, or heat from last frame).
+  if (pendingFuse) {
+    const pair = pendingFuse; pendingFuse = null;
+    const a = pair[0], b = pair[1];
+    if (bodies.includes(a) && bodies.includes(b) && a !== b) {
+      const fused = fuseRocks(a, b);
+      bodies = bodies.filter(x => x !== a && x !== b);
+      bodies.push(fused);
+      life.rocksFused++;
+      unlock("rock-solid");
+      flashes.push({ x: fused.x, y: fused.y, r: 7, life: 1 });
+    }
+  }
+  // 2. Recorded splits: pools splash, fused rocks fracture.
+  const splits = [];
+  for (const b of bodies) {
+    if (b._fracture && planFracture(b, b._fracture)) splits.push(["fracture", b]);
+    else if (b._splash && planSplash(b, b._splash)) splits.push(["splash", b]);
+    b._splash = 0; b._fracture = 0;
+  }
+  for (const [kind, b] of splits) {
+    if (!bodies.includes(b)) continue;
+    if (kind === "splash") {
+      bodies = bodies.filter(x => x !== b).concat(splashBodies(b));
+      life.splashes++; life.combinedBreaks++; checkCombinedBreaks();
+      unlock("make-waves");
+      flashes.push({ x: b.x, y: b.y, r: 8, life: 0.9 });
+    } else {
+      bodies = bodies.filter(x => x !== b).concat(fractureBodies(b));
+      life.rocksFractured++; life.combinedBreaks++; checkCombinedBreaks();
+      flashes.push({ x: b.x, y: b.y, r: 9, life: 1 });
+    }
+  }
+  // 3. Contact pass: support flags, soak timers, rock heat timers.
+  //    Timers only; bodies change in the apply steps below.
+  const soakPlans = [], touchedSand = new Set(), hotRocks = new Set();
+  for (let i = 0; i < bodies.length; i++) {
+    for (let j = i + 1; j < bodies.length; j++) {
+      const a = bodies[i], b = bodies[j];
+      const d = Math.hypot(b.x - a.x, b.y - a.y);
+      if (d > a.r + b.r + 2.5) continue;
+      if (b.y > a.y + 2) a.supported = true; else if (a.y > b.y + 2) b.supported = true;
+      // Wet sand cohesion: grains in contact match velocities, so a
+      // clump moves and stacks as one sticky mass. A medium impact
+      // (collision pass) sets clumpCool, which holds cohesion off
+      // until the grains have settled back together.
+      if (a.form === "wet" && b.form === "wet" && a.clumpCool <= 0 && b.clumpCool <= 0) {
+        const mvx = (a.vx + b.vx) / 2, mvy = (a.vy + b.vy) / 2;
+        a.vx += (mvx - a.vx) * 0.12; a.vy += (mvy - a.vy) * 0.12;
+        b.vx += (mvx - b.vx) * 0.12; b.vy += (mvy - b.vy) * 0.12;
+        a.clumped = true; b.clumped = true;
+      }
+      const s = a.mat === "sand" ? a : (b.mat === "sand" ? b : null);
+      const w = a.mat === "water" ? a : (b.mat === "water" ? b : null);
+      if (s && w && s !== w) {
+        touchedSand.add(s);
+        if (s.form === null) {
+          s.wetT += dt;
+          if (s.wetT >= MACRO_RULES.wetContactTime && !soakPlans.some(p => p[0] === s)) soakPlans.push([s, w, "wet"]);
+        } else if (s.form === "wet") {
+          s.mudT += dt;
+          if (s.mudT >= MACRO_RULES.wetContactTime && !soakPlans.some(p => p[0] === s)) soakPlans.push([s, w, "mud"]);
+        }
+      }
+      if (isRockFamily(a) && isRockFamily(b) && temp > MACRO_RULES.fuseHeatTemp) {
+        const holder = a.id < b.id ? a : b, other = holder === a ? b : a;
+        hotRocks.add(holder);
+        if (holder.fuseWith === other.id) holder.fuseT += dt; else { holder.fuseWith = other.id; holder.fuseT = dt; }
+        if (holder.fuseT >= MACRO_RULES.fuseHeatTime && !pendingFuse) pendingFuse = [a, b];
+      }
+    }
+  }
+  for (const b of bodies) {
+    if (b.mat === "sand" && !touchedSand.has(b)) { b.wetT = 0; b.mudT = 0; }
+    if (isRockFamily(b) && !hotRocks.has(b)) { b.fuseT = 0; b.fuseWith = 0; }
+  }
+  // 4. Apply soaks: dry sand drinks a drop and turns wet; wet sand
+  //    drinks another and turns to mud.
+  for (const [s, w, kind] of soakPlans) {
+    if (!bodies.includes(s) || !bodies.includes(w)) continue;
+    if (kind === "wet" && s.form === null) soakSand(s, w);
+    else if (kind === "mud" && s.form === "wet") muddySand(s, w);
+  }
+  // 5. Water merging: apply one merge at a time until none qualify.
+  //    Bodies in merge cooldown (a hard slam a moment ago) sit it out.
+  for (let guard = 0; guard < 8; guard++) {
+    let done = true;
+    for (let i = 0; i < bodies.length && done; i++) {
+      for (let j = i + 1; j < bodies.length; j++) {
+        if (bodies[i].mergeCool <= 0 && bodies[j].mergeCool <= 0 && planWaterMerge(bodies[i], bodies[j])) {
+          bodies = applyWaterMerge(bodies, bodies[i], bodies[j]);
+          life.waterMerges++;
+          done = false;
+          break;
+        }
+      }
+    }
+    if (done) break;
+  }
+  // 6. Per-body temperature timers and dune settling.
+  for (const b of [...bodies]) {
+    if (b.mat === "water") {
+      if (temp < MACRO_RULES.freezeTemp) { b.freezeT += dt; if (b.freezeT >= MACRO_RULES.freezeTime) freezeBody(b); }
+      else b.freezeT = 0;
+    }
+    if (b.form === "wet") {
+      if (temp > MACRO_RULES.dryTemp) { b.dryT += dt; if (b.dryT >= MACRO_RULES.dryTime) dryWetSand(b, floorY); }
+      else b.dryT = 0;
+    }
+    if (b.form === "mud") {
+      if (temp >= MACRO_RULES.mudDryTemp) { b.mudDryT += dt; if (b.mudDryT >= MACRO_RULES.mudDryTime) dryMud(b); }
+      else b.mudDryT = 0;
+    }
+    if (b.mat === "sand" && b.form === null) {
+      if (b.supported && Math.hypot(b.vx, b.vy) < 0.4) { b.duneT += dt; if (b.duneT >= MACRO_RULES.duneSettleTime) formDune(b); }
+      else b.duneT = 0;
+    }
+  }
+  // 7. Dunes: avalanches and cluster counting.
+  updateDunes(floorY);
+}
+function updateDunes(floorY) {
+  const dunes = bodies.filter(b => b.form === "dune");
+  if (!dunes.length) return;
+  // Avalanche: a dune grain with nothing under it falls, and a grain
+  // perched steeply above a lower neighbour rolls down toward it.
+  for (const b of dunes) {
+    if (b.form !== "dune") continue;
+    let supported = b.y + b.r >= floorY - 2;
+    if (!supported) {
+      for (const o of bodies) {
+        if (o === b) continue;
+        const dx = Math.abs(o.x - b.x), dy = o.y - b.y;
+        if (dx < b.r * 1.1 && dy > b.r * 0.5 && dy < b.r * 2.6) { supported = true; break; }
+      }
+    }
+    if (!supported) { freeDuneGrain(b); b.vy = Math.max(b.vy, 0.4); continue; }
+    for (const o of dunes) {
+      if (o === b || o.form !== "dune") continue;
+      const dx = Math.abs(o.x - b.x), drop = o.y - b.y;
+      if (dx >= 5 && dx <= b.r * 2.6 && drop > MACRO_RULES.duneSlopeRatio * dx) {
+        const dir = o.x > b.x ? 1 : -1;
+        const blocked = bodies.some(q => q !== b && Math.abs(q.x - (b.x + dir * (b.r + 3))) < b.r && Math.abs(q.y - b.y) < b.r);
+        if (!blocked) { freeDuneGrain(b); b.vx = dir * 1.4; b.vy = 0.3; break; }
+      }
+    }
+  }
+  // Cluster counting: flood fill over touching dune grains. A cluster
+  // counts once as a formed dune when most of its grains are new to
+  // the counted set, so a growing dune does not recount itself.
+  const rest = bodies.filter(b => b.form === "dune");
+  const seen = new Set();
+  for (const s of rest) {
+    if (seen.has(s)) continue;
+    const cluster = [], stack = [s]; seen.add(s);
+    while (stack.length) {
+      const c = stack.pop(); cluster.push(c);
+      for (const o of rest) if (!seen.has(o) && Math.hypot(o.x - c.x, o.y - c.y) <= c.r + o.r + 3) { seen.add(o); stack.push(o); }
+    }
+    if (cluster.length >= 10) unlock("dune-builder");
+    if (cluster.length >= MACRO_RULES.duneMinCluster) {
+      const countedShare = cluster.filter(g => countedDuneMembers.has(g.id)).length;
+      if (countedShare < cluster.length / 2) { life.dunesFormed++; cluster.forEach(g => countedDuneMembers.add(g.id)); }
     }
   }
 }
@@ -1102,11 +1544,32 @@ function drawMacro() {
     } else {
       ctx.beginPath(); ctx.arc(0, 0, b.r, 0, 6.29);
       ctx.fillStyle = b.color; ctx.globalAlpha = b.mat === "water" ? 0.82 : 1; ctx.fill(); ctx.globalAlpha = 1;
-      if (b.mat === "boulder") { ctx.fillStyle = "rgba(0,0,0,0.28)"; ctx.beginPath(); ctx.arc(-b.r * 0.3, -b.r * 0.2, b.r * 0.28, 0, 6.29); ctx.fill(); ctx.beginPath(); ctx.arc(b.r * 0.35, b.r * 0.3, b.r * 0.2, 0, 6.29); ctx.fill(); }
+      if (b.form === "pool") {
+        // Combined water: one sloshing blob with a wave line riding its
+        // top edge; the wobble phase and amplitude live on the body.
+        ctx.strokeStyle = "rgba(220,245,255,0.85)"; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        const amp = 1 + b.wobbleAmp * 2.2;
+        for (let px = -b.r; px <= b.r; px += 3) {
+          const py = -Math.sqrt(Math.max(0, b.r * b.r - px * px)) * 0.82 + Math.sin(px * 0.32 + b.wobble) * amp;
+          if (px === -b.r) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      if (b.form === "fused") {
+        // Fused rock: a dark jagged seam across the welded join.
+        ctx.strokeStyle = "rgba(10,14,20,0.55)"; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(-b.r * 0.8, -b.r * 0.25);
+        ctx.lineTo(-b.r * 0.3, b.r * 0.15); ctx.lineTo(b.r * 0.25, -b.r * 0.1); ctx.lineTo(b.r * 0.8, b.r * 0.3); ctx.stroke();
+      }
+      else if (b.mat === "boulder") { ctx.fillStyle = "rgba(0,0,0,0.28)"; ctx.beginPath(); ctx.arc(-b.r * 0.3, -b.r * 0.2, b.r * 0.28, 0, 6.29); ctx.fill(); ctx.beginPath(); ctx.arc(b.r * 0.35, b.r * 0.3, b.r * 0.2, 0, 6.29); ctx.fill(); }
       else if (b.mat !== "sand") { ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.beginPath(); ctx.arc(-b.r * 0.32, -b.r * 0.32, b.r * 0.2, 0, 6.29); ctx.fill(); }
     }
     ctx.restore();
-    if (ui.labels.checked) { ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(MATERIALS[b.mat].name, b.x + b.r + 4, b.y - 4); }
+    if (ui.labels.checked) {
+      const label = b.form && FORM_LABELS[b.form] ? FORM_LABELS[b.form] : MATERIALS[b.mat].name;
+      ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(label, b.x + b.r + 4, b.y - 4);
+    }
   }
 }
 function loop(t) {
@@ -1154,7 +1617,14 @@ function eraseAt(p) {
     atoms = atoms.filter(a => !gone.has(a));
     bonds = bonds.filter(b => !gone.has(b.a) && !gone.has(b.b));
   } else {
+    // An Eraser touch near dune grains frees them back to loose sand;
+    // grains inside the erase radius itself are erased as usual.
+    const freedIds = new Set();
+    for (const b of bodies) {
+      if (b.form === "dune" && Math.hypot(b.x - p.x, b.y - p.y) <= R + 18 && freeDuneGrain(b)) freedIds.add(b.id);
+    }
     bodies = bodies.filter(b => Math.hypot(b.x - p.x, b.y - p.y) > R + b.r * 0.4);
+    if (freedIds.size && bodies.some(b => freedIds.has(b.id))) { life.duneBreaks++; life.combinedBreaks++; checkCombinedBreaks(); }
   }
 }
 function breakBondsAt(p) {
@@ -1163,10 +1633,16 @@ function breakBondsAt(p) {
 }
 function gustAt(p, dvx, dvy) {
   const R = parseFloat(ui.brush.value) * 4 + 30;
+  let freed = false;
   for (const b of bodies) {
     const d = Math.hypot(b.x - p.x, b.y - p.y);
-    if (d < R) { const f = (1 - d / R) * 0.09 / Math.sqrt(b.mass); b.vx += dvx * f * 10; b.vy += dvy * f * 10; }
+    if (d < R) {
+      const f = (1 - d / R) * 0.09 / Math.sqrt(b.mass); b.vx += dvx * f * 10; b.vy += dvy * f * 10;
+      // A gust blows dune grains loose again; wet sand is too heavy and sticky to blow apart.
+      if (b.form === "dune") freed = freeDuneGrain(b) || freed;
+    }
   }
+  if (freed) { life.duneBreaks++; life.combinedBreaks++; checkCombinedBreaks(); }
 }
 
 /* ---------- Input: spawn, drag, fling, tools ---------- */
@@ -1746,6 +2222,11 @@ function serverCounters() {
     moleculesBuilt: life.moleculesBuilt, waterBuilt: life.waterBuilt,
     bondsFormed: life.bondsFormed, bodiesBroken: life.bodiesBroken,
     viewsVisited: life.viewsVisited,
+    // Macro Combine v4 counters (additive keys, same whitelist pattern)
+    waterMerges: life.waterMerges, splashes: life.splashes,
+    dunesFormed: life.dunesFormed, wetSandMade: life.wetSandMade,
+    rocksFused: life.rocksFused, combinedBreaks: life.combinedBreaks,
+    flag_dune_builder: ach["dune-builder"] ? 1 : 0,
     // Story mode counters (additive keys, same whitelist pattern as v2)
     storyPhase: story.phase, storyCheckpoints: story.checkpoints,
     quantumBuilt: life.quantumBuilt, atomsBuilt: life.atomsBuilt
@@ -1864,6 +2345,9 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = { TYPES, ATOMS, MATERIALS, BANK, BANK_CATS, MILESTONES, WORLDS,
     formulaFor, sigFor, detectMolecules, macroFloorHit, serverCounters,
     spawnAtom, spawnBody, stepMolecular, stepMacro,
+    MACRO_RULES, FORM_LABELS, makeMacroBody, macroWeightedCount,
+    planWaterMerge, applyWaterMerge, mergedWaterBody, planSplash, splashBodies,
+    planRockFuse, fuseRocks, planFracture, fractureBodies, gustAt, eraseAt,
     QCOMPONENTS, QPRODUCTS, findCombine, applyCombine, makeQProduct,
     spawnQ, stepQuantum,
     makeWelcome, sampleTextPoints, pointsFromAlpha, sampleFromAlpha, WELCOME_MAX,
