@@ -1742,7 +1742,15 @@ function loadProfileAndEnter(sess) {
     else enterGame((sess.user && sess.user.email) || "Hayden", sess.user && sess.user.email);
   }).catch(() => enterGame((sess.user && sess.user.email) || "Hayden", sess.user && sess.user.email));
 }
-document.getElementById("demoBtn").addEventListener("click", () => { saveSession(null); enterGame("Hayden (demo)", "Demo mode - progress saves on this device only"); });
+/* Demo entry: the same welcome-then-menu flow as sign-in, by construction.
+   Sign-in enters through loadProfileAndEnter, demo through enterDemo, and
+   both converge on enterGame, which runs startWelcomeThenMenu (welcome
+   animation, then the main menu). Demo must never grow its own entry that
+   skips the welcome or the menu; the build-v3 smoke suite asserts the
+   demo handler references enterGame, the same entry the sign-in chain
+   lands on. Demo identity and offline behavior are unchanged. */
+function enterDemo() { saveSession(null); enterGame("Hayden (demo)", "Demo mode - progress saves on this device only"); }
+document.getElementById("demoBtn").addEventListener("click", enterDemo);
 document.getElementById("loginForm").addEventListener("submit", e => {
   e.preventDefault();
   const msg = document.getElementById("loginMsg");
