@@ -338,32 +338,37 @@ canvas{display:block;touch-action:none;cursor:crosshair}
    markup, and wide screens never render it (its toggle is
    a narrow-screen instrument). Every other v36 rule lives
    inside the media query below, so the desktop cascade is
-   untouched. */
+   untouched. Amended in v39: the framed layout this block
+   once described (header, strip, console in a column) is
+   retired; the block now carries the floating layout's
+   narrow-screen discipline instead: the stage spans the
+   viewport, the parent chips stand 44px in one bottom
+   row, and the clusters and the Info panel spring out
+   above that row, capped, scrolling inside themselves. */
 #grpLensMore{display:none}
 @media (max-width:720px){
-  /* The stage always lives: the column is a compact header,
-     a compact strip, the stage flexing with an enforceable
-     floor of 45dvh, and the console capped by the remainder.
-     The console is the shock absorber (flex shrink, zones
-     scrolling inside themselves), so no console mode and no
-     strip state can crush the stage below its floor. The
-     header is capped at two rows so the chrome budget the
-     v36 suite sums closes on paper, not just in practice. */
-  header{padding:6px 10px;gap:8px;max-height:112px;overflow:hidden}
-  header h1{font-size:15px}
-  header button{min-height:40px;padding:6px 10px}
+  /* The header retired in v39: its controls live in the
+     Menu cluster now, and the parent chips are the mobile
+     chrome. A chip stands 44px tall; one row of them rides
+     the bottom edge, and the world owns every other pixel,
+     because in the floating layout the stage IS the screen:
+     it spans the viewport outright, and the panels are the
+     shock absorbers, capped and scrolling inside
+     themselves above the chip row. */
+  .parent-chip{min-height:44px;padding:6px 12px}
   .hud{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:36vw}
-  .stage-wrap{flex:1 1 auto;min-height:45dvh;margin:0 10px 8px}
+  .stage-wrap{position:absolute;inset:0;margin:0;min-height:0}
   #toolReadout{padding:0 10px 6px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #console{margin:0 10px 10px;flex:0 1 auto;min-height:0;max-height:45dvh;overflow:hidden}
-  /* Collapsed gets its own cap (the 1.35.1 correction):
-     the rail plus one command zone. At 19dvh the
-     collapsed console provably fits under the stage
-     floor inside an 844px phone viewport; the v36
-     suite sums the declared caps to prove it. */
-  #console.size-collapsed{max-height:19dvh}
-  #console.size-standard{max-height:30dvh}
-  #console.size-expanded{max-height:45dvh}
+  #console{margin:0;max-height:48dvh;overflow:hidden}
+  /* The Info panel's share caps at phone width (v39):
+     Collapsed is a short panel, Standard the working
+     share, Expanded the most a phone gives it. The panel
+     springs out above the chip row and the zones scroll
+     inside it, so no share can push the world anywhere:
+     the world is behind it, full-screen, regardless. */
+  #console.size-collapsed{max-height:30dvh}
+  #console.size-standard{max-height:48dvh}
+  #console.size-expanded{max-height:62dvh}
   #consoleZones{overflow-y:auto}
   #consoleRail{font-size:12px}
   #railLeft{font-size:12px}
@@ -385,17 +390,18 @@ canvas{display:block;touch-action:none;cursor:crosshair}
      reveal their controls inside their own group's
      row, one tap away, and the row scrolls to meet
      them. */
-  .controls{flex-direction:column;flex-wrap:nowrap;gap:4px;padding:0 10px 4px}
+  #widgetLayer .cluster{flex-direction:column;flex-wrap:nowrap;gap:4px;padding:0 10px 4px}
   .strip-group{display:flex;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;width:100%;height:44px;gap:10px;align-items:center;flex:none}
   .strip-group>.grp{flex:none}
   .strip-cap{display:none}
-  .controls .grp{flex-direction:row;align-items:center;gap:6px;min-height:40px}
-  .controls label{font-size:11px;margin:0;white-space:nowrap}
-  .controls button,.controls select{min-height:40px}
-  .controls select{padding:6px 8px;font-size:13px}
-  .controls button{padding:6px 10px}
-  .controls input[type=range]{min-height:40px}
-  .controls input[type=checkbox]{width:22px;height:22px}
+  .cluster .grp{flex-direction:row;align-items:center;gap:6px;min-height:40px}
+  .cluster label{font-size:11px;margin:0;white-space:nowrap}
+  .cluster button,.cluster select{min-height:40px}
+  .cluster select{padding:6px 8px;font-size:13px}
+  .cluster button{padding:6px 10px}
+  #console button,#console select{min-height:40px}
+  .cluster input[type=range]{min-height:40px}
+  .cluster input[type=checkbox]{width:22px;height:22px}
   /* The held item compresses to its glyph and a short name;
      the Bank button keeps its full label. */
   #curName{max-width:84px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -415,7 +421,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
      slider stretches so each of its six rungs stands more
      than 40px from its neighbor. Sheets (z-index 12) always
      ride above it, so it can never cover a primary action. */
-  #zoomBar{right:6px;padding:8px 5px;gap:5px}
+  #zoomBar{padding:8px 5px;gap:5px}
   #zoomSlider{width:26px;height:264px}
   .zoom-labels{height:264px;font-size:11px}
   /* Sheets and panels at phone width: full-width within
@@ -464,6 +470,113 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .menu-screen{background:linear-gradient(180deg,var(--flat2),var(--flat))}
 .card-head{letter-spacing:.04em;color:var(--ink)}
 </style>
+<style id="floatGui">
+/* ----- v39: the floating GUI -----
+   The framed layout retires: no header bar, no footer box.
+   The stage spans the whole viewport and the world renders
+   beneath everything; the interface floats over it as
+   widgets. A small set of PARENT widgets (Menu, World, Lens,
+   Info, Hand, and on narrow screens the Gear) stays present
+   as chips; everything else lives in clusters that spring
+   out from their parent and fold away. Panels are the game's
+   flat card material, translucent, the world moving behind
+   them. One interaction language on both form factors; the
+   desktop simply has room for richer, multi-open panels. */
+#gameView{position:relative;width:100dvw;height:100dvh}
+.stage-wrap{position:absolute;inset:0;margin:0;border:none;border-radius:0;flex:none}
+#widgetLayer{position:absolute;inset:0;z-index:10;pointer-events:none}
+#widgetLayer>*{pointer-events:auto}
+.dock{position:absolute;z-index:11}
+.dock-menu{top:12px;left:12px}
+.dock-world{top:12px;right:12px}
+.dock-lens{top:44%;right:12px}
+.parent-chip{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:var(--chip-p,8px 16px);font-size:var(--chip-fs,14px);font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,.35);cursor:pointer}
+.parent-chip:hover{border-color:var(--cyan)}
+.parent-chip.active{border-color:var(--gold);color:var(--gold)}
+#parentInfo{position:absolute;left:12px;bottom:12px;z-index:11}
+#parentHand{position:absolute;right:12px;bottom:12px;z-index:11}
+#gearBtn{display:none}
+.cluster{position:absolute;display:none;flex-direction:column;gap:10px;width:var(--cluster-w,300px);font-size:var(--cluster-fs,14px);max-height:70dvh;overflow-y:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 14px 34px rgba(0,0,0,.5);z-index:11;scrollbar-width:thin}
+.cluster.open{display:flex;animation:guiSpring .22s ease-out}
+#widgetLayer.no-anim .cluster.open,#widgetLayer.no-anim #console.open{animation:none}
+@keyframes guiSpring{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
+.cluster-head{display:flex;align-items:center;gap:8px;flex:none}
+.cluster-title{font-weight:700;letter-spacing:.03em}
+.cluster-head .pin-btn{margin-left:auto}
+.pin-btn{padding:4px 10px;font-size:12px;border-radius:999px}
+.pin-btn.active{border-color:var(--gold);color:var(--gold)}
+.cluster.pinned{border-color:rgba(215,179,106,.55)}
+#console.pinned{border-color:rgba(215,179,106,.55)}
+.dock .cluster{top:calc(100% + 8px)}
+#clusterMenu{left:0}
+#clusterWorld{right:0}
+#clusterLens{right:0}
+/* The Info panel: the console, re-homed. Its zones keep
+   their ids and its share classes keep their caps; the
+   panel itself floats bottom-left over the world. */
+#console{position:absolute;left:12px;bottom:54px;width:var(--console-w,520px);margin:0;display:none;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 34px rgba(0,0,0,.5);z-index:10;padding:10px 12px}
+#console.open{display:flex;animation:guiSpring .22s ease-out}
+#console .cluster-head{margin-bottom:6px}
+#clusterHand{right:12px;bottom:54px}
+/* The readout rail, slim, riding the top of the Hand
+   cluster; the tool readout line stands under it. */
+#consoleRail{display:flex;justify-content:space-between;gap:14px;align-items:center;min-height:22px;font-size:13px;color:var(--muted);border-bottom:1px solid rgba(120,160,190,.14);padding-bottom:6px}
+#toolReadout{padding:0}
+/* The SCALE ladder inside the World cluster: a standing
+   instrument in the panel, no longer bolted to the stage. */
+#zoomBar{position:static;transform:none;align-self:center}
+/* The mini-map widget: top-center, its own small canvas,
+   and a chip it collapses to. */
+#minimapPanel{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px;z-index:11;box-shadow:0 14px 34px rgba(0,0,0,.5)}
+#minimapPanel .cluster-head{margin-bottom:6px}
+#minimapPanel.pinned{border-color:rgba(215,179,106,.55)}
+#minimapCanvas{display:block;width:var(--mm-w,232px);height:var(--mm-h,128px);border-radius:8px;background:rgba(4,8,16,.6);cursor:pointer;touch-action:none}
+#minimapChip{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:11}
+/* Game Settings: a sheet in the family geometry. */
+#settingsOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:12;display:none}
+#settingsOverlay.open{display:flex;flex-direction:column;justify-content:flex-end}
+/* The hold-and-swipe fan. */
+#fanLayer{position:absolute;inset:0;z-index:15;pointer-events:none}
+.fan-item{position:absolute;transform:translate(-50%,-50%);background:var(--card);border:1px solid var(--cyan);color:var(--ink);border-radius:999px;padding:8px 14px;font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 8px 20px rgba(0,0,0,.5)}
+.fan-item.hot{border-color:var(--gold);color:var(--gold)}
+/* Possession touch controls ride above the widget layer. */
+#possTouch{z-index:13;bottom:84px}
+/* Interface scale (Game Settings): the widgets, panels,
+   and text resize as one system, driven by variables the
+   scale classes set. Compact and Standard are the quiet
+   sizes; Large and Extra Large claim more of the screen
+   on purpose. The mobile rules override the footprints
+   with their own, so a desktop scale never crushes a
+   phone, the v36 discipline carried into the variables. */
+#gameView.scale-compact{--cluster-w:262px;--console-w:452px;--cluster-fs:13px;--chip-p:6px 13px;--chip-fs:13px;--mm-w:196px;--mm-h:108px}
+#gameView.scale-standard{--cluster-w:300px;--console-w:520px;--cluster-fs:14px;--chip-p:8px 16px;--chip-fs:14px;--mm-w:232px;--mm-h:128px}
+#gameView.scale-large{--cluster-w:342px;--console-w:596px;--cluster-fs:15.5px;--chip-p:10px 19px;--chip-fs:15.5px;--mm-w:268px;--mm-h:148px}
+#gameView.scale-xlarge{--cluster-w:392px;--console-w:684px;--cluster-fs:17px;--chip-p:11px 22px;--chip-fs:17px;--mm-w:304px;--mm-h:168px}
+@media (max-width:720px){
+  /* Narrow screens: the docks dissolve into one row of
+     parent chips along the bottom edge, the gear among
+     them; clusters spring out above the row, one at a
+     time, and the world owns every other pixel. */
+  #widgetLayer{display:flex;align-items:flex-end;justify-content:space-between;padding:0 8px 10px;gap:6px}
+  .dock{position:static}
+  #parentInfo,#parentHand{position:static}
+  .dock-menu{order:1}.dock-world{order:2}.dock-lens{order:3}
+  #parentInfo{order:4}
+  #clusterHand{position:fixed}
+  #parentHand{order:5}
+  #minimapChip{position:static;transform:none;order:6}
+  #gearBtn{display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border-radius:50%;order:7;flex:none}
+  .cluster{position:fixed;left:10px;right:10px;bottom:64px;width:auto;max-height:62dvh;z-index:12}
+  .dock .cluster{top:auto}
+  #clusterHand{right:10px;bottom:64px}
+  #console{position:fixed;left:10px;right:10px;bottom:64px;width:auto;z-index:12}
+  #minimapPanel{top:8px;padding:6px}
+  #minimapCanvas{width:168px;height:93px}
+  #minimapChip{top:8px}
+  #toastStack{bottom:72px}
+  #settingsOverlay{width:94%}
+}
+</style>
 </head>
 <body>
 
@@ -483,60 +596,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 </div>
 
 <div id="gameView">
-  <header>
-    <h1>HWGame</h1><span class="mode-tag" id="modeTag">SANDBOX</span>
-    <button id="journeyBtn">Journey</button>
-    <button id="profileBtn">My Profile</button>
-    <button id="menuBtn">Menu</button>
-    <div class="hud" id="hud"></div>
-    <div class="visually-hidden" id="captionMirror" aria-live="polite"></div>
-    <div class="visually-hidden" id="srViewSummary" role="status"></div>
-  </header>
-  <div class="controls">
-    <div class="strip-group" id="stripHand"><span class="strip-cap">HAND</span>
-    <div class="grp" id="grpView"><label for="viewSel">View</label>
-      <select id="viewSel">
-        <option value="particle">Atomic</option>
-        <option value="molecular">Molecular</option>
-        <option value="macro">Macro</option>
-      </select></div>
-    <div class="grp" id="grpItem"><label>Selected item</label>
-      <div class="current-item"><span class="cg" id="curGlyph">p+</span><span id="curName">Proton</span><button id="bankBtn" type="button">Particle Bank</button></div></div>
-    <div class="grp" id="grpTool"><label for="toolSel">Tool</label>
-      <select id="toolSel"><option value="brush">Brush</option></select></div>
-    <div class="grp" id="grpBrushCat"><label for="brushCatSel">Brush kind</label>
-      <select id="brushCatSel"><option value="particle">Particle</option><option value="atmos">Atmos</option></select></div>
-    <div class="grp" id="grpAtmos" style="display:none"><label for="atmosSel">Atmos brush</label>
-      <select id="atmosSel"></select></div>
-    <div class="grp" id="grpIsolate" style="display:none"><label>Isolate</label>
-      <div class="snd-row"><button id="isoToggleBtn" type="button">Isolate: Off</button><select id="isoShapeSel" aria-label="Isolation shape"><option value="circle">Circle</option><option value="square">Square</option><option value="triangle">Triangle</option><option value="octagon">Octagon</option></select><button id="isoAddBtn" type="button">Add</button><button id="isoBankBtn" type="button">Isolation Bank</button></div></div>
-    <div class="grp" id="cellEditorGrp" style="display:none"><label>Evolution</label><button id="cellEditorBtn" type="button">Cell Creator</button></div>
-    <div class="grp" id="grpClear"><label>Clear</label><button id="clearBtn" type="button">Clear view</button></div>
-    </div>
-    <div class="strip-group" id="stripWorld"><span class="strip-cap">WORLD</span>
-    <div class="grp" id="grpPlanet" style="display:none"><label for="macroPlanetSel">Planet</label><select id="macroPlanetSel"></select></div>
-    <div class="grp" id="grpGravity"><label>Gravity <span id="gVal"></span></label><input type="range" id="gravity" min="0" max="2" step="0.05" value="0.6"></div>
-    <div class="grp" id="electroGrp"><label>Electromagnetism <span id="eVal"></span></label><input type="range" id="electro" min="0" max="2" step="0.05" value="1"></div>
-    <div class="grp" id="grpTemp"><label>Temperature <span id="tVal"></span></label><input type="range" id="temp" min="0" max="100" step="1" value="25"></div>
-    <div class="grp" id="grpSol"><label>Sol <span id="solVal"></span></label><input type="range" id="sol" min="0" max="100" step="1" value="50"><div id="solLock" hidden style="color:var(--muted);font-size:11px;max-width:130px">The star is beyond your reach</div></div>
-    <div class="grp" id="grpTimescale"><label>Time scale <span id="tsVal"></span></label><input type="range" id="timescale" min="0.05" max="2" step="0.05" value="1"></div>
-    <div class="grp" id="grpBrush"><label>Brush <span id="bVal"></span></label><input type="range" id="brush" min="4" max="40" step="1" value="14"></div>
-    <div class="grp" id="grpWorldMore"><label>World</label><button id="worldMoreBtn" type="button">World settings</button></div>
-    </div>
-    <div class="strip-group" id="stripLens"><span class="strip-cap">LENS</span>
-    <div class="grp" id="densityGrp"><label>Density <span id="densityVal">100%</span></label><input type="range" id="density" min="10" max="100" step="5" value="100" title="Visual focus only. Washed-out particles still simulate, collide, combine, and answer your tools exactly as before; only their rendering fades toward the background."><div style="color:var(--muted);font-size:11px;max-width:150px">Visual focus only.</div></div>
-    <div class="grp" id="grpTrails"><label>Trails</label><input type="checkbox" id="trails" checked></div>
-    <div class="grp" id="grpLabels"><label>Labels</label><input type="checkbox" id="labels"></div>
-    <div class="grp" id="grpCamera"><label>Camera <span id="camPct">100%</span></label>
-      <div class="cam-btns"><button id="camOut" type="button" aria-label="Zoom camera out">-</button><button id="camIn" type="button" aria-label="Zoom camera in">+</button></div></div>
-    <div class="grp" id="grpQuality"><label for="qualitySel">Quality</label>
-      <select id="qualitySel"><option value="auto">Auto</option><option value="hd">HD</option><option value="balanced">Balanced</option><option value="classic">Classic</option></select></div>
-    <div class="grp" id="grpSound"><label>Sound <span id="soundVolVal">80%</span></label><div class="snd-row"><input type="range" id="soundVol" min="0" max="100" step="1" value="80"><button id="soundMute" type="button">Mute</button></div><div class="snd-row"><label>Music <span id="soundMusicVolVal">70%</span></label><input type="range" id="soundMusicVol" min="0" max="100" step="1" value="70"></div></div>
-    <div class="grp" id="grpLensMore"><label>Lens</label><button id="lensMoreBtn" type="button">Lens settings</button></div>
-    </div>
-  </div>
-  <div id="toolReadout" aria-live="off"></div>
-  <div class="stage-wrap">
+  <div class="stage-wrap" id="stageWrap">
     <canvas id="stage"></canvas>
     <div id="surfaceLabel"></div>
     <div id="storyBar"><span class="sb-label" id="storyPhaseLabel">Story</span><span class="sb-btns"><button id="storyTreeBtn2" type="button">Progression</button><button id="storyExitBtn" type="button">Exit Story</button></span></div>
@@ -551,10 +611,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <div class="center-card"><div class="mode-tag">THE ANOMALY</div><h2>Something wakes</h2><p>A sudden anomaly in the fabric of existence, sparked from the loneliness of the unimaginable consciousness, gives rise to an autonomous mind.</p><button class="primary" id="anomalyBtn" type="button">Witness it</button></div>
     </div>
     <div id="toastStack"><div class="toast-prev" id="toastPrev2"></div><div class="toast-prev" id="toastPrev1"></div><div id="toast"></div></div>
-    <div id="zoomBar">
-      <span class="zoom-cap">SCALE</span>
-      <div class="ladder-mid"><input type="range" id="zoomSlider" min="0" max="5" step="1" value="1" orient="vertical" aria-label="Scale ladder"><div class="zoom-labels" id="zoomLabels"><span>Quantum</span><span>Atomic</span><span>Molecular</span><span>Cellular</span><span>Macro</span><span>Planetary</span></div></div>
-    </div>
     <div class="bank-overlay" id="bankOverlay">
       <div class="bank-panel">
         <div class="bank-head"><h2>Particle Bank<span id="bankCount"></span></h2><button class="x" id="bankClose" type="button">Close</button></div>
@@ -770,8 +826,67 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <div id="possJoy"></div>
     <button id="possActionBtn" type="button">Act</button>
   </div>
-  <div id="console">
-    <div id="consoleRail"><span id="railLeft"></span><span class="rail-size"><label for="consoleSizeSel" style="display:inline;margin:0 6px 0 0">Console</label><select id="consoleSizeSel"><option value="collapsed">Collapsed</option><option value="standard" selected>Standard</option><option value="expanded">Expanded</option></select></span><span id="railRight"></span></div>
+
+  <div id="widgetLayer">
+    <div class="dock dock-menu">
+      <button class="parent-chip" id="parentMenu" type="button" data-gui="chip">Menu</button>
+      <div class="cluster" id="clusterMenu" data-gui="cluster">
+        <div class="cluster-head"><span class="cluster-title">HWGame</span><span class="mode-tag" id="modeTag">SANDBOX</span><button class="pin-btn" id="pinMenu" type="button">Pin</button></div>
+        <button id="journeyBtn" type="button">Journey</button>
+        <button id="profileBtn" type="button">My Profile</button>
+        <button id="menuBtn" type="button">Main Menu</button>
+        <button id="settingsBtn" type="button">Game Settings</button>
+        <div class="hud" id="hud"></div>
+        <div class="visually-hidden" id="captionMirror" aria-live="polite"></div>
+        <div class="visually-hidden" id="srViewSummary" role="status"></div>
+      </div>
+    </div>
+    <div class="dock dock-world">
+      <button class="parent-chip" id="parentWorld" type="button" data-gui="chip">World</button>
+      <div class="cluster" id="clusterWorld" data-gui="cluster">
+        <div class="cluster-head"><span class="cluster-title">World</span><button class="pin-btn" id="pinWorld" type="button">Pin</button></div>
+<div class="strip-group" id="stripWorld"><span class="strip-cap">WORLD</span>
+    <div class="grp" id="grpView"><label for="viewSel">View</label>
+      <select id="viewSel">
+        <option value="particle">Atomic</option>
+        <option value="molecular">Molecular</option>
+        <option value="macro">Macro</option>
+      </select></div>
+<div class="grp" id="grpPlanet" style="display:none"><label for="macroPlanetSel">Planet</label><select id="macroPlanetSel"></select></div>
+    <div class="grp" id="grpGravity"><label>Gravity <span id="gVal"></span></label><input type="range" id="gravity" min="0" max="2" step="0.05" value="0.6"></div>
+    <div class="grp" id="electroGrp"><label>Electromagnetism <span id="eVal"></span></label><input type="range" id="electro" min="0" max="2" step="0.05" value="1"></div>
+    <div class="grp" id="grpTemp"><label>Temperature <span id="tVal"></span></label><input type="range" id="temp" min="0" max="100" step="1" value="25"></div>
+    <div class="grp" id="grpSol"><label>Sol <span id="solVal"></span></label><input type="range" id="sol" min="0" max="100" step="1" value="50"><div id="solLock" hidden style="color:var(--muted);font-size:11px;max-width:130px">The star is beyond your reach</div></div>
+    <div class="grp" id="grpTimescale"><label>Time scale <span id="tsVal"></span></label><input type="range" id="timescale" min="0.05" max="2" step="0.05" value="1"></div>
+    <div class="grp" id="grpBrush"><label>Brush <span id="bVal"></span></label><input type="range" id="brush" min="4" max="40" step="1" value="14"></div>
+    <div class="grp" id="grpWorldMore"><label>World</label><button id="worldMoreBtn" type="button">World settings</button></div>
+    </div>
+    <div id="zoomBar">
+      <span class="zoom-cap">SCALE</span>
+      <div class="ladder-mid"><input type="range" id="zoomSlider" min="0" max="5" step="1" value="1" orient="vertical" aria-label="Scale ladder"><div class="zoom-labels" id="zoomLabels"><span>Quantum</span><span>Atomic</span><span>Molecular</span><span>Cellular</span><span>Macro</span><span>Planetary</span></div></div>
+    </div>
+        <div class="grp" id="grpMinimap"><label>Mini-map</label><button id="minimapToggleBtn" type="button">Mini-map: On</button></div>
+      </div>
+    </div>
+    <div class="dock dock-lens">
+      <button class="parent-chip" id="parentLens" type="button" data-gui="chip">Lens</button>
+      <div class="cluster" id="clusterLens" data-gui="cluster">
+        <div class="cluster-head"><span class="cluster-title">Lens</span><button class="pin-btn" id="pinLens" type="button">Pin</button></div>
+<div class="strip-group" id="stripLens"><span class="strip-cap">LENS</span>
+    <div class="grp" id="densityGrp"><label>Density <span id="densityVal">100%</span></label><input type="range" id="density" min="10" max="100" step="5" value="100" title="Visual focus only. Washed-out particles still simulate, collide, combine, and answer your tools exactly as before; only their rendering fades toward the background."><div style="color:var(--muted);font-size:11px;max-width:150px">Visual focus only.</div></div>
+    <div class="grp" id="grpTrails"><label>Trails</label><input type="checkbox" id="trails" checked></div>
+    <div class="grp" id="grpLabels"><label>Labels</label><input type="checkbox" id="labels"></div>
+    <div class="grp" id="grpCamera"><label>Camera <span id="camPct">100%</span></label>
+      <div class="cam-btns"><button id="camOut" type="button" aria-label="Zoom camera out">-</button><button id="camIn" type="button" aria-label="Zoom camera in">+</button></div></div>
+    <div class="grp" id="grpQuality"><label for="qualitySel">Quality</label>
+      <select id="qualitySel"><option value="auto">Auto</option><option value="hd">HD</option><option value="balanced">Balanced</option><option value="classic">Classic</option></select></div>
+    <div class="grp" id="grpSound"><label>Sound <span id="soundVolVal">80%</span></label><div class="snd-row"><input type="range" id="soundVol" min="0" max="100" step="1" value="80"><button id="soundMute" type="button">Mute</button></div><div class="snd-row"><label>Music <span id="soundMusicVolVal">70%</span></label><input type="range" id="soundMusicVol" min="0" max="100" step="1" value="70"></div></div>
+    <div class="grp" id="grpLensMore"><label>Lens</label><button id="lensMoreBtn" type="button">Lens settings</button></div>
+    </div>
+      </div>
+    </div>
+    <div id="console" data-gui="cluster">
+      <div class="cluster-head"><span class="cluster-title">Info</span><button class="pin-btn" id="pinInfo" type="button">Pin</button></div>
     <div id="consoleZones">
       <div id="consoleOverview">
         <div id="overviewLabel">Overview</div>
@@ -804,6 +919,27 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <div id="sentDisc" hidden><button type="button" class="disc-head" id="sentDiscHead">Sentience</button><div class="disc-body" id="sentiencePanel" hidden></div></div>
         <div id="consoleCard"></div>
       </div>
+    </div>
+    </div>
+    <button class="parent-chip" id="parentInfo" type="button" data-gui="chip">Info</button>
+    <div class="cluster" id="clusterHand" data-gui="cluster">
+      <div class="cluster-head"><span class="cluster-title">Hand</span><button class="pin-btn" id="pinHand" type="button">Pin</button></div>
+      <div id="consoleRail"><span id="railLeft"></span><span id="railRight"></span></div>
+      <div id="toolReadout" aria-live="off"></div>
+<div class="strip-group" id="stripHand"><span class="strip-cap">HAND</span>
+    <div class="grp" id="grpItem"><label>Selected item</label>
+      <div class="current-item"><span class="cg" id="curGlyph">p+</span><span id="curName">Proton</span><button id="bankBtn" type="button">Particle Bank</button></div></div>
+    <div class="grp" id="grpTool"><label for="toolSel">Tool</label>
+      <select id="toolSel"><option value="brush">Brush</option></select></div>
+    <div class="grp" id="grpBrushCat"><label for="brushCatSel">Brush kind</label>
+      <select id="brushCatSel"><option value="particle">Particle</option><option value="atmos">Atmos</option></select></div>
+    <div class="grp" id="grpAtmos" style="display:none"><label for="atmosSel">Atmos brush</label>
+      <select id="atmosSel"></select></div>
+    <div class="grp" id="grpIsolate" style="display:none"><label>Isolate</label>
+      <div class="snd-row"><button id="isoToggleBtn" type="button">Isolate: Off</button><select id="isoShapeSel" aria-label="Isolation shape"><option value="circle">Circle</option><option value="square">Square</option><option value="triangle">Triangle</option><option value="octagon">Octagon</option></select><button id="isoAddBtn" type="button">Add</button><button id="isoBankBtn" type="button">Isolation Bank</button></div></div>
+    <div class="grp" id="cellEditorGrp" style="display:none"><label>Evolution</label><button id="cellEditorBtn" type="button">Cell Creator</button></div>
+    <div class="grp" id="grpClear"><label>Clear</label><button id="clearBtn" type="button">Clear view</button></div>
+    </div>
       <div id="consoleCommands">
         <div id="cmdHeader"></div>
         <div id="cmdGrid"></div>
@@ -821,6 +957,29 @@ canvas{display:block;touch-action:none;cursor:crosshair}
           <button id="possTakeBtn" type="button" hidden>Take Possession</button>
         </div>
       </div>
+    </div>
+    <button class="parent-chip" id="parentHand" type="button" data-gui="chip">Hand</button>
+    <div id="minimapPanel" data-gui="cluster">
+      <div class="cluster-head"><span class="cluster-title">Mini-map</span><button class="pin-btn" id="pinMinimap" type="button">Pin</button><button id="minimapHideBtn" type="button">Hide</button></div>
+      <canvas id="minimapCanvas" width="232" height="128"></canvas>
+    </div>
+    <button class="parent-chip" id="minimapChip" type="button" data-gui="chip" hidden>Map</button>
+    <button class="parent-chip" id="gearBtn" type="button" data-gui="chip" aria-label="Game Settings"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L14.8 3H9.2L8.7 6a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4L4.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.5 3h5.6l.5-3a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4L19.4 13zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg></button>
+    <div id="fanLayer" hidden></div>
+  </div>
+  <div id="settingsOverlay">
+    <div class="sheet-panel" id="settingsPanel">
+      <div class="bank-head"><h2>Game Settings</h2><button class="x" id="settingsClose" type="button">Close</button></div>
+      <div class="bank-controls">
+        <div class="grp grow"><label for="gsScaleSel">Interface scale</label><select id="gsScaleSel"><option value="compact">Compact</option><option value="standard">Standard</option><option value="large">Large</option><option value="xlarge">Extra Large</option></select></div>
+        <div class="grp grow"><label for="consoleSizeSel">Console share</label><select id="consoleSizeSel"><option value="collapsed">Collapsed</option><option value="standard" selected>Standard</option><option value="expanded">Expanded</option></select></div>
+      </div>
+      <div class="bank-controls">
+        <div class="grp grow"><label for="gsBehaviorSel">Widget behavior</label><select id="gsBehaviorSel"><option value="multi">Several panels at once</option><option value="single">One panel at a time</option></select></div>
+        <div class="grp grow"><label for="gsAnimSel">Panel animation</label><select id="gsAnimSel"><option value="on">On</option><option value="off">Off</option></select></div>
+        <div class="grp grow"><label for="gsPinSel">New panels start pinned</label><select id="gsPinSel"><option value="off">Off</option><option value="on">On</option></select></div>
+      </div>
+      <p class="bank-hint">Interface scale resizes the floating widgets, panels, and text as one system, and each form factor keeps its own choice. Console share sets how much of the screen the Info panel may claim. A pinned panel survives outside taps. On the desktop several panels may stand open at once; on a phone they trade places, one at a time.</p>
     </div>
   </div>
 </div>
@@ -1067,7 +1226,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.37.0-keystone1",
+    version: "1.38.0-float1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1081,6 +1240,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.37.0-keystone1"></script>
+<script src="game.js?v=1.38.0-float1"></script>
 </body>
 </html>

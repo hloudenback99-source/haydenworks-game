@@ -13548,6 +13548,10 @@ function loop(t) {
     ui.hud.textContent = Math.round(fps) + " fps";
     if (view === "macro") { updateTerrainReadout(); syncPlaneSlider(); }
     renderConsole();
+    // The mini-map (v39) redraws on this same throttled
+    // cadence, never per frame: a schematic does not need
+    // sixty paintings a second.
+    if (typeof drawMinimap === "function") drawMinimap();
   }
 }
 /* The pointer's terrain readout (Terrain, v10): over the macro
@@ -30737,5 +30741,604 @@ if (typeof module !== "undefined" && module.exports) {
     hasKeystone, keystoneFindings, keystonesHTML, fissionNotableFor, catalogueKeystone,
     viceFinding, nuclearArmed, nuclearArmamentFactor, nuclearDeterrenceFactor,
     creatureVigor, nuclearRadiationNote, evalFuelRodAssembly, battleDamageFleet, battleTargets, hurtCreature
+  });
+}
+
+/* ----- v39: the floating GUI -----
+   The framed layout (header bar, control strip, bottom
+   console) retires. The stage spans the whole viewport and
+   the interface floats over it as widgets, one interaction
+   language on both form factors. A small set of PARENT
+   widgets stays present as chips: HAND (the tool in hand,
+   the bank, the command tiles), WORLD (the view, the SCALE
+   ladder, the planet and physics controls), LENS (how you
+   look and listen), INFO (the console's overview and
+   selection zones, re-homed in a floating panel), MENU (the
+   header's old controls), and on narrow screens a GEAR that
+   opens Game Settings. Everything else lives in a parent's
+   cluster and springs out when the parent is activated.
+   Desktop panels are richer info-boxes: several may stand
+   open at once, and any of them may be PINNED open so it
+   survives outside activation. On a phone the clusters
+   trade places, one at a time, and a hold-and-swipe on the
+   Hand or World parent fans its choices along the swipe so
+   a tool or a view can be picked in one gesture. */
+const GUI_PARENTS = ["hand", "world", "lens", "info", "menu"];
+const GUI_CLUSTER_IDS = { hand: "clusterHand", world: "clusterWorld", lens: "clusterLens", info: "console", menu: "clusterMenu" };
+const GUI_CHIP_IDS = { hand: "parentHand", world: "parentWorld", lens: "parentLens", info: "parentInfo", menu: "parentMenu" };
+const GUI_PIN_IDS = { hand: "pinHand", world: "pinWorld", lens: "pinLens", info: "pinInfo", menu: "pinMenu" };
+const GUI_SCALES = ["compact", "standard", "large", "xlarge"];
+const GUI_SCALE_FACTOR = { compact: 0.85, standard: 1, large: 1.15, xlarge: 1.3 };
+function guiReadPref(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+function guiWritePref(key, v) { try { localStorage.setItem(key, v); } catch (e) { /* storage off: the choice lasts the session */ } }
+/* Interface scale resolves per form factor, the console
+   size's own discipline (v36) carried to the new setting:
+   a narrow viewport reads only its own key, a wide one
+   only its, and neither boot writes anything back. */
+function resolveGuiScale(storedWide, storedNarrow, widthPx) {
+  if (typeof widthPx === "number" && widthPx <= CONSOLE_NARROW_MAX)
+    return GUI_SCALES.includes(storedNarrow) ? storedNarrow : "standard";
+  return GUI_SCALES.includes(storedWide) ? storedWide : "standard";
+}
+let guiScale = resolveGuiScale(guiReadPref("hwgame_gui_scale"), guiReadPref("hwgame_gui_scale_m"), consoleViewportWidth());
+function applyGuiScale() {
+  const gv = czEl("gameView");
+  if (gv && gv.classList) {
+    for (const s of GUI_SCALES) gv.classList.remove("scale-" + s);
+    gv.classList.add("scale-" + guiScale);
+  }
+  const de = (typeof document !== "undefined") ? document.documentElement : null;
+  if (de && de.style && de.style.setProperty) de.style.setProperty("--uiscale", String(GUI_SCALE_FACTOR[guiScale]));
+  const sel = czEl("gsScaleSel");
+  if (sel) sel.value = guiScale;
+  return guiScale;
+}
+function setGuiScale(v) {
+  if (!GUI_SCALES.includes(v)) return guiScale;
+  guiScale = v;
+  guiWritePref(consoleIsNarrow() ? "hwgame_gui_scale_m" : "hwgame_gui_scale", v);
+  return applyGuiScale();
+}
+function getGuiScale() { return guiScale; }
+/* Widget behavior: "multi" lets desktop panels stand open
+   together (the default), "single" trades them like the
+   phone does. Animation and the pin default are plain
+   two-way preferences. */
+function guiBehavior() { return guiReadPref("hwgame_gui_behavior") === "single" ? "single" : "multi"; }
+function guiAnimOn() { return guiReadPref("hwgame_gui_anim") !== "off"; }
+function guiPinDefaultOn() { return guiReadPref("hwgame_gui_pindflt") === "on"; }
+function applyGuiAnim() {
+  const wl = czEl("widgetLayer");
+  if (wl && wl.classList) { if (guiAnimOn()) wl.classList.remove("no-anim"); else wl.classList.add("no-anim"); }
+}
+/* Pins: a pinned panel survives outside activation. The
+   pin set persists as one JSON record on the device. */
+let guiPins = {};
+try { const raw = guiReadPref("hwgame_gui_pins"); if (raw) { const p = JSON.parse(raw); if (p && typeof p === "object") guiPins = p; } } catch (e) { guiPins = {}; }
+function guiPinned(parent) { return !!guiPins[parent]; }
+function guiSetPin(parent, on) {
+  if (!GUI_PARENTS.includes(parent) && parent !== "minimap") return guiPinned(parent);
+  guiPins[parent] = !!on;
+  guiWritePref("hwgame_gui_pins", JSON.stringify(guiPins));
+  const panel = czEl(parent === "minimap" ? "minimapPanel" : GUI_CLUSTER_IDS[parent]);
+  if (panel && panel.classList) { if (on) panel.classList.add("pinned"); else panel.classList.remove("pinned"); }
+  const btn = czEl(parent === "minimap" ? "pinMinimap" : GUI_PIN_IDS[parent]);
+  if (btn && btn.classList) { if (on) btn.classList.add("active"); else btn.classList.remove("active"); }
+  return guiPinned(parent);
+}
+/* Open state. The classes are written with explicit add
+   and remove (never a blind toggle), so the state here and
+   the class on the element can never drift apart. */
+const guiOpen = { hand: false, world: false, lens: false, info: false, menu: false };
+function guiIsOpen(parent) { return !!guiOpen[parent]; }
+function guiSetOpen(parent, open, opts) {
+  if (!GUI_PARENTS.includes(parent)) return false;
+  open = !!open;
+  guiOpen[parent] = open;
+  const cl = czEl(GUI_CLUSTER_IDS[parent]), chip = czEl(GUI_CHIP_IDS[parent]);
+  if (cl && cl.classList) { if (open) cl.classList.add("open"); else cl.classList.remove("open"); }
+  if (chip && chip.classList) { if (open) chip.classList.add("active"); else chip.classList.remove("active"); }
+  if (open && !(opts && opts.boot) && guiPinDefaultOn() && !guiPinned(parent)) guiSetPin(parent, true);
+  return open;
+}
+function guiToggle(parent) {
+  if (guiOpen[parent]) { guiSetOpen(parent, false); return false; }
+  /* One at a time: always on a phone, and on the desktop
+     when the behavior setting says so. Pinned panels are
+     exempt: trading places never folds a pin. */
+  if (consoleIsNarrow() || guiBehavior() === "single") {
+    for (const p of GUI_PARENTS) if (p !== parent && guiOpen[p] && !guiPinned(p)) guiSetOpen(p, false);
+  }
+  guiSetOpen(parent, true);
+  return true;
+}
+/* Outside activation: a pointer landing outside every
+   cluster, chip, sheet, and the mini-map folds the open
+   unpinned clusters. One documented exception: on the
+   desktop, activating the WORLD itself (the stage canvas)
+   does not fold the deck, because playing is not a request
+   to tidy up; on a phone the world is the whole screen, so
+   a tap on it dismisses, the way a tap away always has. */
+function guiClassifyTarget(target) {
+  if (!target) return "other";
+  if (target === canvas) return "canvas";
+  const roots = ["clusterHand", "clusterWorld", "clusterLens", "console", "clusterMenu",
+    "parentHand", "parentWorld", "parentLens", "parentInfo", "parentMenu", "gearBtn",
+    "settingsOverlay", "minimapPanel", "minimapChip", "fanLayer"];
+  for (const id of roots) {
+    const el = czEl(id);
+    if (!el) continue;
+    if (target === el) return "ui";
+    if (typeof el.contains === "function" && el.contains(target)) return "ui";
+  }
+  if (typeof target.closest === "function") { if (target.closest("[data-gui]")) return "ui"; }
+  return "other";
+}
+function guiOutsideActivate(target) {
+  const kind = guiClassifyTarget(target);
+  if (kind === "ui") return [];
+  if (kind === "canvas" && !consoleIsNarrow()) return [];
+  const folded = [];
+  for (const p of GUI_PARENTS) if (guiOpen[p] && !guiPinned(p)) { guiSetOpen(p, false); folded.push(p); }
+  return folded;
+}
+
+/* ----- The hold-and-swipe fan -----
+   Press and hold a Hand or World parent (or drag from it:
+   the swipe law says a drag does what a swipe does) and
+   its choices fan out along the drag direction. Release
+   on a fanned item to pick it in one gesture. A plain tap
+   never fans: it toggles the cluster, exactly as a tap
+   should, and picks nothing. The fan's center angle locks
+   at the moment the fan opens, so the items hold still
+   while the hand hunts among them. */
+const GUI_FAN_PARENTS = ["hand", "world"];
+const guiFan = { held: false, active: false, parent: null, startX: 0, startY: 0, x: 0, y: 0,
+  centerAng: 0, items: [], highlighted: null, pressT: 0, itemEls: [] };
+function guiFanItems(parent) {
+  if (parent === "hand")
+    return toolsForView(view).filter(t => !toolDarkReason(view, t)).map(t => ({ id: t, label: TOOL_DEFS[t].name }));
+  if (parent === "world") return guiViewOptions();
+  return [];
+}
+function guiViewOptions() {
+  const showQ = storyMode || story.checkpoints >= 1 || story.complete;
+  let opts = [["particle", "Atomic"], ["molecular", "Molecular"], ["cellular", "Cellular"], ["macro", "Macro"]];
+  if (showQ || !storyMode) opts.unshift(["quantum", "Quantum"]);
+  if (!storyMode || story.planetaryUnlocked) opts.push(["planetary", "Planetary"]);
+  if (storyMode && story.planetaryUnlocked) opts = [["macro", "Macro"], ["planetary", "Planetary"]];
+  return opts.map(([id, label]) => ({ id, label }));
+}
+function guiPickView(id) {
+  if (ui.viewSel) ui.viewSel.value = id;
+  if (typeof ZOOM !== "undefined" && ZOOM) ZOOM.uiNav = true;
+  if (storyMode) { if (story.planetaryUnlocked) switchView(id); return; }
+  if (typeof goToView === "function") goToView(id); else switchView(id);
+}
+function guiFanItemAngle(i, n, centerAng) { return centerAng + (i - (n - 1) / 2) * 0.55; }
+function guiAngDiff(a, b) { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return Math.abs(d); }
+function guiFanPress(parent, x, y) {
+  guiFan.held = true; guiFan.active = false; guiFan.parent = parent;
+  guiFan.startX = x; guiFan.startY = y; guiFan.x = x; guiFan.y = y;
+  guiFan.items = []; guiFan.highlighted = null; guiFan.pressT = Date.now();
+  return guiFanState();
+}
+function guiFanOpen() {
+  guiFan.active = true;
+  guiFan.items = guiFanItems(guiFan.parent);
+  const dx = guiFan.x - guiFan.startX, dy = guiFan.y - guiFan.startY;
+  guiFan.centerAng = (dx || dy) ? Math.atan2(dy, dx) : -Math.PI / 2;
+  renderFan();
+}
+function guiFanDrag(x, y) {
+  if (!guiFan.held) return null;
+  guiFan.x = x; guiFan.y = y;
+  const dx = x - guiFan.startX, dy = y - guiFan.startY, dist = Math.hypot(dx, dy);
+  if (!guiFan.active && dist >= 26) guiFanOpen();
+  if (guiFan.active) {
+    const ang = Math.atan2(dy, dx);
+    let best = null, bd = Infinity;
+    guiFan.items.forEach((it, i) => {
+      const d = guiAngDiff(guiFanItemAngle(i, guiFan.items.length, guiFan.centerAng), ang);
+      if (d < bd) { bd = d; best = it; }
+    });
+    guiFan.highlighted = (dist >= 40 && best) ? best.id : null;
+    renderFan();
+  }
+  return guiFan.highlighted;
+}
+function guiFanRelease() {
+  const wasActive = guiFan.active, picked = wasActive ? guiFan.highlighted : null;
+  const parent = guiFan.parent;
+  guiFan.held = false; guiFan.active = false; guiFan.highlighted = null; guiFan.items = [];
+  clearFan();
+  if (picked) {
+    if (parent === "hand") setTool(view, picked);
+    else if (parent === "world") guiPickView(picked);
+  }
+  return picked;
+}
+function guiFanState() {
+  return { held: guiFan.held, active: guiFan.active, parent: guiFan.parent,
+    items: guiFan.items.map(i => i.id), highlighted: guiFan.highlighted };
+}
+function renderFan() {
+  const layer = czEl("fanLayer");
+  if (!layer) return;
+  layer.hidden = false;
+  layer.innerHTML = "";
+  guiFan.itemEls = [];
+  const chip = czEl(GUI_CHIP_IDS[guiFan.parent]);
+  let cx = guiFan.startX, cy = guiFan.startY;
+  if (chip && chip.getBoundingClientRect) {
+    const r = chip.getBoundingClientRect();
+    cx = (r.left || 0) + (r.width || 0) / 2; cy = (r.top || 0) + (r.height || 0) / 2;
+  }
+  guiFan.items.forEach((it, i) => {
+    const a = guiFanItemAngle(i, guiFan.items.length, guiFan.centerAng);
+    const el = document.createElement("div");
+    el.className = "fan-item" + (guiFan.highlighted === it.id ? " hot" : "");
+    el.textContent = it.label;
+    el.style.left = Math.round(cx + Math.cos(a) * 96) + "px";
+    el.style.top = Math.round(cy + Math.sin(a) * 96) + "px";
+    if (layer.appendChild) layer.appendChild(el);
+    guiFan.itemEls.push(el);
+  });
+}
+function clearFan() {
+  const layer = czEl("fanLayer");
+  if (!layer) return;
+  layer.innerHTML = "";
+  layer.hidden = true;
+  guiFan.itemEls = [];
+}
+let guiSuppressClickUntil = 0;
+function wireFanChip(parent) {
+  const chip = czEl(GUI_CHIP_IDS[parent]);
+  if (!chip || !chip.addEventListener) return;
+  let pressed = false;
+  chip.addEventListener("pointerdown", e => {
+    pressed = true;
+    guiFanPress(parent, e.clientX || 0, e.clientY || 0);
+    if (chip.setPointerCapture && e.pointerId != null) { try { chip.setPointerCapture(e.pointerId); } catch (err) { /* no capture, no harm */ } }
+    if (typeof setTimeout === "function") setTimeout(() => {
+      if (pressed && guiFan.held && !guiFan.active) guiFanOpen();
+    }, 240);
+  });
+  chip.addEventListener("pointermove", e => { if (pressed) guiFanDrag(e.clientX || 0, e.clientY || 0); });
+  chip.addEventListener("pointerup", () => {
+    if (!pressed) return;
+    pressed = false;
+    const wasFan = guiFan.active;
+    guiFanRelease();
+    if (!wasFan) { guiSuppressClickUntil = Date.now() + 400; guiToggle(parent); }
+  });
+  chip.addEventListener("pointercancel", () => { pressed = false; guiFanRelease(); });
+  chip.addEventListener("click", () => {
+    if (Date.now() < guiSuppressClickUntil) return;
+    guiToggle(parent);
+  });
+}
+function wirePlainChip(parent) {
+  const chip = czEl(GUI_CHIP_IDS[parent]);
+  if (!chip || !chip.addEventListener) return;
+  chip.addEventListener("click", () => guiToggle(parent));
+}
+
+/* ----- The mini-map (v39, ordered by Hayden mid-build) -----
+   A small schematic of the current view's world, floating
+   with the rest of the GUI. In Macro it draws the full plane
+   width: the terrain silhouette, the water, ticks for the
+   trees, dots for the creatures, and the rectangle of what
+   the camera currently sees; clicking or dragging on it
+   moves the plane scroll. In Planetary it draws the orrery:
+   the star, the orbit rings, a dot per planet, a ring on
+   the selected one; clicking near a dot selects it. In the
+   stage views (Quantum, Atomic, Molecular, Cellular) it
+   draws the full stage bounds as a density impression with
+   a warm tint where things move fast, plus the camera
+   viewport rectangle where the camera pans and zooms.
+   It redraws on the console's throttled cadence, never per
+   frame. */
+function minimapFamily() {
+  if (view === "macro") return "macro";
+  if (view === "planetary") return "planetary";
+  return "stage";
+}
+function minimapEntities() {
+  if (view === "quantum") return qparts;
+  if (view === "particle") return particles;
+  if (view === "molecular") return atoms;
+  if (view === "cellular") return cells;
+  return [];
+}
+function minimapViewportRect() {
+  const fam = minimapFamily();
+  if (fam === "macro") {
+    const ww = Math.max(1, macroWorldW());
+    return { x: macroScrollX / ww, y: 0, w: Math.min(1, macroViewportW() / ww), h: 1 };
+  }
+  if (fam === "planetary") return { x: 0, y: 0, w: 1, h: 1, selected: selectedPlanetId || null };
+  const c = camOf(view), f = camEffFocus(view);
+  const s = Math.max(0.05, c.scale || 1);
+  const vw = W / s, vh = H / s;
+  return { x: (f.x - vw / 2) / W, y: (f.y - vh / 2) / H, w: vw / W, h: vh / H };
+}
+function minimapPlanetPos(p, w, h) {
+  const cx = w / 2, cy = h / 2;
+  let maxA = 1;
+  for (const q of planets) maxA = Math.max(maxA, ensureOrbit(q).a);
+  const scale = (Math.min(w, h) / 2 - 4) / maxA;
+  const pos = planetOrbitPos(p, w, h, false);
+  return { x: cx + pos.ux * scale, y: cy + pos.uy * scale, cx, cy, scale, maxA };
+}
+function drawMinimap() {
+  const cv = czEl("minimapCanvas");
+  if (!cv || !cv.getContext || !minimapVisible()) return;
+  const g = cv.getContext("2d");
+  if (!g) return;
+  const w = cv.width || 232, h = cv.height || 128;
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = "rgba(6,10,20,0.85)";
+  g.fillRect(0, 0, w, h);
+  const fam = minimapFamily();
+  if (fam === "macro") {
+    /* Terrain silhouette across the full plane width. */
+    const ww = macroWorldW();
+    g.beginPath();
+    g.moveTo(0, h);
+    for (let i = 0; i <= 48; i++) {
+      const wx = (i / 48) * ww;
+      g.lineTo((i / 48) * w, h - (groundY(wx) / H) * h);
+    }
+    g.lineTo(w, h);
+    g.closePath();
+    g.fillStyle = "rgba(70,110,70,0.55)";
+    g.fill();
+    /* Water pools, tree ticks, creature dots. */
+    g.fillStyle = "rgba(60,140,220,0.85)";
+    for (const b of bodies) if (b && b.mat === "water" && b.form === "pool")
+      g.fillRect((b.x / ww) * w - 2, h - (groundY(b.x) / H) * h - 2, 4, 2);
+    g.fillStyle = "rgba(120,200,110,0.9)";
+    for (const t of trees) if (t && typeof t.x === "number")
+      g.fillRect((t.x / ww) * w - 1, h - (groundY(t.x) / H) * h - 5, 2, 5);
+    g.fillStyle = "#ffd76a";
+    for (const c of creatures) if (c && !c.dead)
+      g.fillRect((c.x / ww) * w - 1, h - ((typeof c.y === "number" ? c.y : H - 60) / H) * h - 1, 2, 2);
+  } else if (fam === "planetary") {
+    const cx = w / 2, cy = h / 2;
+    g.fillStyle = "#ffd76a";
+    g.beginPath(); g.arc(cx, cy, 3, 0, Math.PI * 2); g.fill();
+    for (const p of planets) {
+      const pos = minimapPlanetPos(p, w, h);
+      g.strokeStyle = "rgba(150,170,220,0.35)";
+      g.beginPath(); g.arc(cx, cy, ensureOrbit(p).a * pos.scale, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = "#cfe0ff";
+      g.beginPath(); g.arc(pos.x, pos.y, 2.5, 0, Math.PI * 2); g.fill();
+      if (p.id === selectedPlanetId) {
+        g.strokeStyle = "#ffd76a";
+        g.beginPath(); g.arc(pos.x, pos.y, 5, 0, Math.PI * 2); g.stroke();
+      }
+      if (moonsOf(p.id).length) {
+        g.fillStyle = "rgba(200,205,220,0.8)";
+        g.fillRect(pos.x + 4, pos.y - 1, 1.6, 1.6);
+      }
+    }
+  } else {
+    /* Stage views: a density impression over the stage
+       bounds, warmer where the contents move fast. */
+    const ents = minimapEntities();
+    const cols = 16, rows = 10, cw = w / cols, ch = h / rows;
+    const bins = new Array(cols * rows).fill(0), heat = new Array(cols * rows).fill(0);
+    for (const e of ents) {
+      if (!e || typeof e.x !== "number") continue;
+      const bx = Math.max(0, Math.min(cols - 1, Math.floor((e.x / W) * cols)));
+      const by = Math.max(0, Math.min(rows - 1, Math.floor((e.y / H) * rows)));
+      bins[by * cols + bx]++;
+      heat[by * cols + bx] += Math.min(1, Math.hypot(e.vx || 0, e.vy || 0) / 3);
+    }
+    let maxBin = 1;
+    for (const b of bins) maxBin = Math.max(maxBin, b);
+    for (let by = 0; by < rows; by++) for (let bx = 0; bx < cols; bx++) {
+      const n = bins[by * cols + bx];
+      if (!n) continue;
+      const a = 0.12 + 0.55 * (n / maxBin);
+      const warm = Math.min(1, heat[by * cols + bx] / Math.max(1, n));
+      g.fillStyle = warm > 0.5 ? "rgba(255,150,80," + a.toFixed(3) + ")" : "rgba(120,170,255," + a.toFixed(3) + ")";
+      g.fillRect(bx * cw, by * ch, cw, ch);
+    }
+  }
+  /* The camera viewport rectangle, every family. Drawn as
+     a stroked line path, the one rectangle construction
+     every canvas context in play (the harness's lightest
+     included) draws the same way. */
+  const vr = minimapViewportRect();
+  const rectPath = (x, y, rw, rh) => {
+    g.beginPath();
+    g.moveTo(x, y); g.lineTo(x + rw, y); g.lineTo(x + rw, y + rh); g.lineTo(x, y + rh);
+    g.closePath();
+  };
+  g.strokeStyle = "rgba(255,255,255,0.85)";
+  rectPath(vr.x * w, vr.y * h, Math.max(3, vr.w * w), Math.max(3, vr.h * h));
+  g.stroke();
+  g.strokeStyle = "rgba(120,140,180,0.5)";
+  rectPath(0.5, 0.5, w - 1, h - 1);
+  g.stroke();
+  return true;
+}
+function minimapPlanetAt(fx, fy) {
+  const cv = czEl("minimapCanvas");
+  const w = (cv && cv.width) || 232, h = (cv && cv.height) || 128;
+  let best = null, bd = Infinity;
+  for (const p of planets) {
+    const pos = minimapPlanetPos(p, w, h);
+    const d = Math.hypot(pos.x / w - fx, pos.y / h - fy);
+    if (d < bd) { bd = d; best = p; }
+  }
+  return (best && bd < 16 / Math.min(w, h)) ? best : null;
+}
+function minimapJumpFrac(fx, fy) {
+  const fam = minimapFamily();
+  if (fam === "macro") {
+    const ww = macroWorldW();
+    macroScrollX = fx * ww - macroViewportW() / 2;
+    clampMacroScroll();
+    syncPlaneSlider();
+    return { family: fam, scrollX: macroScrollX };
+  }
+  if (fam === "planetary") {
+    const p = minimapPlanetAt(fx, fy);
+    if (p) { selectPlanet(p.id); renderConsole(); }
+    return { family: fam, planet: p ? p.id : null };
+  }
+  const c = camOf(view);
+  c.fx = fx * W + (c.px || 0);
+  c.fy = fy * H + (c.py || 0);
+  updateCamUI();
+  return { family: fam, fx: c.fx, fy: c.fy };
+}
+/* The mini-map's own visibility: enabled per form factor
+   (its hidden state persists, per Hayden), collapsed to
+   its chip as session state. Default ON on both. */
+function minimapEnabledFor(widthPx) {
+  const stored = (typeof widthPx === "number" && widthPx <= CONSOLE_NARROW_MAX)
+    ? guiReadPref("hwgame_minimap_m") : guiReadPref("hwgame_minimap");
+  return stored !== "off";
+}
+let minimapCollapsed = false;
+function minimapEnabledState() { return minimapEnabledFor(consoleViewportWidth()); }
+function minimapVisible() { return minimapEnabledState() && !minimapCollapsed; }
+function applyMinimap() {
+  const on = minimapEnabledState();
+  const panel = czEl("minimapPanel"), chip = czEl("minimapChip");
+  if (panel) panel.style.display = (on && !minimapCollapsed) ? "" : "none";
+  if (chip) chip.style.display = (on && minimapCollapsed) ? "" : "none";
+  const btn = czEl("minimapToggleBtn");
+  if (btn) btn.textContent = on ? "Mini-map: On" : "Mini-map: Off";
+}
+function setMinimapEnabled(on) {
+  guiWritePref(consoleIsNarrow() ? "hwgame_minimap_m" : "hwgame_minimap", on ? "on" : "off");
+  applyMinimap();
+  return minimapEnabledState();
+}
+function setMinimapCollapsed(c) { minimapCollapsed = !!c; applyMinimap(); return minimapCollapsed; }
+visRegister("minimap:viewport", "The camera viewport rectangle on the mini-map");
+visRegister("minimap:schematic", "The mini-map's per-view schematic: terrain silhouette, orrery, or density field");
+
+/* ----- Game Settings and the boot state -----
+   The settings sheet is the one surface for the GUI's own
+   sizing and behavior: the interface scale, the console
+   share (the INFO panel's size, the old console-size
+   preference, still wired by its own control), the widget
+   behavior, animation, and the pin default. On the desktop
+   it opens from the Game Settings button in the Menu
+   cluster; on a phone the gear chip opens the same sheet. */
+function openSettings(open) {
+  const ov = czEl("settingsOverlay");
+  if (!ov || !ov.classList) return false;
+  const want = typeof open === "boolean" ? open : !ov.classList.contains("open");
+  if (want) ov.classList.add("open"); else ov.classList.remove("open");
+  const sc = czEl("gsScaleSel"); if (sc) sc.value = guiScale;
+  const bh = czEl("gsBehaviorSel"); if (bh) bh.value = guiBehavior();
+  const an = czEl("gsAnimSel"); if (an) an.value = guiAnimOn() ? "on" : "off";
+  const pn = czEl("gsPinSel"); if (pn) pn.value = guiPinDefaultOn() ? "on" : "off";
+  return want;
+}
+function wireGui() {
+  for (const p of GUI_PARENTS) {
+    if (GUI_FAN_PARENTS.includes(p)) wireFanChip(p); else wirePlainChip(p);
+    const pin = czEl(GUI_PIN_IDS[p]);
+    if (pin && pin.addEventListener) pin.addEventListener("click", () => guiSetPin(p, !guiPinned(p)));
+    if (guiPinned(p)) guiSetPin(p, true);
+  }
+  const mmPin = czEl("pinMinimap");
+  if (mmPin && mmPin.addEventListener) mmPin.addEventListener("click", () => guiSetPin("minimap", !guiPinned("minimap")));
+  if (guiPinned("minimap")) guiSetPin("minimap", true);
+  const mmHide = czEl("minimapHideBtn");
+  if (mmHide && mmHide.addEventListener) mmHide.addEventListener("click", () => setMinimapCollapsed(true));
+  const mmChip = czEl("minimapChip");
+  if (mmChip && mmChip.addEventListener) mmChip.addEventListener("click", () => setMinimapCollapsed(false));
+  const mmTgl = czEl("minimapToggleBtn");
+  if (mmTgl && mmTgl.addEventListener) mmTgl.addEventListener("click", () => setMinimapEnabled(!minimapEnabledState()));
+  const mmCv = czEl("minimapCanvas");
+  if (mmCv && mmCv.addEventListener) {
+    let mmDrag = false;
+    const mmJump = e => {
+      const r = mmCv.getBoundingClientRect ? mmCv.getBoundingClientRect() : { left: 0, top: 0, width: 232, height: 128 };
+      const fx = ((e.clientX || 0) - (r.left || 0)) / Math.max(1, r.width || 232);
+      const fy = ((e.clientY || 0) - (r.top || 0)) / Math.max(1, r.height || 128);
+      minimapJumpFrac(Math.max(0, Math.min(1, fx)), Math.max(0, Math.min(1, fy)));
+    };
+    mmCv.addEventListener("pointerdown", e => { mmDrag = true; mmJump(e); });
+    mmCv.addEventListener("pointermove", e => { if (mmDrag) mmJump(e); });
+    mmCv.addEventListener("pointerup", () => { mmDrag = false; });
+    mmCv.addEventListener("pointercancel", () => { mmDrag = false; });
+  }
+  const sb = czEl("settingsBtn");
+  if (sb && sb.addEventListener) sb.addEventListener("click", () => openSettings());
+  const gb = czEl("gearBtn");
+  if (gb && gb.addEventListener) gb.addEventListener("click", () => openSettings());
+  const sc2 = czEl("settingsClose");
+  if (sc2 && sc2.addEventListener) sc2.addEventListener("click", () => openSettings(false));
+  const gs = czEl("gsScaleSel");
+  if (gs && gs.addEventListener) gs.addEventListener("change", () => setGuiScale(gs.value));
+  const bh = czEl("gsBehaviorSel");
+  if (bh && bh.addEventListener) bh.addEventListener("change", () => guiWritePref("hwgame_gui_behavior", bh.value === "single" ? "single" : "multi"));
+  const an = czEl("gsAnimSel");
+  if (an && an.addEventListener) an.addEventListener("change", () => { guiWritePref("hwgame_gui_anim", an.value === "off" ? "off" : "on"); applyGuiAnim(); });
+  const pn = czEl("gsPinSel");
+  if (pn && pn.addEventListener) pn.addEventListener("change", () => guiWritePref("hwgame_gui_pindflt", pn.value === "on" ? "on" : "off"));
+  if (typeof document !== "undefined" && document.addEventListener)
+    document.addEventListener("pointerdown", e => guiOutsideActivate(e.target));
+  applyGuiScale();
+  applyGuiAnim();
+  applyMinimap();
+  /* The desktop deck at boot: INFO stands open as the
+     standing console replacement, HAND beside it. A phone
+     boots to the world alone, chips only. */
+  if (!consoleIsNarrow()) {
+    guiSetOpen("info", true, { boot: true });
+    guiSetOpen("hand", true, { boot: true });
+  }
+}
+/* The geometry probe: the parent agent re-runs these
+   measurements in a real browser to verify the floating
+   layout beyond the stub DOM. Rects come straight from
+   getBoundingClientRect; a panel that is not open reports
+   null. */
+function __hwguiProbe() {
+  const rect = el => {
+    if (!el || !el.getBoundingClientRect) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.left || 0, y: r.top || 0, w: r.width || 0, h: r.height || 0 };
+  };
+  const parents = {};
+  for (const p of GUI_PARENTS) parents[p] = rect(czEl(GUI_CHIP_IDS[p]));
+  parents.gear = rect(czEl("gearBtn"));
+  const panels = {};
+  for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
+  return {
+    version: "1.38.0-float1",
+    stage: rect(canvas),
+    stageWrap: rect(czEl("stageWrap")),
+    parents, panels,
+    minimap: minimapVisible() ? rect(czEl("minimapPanel")) : null,
+    scale: guiScale, scaleFactor: GUI_SCALE_FACTOR[guiScale],
+    open: GUI_PARENTS.filter(p => guiOpen[p]),
+    pins: Object.assign({}, guiPins),
+    narrow: consoleIsNarrow()
+  };
+}
+if (typeof window !== "undefined") window.__hwguiProbe = __hwguiProbe;
+wireGui();
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = Object.assign(module.exports || {}, {
+    GUI_PARENTS, GUI_CLUSTER_IDS, GUI_CHIP_IDS, GUI_SCALES, GUI_SCALE_FACTOR,
+    resolveGuiScale, getGuiScale, setGuiScale, guiToggle, guiSetOpen, guiIsOpen,
+    guiSetPin, guiIsPinned: guiPinned, guiOutsideActivate, guiClassifyTarget,
+    guiFanPress, guiFanDrag, guiFanRelease, guiFanState, guiViewOptions, guiPickView,
+    minimapFamily, minimapViewportRect, minimapJumpFrac, drawMinimap,
+    setMinimapEnabled, minimapEnabledState, setMinimapCollapsed, minimapVisible,
+    openSettings, __hwguiProbe
   });
 }
