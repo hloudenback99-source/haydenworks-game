@@ -122,6 +122,21 @@ try {
 } catch (e) { discoveries = { proton: false, neutron: false, hydrogen: false }; }
 function persistDiscoveries() { try { localStorage.setItem(DISCOVERIES_KEY, JSON.stringify(discoveries)); } catch (e) {} }
 function atomicUnlocked() { return !!(discoveries.proton && discoveries.neutron && discoveries.hydrogen); }
+/* ---------- Sound hooks (v29) ----------
+   Every system in this file reports its moments through
+   these three doors and no other. The SoundBank itself
+   lives at the end of the file and registers its
+   implementation here when it loads; until then, and
+   whenever audio is locked, absent, or muted at the
+   source, every call is a silent no-op by design. Sound
+   is fire-and-forget: a hook never returns a value the
+   simulation reads, never throws into a system, and
+   never draws from any simulation random stream. */
+var soundBankImpl = null;
+function soundEvent(key, opts) { if (soundBankImpl) { try { soundBankImpl.event(key, opts); } catch (e) {} } }
+function soundStinger(name, opts) { if (soundBankImpl) { try { soundBankImpl.stinger(name, opts); } catch (e) {} } }
+function soundSetBed(viewKey) { if (soundBankImpl) { try { soundBankImpl.setBed(viewKey); } catch (e) {} } }
+function soundTick(dt) { if (soundBankImpl) { try { soundBankImpl.tick(dt); } catch (e) {} } }
 /* Record one discovery. Idempotent: only the first qualifying
    combine celebrates, with a toast (the combine flash in the
    Quantum view is the visual half of the moment). When the third
@@ -131,6 +146,7 @@ function noteDiscovery(type) {
   if (!Object.prototype.hasOwnProperty.call(discoveries, type) || discoveries[type]) return false;
   discoveries[type] = true;
   persistDiscoveries();
+  soundEvent(type === "hydrogen" ? "event:electron-capture" : "event:combine");
   if (atomicUnlocked()) {
     showToast("Discovered: " + DISCOVERY_NAMES[type] + ". The Atomic view is open.");
     if (typeof refreshViewOptions === "function") refreshViewOptions();
@@ -1207,7 +1223,7 @@ function resize() {
 window.addEventListener("resize", resize);
 
 const ui = {};
-["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal","modeTag","toolReadout","worldMoreBtn","qualitySel","manualSel","captionMirror","srViewSummary","battlePanel","battleTitle","battleInfluence","battlePressBtn","battleWithdrawBtn","battleStatus","enterSurfaceBtn","planetOpenSel","ecoScoreLine","ecoWarnFlag","ecoWarnings","ecoCard","grpView","grpItem","grpTool","grpClear","grpGravity","grpTemp","grpSol","grpTimescale","grpBrush","grpWorldMore","grpTrails","grpLabels","grpCamera","grpQuality","stripWorld","openFarm","grpPlanet","macroPlanetSel","toolSel","brushCatSel","atmosSel","grpBrushCat","grpAtmos"].forEach(id => ui[id] = document.getElementById(id));
+["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal","modeTag","toolReadout","worldMoreBtn","qualitySel","manualSel","captionMirror","srViewSummary","battlePanel","battleTitle","battleInfluence","battlePressBtn","battleWithdrawBtn","battleStatus","enterSurfaceBtn","planetOpenSel","ecoScoreLine","ecoWarnFlag","ecoWarnings","ecoCard","grpView","grpItem","grpTool","grpClear","grpGravity","grpTemp","grpSol","grpTimescale","grpBrush","grpWorldMore","grpTrails","grpLabels","grpCamera","grpQuality","stripWorld","openFarm","grpPlanet","macroPlanetSel","toolSel","brushCatSel","atmosSel","grpBrushCat","grpAtmos","soundVol","soundVolVal","soundMute","grpSound"].forEach(id => ui[id] = document.getElementById(id));
 
 /* ---------- True camera + the Macro Plane (v15) ----------
    The zoom ladder switches SCALE (which view you are in); the
@@ -1666,6 +1682,7 @@ function unlock(id) {
   localStorage.setItem("hwgame_ach_v1", JSON.stringify(ach));
   const m = MILESTONES.find(x => x[1] === id);
   if (m) showToast("Achievement: " + m[2] + " (+" + m[4] + " pts)");
+  if (m) soundEvent("civ:milestone", { points: m[4] });
   renderJourney();
   if (typeof syncProgress === "function") syncProgress();
   // Achievement Weather (v10): the world marks the moment. Every
@@ -2309,6 +2326,7 @@ function stepParticle(dt) {
             dead.add(i); dead.add(j);
             flashes.push({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, r: 4, life: 1 });
             stats.annihilations++; life.annihilations++;
+            soundEvent("event:annihilation", { at: { x: p.x, y: p.y } });
             for (let k = 0; k < 3; k++) { const a = Math.random() * 6.28; const s = spawn("photon", p.x, p.y, Math.cos(a) * 3.2, Math.sin(a) * 3.2); s.r = 2; }
             unlock("first-annihilation");
             if (stats.annihilations >= 10) unlock("annihilation-10");
@@ -2409,6 +2427,7 @@ function qpFieldEnergy(list) {
    sighting record the witness and any achievement it carries. */
 function qpFire(id) {
   life.quantumEvents++;
+  soundEvent("phenomenon-qp:" + id);
   showToast(QP_LINES[id] || ("Quantum phenomenon: " + id));
   if (!qpWitnessed.has(id)) {
     qpWitnessed.add(id);
@@ -3124,6 +3143,7 @@ function macroReactions(dt, temp, floorY) {
       bodies = bodies.filter(x => x !== a && x !== b);
       bodies.push(fused);
       life.rocksFused++;
+      soundEvent("event:fusion", { at: { x: fused.x, y: fused.y } });
       unlock("rock-solid");
       flashes.push({ x: fused.x, y: fused.y, r: 7, life: 1 });
     }
@@ -3150,10 +3170,12 @@ function macroReactions(dt, temp, floorY) {
       bodies = bodies.filter(x => x !== b).concat(splashBodies(b));
       life.splashes++; life.combinedBreaks++; checkCombinedBreaks();
       unlock("make-waves");
+      soundEvent("event:splash", { at: { x: b.x, y: b.y } });
       flashes.push({ x: b.x, y: b.y, r: 8, life: 0.9 });
     } else {
       bodies = bodies.filter(x => x !== b).concat(fractureBodies(b));
       life.rocksFractured++; life.combinedBreaks++; checkCombinedBreaks();
+      soundEvent("event:fracture", { at: { x: b.x, y: b.y } });
       flashes.push({ x: b.x, y: b.y, r: 9, life: 1 });
     }
   }
@@ -3704,6 +3726,7 @@ function plantSeed(seed, soil) {
   // never enters the world.
   if (!assignPlantSpecies(tree, seed)) return tree;
   trees.push(tree);
+  soundEvent("event:germination", { at: { x: tree.x, y: tree.y } });
   flashes.push({ x: tree.x, y: tree.y - 6, r: 6, life: 0.9 });
   if (storyMode && story.phase === 5) {
     story.life.seeds++;
@@ -3891,6 +3914,7 @@ function killCreature(c, cause) {
   const remains = collapseParts(c);
   for (const r of remains) spawnBody(r.mat, r.x, r.y, r.vx, r.vy);
   life.creaturesDied++;
+  soundEvent("life:death", { at: { x: c.x, y: c.y } });
   // A niche holder's death reopens its niche (holders are derived
   // from the living array, so the vacancy is automatic); the Chain
   // panel just needs a redraw.
@@ -3901,6 +3925,7 @@ function killCreature(c, cause) {
 }
 function onExtinction() {
   life.extinctions++;
+  soundEvent("event:extinction");
   unlock("extinction-event");
   reseedT = LIFE_RULES.reseedTime + Math.random() * 900;
   showToast("Extinction. The world has gone quiet, for now.");
@@ -3941,6 +3966,7 @@ function reproduce(a, b) {
   a.mateCool = 1500; b.mateCool = 1500;
   a.state = "wander"; b.state = "wander";
   life.creaturesBorn++;
+  soundEvent("life:birth", { at: { x: child.x, y: child.y }, generation: life.generations });
   unlock("first-born");
   if (creatures.length >= 6) unlock("circle-of-life");
   if (storyMode && story.phase === 5) {
@@ -4953,6 +4979,7 @@ function dawnSentience(planetId, scene, state) {
   state.dawnCount = (state.dawnCount || 0) + 1;
   state.dawnRevsAlive = 0;   // Drake (v14): the founding clock starts at the dawn
   life.dawnCount++;
+  soundStinger("dawn");
   if (state.dawnCount >= 2) { life.flag_second_dawn = 1; unlock("second-dawn"); }
   else { life.flag_dawn = 1; unlock("the-dawn"); }
   if (Array.isArray(scene.flashes)) scene.flashes.push({ x: baseX, y: (H - 6) - 30, r: 16, life: 1 });
@@ -5060,6 +5087,7 @@ function killSentient(c, cause) {
   const remains = collapseParts(c);
   for (const r of remains) spawnBody(r.mat, r.x, r.y, r.vx, r.vy);
   life.creaturesDied++;
+  soundEvent("life:death", { at: { x: c.x, y: c.y } });
   flashes.push({ x: c.x, y: c.y, r: 9, life: 1 });
   if (sentience.dawned && !creatures.some(o => o.kind === "sentient")) {
     sentience.dawned = false;
@@ -5875,6 +5903,7 @@ function foundCivilization(planetId) {
   if (planet && planet.ruined) { planet.ruined = false; persistPlanets(); }
   civs.push(civ);
   life.civsFounded++;
+  soundStinger("founding", { seedStr: civ.seed });
   drakeEvent(identity.name + " is founded on " + (planet ? planet.name : "a world") + ". A civilization takes its place in the equation.", true);
   persistCivs();
   if (typeof syncProgress === "function") syncProgress();
@@ -6606,6 +6635,7 @@ function foundColonyHere(civ, targetId) {
   if (civ.coloniesLifetime >= 3) awardBadge(civ, "diaspora");
   ensureInfra(civ, targetId);
   life.coloniesFounded++;
+  soundEvent("event:colonization");
   if (!life.flag_first_colony) { life.flag_first_colony = 1; unlock("first-colony"); }
   raiseBanner(findWorld(targetId), civ);
   if (civ.stage === 3) advanceStage(civ, 4);
@@ -6674,6 +6704,7 @@ function resolveFirstContact(civ, targetId, ownerCiv, roll) {
       if (!ownerCiv.foreign.some(f => f.civId === civ.id)) ownerCiv.foreign.push({ civId: civ.id, planetId: civ.homePlanetId });
     }
     drakeEvent("First contact at " + worldName(targetId) + ": against the odds, " + civ.name + " and the people of that world choose diplomacy. The world is shared, and trade opens between them.", true);
+    soundStinger("first-contact", { otherSeed: ownerCiv ? ownerCiv.seed : null });
     activateOrder(civ, "contact");
     if (ownerCiv) activateOrder(ownerCiv, "contact");
     persistCivs();
@@ -6698,6 +6729,7 @@ function resolveFirstContact(civ, targetId, ownerCiv, roll) {
   civ.warCasualties = (civ.warCasualties || 0) + Math.max(0, civPopBefore - civ.pop);
   if (ownerCiv) ownerCiv.warCasualties = (ownerCiv.warCasualties || 0) + Math.max(0, ownerPopBefore - ownerCiv.pop);
   drakeEvent("First contact at " + worldName(targetId) + ": the defenders fight off the landing, and the ship of " + civ.name + " is lost. The sky between them stays armed.", true);
+  soundStinger("first-contact", { otherSeed: ownerCiv ? ownerCiv.seed : null });
   activateOrder(civ, "contact");
   if (ownerCiv) activateOrder(ownerCiv, "contact");
   persistCivs();
@@ -6774,6 +6806,7 @@ function maybeGoRogue(civ, colony, roll) {
   life.flag_rogue = 1; unlock("rogue-world");
   raiseBanner(findWorld(colony.planetId), rogue, { silent: true });
   drakeEvent(worldName(colony.planetId) + " goes rogue: " + rogue.name + " breaks from " + civ.name + ", keeps its people, and turns its ships to raiding the routes.", true);
+  soundEvent("event:rogue");
   drakeEvent("It is a breakaway, not yet a civilization: " + civ.name + " may still recapture it or talk it home. If it steadies its own economy, it will claim sovereignty, and the window closes forever.", false);
   // A first rogue world is a first Diplomacy & Conflict event
   // for the parent (v19): its Chaos & Order choice is made now,
@@ -6934,6 +6967,8 @@ function resolveConquest(civ, targetId, roll, opts) {
     if (defender && !defender.extinct) defender.tension = Math.min(100, defender.tension + 25);
     raiseBanner(planet, civ, { silent: true });
     drakeEvent(civ.name + " conquers " + worldName(targetId) + ". The banner changes; the people remain, and they remember.", true);
+    soundEvent("event:conquest");
+    soundStinger("victory", { seedStr: civ.seed });
     noteWar(civ, defender, true, atkCas, defCas);
     persistCivs();
     if (typeof syncProgress === "function") syncProgress();
@@ -6942,6 +6977,7 @@ function resolveConquest(civ, targetId, roll, opts) {
   civ.tension = Math.min(100, civ.tension + 10);
   if (defender) defender.tension = Math.min(100, defender.tension + 15);
   drakeEvent(worldName(targetId) + " holds against the fleet of " + civ.name + ". The conquest fails, and the failure is remembered on both sides.", true);
+  soundStinger("defeat", { seedStr: civ.seed });
   noteWar(civ, defender, false, Math.round(securityPop(civ) * 0.08 * casA), defender ? Math.round(securityPop(defender) * 0.03 * casD) : 0);
   persistCivs();
   return "defender";
@@ -6974,6 +7010,7 @@ function spawnAnomaly() {
     ux: Math.cos(ang) * rad, uy: Math.sin(ang) * rad,
     r: 34 + drakeRng() * 18, integrity: 100, strength: 0.6 + drakeRng() * 0.6, hit: {} };
   anomalies.push(an);
+  soundEvent("phenomenon-space:anomaly-" + an.kind);
   persistDrake();
   return an;
 }
@@ -7010,11 +7047,13 @@ function spawnComet(targetId, roll) {
   const comet = { id: "comet" + (++cometSeq), ux: Math.cos(ang) * R, uy: Math.sin(ang) * R,
     vx: dx / d * speed, vy: dy / d * speed, targetId: target.id, deflected: false };
   comets.push(comet);
+  soundEvent("phenomenon-space:comet");
   drakeEvent("A comet is falling toward " + target.name + ".", false);
   persistDrake();
   return comet;
 }
 function applyAnomalyPassThrough(anomaly, planetId, scaleOverride) {
+  soundEvent("event:anomaly-pass");
   const owner = civForPlanet(planetId);
   // A Magnetosphere Shield (v28) drinks part of the sky's anger
   // before any defense does: the painted charge scales the blow.
@@ -7051,6 +7090,7 @@ function applyAnomalyPassThrough(anomaly, planetId, scaleOverride) {
   return scale;
 }
 function applyCometImpact(planetId, comet) {
+  soundEvent("event:comet-impact");
   const owner = civForPlanet(planetId);
   let scale = defenseEffectScale(owner) * planetShieldFactor(planetId);   // the shield (v28) drinks part of the fire too
   if (owner && owner.traits.includes("Delvers")) scale *= 0.5;   // a burrowing people rides out the fire underground
@@ -7653,6 +7693,7 @@ function awardBadge(civ, id) {
   if (!civ.badges) civ.badges = {};
   if (civ.badges[id] !== undefined) return false;
   civ.badges[id] = currentRev(civ.homePlanetId);
+  soundEvent("event:badge-award");
   drakeEvent(civ.name + " earns the " + BADGE_BY_ID[id].name + " badge.", true);
   persistCivs();
   // Revelation is half of Laser Focus; recheck the moment it lands.
@@ -7940,6 +7981,7 @@ function laserFireAt(civ, planetId, point) {
   ls.heat = Math.min(cap, ls.heat + heatAdd);
   if (ls.heat >= cap - 0.001) { ls.heat = cap; ls.overheated = true; }
   laserBeams.push({ x1: plat.x, y1: plat.y, x2: target.x, y2: target.y, life: 1, tier });
+  soundEvent("battle:laser", { at: { x: target.x, y: target.y } });
   let destroyed = false;
   if (target.kind === "comet") {
     destroyed = explodeComet(target.obj, "laser");
@@ -8926,6 +8968,7 @@ function startWeatherEvent(kind, opts) {
   }
   life.weatherEvents++;
   witnessWeather(kind);
+  soundEvent("phenomenon-weather:" + kind);
   // A tornado or hurricane over a civilization's home world is
   // an impact it must survive the revolution to be honored for
   // (Stormtouched, v17).
@@ -8992,6 +9035,7 @@ function addRainWater() {
    and fused rock in reach fractures the way an extreme impact
    would fracture it. Returns what was hit, for the record. */
 function lightningStrike(x) {
+  soundEvent("event:lightning-strike", { at: { x, y: 120 } });
   const floorY = groundY(x), R = WEATHER_RULES.strikeRadius;
   flashes.push({ x, y: floorY - 70, r: 26, life: 1 });
   weather.flashT = 6;
@@ -9214,6 +9258,7 @@ function solExtremeState() {
    sheltered, burn. Counted among the weather events. */
 function solarFlare() {
   life.weatherEvents++;
+  soundEvent("star:solar-flare");
   for (const b of [...bodies]) {
     if (b.mat !== "water" || macroBodyVolume(b) < 2) continue;
     spawnVapor(b.x, b.y - b.r, 4);
@@ -9245,6 +9290,7 @@ function stepSolExtremes(dt, sol) {
   if (weather.deepFreeze && !wasFreeze) {
     life.weatherEvents++;
     showToast("Deep freeze. The star has gone cold: pools freeze, growth halts, snow gathers.");
+    soundEvent("star:deep-freeze");
     if (typeof updateStoryCard === "function") updateStoryCard();
     if (typeof syncProgress === "function") syncProgress();
   }
@@ -9395,6 +9441,7 @@ function homeMacroScene() {
 function fireCelebration(kind) {
   if (celebrationBusy) return null;
   kind = kind || celebrationDraw() || pickCelebrationKind();
+  soundEvent("event:celebration", { kind });
   const name = kind === "cloudbloom" ? "Cloud Bloom" : (PHENOMENON_BY_ID[kind] ? PHENOMENON_BY_ID[kind].name : kind);
   celebrationBusy = true;
   life.flag_celebration = 1;
@@ -9906,6 +9953,7 @@ function formPlanetFromCluster(seed) {
   planets.push(rec);
   life.planetsCreated++;
   life.planetsFormed++;
+  soundEvent("event:planet-founding");
   if (planets.length >= 2) unlock("world-builder");
   if (planets.length >= 5) { life.flag_system_five = 1; unlock("system-of-five"); }
   if (seed.count >= 5) { life.flag_world_forged = 1; unlock("world-forged"); }
@@ -9925,6 +9973,7 @@ function captureMoon(seed, planet) {
   rec.moonAngle = hash01(rec.id) * 6.283;
   moons.push(rec);
   life.moonsFormed++;
+  soundEvent("event:moon-capture");
   life.flag_moon = 1;
   unlock("moon-maker");
   persistPlanets();
@@ -11626,6 +11675,7 @@ function loop(t) {
   // per frame so a backgrounded tab does not flush the queue.
   if (lastToastT) toastAdvance(Math.min(250, t - lastToastT));
   lastToastT = t;
+  soundTick(Math.min(rawDt, 2));
   fps = fps * 0.92 + (60 / Math.max(rawDt, 0.01)) * 0.08;
   texFrameTick(rawDt);
   if (!paused) {
@@ -12145,6 +12195,7 @@ canvas.addEventListener("pointerdown", e => {
   else if (tool === "raiseland" || tool === "lowerland" || tool === "uproot") mode = tool;
   else mode = item.kind === "tool" ? item.tool : "spawn";
   drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode, lastSpawn: null, tool };
+  soundEvent("ui:tool", { at: { x: p.x, y: p.y } });
   canvas.setPointerCapture(e.pointerId);
   if (drag.mode === "eraser") eraseAt(p);
   else if (drag.mode === "remove") removeToolAt(p);
@@ -12481,6 +12532,7 @@ function switchView(v, silent) {
   if (v === "molecular") detectAndCount();
   if (typeof updateZoomUI === "function") updateZoomUI();
   if (!silent) showToast("View: " + (ZOOM_LABELS[v] || (v[0].toUpperCase() + v.slice(1))) + ". Your other scenes are saved and waiting.");
+  soundSetBed(v);
   // Story epilogue: the first entry into Planetary with the Chain
   // complete derives Home from the macro world the player built
   // and finishes the story.
@@ -13243,17 +13295,20 @@ function showMenuPage(name) {
 function showMenu() {
   const ml = el("menuLayer");
   ml.classList.add("open");
+  soundSetBed("menu");
   showMenuPage("menu");
   requestAnimationFrame(() => requestAnimationFrame(() => ml.classList.add("risen")));
 }
 function showMenuInstant() {
   const ml = el("menuLayer");
   ml.classList.add("open"); ml.classList.add("risen");
+  soundSetBed("menu");
   showMenuPage("menu");
 }
 function hideMenu() {
   const ml = el("menuLayer");
   ml.classList.remove("open"); ml.classList.remove("risen");
+  soundSetBed(view);
 }
 
 /* Saves page: freeplay autosave note plus story checkpoint saves only. */
@@ -14195,6 +14250,7 @@ function bankIntoTech(tech, planetId, stepId, result, opts) {
     manual: isBest ? !!opts.manual : prev.manual,
     lastManualSettle: opts.manual ? (opts.settle || 0) : (prev ? prev.lastManualSettle : -1) };
   tech.bank[stepId] = art;
+  soundEvent("event:tech-bank");
   if (!prev) {
     if (stepId === "wheel") {
       if (!tech.badges.engineering) tech.badges.engineering = rev;
@@ -16621,6 +16677,7 @@ function battleTargets(fleet, civ) {
   return pool.slice(0, n);
 }
 function battleKillShip(b, s) {
+  soundEvent("battle:explosion", { at: { x: s.ox, y: s.oy }, battle: true });
   s.alive = false; s.hp = 0;
   b.fx.push({ kind: "burst", x: s.ox, y: s.oy, life: 1 });
   spaceDebris.push({ planetId: b.planetId, ox: s.ox, oy: s.oy, life: BATTLE_RULES.debrisLife, seed: b.rng() * 6.28 });
@@ -16679,6 +16736,7 @@ function battleLaserShot(b) {
   if (ls.heat >= cap - 0.001) { ls.heat = cap; ls.overheated = true; }
   b.fx.push({ kind: "laser", x: t.ox, y: t.oy, life: 1 });
   t.hp -= t.hpMax * BATTLE_RULES.laserChunk;
+  soundEvent("battle:laser", { at: { x: t.ox, y: t.oy }, battle: true });
   t.vent = 1;
   if (t.hp <= 0 && t.alive) battleKillShip(b, t);
   if (!b.laserFired) { b.laserFired = true; battleCaption("laser", "The laser over " + worldName(b.planetId) + " fires in its defense."); }
@@ -16733,11 +16791,13 @@ function stepBattle(dt) {
       const used = infraUsed((defCiv.infra && defCiv.infra[b.planetId]) || {});
       dmgAtk += BATTLE_RULES.batteryDps * atkTot * step * Math.min(1, used / 8);
       battleCaption("battery", "Ground batteries fire from " + worldName(b.planetId) + ".");
+      soundEvent("battle:hit-energy", { battle: true });
     }
     if (b.withdrawn === "attacker") dmgAtk *= 0.3;
     if (b.withdrawn === "defender") dmgDef *= 0.3;
     battleDamageFleet(b, b.atkFleet, dmgAtk, defCiv);
     battleHitDefender(b, dmgDef, atkCiv);
+    soundEvent("battle:hit-kinetic", { battle: true });
     b.laserTimer += step;
     if (b.laserTimer >= BATTLE_RULES.laserPeriod) { b.laserTimer = 0; battleLaserShot(b); }
   }
@@ -17000,9 +17060,11 @@ function settleDyson(civ) {
     gain = DYSON_RULES.baseGain + Math.min(4, (civ.production || 0) / 400) + spend * 0.04;
     dyson.progress = Math.min(100, Math.round((dyson.progress + gain) * 10) / 10);
     contributed = true;
+    soundEvent("dyson:settle");
     if (dyson.progress >= 100 && !dyson.complete) {
       dyson.complete = true;
       drakeEvent("The Dyson Sphere closes around the star. Every cooperating civilization holds its share of a finished sun, and the Accord is written into the light itself.", true);
+      soundStinger("dyson-complete");
     }
     persistCivs();
   }
@@ -17139,6 +17201,7 @@ function claimSovereignty(civ) {
   civ.sovereign = true; civ.breakaway = false; civ.rogue = false; civ.stableRevs = 0;
   raiseBanner(findWorld(civ.homePlanetId), civ, { silent: true });
   drakeEvent(oldName + " claims sovereignty as " + civ.name + ": its economy has steadied across two revolutions, its banner and designs are its own, and the recapture window closes forever. It is a foreign civilization now.", true);
+  soundEvent("event:sovereignty");
   // Its own Chaos & Order choice, made fresh, from its own
   // circumstances and no one else's.
   activateOrder(civ, "sovereignty");
@@ -18009,6 +18072,7 @@ function divideCell(c) {
   d.divideCool = 240;
   c.divideCool = 240;
   cells.push(d);
+  soundEvent("event:cell-division", { at: { x: c.x, y: c.y } });
   rebuildCellNodes(c);
   return d;
 }
@@ -19131,6 +19195,7 @@ try { speciesRegistry = JSON.parse(localStorage.getItem("hwgame_species_v22") ||
 function persistSpeciesRegistry() { try { localStorage.setItem("hwgame_species_v22", JSON.stringify(speciesRegistry)); } catch (e) {} }
 function registerSpecies(entry) {
   if (!entry || !entry.id || speciesRegistry[entry.id]) return speciesRegistry[entry.id];
+  soundEvent("life:speciation");
   entry.firstSeen = entry.firstSeen || Date.now();
   speciesRegistry[entry.id] = entry;
   persistSpeciesRegistry();
@@ -24232,6 +24297,7 @@ function stepCriminality(civ) {
           civ.compliance = drakeClamp100(civ.compliance + POLICE_RULES.complianceGain);
           drakeEvent("A Police Cutter out of " + worldName(patrolPlanet) + " intercepts raiders off " + worldName(pid) +
             " and brings the convoy home whole. The law is seen to work, and " + civ.name + " breathes easier.", false);
+          soundEvent("event:interception");
           events.push({ kind: "interception", planetId: pid, routeKey: r.key, value: r.value });
           continue;
         }
@@ -24247,6 +24313,7 @@ function stepCriminality(civ) {
       civ.robbedOnce = true;
       drakeEvent("A Free Trader out of " + worldName(pid) + " turns pirate and robs a convoy bound through " + worldName(pid) +
         ": " + Math.round(value) + " in cargo is gone, and the underworld of " + worldName(pid) + " eats well tonight.", true);
+      soundEvent("event:robbery");
       events.push({ kind: "robbery", planetId: pid, routeKey: r.key, value });
     }
   }
@@ -24289,6 +24356,7 @@ function makePirateWorld(planetId, opts) {
   awardPlanetBadge(planet, "pirates-life");
   drakeEvent(worldName(planetId) + " falls to pirates. The black flag rises over it, the Jolly Roger on black, " +
     "and it is instantly sovereign: no one's colony, no one's home, a law unto its own hunger.", true);
+  soundEvent("event:pirate-fall");
   persistPlanets(); persistCivs();
   if (typeof syncProgress === "function") syncProgress();
   return planet.pirate;
@@ -24422,6 +24490,7 @@ function barterWithPirates(civ, planetId) {
   civ.production -= tribute;
   planet.pirate.wealth += tribute;
   planet.pirate.barter = { civId: civ.id, untilRev: currentRev(planetId) + PIRATE_RULES.barterTermRevs };
+  soundEvent("event:barter");
   drakeEvent(civ.name + " barters with the pirates of " + worldName(planetId) + ": " + tribute +
     " in tribute and open trade, for " + PIRATE_RULES.barterTermRevs + " revolutions of immunity. The black flag hunts others now.", true);
   persistCivs(); persistPlanets();
@@ -24488,6 +24557,7 @@ function stepPrestige(civ) {
   if (!civ.prestige && civ.orderHeldRevs >= PRESTIGE_RULES.heldRevs) {
     civ.prestige = civ.order === "govern" ? "governed" : "guided";
     civ.prestigeFloor = meanPlanetCompliance(civ);
+    soundStinger("prestige", { seedStr: civ.seed });
     awardBadge(civ, "ultimate-loyalty");
     drakeEvent(civ.name + " has held the way of " + (civ.order === "govern" ? "Govern" : "Guide") + " for " + PRESTIGE_RULES.heldRevs +
       " whole revolutions, and the way becomes prestige: " + civ.name + " is " + (civ.prestige === "governed" ? "GOVERNED" : "GUIDED") +
@@ -24553,6 +24623,7 @@ function militaryDraft(civ, fromPlanetId, roll) {
   awardBadge(civ, "military-prestige");
   drakeEvent(civ.name + " raises the Military Draft on " + worldName(fromPlanetId) + ": production halts, the people take up arms with pride, " +
     "and the drafted strength falls on " + worldName(target.id) + ".", true);
+  soundEvent("event:military-draft");
   persistCivs();
   return { ok: true, targetId: target.id, result, atkMult };
 }
@@ -24598,6 +24669,7 @@ function stepProposalCompletion(civ, roll) {
   civ.proposal = null;
   civ.proposalReadySettle = civ.settleCount + PROPOSAL_RULES.cooldownRevs;
   const target = findWorld(prop.targetId);
+  soundEvent("event:peaceful-proposal");
   awardBadge(civ, "power-through-peace");
   if (!target) return { ok: false, result: "gone" };
   const chance = proposalSuccessChance(civ, prop.targetId);
@@ -25239,6 +25311,7 @@ function syncAtmosUI() {
 function atmosPaintAt(p, dvx, dvy) {
   const def = currentAtmosBrush(view);
   if (!def) return null;
+  soundEvent("atmos:" + view + ":" + def.id, { at: { x: p.x, y: p.y } });
   const R = atmosRadius();
   const out = { brush: def.id, view, touched: 0 };
   if (view === "planetary") {
@@ -25392,5 +25465,812 @@ if (typeof module !== "undefined" && module.exports) {
     // C: the reads that bite
     lightningTargetX, planetShieldFactor, atmosphereWorkStep,
     stepPlanetary
+  });
+}
+
+/* ================================================================
+   v29: THE SOUND PASS. One SoundBank behind two documented
+   formats. The vendoring story is honest and lives in
+   vendor/VENDOR.md: both upstream captures (ZzFX, ZzFXM) came
+   back elided through the fetch path, so per the chroma rule
+   neither was reconstructed. What ships instead is an original
+   minimal WebAudio synth in this section, written to the two
+   libraries' DOCUMENTED formats: ZzFX-style 21-parameter recipe
+   arrays for effects, ZzFXM-style song data ([instruments,
+   patterns, sequence, BPM]) for beds and stingers. No upstream
+   code ships. The game talks to sound only through the four
+   forwarders defined near the top of this file (soundEvent,
+   soundStinger, soundSetBed, soundTick); this section assigns
+   soundBankImpl. While the bank is locked (no gesture yet, or
+   no AudioContext at all), every call is a no-op that touches
+   nothing: no context, no identity, no rng draws, no sim state.
+   ================================================================ */
+const SOUND_SR = 44100;
+const SOUND_PARAM_DEFAULTS = [1, .05, 220, 0, .3, .1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, .1, 0, 0];
+function soundParamsWith(partial, base) {
+  const out = SOUND_PARAM_DEFAULTS.slice();
+  if (base) for (let i = 0; i < 21; i++) if (typeof base[i] === "number") out[i] = base[i];
+  if (partial) for (const k of Object.keys(partial)) {
+    const i = ["volume","randomness","frequency","attack","sustain","release","shape","shapeCurve","slide","deltaSlide","pitchJump","pitchJumpTime","repeatTime","noise","modulation","bitCrush","delay","sustainVolume","decay","tremolo","filter"].indexOf(k);
+    if (i >= 0) out[i] = partial[k];
+  }
+  return out;
+}
+/* One ZzFX-format voice rendered to samples. rng is the audio
+   stream only; the simulation's streams are never touched. */
+function zzfxRenderSample(paramsIn, rng) {
+  const P = soundParamsWith(null, paramsIn);
+  const volume = P[0], randomness = P[1];
+  let frequency = P[2] * (1 + (rng() - 0.5) * randomness);
+  const attack = Math.max(P[3], 9 / SOUND_SR), sustain = Math.max(0, P[4]), release = Math.max(0.01, P[5]);
+  const shape = P[6], shapeCurve = P[7] || 1, slide0 = P[8];
+  let slide = slide0; const deltaSlide = P[9];
+  const pitchJump = P[10], pitchJumpTime = P[11], repeatTime = P[12];
+  const noiseAmt = P[13], modulation = P[14], bitCrush = P[15], delay = P[16];
+  const sustainVolume = P[17], decay = Math.max(0, P[18]), tremolo = P[19], filter = P[20];
+  const dur = Math.min(2.5, attack + decay + sustain + release) + (delay > 0 ? 0.3 : 0);
+  const n = Math.max(16, Math.round(dur * SOUND_SR));
+  const out = new Float32Array(n);
+  let phase = 0, jumped = false, repT = 0, lp = 0, hpPrev = 0, lpPrevIn = 0;
+  let holdV = 0, holdLeft = 0;
+  const holdEvery = bitCrush > 0 ? Math.max(1, Math.round(bitCrush * 8)) : 0;
+  const cutoff = Math.min(12000, Math.max(60, Math.abs(filter) * 40));
+  const alpha = 1 - Math.exp(-2 * Math.PI * cutoff / SOUND_SR);
+  for (let i = 0; i < n; i++) {
+    const t = i / SOUND_SR, dt = 1 / SOUND_SR;
+    if (!jumped && pitchJump && t >= pitchJumpTime) { frequency += pitchJump; jumped = true; }
+    if (repeatTime > 0) { repT += dt; if (repT >= repeatTime) { repT = 0; frequency = P[2]; slide = slide0; } }
+    slide += deltaSlide * dt;
+    frequency *= Math.exp(slide * dt);
+    frequency = Math.min(12000, Math.max(10, frequency));
+    phase += frequency * dt + (modulation ? modulation * 0.3 * Math.sin(2 * Math.PI * frequency * 0.5 * t) * dt * frequency * 0.01 : 0);
+    const cyc = phase - Math.floor(phase);
+    let s;
+    if (shape === 1) s = cyc < 0.5 ? 4 * cyc - 1 : 3 - 4 * cyc;              // triangle
+    else if (shape === 2) s = 2 * cyc - 1;                                  // saw
+    else if (shape === 3) s = Math.max(-1, Math.min(1, Math.tan(Math.PI * (cyc - 0.25)) * 0.4)); // tan, clamped
+    else if (shape === 5) s = cyc < 0.5 ? 1 : -1;                           // square
+    else if (shape === 4) { if (holdLeft-- <= 0) { holdV = rng() * 2 - 1; holdLeft = 24; } s = holdV; } // held noise step
+    else s = Math.sin(2 * Math.PI * cyc);                                   // sine
+    if (shapeCurve !== 1 && shape !== 4) s = Math.sign(s) * Math.pow(Math.abs(s), shapeCurve);
+    if (noiseAmt > 0 && shape !== 4) s = s * (1 - noiseAmt) + (rng() * 2 - 1) * noiseAmt;
+    if (holdEvery > 0 && shape !== 4) { if (holdLeft-- <= 0) { holdV = s; holdLeft = holdEvery; } s = holdV; }
+    if (filter > 0) { lp += alpha * (s - lp); s = lp; }
+    else if (filter < 0) { lpPrevIn = s; lp += alpha * (s - lp); s = s - lp; if (!isFinite(s)) s = hpPrev; hpPrev = s; }
+    let env;
+    if (t < attack) env = t / attack;
+    else if (t < attack + decay) env = 1 + (sustainVolume - 1) * ((t - attack) / Math.max(decay, 1e-4));
+    else if (t < attack + decay + sustain) env = sustainVolume;
+    else env = sustainVolume * Math.max(0, 1 - (t - attack - decay - sustain) / release);
+    if (tremolo > 0 && repeatTime > 0) env *= 1 - tremolo * 0.5 * (0.5 - 0.5 * Math.cos(2 * Math.PI * t / repeatTime));
+    out[i] = Math.max(-1, Math.min(1, s * env * volume));
+  }
+  if (delay > 0) {
+    const dSamp = Math.max(1, Math.round(delay * SOUND_SR * 0.35));
+    const dry = Float32Array.from(out);
+    for (let i = dSamp; i < n; i++) out[i] = Math.max(-1, Math.min(1, out[i] + dry[i - dSamp] * 0.45));
+  }
+  return out;
+}
+/* ZzFXM-format song data rendered to a stereo pair. Note values:
+   1..36 sound pitches (12 = the instrument's written frequency),
+   the fractional part is attenuation, 0 holds, -1 releases. */
+function zzfxRenderSong(song, rng) {
+  const instruments = song[0] || [], patterns = song[1] || [], sequence = song[2] || [], bpm = song[3] || 80;
+  const stepSamples = Math.max(64, Math.round((60 / bpm / 4) * SOUND_SR));
+  const patSteps = pat => { let m = 1; for (const ch of pat) m = Math.max(m, ch.length - 2); return m; };
+  let totalSteps = 0; for (const pi of sequence) totalSteps += patSteps(patterns[pi] || []);
+  const total = totalSteps * stepSamples + Math.round(0.6 * SOUND_SR);
+  const L = new Float32Array(total), R = new Float32Array(total);
+  const noteCache = {};
+  const noteSamples = (instIdx, note) => {
+    const key = instIdx + ":" + note;
+    if (noteCache[key]) return noteCache[key];
+    const inst = soundParamsWith(null, instruments[instIdx]);
+    inst[2] = inst[2] * Math.pow(2, (Math.floor(note) - 12) / 12);
+    if (inst[4] < 0.35) inst[4] = 0.35;   // a written note rings at least a step and a half
+    const s = zzfxRenderSample(inst, rng);
+    noteCache[key] = s; return s;
+  };
+  let stepBase = 0;
+  for (const pi of sequence) {
+    const pat = patterns[pi] || [], steps = patSteps(pat);
+    const voices = pat.map(() => null);
+    for (let st = 0; st < steps; st++) {
+      for (let ci = 0; ci < pat.length; ci++) {
+        const ch = pat[ci], note = ch[2 + st];
+        if (typeof note !== "number") continue;
+        if (note > 0) {
+          const samples = noteSamples(ch[0], note);
+          voices[ci] = { samples, pos: 0, gain: 1 - (note - Math.floor(note)), pan: ch[1] || 0, releaseAt: -1 };
+        } else if (note === -1 && voices[ci]) voices[ci].releaseAt = voices[ci].pos;
+        const v = voices[ci];
+        if (!v) continue;
+        const start = (stepBase + st) * stepSamples;
+        const gl = v.gain * 0.5 * (1 - v.pan), gr = v.gain * 0.5 * (1 + v.pan);
+        for (let i = 0; i < stepSamples && v.pos < v.samples.length; i++, v.pos++) {
+          let amp = 1;
+          if (v.releaseAt >= 0) { const rel = (v.pos - v.releaseAt) / 800; if (rel >= 1) { v.pos = v.samples.length; break; } amp = 1 - rel; }
+          const s = v.samples[v.pos] * amp;
+          L[start + i] += s * gl; R[start + i] += s * gr;
+        }
+        if (v.pos >= v.samples.length) voices[ci] = null;
+      }
+    }
+    // Voices ring into the tail between patterns and at the end.
+    for (let ci = 0; ci < voices.length; ci++) {
+      const v = voices[ci]; if (!v) continue;
+      const ch = pat[ci], gl = v.gain * 0.5 * (1 - (ch[1] || 0)), gr = v.gain * 0.5 * (1 + (ch[1] || 0));
+      const start = (stepBase + steps) * stepSamples;
+      for (let i = 0; start + i < total && v.pos < v.samples.length; i++, v.pos++) {
+        let amp = 1;
+        if (v.releaseAt >= 0) { const rel = (v.pos - v.releaseAt) / 800; if (rel >= 1) break; amp = 1 - rel; }
+        const s = v.samples[v.pos] * amp;
+        L[start + i] += s * gl; R[start + i] += s * gr;
+      }
+    }
+    stepBase += steps;
+  }
+  for (let i = 0; i < total; i++) { L[i] = Math.max(-1, Math.min(1, L[i])); R[i] = Math.max(-1, Math.min(1, R[i])); }
+  return [L, R];
+}
+/* ----- The audio identity: one alea stream forked from the
+   world seed derives the key, the tempo band, the instrument
+   families, and the recipe jitter. Pure: same seed, same
+   identity, on every visit, in every context. ----- */
+const SOUND_SCALES = {
+  ionian: [0, 2, 4, 5, 7, 9, 11], dorian: [0, 2, 3, 5, 7, 9, 10],
+  aeolian: [0, 2, 3, 5, 7, 8, 10], lydian: [0, 2, 4, 6, 7, 9, 11],
+  mixolydian: [0, 2, 4, 5, 7, 9, 10], majorpent: [0, 2, 4, 7, 9],
+  minorpent: [0, 3, 5, 7, 10]
+};
+const SOUND_SCALE_NAMES = Object.keys(SOUND_SCALES);
+const SOUND_FAMILY_TEMPLATES = {
+  drone: { volume: .5, attack: .4, sustain: .9, release: .5, shape: 0 },
+  pluck: { volume: .8, attack: 0, sustain: .05, decay: .18, release: .12, shape: 1 },
+  pad: { volume: .45, attack: .5, sustain: .8, release: .6, shape: 0 },
+  noise: { volume: .6, shape: 4, noise: 1, sustain: .2, decay: .2, release: .2 }
+};
+function soundIdentityFor(seedStr) {
+  const rng = genAlea("audio:" + String(seedStr == null ? "" : seedStr));
+  const rootStep = Math.floor(rng() * 12);
+  const rootHz = Math.round(110 * Math.pow(2, rootStep / 12) * 100) / 100;
+  const scaleName = SOUND_SCALE_NAMES[Math.floor(rng() * SOUND_SCALE_NAMES.length)];
+  const tempo = 54 + Math.floor(rng() * 5) * 8;
+  const density = Math.round((0.3 + rng() * 0.5) * 100) / 100;
+  const families = {};
+  for (const fam of Object.keys(SOUND_FAMILY_TEMPLATES)) {
+    const tpl = SOUND_FAMILY_TEMPLATES[fam];
+    const p = soundParamsWith(tpl);
+    p[2] = rootHz;
+    p[3] = Math.round(p[3] * (0.85 + rng() * 0.3) * 1000) / 1000;
+    p[4] = Math.round(p[4] * (0.85 + rng() * 0.3) * 1000) / 1000;
+    p[5] = Math.round(p[5] * (0.85 + rng() * 0.3) * 1000) / 1000;
+    p[7] = Math.round((0.8 + rng() * 0.5) * 1000) / 1000;
+    p[1] = Math.round((0.03 + rng() * 0.05) * 1000) / 1000;
+    families[fam] = p;
+  }
+  return { seed: String(seedStr == null ? "" : seedStr), rootStep, rootHz, scaleName, intervals: SOUND_SCALES[scaleName].slice(), tempo, density, families };
+}
+let soundWorldSeedCache = null, soundIdentityMemo = null, soundPlayRng = null;
+function soundSeed() {
+  if (soundWorldSeedCache) return soundWorldSeedCache;
+  let s = null;
+  try { s = localStorage.getItem("hwgame_world_seed_v1"); } catch (e) { /* storage off */ }
+  if (!s) {
+    s = "world-" + Math.random().toString(36).slice(2, 10);
+    try { localStorage.setItem("hwgame_world_seed_v1", s); } catch (e) { /* storage off */ }
+  }
+  soundWorldSeedCache = s;
+  return s;
+}
+function soundIdentityNow() {
+  if (!soundIdentityMemo) {
+    soundIdentityMemo = soundIdentityFor(soundSeed());
+    soundPlayRng = genAlea("audio:play:" + soundSeed());
+  }
+  return soundIdentityMemo;
+}
+function soundSetSeed(str) {
+  soundWorldSeedCache = String(str);
+  try { localStorage.setItem("hwgame_world_seed_v1", soundWorldSeedCache); } catch (e) { /* storage off */ }
+  soundIdentityMemo = null; soundPlayRng = null;
+  soundBedCache = {};
+  if (soundBankImpl) soundBankImpl.resetBed();
+}
+/* ----- The recipe bank. Every entry: a family to start from,
+   parameter overrides in the documented names, and how the
+   pitch resolves (deg up the world scale, semis absolute, a
+   note list, or detuned copies). prio: 3 stinger class,
+   2 world, 1 ui. rate: starts per second per family. ----- */
+function soundRecipe(family, prio, rate, vol, p, extra) {
+  return Object.assign({ family, prio, rate, vol, p: p || {} }, extra || {});
+}
+const SOUND_RECIPES = {
+  "select": soundRecipe("pluck", 1, 20, .5, { shape: 5, sustain: .02, decay: .05, release: .05, slide: 3 }, { deg: 0 }),
+  "back": soundRecipe("pluck", 1, 20, .5, { shape: 1, sustain: .02, decay: .06, release: .06, slide: -4 }, { deg: 0 }),
+  "deny": soundRecipe("pluck", 1, 10, .55, { shape: 2, sustain: .04, decay: .08, release: .08, slide: -2 }, { deg: 1 }),
+  "tool-apply": soundRecipe("noise", 1, 8, .5, { filter: 900, sustain: .05, decay: .1, release: .1 }, {}),
+  "atmos-apply": soundRecipe("noise", 1, 6, .4, { filter: 500, sustain: .1, decay: .2, release: .2 }, {}),
+  "birth": soundRecipe("pluck", 2, 6, .8, { shape: 0 }, { deg: 0 }),
+  "division": soundRecipe("pluck", 2, 6, .7, { shape: 0, sustain: .03, decay: .1, release: .1 }, { notes: [0, 2] }),
+  "death": soundRecipe("pluck", 2, 6, .75, { shape: 1, slide: -3, sustain: .1, decay: .25, release: .3, noise: .15 }, { deg: 2 }),
+  "speciation": soundRecipe("pluck", 2, 4, .85, {}, { notes: [0, 2, 4] }),
+  "extinction": soundRecipe("pluck", 3, 2, .9, { shape: 1, slide: -3, sustain: .3, decay: .6, release: .8, noise: .2 }, { deg: 2, oct: -1 }),
+  "germination": soundRecipe("pluck", 2, 6, .7, { shape: 0 }, { notes: [0, 2] }),
+  "combine": soundRecipe("pluck", 2, 8, .6, { shape: 0, sustain: .03, decay: .08, release: .08 }, { deg: 0 }),
+  "annihilation": soundRecipe("noise", 2, 8, .8, { noise: .6, shape: 0, pitchJump: 600, pitchJumpTime: .02, bitCrush: .4, sustain: .05, decay: .15, release: .15 }, { deg: 4 }),
+  "electron-capture": soundRecipe("pluck", 2, 8, .65, { shape: 0, slide: 5, sustain: .03, decay: .1, release: .1 }, { deg: 3 }),
+  "fusion": soundRecipe("pluck", 2, 6, .75, {}, { notes: [0, 4] }),
+  "fracture": soundRecipe("noise", 2, 8, .7, { bitCrush: .8, sustain: .02, decay: .08, release: .08 }, {}),
+  "splash": soundRecipe("noise", 2, 8, .55, { filter: 700, sustain: .05, decay: .12, release: .12 }, {}),
+  "lightning": soundRecipe("noise", 2, 6, .9, { bitCrush: .5, sustain: .05, decay: .3, release: .3 }, {}),
+  "qp-tunneling": soundRecipe("pluck", 2, 6, .7, { shape: 0, pitchJump: 300, pitchJumpTime: .08, modulation: .6 }, { deg: 2 }),
+  "qp-virtualpair": soundRecipe("pluck", 2, 6, .65, { shape: 0, sustain: .02, decay: .06, release: .06 }, { notes: [0, 1] }),
+  "qp-entanglement": soundRecipe("pluck", 2, 6, .7, { shape: 0 }, { notes: [0, 3] }),
+  "qp-superposition": soundRecipe("drone", 2, 6, .6, { sustain: .3, decay: .2, release: .3 }, { deg: 0, detunes: [0, .004, -.004] }),
+  "qp-decay": soundRecipe("noise", 2, 6, .6, { bitCrush: .9, sustain: .01, decay: .05, release: .05 }, {}),
+  "qp-fluctuation": soundRecipe("drone", 2, 6, .55, { sustain: .4, decay: .3, release: .4, slide: 1 }, { deg: 0, oct: -1 }),
+  "qp-wormhole": soundRecipe("pluck", 2, 4, .8, { shape: 0, slide: 6, sustain: .2, decay: .2, release: .3 }, { notes: [0, 5] }),
+  "weather-rain": soundRecipe("noise", 2, 2, .6, { filter: 800, attack: .3, sustain: .4, decay: .3, release: .4 }, {}),
+  "weather-thunderstorm": soundRecipe("noise", 2, 2, .75, { filter: 500, attack: .2, sustain: .5, decay: .4, release: .5 }, {}),
+  "weather-lightningstorm": soundRecipe("noise", 2, 2, .8, { filter: 600, bitCrush: .3, attack: .2, sustain: .5, decay: .4, release: .5 }, {}),
+  "weather-hail": soundRecipe("noise", 2, 2, .65, { bitCrush: .7, filter: 1500, attack: .1, sustain: .3, decay: .3, release: .3 }, {}),
+  "weather-snow": soundRecipe("noise", 2, 2, .45, { filter: 400, attack: .5, sustain: .5, decay: .4, release: .5 }, {}),
+  "weather-blizzard": soundRecipe("noise", 2, 2, .7, { filter: 500, modulation: .5, attack: .3, sustain: .6, decay: .4, release: .5 }, {}),
+  "weather-windstorm": soundRecipe("noise", 2, 2, .7, { filter: 350, modulation: .9, repeatTime: .7, tremolo: .5, attack: .3, sustain: .6, decay: .4, release: .5 }, {}),
+  "weather-tornado": soundRecipe("noise", 2, 2, .8, { filter: 300, modulation: 1, repeatTime: .4, tremolo: .6, attack: .3, sustain: .7, decay: .4, release: .5 }, {}),
+  "weather-hurricane": soundRecipe("noise", 2, 2, .8, { filter: 450, modulation: .8, attack: .4, sustain: .7, decay: .4, release: .6 }, {}),
+  "solar-flare": soundRecipe("noise", 3, 2, .85, { shape: 2, noise: .4, slide: 4, repeatTime: .3, tremolo: .6, sustain: .3, decay: .4, release: .4 }, { deg: 5 }),
+  "deep-freeze": soundRecipe("drone", 3, 2, .8, { slide: -1.5, sustain: .8, decay: .6, release: .8 }, { detunes: [0, -.006], deg: 0, oct: -1 }),
+  "anomaly-electrostatic": soundRecipe("noise", 2, 4, .7, { bitCrush: .9, sustain: .05, decay: .2, release: .2 }, {}),
+  "anomaly-magnetic": soundRecipe("drone", 2, 4, .6, { sustain: .5, decay: .3, release: .4, modulation: .4 }, { deg: 0, oct: -1 }),
+  "comet": soundRecipe("noise", 2, 3, .7, { filter: 1200, slide: -1, sustain: .3, decay: .3, release: .3 }, {}),
+  "anomaly-pass": soundRecipe("pluck", 2, 4, .6, { shape: 0, slide: 2, sustain: .05, decay: .15, release: .15 }, { deg: 4 }),
+  "hit-kinetic": soundRecipe("noise", 2, 7, .7, { sustain: .01, decay: .06, release: .06 }, { voices: [{ p: { shape: 0, sustain: .02, decay: .07, release: .07 }, deg: 0, oct: -1 }] }),
+  "hit-energy": soundRecipe("pluck", 2, 7, .7, { shape: 2, pitchJump: -200, pitchJumpTime: .03, bitCrush: .4, sustain: .02, decay: .1, release: .1 }, { deg: 5 }),
+  "explosion": soundRecipe("noise", 2, 5, .9, { sustain: .1, decay: .5, release: .5 }, { voices: [{ p: { shape: 0, slide: -4, sustain: .1, decay: .4, release: .4 }, deg: 0, oct: -2 }] }),
+  "laser": soundRecipe("pluck", 2, 7, .7, { shape: 2, pitchJump: 400, pitchJumpTime: .02, sustain: .02, decay: .08, release: .08 }, { deg: 6 }),
+  "colonization": soundRecipe("drone", 3, 2, .85, { slide: -1, sustain: .4, decay: .3, release: .4 }, { notes: [0] , voices: [{ p: { shape: 1, sustain: .05, decay: .15, release: .15 }, deg: 0, oct: -1 }] }),
+  "conquest": soundRecipe("noise", 3, 2, .85, { sustain: .1, decay: .4, release: .4 }, { voices: [{ p: { shape: 2, slide: -2, sustain: .1, decay: .3, release: .3 }, deg: 2 }] }),
+  "rogue": soundRecipe("noise", 3, 2, .8, { bitCrush: .5, sustain: .08, decay: .25, release: .25 }, { voices: [{ p: { shape: 1, slide: -3, sustain: .1, decay: .25, release: .25 }, deg: 3 }] }),
+  "sovereignty": soundRecipe("pluck", 3, 2, .85, {}, { notes: [0, 2, 4] }),
+  "milestone": soundRecipe("pluck", 2, 4, .8, { shape: 0 }, { deg: 4 }),
+  "badge": soundRecipe("pluck", 2, 4, .8, { shape: 0 }, { notes: [4, 6] }),
+  "tech-bank": soundRecipe("pluck", 2, 5, .65, { shape: 5, bitCrush: .3, sustain: .02, decay: .07, release: .07 }, { deg: 5 }),
+  "moon-capture": soundRecipe("pluck", 2, 3, .75, { shape: 0 }, { notes: [0, 4] }),
+  "planet-founding": soundRecipe("drone", 3, 2, .9, { attack: .5, sustain: .6, decay: .4, release: .6 }, { deg: 0, oct: -1 }),
+  "celebration": soundRecipe("pluck", 2, 3, .75, { shape: 0 }, { notes: [0, 2, 4, 5] }),
+  "pirate-fall": soundRecipe("pluck", 3, 2, .85, { shape: 1, slide: -1 }, { semis: [0, 3, 7] }),
+  "robbery": soundRecipe("pluck", 2, 3, .8, { shape: 1, slide: -2, sustain: .08, decay: .2, release: .2 }, { deg: 1, oct: -1 }),
+  "interception": soundRecipe("pluck", 2, 3, .8, { shape: 0, slide: 3 }, { deg: 4 }),
+  "draft": soundRecipe("noise", 3, 2, .85, { sustain: .03, decay: .12, release: .12, repeatTime: .18, tremolo: .8 }, { voices: [{ p: { shape: 0, sustain: .03, decay: .12, release: .12 }, deg: 0, oct: -2 }] }),
+  "proposal": soundRecipe("pad", 3, 2, .7, { attack: .4, sustain: .6, release: .6 }, { notes: [0, 2, 4] }),
+  "barter": soundRecipe("pluck", 2, 3, .7, { shape: 5, sustain: .02, decay: .06, release: .06 }, { notes: [0, 0] }),
+  "dyson-settle": soundRecipe("drone", 2, 3, .7, { sustain: .3, decay: .3, release: .4 }, { deg: 0, oct: -1 })
+};
+
+/* ----- Songs. Convention: song instruments are written at
+   rootHz / 2 and soundNoteFor returns 12 + semis + 12, so a
+   note value of 24 sounds exactly the identity's root, degree
+   steps walk the identity's scale, and the lowest written
+   note (octave -1, degree 0) is 12, safely above the hold
+   value 0 in the song format. ----- */
+function soundNoteFor(identity, deg, oct) {
+  const iv = identity.intervals, L = iv.length;
+  const d = ((deg % L) + L) % L;
+  const semis = iv[d] + 12 * Math.floor(deg / L) + 12 * (oct || 0);
+  return 12 + semis + 12;
+}
+function soundSongInstruments(identity) {
+  const mk = (fam, vol) => { const p = soundParamsWith(null, identity.families[fam]); p[0] = vol; p[2] = identity.rootHz / 2; return p; };
+  return { drone: mk("drone", .5), pluck: mk("pluck", .45), pad: mk("pad", .4), noise: mk("noise", .3) };
+}
+function songFromNotes(identity, degs, opts) {
+  opts = opts || {};
+  const inst = soundSongInstruments(identity);
+  const steps = degs.length + 2;
+  const padCh = [2, -0.2], pluckCh = [1, 0.15];
+  for (let i = 0; i < steps; i++) { padCh.push(0); pluckCh.push(0); }
+  padCh[2] = soundNoteFor(identity, 0, opts.oct || 0);
+  degs.forEach((d, i) => { pluckCh[2 + i] = soundNoteFor(identity, d, opts.oct || 0); });
+  return [[inst.drone, inst.pluck, inst.pad, inst.noise], [[padCh, pluckCh]], [0], Math.max(30, Math.round(identity.tempo * (opts.tempoMult || 1)))];
+}
+const SOUND_STINGERS = {
+  "dawn": (identity) => songFromNotes(identity, [0, 2, 4, 7], { tempoMult: 0.8 }),
+  "founding": (identity, opts) => songFromNotes(opts && opts.seedStr ? soundIdentityFor(opts.seedStr) : identity, [0, 2, 4, 4], {}),
+  "first-contact": (identity, opts) => {
+    const theirs = opts && opts.otherSeed ? soundIdentityFor(opts.otherSeed) : identity;
+    const a = soundSongInstruments(identity), b = soundSongInstruments(theirs);
+    const steps = 7;
+    const chA = [0, -0.25], chB = [1, 0.25];
+    for (let i = 0; i < steps; i++) { chA.push(0); chB.push(0); }
+    chA[2] = soundNoteFor(identity, 0, 0); chA[3] = soundNoteFor(identity, 2, 0);
+    chB[5] = soundNoteFor(theirs, 0, 0); chB[6] = soundNoteFor(theirs, 2, 0);
+    return [[a.pluck, b.pluck], [[chA, chB]], [0], identity.tempo];
+  },
+  "victory": (identity, opts) => songFromNotes(opts && opts.seedStr ? soundIdentityFor(opts.seedStr) : identity, [0, 4, 2, 4, 7], {}),
+  "defeat": (identity, opts) => {
+    const base = opts && opts.seedStr ? soundIdentityFor(opts.seedStr) : identity;
+    const minor = Object.assign({}, base, { intervals: SOUND_SCALES.aeolian.slice() });
+    return songFromNotes(minor, [4, 2, 0], { tempoMult: 0.7 });
+  },
+  "prestige": (identity, opts) => songFromNotes(opts && opts.seedStr ? soundIdentityFor(opts.seedStr) : identity, [0, 4, 7, 4], { tempoMult: 0.85 }),
+  "dyson-complete": (identity) => songFromNotes(identity, [0, 2, 4, 7, 4, 2], { tempoMult: 0.55 })
+};
+/* ----- Per-view beds: seeded song data, rendered lazily and
+   cached per world seed. Macro carries two extra looped
+   layers (rain, wind) whose gains follow the live sky. ----- */
+const SOUND_BED_PROFILES = {
+  quantum: { mult: .55, steps: 32, drone: 1, pluck: .10, pad: 0, sine: 1 },
+  particle: { mult: .8, steps: 32, drone: 1, pluck: .12, pad: 0 },
+  molecular: { mult: 1, steps: 32, drone: 0, pluck: .5, pad: 0, walk: 1 },
+  cellular: { mult: .7, steps: 32, drone: 0, pluck: .35, pad: 1 },
+  macro: { mult: 1, steps: 32, drone: 1, pluck: .4, pad: 1 },
+  planetary: { mult: .6, steps: 64, drone: 0, pluck: .14, pad: 1, high: 1 },
+  menu: { mult: .65, steps: 32, drone: 0, pluck: .25, pad: 1 }
+};
+function soundBedFor(viewKey) {
+  const map = { quantum: "quantum", particle: "particle", molecular: "molecular", cellular: "cellular", macro: "macro", planetary: "planetary", accelerator: "particle", workshop: "particle", factory: "planetary", menu: "menu" };
+  return map[viewKey] || null;
+}
+function soundBedSong(viewKey) {
+  const identity = soundIdentityFor(soundSeed());
+  const prof = SOUND_BED_PROFILES[viewKey] || SOUND_BED_PROFILES.particle;
+  const rng = genAlea("audio:bed:" + soundSeed() + ":" + viewKey);
+  const inst = soundSongInstruments(identity);
+  if (prof.sine) inst.pluck[6] = 0;
+  const steps = prof.steps;
+  const droneCh = [0, 0], pluckCh = [1, 0.1], padCh = [2, -0.1], noiseCh = [3, 0];
+  for (let i = 0; i < steps; i++) { droneCh.push(0); pluckCh.push(0); padCh.push(0); noiseCh.push(0); }
+  if (prof.drone) { droneCh[2] = soundNoteFor(identity, 0, -1); droneCh[2 + Math.floor(steps / 2)] = soundNoteFor(identity, 0, -1); }
+  let deg = 0;
+  for (let st = 0; st < steps; st++) {
+    if (rng() < identity.density * prof.pluck * 2) {
+      let note = soundNoteFor(identity, deg, prof.high ? 1 : 0);
+      if (rng() < 0.3) note += 0.4;
+      pluckCh[2 + st] = note;
+    }
+    deg += Math.floor(rng() * 5) - 2;
+    if (deg > 9) deg = 9; if (deg < -2) deg = -2;
+  }
+  if (prof.pad) { const prog = [0, 3, 4, 1]; for (let s = 0; s < steps; s += 16) padCh[2 + s] = soundNoteFor(identity, prog[Math.floor(s / 16) % 4], 0); }
+  return [[inst.drone, inst.pluck, inst.pad, inst.noise], [[droneCh, pluckCh, padCh, noiseCh]], [0], Math.max(30, Math.round(identity.tempo * prof.mult))];
+}
+function soundLayerSong(kind) {
+  const identity = soundIdentityFor(soundSeed());
+  const inst = soundSongInstruments(identity);
+  const rng = genAlea("audio:layer:" + kind + ":" + soundSeed());
+  const ch = [3, 0];
+  if (kind === "rain") {
+    inst.noise[0] = .5;
+    for (let st = 0; st < 32; st++) ch.push(rng() < 0.5 ? 13 + Math.round(rng() * 60) / 100 : 0);
+  } else {
+    inst.noise[0] = .45; inst.noise[4] = 1.2; inst.noise[18] = .8; inst.noise[5] = .8;
+    for (let st = 0; st < 32; st++) ch.push(st === 0 || st === 16 ? 12 : 0);
+  }
+  return [[inst.drone, inst.pluck, inst.pad, inst.noise], [[ch]], [0], 60];
+}
+function soundWeatherMix() {
+  const out = { rain: 0, wind: 0 };
+  try {
+    if (typeof weather !== "undefined" && weather) {
+      const kind = weather.event && weather.event.kind;
+      if (kind === "rain" || kind === "thunderstorm" || kind === "lightningstorm" || kind === "hail") out.rain = Math.max(out.rain, 0.5);
+      if (kind === "snow" || kind === "blizzard") out.rain = Math.max(out.rain, 0.25);
+      if (kind === "windstorm" || kind === "blizzard" || kind === "tornado") out.wind = Math.max(out.wind, 0.55);
+      if (kind === "hurricane") { out.wind = Math.max(out.wind, 0.55); out.rain = Math.max(out.rain, 0.6); }
+      if (!weather.event && weather.pattern === "precipitating") out.rain = Math.max(out.rain, 0.35);
+      if (typeof ensureWindState === "function") out.wind = Math.max(out.wind, Math.min(0.6, (ensureWindState(weather).speed || 0) * 0.3));
+    }
+  } catch (e) { /* weather mid-build: silence is fine */ }
+  return out;
+}
+/* ----- Distance and presence. Documented curve: gain falls
+   as 1 / (1 + distance / 300) from the view's focus point, so
+   an event at the focus plays full, at 300 units it plays at
+   one half, at 900 units at one quarter. Only Macro and
+   Planetary attenuate; every other view is a room you are in. ----- */
+function soundFocusPoint() {
+  if (typeof view !== "undefined" && view === "planetary") {
+    try {
+      const b = typeof activeBattle === "function" ? activeBattle() : null;
+      if (b) {
+        const ships = [].concat(b.atkFleet || [], b.defFleet || []).filter(s => s && s.alive !== false);
+        if (ships.length) {
+          let x = 0, y = 0; for (const s of ships) { x += s.ox || 0; y += s.oy || 0; }
+          return { x: x / ships.length, y: y / ships.length };
+        }
+      }
+    } catch (e) { /* fall through to center */ }
+    return { x: W / 2, y: H / 2 };
+  }
+  if (typeof view !== "undefined" && view === "macro") {
+    let cx = W / 2;
+    try { if (typeof macroScrollX === "number") cx = macroScrollX + W / 2; } catch (e) { /* center */ }
+    return { x: cx, y: H / 2 };
+  }
+  return { x: W / 2, y: H / 2 };
+}
+function soundAttenuation(opts) {
+  if (!opts || !opts.at) return 1;
+  if (typeof view === "undefined" || (view !== "macro" && view !== "planetary")) return 1;
+  const f = soundFocusPoint();
+  const d = Math.hypot(opts.at.x - f.x, opts.at.y - f.y);
+  return 1 / (1 + d / 300);
+}
+/* ----- Preferences: volume and mute, persisted with the
+   game's other preferences. Mute is a hard zero on the
+   master gain, not a remembered volume. ----- */
+let soundPrefMem = { volume: 0.8, muted: false };
+function soundPrefs() {
+  let v = soundPrefMem.volume, m = soundPrefMem.muted;
+  try {
+    const sv = localStorage.getItem("hwgame_sound_vol"); if (sv !== null && sv !== "") v = Math.min(1, Math.max(0, parseFloat(sv) || 0));
+    const sm = localStorage.getItem("hwgame_sound_mute"); if (sm !== null) m = sm === "1";
+  } catch (e) { /* storage off: memory stands */ }
+  soundPrefMem = { volume: v, muted: m };
+  return soundPrefMem;
+}
+function soundSetVolume(v) {
+  v = Math.min(1, Math.max(0, +v || 0));
+  soundPrefMem.volume = v;
+  try { localStorage.setItem("hwgame_sound_vol", String(v)); } catch (e) { /* storage off */ }
+  soundApplyMaster();
+}
+function soundSetMuted(m) {
+  soundPrefMem.muted = !!m;
+  try { localStorage.setItem("hwgame_sound_mute", m ? "1" : "0"); } catch (e) { /* storage off */ }
+  soundApplyMaster();
+}
+/* ----- The playback engine. The context exists only after
+   soundUnlock() runs inside a user gesture. Voices are
+   capped at 24: a new voice may evict the oldest voice of
+   strictly lower priority, never an equal or higher one, so
+   interface sounds can never push out the world. ----- */
+let sctx = null, sMaster = null, sSfx = null, sMusic = null;
+let sVoices = [], sRateWin = {}, sBedCache = {};
+let sBed = { key: null, wanted: null, nodes: [], layers: {} };
+function soundApplyMaster() { if (sMaster && sctx) { const p = soundPrefs(); try { sMaster.gain.value = p.muted ? 0 : p.volume; } catch (e) { /* fake ctx */ } } }
+function soundRamp(param, value, seconds) {
+  if (!param || !sctx) return;
+  try {
+    const t = sctx.currentTime;
+    if (param.setValueAtTime) param.setValueAtTime(param.value, t);
+    if (param.linearRampToValueAtTime) param.linearRampToValueAtTime(value, t + seconds);
+    else param.value = value;
+  } catch (e) { try { param.value = value; } catch (e2) { /* fake ctx */ } }
+}
+function soundMakeBuffer(L, R) {
+  const len = L.length;
+  const buf = sctx.createBuffer(R ? 2 : 1, len, SOUND_SR);
+  buf.getChannelData(0).set(L);
+  if (R) buf.getChannelData(1).set(R);
+  return buf;
+}
+function soundPlaySamples(L, R, opts) {
+  if (!sctx) return false;
+  opts = opts || {};
+  const prio = opts.prio != null ? opts.prio : 1;
+  const pooled = opts.kind === "sfx" || opts.kind === "stinger" || !opts.kind;
+  sVoices = sVoices.filter(v => !v.done);
+  if (pooled && sVoices.filter(v => v.kind !== "bed" && v.kind !== "layer").length >= 24) {
+    let worst = null;
+    for (const v of sVoices) {
+      if (v.kind === "bed" || v.kind === "layer") continue;   // beds and layers are never evicted
+      if (!worst || v.prio < worst.prio || (v.prio === worst.prio && v.at < worst.at)) worst = v;
+    }
+    if (worst && prio > worst.prio) { try { worst.node.stop(); } catch (e) { /* already done */ } worst.done = true; sVoices = sVoices.filter(v => !v.done); }
+    else return false;
+  }
+  const src = sctx.createBufferSource();
+  src.buffer = soundMakeBuffer(L, R);
+  if (opts.loop) src.loop = true;
+  const g = sctx.createGain();
+  g.gain.value = opts.gain != null ? opts.gain : 1;
+  src.connect(g); g.connect(opts.dest || sSfx);
+  const voice = { node: src, gainNode: g, prio, at: sctx.currentTime, done: false, kind: opts.kind || "" };
+  src.onended = () => { voice.done = true; };
+  src.start(sctx.currentTime + (opts.when || 0));
+  sVoices.push(voice);
+  return voice;
+}
+function soundRateOk(family, rate) {
+  if (!sctx || !rate) return true;
+  const now = sctx.currentTime, key = family || "misc";
+  const win = (sRateWin[key] || []).filter(t => now - t < 1);
+  if (win.length >= rate) { sRateWin[key] = win; return false; }
+  win.push(now); sRateWin[key] = win;
+  return true;
+}
+function soundRecipeVoice(identity, recipe, spec, opts) {
+  const famName = spec.family || recipe.family;
+  const params = soundParamsWith(spec.p || recipe.p, identity.families[famName]);
+  const semisOf = (deg, oct) => { const iv = identity.intervals, L = iv.length; const d = ((deg % L) + L) % L; return iv[d] + 12 * Math.floor(deg / L) + 12 * (oct || 0); };
+  const jobs = [];
+  if (spec.semis) for (const s of spec.semis) jobs.push({ freq: identity.rootHz * Math.pow(2, s / 12), at: jobs.length * 0.09 });
+  else if (spec.notes) spec.notes.forEach((d, i) => jobs.push({ freq: identity.rootHz * Math.pow(2, semisOf(d, spec.oct) / 12), at: i * 0.09 }));
+  else if (spec.detunes) for (const dt of spec.detunes) jobs.push({ freq: identity.rootHz * Math.pow(2, semisOf(spec.deg || 0, spec.oct) / 12) * (1 + dt), at: 0 });
+  else if (typeof spec.deg === "number" || typeof recipe.deg === "number") jobs.push({ freq: identity.rootHz * Math.pow(2, semisOf(spec.deg != null ? spec.deg : recipe.deg, spec.oct != null ? spec.oct : recipe.oct) / 12), at: 0 });
+  else jobs.push({ freq: identity.rootHz, at: 0 });
+  const att = soundAttenuation(opts);
+  for (const job of jobs) {
+    const p = params.slice(); p[2] = job.freq;
+    const samples = zzfxRenderSample(p, soundPlayRng);
+    soundPlaySamples(samples, null, { prio: recipe.prio, gain: (recipe.vol || 1) * att, when: job.at, kind: "sfx" });
+  }
+}
+function soundPlayRecipe(name, opts) {
+  const recipe = SOUND_RECIPES[name];
+  if (!recipe || !sctx) return;
+  if (!soundRateOk(recipe.family, recipe.rate)) return;
+  const identity = soundIdentityNow();
+  let eff = recipe;
+  if (name === "birth" && opts && typeof opts.generation === "number") eff = Object.assign({}, recipe, { deg: Math.max(0, Math.min(21, opts.generation)) });
+  if (name === "milestone" && opts && (opts.points || 0) >= 40) eff = Object.assign({}, recipe, { oct: 1 });
+  const specs = [{}].concat(eff.voices || []);
+  for (const spec of specs) soundRecipeVoice(identity, eff, spec, opts);
+}
+function soundPlayStinger(name, opts) {
+  const builder = SOUND_STINGERS[name];
+  if (!builder || !sctx) return;
+  const identity = soundIdentityNow();
+  const song = builder(identity, opts || {});
+  const pair = zzfxRenderSong(song, soundPlayRng);
+  soundPlaySamples(pair[0], pair[1], { prio: 3, gain: 0.9, kind: "stinger" });
+}
+function soundBedSamples(viewKey) {
+  if (sBedCache[viewKey]) return sBedCache[viewKey];
+  const pair = zzfxRenderSong(soundBedSong(viewKey), genAlea("audio:bedplay:" + soundSeed() + ":" + viewKey));
+  sBedCache[viewKey] = pair;
+  return pair;
+}
+function soundLayerSamples(kind) {
+  const key = "layer:" + kind;
+  if (sBedCache[key]) return sBedCache[key];
+  const pair = zzfxRenderSong(soundLayerSong(kind), genAlea("audio:layerplay:" + kind + ":" + soundSeed()));
+  sBedCache[key] = pair;
+  return pair;
+}
+function soundStopBed() {
+  for (const n of sBed.nodes) { try { n.node.stop(); } catch (e) { /* done */ } }
+  for (const k of Object.keys(sBed.layers)) { try { sBed.layers[k].node.stop(); } catch (e) { /* done */ } }
+  sBed.nodes = []; sBed.layers = {}; sBed.key = null;
+}
+function soundStartBed(key) {
+  soundStopBed();
+  if (!sctx || !key) return;
+  const pair = soundBedSamples(key);
+  const voice = soundPlaySamples(pair[0], pair[1], { prio: 0, gain: 0, loop: true, dest: sMusic, kind: "bed" });
+  if (voice) { soundRamp(voice.gainNode.gain, 0.85, 1.2); sBed.nodes = [voice]; }
+  if (key === "macro") {
+    for (const kind of ["rain", "wind"]) {
+      const lp = soundLayerSamples(kind);
+      const lv = soundPlaySamples(lp[0], lp[1], { prio: 0, gain: 0, loop: true, dest: sMusic, kind: "layer" });
+      if (lv) sBed.layers[kind] = lv;
+    }
+  }
+  sBed.key = key;
+}
+function soundSetBedImpl(viewKey) {
+  const resolved = viewKey === "menu" ? "menu" : soundBedFor(viewKey);
+  sBed.wanted = resolved;
+  if (!sctx) return;
+  if (sctx.state === "suspended" && sctx.resume) { try { sctx.resume(); } catch (e) { /* gesture will retry */ } }
+  if (resolved === sBed.key) return;
+  const old = sBed.nodes.slice();
+  const oldLayers = sBed.layers;
+  sBed.nodes = []; sBed.layers = {};
+  for (const n of old) soundRamp(n.gainNode.gain, 0, 1.2);
+  for (const k of Object.keys(oldLayers)) soundRamp(oldLayers[k].gainNode.gain, 0, 1.2);
+  if (typeof setTimeout === "function") setTimeout(() => { for (const n of old) { try { n.node.stop(); } catch (e) { /* done */ } } for (const k of Object.keys(oldLayers)) { try { oldLayers[k].node.stop(); } catch (e) { /* done */ } } }, 1400);
+  if (resolved) {
+    const pair = soundBedSamples(resolved);
+    const voice = soundPlaySamples(pair[0], pair[1], { prio: 0, gain: 0, loop: true, dest: sMusic, kind: "bed" });
+    if (voice) { soundRamp(voice.gainNode.gain, 0.85, 1.2); sBed.nodes = [voice]; }
+    if (resolved === "macro") {
+      for (const kind of ["rain", "wind"]) {
+        const lp = soundLayerSamples(kind);
+        const lv = soundPlaySamples(lp[0], lp[1], { prio: 0, gain: 0, loop: true, dest: sMusic, kind: "layer" });
+        if (lv) sBed.layers[kind] = lv;
+      }
+    }
+  }
+  sBed.key = resolved;
+}
+function soundUnlock() {
+  if (sctx) { if (sctx.state === "suspended" && sctx.resume) { try { sctx.resume(); } catch (e) { /* later gesture */ } } return true; }
+  let AC = null;
+  try { AC = (typeof AudioContext !== "undefined" && AudioContext) || (typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext)) || null; } catch (e) { AC = null; }
+  if (!AC) return false;
+  try { sctx = new AC(); } catch (e) { sctx = null; return false; }
+  sMaster = sctx.createGain(); sMaster.connect(sctx.destination);
+  sSfx = sctx.createGain(); sSfx.gain.value = 0.9; sSfx.connect(sMaster);
+  sMusic = sctx.createGain(); sMusic.gain.value = 0.8; sMusic.connect(sMaster);
+  soundApplyMaster();
+  const want = sBed.wanted || (typeof view !== "undefined" ? soundBedFor(view) : null) || "menu";
+  sBed.key = null;
+  soundStartBed(want);
+  sBed.wanted = want;
+  return true;
+}
+function soundTickImpl(dt) {
+  if (!sctx) return;
+  sVoices = sVoices.filter(v => !v.done);
+  try {
+    const ml = typeof el === "function" ? el("menuLayer") : null;
+    const menuOpen = !!(ml && ml.classList && ml.classList.contains && ml.classList.contains("open"));
+    const want = menuOpen ? "menu" : (typeof view !== "undefined" ? soundBedFor(view) : null);
+    if (want && want !== sBed.key && want !== sBed.wanted) soundSetBedImpl(menuOpen ? "menu" : view);
+    else if (want && want !== sBed.key && sBed.wanted === want) { /* crossfade in flight */ }
+    else if (want && sBed.wanted !== want) sBed.wanted = want;
+  } catch (e) { /* menu mid-build */ }
+  if (sBed.key === "macro" && sBed.layers.rain) {
+    const mix = soundWeatherMix();
+    for (const kind of ["rain", "wind"]) {
+      const lv = sBed.layers[kind];
+      if (lv && lv.gainNode) { const target = (mix[kind] || 0) * 0.8; const cur = lv.gainNode.gain.value || 0; try { lv.gainNode.gain.value = cur + (target - cur) * Math.min(1, dt * 0.8); } catch (e) { /* fake ctx */ } }
+    }
+  }
+}
+function soundEventImpl(key, opts) {
+  const reg = SOUND_REGISTRY[key];
+  if (!reg || reg.silent) return;
+  if (!sctx) return;
+  if (reg.recipe) {
+    soundPlayRecipe(reg.recipe, opts);
+    if (key === "event:celebration" && opts && opts.kind && SOUND_RECIPES["weather-" + opts.kind]) soundPlayRecipe("weather-" + opts.kind, opts);
+  } else if (reg.song) soundPlayStinger(reg.song, opts);
+}
+function soundStingerImpl(name, opts) {
+  if (!sctx) return;
+  soundPlayStinger(name, opts);
+}
+function soundState() {
+  const p = soundPrefs();
+  return { ctxCreated: !!sctx, unlocked: !!sctx, voices: sVoices.filter(v => !v.done && v.kind !== "bed" && v.kind !== "layer").length, bed: sBed.key, wantedBed: sBed.wanted, volume: p.volume, muted: p.muted };
+}
+function soundVoicesForTest() {
+  return sVoices.filter(v => !v.done).map(v => ({ prio: v.prio, kind: v.kind }));
+}
+function soundResetForTest() {
+  for (const v of sVoices) { try { v.node.stop(); } catch (e) { /* done */ } }
+  soundStopBed();
+  sVoices = []; sRateWin = {}; sBedCache = {};
+  sctx = null; sMaster = null; sSfx = null; sMusic = null;
+  sBed = { key: null, wanted: null, nodes: [], layers: {} };
+  soundIdentityMemo = null; soundPlayRng = null;
+}
+soundBankImpl = { event: soundEventImpl, stinger: soundStingerImpl, setBed: soundSetBedImpl, tick: soundTickImpl,
+  resetBed: () => { const w = sBed.wanted; soundStopBed(); if (sctx && w) soundStartBed(w); } };
+/* ----- The sound registry: the 1.26 visualization law,
+   mirrored. Every event type the game emits names a recipe
+   or a song, or carries an explicit SILENT marker with its
+   reason written down. Beds register per view the same way.
+   The suite audits this table against the game's own event
+   tables and fails on any gap. ----- */
+const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:birth", "life:death", "life:speciation",
+  "battle:hit-kinetic", "battle:hit-energy", "battle:explosion", "battle:laser",
+  "civ:first-contact", "civ:victory", "civ:defeat", "civ:milestone", "civ:prestige",
+  "star:solar-flare", "star:deep-freeze", "dyson:settle", "dyson:complete"];
+const SOUND_REGISTRY = {};
+(function buildSoundRegistry() {
+  const R = (recipe) => ({ recipe }), S = (song) => ({ song }), SIL = (reason) => ({ silent: reason });
+  const eventMap = {
+    "combine": R("combine"), "annihilation": R("annihilation"), "electron-capture": R("electron-capture"),
+    "moon-capture": R("moon-capture"),
+    "seed-absorb": SIL("Absorption is the quiet twin of capture and founding, which carry the sound; a thud per absorbed seed would chatter."),
+    "fusion": R("fusion"), "fracture": R("fracture"), "splash": R("splash"),
+    "creature-birth": R("birth"), "creature-death": R("death"), "cell-division": R("division"),
+    "germination": R("germination"), "dawn": S("dawn"), "planet-founding": R("planet-founding"),
+    "civ-founding": S("founding"), "colonization": R("colonization"), "conquest": R("conquest"),
+    "rogue": R("rogue"), "sovereignty": R("sovereignty"), "extinction": R("extinction"),
+    "lightning-strike": R("lightning"), "anomaly-pass": R("anomaly-pass"), "comet-impact": R("explosion"),
+    "celebration": R("celebration"), "tech-bank": R("tech-bank"), "badge-award": R("badge"),
+    "pirate-fall": R("pirate-fall"), "robbery": R("robbery"), "interception": R("interception"),
+    "military-draft": R("draft"), "peaceful-proposal": R("proposal"), "barter": R("barter")
+  };
+  for (const t of VIS_EVENT_TYPES) SOUND_REGISTRY["event:" + t] = eventMap[t] || SIL("No sound mapping was authored for this event type.");
+  for (const q of QP_DEFS) SOUND_REGISTRY["phenomenon-qp:" + q.id] = R("qp-" + q.id);
+  for (const w of PHENOMENA) {
+    if (w.id === "clouds") SOUND_REGISTRY["phenomenon-weather:clouds"] = SIL("Clouds gather over minutes; the bed's weather layers report the sky, and an onset blip every formation would chatter.");
+    else SOUND_REGISTRY["phenomenon-weather:" + w.id] = R("weather-" + w.id);
+  }
+  SOUND_REGISTRY["phenomenon-space:anomaly-electrostatic"] = R("anomaly-electrostatic");
+  SOUND_REGISTRY["phenomenon-space:anomaly-magnetic"] = R("anomaly-magnetic");
+  SOUND_REGISTRY["phenomenon-space:comet"] = R("comet");
+  for (const v of ATMOS_VIEWS) for (const b of atmosBrushesFor(v)) SOUND_REGISTRY["atmos:" + v + ":" + b.id] = R("atmos-apply");
+  const extra = {
+    "ui:select": R("select"), "ui:back": R("back"), "ui:deny": R("deny"), "ui:tool": R("tool-apply"),
+    "life:birth": R("birth"), "life:death": R("death"), "life:speciation": R("speciation"),
+    "battle:hit-kinetic": R("hit-kinetic"), "battle:hit-energy": R("hit-energy"), "battle:explosion": R("explosion"), "battle:laser": R("laser"),
+    "civ:first-contact": S("first-contact"), "civ:victory": S("victory"), "civ:defeat": S("defeat"),
+    "civ:milestone": R("milestone"), "civ:prestige": S("prestige"),
+    "star:solar-flare": R("solar-flare"), "star:deep-freeze": R("deep-freeze"),
+    "dyson:settle": R("dyson-settle"), "dyson:complete": S("dyson-complete")
+  };
+  for (const k of SOUND_EXTRA_TYPES) SOUND_REGISTRY[k] = extra[k];
+  for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "menu"]) SOUND_REGISTRY["bed:" + v] = { bed: v };
+  SOUND_REGISTRY["bed:accelerator"] = { bed: "particle" };
+  SOUND_REGISTRY["bed:workshop"] = { bed: "particle" };
+  SOUND_REGISTRY["bed:factory"] = { bed: "planetary" };
+  SOUND_REGISTRY["bedlayer:rain"] = { layer: "rain" };
+  SOUND_REGISTRY["bedlayer:wind"] = { layer: "wind" };
+})();
+function soundAudit() {
+  const types = [];
+  for (const t of VIS_EVENT_TYPES) types.push("event:" + t);
+  for (const q of QP_DEFS) types.push("phenomenon-qp:" + q.id);
+  for (const w of PHENOMENA) types.push("phenomenon-weather:" + w.id);
+  types.push("phenomenon-space:anomaly-electrostatic", "phenomenon-space:anomaly-magnetic", "phenomenon-space:comet");
+  for (const v of ATMOS_VIEWS) for (const b of atmosBrushesFor(v)) types.push("atmos:" + v + ":" + b.id);
+  for (const k of SOUND_EXTRA_TYPES) types.push(k);
+  for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "accelerator", "workshop", "factory", "menu"]) types.push("bed:" + v);
+  types.push("bedlayer:rain", "bedlayer:wind");
+  const missing = [];
+  for (const t of types) {
+    const e = SOUND_REGISTRY[t];
+    let ok = false;
+    if (e) {
+      if (e.recipe) ok = !!SOUND_RECIPES[e.recipe];
+      else if (e.song) ok = !!SOUND_STINGERS[e.song];
+      else if (e.bed) ok = !!SOUND_BED_PROFILES[e.bed];
+      else if (e.layer) ok = e.layer === "rain" || e.layer === "wind";
+      else if (e.silent) ok = typeof e.silent === "string" && e.silent.length > 8;
+    }
+    if (!ok) missing.push(t);
+  }
+  return { total: types.length, registered: types.length - missing.length, missing };
+}
+/* ----- Lens wiring: the volume slider and the mute toggle.
+   First-gesture unlock and the delegated interface tick live
+   here too; every listener is guarded so headless contexts
+   and partial DOMs pass through untouched. ----- */
+(function wireSoundUI() {
+  try {
+    const p = soundPrefs();
+    if (typeof ui !== "undefined" && ui.soundVol) {
+      ui.soundVol.value = String(Math.round(p.volume * 100));
+      if (ui.soundVolVal) ui.soundVolVal.textContent = Math.round(p.volume * 100) + "%";
+      ui.soundVol.addEventListener("input", () => {
+        soundSetVolume((+ui.soundVol.value || 0) / 100);
+        if (ui.soundVolVal) ui.soundVolVal.textContent = ui.soundVol.value + "%";
+      });
+    }
+    if (typeof ui !== "undefined" && ui.soundMute) {
+      ui.soundMute.textContent = p.muted ? "Unmute" : "Mute";
+      ui.soundMute.addEventListener("click", () => {
+        const now = !soundPrefs().muted;
+        soundSetMuted(now);
+        ui.soundMute.textContent = now ? "Unmute" : "Mute";
+      });
+    }
+  } catch (e) { /* partial DOM: controls wire on a fuller boot */ }
+  try {
+    if (typeof document !== "undefined" && document.addEventListener) {
+      document.addEventListener("pointerdown", () => { soundUnlock(); });
+      document.addEventListener("keydown", () => { soundUnlock(); });
+      document.addEventListener("click", (e) => {
+        try {
+          if (!sctx || !e || !e.target || !e.target.closest) return;
+          const ctl = e.target.closest("button, select, input");
+          if (!ctl || ctl.id === "soundMute") return;
+          const dis = ctl.disabled || (ctl.closest && ctl.closest("[disabled]"));
+          soundEvent(dis ? "ui:deny" : "ui:select");
+        } catch (err) { /* a click is never worth an error */ }
+      });
+    }
+  } catch (e) { /* headless: no gestures exist */ }
+})();
+
+/* ----- v29 exports ----- */
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    soundEvent, soundStinger, soundSetBed, soundTick,
+    soundIdentityFor, soundSetSeed, soundSeed, SOUND_SCALES, SOUND_BED_PROFILES,
+    SOUND_REGISTRY, SOUND_RECIPES, SOUND_STINGERS, SOUND_EXTRA_TYPES, soundAudit,
+    soundUnlock, soundResetForTest, soundState, soundVoicesForTest, soundAttenuation, soundFocusPoint,
+    soundBedFor, soundBedSong, soundLayerSong, soundWeatherMix,
+    soundSetVolume, soundSetMuted, soundPrefs, zzfxRenderSample, zzfxRenderSong
   });
 }

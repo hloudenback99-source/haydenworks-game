@@ -376,6 +376,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <div class="cam-btns"><button id="camOut" type="button" aria-label="Zoom camera out">-</button><button id="camIn" type="button" aria-label="Zoom camera in">+</button></div></div>
     <div class="grp" id="grpQuality"><label for="qualitySel">Quality</label>
       <select id="qualitySel"><option value="auto">Auto</option><option value="hd">HD</option><option value="balanced">Balanced</option><option value="classic">Classic</option></select></div>
+    <div class="grp" id="grpSound"><label>Sound <span id="soundVolVal">80%</span></label><input type="range" id="soundVol" min="0" max="100" step="1" value="80"><button id="soundMute" type="button">Mute</button></div>
     </div>
   </div>
   <div id="toolReadout" aria-live="off"></div>
@@ -699,6 +700,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <option value="controls">Controls</option>
         <option value="toolbank">The Tool Bank</option>
         <option value="atmos">Atmos Brushes</option>
+        <option value="sound">Sound</option>
         <option value="views">The Views</option>
         <option value="materials">Materials and States</option>
         <option value="life">Life and the Chain</option>
@@ -743,6 +745,13 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <p>The <b>Brush kind</b> dropdown, beside the Tool dropdown, chooses what the Brush lays: <b>Particle</b> lays matter from the Particle Bank, as always; <b>Atmos</b> lays <i>condition</i>, never matter. Painting Atmos changes no particle count in any view; it writes into the field inside the ring, and the field's own rules carry it from there. The ring changes its dress for Atmos work: a soft field ring, wide and faint, because what you are painting is weather, not stuff. Each view keeps its own Atmos set, listed in the Atmos brush dropdown: Quantum works Field, Charge, Excitation, and Vacuum; Atomic works Heat, Cold, Ionization, and Pressure; Molecular works Catalysis, which widens the bonding window through the reaction rules, and Solvent Mist, which stirs atoms into mixing; Cellular works Warm and Cold Currents, Nutrient Bloom, and a Toxin Wash that clears poison over time; Macro works the weather itself, Warm Front, Cold Snap, Rain Seeding, Gust Front, a Pressure Dome that calms the sky it covers, and Ionized Air that calls the lightning down; Planetary works Solar Wind, a Magnetosphere Shield painted onto a world, and Atmosphere Work, which walks a world's atmosphere gently back toward its natural balance.</p>
       <p>Do not confuse Macro's <b>Gust Front</b> with the Tool Bank's <b>Gust</b> tool. The Gust tool moves matter directly: it shoves the bodies in the ring, now, with your drag's own force. A Gust Front moves no body at all; it lays a pressure pulse into the field, and the <i>wind</i> does the moving afterward, on the field's schedule, for as long as the pressure lasts. One is a hand, the other is weather.</p>
       <p>Conditions want to be seen: Macro's overlay set gains a Field overlay that tints the air by pressure and warmth, Cellular gains a Currents overlay that streaks the medium's drift, and a shielded world names its shield on its planet card for as long as the charge holds. In Story, Atmos brushes are simply part of each view, like every other feature; and note the one thing they can never do: Heat and Cold in Macro move the LOCAL field temperature only. The system Sol is the star's, and in Story the star answers to no brush.</p>
+      </div>
+      <div class="manual-section" data-manual="sound" hidden>
+      <h3>Sound</h3>
+      <p>Every world sounds like itself. When a world is born, its seed sets its music the way it sets its palette: a root note and a scale drawn from a small family of modes, a tempo band, and the timbres of four instrument families, a drone, a pluck, a pad, and a noise voice. Every melody, bed, and stinger in that world is built from that scale, so a world has a key the way it has a sky. The same seed always sings the same song; a different seed sings a different one. A civilization's fanfare is written in a key derived from its own seed, and first contact interleaves two motifs, yours in your world's key, theirs in theirs.</p>
+      <p>Life is audible as it happens. Births rise in pitch with the generation count, so a growing lineage literally climbs the scale. Deaths fall. Fusions merge two tones into a fifth. Weather arrives as noise swells under the Macro bed, and the bed itself reports the sky: rain and wind are layers in the music whose loudness follows the weather machine, the way the clouds do. Battles hit in two voices, kinetic thocks and energy zaps, with the laser's own note over them, and the sound follows the battle the camera watches. Far events are quieter events, in Macro and in Planetary both: distance is a volume.</p>
+      <p>The game is silent until you first touch it: browsers will not let a page make sound before a gesture, so the first click or keypress anywhere wakes the audio, and nothing queues up to blast you later. Events that happened in the silent time stay silent. The Lens group carries the controls: a Volume slider for the master gain and a Mute toggle that hard-zeros it. Both persist on this device with your other Lens preferences. Sound never waits on the simulation and the simulation never waits on sound: every note is fire and forget, capped at twenty-four voices, with stingers outranking world events and world events outranking interface ticks when the air gets crowded.</p>
+      <p>And the registry law that governs the visuals governs the audio too: every event type and phenomenon type in the game names either a sound or a registered, deliberate silence. Unconsidered silence is a bug here, the same as an invisible system.</p>
       </div>
       <div class="manual-section" data-manual="views" hidden>
       <h3>Cellular</h3>
@@ -834,6 +843,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>lindenmayer, an L-system engine (MIT License).</li>
         <li>tween.js, whose Easing functions (the Penner equations) drive the cinematic zoom through the game's own retargeting runner (MIT License).</li>
         <li>chroma.js, adopted for perceptual palette and ramp generation: the game's color adapter speaks its API and runs a local LCH interpolation until a faithful vendor copy of the library (BSD-3-Clause; its ColorBrewer data Apache License 2.0) can be captured, at which point it takes over with no call-site changes.</li>
+        <li>ZzFX, a tiny sound effect synthesizer by Frank Force (MIT License), whose twenty-parameter recipe format this game's sound bank speaks.</li>
+        <li>ZzFXM, a tiny tracker music renderer by Keith Clark (MIT License), whose song format (instruments, patterns, sequence, tempo) this game's beds and stingers are written in. As with chroma.js, the published source of both audio libraries reached this workspace only in corrupted captures, so no upstream code ships: the engine behind the game's audio adapter is the game's own, written to their documented formats, and a faithful vendor copy can take over later with no call-site changes.</li>
       </ul>
       <p>The game's design owes debts it cannot repay in license text: to The Powder Toy, Powder Game, Noita, Terraria, Spore, No Man's Sky, Galactic Civilizations IV, and Hades' Star, whose systems taught this one how to be a universe. Their art and code are theirs; what was taken was understanding.</p>
       </div>
@@ -860,7 +871,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.27.0-atmos1",
+    version: "1.28.0-sound1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -874,6 +885,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.27.0-atmos1"></script>
+<script src="game.js?v=1.28.0-sound1"></script>
 </body>
 </html>
