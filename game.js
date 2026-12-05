@@ -4046,7 +4046,10 @@ function drinkFromPool(c, pool, roll) {
   return result;
 }
 function hurtCreature(c, dmg, deaths) {
-  c.health -= dmg;
+  // Symbiote vigor (v38): a creature of a symbiote world
+  // takes its wounds lighter, by the named health factor.
+  const vigor = creatureVigor();
+  c.health -= dmg / (vigor ? vigor.health : 1);
   if (c.health <= 0 && !deaths.includes(c)) deaths.push(c);
 }
 /* Two fed adults of one species meet: a child with a mixed genome.
@@ -4171,7 +4174,10 @@ function moveToward(c, tx, dt, speedMul) {
     if (c._wp.length) tx = c._wp[0].x; else c._wp = null;
   }
   const dx = tx - c.x;
-  const sp = c.genome.speed * (speedMul || 1) * snowSpeedFactor(weather ? weather.snowCover : 0);
+  // Symbiote vigor (v38): the living scene's world reads its
+  // civ's findings through the one helper.
+  const vigor = creatureVigor();
+  const sp = c.genome.speed * (speedMul || 1) * snowSpeedFactor(weather ? weather.snowCover : 0) * (vigor ? vigor.speed : 1);
   if (Math.abs(dx) > 4) {
     c.dir = dx > 0 ? 1 : -1;
     c.x += Math.sign(dx) * Math.min(Math.abs(dx), sp * dt);
@@ -4317,6 +4323,9 @@ function actCreature(c, dt, deaths) {
 }
 function stepCreatures(dt) {
   const deaths = [];
+  // Symbiote vigor (v38): read once for the whole living
+  // scene, whose world is the current Macro world.
+  const symVigor = creatureVigor();
   for (const c of [...creatures]) {
     if (!creatures.includes(c)) continue;
     // Sentients (v13) run on their own pass: stepSentients.
@@ -4335,7 +4344,7 @@ function stepCreatures(dt) {
       const hardy = c.niche === "hardy";
       const needAt = hardy ? 25 : 50;
       if (c.food > needAt && c.water > needAt && c.sickT <= 0)
-        c.health = Math.min(100, c.health + 0.02 * dt * (hardy ? NICHE_PROFILES.hardy.regenMul : 1));
+        c.health = Math.min(100, c.health + 0.02 * dt * (hardy ? NICHE_PROFILES.hardy.regenMul : 1) * (symVigor ? symVigor.regen : 1));
     }
     if (c.health <= 0 || c.ageSec > (c.genome.lifespan || 360)) { deaths.push(c); continue; }
     if (c.burrowed) {
@@ -5841,11 +5850,18 @@ function planetEnergy(planetId, civ) {
   // same factored value the civ card prints.
   const fGen = findingsTerms(civ).energyGen;
   if (fGen) for (const k of Object.keys(sources)) sources[k] *= (1 + fGen);
+  // Reactors (v38): a banked Fuel Rod Assembly is a working
+  // reactor, and the pattern replicates to every world the
+  // civ holds: a named source of its own, scaled by the
+  // banked score, read after the findings lift and before
+  // any halt, so a halted world reads zero here too.
+  const rodBank = civ.tech && civ.tech.bank ? civ.tech.bank["fuel-rod"] : null;
+  if (rodBank) sources.reactor = Math.round((rodBank.score || 0) * NUCLEAR_RULES.reactorGenPerScore * 10) / 10;
   // A Military Draft or a Peaceful Proposal (v27) halts this
   // world's energy production for its revolution: every
   // source reads zero while the halt stands.
   if (energyHalted(civ, planetId)) for (const k of Object.keys(sources)) sources[k] = 0;
-  const gen = sources.solar + sources.biomass + sources.geothermal + sources.fusion + sources.orbital + sources.stellar;
+  const gen = Object.keys(sources).reduce((s, k) => s + sources[k], 0);
   const isHome = planetId === civ.homePlanetId;
   const col = isHome ? null : civ.colonies.find(c => c.planetId === planetId);
   const pop = isHome ? civ.pop : (col ? col.pop : 0);
@@ -5943,6 +5959,9 @@ function energyLineHTML(civ) {
   return "<div class='ms'>Energy: generation " + Math.round(e.gen) + " - demand " + Math.round(e.demand) +
     " - balance " + (e.balance >= 0 ? "+" : "") + Math.round(e.balance) + " - stored " + Math.round(civ.energyStored || 0) +
     " - class: <b>" + energyClassLabel(e.gen) + "</b></div>" +
+    (civ.tech && civ.tech.bank && civ.tech.bank["fuel-rod"]
+      ? "<div class='ms'>Reactors: the banked Fuel Rod Assembly (" + civ.tech.bank["fuel-rod"].score +
+        ") burns on every held world, a reactor term in each world's generation.</div>" : "") +
     (parts ? "<div class='ms'>Infrastructure (used/capacity): " + parts + "</div>" : "") +
     (civ.energyStalled ? "<div class='ms'>The launch program waits: stored energy is below the " + ENERGY_RULES.launchThreshold + " the First Orbit attempts need.</div>" : "");
 }
@@ -6262,6 +6281,10 @@ function settleCivRevolution(civ) {
   if (civ.tradeIncome > 0) drift += 1.5;
   // Disease pressure in the home medium sours the year (v33).
   drift += homeTerms.diseaseCompliance;
+  // Findings speak to the mood directly (v38): a hardy
+  // strain steadies a people, a live vice unsettles one,
+  // through the same factored compliance term.
+  drift += fTerms.compliance;
   // A burning pandemic sours it further (v37).
   if (homePand) drift -= homePand.complianceSag;
   civ.compliance = drakeClamp100(civ.compliance + drift + energy.complianceDelta);
@@ -6978,6 +7001,13 @@ function maybeGoRogue(civ, colony, roll) {
     civ.genomeRef, currentRev(colony.planetId));
   rogue.pop = colony.pop; rogue.lastTotal = colony.pop;
   transferInfra(civ, rogue, colony.planetId);   // a rogue keeps its world's buildings (v16)
+  // Keystones ride with the world they were won on (v38):
+  // a breakaway inherits the parent's keystone findings
+  // whose home is the very world it now holds, and no
+  // others. Standard findings never transfer; the parent
+  // keeps its badges, as honors stay where they were earned.
+  if (Array.isArray(civ.findings)) for (const f of civ.findings)
+    if (f && f.tier === "keystone" && f.planetId === colony.planetId) rogue.findings.push(Object.assign({}, f));
   rogue.stage = Math.max(2, civ.stage - 1);
   rogue.compliance = Math.max(20, civ.compliance - 15);
   rogue.rogue = true; rogue.parentCivId = civ.id;
@@ -7092,10 +7122,14 @@ function conquestStrengths(civ, targetId, roll) {
   // side's strength (v23): each factor is exactly 1 until the
   // bank or the Factory gives it something to read.
   const atk = securityPop(civ) * orderSecMult(civ) * Math.max(1, civ.warTier) * (0.7 + civ.fortitude / 100) * (0.9 + r * 0.2)
-    * weaponDamageFactor(civ) * factoryWarFactor(civ) * deviceTargetingFactor(civ);
+    * weaponDamageFactor(civ) * factoryWarFactor(civ) * deviceTargetingFactor(civ) * nuclearArmamentFactor(civ);
   let def = 0;
   if (defender) def = securityPop(defender) * orderSecMult(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2)
-    * weaponDamageFactor(defender) * factoryWarFactor(defender) * deviceTargetingFactor(defender);
+    * weaponDamageFactor(defender) * factoryWarFactor(defender) * deviceTargetingFactor(defender)
+    // Nuclear armament and deterrence (v38): a nuclear
+    // defender at tier 2 or better is weighed heavier in
+    // every attacker's council, by both named factors.
+    * nuclearArmamentFactor(defender) * nuclearDeterrenceFactor(defender);
   const recapture = !!(defender && defender.breakaway && !defender.sovereign && defender.parentCivId === civ.id);
   if (recapture) def *= BREAKAWAY_RULES.recaptureDefMult;
   return { atk, def, defender, recapture };
@@ -7706,7 +7740,10 @@ function drakeFactorsHTML(civ) {
     // Emergence (v37): the civ's findings and the pandemics
     // on its worlds, factored by the same helpers the
     // settlement reads, printed in the same family.
-    findingsHTML(civ) + pandemicCivHTML(civ);
+    findingsHTML(civ) + pandemicCivHTML(civ) +
+    // Deep discoveries (v38): the keystones stand on their
+    // own line, in their own styling, after the findings.
+    keystonesHTML(civ);
 }
 function drakePanelHTML(planetId) {
   const rec = findWorld(planetId);
@@ -7751,6 +7788,8 @@ function drakePanelHTML(planetId) {
     h += "<div class='ms' style='color:#ff8f7a'>On the path to extinction: compliance is failing, the working population thins, and births slow. Feed their world, their trade, and their sky.</div>";
   }
   if (civ.warTier > 0) h += "<div class='ms'>Weapons of War: <b>" + WAR_TIERS[civ.warTier] + "</b> (tier " + civ.warTier + " of 4)</div>";
+  // The deterrent, named on the military line (v38).
+  if (nuclearArmed(civ)) h += "<div class='ms'>Nuclear deterrent: this banner's warships burn nuclear fire, and every attacker's council weighs it at " + NUCLEAR_RULES.deterrence + "x before sailing.</div>";
   if (civ.colonies.length) h += "<div class='ms'>Colonies: " + civ.colonies.map(c => worldName(c.planetId) + " (" + c.pop + ")").join(", ") + "</div>";
   if (civ.designs) {
     const lang = civ.designs.language;
@@ -7804,7 +7843,8 @@ function civCardHTML(planetId) {
   if (civ.compliance < 25 || civ.negGrowthRevs >= 2)
     h += "<div class='card-warn'>On the path to extinction: compliance is failing, the working population thins, and births slow. Feed their world, their trade, and their sky.</div>";
   h += discHTML("civ-econ", "Economy and Energy", drakeFactorsHTML(civ) + energyLineHTML(civ) + dysonLineHTML(civ) +
-    (civ.warTier > 0 ? "<div class='ms'>Weapons of War: <b>" + WAR_TIERS[civ.warTier] + "</b> (tier " + civ.warTier + " of 4)</div>" : ""));
+    (civ.warTier > 0 ? "<div class='ms'>Weapons of War: <b>" + WAR_TIERS[civ.warTier] + "</b> (tier " + civ.warTier + " of 4)</div>" : "") +
+    (nuclearArmed(civ) ? "<div class='ms'>Nuclear deterrent: this banner's warships burn nuclear fire, and every attacker's council weighs it at " + NUCLEAR_RULES.deterrence + "x before sailing.</div>" : ""));
   const facAv = factoryAvailability(civ);
   h += discHTML("civ-tech", "Tech and the Cov'Tech Bank", techLineHTML(planetId) +
     "<div class='ms'>Auto-manage Tech Bank: <b>" + (techAutoEnabled(civ) ? "On" : "Off") + "</b> " +
@@ -7902,7 +7942,8 @@ const BADGES = [
   { id: "ultimate-loyalty", name: "Ultimate Loyalty", desc: "Held one Chaos & Order way for five whole revolutions, and the way became prestige: Governed, or Guided." },
   { id: "military-prestige", name: "Military Prestige", desc: "A Governed civilization raised its first Military Draft: a world's people, taken up with pride." },
   { id: "power-through-peace", name: "Power Through Peace", desc: "A Guided civilization completed a Peaceful Proposal, win or lose: a revolution spent unarmed on purpose." },
-  { id: "plague-survivor", name: "Plague Survivor", desc: "Lived on a world through the whole course of a pandemic, and was still standing when it ended." }
+  { id: "plague-survivor", name: "Plague Survivor", desc: "Lived on a world through the whole course of a pandemic, and was still standing when it ended." },
+  { id: "nuclear-energy", name: "Nuclear Energy", desc: "Catalogued the Nuclear Energy keystone: fission notables on its own world, read all the way down to fire." }
 ];
 const BADGE_BY_ID = {};
 for (const b of BADGES) BADGE_BY_ID[b.id] = b;
@@ -10664,7 +10705,7 @@ function freshStackLedger(p) {
     // entry carries its standing count, the revolution it
     // was first recorded, whether it predates any colony on
     // the world, and who catalogued it, if anyone has.
-    notables: { compounds: {}, elements: {}, phenomena: {} },
+    notables: { compounds: {}, elements: {}, phenomena: {}, strains: {} },
     invasives: [], lastInvasive: null,
     pandemic: null, pandemicHistory: [], pandemicStepRev: -1 };
 }
@@ -10973,6 +11014,27 @@ function computeStackLedger(planetId) {
     L.bio.chains = groupSizes.length;
     L.bio.chainLen = groupSizes.length ? Math.max(...groupSizes) : 0;
     L.bio.score = clamp01(0.45 * Math.min(1, L.bio.cells / 20) + 0.25 * Math.min(1, L.bio.lineages / 6) + 0.30 * Math.min(1, L.bio.chainLen / 12));
+    // Strain notables (v38): the beneficial biology a census
+    // can register. A rich photosynthetic bloom (the
+    // gardener bacteria standing at a third or more of the
+    // water's bacteria, at least four strong), a chain
+    // lineage of five or more bound cells, and a hardy
+    // lineage (six or more living cells of one line). The
+    // toxic trait is excluded by construction: only the
+    // photosynthetic share is read, and toxic bacteria are
+    // never cells of a chain or a lineage.
+    const photoN = bact.filter(b => b.trait === "photosynthetic").length;
+    if (photoN >= 4 && bact.length >= 4 && photoN / bact.length >= 1 / 3)
+      noteNotable(L, planetId, "strains", "photosynthetic-bloom", "Photosynthetic Bloom", photoN, false);
+    const longChains = groupSizes.filter(n => n >= 5);
+    if (longChains.length)
+      noteNotable(L, planetId, "strains", "great-chain", "The Great Chain", Math.max(...longChains), false);
+    const lineageCounts = {};
+    for (const c of cs) if (c.lineage) lineageCounts[c.lineage] = (lineageCounts[c.lineage] || 0) + 1;
+    let hardyN = 0;
+    for (const k of Object.keys(lineageCounts)) hardyN = Math.max(hardyN, lineageCounts[k]);
+    if (hardyN >= 6)
+      noteNotable(L, planetId, "strains", "hardy-lineage", "The Hardy Lineage", hardyN, false);
     let toxinLoad = 0, exposed = 0;
     for (const t of tx) toxinLoad += (t.strength || 1);
     if (cs.length && tx.length) for (const c of cs) if (tx.some(t => Math.hypot(c.x - t.x, c.y - t.y) < (t.r || 16) + (c.r || 8))) exposed++;
@@ -11037,6 +11099,12 @@ function computeStackLedger(planetId) {
     if (ion !== null) L.rad.ionization = clamp01(ion);
     L.rad.score = clamp01(0.5 * L.rad.excitation + 0.35 * L.rad.ionization + 0.15 * Math.min(1, L.rad.phenomena / 3));
   }
+  // The reactor tithe (v38): while a nuclear civilization
+  // holds this world as its home and its Fuel Rod Assembly
+  // stands banked, the radiation ledger carries a small
+  // standing increment, and the world's own radiation terms
+  // press back on the civ exactly as any hot field does.
+  if (nuclearRadiationNote(planetId)) L.rad.score = clamp01(L.rad.score + NUCLEAR_RULES.radIncrement);
   return L;
 }
 /* Refresh a world's ledger from its scenes. The current stack
@@ -11217,16 +11285,19 @@ function worldDataHTML(planetId) {
     (L.disease.spike > 0.01 ? ", plus a fresh disease spike " + pct(L.disease.spike) + " still working through the medium" : "");
   const chemLine = L.chem.diversity + " compounds known, oxygen share " + pct(L.chem.oxygen) + ", toxin share " + pct(L.chem.toxinShare);
   const radLine = "field excitation " + pct(L.rad.excitation) + ", ionization " + pct(L.rad.ionization) +
-    (L.rad.phenomena ? ", " + Math.round(L.rad.phenomena * 10) / 10 + " recent sky events" : "");
+    (L.rad.phenomena ? ", " + Math.round(L.rad.phenomena * 10) / 10 + " recent sky events" : "") +
+    // The reactor tithe, named where it lands (v38).
+    (nuclearRadiationNote(planetId) ? ", plus the standing heat of banked reactors (+" + Math.round(NUCLEAR_RULES.radIncrement * 100) + " points)" : "");
   // Notables (v37): counts by kind only. The unfound are
   // never named here, on any world; a civilization's own
   // findings live on its card, not on the planet's.
-  const nb = L.notables || { compounds: {}, elements: {}, phenomena: {} };
-  const unfound = { compounds: 0, elements: 0, phenomena: 0 };
+  const nb = L.notables || { compounds: {}, elements: {}, phenomena: {}, strains: {} };
+  const unfound = { compounds: 0, elements: 0, phenomena: 0, strains: 0 };
   for (const kind of Object.keys(unfound))
     for (const id of Object.keys(nb[kind] || {})) if (!nb[kind][id].foundBy) unfound[kind]++;
   const notablesLine = "<div class='ms'><b>Notables</b> - waiting in the matter of this world: " +
-    unfound.compounds + " compounds, " + unfound.elements + " elements, " + unfound.phenomena + " phenomena, none of them catalogued yet.</div>";
+    unfound.compounds + " compounds, " + unfound.elements + " elements, " + unfound.phenomena + " phenomena, " +
+    unfound.strains + " strains, none of them catalogued yet.</div>";
   const invasiveLines = (L.invasives || []).map(iv =>
     "<div class='ms'><b>Invasive</b> - " + iv.name + ", released here from " + worldName(iv.origin) + " in revolution " + iv.atRev + ". Its line runs in this medium now.</div>").join("");
   const burnedLine = (L.pandemicHistory || []).some(h => h.preColonial)
@@ -11366,19 +11437,52 @@ const FINDING_EFFECTS = {
   "phenomenon:flare": { effect: "research", value: 0.03, label: "Storm astronomy" },
   "phenomenon:anomaly": { effect: "research", value: 0.04, label: "Anomaly charts" },
   "phenomenon:comet": { effect: "trade", value: 0.03, label: "The comet roads" },
-  "legacy:plague-resistance": { effect: "diseaseResist", value: 0.30, label: "Hard-won immunity" }
+  "legacy:plague-resistance": { effect: "diseaseResist", value: 0.30, label: "Hard-won immunity" },
+  // Beneficial biology (v38): the strains a Cellular census
+  // can register. These carry term bundles rather than one
+  // effect, because a strain works on a civilization in
+  // more than one way at once.
+  "strain:photosynthetic-bloom": { fname: "Panacea Strain", label: "The green cure",
+    terms: { diseaseResist: 0.40, outbreakLift: 0.12 } },
+  "strain:great-chain": { fname: "Symbiote", label: "The willing flesh",
+    terms: { symbiote: 1 } },
+  "strain:hardy-lineage": { fname: "Hardy Strain", label: "The line that endures",
+    terms: { growth: 0.4, compliance: 1 } }
 };
 const FINDING_FALLBACKS = {
   compound: { effect: "production", value: 0.03, label: "A useful compound" },
   element: { effect: "trade", value: 0.03, label: "A rare metal" },
   phenomenon: { effect: "research", value: 0.03, label: "A witnessed wonder" },
-  legacy: { effect: "diseaseResist", value: 0.20, label: "Hard-won immunity" }
+  legacy: { effect: "diseaseResist", value: 0.20, label: "Hard-won immunity" },
+  strain: { effect: "growth", value: 0.2, label: "A living strain" }
 };
 const FINDING_CAPS = { production: 0.5, research: 0.5, energyGen: 0.6, trade: 0.5, growth: 1.5, storage: 0.75 };
 function findingSpecFor(kind, id) {
   return FINDING_EFFECTS[kind + ":" + id] || FINDING_FALLBACKS[kind] || FINDING_FALLBACKS.compound;
 }
+/* One term of a term bundle, in words (v38). */
+function findingTermText(k, v) {
+  const pct = x => (x >= 0 ? "+" : "") + Math.round(x * 100) + "%";
+  switch (k) {
+    case "production": return "production " + pct(v);
+    case "research": return "research production " + pct(v);
+    case "energyGen": return "energy generation " + pct(v);
+    case "trade": return "trade income " + pct(v);
+    case "storage": return "energy storage " + pct(v);
+    case "growth": return "growth " + (v >= 0 ? "+" : "") + (Math.round(v * 100) / 100) + " per settlement";
+    case "diseaseResist": return "disease resistance " + Math.round(v * 100) + "%";
+    case "compliance": return "compliance " + (v >= 0 ? "+" : "") + (Math.round(v * 10) / 10) + " per settlement";
+    case "outbreakLift": return "outbreak threshold +" + Math.round(v * 100) + " points";
+    case "symbiote": return "creature vigor: speed and recovery up on its worlds";
+    case "vice": return "the vice takes hold";
+    default: return k;
+  }
+}
 function findingEffectText(f) {
+  if (f && f.terms) {
+    const parts = Object.keys(f.terms).map(k => findingTermText(k, f.terms[k]));
+    return parts.join("; ") + (f.cured ? "; cured, and only history now" : "");
+  }
   const v = f.value || 0;
   switch (f.effect) {
     case "energyGen": return "energy generation +" + Math.round(v * 100) + "%";
@@ -11405,9 +11509,11 @@ function phenomenonDisplayName(id) {
    means, and it never changes afterward. */
 function noteNotable(L, planetId, kind, id, name, count, add) {
   if (!L || !id) return null;
-  if (!L.notables) L.notables = { compounds: {}, elements: {}, phenomena: {} };
+  if (!L.notables) L.notables = { compounds: {}, elements: {}, phenomena: {}, strains: {} };
+  // A book a kind names is opened on first use (v38: the
+  // strains book postdates the first ledgers ever written).
+  if (!L.notables[kind]) L.notables[kind] = {};
   const book = L.notables[kind];
-  if (!book) return null;
   let e = book[id];
   if (!e) {
     e = book[id] = { count: 0, name: name || id, firstRev: currentRev(planetId),
@@ -11420,7 +11526,7 @@ function noteNotable(L, planetId, kind, id, name, count, add) {
 }
 function notablesOf(planetId) {
   const L = stackLedger(planetId);
-  if (!L.notables) L.notables = { compounds: {}, elements: {}, phenomena: {} };
+  if (!L.notables) L.notables = { compounds: {}, elements: {}, phenomena: {}, strains: {} };
   return L.notables;
 }
 /* The effective disease score: the ledger's own blend
@@ -11469,16 +11575,34 @@ function monopolyElements(civ) {
   return out;
 }
 function findingsTerms(civ) {
-  const out = { production: 0, research: 0, energyGen: 0, trade: 0, growth: 0, storage: 0, diseaseResist: 0, monopolies: [] };
+  const out = { production: 0, research: 0, energyGen: 0, trade: 0, growth: 0, storage: 0, diseaseResist: 0, monopolies: [],
+    compliance: 0, outbreakLift: 0, symbiote: false, vice: false };
   if (!civ || !Array.isArray(civ.findings)) return out;
   let resistKeep = 1;
   for (const f of civ.findings) {
     if (!f) continue;
+    // A cured finding (v38: only a cured vice is ever
+    // marked) keeps its place in the record and pays
+    // nothing, in either direction, ever again.
+    if (f.cured) continue;
     if (f.effect === "diseaseResist") resistKeep *= (1 - Math.min(0.75, f.value || 0));
     else if (Object.prototype.hasOwnProperty.call(FINDING_CAPS, f.effect)) out[f.effect] += f.value || 0;
+    // Term bundles (v38): strains and the valence compounds
+    // work through several channels at once.
+    if (f.terms) for (const k of Object.keys(f.terms)) {
+      const v = f.terms[k] || 0;
+      if (k === "diseaseResist") resistKeep *= (1 - Math.min(0.75, v));
+      else if (k === "symbiote") { if (v) out.symbiote = true; }
+      else if (k === "vice") { if (v) out.vice = true; }
+      else if (k === "outbreakLift") out.outbreakLift += v;
+      else if (k === "compliance") out.compliance += v;
+      else if (Object.prototype.hasOwnProperty.call(FINDING_CAPS, k)) out[k] += v;
+    }
   }
   for (const k of Object.keys(FINDING_CAPS)) out[k] = Math.min(FINDING_CAPS[k], out[k]);
   out.diseaseResist = Math.min(0.75, 1 - resistKeep);
+  out.compliance = Math.max(-3, Math.min(3, out.compliance));
+  out.outbreakLift = Math.min(0.25, Math.max(0, out.outbreakLift));
   out.monopolies = monopolyElements(civ);
   out.trade = Math.min(0.7, out.trade + Math.min(MONOPOLY_TRADE_CAP, out.monopolies.length * MONOPOLY_TRADE_BONUS));
   return out;
@@ -11495,6 +11619,149 @@ function findingsHTML(civ) {
   return lines.join("");
 }
 
+/* ---------- Deep discoveries (v38): keystones, valence ---------- */
+/* A finding is standard (v37: a named stat term) or a
+   KEYSTONE: a discovery that unlocks a family of content
+   rather than paying a term. Keystones are catalogued from
+   a specific notable class on the civ's own planet through
+   the same settlement discovery roll, with keystones checked
+   first when their prerequisites stand; they are recorded
+   on the civ like other findings, with tier "keystone";
+   they render on their own line of the civ card; and every
+   gated system consults the one predicate, hasKeystone.
+   A keystone is per-civ and permanent while the civ lives.
+   A breakaway inherits the parent civ's keystones only for
+   the world it holds as its home: the knowledge was won
+   there, so it rides with that world (see maybeGoRogue). */
+const KEYSTONE_DEFS = {
+  nuclear: { id: "nuclear", name: "Nuclear Energy", badge: "nuclear-energy" }
+};
+/* The fission notables: uranium or plutonium standing in a
+   world's Atomic census (the v37 element book), or a
+   witnessed fission-class phenomenon. The game's phenomenon
+   tables hold exactly one fission-class event: the Decay
+   Event of the quantum layer, a heavy nucleus coming apart,
+   which is the same physics the actinides live by (the
+   Filling Pass already decays plutonium into uranium with a
+   helium flash). FISSION_PHENOMENA is that set, named. */
+const FISSION_ELEMENTS = ["U", "Pu"];
+const FISSION_PHENOMENA = ["decay"];
+const NUCLEAR_RULES = { reactorGenPerScore: 0.35, radIncrement: 0.06,
+  shipSpeed: 1.15, shipEndurance: 1.35, armament: 1.30, deterrence: 1.25,
+  glowColor: "#5cff9d" };
+/* Two-edged chemistry: the stimulant class is nitrous oxide,
+   the laughing gas of the game's own compound library
+   (KNOWN_MOLECULES), the one compound in the library whose
+   flavor is a euphoriant lift. Cataloguing it rolls the
+   valence on the sim's seeded stream: the bright draught or
+   the bright hunger, named honestly either way. */
+const STIMULANT_COMPOUNDS = new Set(["N2O"]);
+const VALENCE_RULES = { vigorChance: 0.55, crimGrowth: 2.0,
+  vigorTerms: { production: 0.08, growth: 0.3 },
+  viceTerms: { trade: 0.12, compliance: -1.5, growth: -0.4, vice: 1 } };
+const SYMBIOTE_RULES = { speed: 1.12, regen: 1.5, health: 1.25 };
+
+function hasKeystone(civ, id) {
+  return !!(civ && Array.isArray(civ.findings) &&
+    civ.findings.some(f => f && f.tier === "keystone" && f.id === id));
+}
+function keystoneFindings(civ) {
+  if (!civ || !Array.isArray(civ.findings)) return [];
+  return civ.findings.filter(f => f && f.tier === "keystone");
+}
+function keystonesHTML(civ) {
+  const ks = keystoneFindings(civ);
+  if (!ks.length) return "";
+  return ks.map(f =>
+    "<div class='ms keystone-line'>&#9670; <b>Keystone: " + f.name + "</b> - won from the matter of " +
+    worldName(f.planetId) + ", catalogued in revolution " + f.rev +
+    ". What it unlocks stands open while this civilization lives.</div>").join("");
+}
+/* The standing fission notable a civ could build the
+   Nuclear Energy keystone on: a seasoned U or Pu element
+   entry, or a seasoned witnessed decay, on a held world.
+   An entry the civ itself already catalogued as a standard
+   finding still counts: the knowledge is the same knowledge,
+   however it was first written down. */
+function fissionNotableFor(civ) {
+  if (!civ) return null;
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  for (const pid of held) {
+    if (!findWorld(pid)) continue;
+    const L = stackLedger(pid), rev = currentRev(pid);
+    const nb = L.notables || {};
+    for (const id of FISSION_ELEMENTS) {
+      const e = (nb.elements || {})[id];
+      if (e && e.firstRev < rev && (!e.foundBy || e.foundBy === civ.id))
+        return { planetId: pid, kind: "elements", id, entry: e };
+    }
+    for (const id of FISSION_PHENOMENA) {
+      const e = (nb.phenomena || {})[id];
+      if (e && e.firstRev < rev && (!e.foundBy || e.foundBy === civ.id))
+        return { planetId: pid, kind: "phenomena", id, entry: e };
+    }
+  }
+  return null;
+}
+function catalogueKeystone(civ, id) {
+  if (!civ || civ.extinct || hasKeystone(civ, id)) return null;
+  const def = KEYSTONE_DEFS[id];
+  if (!def) return null;
+  let src = null;
+  if (id === "nuclear") src = fissionNotableFor(civ);
+  if (!src) return null;
+  const L = stackLedger(src.planetId);
+  const entry = ((L.notables || {})[src.kind] || {})[src.id];
+  // The keystone consumes an unfound notable the way any
+  // catalogue does. The standard finding for the same
+  // notable is NOT also granted: the discovery of uranium
+  // as a curiosity and the discovery of what uranium IS
+  // are one discovery, and the keystone is the greater of
+  // the two readings (documented call).
+  if (entry && !entry.foundBy) { entry.foundBy = civ.id; entry.foundRev = currentRev(src.planetId); }
+  const finding = { kind: "keystone", id, tier: "keystone", planetId: src.planetId,
+    name: def.name, effect: null, value: 0, label: "Keystone",
+    rev: currentRev(src.planetId), preColonial: !!(entry && entry.preColonial) };
+  if (!Array.isArray(civ.findings)) civ.findings = [];
+  civ.findings.push(finding);
+  drakeEvent(civ.name + " stands on the edge of the atom and does not step back: the keystone " + def.name +
+    " is catalogued on " + worldName(src.planetId) + ", from " + (entry ? entry.name : src.id) +
+    ". Whole families of making open to them now.", true);
+  if (def.badge) awardBadge(civ, def.badge);
+  persistStacks();
+  persistCivs();
+  return finding;
+}
+/* The civ's live vice, if it holds one uncured. */
+function viceFinding(civ) {
+  if (!civ || !Array.isArray(civ.findings)) return null;
+  return civ.findings.find(f => f && f.valence === "vice" && !f.cured) || null;
+}
+/* Nuclear armament and deterrence (v38): both read at
+   Weapons of War tier 2 or higher, both exactly 1 without
+   the keystone, so every strength comparison in the game
+   stays the number it always was for a non-nuclear banner. */
+function nuclearArmed(civ) {
+  return !!civ && (civ.warTier || 0) >= 2 && hasKeystone(civ, "nuclear");
+}
+function nuclearArmamentFactor(civ) { return nuclearArmed(civ) ? NUCLEAR_RULES.armament : 1; }
+function nuclearDeterrenceFactor(civ) { return nuclearArmed(civ) ? NUCLEAR_RULES.deterrence : 1; }
+/* Symbiote vigor (v38): the creature stats path reads this
+   one helper. A planet whose civilization holds the
+   Symbiote finding grows creatures that move faster, mend
+   faster, and take wounds lighter, by these named factors. */
+function creatureVigor(planetId) {
+  const civ = civForPlanet(planetId || currentMacroPlanetId);
+  return civ && findingsTerms(civ).symbiote ? SYMBIOTE_RULES : null;
+}
+/* The reactor line on a world's radiation ledger (v38):
+   named here so the planet card and the ledger agree. */
+function nuclearRadiationNote(planetId) {
+  const civ = civForPlanet(planetId);
+  return !!(civ && civ.homePlanetId === planetId && hasKeystone(civ, "nuclear") &&
+    civ.tech && techStepBanked(civ.tech, "fuel-rod"));
+}
+
 /* ---------- Discovery ---------- */
 function discoveryCandidates(civ) {
   const out = [];
@@ -11503,7 +11770,7 @@ function discoveryCandidates(civ) {
   for (const pid of held) {
     if (!findWorld(pid)) continue;
     const L = stackLedger(pid), rev = currentRev(pid);
-    for (const kind of ["compounds", "elements", "phenomena"]) {
+    for (const kind of ["compounds", "elements", "phenomena", "strains"]) {
       const book = (L.notables || {})[kind] || {};
       for (const id of Object.keys(book)) {
         const e = book[id];
@@ -11526,7 +11793,8 @@ function catalogueNotable(civ, planetId, kindPlural, id) {
   const book = (L.notables || {})[kindPlural];
   const entry = book ? book[id] : null;
   if (!entry || entry.foundBy) return null;
-  const kind = kindPlural === "compounds" ? "compound" : kindPlural === "elements" ? "element" : "phenomenon";
+  const kind = kindPlural === "compounds" ? "compound" : kindPlural === "elements" ? "element"
+    : kindPlural === "strains" ? "strain" : "phenomenon";
   const spec = findingSpecFor(kind, id);
   // Monopoly bookkeeping reads the world as it stands the
   // moment before this finding lands.
@@ -11536,8 +11804,22 @@ function catalogueNotable(civ, planetId, kindPlural, id) {
       c.findings.some(x => x && x.kind === "element" && x.id === id));
   entry.foundBy = civ.id;
   entry.foundRev = currentRev(planetId);
-  const finding = { kind, id, planetId, name: entry.name || id, effect: spec.effect, value: spec.value,
+  const finding = { kind, id, planetId, name: spec.fname || entry.name || id, effect: spec.effect, value: spec.value,
     label: spec.label, rev: currentRev(planetId), preColonial: !!entry.preColonial };
+  if (spec.terms) finding.terms = Object.assign({}, spec.terms);
+  // Two-edged chemistry (v38): a stimulant-class compound
+  // catalogues by a valence roll on the sim's seeded stream.
+  // The first stimulant a civ catalogues decides its valence;
+  // a later one, on another world, is written down plain.
+  if (kind === "compound" && STIMULANT_COMPOUNDS.has(id) &&
+      !(civ.findings || []).some(f => f && f.valence)) {
+    const vigor = drakeRng() < VALENCE_RULES.vigorChance;
+    finding.valence = vigor ? "vigor" : "vice";
+    finding.name = vigor ? "Vigor Compound" : "Vice Compound";
+    finding.label = vigor ? "The bright draught" : "The bright hunger";
+    finding.effect = null; finding.value = 0;
+    finding.terms = Object.assign({}, vigor ? VALENCE_RULES.vigorTerms : VALENCE_RULES.viceTerms);
+  }
   if (!Array.isArray(civ.findings)) civ.findings = [];
   civ.findings.push(finding);
   drakeEvent(civ.name + " catalogues a finding on " + worldName(planetId) + ": " + finding.name +
@@ -11548,12 +11830,33 @@ function catalogueNotable(civ, planetId, kindPlural, id) {
     else if (priorHolders.length === 1)
       drakeEvent(priorHolders[0].name + " is no longer the sole holder of " + finding.name + ": " + civ.name + " has catalogued it too.", true);
   }
+  // The cure (v38): a medicine-class finding, a compound
+  // whose v37 mapping is disease resistance, ends a held
+  // vice. The vice stays in the record, marked cured, its
+  // terms silent from this settlement on.
+  if (kind === "compound" && spec.effect === "diseaseResist") {
+    const vice = viceFinding(civ);
+    if (vice) {
+      vice.cured = true;
+      vice.curedRev = currentRev(planetId);
+      drakeEvent(civ.name + " cures its vice: the medicine of " + finding.name + " reaches the streets, and the bright hunger loosens its hold. The Vice Compound stays in the record, marked cured.", true);
+    }
+  }
   persistStacks();
   persistCivs();
   return finding;
 }
 function maybeDiscovery(civ) {
   if (!civ || civ.extinct) return null;
+  // Keystones check first (v38): when a keystone's
+  // prerequisites stand on the civ's own worlds, the
+  // settlement's discovery roll is offered to the keystone
+  // before any standard notable. A failed keystone roll
+  // falls through to the standard catalogue, unchanged.
+  if (!hasKeystone(civ, "nuclear")) {
+    const kn = fissionNotableFor(civ);
+    if (kn && drakeRng() < discoveryChance(civ, kn.entry)) return catalogueKeystone(civ, "nuclear");
+  }
   const cands = discoveryCandidates(civ);
   if (!cands.length) return null;
   // The richest standing notable is the one a civilization
@@ -11715,8 +12018,14 @@ function stepPlanetPandemic(planetId, force, viaSettlement) {
   } else {
     const score = diseaseScoreOf(L);
     const mayRoll = !viaSettlement || !!civForPlanet(planetId);
-    if (mayRoll && score > PANDEMIC_RULES.threshold) {
-      const chance = (score - PANDEMIC_RULES.threshold) * PANDEMIC_RULES.rollScale;
+    // The Panacea Strain (v38) raises the outbreak line on
+    // the worlds of the civ that holds it: the same factored
+    // outbreakLift the civ card prints, read here once.
+    let threshold = PANDEMIC_RULES.threshold;
+    const holder = civForPlanet(planetId);
+    if (holder) threshold += findingsTerms(holder).outbreakLift;
+    if (mayRoll && score > threshold) {
+      const chance = (score - threshold) * PANDEMIC_RULES.rollScale;
       if (drakeRng() < chance) startPandemic(planetId);
     }
   }
@@ -15653,6 +15962,7 @@ const TECH_STEPS = [
   { id: "wheel", name: "The Wheel", need: { level: 1 }, blurb: "A ring of one material around a hub that rolls and keeps its shape." },
   { id: "engine", name: "The Engine", need: { level: 2 }, blurb: "Fire, aimed: a burning fuel whose jet turns fans." },
   { id: "power", name: "Generator and Battery", need: { level: 3 }, blurb: "A magnet moving through a coil makes charge; a cell holds it after the motion stops." },
+  { id: "fuel-rod", name: "Fuel Rod Assembly", need: { keystone: "nuclear" }, blurb: "Rods of nuclear fuel bound in strong cladding: a reactor core, judged by the heat it makes, the cooling that answers it, and the shaking it survives." },
   { id: "hull", name: "Pressure Hull", need: { stage: 2 }, blurb: "A sealed ring of hull plates that holds its air under a shaking." },
   { id: "life-support", name: "Life Support", need: { stage: 3 }, blurb: "An enclosure with green life and water whose air stays kind." }
 ];
@@ -15673,6 +15983,11 @@ const WORKSHOP_ITEMS = {
   piston:      { name: "Piston",        tier: { level: 3 }, r: 10, mass: 1.6, color: "#c7ccd4", dur: 70 },
   strongmetal: { name: "Strong Metal",  tier: { level: 3 }, r: 10, mass: 2.6, color: "#d7dee8", dur: 95, base: 110 },
   strongfuel:  { name: "Strong Fuel",   tier: { level: 3 }, r: 10, mass: 0.9, color: "#e85454", dur: 12, power: 60 },
+  // Nuclear Fuel (v38): a fuel-class stock like any other,
+  // so it burns anywhere Fuel or Strong Fuel is accepted,
+  // at four times Fuel's density and twice Strong Fuel's.
+  // Its tier is the Nuclear Energy keystone itself.
+  nucfuel:     { name: "Nuclear Fuel",  tier: { keystone: "nuclear" }, r: 10, mass: 1.1, color: "#59c98a", dur: 16, power: 120 },
   coil:        { name: "Coil",          tier: { level: 3 }, r: 11, mass: 1.0, color: "#d8a03c", dur: 40 },
   magnet:      { name: "Magnet",        tier: { level: 3 }, r: 9,  mass: 1.8, color: "#7a86e8", dur: 55 },
   wire:        { name: "Wire",          tier: { level: 3 }, r: 6,  mass: 0.2, color: "#e8e2c8", dur: 20, binder: true },
@@ -15761,6 +16076,9 @@ function techStepOpen(tech, stepId, civ) {
   if (!def || !tech) return false;
   if (def.need.level) return tech.level >= def.need.level;
   if (def.need.stage) return !!civ && civ.stage >= def.need.stage;
+  // A keystone-gated step (v38) opens only to a civ holding
+  // the keystone, through the one predicate.
+  if (def.need.keystone) return !!civ && hasKeystone(civ, def.need.keystone);
   return false;
 }
 /* Production reads the Tech Score above the founding baseline,
@@ -16152,6 +16470,60 @@ function evalPowerAssembly(asm) {
     reason: "The magnet sings in the coil: " + charge.toFixed(1) + " charge made, " + stored.toFixed(1) + " still held after the motion stops. Power banks " + score + "." };
 }
 
+/* The Fuel Rod Assembly (v38): the keystone step. Rods of
+   nuclear fuel bound in strong cladding, judged the way a
+   reactor is judged: the heat the rods make against the
+   cooling the bound structure sheds, then the hull's own
+   shaking, because a core that rattles apart is not a core.
+   It banks under the engine tag: a reactor is an engine
+   that burns without fire, and the Factory may fit one as
+   a ship's engine like any other engine artifact. */
+function evalFuelRodAssembly(asm) {
+  const parts = (asm && asm.parts) || [];
+  const fail = (reason, extra) => Object.assign({ pass: false, stepId: "fuel-rod", score: 0, reason }, extra || {});
+  const links = wsLinks(parts);
+  const comps = wsComponents(parts, links);
+  const compOf = new Map();
+  comps.forEach((comp, ci) => comp.forEach(i => compOf.set(i, ci)));
+  const rods = [], clad = [], tanks = [];
+  parts.forEach((p, i) => {
+    if (p.item === "nucfuel") rods.push(i);
+    else if (p.item === "strongmetal" || p.item === "composite") clad.push(i);
+    else if (p.item === "tank") tanks.push(i);
+  });
+  if (rods.length < 4)
+    return fail("A reactor core is at least four rods of nuclear fuel. This bench holds " + rods.length + ".", { rods: rods.length });
+  if (clad.length < 2)
+    return fail("Bare rods are a spill waiting for a spark. Bind at least two pieces of strong cladding around them.", { rods: rods.length });
+  const core = compOf.get(rods[0]);
+  if (core === undefined || !rods.every(i => compOf.get(i) === core) || !clad.some(i => compOf.get(i) === core))
+    return fail("The rods and their cladding must stand bound in one assembly, or the heat has nowhere honest to go.");
+  const heat = rods.reduce((s, i) => s + (WORKSHOP_ITEMS[parts[i].item].power || 0), 0);
+  let shed = 0;
+  for (const i of clad) if (compOf.get(i) === core) shed += (WORKSHOP_ITEMS[parts[i].item].dur || 0) * 1.5;
+  for (const i of tanks) if (compOf.get(i) === core) shed += 60;
+  if (shed < heat * 0.5)
+    return fail("The core outruns its cooling: the rods make " + heat + " of heat and the bound cladding and tanks shed " +
+      Math.round(shed) + ". More cladding, or water to carry the heat away.", { heat, shed });
+  const sim = parts.map(p => ({ item: p.item, x: p.x, y: p.y, vx: 0, vy: 0 }));
+  const simLinks = wsLinks(sim);
+  const rng = drakeSeededRng("fuelrod:" + parts.length + ":" + rods.length + ":" + clad.length);
+  for (let s = 0; s < 75; s++) {
+    if (s % 15 === 0) for (const i of rods.concat(clad)) { sim[i].vx += (rng() - 0.5) * 160; sim[i].vy += (rng() - 0.5) * 120; }
+    wsStepParts(sim, simLinks, 1 / 30);
+  }
+  const coreLinks = simLinks.filter(l => compOf.get(l.a) === core && compOf.get(l.b) === core);
+  const retention = wsLinkRetention(sim, coreLinks);
+  if (retention < 0.8)
+    return fail("Under the shaking, the core's seams give: " + Math.round(retention * 100) +
+      " percent of its bindings hold, under the 80 line. Bind the rods tighter.", { heat, shed, retention });
+  const score = Math.round(55 + Math.min(35, shed / heat * 35) + retention * 25);
+  return { pass: true, stepId: "fuel-rod", score, heat, shed, retention, durability: assemblyDurability(parts),
+    materials: assemblyMaterials(parts),
+    reason: "The core holds its heat and its shape: " + rods.length + " rods making " + heat + ", " + Math.round(shed) +
+      " shed by cladding and water, " + Math.round(retention * 100) + " percent of bindings intact after the shaking. The Fuel Rod Assembly banks " + score + "." };
+}
+
 /* The Pressure Hull: a sealed ring of plates, shaken on the
    test rig with a seeded hand (deterministic: the same build
    always earns the same verdict). */
@@ -16209,6 +16581,7 @@ function evalTechStep(stepId, asm) {
   if (stepId === "wheel") return evalWheelAssembly(asm);
   if (stepId === "engine") return evalEngineAssembly(asm);
   if (stepId === "power") return evalPowerAssembly(asm);
+  if (stepId === "fuel-rod") return evalFuelRodAssembly(asm);
   if (stepId === "hull") return evalHullAssembly(asm);
   if (stepId === "life-support") return evalLifeSupportAssembly(asm);
   return { pass: false, stepId, score: 0, reason: "No such step." };
@@ -16251,6 +16624,15 @@ function autoAssemble(stepId) {
   }
   if (stepId === "power")
     return { parts: [{ item: "coil", x: 450, y: 300 }, { item: "magnet", x: 482, y: 300 }, { item: "cell", x: 418, y: 300 }] };
+  if (stepId === "fuel-rod") {
+    // Five rods in a tight cross, ringed by strong cladding:
+    // the competent core, hot and well shed.
+    const parts = [{ item: "nucfuel", x: 450, y: 280 },
+      { item: "nucfuel", x: 438, y: 280 }, { item: "nucfuel", x: 462, y: 280 },
+      { item: "nucfuel", x: 450, y: 268 }, { item: "nucfuel", x: 450, y: 292 }];
+    for (const p of wsRing("strongmetal", 8, 32, 450, 280, false)) parts.push(p);
+    return { parts };
+  }
   if (stepId === "hull") {
     const parts = wsRing("hull", 10, 55, 450, 280, false);
     parts.push({ item: "sealant", x: 450 + 55, y: 280 - 17 }, { item: "sealant", x: 450 - 55, y: 280 + 17 });
@@ -16376,6 +16758,8 @@ function workshopToolbox(planetId) {
     if (t.stage) return stage >= t.stage;
     if (t.war) return !!civ && (civ.warTier || 0) >= t.war;
     if (t.device) return !!(tech.bank && tech.bank.power);
+    // Keystone stock (v38) answers to the one predicate.
+    if (t.keystone) return !!civ && hasKeystone(civ, t.keystone);
     return false;
   });
 }
@@ -16576,6 +16960,10 @@ function renderWorkshopPanel() {
   if (info && tech) info.innerHTML =
     "Tech Level " + tech.level + ": " + TECH_LEVEL_NAMES[tech.level] + " - Tech Score " + techScoreOf(tech) +
     "<br>Cov'Tech Bank: " + (TECH_STEPS.filter(s => techStepBanked(tech, s.id)).map(s => s.name + " (" + tech.bank[s.id].score + ")").join(" - ") || "empty") +
+    // A locked keystone step names its lock (v38): the
+    // refusal is part of the bench, not a silent absence.
+    TECH_STEPS.filter(s => s.need && s.need.keystone && !techStepOpen(tech, s.id, civ) && !techStepBanked(tech, s.id))
+      .map(s => "<br>" + s.name + " is locked: it requires the " + (KEYSTONE_DEFS[s.need.keystone] || {}).name + " keystone.").join("") +
     "<br>Life Support is judged as a scored checklist: enclosure, green life, water, and the air they make. Everything else is judged by simulation on this bench.";
   const sel = document.getElementById("wsStep");
   if (sel && sel.appendChild) {
@@ -16713,7 +17101,7 @@ document.addEventListener("click", e => {
    only when a kind's need has genuinely arrived. */
 
 const TECH_TAGS = ["analog", "engine", "electric", "hull", "structure", "storage", "weapon", "device"];
-const QUESTLINE_TAGS = { wheel: "analog", engine: "engine", power: "electric", hull: "hull", "life-support": "analog" };
+const QUESTLINE_TAGS = { wheel: "analog", engine: "engine", power: "electric", hull: "hull", "life-support": "analog", "fuel-rod": "engine" };
 /* Novelty accounting (v23): an integrated build counts its
    measured score minus this fraction of the combined counted
    worth of the components it imports. Half: proven work is
@@ -17395,13 +17783,19 @@ function factoryKindState(civ, kindId) {
    store's worth, firepower and cargo straight from their
    artifacts' banked scores. */
 function factoryStatsFor(def, arts) {
+  // A nuclear engine (v38): the fitted engine artifact was
+  // banked with nuclear fuel in its materials. Its ships
+  // fly faster and farther on the same frame, by the named
+  // factors, through the same stat paths as every ship.
+  const nuclear = !!(arts.engine && arts.engine.materials && (arts.engine.materials.nucfuel || 0) > 0);
   return {
     durability: Math.round((arts.hull.durability || 0) * (1 + (arts.structure ? 0.25 : 0) + (arts.analog ? 0.05 : 0))),
-    speed: +(CLASS_BASE_SPEED[def.cls] * (0.7 + (arts.engine.score || 0) / 150)).toFixed(3),
-    endurance: Math.round((arts.electric.score || 0) + (arts.storage ? (arts.storage.score || 0) * 0.5 : 0)),
+    speed: +(CLASS_BASE_SPEED[def.cls] * (0.7 + (arts.engine.score || 0) / 150) * (nuclear ? NUCLEAR_RULES.shipSpeed : 1)).toFixed(3),
+    endurance: Math.round(((arts.electric.score || 0) + (arts.storage ? (arts.storage.score || 0) * 0.5 : 0)) * (nuclear ? NUCLEAR_RULES.shipEndurance : 1)),
     firepower: arts.weapon ? (arts.weapon.score || 0) : 0,
     cargo: arts.storage ? (arts.storage.score || 0) : 0,
-    device: arts.device ? (arts.device.score || 0) : 0
+    device: arts.device ? (arts.device.score || 0) : 0,
+    nuclear
   };
 }
 /* Properly combined, or refused with the imbalance named:
@@ -17433,6 +17827,10 @@ function validateFactoryBuild(civ, kindId, comps) {
     return { ok: false, reason: "Security hulls need Weapons of War tier 1 (Militia): this civ has not learned war." };
   if (kindId === "police" && arts.weapon)
     return { ok: false, reason: "A Police Cutter mounts an interdiction fitting, not armament: leave the weapon slot empty, and let the device slot carry the law." };
+  // Nuclear fuel flies only under the keystone (v38): the
+  // refusal names what is missing, as every refusal here does.
+  if (arts.engine && (arts.engine.materials || {}).nucfuel > 0 && !hasKeystone(civ, "nuclear"))
+    return { ok: false, reason: "Nuclear fuel in the engine: " + arts.engine.name + " burns nuclear fuel, and only a civilization holding the Nuclear Energy keystone may fly it." };
   const drawEngine = Math.round((arts.engine.score || 0) * FACTORY_RULES.engineDrawFactor);
   const draw = drawEngine + (arts.weapon ? FACTORY_RULES.weaponDraw : 0) + (arts.storage ? FACTORY_RULES.storageDraw : 0)
     + (arts.structure ? FACTORY_RULES.structureDraw : 0) + (arts.analog ? FACTORY_RULES.analogDraw : 0)
@@ -18283,7 +18681,9 @@ function battleDamageFleet(b, fleet, amount, byCiv) {
     if (!s.alive) continue;
     s.hp -= each;
     s.vent = Math.min(1, s.vent + 0.5);
-    b.fx.push({ kind: "hit", x: s.ox, y: s.oy, life: 1 });
+    // A nuclear striker's hits flash brighter (v38): the
+    // same hit flash family, flagged for the hot rendering.
+    b.fx.push({ kind: "hit", x: s.ox, y: s.oy, life: 1, nuclear: nuclearArmed(byCiv) || undefined });
     if (s.hp <= 0) battleKillShip(b, s);
   }
 }
@@ -18583,9 +18983,19 @@ function drawBattle(g) {
       g.fillStyle = "#7fd8ff";
       g.beginPath(); g.arc(e.x + f.x, e.y + f.y, 3 + (1 - f.life) * 8, 0, 6.29); g.fill();
     } else if (f.kind === "hit") {
-      g.globalAlpha = Math.max(0, f.life) * 0.8;
-      g.fillStyle = "#ffb35c";
-      g.beginPath(); g.arc(e.x + f.x, e.y + f.y, 3.5, 0, 6.29); g.fill();
+      if (f.nuclear) {
+        // The nuclear flash (v38): a white-hot core inside a
+        // reactor-green halo, wider than any ordinary hit.
+        g.globalAlpha = Math.max(0, f.life);
+        g.fillStyle = "#b6ffd9";
+        g.beginPath(); g.arc(e.x + f.x, e.y + f.y, 7, 0, 6.29); g.fill();
+        g.fillStyle = "#ffffff";
+        g.beginPath(); g.arc(e.x + f.x, e.y + f.y, 4, 0, 6.29); g.fill();
+      } else {
+        g.globalAlpha = Math.max(0, f.life) * 0.8;
+        g.fillStyle = "#ffb35c";
+        g.beginPath(); g.arc(e.x + f.x, e.y + f.y, 3.5, 0, 6.29); g.fill();
+      }
     }
     g.restore();
   }
@@ -22046,9 +22456,12 @@ function bakeShipSprite(civ, cls, detail) {
   // ring-hard mount ahead of the spine, and endurance cells
   // trim the flanks. Rolled classes never enter this branch.
   const classRec = civ.designs.classes[cls];
+  let nuclearGlow = false;
   if (classRec && classRec.factory) {
     const fd = factoryDesignById(civ, classRec.factory);
     if (fd) {
+      // A nuclear-fueled design (v38) burns in its own hue.
+      if (fd.stats && fd.stats.nuclear) nuclearGlow = true;
       const pods = Math.max(0, Math.min(4, Math.floor((fd.stats.cargo || 0) / 30)));
       for (let k = 0; k < pods; k++) {
         const px = 4 + k * 2, py = Hd - 3;
@@ -22077,6 +22490,10 @@ function bakeShipSprite(civ, cls, detail) {
   // Stage 4, palette: channel ids resolve through the scheme.
   const schemeFn = PAINT_SCHEMES[p.scheme] || PAINT_SCHEMES.house;
   const palette = schemeFn(civ);
+  // The nuclear hue (v38): the engine glow cells of a
+  // nuclear-fueled Factory design burn reactor green,
+  // whatever the house scheme says.
+  if (nuclearGlow) palette.glow = NUCLEAR_RULES.glowColor;
   const bake = { w: Wd, h: Hd, cells, palette, detail: !!detail, cls, stages: BAKE_STAGES.slice() };
   bake.hash = bakeHash(bake);
   // Stage 5, bank: the bake is cached on the design record.
@@ -24403,7 +24820,8 @@ function buildCivPayload(civ) {
     // design: payloads written before this build lack it,
     // and readers treat its absence as an empty catalogue.
     findings: (civ.findings || []).map(f => ({ kind: f.kind, id: f.id, name: f.name,
-      planet: worldName(f.planetId), effect: f.effect, value: f.value, rev: f.rev, preColonial: !!f.preColonial })),
+      planet: worldName(f.planetId), effect: f.effect, value: f.value, rev: f.rev, preColonial: !!f.preColonial,
+      tier: f.tier || "standard", valence: f.valence || null, cured: !!f.cured })),
     designs, worlds,
     economy: { population: totalPop(civ), resources: Math.round((civ.resources || 0) * 100),
       compliance: Math.round(civ.compliance || 0), fortitude: Math.round(civ.fortitude || 0),
@@ -26452,15 +26870,18 @@ function bankAudit() {
   // The Workshop and the Factory are banks too: every
   // Workshop item's tier gate must be a gate the toolbox
   // actually reads (a tech level, a Drake stage, a war
-  // tier, or the device unlock), so no item is gated
-  // behind a condition that can never hold; the suite
-  // additionally drives workshopToolbox live at maximum
-  // tech and stage. Every Factory slot tag must be a tag
-  // the Tech Bank can hold.
+  // tier, the device unlock, or a keystone the civ can
+  // earn), so no item is gated behind a condition that
+  // can never hold; the suite additionally drives
+  // workshopToolbox live at maximum tech and stage. Every
+  // Factory slot tag must be a tag the Tech Bank can hold.
   const wsReachable = Object.keys(WORKSHOP_ITEMS).filter(id => {
     const t = WORKSHOP_ITEMS[id].tier || {};
     return (typeof t.level === "number" && t.level <= 7) || (typeof t.stage === "number" && t.stage <= 5) ||
-           (typeof t.war === "number" && t.war <= 4) || t.device === true;
+           (typeof t.war === "number" && t.war <= 4) || t.device === true ||
+           // A keystone tier (v38) is a gate the toolbox reads
+           // through hasKeystone, and a civ can earn it.
+           typeof t.keystone === "string";
   });
   out.workshop = mk(Object.keys(WORKSHOP_ITEMS), wsReachable, {});
   out.factory = mk(FACTORY_SLOTS.slice(), TECH_TAGS.slice(), {});
@@ -27054,6 +27475,9 @@ function stepCriminality(civ) {
   const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
   const routes = routesFor(civ);
   const events = [];
+  // A live vice feeds the underworld (v38): the same
+  // factored term the civ card prints, read once here.
+  const viceActive = findingsTerms(civ).vice;
   for (const pid of held) {
     const planet = findWorld(pid);
     if (!planet || planet.pirate) continue;
@@ -27064,6 +27488,7 @@ function stepCriminality(civ) {
     if (pc < CRIM_RULES.complianceLine) growth += (CRIM_RULES.complianceLine - pc) / CRIM_RULES.complianceLine * CRIM_RULES.growthMax;
     const volume = routes.filter(r => r.a === pid || r.b === pid).reduce((s, r) => s + r.value, 0);
     growth += volume * CRIM_RULES.tradeFeed;
+    if (viceActive) growth += VALENCE_RULES.crimGrowth;
     growth *= 1 + (planet.hosting || 0) / 20;   // the contagion: hosted pirates teach the trade
     if (growth > 0) planet.crim = Math.min(100, planet.crim + growth);
     else planet.crim = Math.max(0, planet.crim - CRIM_RULES.decay);
@@ -28981,6 +29406,7 @@ function renderIsoBank() {
 /* The borders join the registry (v27's law): a wall the
    player can raise is a system, and it is not invisible. */
 visRegister("isolation:border", "a luminous field-style outline in cyan (Environment) or gold (Calibrated) with a soft inner glow and a faint interior tint, drawn over the stage in the four stage views while the Isolate toggle is on", "fx");
+visRegister("ship:nuclear-glow", "the engine glow cells of a nuclear-fueled Factory design burn reactor green (#5cff9d) in the baked sprite, whatever the house paint scheme says, and its battle strikes flash white-hot over the standard hit flash", "sprite");
 visRegister("isolation:press-glow", "the border's segments brighten white where bodies press against the wall from either side, the press spent a little each frame so the glow is the contact itself, fading as the pressure leaves", "fx");
 
 /* ----- v27 exports ----- */
@@ -30299,5 +30725,17 @@ if (typeof module !== "undefined" && module.exports) {
     pandemicOf, pandemicFlavor, pandemicName, pandemicTermsFor, pandemicCivHTML,
     startPandemic, endPandemic, stepPlanetPandemic, pandemicCullEcology, pandemicSpreadCheck,
     designToxicProfile, releaseDesignToPlanet
+  });
+}
+
+/* ----- v38 exports ----- */
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    // Deep discoveries: keystones, nuclear, strains, valence
+    KEYSTONE_DEFS, FISSION_ELEMENTS, FISSION_PHENOMENA, NUCLEAR_RULES,
+    STIMULANT_COMPOUNDS, VALENCE_RULES, SYMBIOTE_RULES, findingTermText,
+    hasKeystone, keystoneFindings, keystonesHTML, fissionNotableFor, catalogueKeystone,
+    viceFinding, nuclearArmed, nuclearArmamentFactor, nuclearDeterrenceFactor,
+    creatureVigor, nuclearRadiationNote, evalFuelRodAssembly, battleDamageFleet, battleTargets, hurtCreature
   });
 }
