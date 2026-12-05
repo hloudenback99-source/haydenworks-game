@@ -284,6 +284,52 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   #cmdGrid{grid-template-columns:repeat(4,1fr)}
   #console{max-height:45dvh;overflow:auto}
 }
+/* ----- v31: console discipline, sheet bounds, layering -----
+   The console is capped on every width: Standard holds it to
+   about 42dvh, Expanded raises the cap to about 62dvh for
+   ledger work, and Collapsed hides the overview and selection
+   zones so the rail and the command zone stand alone and the
+   stage takes the room. Each zone scrolls inside itself; the
+   console never grows past its cap. */
+#console{position:relative;z-index:1;display:flex;flex-direction:column;max-height:42dvh}
+#console.size-standard{max-height:42dvh}
+#console.size-expanded{max-height:62dvh}
+#consoleRail{flex:none}
+#consoleZones{flex:1;min-height:0}
+#consoleOverview,#consoleSelection,#consoleCommands{overflow-y:auto;min-height:0}
+#console.size-collapsed #consoleOverview,#console.size-collapsed #consoleSelection{display:none}
+#console.size-collapsed #consoleZones{flex:none}
+.rail-size{display:flex;align-items:center}
+#consoleSizeSel{padding:2px 6px;font-size:12.5px}
+/* Sheet family bound (v31): one geometry for every sheet.
+   The overlay spans the stage inset so a tall panel anchors
+   to the bottom and scrolls inside itself instead of
+   clipping its top off the stage. */
+#accelOverlay,#workshopOverlay,#cellOverlay,#studioOverlay,#factoryOverlay{top:10px;width:min(960px,96vw);z-index:12}
+#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#studioOverlay.open,#factoryOverlay.open{display:flex;flex-direction:column;justify-content:flex-end}
+.sheet-panel{max-width:min(960px,96vw);max-height:min(92dvh,100%);overflow-y:auto;overscroll-behavior:contain;min-height:0}
+/* Layering (v31): the sheet layer (bank, panels, feature
+   sheets) sits strictly above the console and stage chrome,
+   below the menu layer. */
+.panel{z-index:12;max-height:min(76dvh,calc(100% - 74px))}
+.bank-overlay{z-index:12}
+/* Menu fit (v31): the panel is viewport-bounded with
+   internal scroll, and its Close control rides the header. */
+.menu-panel{max-height:92dvh;position:relative}
+#menuCloseBtn{position:absolute;top:12px;right:12px}
+/* Sound group (v31): the slider and Mute share one row under
+   the label, like the Camera group's buttons, so the group
+   bottom-aligns with the rest of the Lens row. */
+.snd-row{display:flex;gap:8px;align-items:center}
+#grpSound input[type=range]{width:110px}
+/* Command tiles (v31): compact labels, the descriptor rides
+   the sub-line, and labels never break mid-word. */
+.cmd-tile .ct-label{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.cmd-tile .ct-sub{font-size:10.5px}
+/* Ledger values (v31): the value column stays near its
+   label; the ledger never stretches a row across the screen. */
+#overviewLedger{max-width:216px}
+.ledger-row{max-width:216px}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .manual-section h3:first-child{margin-top:4px}
 </style>
@@ -377,7 +423,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <div class="cam-btns"><button id="camOut" type="button" aria-label="Zoom camera out">-</button><button id="camIn" type="button" aria-label="Zoom camera in">+</button></div></div>
     <div class="grp" id="grpQuality"><label for="qualitySel">Quality</label>
       <select id="qualitySel"><option value="auto">Auto</option><option value="hd">HD</option><option value="balanced">Balanced</option><option value="classic">Classic</option></select></div>
-    <div class="grp" id="grpSound"><label>Sound <span id="soundVolVal">80%</span></label><input type="range" id="soundVol" min="0" max="100" step="1" value="80"><button id="soundMute" type="button">Mute</button></div>
+    <div class="grp" id="grpSound"><label>Sound <span id="soundVolVal">80%</span></label><div class="snd-row"><input type="range" id="soundVol" min="0" max="100" step="1" value="80"><button id="soundMute" type="button">Mute</button></div></div>
     </div>
   </div>
   <div id="toolReadout" aria-live="off"></div>
@@ -602,7 +648,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <button id="possActionBtn" type="button">Act</button>
   </div>
   <div id="console">
-    <div id="consoleRail"><span id="railLeft"></span><span id="railRight"></span></div>
+    <div id="consoleRail"><span id="railLeft"></span><span class="rail-size"><label for="consoleSizeSel" style="display:inline;margin:0 6px 0 0">Console</label><select id="consoleSizeSel"><option value="collapsed">Collapsed</option><option value="standard" selected>Standard</option><option value="expanded">Expanded</option></select></span><span id="railRight"></span></div>
     <div id="consoleZones">
       <div id="consoleOverview">
         <div id="overviewLabel">Overview</div>
@@ -657,6 +703,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 
 <div id="menuLayer">
   <div class="menu-panel" id="menuPanel">
+    <button type="button" class="x" id="menuCloseBtn">Close</button>
     <section class="menu-screen" id="screenMenu">
       <div class="menu-title">HWGame</div>
       <p class="menu-sub">A secret sandbox, from quantum pieces to whole worlds.</p>
@@ -725,7 +772,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>The Camera is a separate thing from scale: it magnifies inside a scale. The mouse wheel zooms toward your pointer, two fingers pinch on touch, the Camera + and - buttons zoom on the center, and a double-click on empty space resets to 100%. The camera remembers its zoom per view, and tools land where you point, at any magnification.</li>
         <li>In Quantum, Atomic, Molecular, and Cellular views, the Density slider is a visual focus lens: lower it and a share of the particles wash out toward the view's own background color, softening and fading, the deepest of them down to a whisper of their light, so you can follow the rest. The wash follows the scene: its target is whatever the background behind them is doing right now. It changes nothing underneath: the washed particles simulate, collide, combine, and answer your tools exactly as before.</li>
         <li>A ring at your cursor shows the current brush's footprint in every view: a soft tint for placement brushes, a dashed ring for the eraser and other removal tools, and a double ring for the terrain brushes. It scales with camera zoom, and tools without a size slider show their fixed reach.</li>
-        <li>In Macro view you stand on the Macro Plane: the planet's surface, a long plane that loops around itself, as wide as the planet is large. The bottom slider scrolls it (the arrow keys, A and D, and shift+wheel travel it too), and walking off one edge brings you around the other.</li>
+        <li>In Macro view you stand on the Macro Plane: the planet's surface, a long plane that loops around itself, as wide as the planet is large. The console's plane strip scrolls it: drag the strip, or travel with the arrow keys, A and D, and shift+wheel; walking off one edge brings you around the other.</li>
         <li>The yellow line at the bottom is a queue now: each message holds long enough to read, the next ones wait their turn, and the last two stay stacked above, fading.</li>
         <li>In Planetary view, paint the selected planet with cosmic tools from the bank (Cosmic Dust, Plasma, Nebula Gas, Ice Comet, Ocean Seed, Eraser), and double-click a planet (or zoom back to Macro) to land on its surface. Every planet keeps its own macro surface.</li>
         <li>Planets orbit the star now, and new worlds are grown, not placed: drop Planet Seeds into orbit from the bank. Seeds that meet combine, and a cluster of three or more collapses into a planet whose macro world is as wide as its seed count. Inside the green formation band a seed can thrive; too close to the star it burns, too far out it freezes and drifts away. A seed that meets a planet slowly is captured as a moon, with a small world of its own; one that comes in fast crashes in and makes the planet grow.</li>
@@ -733,13 +780,14 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>In Macro view, the Terrain tools Raise Land and Lower Land reshape the ground itself: click or drag to lift hills or carve basins. High ground is colder ground, and water always finds the low places.</li>
         <li>In Planetary view the local star sits at the center of the system, and the planets orbit it. Click it to select it, then paint it with cosmic tools to raise or lower the Sol for every world in the system. A stronger Sol also pushes the seeds' formation band outward.</li>
         <li>In Planetary view, once a civilization reaches First Orbit, space itself needs tending: press and drag across an anomaly to scrub it out of the sky, tap a comet to blow it apart, or sweep fast past one to swat it off its course.</li>
-        <li>Esc closes the bank. In Story, follow the gold goal card.</li>
+        <li>Esc closes what is open: the menu first, then a possession, a selection, the bank. The Menu button opens and closes the menu, and the menu carries its own Close control. In Story, follow the gold goal card.</li>
       </ul>
       </div>
       <div class="manual-section" data-manual="toolbank" hidden>
       <h3>The Tool Bank</h3>
       <p>The Particle Bank chooses WHAT your brush lays down; the Tool dropdown, beside it in the controls, chooses HOW your hand works. The tools follow you from view to view, and each view keeps the tool you last used in it. <b>Brush</b> is the classic hand: it lays the selected item, paints, and works every specialist item in the bank exactly as it always has. <b>Grab</b> takes hold of what is under the ring: press and drag and the particles, bodies, and cells inside it are pulled along with your hand, and letting go mid-motion flings them with your drag's own velocity. In Macro it hauls clusters and creatures too, though a body past a honest mass is too heavy to lift. In Planetary, Grab takes hold of planet seeds and comets: drag a seed to a new orbit and release to throw it onto its new course. <b>Gust</b> is a directional shove: drag and everything in the ring is pushed along your drag, in every view; in Macro it is the old gust, wind and all. <b>Remove</b> erases what the ring touches, and it has a conscience: it refuses the cell you are riding in Cellular view, refuses sentient beings on a Macro surface, and refuses any world a civilization calls home. Macro keeps its specialists in the same dropdown, Raise Land, Lower Land, and Uproot, and Planetary keeps Cosmic Paint (the Brush) and Anomaly Scrub. The ring at your cursor changes with the tool: inward ticks for Grab, chevrons that lean with your drag for Gust, the dashed red ring for Remove. Press G to cycle the tools of the current view.</p>
-      <p><b>Navigate</b> is the hand itself, in every view: with it selected, dragging pans across the view instead of applying a tool, the brush ring hides, and the cursor becomes a hand. You do not have to switch tools to borrow it: hold <b>Space</b>, drag with the <b>middle mouse button</b>, or drag with <b>two fingers</b> on touch, and any press becomes a pan while your tool stays selected; a two-finger drag pans as the fingers travel together and zooms as they spread. In Quantum, Atomic, Molecular, and Cellular the pan moves the camera, and tools keep landing exactly where the cursor points afterward. In Macro, panning slides the plane itself, and the plane slider at the bottom follows both ways, with a little vertical give besides. In Planetary, the pan carries you across the orrery, out to orbits that start off the stage. Let go mid-motion and the view keeps a little of your speed and settles. The pan is generous but not endless: it softens at the world's edges, and a double-click brings pan and zoom home together.</p>
+      <p><b>Possess</b> is a tool in the same dropdown, and it is the primary way to ride a living thing: with Possess active, click a cell, a creature, a sentient being, or a ship, and you are inside it, driving with WASD or the arrow keys. Click empty space or something that cannot be ridden and the game captions why. The P key and the Take Possession button on a selection are shortcuts to the same ride. Possess works in the Cellular, Macro, and Planetary views; in the other views the dropdown shows it dimmed, with its reason beside it.</p>
+      <p><b>Navigate</b> is the hand itself, in every view: with it selected, dragging pans across the view instead of applying a tool, the brush ring hides, and the cursor becomes a hand. You do not have to switch tools to borrow it: hold <b>Space</b>, drag with the <b>middle mouse button</b>, or drag with <b>two fingers</b> on touch, and any press becomes a pan while your tool stays selected; a two-finger drag pans as the fingers travel together and zooms as they spread. In Quantum, Atomic, Molecular, and Cellular the pan moves the camera, and tools keep landing exactly where the cursor points afterward. In Macro, panning slides the plane itself, and the console's plane strip follows both ways, with a little vertical give besides. In Planetary, the pan carries you across the orrery, out to orbits that start off the stage. Let go mid-motion and the view keeps a little of your speed and settles. The pan is generous but not endless: it softens at the world's edges, and a double-click brings pan and zoom home together.</p>
       </div>
       <div class="manual-section" data-manual="atmos" hidden>
       <h3>Atmos Brushes</h3>
@@ -873,7 +921,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.29.0-fix1",
+    version: "1.30.0-polish1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -887,6 +935,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.29.0-fix1"></script>
+<script src="game.js?v=1.30.0-polish1"></script>
 </body>
 </html>

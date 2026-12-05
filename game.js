@@ -1106,7 +1106,6 @@ const BANK = {
     { id: "creature", name: "Creature",   cat: "Life", glyph: "Cr", color: "#e08a5e", kind: "spawn", type: "creature" },
     { id: "raiseland", name: "Raise Land", cat: "Terrain", glyph: "^^", color: "#c9a05e", kind: "tool", tool: "raiseland" },
     { id: "lowerland", name: "Lower Land", cat: "Terrain", glyph: "vv", color: "#7a9cc4", kind: "tool", tool: "lowerland" },
-    { id: "gust",    name: "Gust Push",   cat: "Tools", glyph: ">>", color: "#1fe2ff", kind: "tool", tool: "gust" },
     { id: "uproot",  name: "Uproot",      cat: "Tools", glyph: "Up", color: "#d7b36a", kind: "tool", tool: "uproot" },
     { id: "eraser",  name: "Eraser",      cat: "Tools", glyph: "X",  color: "#ff5252", kind: "tool", tool: "eraser" }
   ]
@@ -1156,8 +1155,24 @@ function buildMolecularBank() {
 BANK.molecular = buildMolecularBank();
 /* Recents and Favorites, kept per view in one local record. */
 const BANK_STORE_KEY = "hwgame_bank_v1";
+/* Gust is a tool, not a particle (v31, item P): it used to ride
+   in the Macro and Cellular banks as a selectable item. It now
+   lives only in the Tool dropdown and its dispatch. A saved
+   favorite or recent that still names a removed bank entry is
+   dropped quietly on load, here at the store's one door. */
+const BANK_REMOVED_IDS = ["gust"];
 function bankStore() {
-  try { const d = JSON.parse(localStorage.getItem(BANK_STORE_KEY) || "null"); if (d && typeof d === "object") return d; } catch (e) {}
+  try {
+    const d = JSON.parse(localStorage.getItem(BANK_STORE_KEY) || "null");
+    if (d && typeof d === "object") {
+      for (const bag of ["favs", "recents"]) {
+        if (!d[bag] || typeof d[bag] !== "object") continue;
+        for (const v of Object.keys(d[bag]))
+          if (Array.isArray(d[bag][v])) d[bag][v] = d[bag][v].filter(id => !BANK_REMOVED_IDS.includes(id));
+      }
+      return d;
+    }
+  } catch (e) {}
   return { favs: {}, recents: {} };
 }
 function saveBankStore(d) { try { localStorage.setItem(BANK_STORE_KEY, JSON.stringify(d)); } catch (e) {} }
@@ -1670,8 +1685,14 @@ try { ach = JSON.parse(localStorage.getItem("hwgame_ach_v1") || "{}"); } catch (
 /* The last server journey snapshot (v22): the Achievement
    Explorer's profile layer reads the account record from here. */
 let serverJourneySeen = null;
-let presetsRun = new Set(JSON.parse(localStorage.getItem("hwgame_presets_v1") || "[]"));
-let visitedViews = new Set(JSON.parse(localStorage.getItem("hwgame_views_v2") || "[\"particle\"]"));
+/* Boot safety (v31, audit 1.1): these two top-level parses used
+   to run bare, so one corrupted stored value killed the whole
+   script before the login screen. They now parse in the file's
+   standard guarded style and fall back to defaults on any error. */
+let presetsRun = new Set();
+try { const pv = JSON.parse(localStorage.getItem("hwgame_presets_v1") || "[]"); if (Array.isArray(pv)) presetsRun = new Set(pv); } catch (e) { presetsRun = new Set(); }
+let visitedViews = new Set(["particle"]);
+try { const vv = JSON.parse(localStorage.getItem("hwgame_views_v2") || "[\"particle\"]"); if (Array.isArray(vv) && vv.length) visitedViews = new Set(vv); } catch (e) { visitedViews = new Set(["particle"]); }
 life.viewsVisited = visitedViews.size;
 function unlock(id) {
   if (ach[id]) return;
@@ -1679,7 +1700,7 @@ function unlock(id) {
   // The Achievement Explorer's instance layer (v22): an unlock
   // is earned inside THIS save, and the save remembers it.
   if (typeof noteInstanceEarn === "function") noteInstanceEarn(id);
-  localStorage.setItem("hwgame_ach_v1", JSON.stringify(ach));
+  try { localStorage.setItem("hwgame_ach_v1", JSON.stringify(ach)); } catch (e) { /* storage off: the unlock still counts this session */ }
   const m = MILESTONES.find(x => x[1] === id);
   if (m) showToast("Achievement: " + m[2] + " (+" + m[4] + " pts)");
   if (m) soundEvent("civ:milestone", { points: m[4] });
@@ -1708,6 +1729,18 @@ function points() { return MILESTONES.filter(m => ach[m[1]]).length * 100; }
    just call showToast(msg); the game loop drives the clock
    through toastAdvance, which the smoke suites also drive. */
 const TOAST_HOLD_MS = 2800, TOAST_QUEUE_MAX = 8;
+/* Caption discipline (v31, N4): the stack has a hard
+   lifetime. A shown message holds its 2.8s, the two history
+   lines above it fade out entirely after TOAST_HISTORY_MS,
+   and nothing stacks beyond current + two. Phenomenon
+   captions go through showKindToast: a kind that captioned
+   within TOAST_KIND_REFRACTORY_MS counts silently instead of
+   re-captioning, so a repeating phenomenon (quantum
+   tunneling firing every few seconds) cannot squat on the
+   caption line forever. */
+const TOAST_HISTORY_MS = 4000, TOAST_KIND_REFRACTORY_MS = 20000;
+let toastClockMs = 0;            // game-time clock, driven by toastAdvance
+const toastKindLast = {}, toastKindCounts = {};
 let toastCurrent = null;         // { msg, count, elapsed, expired }
 const toastQueue = [];           // waiting entries, FIFO
 const toastHistory = [];         // last two shown, oldest first
@@ -1738,13 +1771,16 @@ function showToast(msg) {
   while (toastQueue.length > TOAST_QUEUE_MAX) toastQueue.shift();   // oldest waiting drops, never the stage
 }
 function toastAdvance(ms) {
-  let budget = Math.max(0, ms || 0), changed = false;
+  ms = Math.max(0, ms || 0);
+  toastClockMs += ms;
+  let budget = ms, changed = false;
   while (toastCurrent && budget > 0) {
     const remain = TOAST_HOLD_MS - toastCurrent.elapsed;
     if (budget < remain) { toastCurrent.elapsed += budget; budget = 0; break; }
     budget -= remain;
     toastCurrent.elapsed = TOAST_HOLD_MS;
     if (toastQueue.length) {
+      toastCurrent.histAge = 0;
       toastHistory.push(toastCurrent);
       if (toastHistory.length > 2) toastHistory.shift();
       toastCurrent = toastQueue.shift();
@@ -1752,8 +1788,28 @@ function toastAdvance(ms) {
       changed = true;
     } else { toastCurrent.expired = true; changed = true; break; }
   }
+  // History lines age out on the same clock: the stack drains
+  // to nothing instead of squatting on the stage (N4).
+  if (toastHistory.length) {
+    for (const e of toastHistory) e.histAge = (e.histAge || 0) + ms;
+    const before = toastHistory.length;
+    while (toastHistory.length && (toastHistory[0].histAge || 0) > TOAST_HISTORY_MS) toastHistory.shift();
+    if (toastHistory.length !== before) changed = true;
+  }
   if (changed) renderToast();
 }
+/* Kind-keyed captions (v31, N4): the first firing captions;
+   repeats inside the refractory only count. Returns true
+   when the caption actually showed. */
+function showKindToast(kind, msg) {
+  toastKindCounts[kind] = (toastKindCounts[kind] || 0) + 1;
+  const last = toastKindLast[kind];
+  if (last !== undefined && toastClockMs - last < TOAST_KIND_REFRACTORY_MS) return false;
+  toastKindLast[kind] = toastClockMs;
+  showToast(msg);
+  return true;
+}
+function toastKindCount(kind) { return toastKindCounts[kind] || 0; }
 function toastState() {
   return { current: toastCurrent ? toastLabel(toastCurrent) : null,
            queue: toastQueue.map(toastLabel),
@@ -1761,6 +1817,9 @@ function toastState() {
 }
 function resetToastForTest() {
   toastCurrent = null; toastQueue.length = 0; toastHistory.length = 0;
+  toastClockMs = 0;
+  for (const k of Object.keys(toastKindLast)) delete toastKindLast[k];
+  for (const k of Object.keys(toastKindCounts)) delete toastKindCounts[k];
   renderToast();
 }
 function renderJourney() {
@@ -2428,7 +2487,10 @@ function qpFieldEnergy(list) {
 function qpFire(id) {
   life.quantumEvents++;
   soundEvent("phenomenon-qp:" + id);
-  showToast(QP_LINES[id] || ("Quantum phenomenon: " + id));
+  // Phenomenon captions carry a refractory (v31, N4): the
+  // event always counts; the caption shows at most once per
+  // kind per 20 seconds of game time.
+  showKindToast("qp:" + id, QP_LINES[id] || ("Quantum phenomenon: " + id));
   if (!qpWitnessed.has(id)) {
     qpWitnessed.add(id);
     persistQPWitnessed();
@@ -5475,52 +5537,75 @@ function persistDrake() {
    lasers, and feature state always read a complete record. */
 function normalizeCiv(civ) {
   if (!civ) return civ;
+  /* Numeric coercion (v31, audit 1.10): a stored record can
+     carry a number as a string, or NaN where a number belongs,
+     and the old typeof guards let both through (NaN IS a
+     number to typeof, and a string was silently replaced even
+     when it held a good value). Coerce the known numeric
+     fields with Number() and fall back to the field's default
+     when the result is not finite. */
+  const num = (key, dflt) => {
+    const raw = civ[key];
+    const n = (raw === null || raw === undefined || raw === "") ? NaN : Number(raw);
+    civ[key] = isFinite(n) ? n : (typeof dflt === "function" ? dflt() : dflt);
+  };
+  num("pop", 0);
+  num("stage", 1); num("workingPct", 62); num("securityPct", 0);
+  num("compliance", 70); num("fortitude", 50); num("resources", 0.5);
+  num("production", 0); num("tradeIncome", 0);
+  num("tension", 0); num("threat", 0); num("recentDamage", 0);
+  num("stageRevs", 0); num("settleCount", 0);
+  num("lastTotal", 0); num("lastTrend", 0); num("lastGrowth", 0); num("negGrowthRevs", 0);
+  num("warTier", 0); num("securityHighRevs", 0); num("warTierRevs", 0);
+  num("attempts", 0); num("launchAttempts", 0); num("launchT", 0); num("shipT", 0);
+  num("energyStored", ENERGY_RULES.foundingGrant);
   if (!civ.badges) civ.badges = {};
-  if (typeof civ.peakPop !== "number") civ.peakPop = totalPop(civ);
+  num("peakPop", () => Array.isArray(civ.colonies) ? totalPop(civ) : civ.pop);
   if (typeof civ.fellToAshes !== "boolean") civ.fellToAshes = false;
-  if (typeof civ.diplomacyWins !== "number") civ.diplomacyWins = 0;
-  if (typeof civ.coloniesLifetime !== "number") civ.coloniesLifetime = (civ.colonies || []).length;
+  num("diplomacyWins", 0);
+  num("coloniesLifetime", () => (civ.colonies || []).length);
   if (!("firstAttemptOutcome" in civ)) civ.firstAttemptOutcome = (civ.colonies && civ.colonies.length) || civ.attempts > 0 ? "success" : null;
   if (typeof civ.stormPending !== "boolean") civ.stormPending = false;
-  if (typeof civ.laserTier !== "number") civ.laserTier = 1;
-  if (typeof civ.laserHoldRevs !== "number") civ.laserHoldRevs = 0;
+  num("laserTier", 1);
+  num("laserHoldRevs", 0);
   if (!civ.lasers) civ.lasers = {};
-  if (typeof civ.lastContactSettle !== "number") civ.lastContactSettle = -99;
+  num("lastContactSettle", -99);
   // Tech Levels (v18): older records wake with an empty bank.
   if (!civ.tech) civ.tech = freshTech();
   ensureTechShape(civ.tech);
   // The Factory (v23): older records wake with an empty roster.
   if (!civ.factory || !Array.isArray(civ.factory.designs)) civ.factory = { designs: [], seq: 0 };
-  if (typeof civ.factory.seq !== "number") civ.factory.seq = civ.factory.designs.length;
-  if (typeof civ.techBaseline !== "number") civ.techBaseline = techScoreOf(civ.tech);
+  { const fs = (civ.factory.seq === null || civ.factory.seq === undefined || civ.factory.seq === "") ? NaN : Number(civ.factory.seq);
+    civ.factory.seq = isFinite(fs) ? fs : civ.factory.designs.length; }
+  num("techBaseline", () => techScoreOf(civ.tech));
   if (!("techBlock" in civ)) civ.techBlock = null;
   // The Dyson Accord, Chaos & Order, the rogue lifecycle (v19):
   // older records wake pre-ladder, unchosen, and with a seceded
   // world read as the breakaway it already was.
-  if (typeof civ.energyTier !== "number") civ.energyTier = 0;
-  if (typeof civ.surplusRevs !== "number") civ.surplusRevs = 0;
+  num("energyTier", 0);
+  num("surplusRevs", 0);
   if (!("order" in civ)) civ.order = null;
   if (typeof civ.orderReason !== "string") civ.orderReason = "";
   if (typeof civ.orderTrigger !== "string") civ.orderTrigger = "";
-  if (typeof civ.warsWon !== "number") civ.warsWon = 0;
-  if (typeof civ.warsLost !== "number") civ.warsLost = 0;
-  if (typeof civ.warCasualties !== "number") civ.warCasualties = 0;
+  num("warsWon", 0);
+  num("warsLost", 0);
+  num("warCasualties", 0);
   if (typeof civ.sovereign !== "boolean") civ.sovereign = false;
   if (typeof civ.breakaway !== "boolean") civ.breakaway = !!civ.rogue && !civ.sovereign;
-  if (typeof civ.stableRevs !== "number") civ.stableRevs = 0;
+  num("stableRevs", 0);
   if (!("joinedCivId" in civ)) civ.joinedCivId = null;
   // Criminality, police, and prestige (v27): older records
   // wake unrobbed, unpatrolled, and unprestiged.
   if (typeof civ.robbedOnce !== "boolean") civ.robbedOnce = false;
   if (!civ.policePatrols || typeof civ.policePatrols !== "object") civ.policePatrols = {};
-  if (typeof civ.orderHeldRevs !== "number") civ.orderHeldRevs = 0;
+  num("orderHeldRevs", 0);
   if (!("orderTrack" in civ)) civ.orderTrack = null;
   if (!("prestige" in civ)) civ.prestige = null;
   if (!("prestigeFloor" in civ)) civ.prestigeFloor = null;
   if (!("draftHalt" in civ)) civ.draftHalt = null;
-  if (typeof civ.draftReadySettle !== "number") civ.draftReadySettle = 0;
+  num("draftReadySettle", 0);
   if (!("proposal" in civ)) civ.proposal = null;
-  if (typeof civ.proposalReadySettle !== "number") civ.proposalReadySettle = 0;
+  num("proposalReadySettle", 0);
   return civ;
 }
 function restoreCivs() {
@@ -7517,17 +7602,19 @@ function drakePanelHTML(planetId) {
     " - Stage " + civ.stage + ": " + DRAKE_STAGE_NAMES[civ.stage] + (civ.drakeComplete ? " - the equation complete" : "") + "</div>";
   h += "<div class='ms'>Traits: " + civ.traits.join(", ") + " - Banner glyph: " + bannerGlyph(civ) + "</div>";
   h += badgeRowHTML(civ);
-  h += techLineHTML(planetId);
+  /* Dedupe (v31, audit 4.5): the flat tech line, the Drake
+     factors block, and the energy line used to print here AND
+     inside the civ card's Economy and Tech disclosures. The
+     panel keeps its summary lines only; the full blocks live
+     in civCardHTML's disclosures, one home for each. */
   h += "<div class='ms'>Auto-manage Tech Bank: <b>" + (techAutoEnabled(civ) ? "On" : "Off") + "</b> " +
     "<button type='button' class='feat-btn' data-autotech='" + civ.id + "'>" + (techAutoEnabled(civ) ? "Turn off" : "Turn on") + "</button></div>";
   h += weaponSlotsHTML(civ);
   const facAv = factoryAvailability(civ);
   h += "<div class='ms'><button type='button' class='feat-btn' data-factory='" + planetId + "'>Open the Factory</button>" +
     (facAv.open ? "" : " " + facAv.reason + ".") + "</div>";
-  h += drakeFactorsHTML(civ);
   h += "<div class='ms'>Population " + totalPop(civ) + " - Working " + Math.round(civ.workingPct) + "% - Security " + Math.round(civ.securityPct) + "%</div>";
   h += "<div class='ms'>Compliance " + Math.round(civ.compliance) + " - Fortitude " + Math.round(civ.fortitude) + " - Resources " + Math.round(civ.resources * 100) + "%</div>";
-  h += energyLineHTML(civ);
   h += dysonLineHTML(civ);
   if (civ.compliance < 25 || civ.negGrowthRevs >= 2) {
     h += "<div class='ms' style='color:#ff8f7a'>On the path to extinction: compliance is failing, the working population thins, and births slow. Feed their world, their trade, and their sky.</div>";
@@ -8278,6 +8365,12 @@ function renderFeatureButtons(p) {
   const els = {};
   for (const id of ids) { els[id] = document.getElementById(id); if (els[id]) els[id].style.display = "none"; }
   if (!p) { syncPlanetOpenSel([]); return; }
+  /* Surfaces first (v31, N10): the Open dropdown always offers
+     the selected planet's own surface, and its moons' surfaces
+     when it has moons, ahead of the feature surfaces. A planet
+     with no moons and no features still lists its surface. */
+  const surfaceEntries = [{ id: "surface:" + p.id, label: "Surface: " + p.name }]
+    .concat(moonsOf(p.id).map(m => ({ id: "surface:" + m.id, label: "Surface: " + m.name + " (moon)" })));
   const entries = [];
   const show = (id, label) => {
     const e = els[id]; if (e) { e.style.display = ""; e.textContent = label; }
@@ -8289,7 +8382,7 @@ function renderFeatureButtons(p) {
   const wtech = techForPlanet(p.id);
   if (wtech && wtech.level >= 1) show("workshopBtn", "Workshop");
   const civ = civForPlanet(p.id);
-  if (!civ || civ.extinct) { syncPlanetOpenSel(entries); return; }
+  if (!civ || civ.extinct) { syncPlanetOpenSel(surfaceEntries.concat(entries)); return; }
   show("accelBtn", "Particle Accelerator");
   const sy = featureState(civ, p.id, "shipyard");
   show("shipyardBtn", "Orbital Shipyard" + (sy.active ? ": On" : "") + (sy.ok ? "" : " (needs: " + sy.reason + ")"));
@@ -8300,6 +8393,7 @@ function renderFeatureButtons(p) {
   show("laserBtn", ((civ.laserTier || 1) >= 2 ? "Planetary Laser" : "Orbital Laser") +
     (laserArm === p.id ? ": Targeting" : "") + (lz.overheated ? " (overheated)" : "") + (lz.ok ? "" : " (needs: " + lz.reason + ")"));
   show("studioBtn", "Design Studio");
+  entries.unshift(...surfaceEntries);
   // The Factory (v23) stands beside the Workshop for the
   // selected planet's civilization: open at the second world,
   // open always in Freeplay, and named with its lock otherwise.
@@ -10426,10 +10520,23 @@ function ecosphereReport(planetId) {
 function ecosphereCardHTML(planetId, precomputed) {
   const rep = precomputed || ecosphereReport(planetId);
   const row = e => "<div class='ms" + (e.filled ? " done" : "") + "'><b>" + (e.filled ? "Present" : "Missing") + "</b> " + e.label + " - " + e.count + "</div>";
-  let h = "<h4>Environments</h4>" + rep.groups.environments.map(row).join("");
-  h += "<h4>Climates</h4>" + rep.groups.climates.map(row).join("");
-  h += "<h4>Vegetation niches (" + rep.plantFilled + " of " + PLANT_NICHES.length + " filled)</h4>" + rep.groups.plants.map(row).join("");
-  h += "<h4>Creature niches (" + rep.creatureFilled + " of " + NICHES.length + " filled)</h4>" + rep.groups.creatures.map(row).join("");
+  /* Summary first (v31, console reformat): the card opens with
+     its headline (score, dawn factors, warnings as ONE counted
+     line), and the four groups live behind the single-open
+     accordion with their counts in the section headers. The
+     full warning texts stay on the card's own warning block,
+     written by renderEcosphereCard. */
+  let h = "<div class='ms'><b>Ecosphere score: " + rep.score + "/100</b></div>" +
+    "<div class='ms'>" + rep.met + " of " + rep.total + " dawn factors locked in</div>" +
+    "<div class='ms'>" + (rep.warnings.length
+      ? "⚠ " + rep.warnings.length + " critical gap" + (rep.warnings.length > 1 ? "s" : "") + " to close (listed above)"
+      : "No critical gaps") + "</div>";
+  const envFilled = rep.groups.environments.filter(e => e.filled).length;
+  h += discHTML("eco-env", "Environments (" + envFilled + " of " + rep.groups.environments.length + " present)", rep.groups.environments.map(row).join(""));
+  const cliFilled = rep.groups.climates.filter(e => e.filled).length;
+  h += discHTML("eco-cli", "Climates (" + cliFilled + " of " + rep.groups.climates.length + " present)", rep.groups.climates.map(row).join(""));
+  h += discHTML("eco-veg", "Vegetation niches (" + rep.plantFilled + " of " + PLANT_NICHES.length + " filled)", rep.groups.plants.map(row).join(""));
+  h += discHTML("eco-cre", "Creature niches (" + rep.creatureFilled + " of " + NICHES.length + " filled)", rep.groups.creatures.map(row).join(""));
   return h;
 }
 /* The card's ecosphere block: the score beside the Lock-In
@@ -10680,6 +10787,7 @@ function drawPlanetary() {
   // debris draw over the same sky.
   drawBattle(ctx);
   drawFlashes();
+  drawAtmosFX("planetary", layout);
   drawOverlayPass("planetary", layout);
   endCamera();
 }
@@ -10933,6 +11041,7 @@ function drawQuantum() {
       ctx.fillStyle = "#9db0c6"; ctx.font = "9px Inter,sans-serif"; ctx.fillText(QCOMPONENTS[e.type].glyph, e.x + e.r + 3, e.y + 3);
     }
   }
+  drawAtmosFX("quantum");
   drawOverlayPass("quantum");
   endCamera();
 }
@@ -11002,6 +11111,7 @@ function drawParticle() {
       ctx.strokeStyle = "rgba(31,226,255,0.7)"; ctx.beginPath(); ctx.arc(m.x, m.y, 8, 0, 6.29); ctx.stroke();
     }
   }
+  drawAtmosFX("particle");
   drawOverlayPass("particle");
   endCamera();
 }
@@ -11046,8 +11156,19 @@ function drawMolecular() {
     ctx.fillText(m.name, mx, my - 20);
   }
   ctx.textAlign = "left";
+  drawAtmosFX("molecular");
   drawOverlayPass("molecular");
   endCamera();
+}
+/* roundRect with a fallback (v31, audit 1.2): a canvas
+   implementation without roundRect (older engines, some test
+   surfaces) used to throw mid-draw on the paths below. rrPath
+   begins the path and falls back to a plain rect. */
+function rrPath(g, x, y, w, h, r) {
+  if (!g) return;
+  g.beginPath();
+  if (typeof g.roundRect === "function") g.roundRect(x, y, w, h, r);
+  else if (typeof g.rect === "function") g.rect(x, y, w, h);
 }
 function drawMacro() {
   drawBackground("macro");
@@ -11208,7 +11329,7 @@ function drawMacro() {
       ctx.rotate(b.angle);
       ctx.fillStyle = texBodyColor(b);
       const len = b.r * LOG_LEN, wid = b.r * 1.25;
-      ctx.beginPath(); ctx.roundRect(-len / 2, -wid / 2, len, wid, wid / 2); ctx.fill();
+      rrPath(ctx, -len / 2, -wid / 2, len, wid, wid / 2); ctx.fill();
       ctx.strokeStyle = "rgba(60,35,15,0.65)"; ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.arc(len / 2 - wid / 2, 0, wid * 0.3, 0, 6.29); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(-len / 2 + 4, -wid * 0.18); ctx.lineTo(len / 2 - wid - 2, -wid * 0.18); ctx.stroke();
@@ -11216,7 +11337,7 @@ function drawMacro() {
       ctx.rotate(b.angle);
       ctx.fillStyle = texBodyColor(b);
       const s = b.r * 1.55;
-      ctx.beginPath(); ctx.roundRect(-s / 2, -s / 2, s, s, 3); ctx.fill();
+      rrPath(ctx, -s / 2, -s / 2, s, s, 3); ctx.fill();
       if (b.mat === "wood") { ctx.strokeStyle = "rgba(60,35,15,0.6)"; ctx.beginPath(); ctx.moveTo(-s / 2 + 3, 0); ctx.lineTo(s / 2 - 3, 0); ctx.stroke(); }
       else { ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.beginPath(); ctx.moveTo(-s / 4, -s / 4); ctx.lineTo(s / 5, s / 5); ctx.stroke(); }
     } else {
@@ -11311,6 +11432,7 @@ function drawMacro() {
   drawWeather(floorY);
     ctx.restore();
   }
+  drawAtmosFX("macro");
   drawOverlayPass("macro");
   endCamera();
   // A locked ecosphere (v13) says so, plainly, across the top of
@@ -11454,9 +11576,9 @@ function drawPlant(tr) {
   } else if (tr.kind === "cactus") {
     const h = 12 + g * 26, w = 6 + g * 4;
     ctx.fillStyle = "#3f8f57";
-    ctx.beginPath(); ctx.roundRect(tr.x - w / 2, tr.y - h, w, h + 2, w / 2); ctx.fill();
-    ctx.beginPath(); ctx.roundRect(tr.x + w / 2 - 1, tr.y - h * 0.72, w * 0.55, h * 0.4, w * 0.27); ctx.fill();
-    ctx.beginPath(); ctx.roundRect(tr.x - w / 2 - w * 0.55 + 1, tr.y - h * 0.58, w * 0.55, h * 0.3, w * 0.27); ctx.fill();
+    rrPath(ctx, tr.x - w / 2, tr.y - h, w, h + 2, w / 2); ctx.fill();
+    rrPath(ctx, tr.x + w / 2 - 1, tr.y - h * 0.72, w * 0.55, h * 0.4, w * 0.27); ctx.fill();
+    rrPath(ctx, tr.x - w / 2 - w * 0.55 + 1, tr.y - h * 0.58, w * 0.55, h * 0.3, w * 0.27); ctx.fill();
     ctx.strokeStyle = "rgba(230,255,235,0.5)"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(tr.x, tr.y - h + 3); ctx.lineTo(tr.x, tr.y - 3); ctx.stroke();
     if (tr.stage >= 2) {
@@ -12127,6 +12249,14 @@ canvas.addEventListener("pointerdown", e => {
     // Remove and Scrub are their own drags. The Brush keeps the
     // classic behavior below.
     const ptool = activeTool("planetary");
+    if (ptool === "possess") {
+      // Possess (v31): a click takes the ship under the point,
+      // or captions why there is nothing to take.
+      possessToolAt(p);
+      drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "possess", lastSpawn: null };
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
     if (ptool === "grab") {
       const g = planetaryGrabStart(p);
       if (g) {
@@ -12134,6 +12264,12 @@ canvas.addEventListener("pointerdown", e => {
         canvas.setPointerCapture(e.pointerId);
         return;
       }
+      // Selection feedback (v31, N13): a Grab press that closes
+      // on nothing says so instead of passing silently.
+      showToast("Nothing selectable there: Grab takes planet seeds and comets in this view.");
+      drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "grab-miss", lastSpawn: null };
+      canvas.setPointerCapture(e.pointerId);
+      return;
     }
     if (ptool === "remove") {
       removeToolAt(p);
@@ -12180,6 +12316,14 @@ canvas.addEventListener("pointerdown", e => {
   // was: the bank item drives. Any other tool overrides the
   // item for as long as it is held.
   const tool = activeTool();
+  if (tool === "possess") {
+    // Possess (v31): the click takes the entity under the
+    // point, or captions why there is nothing to take (N13).
+    possessToolAt(p);
+    drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "possess", lastSpawn: null, tool };
+    canvas.setPointerCapture(e.pointerId);
+    return;
+  }
   if (tool === "brush" && brushCategory(view) === "atmos") {
     // Atmos (v28): the press lays condition, never matter.
     drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "atmos", lastSpawn: null, tool };
@@ -12204,7 +12348,7 @@ canvas.addEventListener("pointerdown", e => {
   canvas.setPointerCapture(e.pointerId);
   if (drag.mode === "eraser") eraseAt(p);
   else if (drag.mode === "remove") removeToolAt(p);
-  else if (drag.mode === "grab") grabPull(p);
+  else if (drag.mode === "grab") { if (grabPull(p) === 0) showToast("Nothing selectable there: the Grab hand closes on empty space at this reach."); }
   else if (drag.mode === "breakbonds") breakBondsAt(p);
   else if (drag.mode === "uproot") uprootAt(p);
   else if (drag.mode === "raiseland") editTerrain(p.x, 1, 8);
@@ -12405,6 +12549,11 @@ function bankTileHTML(i) {
   if (fav) h += "<span class='tstar' title='Favorite'>&#9733;</span>";
   return h + "</button>";
 }
+/* Selection sync (v31, N7): a search or category change
+   invalidates the bank's focused item; the next render resets
+   the selection to the first result so the list and the
+   detail card can never disagree. */
+let bankSelectionDirty = false;
 function renderBank() {
   const cat = ui.bankCat.value || "All", q = (ui.bankSearch.value || "").trim();
   const all = storyBankItems(view);
@@ -12413,6 +12562,10 @@ function renderBank() {
   else if (cat === "Recents") items = bankRecents().map(id => all.find(i => i.id === id)).filter(Boolean);
   else if (cat === "Favorites") items = all.filter(i => bankFavorites().includes(i.id));
   else items = all.filter(i => cat === "All" || i.cat === cat);
+  if (bankSelectionDirty) {
+    bankSelectionDirty = false;
+    bankFocusItem = items.length ? items[0] : null;
+  }
   const shown = items.slice(0, bankShowCount);
   ui.bankGrid.innerHTML = shown.map(bankTileHTML).join("") ||
     "<p style='color:var(--muted);font-size:13px'>Nothing in the bank matches that search.</p>";
@@ -12439,8 +12592,8 @@ function openBank() { buildBankCats(); renderBank(); ui.bankOverlay.classList.ad
 function closeBank() { ui.bankOverlay.classList.remove("open"); }
 ui.bankBtn.addEventListener("click", openBank);
 ui.bankClose.addEventListener("click", closeBank);
-ui.bankCat.addEventListener("change", () => { bankShowCount = BANK_PAGE; renderBank(); });
-ui.bankSearch.addEventListener("input", () => { bankShowCount = BANK_PAGE; renderBank(); });
+ui.bankCat.addEventListener("change", () => { bankShowCount = BANK_PAGE; bankSelectionDirty = true; renderBank(); });
+ui.bankSearch.addEventListener("input", () => { bankShowCount = BANK_PAGE; bankSelectionDirty = true; renderBank(); });
 ui.bankGrid.addEventListener("click", e => {
   const tile = e.target.closest("[data-item]"); if (!tile) return;
   brush[view] = tile.dataset.item;
@@ -12485,6 +12638,15 @@ document.addEventListener("keydown", e => {
   // Cinematic zoom (v26): any key during the dive skips it.
   if (typeof ZOOM !== "undefined" && ZOOM.active) { skipZoom(); return; }
   if (e.key === "Escape") { closeBank(); return; }
+  /* The bank's own search field (v31, N7): B pressed there is
+     a bank command, not text. The bank closes and no "b"
+     lands in the query. Everywhere else, form elements keep
+     their keystrokes: the guard below stands. */
+  if ((e.key === "b" || e.key === "B") && ui.bankOverlay.classList.contains("open") && e.target === ui.bankSearch) {
+    if (e.preventDefault) e.preventDefault();
+    closeBank();
+    return;
+  }
   if ((e.key === "b" || e.key === "B") && !/INPUT|TEXTAREA|SELECT/.test(tag)) {
     ui.bankOverlay.classList.contains("open") ? closeBank() : openBank();
   }
@@ -12525,7 +12687,7 @@ function switchView(v, silent) {
   ui.viewSel.value = v;
   const had = loadScene(v);
   visitedViews.add(v);
-  localStorage.setItem("hwgame_views_v2", JSON.stringify([...visitedViews]));
+  try { localStorage.setItem("hwgame_views_v2", JSON.stringify([...visitedViews])); } catch (e) { /* storage off: the visit still counts this session */ }
   life.viewsVisited = visitedViews.size;
   if (visitedViews.size >= 3) unlock("triple-threat");
   ui.electroGrp.style.display = v === "particle" ? "" : "none";
@@ -12652,34 +12814,22 @@ function updateToolReadout() {
   const tool = activeTool(view);
   const r = Math.round(brushRadiusFor(view));
   let line = "";
+  /* Descriptions first (v31, item O): the line says what the
+     tool DOES, in the registry's own words; live numbers ride
+     after as compact stats. */
   if (tool === "brush" && typeof brushCategory === "function" && brushCategory(view) === "atmos") {
     const ad = currentAtmosBrush(view);
-    line = ad ? "Atmos: " + ad.name + ", reach " + r + ". " + ad.blurb + " Lays condition only; no particle is ever added or removed."
+    line = ad ? "Atmos: " + ad.name + ". " + ad.blurb + " Reach " + r + ". Lays condition only; no particle is ever added or removed."
       : "Atmos: no brush for this view.";
   } else if (tool === "brush") {
     const item = currentItem();
-    line = "Brush: " + (item ? item.name : "nothing selected") + ", radius " + r + ". Click or drag to paint; hold Shift for a straight line.";
-  } else if (tool === "navigate") {
-    line = "Navigate: drag to pan this view. Double-click empty space to reset the camera.";
-  } else if (tool === "grab") {
-    line = view === "macro"
-      ? "Grab: reach " + r + ". Bodies over " + GRAB_BODY_MASS + " mass are too heavy to lift; living creatures and trees refuse the hand entirely."
-      : "Grab: reach " + r + ". Click a body to lift it, drag to carry, release to set it down.";
-  } else if (tool === "gust") {
-    line = "Gust: reach " + r + ". Click to push the air; the wind takes light bodies and leaves heavy ones.";
-  } else if (tool === "remove") {
-    line = view === "planetary" ? "Remove: refuses civilization home worlds."
-      : view === "cellular" ? "Remove: refuses the cell you are riding."
-      : view === "macro" ? "Remove: reach " + r + ". Refuses sentient beings."
-      : "Remove: reach " + r + ". Click a body to take it out of the world.";
-  } else if (tool === "raiseland") {
-    line = "Raise Land: raises the terrain under the brush and dries what it lifts clear of the water.";
-  } else if (tool === "lowerland") {
-    line = "Lower Land: lowers the terrain under the brush; what sinks below the waterline floods.";
-  } else if (tool === "uproot") {
-    line = "Uproot: reach 32. Tears out trees and shrubs whole, so the seed chooses again.";
-  } else if (tool === "scrub") {
-    line = "Scrub: clears phenomena and loose energy where you point.";
+    line = (view === "planetary" ? "Cosmic Paint" : "Brush") + ": " + toolDesc("brush", view) +
+      " In hand: " + (item ? item.name : "nothing selected") + ", radius " + r + ".";
+  } else {
+    line = TOOL_DEFS[tool].name + ": " + toolDesc(tool, view);
+    if (tool === "grab" || tool === "gust" || tool === "remove") line += " Reach " + r + ".";
+    else if (tool === "uproot") line += " Reach 32.";
+    if (tool === "grab" && view === "macro") line += " Bodies over " + GRAB_BODY_MASS + " mass are too heavy to lift.";
   }
   el.textContent = line;
 }
@@ -12691,12 +12841,12 @@ function updateSrSummary() {
   if (!el) return;
   const name = ZOOM_LABELS[view] || (view[0].toUpperCase() + view.slice(1));
   let counts = "";
-  if (view === "quantum") counts = qparts.length + " quantum particles";
-  else if (view === "particle") counts = particles.length + " particles";
-  else if (view === "molecular") counts = atoms.length + " atoms, " + bonds.length + " bonds";
-  else if (view === "cellular") counts = cells.length + " cells in the medium";
-  else if (view === "macro") counts = bodies.length + " bodies, " + creatures.length + " creatures";
-  else if (view === "planetary") counts = planets.length + " worlds, " + civs.filter(c => !c.extinct).length + " living civilizations";
+  if (view === "quantum") counts = plural(qparts.length, "quantum particle");
+  else if (view === "particle") counts = plural(particles.length, "particle");
+  else if (view === "molecular") counts = plural(atoms.length, "atom") + ", " + plural(bonds.length, "bond");
+  else if (view === "cellular") counts = plural(cells.length, "cell") + " in the medium";
+  else if (view === "macro") counts = plural(bodies.length, "body", "bodies") + ", " + plural(creatures.length, "creature");
+  else if (view === "planetary") counts = plural(planets.length, "world") + ", " + plural(civs.filter(c => !c.extinct).length, "living civilization");
   el.textContent = name + " view. " + counts + ".";
 }
 /* The Field Manual's sections, one at a time (GUI pass 4.4). */
@@ -12855,6 +13005,16 @@ if (ui.planetOpenSel) ui.planetOpenSel.addEventListener("change", () => {
   const id = ui.planetOpenSel.value;
   ui.planetOpenSel.value = "";
   if (!id) return;
+  if (id.indexOf("surface:") === 0) {
+    // A surface entry (v31, N10): land on that world, the way
+    // the Enter Surface button and the double-click do.
+    const w = findWorld(id.slice("surface:".length));
+    if (!w) return;
+    selectPlanet(w.id);
+    if (!w.moonOf) setMacroPlanet(w.id);
+    goToView("macro");
+    return;
+  }
   const b = document.getElementById(id);
   if (b && b.click) b.click();
 });
@@ -13141,10 +13301,10 @@ function drawWelcomeCraft(g, cf) {
     g.moveTo(-L / 2, Wd / 2); g.lineTo(L / 2, -Wd / 2);
     g.stroke();
   } else if (cf.hullStyle === "Ark") {
-    g.beginPath(); g.roundRect(-L / 2, -Wd * 0.62, L, Wd * 1.24, Wd * 0.5);
+    rrPath(g, -L / 2, -Wd * 0.62, L, Wd * 1.24, Wd * 0.5);
     g.fillStyle = cf.color; g.fill();
   } else {   // Bulwark
-    g.beginPath(); g.roundRect(-L / 2, -Wd / 2, L, Wd, Wd / 2);
+    rrPath(g, -L / 2, -Wd / 2, L, Wd, Wd / 2);
     g.fillStyle = cf.color; g.fill();
   }
   // Canopy light.
@@ -13314,6 +13474,21 @@ function hideMenu() {
   const ml = el("menuLayer");
   ml.classList.remove("open"); ml.classList.remove("risen");
   soundSetBed(view);
+}
+/* Menu exits (v31, N1): the menu used to have exactly one way
+   out (Gamemodes, then Continue). Now every route a player
+   reaches for works: the top-bar Menu button toggles it,
+   Escape closes it, an explicit Close control sits in the
+   panel header, and a click on the layer outside the panel
+   closes it. */
+function menuIsOpen() {
+  const ml = el("menuLayer");
+  return !!(ml && ml.classList.contains("open"));
+}
+function toggleMenu() {
+  if (menuIsOpen()) { hideMenu(); return false; }
+  showMenuInstant();
+  return true;
 }
 
 /* Saves page: freeplay autosave note plus story checkpoint saves only. */
@@ -13821,7 +13996,11 @@ el("savesList").addEventListener("click", e => {
     renderSaves();
   }
 });
-if (ui.menuBtn) ui.menuBtn.addEventListener("click", () => showMenuInstant());
+if (ui.menuBtn) ui.menuBtn.addEventListener("click", () => toggleMenu());
+const menuCloseBtnEl = document.getElementById("menuCloseBtn");
+if (menuCloseBtnEl) menuCloseBtnEl.addEventListener("click", () => hideMenu());
+const menuLayerEl = el("menuLayer");
+if (menuLayerEl) menuLayerEl.addEventListener("click", e => { if (e.target === menuLayerEl) hideMenu(); });
 
 /* ---------- Views: live Supabase Auth, demo entry, profile ---------- */
 // DEPLOY block is filled in index.html (window.HWGAME_DEPLOY) with the
@@ -13925,7 +14104,8 @@ function applyServerJourney(data) {
   let changed = false;
   for (const a of data.achievements) if (a.earned && !ach[a.id]) { ach[a.id] = a.earnedAt ? Date.parse(a.earnedAt) : Date.now(); changed = true; }
   if (changed) {
-    localStorage.setItem("hwgame_ach_v1", JSON.stringify(ach)); renderJourney();
+    try { localStorage.setItem("hwgame_ach_v1", JSON.stringify(ach)); } catch (e) { /* storage off: the server copy still stands */ }
+    renderJourney();
     // Achievement Weather (v10): a milestone the server confirms as
     // newly earned is still an earning moment, so the world marks
     // it too. Re-applying the same journey changes nothing and
@@ -13976,7 +14156,7 @@ function loadProfileAndEnter(sess) {
   apiFetch("/api/profile").then(res => {
     if (res.status === 401) { returnToLogin("Your session expired. Sign in again."); return; }
     if (res.ok) enterGame(res.body.displayName || (sess.user && sess.user.email) || "Hayden", res.body.email || (sess.user && sess.user.email) || "", { welcome: true });
-    else if (res.status === 503) { enterGame((sess.user && sess.user.email) || "Hayden", sess.user && sess.user.email, { welcome: true }); showToast("Signed in. Server progress storage is still deploying, progress saves on this device for now."); }
+    else if (res.status === 503) { enterGame((sess.user && sess.user.email) || "Hayden", sess.user && sess.user.email, { welcome: true }); showToast("Signed in. The game server did not answer, so progress saves on this device for now; sync resumes when it does."); }
     else enterGame((sess.user && sess.user.email) || "Hayden", sess.user && sess.user.email, { welcome: true });
   }).catch(() => enterGame((sess.user && sess.user.email) || "Hayden", sess.user && sess.user.email, { welcome: true }));
 }
@@ -14009,16 +14189,22 @@ document.getElementById("forgotBtn").addEventListener("click", () => {
     .catch(() => { msg.textContent = "Reset could not reach the account service."; });
 });
 document.querySelectorAll(".pw-toggle").forEach(btn => btn.addEventListener("click", () => {
-  const f = document.getElementById(btn.dataset.target);
+  /* Variable-id guard (v31, audit 1.8): the target id comes from
+     the button's dataset, so a missing field degrades quietly. */
+  const f = btn.dataset && btn.dataset.target ? document.getElementById(btn.dataset.target) : null;
+  if (!f) return;
   f.type = f.type === "password" ? "text" : "password";
   btn.textContent = f.type === "password" ? "Show" : "Hide";
 }));
 document.getElementById("saveProfileBtn").addEventListener("click", () => {
   const n = document.getElementById("profNameInput").value.trim();
   if (!n) return;
-  localStorage.setItem("hwgame_name", n); document.getElementById("profName").textContent = n;
+  try { localStorage.setItem("hwgame_name", n); } catch (e) { /* storage off: the name still shows this session */ }
+  document.getElementById("profName").textContent = n;
   if (session && DEPLOY.live) {
-    apiFetch("/api/profile", "PATCH", { displayName: n }).then(res => showToast(res.ok ? "Profile saved" : "Saved on this device. Server profile storage is still deploying.")).catch(() => showToast("Saved on this device"));
+    /* Honest error copy (v31, audit 1.4): say what happened, in
+       player terms. Nothing is "still deploying". */
+    apiFetch("/api/profile", "PATCH", { displayName: n }).then(res => showToast(res.ok ? "Profile saved" : "Saved on this device. The server did not answer, so the account copy waits; sync resumes when it does.")).catch(() => showToast("Saved on this device. The server did not answer, so the account copy waits; sync resumes when it does."));
   } else showToast("Profile saved on this device");
 });
 const signOutBtn = document.getElementById("signOutBtn");
@@ -14026,14 +14212,16 @@ if (signOutBtn) signOutBtn.addEventListener("click", () => {
   if (session && DEPLOY.live) authFetch("/logout", {}).catch(() => {});
   saveSession(null); clearInterval(syncTimer); window.location.reload();
 });
-const savedName = localStorage.getItem("hwgame_name"); if (savedName) document.getElementById("profNameInput").value = savedName;
+let savedName = null;
+try { savedName = localStorage.getItem("hwgame_name"); } catch (e) { savedName = null; }
+if (savedName) document.getElementById("profNameInput").value = savedName;
 // Live-services check through the shell itself: if the game function does
 // not answer /api/config, the login card says so plainly instead of
 // silently behaving like a demo (SuiterStays DEPLOY lesson, 2026-12-04).
 if (DEPLOY.live) {
   fetch(API + "/api/config").then(r => r.json()).then(j => {
-    if (!j || j.surface !== "game") document.getElementById("loginMsg").textContent = "Live game services are still deploying. Sign-in opens when deployment lands.";
-  }).catch(() => { document.getElementById("loginMsg").textContent = "Live game services are still deploying. Sign-in opens when deployment lands."; });
+    if (!j || j.surface !== "game") document.getElementById("loginMsg").textContent = "The game server did not answer as itself just now. Sign-in may fail until it responds; your saved worlds on this device are untouched.";
+  }).catch(() => { document.getElementById("loginMsg").textContent = "The game server did not answer just now. Sign-in may fail until it responds; your saved worlds on this device are untouched."; });
   if (session && session.access_token) loadProfileAndEnter(session);
 } else {
   document.getElementById("loginMsg").textContent = "This copy is not connected to live services.";
@@ -17058,6 +17246,7 @@ function settleDyson(civ) {
   const totalW = weights.reduce((s, x) => s + x.w, 0);
   dyson.shares = {};
   if (totalW > 0) for (const x of weights) dyson.shares[x.id] = Math.round(x.w / totalW * 1000) / 10;
+  renormalizeDysonShares();
   let gain = 0, contributed = false;
   if (!dyson.complete && (civ.energyTier || 0) >= DYSON_RULES.contributionTier) {
     const spend = Math.min(Math.max(0, civ.energyStored || 0), DYSON_RULES.contributionEnergy);
@@ -17075,6 +17264,28 @@ function settleDyson(civ) {
   }
   persistDysonState();
   return { advanced: gain, cooperation: coop, contributed };
+}
+/* Share renormalization (v31, audit 1.7): each reweigh rounds
+   every share to a tenth, and the roundings used to leave the
+   total a few tenths off 100. Work in integer tenths: the
+   residual lands on the largest holder (the largest-remainder
+   adjustment), so the shares of a live sphere always sum to
+   exactly 100.0. Consumers (dysonCompensated, the swarm war,
+   the Dyson line) read the invariant through dysonSharesTotal. */
+function renormalizeDysonShares() {
+  const ids = Object.keys(dyson.shares);
+  if (!ids.length) return dyson.shares;
+  let tenths = 0;
+  for (const id of ids) tenths += Math.round((dyson.shares[id] || 0) * 10);
+  if (tenths !== 1000) {
+    let top = ids[0];
+    for (const id of ids) if ((dyson.shares[id] || 0) > (dyson.shares[top] || 0)) top = id;
+    dyson.shares[top] = Math.max(0, Math.round(dyson.shares[top] * 10 + (1000 - tenths)) / 10);
+  }
+  return dyson.shares;
+}
+function dysonSharesTotal() {
+  return Math.round(Object.values(dyson.shares).reduce((s, v) => s + (v || 0), 0) * 10) / 10;
 }
 /* Who the sphere's light reaches. Under the Accord, or
    before any of it is built, every world is compensated.
@@ -17295,6 +17506,10 @@ function dysonLineHTML(civ) {
     h += "<div class='ms'><b>Sovereign.</b> This civilization was a breakaway once; it steadied its own economy and claimed itself. The recapture window is closed forever.</div>";
   }
   if (dyson.active) {
+    /* The invariant, asserted where shares are consumed
+       (v31, audit 1.7): a live sphere's shares total 100.0;
+       if any path left them off, the read repairs them. */
+    if (Object.keys(dyson.shares).length && dysonSharesTotal() !== 100) renormalizeDysonShares();
     const share = dyson.shares[civ.id];
     h += "<div class='ms'>The Dyson Accord: the sphere stands " + Math.round(dyson.progress) + "% built" +
       (dyson.complete ? ", and closed" : dyson.contested ? ", and CONTESTED: its beaming reaches only share-holders' worlds" : ", and the Accord holds: its beaming reaches every world") +
@@ -17446,39 +17661,72 @@ function evalDysonGoal(dt) {
    pointer behavior is the pre-v20 behavior, bank item and all.
    Any other tool overrides the bank item while it is held.
    Choices persist per view, the way scenes do. */
+/* Tool descriptions (v31, item O): plain language, two
+   sentences at most, stored as data beside the registry so
+   the readout and the Field Manual speak from the same
+   strings. The readout shows the description first; live
+   numbers (reach, radius, the item in hand) append after it
+   as compact stats, never instead of it. */
 const TOOL_DEFS = {
-  brush: { name: "Brush" },
-  navigate: { name: "Navigate" },
-  grab: { name: "Grab" },
-  gust: { name: "Gust" },
-  remove: { name: "Remove" },
-  raiseland: { name: "Raise Land" },
-  lowerland: { name: "Lower Land" },
-  uproot: { name: "Uproot" },
-  scrub: { name: "Anomaly Scrub" }
+  brush: { name: "Brush", desc: "Lays down the item the Particle Bank has selected, one press or drag at a time. It lays matter only; conditions belong to the Atmos brush kind." },
+  navigate: { name: "Navigate", desc: "Drag to pan the view instead of painting. Double-click empty space to bring the camera home." },
+  grab: { name: "Grab", desc: "Takes hold of what is in reach and carries it while you drag; release to set it down, or fling it with the drag's own speed. The heaviest bodies refuse the hand." },
+  gust: { name: "Gust", desc: "A directional shove: drag, and everything light in the ring is pushed along your drag. Heavy bodies barely notice it." },
+  remove: { name: "Remove", desc: "Erases what the ring touches. It refuses a civilization's home world, sentient beings, and the cell you are riding." },
+  raiseland: { name: "Raise Land", desc: "Raises the ground under the brush and dries what it lifts clear of the water. High ground is colder ground." },
+  lowerland: { name: "Lower Land", desc: "Lowers the ground under the brush. What sinks below the waterline floods." },
+  uproot: { name: "Uproot", desc: "Tears out trees and shrubs whole, roots and all. The seed chooses again where the ground lies bare." },
+  scrub: { name: "Anomaly Scrub", desc: "Scrubs anomalies and loose phenomena out of the sky where you drag. It cannot touch worlds, ships, or the star." },
+  possess: { name: "Possess", desc: "Click a living cell, a creature, a sentient, or a ship to become it and drive it yourself. It works in Cellular, Macro, and Planetary only; P or Esc releases." }
 };
+/* Per-view description overrides: in Planetary the Brush is
+   Cosmic Paint, and says so. */
+const TOOL_DESC_BY_VIEW = {
+  "brush@planetary": "Paints the selected cosmic item onto the world or the star it touches. Drop a Planet Seed in open space to start a new world."
+};
+function toolDesc(tool, v) {
+  const key = tool + "@" + (v || view);
+  if (TOOL_DESC_BY_VIEW[key]) return TOOL_DESC_BY_VIEW[key];
+  const def = TOOL_DEFS[tool];
+  return def && def.desc ? def.desc : "";
+}
+/* The Particle brush kind's own description (v31, item O),
+   beside the Atmos blurbs it alternates with. */
+const PARTICLE_KIND_DESC = "The Brush lays matter from the Particle Bank: real pieces of the world that stay, collide, and combine. The air itself is untouched.";
 const TOOL_SIM_VIEWS = ["quantum", "particle", "molecular", "cellular", "macro"];
+/* Possession as a tool (v31, item B): Possess rides in every
+   stage view's tool list, but it is only alive where
+   possession itself lives. Elsewhere it is Dark with its
+   reason, per the featureState pattern: listed, named, and
+   refused with the reason showing. */
+const POSSESS_VIEWS = ["cellular", "macro", "planetary"];
+function toolDarkReason(v, t) {
+  if (t === "possess" && !POSSESS_VIEWS.includes(v))
+    return "Possession needs a living world: it works in Cellular, Macro, and Planetary.";
+  return null;
+}
 function toolsForView(v) {
-  if (v === "macro") return ["brush", "navigate", "grab", "gust", "remove", "raiseland", "lowerland", "uproot"];
-  if (v === "planetary") return ["brush", "navigate", "grab", "remove", "scrub"];
-  if (TOOL_SIM_VIEWS.includes(v)) return ["brush", "navigate", "grab", "gust", "remove"];
+  if (v === "macro") return ["brush", "navigate", "grab", "gust", "remove", "raiseland", "lowerland", "uproot", "possess"];
+  if (v === "planetary") return ["brush", "navigate", "grab", "remove", "scrub", "possess"];
+  if (TOOL_SIM_VIEWS.includes(v)) return ["brush", "navigate", "grab", "gust", "remove", "possess"];
   return ["brush", "navigate"];
 }
 let toolByView = { quantum: "brush", particle: "brush", molecular: "brush", cellular: "brush", macro: "brush", planetary: "brush" };
 function activeTool(v) {
   const vv = v || view;
   const t = toolByView[vv] || "brush";
-  return toolsForView(vv).includes(t) ? t : "brush";
+  return toolsForView(vv).includes(t) && !toolDarkReason(vv, t) ? t : "brush";
 }
 function setTool(v, t) {
   if (!toolsForView(v).includes(t)) return null;
+  if (toolDarkReason(v, t)) return null;
   toolByView[v] = t;
   if (v === view) syncToolUI();
   return t;
 }
 function cycleTool(v) {
   const vv = v || view;
-  const list = toolsForView(vv);
+  const list = toolsForView(vv).filter(t => !toolDarkReason(vv, t));
   const i = list.indexOf(activeTool(vv));
   return setTool(vv, list[(i + 1) % list.length]);
 }
@@ -17526,7 +17774,11 @@ function syncToolUI() {
   const sel = document.getElementById("toolSel");
   if (!sel) return;
   const list = toolsForView(view);
-  sel.innerHTML = list.map(t => "<option value='" + t + "'>" + TOOL_DEFS[t].name + "</option>").join("");
+  sel.innerHTML = list.map(t => {
+    const dark = toolDarkReason(view, t);
+    return "<option value='" + t + "'" + (dark ? " disabled title='" + dark + "'" : "") + ">" +
+      TOOL_DEFS[t].name + (dark ? " (living views only)" : "") + "</option>";
+  }).join("");
   sel.value = activeTool(view);
   syncAtmosUI();
   syncNavCursor();
@@ -18541,7 +18793,7 @@ function cellTemplateFromMarked() {
 }
 function cellEditorHTML() {
   let h = "<p style='color:var(--muted);font-size:13px;margin:0 0 6px'>The medium's pool: <b style='color:var(--gold)'>" + cellMeta.evo +
-    "</b> points - Bench cost: " + cellBenchCost() + " - Parts placed: " + cellBench.parts.length + "</p>";
+    "</b> " + pluralWord(cellMeta.evo, "point") + " - Bench cost: " + cellBenchCost() + " - Parts placed: " + cellBench.parts.length + "</p>";
   if (!cellBench.parts.length) {
     h += "<p style='color:var(--muted);font-size:13px'>The bench is empty. Choose an organelle and click the membrane disc to place it: " +
       "flagella thrust from the rear arc, the jaw bites from the front, spikes defend on the rim; cilia, chloroplasts, mitochondria, vacuoles, and membrane work anywhere.</p>";
@@ -18856,6 +19108,7 @@ function drawCellular() {
   ctx.globalAlpha = 1;
   for (const c of cells) drawCell(c);
   drawFlashes();
+  drawAtmosFX("cellular");
   drawOverlayPass("cellular");
   endCamera();
 }
@@ -18867,7 +19120,6 @@ BANK.cellular = [
   { id: "cellprotein", name: "Protein Bit", cat: "Food", glyph: "Pr", color: "#e0a35e", type: "cellprotein", desc: "Richer food: more mass, more energy, the leavings of dead things." },
   { id: "celltoxin", name: "Toxin", cat: "Hazards", glyph: "Tx", color: "#b388ff", type: "celltoxin", desc: "A poison cloud. Membranes burn in it; tough ones burn slower." },
   { id: "cellspawn", name: "Cell", cat: "Life", glyph: "Ce", color: "#1fe2ff", type: "cellspawn", desc: "A wild cell, dropped into the medium with a build of its own." },
-  { id: "gust", name: "Gust", cat: "Tools", glyph: "Gu", color: "#7bf1ff", kind: "tool", tool: "gust", desc: "Drag to stir the medium: a current that pushes cells and food alike." },
   { id: "eraser", name: "Eraser", cat: "Tools", glyph: "Er", color: "#ff9d9d", kind: "tool", tool: "eraser", desc: "Removes what it touches. A cell you are riding refuses, politely but firmly." }
 ];
 BANK_CATS.cellular = ["All", "Food", "Hazards", "Life", "Tools"];
@@ -19813,17 +20065,24 @@ function openStudio() {
   const civSel = document.getElementById("studioCivSel");
   const civsWithDesigns = civs.filter(c => c.designs && !c.extinct);
   if (!civsWithDesigns.length) { showToast("No civilization has designs to paint yet."); return; }
-  civSel.innerHTML = civsWithDesigns.map(c => "<option value='" + c.id + "'>" + c.name + "</option>").join("");
-  if (!studioCivId || !civsWithDesigns.some(c => c.id === studioCivId)) studioCivId = civsWithDesigns[0].id;
-  civSel.value = studioCivId;
-  const fill = (id, defs, val) => { const s = document.getElementById(id); s.innerHTML = defs.map(d => "<option value='" + d[0] + "'>" + d[1] + "</option>").join(""); s.value = val; };
+  /* Variable-id guards (v31, audit 1.8): every select the fill
+     helper touches is looked up through a null check, so a
+     missing element degrades quietly instead of throwing. */
+  if (civSel) {
+    civSel.innerHTML = civsWithDesigns.map(c => "<option value='" + c.id + "'>" + c.name + "</option>").join("");
+    if (!studioCivId || !civsWithDesigns.some(c => c.id === studioCivId)) studioCivId = civsWithDesigns[0].id;
+    civSel.value = studioCivId;
+  } else if (!studioCivId || !civsWithDesigns.some(c => c.id === studioCivId)) studioCivId = civsWithDesigns[0].id;
+  const fill = (id, defs, val) => { const s = document.getElementById(id); if (!s) return; s.innerHTML = defs.map(d => "<option value='" + d[0] + "'>" + d[1] + "</option>").join(""); s.value = val; };
   const civ = civsWithDesigns.find(c => c.id === studioCivId), p = civPaint(civ);
   fill("studioStyleSel", PAINT_STYLES, p.style);
   fill("studioSurfaceSel", PAINT_SURFACES, p.surface);
   fill("studioMaterialSel", PAINT_MATERIALS, p.material);
   const schemeSel = document.getElementById("studioSchemeSel");
-  schemeSel.innerHTML = Object.keys(PAINT_SCHEMES).map(k => "<option value='" + k + "'>" + k[0].toUpperCase() + k.slice(1) + "</option>").join("");
-  schemeSel.value = p.scheme;
+  if (schemeSel) {
+    schemeSel.innerHTML = Object.keys(PAINT_SCHEMES).map(k => "<option value='" + k + "'>" + k[0].toUpperCase() + k.slice(1) + "</option>").join("");
+    schemeSel.value = p.scheme;
+  }
   ov.classList.add("open");
   renderStudioPreview();
 }
@@ -20016,14 +20275,23 @@ function explorerHTML(layer, filter) {
     ? "<p style='color:var(--muted);font-size:12px'>The permanent record: Story achievements this account has ever accomplished.</p>"
     : "<p style='color:var(--muted);font-size:12px'>This save only: what this run, and no other, has earned.</p>";
   for (let w = 1; w <= 6; w++) {
-    const ms = MILESTONES.filter(m => m[0] === w && (layer !== "profile" || isStoryAch(m[1])));
+    const all = MILESTONES.filter(m => m[0] === w && (layer !== "profile" || isStoryAch(m[1])));
+    if (!all.length) continue;
+    /* Filter honesty (v31, N11): the filter applies to the
+       group before its heading prints. A group with zero
+       matching entries is hidden entirely, heading and all,
+       instead of standing there with a "0 of N earned". */
+    const ms = all.filter(m => {
+      const isEarned = earned.has(m[1]);
+      if (filter === "unlocked" && !isEarned) return false;
+      if (filter === "locked" && isEarned) return false;
+      return true;
+    });
     if (!ms.length) continue;
-    const c = counts[w] || { earned: 0, total: ms.length };
+    const c = counts[w] || { earned: 0, total: all.length };
     h += "<h3 style='margin:12px 0 4px'>" + WORLDS[w - 1] + " <span style='color:var(--muted);font-size:12px'>" + c.earned + " of " + c.total + " earned</span></h3>";
     for (const m of ms) {
       const isEarned = earned.has(m[1]);
-      if (filter === "unlocked" && !isEarned) continue;
-      if (filter === "locked" && isEarned) continue;
       if (!isEarned && layer === "instance" && isStoryAch(m[1])) {
         // Blacked out entirely: no name, no description, no hint.
         h += "<div class='ach-tile blacked'></div>";
@@ -20132,6 +20400,22 @@ function takePossession(kind, ref) {
   if (typeof renderConsole === "function") renderConsole();
   showToast("You are " + entityDisplayName(kind, ref) + ". WASD or arrows to move, P or Esc to release.");
   return possession;
+}
+/* The Possess tool (v31, item B): with the tool in hand, a
+   click IS the possession path: pick the entity, select it,
+   take it, exactly as the selection card and the P key do.
+   A click that finds nothing possessable says why, in the
+   caption line, instead of passing silently (item N13). */
+function possessMissLine() {
+  if (view === "planetary") return "Nothing here can be possessed. The Possess tool takes a ship in flight; worlds and the star answer to other tools.";
+  if (view === "macro") return "Nothing here can be possessed. The Possess tool takes a living creature on the surface.";
+  return "Nothing here can be possessed. The Possess tool takes a living cell in the medium.";
+}
+function possessToolAt(p) {
+  const hit = pickEntityAt(p.x, p.y);
+  if (!hit) { showToast(possessMissLine()); return null; }
+  selectEntity(hit.kind === "sentient" ? "creature" : hit.kind, hit.ref);
+  return takePossession();
 }
 function releasePossession() {
   if (!possession) return;
@@ -20516,7 +20800,10 @@ function renderPossessionChip() {
   // Esc releases, F is the context action.
   document.addEventListener("keydown", e => {
     const tag = (e.target && e.target.tagName) || "";
-    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+    /* Form-element guard (v31, N7): game hotkeys ignore
+       keystrokes that start in an input, select, or textarea.
+       Escape is the one exception: it always works. */
+    if (/INPUT|TEXTAREA|SELECT/.test(tag) && e.key !== "Escape") return;
     const k = e.key.toLowerCase();
     if (possession && ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
       possKeys.add(k);
@@ -20527,9 +20814,12 @@ function renderPossessionChip() {
       else if (selectedEntity) takePossession();
     }
     if (k === "escape") {
-      // Esc order (v24, spec 5.1): release a possession, then
-      // clear the selection, then close the topmost surface.
-      if (possession) releasePossession();
+      // Esc order (v24, spec 5.1; the menu joins at the head
+      // in v31, N1: it covers everything, so it closes first):
+      // close the menu, release a possession, then clear the
+      // selection, then close the topmost surface.
+      if (typeof menuIsOpen === "function" && menuIsOpen()) hideMenu();
+      else if (possession) releasePossession();
       else if (typeof consoleSel !== "undefined" && consoleSel) consoleClearSelection();
       else if (selectedEntity) selectEntity(null);
       else if (typeof closeTopSurface === "function") closeTopSurface();
@@ -20883,28 +21173,27 @@ function scoreLineHTML() {
 }
 function viewCardHTML(ctx) {
   if (ctx === "quantum") {
-    const counts = {};
-    for (const q of qparts) counts[q.type] = (counts[q.type] || 0) + 1;
-    const rows = Object.keys(QCOMPONENTS).map(k => counts[k] ? "<div class='ms'>" + QCOMPONENTS[k].name + ": " + counts[k] + "</div>" : "").join("") +
-      Object.keys(QPRODUCTS).map(k => counts[k] ? "<div class='ms'>" + QPRODUCTS[k].name + ": " + counts[k] + "</div>" : "").join("");
+    /* Dedupe (v31, N6): the centre card keeps its description;
+       the per-kind tallies live only in the overview ledger. */
     return "<div class='card-head'>The Quantum Field</div>" + scoreLineHTML() +
-      "<div class='card-sub'>Up and Down quarks bind through a gluon into protons and neutrons. A proton that captures an electron becomes hydrogen, and hydrogen opens the Atomic view.</div>" + rows;
+      "<div class='card-sub'>Up and Down quarks bind through a gluon into protons and neutrons. A proton that captures an electron becomes hydrogen, and hydrogen opens the Atomic view.</div>";
   }
   if (ctx === "particle") {
-    const counts = {};
-    for (const p of particles) counts[p.type] = (counts[p.type] || 0) + 1;
-    const rows = Object.keys(TYPES).map(k => counts[k] ? "<div class='ms'>" + TYPES[k].label + ": " + counts[k] + "</div>" : "").join("");
     const holeMass = holes.reduce((s, h) => s + (h.mass || 0), 0);
     return "<div class='card-head'>The Atomic Field</div>" + scoreLineHTML() +
-      "<div class='card-sub'>Free particles drift, collide, and fall into black holes. What a hole captures, it keeps.</div>" + rows +
+      "<div class='card-sub'>Free particles drift, collide, and fall into black holes. What a hole captures, it keeps.</div>" +
       (holes.length ? "<div class='ms'>Black holes: " + holes.length + " - captured mass " + Math.round(holeMass) + "</div>" : "");
   }
   if (ctx === "molecular") {
     const tally = detectAndCount._tally || {};
     const found = Object.keys(tally);
+    /* Honest wording (v31, N8): this line is the LIVE formed
+       tally and says so; the built-ever count lives in the
+       rail, labeled "built". The two no longer read as a
+       contradiction on one screen. */
     return "<div class='card-head'>The Molecular Field</div>" + scoreLineHTML() +
       "<div class='card-sub'>Drift compatible atoms together slowly to bond them. Water first, then the building blocks of life.</div>" +
-      (found.length ? found.map(k => "<div class='ms'>" + k + " x" + tally[k] + "</div>").join("") : "<div class='ms'>No molecules formed yet.</div>");
+      "<div class='ms'>Formed now: " + (found.length ? found.map(k => k + " x" + tally[k]).join(", ") : "none") + "</div>";
   }
   if (ctx === "cellular") {
     const diets = { carnivore: 0, herbivore: 0, omnivore: 0 };
@@ -21055,24 +21344,47 @@ function creatureCardHTML(c, sentient) {
 /* ----- Overview ledgers (HTML, per surface). ----- */
 function ledgerRow(label, count, hot) { return "<div class='ledger-row" + (hot ? " hot" : "") + "'><span class='lg'>" + label + "</span><span class='lc'>" + count + "</span></div>"; }
 function ledgerHTML(ctx) {
+  /* Sectioned ledgers (v31, console reformat 4.4): the long
+     branches group into the same single-open accordion the
+     cards use, counts in the section headers. Rows live inside
+     their sections; nothing long prints flat anymore. */
   if (ctx === "quantum") {
     const counts = {};
     for (const q of qparts) counts[q.type] = (counts[q.type] || 0) + 1;
-    return Object.keys(QCOMPONENTS).map(k => ledgerRow(QCOMPONENTS[k].name, counts[k] || 0)).join("") +
-      Object.keys(QPRODUCTS).map(k => ledgerRow(QPRODUCTS[k].name, counts[k] || 0, (counts[k] || 0) > 0)).join("");
+    const total = table => Object.keys(table).reduce((s, k) => s + (counts[k] || 0), 0);
+    return discHTML("led-q-comp", "Components (" + total(QCOMPONENTS) + " present)",
+        Object.keys(QCOMPONENTS).map(k => ledgerRow(QCOMPONENTS[k].name, counts[k] || 0)).join("")) +
+      discHTML("led-q-prod", "Products (" + total(QPRODUCTS) + " present)",
+        Object.keys(QPRODUCTS).map(k => ledgerRow(QPRODUCTS[k].name, counts[k] || 0, (counts[k] || 0) > 0)).join(""));
   }
   if (ctx === "particle") {
     const counts = {};
     for (const p of particles) counts[p.type] = (counts[p.type] || 0) + 1;
-    return Object.keys(TYPES).map(k => ledgerRow(TYPES[k].label, counts[k] || 0)).join("") +
+    const total = Object.keys(TYPES).reduce((s, k) => s + (counts[k] || 0), 0);
+    return discHTML("led-p-types", "Particles (" + total + " present)",
+        Object.keys(TYPES).map(k => ledgerRow(TYPES[k].label, counts[k] || 0)).join("")) +
       ledgerRow("Black holes", holes.length + " - mass " + Math.round(holes.reduce((s, h) => s + (h.mass || 0), 0)), holes.length > 0);
   }
   if (ctx === "molecular") {
     const counts = {};
     for (const a of atoms) counts[a.elem] = (counts[a.elem] || 0) + 1;
     const tally = detectAndCount._tally || {};
-    return Object.keys(ATOMS).map(k => ledgerRow(ATOMS[k].name, counts[k] || 0)).join("") +
-      Object.keys(tally).map(k => ledgerRow("Found: " + k, "x" + tally[k], true)).join("");
+    const cats = [];
+    for (const sym of Object.keys(ATOMS)) if (!cats.includes(ATOMS[sym].cat)) cats.push(ATOMS[sym].cat);
+    let h = "";
+    for (const cat of cats) {
+      const syms = Object.keys(ATOMS).filter(s => ATOMS[s].cat === cat);
+      const present = syms.reduce((s, sym) => s + (counts[sym] || 0), 0);
+      h += discHTML("led-mol-" + cat.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        cat + " (" + present + " present)",
+        syms.map(sym => ledgerRow(ATOMS[sym].name, counts[sym] || 0)).join(""));
+    }
+    const formedTotal = Object.keys(tally).reduce((s, k) => s + tally[k], 0);
+    h += discHTML("led-mol-compounds", "Compounds (" + formedTotal + " formed)",
+      Object.keys(tally).length
+        ? Object.keys(tally).map(k => ledgerRow("Found: " + k, "x" + tally[k], true)).join("")
+        : "<div class='ms'>None formed yet.</div>");
+    return h;
   }
   if (ctx === "accelerator") {
     let h = ledgerRow("Hidden revealed", hiddenUnlocked.size + " this sitting", hiddenUnlocked.size > 0);
@@ -21095,7 +21407,11 @@ function ledgerHTML(ctx) {
     const civ = facSession ? civs.find(c => c.id === facSession.civId) : null;
     if (!civ || !civ.factory) return ledgerRow("Designs", 0);
     if (!civ.factory.designs.length) return "<div class='ms'>No designs yet. The first hull waits on the bench below.</div>";
-    return civ.factory.designs.map(d => ledgerRow(d.name, (SHIP_KINDS[d.kind] ? SHIP_KINDS[d.kind].name : d.kind) + " - " + d.stats.durability + "/" + d.stats.speed)).join("");
+    const kinds = [];
+    for (const d of civ.factory.designs) if (!kinds.includes(d.kind)) kinds.push(d.kind);
+    return kinds.map(kind => discHTML("led-fac-" + kind,
+      (SHIP_KINDS[kind] ? SHIP_KINDS[kind].name : kind) + " (" + civ.factory.designs.filter(d => d.kind === kind).length + " designs)",
+      civ.factory.designs.filter(d => d.kind === kind).map(d => ledgerRow(d.name, (SHIP_KINDS[d.kind] ? SHIP_KINDS[d.kind].name : d.kind) + " - " + d.stats.durability + "/" + d.stats.speed)).join(""))).join("");
   }
   return "";
 }
@@ -21198,7 +21514,7 @@ function viewCommands(ctx) {
   if (ctx === "quantum" || ctx === "particle") return [bank, accelDoorCommand()];
   if (ctx === "molecular") return [bank];
   if (ctx === "cellular") return [
-    cmd("Cell Editor", () => openCellEditor(), { sub: "Design a cell" }),
+    cmd("Cell Creator", () => openCellEditor(), { sub: "Design a cell" }),
     bank
   ];
   if (ctx === "macro") {
@@ -21215,6 +21531,17 @@ function viewCommands(ctx) {
       cmd("Discoveries", () => openDiscoveries(), { sub: "Known worlds and peoples", primary: false }),
       bank
     ];
+    /* Card focus (v31, 4.6): the selection zone stands one
+       card at a time; these commands trade which one. They
+       appear only while their card exists to be shown. */
+    if (!starSelected) {
+      if (civForPlanet(selectedPlanetId))
+        out.push(cmd("Civilization", () => setPlanetCardFocus("civ"), { sub: "Show the civ card" }));
+      if (sceneForPlanet(selectedPlanetId))
+        out.push(cmd("Sentience", () => setPlanetCardFocus("sentience"), { sub: "Show the sentience card" }));
+      if (getPlanetCardFocus() !== "planet")
+        out.push(cmd("Planet", () => setPlanetCardFocus("planet"), { sub: "Show the planet card" }));
+    }
     // Upload Civ (v25): Valid while the selected world holds
     // a civilization and a session exists to upload as;
     // Absent otherwise, per the registry pattern.
@@ -21294,7 +21621,7 @@ function selectionCommands(ctx, sel) {
       const c = sel.ref;
       return [
         cmd("Take Possession", () => { selectEntity("cell", c); takePossession(); }, { primary: true }),
-        cmd("Cell Editor", () => { selectEntity("cell", c); openCellEditor(); const t = cellTemplateFromMarked(); if (t) renderCellEditor(); }, { sub: "From this cell" }),
+        cmd("Cell Creator", () => { selectEntity("cell", c); openCellEditor(); const t = cellTemplateFromMarked(); if (t) renderCellEditor(); }, { sub: "From this cell" }),
         focus(c.x, c.y)
       ];
     }
@@ -21336,17 +21663,81 @@ function commandsFor(ctx) {
 
 /* ----- The renderer: rail, overview, card, grid. ----- */
 let cmdGridCurrent = [], cmdPage = 0, cmdPageKey = "";
+/* Console size (v31, console reformat 4.2): a three-way
+   DROPDOWN in the rail (Collapsed, Standard, Expanded),
+   persisted on the device and applied on boot. Standard caps
+   the console at about 42dvh, Expanded at about 62dvh, and
+   Collapsed hides the zones so the rail and the command
+   summary carry the whole console. */
+const CONSOLE_SIZES = ["collapsed", "standard", "expanded"];
+let consoleSize = "standard";
+try { const cs = localStorage.getItem("hwgame_console_size"); if (CONSOLE_SIZES.includes(cs)) consoleSize = cs; } catch (e) { /* storage off: Standard stands */ }
+function applyConsoleSize() {
+  const c = czEl("console");
+  if (c && c.classList) {
+    c.classList.remove("size-collapsed", "size-standard", "size-expanded");
+    c.classList.add("size-" + consoleSize);
+  }
+  const sel = czEl("consoleSizeSel");
+  if (sel) sel.value = consoleSize;
+}
+function setConsoleSize(v) {
+  if (!CONSOLE_SIZES.includes(v)) return consoleSize;
+  consoleSize = v;
+  try { localStorage.setItem("hwgame_console_size", v); } catch (e) { /* storage off: the choice lasts the session */ }
+  applyConsoleSize();
+  return consoleSize;
+}
+function getConsoleSize() { return consoleSize; }
+/* Change-gated zone writes (v31, audit 4.7): renderConsole runs
+   every 8th frame; a zone whose generated HTML is identical to
+   what it already shows is NOT rewritten, so scroll positions
+   and disclosure state inside the zone survive the cadence. */
+const zoneHTMLCache = new Map();
+function setZoneHTML(el, key, html) {
+  if (!el) return false;
+  /* The cache tracks what the ELEMENT currently holds (one
+     slot per element): several keys share one element (the
+     ledger serves every view), so a per-key cache would skip
+     a needed write whenever an older key's string recurs. */
+  const cur = zoneHTMLCache.get(el);
+  if (cur && cur.key === key && cur.html === html) return false;
+  zoneHTMLCache.set(el, { key, html });
+  el.innerHTML = html;
+  return true;
+}
+/* One primary card at a time (v31, console reformat 4.6): the
+   Planetary selection zone shows the planet card, the civ
+   card, or the sentience card, chosen by focus; the focus
+   resets to the planet whenever the selection changes. */
+let planetCardFocus = "planet", planetFocusKey = "";
+function setPlanetCardFocus(f) {
+  if (f !== "planet" && f !== "civ" && f !== "sentience") return planetCardFocus;
+  planetCardFocus = f;
+  if (f === "sentience") {
+    const body = czEl("sentiencePanel"), head = czEl("sentDiscHead");
+    if (body) body.hidden = false;
+    if (head) head.textContent = "▾ Sentience";
+  }
+  renderConsole();
+  return planetCardFocus;
+}
+function getPlanetCardFocus() { return planetCardFocus; }
+/* Plural honesty (v31, N8): "1 bond", "1 world", never
+   "1 bonds". One helper for every counted line. */
+function pluralWord(n, word, many) { return n === 1 ? word : (many || word + "s"); }
+function plural(n, word, many) { return n + " " + pluralWord(n, word, many); }
 function railLeftFor(ctx) {
-  if (ctx === "quantum") return qparts.length + " quantum pieces - " + life.quantumBuilt + " combined";
-  if (ctx === "particle") return particles.length + " particles - " + stats.collisions + " collisions - " + stats.annihilations + " annihilations";
-  if (ctx === "molecular") return atoms.length + " atoms - " + bonds.length + " bonds - " + life.moleculesBuilt + " molecules built";
-  if (ctx === "cellular") return cells.length + " cells - " + cellFood.length + " food - " + cellMeta.evo + " evolution pts in the pool";
-  if (ctx === "macro") return bodies.length + " bodies - " + trees.length + " trees - " + creatures.length + " creatures - wind " +
+  if (ctx === "quantum") return plural(qparts.length, "quantum piece") + " - " + life.quantumBuilt + " combined";
+  if (ctx === "particle") return plural(particles.length, "particle") + " - " + plural(stats.collisions, "collision") + " - " + plural(stats.annihilations, "annihilation");
+  if (ctx === "molecular") return plural(atoms.length, "atom") + " - " + plural(bonds.length, "bond") + " - " + plural(life.moleculesBuilt, "molecule") + " built";
+  if (ctx === "cellular") return plural(cells.length, "cell") + " - " + cellFood.length + " food - " + cellMeta.evo + " evolution pts in the pool";
+  if (ctx === "macro") return plural(bodies.length, "body", "bodies") + " - " + plural(trees.length, "tree") + " - " + plural(creatures.length, "creature") + " - wind " +
     (windSpeedOf(weather) < 0.08 ? "calm" : (windDirXOf(weather) >= 0 ? "east" : "west")) + " " + windStrengthWord(weather).toLowerCase() + " - " + life.bodiesBroken + " broken" +
     " - Plane " + Math.round(macroScrollX).toLocaleString("en-US") + " m";
-  if (ctx === "planetary") return planets.length + (planets.length === 1 ? " planet" : " planets") +
-    (moons.length ? " - " + moons.length + (moons.length === 1 ? " moon" : " moons") : "") +
-    (seeds.length ? " - " + seeds.length + (seeds.length === 1 ? " seed" : " seeds") + " flying" : "") +
+  if (ctx === "planetary") return plural(planets.length, "planet") +
+    (moons.length ? " - " + plural(moons.length, "moon") : "") +
+    (seeds.length ? " - " + plural(seeds.length, "seed") + " flying" : "") +
     " - " + currentPlanet().name + " selected";
   if (ctx === "accelerator") return "Particle Accelerator - " + (accelSession && accelSession.cooldown > 0 ? "ring cycling " + Math.ceil(accelSession.cooldown / 60) + "s" : "ring ready") +
     " - " + hiddenUnlocked.size + " hidden revealed this sitting";
@@ -21368,8 +21759,14 @@ let lastOverlayCtx = "";
 function renderConsole() {
   const rail = czEl("consoleRail"); if (!rail) return;
   const ctx = consoleContext();
+  /* Live counts (v31, N5): the rail lines and the view summary
+     are recomputed from the live sources on EVERY console
+     pass (the every-8th-frame cadence), never snapshotted at
+     view entry. Text writes are cheap and stay ungated; only
+     innerHTML zone writes are change-gated (below). */
   czEl("railLeft").textContent = railLeftFor(ctx);
   czEl("railRight").textContent = railRightFor(ctx);
+  if (typeof updateSrSummary === "function") updateSrSummary();
   // Overlay dropdown options follow the view.
   const osel = czEl("overlaySel");
   if (osel && lastOverlayCtx !== ctx) {
@@ -21385,7 +21782,7 @@ function renderConsole() {
   const foot = czEl("overviewFoot");
   if (matrix.overview === "ledger" || matrix.overview === "roster") {
     canvas.style.display = "none"; ledger.style.display = "";
-    ledger.innerHTML = ledgerHTML(ctx);
+    setZoneHTML(ledger, "ledger:" + ctx, ledgerHTML(ctx));
   } else {
     canvas.style.display = ""; ledger.style.display = "none";
     const g = canvas.getContext && canvas.getContext("2d");
@@ -21403,29 +21800,41 @@ function renderConsole() {
   const possessing = !!possession;
   possCard.style.display = possessing ? "" : "none";
   const planetContext = (ctx === "planetary") && !possessing && !(sel && sel.kind === "ship");
-  planetInfo.style.display = planetContext ? "" : "none";
-  civCard.style.display = planetContext && civCard.innerHTML ? "" : "none";
+  /* One primary card at a time (v31, 4.6): focus picks which of
+     the planet, civ, and sentience cards stands; a focus whose
+     card is not available falls back to the planet card. The
+     others stay one command away in the grid. */
+  if (planetFocusKey !== selectedPlanetId + "|" + (starSelected ? "star" : "world")) {
+    planetFocusKey = selectedPlanetId + "|" + (starSelected ? "star" : "world");
+    planetCardFocus = "planet";
+  }
+  const civAvail = planetContext && !!civCard.innerHTML;
   const scene = planetContext ? sceneForPlanet(selectedPlanetId) : null;
-  const showSent = planetContext && !starSelected && !!scene;
-  sentDisc.style.display = showSent ? "" : "none";
+  const sentAvail = planetContext && !starSelected && !!scene;
+  let focus = planetCardFocus;
+  if (focus === "civ" && !civAvail) focus = "planet";
+  if (focus === "sentience" && !sentAvail) focus = "planet";
+  planetInfo.style.display = planetContext && focus === "planet" ? "" : "none";
+  civCard.style.display = planetContext && focus === "civ" && civAvail ? "" : "none";
+  sentDisc.style.display = planetContext && focus === "sentience" && sentAvail ? "" : "none";
   if (ctx === "factory") {
     planetInfo.style.display = "none"; civCard.style.display = "none"; sentDisc.style.display = "none";
     consoleCard.style.display = "";
-    consoleCard.innerHTML = factoryCardHTML();
+    setZoneHTML(consoleCard, "card", factoryCardHTML());
   } else if (possessing) {
     consoleCard.style.display = "none";
   } else if (planetContext) {
     consoleCard.style.display = "none";
   } else if (sel && sel.view === view && SELECTION_CARDS[sel.kind]) {
     consoleCard.style.display = "";
-    consoleCard.innerHTML = SELECTION_CARDS[sel.kind](sel);
+    setZoneHTML(consoleCard, "card", SELECTION_CARDS[sel.kind](sel));
   } else if (ctx === "macro" && macroEcoCard) {
     consoleCard.style.display = "";
     const p = currentMacroPlanet();
-    consoleCard.innerHTML = "<div class='card-head'>Ecosphere: " + (p ? p.name : "") + "</div>" + (p ? ecosphereCardHTML(p.id) : "");
+    setZoneHTML(consoleCard, "card", "<div class='card-head'>Ecosphere: " + (p ? p.name : "") + "</div>" + (p ? ecosphereCardHTML(p.id) : ""));
   } else {
     consoleCard.style.display = "";
-    consoleCard.innerHTML = viewCardHTML(ctx);
+    setZoneHTML(consoleCard, "card", viewCardHTML(ctx));
   }
   // Command zone: possession and battle own it while active.
   const possCmds = czEl("possCmds"), grid = czEl("cmdGrid"), header = czEl("cmdHeader");
@@ -21447,11 +21856,11 @@ function renderConsole() {
       pageCmds.push({ label: "More", sub: "Page " + (cmdPage + 1) + " of " + totalPages, more: true, run: () => { cmdPage = (cmdPage + 1) % totalPages; renderConsole(); } });
     }
     cmdGridCurrent = pageCmds;
-    grid.innerHTML = pageCmds.map((c, i) => {
+    setZoneHTML(grid, "grid", pageCmds.map((c, i) => {
       const sub = c.dark ? c.dark : (c.sub || "");
       return "<button type='button' class='cmd-tile" + (c.primary ? " primary" : "") + "' data-ci='" + i + "'" + (c.dark ? " disabled" : "") + ">" +
         "<span class='ct-label'>" + c.label + "</span>" + (sub ? "<span class='ct-sub'>" + sub + "</span>" : "") + "</button>";
-    }).join("");
+    }).join(""));
     const hasSel = !!sel || !!selectedEntity;
     header.textContent = hasSel ? (ui.toolReadout ? ui.toolReadout.textContent : "") : "";
     if (ui.toolReadout) ui.toolReadout.style.display = hasSel ? "none" : "";
@@ -21476,6 +21885,22 @@ function factoryCardHTML() {
 (function wireConsole() {
   const osel = czEl("overlaySel");
   if (osel) osel.addEventListener("change", () => setOverlay(consoleContext() === "factory" ? "planetary" : consoleContext(), osel.value));
+  /* Console size (v31): the rail dropdown, and the saved
+     choice applied as the console first stands. */
+  const csel = czEl("consoleSizeSel");
+  if (csel) csel.addEventListener("change", () => setConsoleSize(csel.value));
+  applyConsoleSize();
+  /* Ledger disclosures (v31): the overview zone carries its
+     own accordion sections now, so it gets the same toggle
+     the selection zone has. */
+  const ovZone = czEl("consoleOverview");
+  if (ovZone) ovZone.addEventListener("click", e => {
+    const head = e.target && e.target.closest ? e.target.closest("[data-disc]") : null;
+    if (!head) return;
+    const id = head.dataset.disc;
+    openDiscId = openDiscId === id ? null : id;
+    renderConsole();
+  });
   const grid = czEl("cmdGrid");
   if (grid) grid.addEventListener("click", e => {
     const b = e.target && e.target.closest ? e.target.closest("[data-ci]") : null;
@@ -21489,6 +21914,10 @@ function factoryCardHTML() {
     if (head) {
       const id = head.dataset.disc;
       openDiscId = openDiscId === id ? null : id;
+      /* Ecosphere sections (v31) are written by the planet
+         card's own renderer, so it joins the re-render set
+         when one of its disclosures is the target. */
+      if (id && id.indexOf("eco-") === 0 && typeof renderPlanetInfo === "function") renderPlanetInfo();
       renderDrakePanel(); renderSentiencePanel(); renderConsole();
       return;
     }
@@ -21882,18 +22311,18 @@ function creationCellDetailHTML(p) {
     statPair("Mobility", s.mobility != null ? s.mobility : "?") + statPair("Feeding", s.feeding != null ? s.feeding : "?") +
     statPair("Defense", s.defense != null ? s.defense : "?") + statPair("Energy", s.energy != null ? s.energy : "?") +
     statPair("Composite", s.composite != null ? s.composite : "?") +
-    statPair("Body", (p.bodyColor ? (p.bodyColor.name || "") + " (hue " + (p.bodyColor.hue != null ? p.bodyColor.hue : "?") + ")" : "?")) +
-    statPair("Pattern", p.pattern || "plain") + "</div>" +
+    statPair("Body", (p.bodyColor ? escHTML(p.bodyColor.name || "") + " (hue " + (p.bodyColor.hue != null ? p.bodyColor.hue : "?") + ")" : "?")) +
+    statPair("Pattern", escHTML(p.pattern || "plain")) + "</div>" +
     "<div class='ms'>Organelles: " + (Object.keys(counts).length
-      ? Object.keys(counts).map(k => k + " x" + counts[k]).join(", ") : "none placed") + "</div>";
+      ? Object.keys(counts).map(k => escHTML(k) + " x" + counts[k]).join(", ") : "none placed") + "</div>";
 }
 function creationCivDetailHTML(p) {
   p = p || {};
   const e = p.economy || {};
   return "<div class='stat-grid'>" +
-    statPair("Stage", (p.stage != null ? p.stage + ": " : "") + (p.stageName || "")) +
-    statPair("Order", p.orderWord || "Unchosen") +
-    statPair("Traits", (p.traits || []).join(", ") || "none") +
+    statPair("Stage", (p.stage != null ? p.stage + ": " : "") + escHTML(p.stageName || "")) +
+    statPair("Order", escHTML(p.orderWord || "Unchosen")) +
+    statPair("Traits", (p.traits || []).map(x => escHTML(x)).join(", ") || "none") +
     statPair("Population", e.population != null ? e.population : "?") +
     statPair("Resources", e.resources != null ? e.resources + "%" : "?") +
     statPair("Compliance", e.compliance != null ? e.compliance : "?") +
@@ -21901,22 +22330,30 @@ function creationCivDetailHTML(p) {
     statPair("Tech level", p.techLevel != null ? p.techLevel : "?") +
     statPair("Tech score", p.techScore != null ? p.techScore : "?") +
     statPair("Revolutions survived", p.revolutionsSurvived != null ? p.revolutionsSurvived : "?") +
-    statPair("Worlds held", (p.worlds || []).map(w => w.name).join(", ") || "none") + "</div>" +
-    ((p.bankBests || []).length ? "<div class='ms'>Bank bests: " + p.bankBests.map(b => b.tag + ": " + b.name + " (" + b.countedScore + ")").join(", ") + "</div>" : "") +
-    ((p.badges || []).length ? "<div class='ms'>Badges: " + p.badges.map(b => b.name).join(", ") + "</div>" : "") +
-    ((p.designs || []).length ? "<div class='ms'>Designs: " + p.designs.map(d => d.name + " (" + (d.origin === "factory" ? "Factory " : "") + d.kind + ")").join(", ") + "</div>" : "");
+    statPair("Worlds held", (p.worlds || []).map(w => escHTML(w.name)).join(", ") || "none") + "</div>" +
+    ((p.bankBests || []).length ? "<div class='ms'>Bank bests: " + p.bankBests.map(b => escHTML(b.tag) + ": " + escHTML(b.name) + " (" + b.countedScore + ")").join(", ") + "</div>" : "") +
+    ((p.badges || []).length ? "<div class='ms'>Badges: " + p.badges.map(b => escHTML(b.name)).join(", ") + "</div>" : "") +
+    ((p.designs || []).length ? "<div class='ms'>Designs: " + p.designs.map(d => escHTML(d.name) + " (" + (d.origin === "factory" ? "Factory " : "") + escHTML(d.kind) + ")").join(", ") + "</div>" : "");
 }
 function creationTechDetailHTML(p) {
   p = p || {};
   return "<div class='stat-grid'>" +
-    statPair("Tag", p.tag || "?") + statPair("Score", p.score != null ? p.score : "?") +
+    statPair("Tag", escHTML(p.tag || "?")) + statPair("Score", p.score != null ? p.score : "?") +
     statPair("Counted score", p.countedScore != null ? p.countedScore : "?") +
     statPair("Durability", p.durability != null ? p.durability : "?") +
     statPair("Version", p.version != null ? p.version : "?") +
     statPair("Kind", p.custom ? "Custom tech" : (p.stepId ? "Questline: " + p.stepId : "Banked")) +
-    statPair("Materials", p.materialsList || "nothing") + "</div>" +
-    ((p.lineage || []).length ? "<div class='ms'>Built on: " + p.lineage.join(", ") + "</div>" : "") +
+    statPair("Materials", escHTML(p.materialsList || "nothing")) + "</div>" +
+    ((p.lineage || []).length ? "<div class='ms'>Built on: " + p.lineage.map(x => escHTML(x)).join(", ") + "</div>" : "") +
     (p.fingerprint ? "<div class='ms'>Fingerprint: " + String(p.fingerprint).slice(0, 24) + "</div>" : "");
+}
+/* HTML escaping for user-derived strings (v31, audit 1.6):
+   creation names and payload names are player text, and the
+   Profile Creations renderers used to emit them raw. escHTML
+   matches share.html's esc() discipline: ampersand, angle
+   brackets, and both quote marks. */
+function escHTML(s) {
+  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 function creationDetailHTML(kind, payload) {
   if (kind === "cell") return creationCellDetailHTML(payload);
@@ -22029,13 +22466,13 @@ function renderCreations() {
     for (const it of rows) {
       const open = creationsState.expanded.has(it.id);
       h += "<div class='disc-row'><div class='dr-head' data-cre-expand='" + it.id + "'>" +
-        "<span class='dr-name'>" + it.name + "</span>" +
+        "<span class='dr-name'>" + escHTML(it.name) + "</span>" +
         "<span class='dr-state'>" + (it.isPublic ? "Public" : "Private") + "</span></div>";
       if (open) {
         h += "<div class='disc-detail'>" + creationDetailHTML(it.kind, it.payload) +
           "<div class='cre-controls'>" +
           "<button type='button' class='feat-btn' data-cre-toggle='" + it.id + "'>" + (it.isPublic ? "Make private" : "Make public") + "</button>" +
-          "<input type='text' id='creName-" + it.id + "' value='" + String(it.name).replace(/"/g, "&quot;") + "'>" +
+          "<input type='text' id='creName-" + it.id + "' value='" + escHTML(it.name) + "'>" +
           "<button type='button' class='feat-btn' data-cre-rename='" + it.id + "'>Rename</button>" +
           "<button type='button' class='feat-btn' data-cre-copy='" + it.id + "'>Copy share link</button>" +
           "<button type='button' class='feat-btn' data-cre-del='" + it.id + "'>" +
@@ -25405,12 +25842,186 @@ function resetFieldForTest(v) {
   return condField;
 }
 
+/* ----- Atmos in-world effects (v31, item M) -----
+   An Atmos brush used to paint an invisible condition: the
+   player saw the brush ring and, with an overlay on, a tint.
+   Now the field itself shows in the world. Every frame the
+   renderer enumerates the field cells whose dominant channel
+   stands above a small threshold and draws, per cell: a soft
+   tint wash in the channel's color with alpha scaled by the
+   channel value, drifting motes that ride the field's own
+   flow, and a signature accent per channel (heat shimmer,
+   frost sparkle, ionization arcs, rain sparkle drift,
+   nutrient glow pulses, wind streaks). Nothing here runs on
+   a timer: the effect is a pure read of the field values, so
+   it fades exactly as the condition decays. The quality
+   governor rules the richness: full effects at HD, the tint
+   wash only at Balanced, nothing at Classic. In Planetary
+   the Magnetosphere Shield draws a sheen shell around any
+   world whose shield value is nonzero. */
+const ATMOS_FX_RULES = { threshold: 0.06, motePhase: 0.11 };
+const ATMOS_CHANNEL_STYLE = {
+  p: { color: "#b48cff" }, wind: { color: "#7bf1ff" },
+  tPos: { color: "#ff8c5a" }, tNeg: { color: "#7fb2ff" },
+  q: { color: "#ffd76e" }, m: { color: "#7ec3ff" }, x: { color: "#a8ffb0" }
+};
+function atmosDominant(f, i) {
+  const sp = Math.abs(f.p[i]) / FIELD_RULES.clamp.p;
+  const st = Math.abs(f.t[i]) / FIELD_RULES.clamp.t;
+  const sq = Math.abs(f.q[i]) / FIELD_RULES.clamp.q;
+  const sm = Math.abs(f.m[i]) / FIELD_RULES.clamp.m;
+  const sx = Math.abs(f.x[i]) / FIELD_RULES.clamp.x;
+  const sw = Math.min(1, Math.hypot(f.wx[i], f.wy[i]) / FIELD_RULES.clamp.w);
+  let ch = "p", s = sp;
+  if (st > s) { ch = f.t[i] < 0 ? "tNeg" : "tPos"; s = st; }
+  if (sq > s) { ch = "q"; s = sq; }
+  if (sm > s) { ch = "m"; s = sm; }
+  if (sx > s) { ch = "x"; s = sx; }
+  if (sw > s) { ch = "wind"; s = sw; }
+  if (s < ATMOS_FX_RULES.threshold) return null;
+  if (ch === "tPos") ch = "t"; else if (ch === "tNeg") ch = "t";
+  const styleKey = ch === "t" ? (f.t[i] < 0 ? "tNeg" : "tPos") : ch;
+  return { ch, style: styleKey, s, color: ATMOS_CHANNEL_STYLE[styleKey].color };
+}
+/* Enumerate the effect cells for a view: the single source
+   the renderer draws and the suite counts. Coordinates are
+   draw coordinates (stage units for the stage views and
+   Macro world units; Planetary converts through the layout). */
+function atmosFXCells(v, layout) {
+  const out = [];
+  const q = effectiveQuality();
+  if (!q || q.rung === "classic") return out;
+  if (v === "planetary") {
+    const f = ensureField("planetary");
+    if (f) {
+      const s0 = layout ? unitsToStage(0, 0, layout) : { x: 0, y: 0 };
+      const s1 = layout ? unitsToStage(f.cell, 0, layout) : { x: f.cell, y: 0 };
+      const size = Math.abs(s1.x - s0.x) || f.cell;
+      for (let gy = 0; gy < f.h; gy++) for (let gx = 0; gx < f.w; gx++) {
+        const i = gy * f.w + gx;
+        const d = atmosDominant(f, i);
+        if (!d) continue;
+        const c = layout ? unitsToStage(f.ox + (gx + 0.5) * f.cell, f.oy + (gy + 0.5) * f.cell, layout)
+                         : { x: f.ox + (gx + 0.5) * f.cell, y: f.oy + (gy + 0.5) * f.cell };
+        out.push({ v, gx, gy, x: c.x, y: c.y, size, ch: d.ch, style: d.style, s: d.s, color: d.color, wx: f.wx[i], wy: f.wy[i], shield: 0 });
+      }
+    }
+    for (const w of planets.concat(moons)) {
+      if (!(w.shield > 0)) continue;
+      let spot = null;
+      if (layout) spot = w.moonOf ? moonScreenPos(w, layout) : layout[w.id];
+      out.push({ v, shield: Math.min(1, w.shield), planetId: w.id,
+                 x: spot ? spot.x : 0, y: spot ? spot.y : 0, r: spot ? spot.r : 0,
+                 ch: "shield", style: "shield", s: Math.min(1, w.shield), color: "#8fd0ff" });
+    }
+    return out;
+  }
+  const f = ensureField(v);
+  if (!f) return out;
+  for (let gy = 0; gy < f.h; gy++) for (let gx = 0; gx < f.w; gx++) {
+    const i = gy * f.w + gx;
+    const d = atmosDominant(f, i);
+    if (!d) continue;
+    out.push({ v, gx, gy, x: f.ox + (gx + 0.5) * f.cell, y: f.oy + (gy + 0.5) * f.cell, size: f.cell,
+               ch: d.ch, style: d.style, s: d.s, color: d.color, wx: f.wx[i], wy: f.wy[i], shield: 0 });
+  }
+  return out;
+}
+let atmosFxFrame = 0;
+function atmosFxHash(gx, gy, k) {
+  let h = (gx * 374761393 + gy * 668265263 + k * 974634211) >>> 0;
+  h = (h ^ (h >> 13)) >>> 0; h = Math.imul(h, 1274126177) >>> 0;
+  return ((h ^ (h >> 16)) >>> 0) / 4294967295;
+}
+/* Draw the in-world effects for one view. Returns the number
+   of effect cells drawn, so the work is measurable. */
+function drawAtmosFX(v, layout) {
+  const cells = atmosFXCells(v, layout);
+  atmosFxFrame++;
+  if (!cells.length) return 0;
+  const hd = effectiveQuality().rung === "hd";
+  const g = ctx;
+  for (const c of cells) {
+    if (c.ch === "shield") {
+      if (!c.r) continue;
+      g.save();
+      g.globalAlpha = 0.25 + 0.45 * c.s;
+      g.strokeStyle = c.color;
+      g.lineWidth = 1.5;
+      g.beginPath(); g.arc(c.x, c.y, c.r + 4 + Math.sin(atmosFxFrame * 0.05) * 1.2, 0, 6.2832); g.stroke();
+      g.globalAlpha = 0.10 + 0.16 * c.s;
+      g.fillStyle = c.color;
+      g.beginPath(); g.arc(c.x, c.y, c.r + 4, 0, 6.2832); g.fill();
+      g.restore();
+      continue;
+    }
+    const half = c.size / 2;
+    g.save();
+    g.globalAlpha = Math.min(0.42, 0.08 + c.s * 0.4);
+    g.fillStyle = c.color;
+    g.fillRect(c.x - half, c.y - half, c.size, c.size);
+    g.restore();
+    if (!hd) continue;
+    // Motes and signature accents ride the field's flow.
+    const fl = Math.hypot(c.wx, c.wy);
+    const fx = fl > 0.001 ? c.wx / fl : 0, fy = fl > 0.001 ? c.wy / fl : 0;
+    const drift = ((atmosFxFrame * ATMOS_FX_RULES.motePhase + atmosFxHash(c.gx, c.gy, 1)) % 1) * c.size;
+    const mx = c.x - half + ((atmosFxHash(c.gx, c.gy, 2) + fx * drift / c.size) % 1) * c.size;
+    let my = c.y - half + atmosFxHash(c.gx, c.gy, 3) * c.size;
+    g.save();
+    g.fillStyle = c.color; g.strokeStyle = c.color;
+    if (c.style === "tPos") {
+      // Heat shimmer: a mote rising and swaying inside the cell.
+      const rise = ((atmosFxFrame * 0.02 + atmosFxHash(c.gx, c.gy, 4)) % 1) * c.size;
+      g.globalAlpha = 0.35 + c.s * 0.4;
+      g.beginPath(); g.arc(c.x - half + atmosFxHash(c.gx, c.gy, 5) * c.size + Math.sin(atmosFxFrame * 0.15 + c.gx) * 2, c.y + half - rise, 1.6, 0, 6.2832); g.fill();
+    } else if (c.style === "tNeg") {
+      // Frost sparkle: a small cross that blinks on a hashed beat.
+      if (atmosFxHash(c.gx, c.gy, atmosFxFrame >> 3) > 0.45) {
+        g.globalAlpha = 0.5 + c.s * 0.4; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(mx - 2.5, my); g.lineTo(mx + 2.5, my); g.moveTo(mx, my - 2.5); g.lineTo(mx, my + 2.5); g.stroke();
+      }
+    } else if (c.style === "q") {
+      // Ionization: a short arc flicker between two hashed points.
+      if (atmosFxHash(c.gx, c.gy, atmosFxFrame >> 2) > 0.5) {
+        g.globalAlpha = 0.55 + c.s * 0.35; g.lineWidth = 1;
+        const ax = c.x - half + atmosFxHash(c.gx, c.gy, 6) * c.size, ay = c.y - half + atmosFxHash(c.gx, c.gy, 7) * c.size;
+        g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + (atmosFxHash(c.gx, c.gy, 8) - 0.5) * 14, ay + (atmosFxHash(c.gx, c.gy, 9) - 0.5) * 14); g.stroke();
+      }
+    } else if (c.style === "m" && c.v === "cellular") {
+      // Nutrient bloom: a gentle green glow pulse.
+      g.globalAlpha = 0.18 + 0.22 * c.s * (0.6 + 0.4 * Math.sin(atmosFxFrame * 0.08 + c.gx * 1.7 + c.gy));
+      g.beginPath(); g.arc(c.x, c.y, c.size * 0.32, 0, 6.2832); g.fill();
+    } else if (c.style === "m") {
+      // Rain seeding: sparkles drifting downward through the cell.
+      const fall = ((atmosFxFrame * 0.03 + atmosFxHash(c.gx, c.gy, 10)) % 1) * c.size;
+      g.globalAlpha = 0.45 + c.s * 0.4;
+      g.fillRect(mx, c.y - half + fall, 1.6, 3.2);
+    } else if (c.style === "wind" || c.style === "p") {
+      // Currents and pressure: a streak along the flow.
+      g.globalAlpha = 0.4 + c.s * 0.4; g.lineWidth = 1.4;
+      const len = 6 + c.s * 10;
+      const dx = fl > 0.001 ? fx : 1, dy = fl > 0.001 ? fy : 0;
+      g.beginPath(); g.moveTo(mx, my); g.lineTo(mx + dx * len, my + dy * len); g.stroke();
+    } else {
+      // Catalysis and toxin wash: a soft drifting mote.
+      g.globalAlpha = 0.4 + c.s * 0.4;
+      g.beginPath(); g.arc(mx, my, 1.8, 0, 6.2832); g.fill();
+    }
+    g.restore();
+  }
+  return cells.length;
+}
+
 /* Every Atmos brush carries its own visual signature in the
-   registry (v27's law): a soft ring in the brush's color with a
-   channel glyph, drawn by the brush ring's atmos dress. */
+   registry (v27's law, extended in v31): the brush ring in the
+   brush's color, and now the in-world effect the painted
+   field renders of itself: a tint wash, flow-riding motes,
+   and the channel's signature accent, all fading with the
+   field. */
 for (const v of ATMOS_VIEWS) for (const b of ATMOS_BRUSHES[v]) {
   visRegister("atmos:" + v + ":" + b.id,
-    "A soft field ring in " + b.color + " lays " + b.name + "'s condition into the field; the ring breathes and the painted channel tints the view's field overlay while it lasts.",
+    "In the world: " + b.name + " paints the " + (b.planet ? "world" : "field") + " and drawAtmosFX renders the painted cells as a tint wash in the channel's color with flow-riding motes and its signature accent, alpha scaled by the live channel value, so the effect fades as the condition decays. The brush ring in " + b.color + " marks the stroke itself.",
     "Atmos brush " + b.name + " (" + v + ")");
 }
 
@@ -25911,7 +26522,7 @@ let soundPrefMem = { volume: 0.8, muted: false };
 function soundPrefs() {
   let v = soundPrefMem.volume, m = soundPrefMem.muted;
   try {
-    const sv = localStorage.getItem("hwgame_sound_vol"); if (sv !== null && sv !== "") v = Math.min(1, Math.max(0, parseFloat(sv) || 0));
+    const sv = localStorage.getItem("hwgame_sound_vol"); if (sv !== null && sv !== "") { const pv = parseFloat(sv); if (isFinite(pv)) v = Math.min(1, Math.max(0, pv)); }
     const sm = localStorage.getItem("hwgame_sound_mute"); if (sm !== null) m = sm === "1";
   } catch (e) { /* storage off: memory stands */ }
   soundPrefMem = { volume: v, muted: m };
@@ -26277,5 +26888,35 @@ if (typeof module !== "undefined" && module.exports) {
     soundUnlock, soundResetForTest, soundState, soundVoicesForTest, soundAttenuation, soundFocusPoint,
     soundBedFor, soundBedSong, soundLayerSong, soundWeatherMix,
     soundSetVolume, soundSetMuted, soundPrefs, zzfxRenderSample, zzfxRenderSong
+  });
+}
+
+/* ----- v31 exports ----- */
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    // A: console sizes, focus, gating
+    CONSOLE_SIZES, setConsoleSize, getConsoleSize, applyConsoleSize,
+    setPlanetCardFocus, getPlanetCardFocus,
+    // B + O: tools, descriptions, possession
+    toolDarkReason, toolDesc, PARTICLE_KIND_DESC, POSSESS_VIEWS, TOOL_DESC_BY_VIEW,
+    possessToolAt, possessMissLine,
+    // H: escaping
+    escHTML,
+    // I: Dyson renormalization
+    renormalizeDysonShares, dysonSharesTotal,
+    // K: roundRect helper
+    rrPath,
+    // N1: menu routes
+    showMenu, showMenuInstant, hideMenu, menuIsOpen, toggleMenu,
+    // N4: toast discipline
+    showKindToast, toastKindCount, TOAST_KIND_REFRACTORY_MS, TOAST_HISTORY_MS,
+    // N8: plurals
+    plural, pluralWord,
+    // M: Atmos in-world effects
+    atmosFXCells, drawAtmosFX, ATMOS_FX_RULES, atmosDominant,
+    // P: removed bank ids
+    BANK_REMOVED_IDS,
+    // N10 helper surface
+    syncPlanetOpenSel
   });
 }
