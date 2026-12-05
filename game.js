@@ -155,7 +155,17 @@ const MATERIALS = {
   ice:    { name: "Ice Cube",   glyph: "Ic", color: "#bfe9ff", r: 11, mass: 1.5, rest: 0.15, fric: 0.06, gscale: 1, breakable: true, hp: 14 },
   wood:   { name: "Wood Block", glyph: "W",  color: "#b07a45", r: 12, mass: 0.7, rest: 0.3,  fric: 0.45, gscale: 0.35, breakable: true, hp: 20 },
   rock:   { name: "Rock",       glyph: "R",  color: "#7d8794", r: 10, mass: 6,   rest: 0.2,  fric: 0.45, gscale: 1 },
-  boulder:{ name: "Boulder",    glyph: "B",  color: "#6b7686", r: 16, mass: 20,  rest: 0.1,  fric: 0.4,  gscale: 1 }
+  boulder:{ name: "Boulder",    glyph: "B",  color: "#6b7686", r: 16, mass: 20,  rest: 0.1,  fric: 0.4,  gscale: 1 },
+  // First Life materials (v6): soil holds seeds and burrows, seeds
+  // plant in soil, logs come from uprooted trees, and leaf / meat /
+  // sinew / fertilizer are the ecosystem's food and waste bodies.
+  soil:   { name: "Soil",       glyph: "So", color: "#6d4c2f", r: 11, mass: 2.2, rest: 0.02, fric: 0.95, gscale: 1 },
+  seed:   { name: "Seed",       glyph: "Se", color: "#c9a227", r: 4,  mass: 0.3, rest: 0.2,  fric: 0.6,  gscale: 1 },
+  log:    { name: "Log",        glyph: "Lg", color: "#8a5a30", r: 11, mass: 1.6, rest: 0.15, fric: 0.5,  gscale: 0.8 },
+  leaf:   { name: "Leaf",       glyph: "Lf", color: "#58a34c", r: 5,  mass: 0.15, rest: 0.3, fric: 0.5,  gscale: 0.25 },
+  meat:   { name: "Meat",       glyph: "Mt", color: "#c25e6e", r: 5,  mass: 0.5, rest: 0.2,  fric: 0.5,  gscale: 1 },
+  sinew:  { name: "Sinew",      glyph: "Sn", color: "#d8cfc0", r: 4,  mass: 0.3, rest: 0.25, fric: 0.5,  gscale: 1 },
+  fertilizer: { name: "Fertilizer", glyph: "Fe", color: "#5a4028", r: 5, mass: 0.4, rest: 0.1, fric: 0.7, gscale: 1 }
 };
 const MAXB = 420;
 /* Pure: one body against the floor. Returns impact speed (0 if none). */
@@ -230,6 +240,9 @@ function mergedWaterBody(a, b) {
   m.mass = MATERIALS.water.mass * vol;
   m.rest = 0.15; m.fric = 0.03;   // pools slip and flow, barely bounce
   m.wobbleAmp = 1;
+  // Freshness is volume-weighted: a fresh drop merged into an old
+  // pool pulls the whole pool back toward fresh (First Life, v6).
+  m.freshAge = ((a.freshAge || 0) * macroBodyVolume(a) + (b.freshAge || 0) * macroBodyVolume(b)) / vol;
   return m;
 }
 /* Pure: apply a water merge to a body list, returning a new list. */
@@ -339,7 +352,12 @@ const BANK = {
     { id: "wood",    name: "Wood Block",  cat: "Materials", glyph: "W",  color: "#b07a45", kind: "spawn", type: "wood" },
     { id: "boulder", name: "Boulder",     cat: "Materials", glyph: "B",  color: "#6b7686", kind: "spawn", type: "boulder" },
     { id: "rock",    name: "Rock",        cat: "Materials", glyph: "R",  color: "#7d8794", kind: "spawn", type: "rock" },
+    { id: "soil",    name: "Soil",        cat: "Life", glyph: "So", color: "#6d4c2f", kind: "spawn", type: "soil" },
+    { id: "seed",    name: "Seed",        cat: "Life", glyph: "Se", color: "#c9a227", kind: "spawn", type: "seed" },
+    { id: "log",     name: "Log",         cat: "Life", glyph: "Lg", color: "#8a5a30", kind: "spawn", type: "log" },
+    { id: "creature", name: "Creature",   cat: "Life", glyph: "Cr", color: "#e08a5e", kind: "spawn", type: "creature" },
     { id: "gust",    name: "Gust Push",   cat: "Tools", glyph: ">>", color: "#1fe2ff", kind: "tool", tool: "gust" },
+    { id: "uproot",  name: "Uproot",      cat: "Tools", glyph: "Up", color: "#d7b36a", kind: "tool", tool: "uproot" },
     { id: "eraser",  name: "Eraser",      cat: "Tools", glyph: "X",  color: "#ff5252", kind: "tool", tool: "eraser" }
   ]
 };
@@ -347,7 +365,7 @@ const BANK_CATS = {
   quantum: ["All", "Components", "Tools"],
   particle: ["All", "Matter", "Antimatter", "Exotic", "Tools"],
   molecular: ["All", "Atoms", "Tools"],
-  macro: ["All", "Materials", "Tools"]
+  macro: ["All", "Materials", "Life", "Tools"]
 };
 
 /* ---------- Canvas ---------- */
@@ -386,7 +404,7 @@ function saveScene() {
   else if (view === "particle") scenes.particle = { particles, holes, flashes };
   else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol };
   else if (view === "planetary") { /* the space scene derives from planets state; nothing to stash */ }
-  else scenes.macro = { bodies, flashes };
+  else scenes.macro = { bodies, flashes, trees, creatures };
   if (view === "macro" && typeof persistMacroScene === "function") persistMacroScene(currentMacroPlanetId);
 }
 function loadScene(v) {
@@ -395,7 +413,7 @@ function loadScene(v) {
   if (v === "quantum") { qparts = s ? s.qparts : []; flashes = s ? s.flashes : []; }
   else if (v === "particle") { particles = s ? s.particles : []; holes = s ? s.holes : []; flashes = s ? s.flashes : []; }
   else if (v === "molecular") { atoms = s ? s.atoms : []; bonds = s ? s.bonds : []; flashes = s ? s.flashes : []; countedMol = s ? s.countedMol : new Set(); }
-  else { bodies = s ? s.bodies : []; flashes = s ? s.flashes : []; }
+  else { bodies = s ? s.bodies : []; flashes = s ? s.flashes : []; trees = s ? (s.trees || []) : []; creatures = s ? (s.creatures || []) : []; }
   return !!s;
 }
 let stats = freshStats();
@@ -404,7 +422,9 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              quantumBuilt: 0, atomsBuilt: 0, co2Built: 0,
              waterMerges: 0, splashes: 0, dunesFormed: 0, duneBreaks: 0,
              wetSandMade: 0, wetSandDried: 0, rocksFused: 0, rocksFractured: 0, combinedBreaks: 0,
-             planetsCreated: 0, terraforms: 0, flag_system_five: 0 };
+             planetsCreated: 0, terraforms: 0, flag_system_five: 0,
+             treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
+             extinctions: 0, generations: 1 };
 function freshStats() {
   return { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, collisionTimes: [], burstStart: 0, burstCount: 0, slowTime: 0, maxTempSeen: false, orbitTime: 0 };
 }
@@ -460,7 +480,14 @@ const MILESTONES = [
   // Zoom Ladder + Planetary v5 additions (appended ids, client-side until the server catalog gains them)
   [4,"world-builder","World Builder","Create a second planet in Planetary view",100],
   [5,"terraform","Terraform","Push any planet property to 90 percent or more in Planetary view",100],
-  [6,"system-of-five","System of Five","Grow your system to five planets",100]
+  [6,"system-of-five","System of Five","Grow your system to five planets",100],
+  // First Life v6 additions (appended ids, client-side until the server catalog gains them)
+  [3,"green-thumb","Green Thumb","Grow 3 trees to maturity in Macro view",100],
+  [4,"first-born","First Born","A creature is born in Macro view",100],
+  [5,"first-shelter","First Shelter","Raise a shelter of logs: two walls and a roof",100],
+  [5,"circle-of-life","Circle of Life","Have 6 creatures alive at once in Macro view",100],
+  [6,"anomaly","The Anomaly","Story: witness the anomaly give rise to an autonomous mind",100],
+  [6,"extinction-event","Extinction Event","Witness a creature population die out completely",100]
 ];
 const WORLDS = ["First Light","Forces at Play","Collision Course","Antimatter","Gravity Wells","Singularity"];
 let ach = {};
@@ -502,17 +529,27 @@ function renderJourney() {
    except to unlock the Quantum view in the view dropdown after
    Checkpoint 1, and never gates on the tree. */
 const STORY_KEY = "hwgame_story_v1", STORY_SAVES_KEY = "hwgame_story_saves_v1";
-const PHASE_NAMES = { 1: "Quantum", 2: "Atomic", 3: "Molecular", 4: "Macro" };
-const PHASE_VIEWS = { 1: "quantum", 2: "particle", 3: "molecular", 4: "macro" };
+const PHASE_NAMES = { 1: "Quantum", 2: "Atomic", 3: "Molecular", 4: "Macro", 5: "First Life" };
+const PHASE_VIEWS = { 1: "quantum", 2: "particle", 3: "molecular", 4: "macro", 5: "macro" };
 const ELEMENT_NAMES = { 1: "Hydrogen", 2: "Helium", 3: "Lithium", 4: "Beryllium", 5: "Boron", 6: "Carbon", 7: "Nitrogen", 8: "Oxygen" };
+/* Phase 5 (First Life) objective progress, in spec order: soil,
+   seeds, trees, uproot, shelter (Checkpoint 5), then the anomaly and
+   the sustain goals (Checkpoint 6). */
+function freshLife5() {
+  return { soil: 0, seeds: 0, trees: 0, uprooted: 0, shelterX: 0,
+           anomaly: false, anomalySpawned: false, born: false, fert: false, pop3: false };
+}
 function freshStory() {
   return { started: false, phase: 1, checkpoints: 0, complete: false, atomName: "",
-           built: { proton: false, neutron: false, hydrogen: false, water: false, co2: false } };
+           built: { proton: false, neutron: false, hydrogen: false, water: false, co2: false },
+           life: freshLife5() };
 }
 let story = freshStory();
 try {
   const savedStory = JSON.parse(localStorage.getItem(STORY_KEY) || "null");
-  if (savedStory && savedStory.built) story = Object.assign(freshStory(), savedStory, { built: Object.assign(freshStory().built, savedStory.built) });
+  if (savedStory && savedStory.built) story = Object.assign(freshStory(), savedStory,
+    { built: Object.assign(freshStory().built, savedStory.built),
+      life: Object.assign(freshLife5(), savedStory.life || {}) });
 } catch (e) { story = freshStory(); }
 let storySaves = [];
 try { storySaves = JSON.parse(localStorage.getItem(STORY_SAVES_KEY) || "[]"); if (!Array.isArray(storySaves)) storySaves = []; } catch (e) { storySaves = []; }
@@ -542,11 +579,14 @@ function storyMarkBuilt(kind) {
 function reachCheckpoint(n, name) {
   if (story.checkpoints >= n) return null;
   story.checkpoints = n;
-  story.phase = Math.min(n + 1, 4);
-  if (n === 4) story.complete = true;
+  // Phases 1 to 4 advance one per checkpoint; Phase 5 (First Life)
+  // holds both Checkpoint 5 (First Shelter) and Checkpoint 6
+  // (First Life), and only Checkpoint 6 completes the story.
+  if (n < 4) story.phase = n + 1; else story.phase = 5;
+  if (n === 6) story.complete = true;
   persistStory();
   writeStorySave(name);
-  const achId = { 1: "first-matter", 2: "first-atom", 3: "first-molecules", 4: "first-world" }[n];
+  const achId = { 1: "first-matter", 2: "first-atom", 3: "first-molecules", 4: "first-world", 5: "first-shelter" }[n];
   if (achId) unlock(achId);
   if (typeof refreshViewOptions === "function") refreshViewOptions();
   if (typeof syncProgress === "function") syncProgress();
@@ -576,12 +616,18 @@ const TREE_NODES = [
   { id: "water", name: "Water", hint: "Build H2O in the Molecular view" },
   { id: "co2", name: "Carbon Dioxide", hint: "Build CO2 in the Molecular view" },
   { id: "macro", name: "Macro Bodies", hint: "Finish the Molecular phase to reach the Macro view" },
-  { id: "world", name: "First World", hint: "Shape 25 bodies into a standing stack, 4 high" }
+  { id: "world", name: "First World", hint: "Shape 25 bodies into a standing stack, 4 high" },
+  { id: "soilseed", name: "Soil and Seed", hint: "Lay soil in the Macro view and plant seeds in it" },
+  { id: "firsttrees", name: "First Trees", hint: "Grow planted seeds into mature trees" },
+  { id: "shelter", name: "The Shelter", hint: "Uproot a tree for logs, then raise two walls and a roof" },
+  { id: "anomaly", name: "The Anomaly", hint: "Finish the shelter. Something wakes up." },
+  { id: "firstlife", name: "First Life", hint: "Keep the creatures fed, watered, and breeding" }
 ];
 /* Pure: derive node states (locked / unlocked / built) from story state. */
 function treeStates(s) {
   s = s || story;
   const b = s.built || {};
+  const L = s.life || {};
   return {
     quantum: s.started ? "built" : "unlocked",
     proton: b.proton ? "built" : "unlocked",
@@ -593,7 +639,12 @@ function treeStates(s) {
     water: b.water ? "built" : (s.checkpoints >= 2 ? "unlocked" : "locked"),
     co2: b.co2 ? "built" : (s.checkpoints >= 2 ? "unlocked" : "locked"),
     macro: s.checkpoints >= 4 ? "built" : (s.checkpoints >= 3 ? "unlocked" : "locked"),
-    world: s.complete ? "built" : (s.checkpoints >= 3 ? "unlocked" : "locked")
+    world: s.complete || s.checkpoints >= 4 ? "built" : (s.checkpoints >= 3 ? "unlocked" : "locked"),
+    soilseed: (L.seeds >= 4 || s.checkpoints >= 5) ? "built" : (s.checkpoints >= 4 ? "unlocked" : "locked"),
+    firsttrees: (L.trees >= 3 || s.checkpoints >= 5) ? "built" : (s.checkpoints >= 4 ? "unlocked" : "locked"),
+    shelter: s.checkpoints >= 5 ? "built" : (s.checkpoints >= 4 ? "unlocked" : "locked"),
+    anomaly: L.anomaly ? "built" : (s.checkpoints >= 5 ? "unlocked" : "locked"),
+    firstlife: (s.complete && s.checkpoints >= 6) ? "built" : (L.anomaly ? "unlocked" : "locked")
   };
 }
 /* Pure: tallest support chain in a macro body list (floor counts as base). */
@@ -663,6 +714,32 @@ function evalWorldGoal(dt) {
   }
   return null;
 }
+/* Phase 5 goal (First Life): objectives in order. Soil, seeds, trees,
+   and uproot progress is recorded on story.life as it happens; this
+   evaluator watches for the shelter (Checkpoint 5, via the throttled
+   lifeShelter detection in stepLife) and, after the anomaly, for the
+   sustain conditions (Checkpoint 6). Saves happen only inside
+   reachCheckpoint, as everywhere else in the story. */
+function evalLifeGoal(dt) {
+  if (view !== "macro" || story.phase !== 5) return null;
+  const L = story.life;
+  if (story.checkpoints < 5) {
+    if (L.soil >= 6 && L.seeds >= 4 && L.trees >= 3 && L.uprooted >= 1 && lifeShelter) {
+      story.life.shelterX = lifeShelter.x;
+      persistStory();
+      return reachCheckpoint(5, "First Shelter");
+    }
+    return null;
+  }
+  if (story.checkpoints >= 6) return null;
+  if (L.anomaly && creatures.length >= 3 && !L.pop3) {
+    L.pop3 = true;
+    persistStory();
+    if (typeof updateStoryCard === "function") updateStoryCard();
+  }
+  if (L.anomaly && L.born && L.fert && L.pop3) return reachCheckpoint(6, "First Life");
+  return null;
+}
 function resetStoryForTest() {
   story = freshStory();
   storySaves = [];
@@ -726,12 +803,19 @@ function makeMacroBody(mat, x, y, vx, vy) {
            wobble: Math.random() * 6.28, wobbleAmp: 0.2,
            wetT: 0, mudT: 0, fuseT: 0, fuseWith: 0, freezeT: 0, dryT: 0, mudDryT: 0,
            duneT: 0, supported: false, lockX: 0, lockY: 0,
-           clumped: false, clumpCool: 0, mergeCool: 0, _splash: 0, _fracture: 0 };
+           clumped: false, clumpCool: 0, mergeCool: 0, _splash: 0, _fracture: 0,
+           freshAge: 0, nutri: mat === "fertilizer" ? 3 : 0, ageT: 0, restT: 0 };
 }
 function spawnBody(mat, x, y, vx, vy) {
   if (bodies.length >= MAXB) bodies.splice(0, bodies.length - MAXB + 1);
   const b = makeMacroBody(mat, x, y, vx, vy);
   bodies.push(b);
+  // Story Phase 5 objective 1 counts soil as the player places it.
+  if (mat === "soil" && storyMode && story.phase === 5) {
+    story.life.soil++;
+    persistStory();
+    if (typeof updateStoryCard === "function") updateStoryCard();
+  }
   return b;
 }
 function breakBody(b, why) {
@@ -1108,6 +1192,14 @@ function stepMacro(dt) {
       if (disp > b.r * 1.2) freeDuneGrain(b);
       else { b.x += (b.lockX - b.x) * 0.55; b.y += (b.lockY - b.y) * 0.55; b.vx *= 0.4; b.vy *= 0.4; }
     }
+    // Soil does not roll: a supported patch sheds sideways motion.
+    if (b.mat === "soil" && b.supported) b.vx *= Math.pow(0.5, dt);
+    // A resting log settles its angle to the nearest 15 degrees, so
+    // walls and roofs nudged into place stay where they land.
+    if (b.mat === "log" && b.supported && Math.hypot(b.vx, b.vy) < 0.35) {
+      const snapA = Math.round(b.angle / (Math.PI / 12)) * (Math.PI / 12);
+      b.angle += (snapA - b.angle) * Math.min(1, 0.25 * dt);
+    }
   }
   // Pair collisions, two relaxation passes so stacks settle and pile.
   for (let pass = 0; pass < 2; pass++) {
@@ -1155,6 +1247,9 @@ function stepMacro(dt) {
   }
   macroReactions(dt, temp, floorY);
   if (macroDuneBroke) { macroDuneBroke = false; life.duneBreaks++; life.combinedBreaks++; checkCombinedBreaks(); }
+  // First Life ecosystem pass: pool aging, seed planting, tree
+  // growth, creature AI, extinction and reseeding (v6).
+  stepLife(dt);
 }
 
 /* ---------- Macro Combine: reaction pass ----------
@@ -1390,6 +1485,540 @@ function updateDunes(floorY) {
   }
 }
 
+/* ---------- First Life: soil, seeds, trees, creatures (v6) ----------
+   The Macro ecosystem. Trees are anchored entities that ride a soil
+   body; creatures are registered clusters of meat particles (a core
+   plus limb segments, each part meat or sinew) that render as one
+   animal and fall back into loose meat and sinew when they die.
+   Pools carry a freshness age: old water turns stagnant. Time
+   thresholds are in stepMacro dt units (about 60 per second). */
+const LIFE_RULES = {
+  stagnantAge: 4500,       // about 75 s before a still pool turns stagnant
+  freshRadius: 150,        // a fresh pool within this of a tree speeds growth
+  fertRadius: 130,         // fertilizer within this speeds growth and is used up by it
+  growTime: 4500,          // dt for a planted seed to reach a mature tree at x1 speed
+  freshBoost: 1.8, fertBoost: 1.7,
+  creatureMax: 12,         // living creatures cap, for performance
+  adultAge: 25,            // seconds before a creature can breed
+  reseedTime: 3000,        // about 50 s after an extinction, a wanderer arrives
+  decayTime: 12000,        // remains (meat, sinew, leaf) fade after about 200 s
+  sickChance: 0.4          // chance stagnant water makes a drinker sick
+};
+let trees = [], creatures = [];
+let treeSeq = 1, creatureSeq = 1;
+let ecoHadCreatures = false, reseedT = 0, shelterT = 0, lifeShelter = null, lastSeedHint = -1e9;
+
+/* ----- Water freshness ----- */
+/* Pure: a pool (combined water, volume 2+) is stagnant once its age
+   passes the threshold. Single drops do not age. */
+function poolIsStagnant(b) {
+  return !!b && b.mat === "water" && macroBodyVolume(b) >= 2 && (b.freshAge || 0) >= LIFE_RULES.stagnantAge;
+}
+function poolIsFresh(b) {
+  return !!b && b.mat === "water" && macroBodyVolume(b) >= 2 && !poolIsStagnant(b);
+}
+
+/* ----- Trees ----- */
+function makeTree(soil) {
+  return { id: treeSeq++, soilId: soil ? soil.id : 0,
+           x: soil ? soil.x : 0, y: soil ? soil.y - soil.r * 0.4 : 0,
+           stage: 0, growth: 0, leaves: 1,
+           hue: 100 + Math.random() * 40, sway: Math.random() * 6.28 };
+}
+/* Pure: the growth environment around a tree. Only FRESH pools help;
+   stagnant water does nothing for a tree. Fertilizer helps until
+   its nutrients are used up. */
+function treeEnv(tree, list) {
+  let fresh = null, fert = null;
+  for (const b of list || []) {
+    const d = Math.hypot(b.x - tree.x, b.y - tree.y);
+    if (!fresh && b.mat === "water" && poolIsFresh(b) && d <= LIFE_RULES.freshRadius) fresh = b;
+    if (!fert && b.mat === "fertilizer" && (b.nutri || 0) > 0 && d <= LIFE_RULES.fertRadius) fert = b;
+  }
+  return { mult: (fresh ? LIFE_RULES.freshBoost : 1) * (fert ? LIFE_RULES.fertBoost : 1), fresh, fert };
+}
+function treeStageFor(growth) { return growth >= 1 ? 2 : (growth >= 0.45 ? 1 : 0); }
+/* Grow a tree by dt under an environment. Returns true on the step
+   that reaches maturity. */
+function growTree(tree, dt, env) {
+  if (tree.growth >= 1) return false;
+  tree.growth = Math.min(1, tree.growth + (dt / LIFE_RULES.growTime) * (env ? env.mult : 1));
+  tree.stage = treeStageFor(tree.growth);
+  if (tree.growth >= 1) {
+    life.treesGrown++;
+    if (life.treesGrown >= 3) unlock("green-thumb");
+    if (storyMode && story.phase === 5) {
+      story.life.trees++;
+      persistStory();
+      if (typeof updateStoryCard === "function") updateStoryCard();
+    }
+    return true;
+  }
+  return false;
+}
+/* A seed resting on soil plants itself: the seed body is consumed
+   and a tree entity takes root on that soil patch. A seed anywhere
+   else stays a dormant seed body. */
+function plantSeed(seed, soil) {
+  bodies = bodies.filter(b => b !== seed);
+  const tree = makeTree(soil);
+  trees.push(tree);
+  flashes.push({ x: tree.x, y: tree.y - 6, r: 6, life: 0.9 });
+  if (storyMode && story.phase === 5) {
+    story.life.seeds++;
+    persistStory();
+    if (typeof updateStoryCard === "function") updateStoryCard();
+  }
+  return tree;
+}
+/* Rip a tree up: its leaves fall as loose Leaf bodies and its trunk
+   becomes logs. cause is "tool", "impact", or "gust" when the player
+   did it (Story objective credit), or "collapse" when its soil went
+   away (no credit). */
+function uprootTree(tree, cause) {
+  const i = trees.indexOf(tree);
+  if (i === -1) return null;
+  trees.splice(i, 1);
+  const out = { leaves: 0, logs: 0 };
+  const leafN = 3 + tree.stage * 3;
+  for (let k = 0; k < leafN; k++) {
+    spawnBody("leaf", tree.x + (Math.random() - 0.5) * 30, tree.y - 18 - tree.stage * 14 + (Math.random() - 0.5) * 16,
+      (Math.random() - 0.5) * 2, -0.5 - Math.random());
+    out.leaves++;
+  }
+  const logN = tree.stage >= 2 ? 2 : (tree.stage === 1 ? 1 : 0);
+  for (let k = 0; k < logN; k++) {
+    const lg = spawnBody("log", tree.x + (k - (logN - 1) / 2) * 18, tree.y + 8, (Math.random() - 0.5) * 1.2, -0.4);
+    lg.angle = Math.random() * 0.8 - 0.4;
+    out.logs++;
+  }
+  life.logsMade += out.logs;
+  if (cause !== "collapse" && storyMode && story.phase === 5 && !story.life.uprooted) {
+    story.life.uprooted = 1;
+    persistStory();
+    if (typeof updateStoryCard === "function") updateStoryCard();
+  }
+  flashes.push({ x: tree.x, y: tree.y - 14, r: 8, life: 1 });
+  return out;
+}
+/* The Uproot tool: rip up the tree whose trunk the point touches. */
+function uprootAt(p) {
+  for (const tr of [...trees]) {
+    if (Math.abs(p.x - tr.x) < 32 && p.y > tr.y - 74 && p.y < tr.y + 16) {
+      uprootTree(tr, "tool");
+      return true;
+    }
+  }
+  return false;
+}
+
+/* ----- Shelter detection (pure) -----
+   A basic shelter: at least 2 logs near vertical (within about 25
+   degrees) with tops at a similar height, at least 1 log near
+   horizontal resting across their tops, and 1 more log anywhere in
+   the structure footprint. Log length is r x LOG_LEN (the draw and
+   the detector share the number). */
+const LOG_LEN = 3.6;
+function logAngleNorm(a) { let x = (a || 0) % Math.PI; if (x < 0) x += Math.PI; return x; }
+function detectShelter(list) {
+  const logs = (list || []).filter(b => b.mat === "log");
+  if (logs.length < 4) return null;
+  const half = (MATERIALS.log.r * LOG_LEN) / 2;
+  const walls = [], roofs = [];
+  for (const l of logs) {
+    const a = logAngleNorm(l.angle);
+    const topY = l.y - Math.abs(Math.sin(a)) * half;
+    if (Math.abs(a - Math.PI / 2) <= 0.44) walls.push({ log: l, topY });
+    else if (a <= 0.55 || a >= Math.PI - 0.55) roofs.push({ log: l, topY });
+  }
+  for (let i = 0; i < walls.length; i++) for (let j = i + 1; j < walls.length; j++) {
+    const w1 = walls[i], w2 = walls[j];
+    const sep = Math.abs(w1.log.x - w2.log.x);
+    if (sep < 18 || sep > 110) continue;
+    if (Math.abs(w1.topY - w2.topY) > 16) continue;
+    const topY = Math.min(w1.topY, w2.topY);
+    const lo = Math.min(w1.log.x, w2.log.x), hi = Math.max(w1.log.x, w2.log.x);
+    for (const r of roofs) {
+      if (r.log === w1.log || r.log === w2.log) continue;
+      if (r.log.x < lo - 24 || r.log.x > hi + 24) continue;
+      if (r.log.y < topY - 34 || r.log.y > topY + 12) continue;
+      const extra = logs.find(l => l !== w1.log && l !== w2.log && l !== r.log &&
+        l.x >= lo - 34 && l.x <= hi + 34 && l.y >= topY - 12 && l.y <= topY + 200);
+      if (extra) return { x: (lo + hi) / 2, topY, walls: [w1.log, w2.log], roof: r.log, extra };
+    }
+  }
+  return null;
+}
+
+/* ----- Creatures: genomes, parts, birth, death ----- */
+/* Two species at most. A is a warm-colored plant eater by tilt; B is
+   a cooler-colored hunter by tilt, introduced by wanderers and
+   reseeds, never by birth (children take their parents' species). */
+function randomGenome(species) {
+  if (species === "B") return { size: 8 + Math.random() * 5, hue: 175 + Math.random() * 75,
+    limbs: 2 + Math.floor(Math.random() * 5), limbLen: 0.8 + Math.random() * 0.6,
+    aggression: 0.45 + Math.random() * 0.5, speed: 0.9 + Math.random() * 0.6,
+    diet: "meat", lifespan: 280 + Math.random() * 180 };
+  return { size: 9 + Math.random() * 4, hue: 25 + Math.random() * 50,
+    limbs: 3 + Math.floor(Math.random() * 3), limbLen: 0.8 + Math.random() * 0.6,
+    aggression: 0.1 + Math.random() * 0.4, speed: 0.7 + Math.random() * 0.5,
+    diet: "plants", lifespan: 280 + Math.random() * 180 };
+}
+/* Pure-ish: a child genome mixes its parents gene by gene, with a
+   small mutation jitter on each. */
+function mixGenomes(a, b) {
+  const jit = (v, amt) => v + (Math.random() * 2 - 1) * amt;
+  return {
+    size: Math.max(7, Math.min(15, jit((a.size + b.size) / 2, 0.8))),
+    hue: (jit((a.hue + b.hue) / 2, 9) + 360) % 360,
+    limbs: Math.max(2, Math.min(6, Math.round((a.limbs + b.limbs) / 2) + (Math.random() < 0.3 ? (Math.random() < 0.5 ? -1 : 1) : 0))),
+    limbLen: Math.max(0.6, Math.min(1.6, jit((a.limbLen + b.limbLen) / 2, 0.1))),
+    aggression: Math.max(0, Math.min(1, jit((a.aggression + b.aggression) / 2, 0.12))),
+    speed: Math.max(0.4, Math.min(1.8, jit((a.speed + b.speed) / 2, 0.08))),
+    diet: a.diet,
+    lifespan: Math.max(200, jit((a.lifespan || 360) + (b.lifespan || 360)) / 2, 30)
+  };
+}
+/* Pure: the registered meat-particle cluster a creature IS: one core
+   plus, per limb, a chain of 2 to 3 parts alternating meat and
+   sinew. Death spawns exactly these parts as loose bodies. */
+function buildParts(genome) {
+  const parts = [{ part: "core", mat: "meat" }];
+  for (let i = 0; i < genome.limbs; i++) {
+    const segs = 2 + (i % 2);
+    for (let s = 0; s < segs; s++) parts.push({ part: "limb", mat: s % 2 ? "sinew" : "meat" });
+  }
+  return parts;
+}
+function makeCreature(x, species, genome) {
+  const g = genome || randomGenome(species);
+  if (!g.lifespan) g.lifespan = 360;
+  return { id: creatureSeq++, kind: "creature", species: species || "A", genome: g, parts: buildParts(g),
+           x, y: 0, vx: 0, vy: 0, dir: Math.random() < 0.5 ? -1 : 1, r: g.size,
+           food: 70, water: 70, energy: 85, health: 100, ageSec: 0,
+           state: "wander", target: null, thinkT: Math.random() * 20, actT: 0,
+           sickT: 0, mateCool: 0, gut: 0, burrowed: false, soilId: 0,
+           walk: Math.random() * 6.28, wanderX: x };
+}
+function spawnCreature(x, species, genome) {
+  if (creatures.length >= LIFE_RULES.creatureMax) return null;
+  const c = makeCreature(x, species, genome);
+  c.y = (H - 6) - c.r;
+  creatures.push(c);
+  ecoHadCreatures = true;
+  if (creatures.length >= 6) unlock("circle-of-life");
+  return c;
+}
+/* Pure: where a dead creature's parts land as loose remains. */
+function collapseParts(c) {
+  return c.parts.map((p, i) => {
+    const a = (i / Math.max(1, c.parts.length)) * Math.PI * 2;
+    return { mat: p.mat, x: c.x + Math.cos(a) * c.r * 0.7, y: c.y + Math.sin(a) * c.r * 0.4,
+             vx: Math.cos(a) * 1.2, vy: -0.6 - Math.random() * 0.6 };
+  });
+}
+/* Death: the unique creature falls apart into its meat and sinew.
+   The last death in a population is an extinction. */
+function killCreature(c, cause) {
+  const i = creatures.indexOf(c);
+  if (i === -1) return null;
+  creatures.splice(i, 1);
+  const remains = collapseParts(c);
+  for (const r of remains) spawnBody(r.mat, r.x, r.y, r.vx, r.vy);
+  life.creaturesDied++;
+  flashes.push({ x: c.x, y: c.y, r: 9, life: 1 });
+  if (creatures.length === 0) onExtinction();
+  return remains;
+}
+function onExtinction() {
+  life.extinctions++;
+  unlock("extinction-event");
+  reseedT = LIFE_RULES.reseedTime + Math.random() * 900;
+  showToast("Extinction. The world has gone quiet, for now.");
+}
+/* Drinking: fresh water is safe. Stagnant water restores thirst but
+   carries a sickness roll (the roll is a parameter so tests can
+   force the outcome). */
+function drinkFromPool(c, pool, roll) {
+  c.water = Math.min(100, c.water + 55);
+  if (poolIsStagnant(pool) && (roll === undefined ? Math.random() : roll) < LIFE_RULES.sickChance) {
+    c.sickT = 600;
+    return "sick";
+  }
+  return "ok";
+}
+function hurtCreature(c, dmg, deaths) {
+  c.health -= dmg;
+  if (c.health <= 0 && !deaths.includes(c)) deaths.push(c);
+}
+/* Two fed adults of one species meet: a child with a mixed genome.
+   Parents spend hunger on the birth and rest from breeding a while. */
+function reproduce(a, b) {
+  if (creatures.length >= LIFE_RULES.creatureMax) return null;
+  const child = makeCreature((a.x + b.x) / 2, a.species, mixGenomes(a.genome, b.genome));
+  child.y = (H - 6) - child.r;
+  child.food = 60; child.water = 60;
+  creatures.push(child);
+  ecoHadCreatures = true;
+  a.food = Math.max(5, a.food - 22); b.food = Math.max(5, b.food - 22);
+  a.mateCool = 1500; b.mateCool = 1500;
+  a.state = "wander"; b.state = "wander";
+  life.creaturesBorn++;
+  unlock("first-born");
+  if (creatures.length >= 6) unlock("circle-of-life");
+  if (storyMode && story.phase === 5) {
+    story.life.born = true;
+    persistStory();
+    if (typeof updateStoryCard === "function") updateStoryCard();
+  }
+  flashes.push({ x: child.x, y: child.y - 10, r: 7, life: 1 });
+  return child;
+}
+
+/* ----- Creature AI: a needs-driven state machine -----
+   States: wander, seekfood, eat (handled inside seekfood), seekwater,
+   seeksoil, burrow, seekmate, flee, attack. thinkCreature picks the
+   state; actCreature walks it out. Priority: flee, rest, drink,
+   eat, breed, fight, wander. */
+function nearestOf(c, list, maxD) {
+  let best = null, bd = maxD || 1e9;
+  for (const o of list || []) { const d = Math.hypot(o.x - c.x, o.y - c.y); if (d < bd) { bd = d; best = o; } }
+  return best;
+}
+function findFood(c) {
+  const leafyTrees = trees.filter(tr => tr.leaves > 0.05);
+  const leaves = bodies.filter(b => b.mat === "leaf");
+  const remains = bodies.filter(b => b.mat === "meat" || b.mat === "sinew");
+  const classes = c.genome.diet === "meat" ? [remains, leafyTrees, leaves] : [leafyTrees, leaves, remains];
+  for (const cls of classes) { const n = nearestOf(c, cls, 2400); if (n) return n; }
+  return null;
+}
+function findWater(c) {
+  const pools = bodies.filter(b => b.mat === "water" && macroBodyVolume(b) >= 2);
+  return nearestOf(c, pools.filter(b => !poolIsStagnant(b)), 2400) || nearestOf(c, pools, 2400);
+}
+function findSoil(c) { return nearestOf(c, bodies.filter(b => b.mat === "soil"), 2400); }
+function thinkCreature(c) {
+  if (c.burrowed) { c.state = "burrow"; return c.state; }
+  const threat = creatures.find(o => o !== c && o.state === "attack" && o.target === c && Math.hypot(o.x - c.x, o.y - c.y) < 140);
+  if (threat && (c.genome.aggression < 0.3 || c.health < 45)) { c.state = "flee"; c.target = threat; return c.state; }
+  if (c.energy < 25 && findSoil(c)) { c.state = "seeksoil"; c.target = null; return c.state; }
+  if (c.water < 35) { const w = findWater(c); if (w) { c.state = "seekwater"; c.target = w; return c.state; } }
+  if (c.food < 45) { const f = findFood(c); if (f) { c.state = "seekfood"; c.target = f; return c.state; } }
+  if (c.ageSec >= LIFE_RULES.adultAge && c.food > 55 && c.water > 45 && c.mateCool <= 0 && creatures.length < LIFE_RULES.creatureMax) {
+    const mate = creatures.find(o => o !== c && o.species === c.species && o.ageSec >= LIFE_RULES.adultAge && o.mateCool <= 0 && !o.burrowed);
+    if (mate) { c.state = "seekmate"; c.target = mate; return c.state; }
+  }
+  if (creatures.length > 1 && (c.food < 55 || c.genome.aggression > 0.6)) {
+    const prey = nearestOf(c, creatures.filter(o => o !== c && !o.burrowed), 280);
+    if (prey && Math.random() < 0.3 + c.genome.aggression * 0.6) { c.state = "attack"; c.target = prey; return c.state; }
+  }
+  c.state = "wander";
+  if (Math.random() < 0.4 || Math.abs(c.wanderX - c.x) < 12) c.wanderX = 40 + Math.random() * Math.max(60, W - 80);
+  c.target = null;
+  return c.state;
+}
+function moveToward(c, tx, dt, speedMul) {
+  const dx = tx - c.x;
+  const sp = c.genome.speed * (speedMul || 1);
+  if (Math.abs(dx) > 4) {
+    c.dir = dx > 0 ? 1 : -1;
+    c.x += Math.sign(dx) * Math.min(Math.abs(dx), sp * dt);
+    c.walk += dt * 0.35 * sp;
+  }
+  return Math.abs(dx);
+}
+function eatTreeTick(c, tree) {
+  tree.leaves = Math.max(0, tree.leaves - 0.25);
+  c.food = Math.min(100, c.food + 9);
+  c.gut += 9;
+  if (tree.leaves <= 0.02) {
+    if (tree.stage >= 2) { tree.stage = 1; tree.growth = 0.7; tree.leaves = 0.6; }
+    else if (tree.stage === 1) { tree.stage = 0; tree.growth = 0.2; tree.leaves = 0.6; }
+    else trees = trees.filter(t => t !== tree);
+    c.state = "wander"; c.thinkT = 0;
+  }
+}
+function actCreature(c, dt, deaths) {
+  const st = c.state;
+  if (st === "wander") { moveToward(c, c.wanderX, dt, 0.55); return; }
+  if (st === "flee") {
+    const t = c.target;
+    if (t && creatures.includes(t)) {
+      const away = c.x <= t.x ? -1 : 1;
+      c.dir = away; c.x += away * c.genome.speed * 1.5 * dt; c.walk += dt * 0.5;
+    }
+    return;
+  }
+  if (st === "seeksoil") {
+    const soil = findSoil(c);
+    if (!soil) { c.state = "wander"; return; }
+    if (moveToward(c, soil.x, dt, 1) < soil.r + c.r * 0.5) { c.burrowed = true; c.soilId = soil.id; c.state = "burrow"; }
+    return;
+  }
+  if (st === "seekwater") {
+    const w = c.target;
+    if (!w || !bodies.includes(w)) { c.state = "wander"; c.thinkT = 0; return; }
+    if (Math.hypot(w.x - c.x, w.y - c.y) < w.r + c.r + 14) {
+      c.actT += dt;
+      if (c.actT >= 60) { drinkFromPool(c, w); c.actT = 0; c.state = "wander"; c.thinkT = 0; }
+    } else { c.actT = 0; moveToward(c, w.x, dt, 1); }
+    return;
+  }
+  if (st === "seekfood") {
+    const t = c.target;
+    if (!t) { c.state = "wander"; return; }
+    if (t.growth !== undefined) {
+      if (!trees.includes(t)) { c.state = "wander"; c.thinkT = 0; return; }
+      if (moveToward(c, t.x, dt, 1) < 30) {
+        c.actT += dt;
+        if (c.actT >= 30) { c.actT = 0; eatTreeTick(c, t); }
+      } else c.actT = 0;
+      return;
+    }
+    if (!bodies.includes(t)) { c.state = "wander"; c.thinkT = 0; return; }
+    if (Math.hypot(t.x - c.x, t.y - c.y) < c.r + t.r + 10) {
+      c.actT += dt;
+      if (c.actT >= 40) {
+        c.actT = 0;
+        const nut = t.mat === "meat" ? 30 : (t.mat === "sinew" ? 12 : 16);
+        c.food = Math.min(100, c.food + nut);
+        c.gut += nut;
+        bodies = bodies.filter(b => b !== t);
+        c.state = "wander"; c.thinkT = 0;
+      }
+    } else { c.actT = 0; moveToward(c, t.x, dt, 1); }
+    return;
+  }
+  if (st === "seekmate") {
+    const m = c.target;
+    if (!m || !creatures.includes(m) || m.burrowed) { c.state = "wander"; c.thinkT = 0; return; }
+    if (moveToward(c, m.x, dt, 1.05) < c.r + m.r + 8) reproduce(c, m);
+    return;
+  }
+  if (st === "attack") {
+    const prey = c.target;
+    if (!prey || !creatures.includes(prey) || prey.burrowed) { c.state = "wander"; c.thinkT = 0; return; }
+    if (moveToward(c, prey.x, dt, 1.15) < c.r + prey.r + 10) {
+      c.actT += dt;
+      if (c.actT >= 26) {
+        c.actT = 0;
+        hurtCreature(prey, 4 + c.genome.size * 0.35 + c.genome.aggression * 5, deaths);
+        if (prey.genome.aggression > 0.35 && creatures.includes(prey) && !deaths.includes(prey))
+          hurtCreature(c, 2 + prey.genome.size * 0.2, deaths);
+      }
+    } else c.actT = 0;
+    return;
+  }
+}
+function stepCreatures(dt) {
+  const floorY = H - 6;
+  const deaths = [];
+  for (const c of [...creatures]) {
+    if (!creatures.includes(c)) continue;
+    const drain = c.burrowed ? 0.45 : 1;
+    c.food = Math.max(0, c.food - 0.010 * dt * drain);
+    c.water = Math.max(0, c.water - 0.016 * dt * drain);
+    c.energy = c.burrowed ? Math.min(100, c.energy + 0.30 * dt) : Math.max(0, c.energy - 0.006 * dt);
+    c.ageSec += dt / 60;
+    if (c.mateCool > 0) c.mateCool -= dt;
+    if (c.sickT > 0) { c.sickT -= dt; c.health -= 0.045 * dt; }
+    if (c.food <= 0 || c.water <= 0) c.health -= 0.05 * dt;
+    else if (c.food > 50 && c.water > 50 && c.sickT <= 0) c.health = Math.min(100, c.health + 0.02 * dt);
+    if (c.health <= 0 || c.ageSec > (c.genome.lifespan || 360)) { deaths.push(c); continue; }
+    if (c.burrowed) {
+      if (c.energy >= 88) { c.burrowed = false; c.soilId = 0; c.state = "wander"; c.thinkT = 0; }
+      continue;
+    }
+    c.y = floorY - c.r;
+    c.thinkT -= dt;
+    if (c.thinkT <= 0) { thinkCreature(c); c.thinkT = 16 + Math.random() * 10; }
+    actCreature(c, dt, deaths);
+    // A full gut becomes fertilizer a little later: food in, food out.
+    if (c.gut >= 24) {
+      c.gut -= 24;
+      spawnBody("fertilizer", c.x + (Math.random() - 0.5) * 12, floorY - MATERIALS.fertilizer.r - 1, 0, 0);
+      if (storyMode && story.phase === 5 && story.life.anomaly && !story.life.fert) {
+        story.life.fert = true;
+        persistStory();
+        if (typeof updateStoryCard === "function") updateStoryCard();
+      }
+    }
+    c.x = Math.max(c.r, Math.min(W - c.r, c.x));
+  }
+  for (const d of deaths) killCreature(d, "gone");
+}
+
+/* ----- The ecosystem pass, run at the end of every stepMacro ----- */
+function stepLife(dt) {
+  const now = performance.now();
+  // Pools age where they sit; untouched water turns stagnant.
+  for (const b of bodies) if (b.mat === "water" && macroBodyVolume(b) >= 2) b.freshAge = (b.freshAge || 0) + dt;
+  // Seeds: resting on soil plants them; resting anywhere else, they
+  // wait, dormant (the story card and a one-off hint say so).
+  for (const s of [...bodies]) {
+    if (s.mat !== "seed" || !bodies.includes(s)) continue;
+    const soil = bodies.find(o => o.mat === "soil" && Math.hypot(o.x - s.x, o.y - s.y) < o.r + s.r + 3 && s.y < o.y + 2);
+    if (soil && Math.hypot(s.vx, s.vy) < 1.2) {
+      s.restT = (s.restT || 0) + dt;
+      if (s.restT >= 20) plantSeed(s, soil);
+    } else {
+      s.restT = 0;
+      if (storyMode && story.phase === 5 && s.supported && Math.hypot(s.vx, s.vy) < 0.4 && now - lastSeedHint > 20000) {
+        lastSeedHint = now;
+        showToast("That seed needs soil to sprout. It will wait, dormant, until it rests on soil.");
+      }
+    }
+  }
+  // Trees ride their soil patch, grow, and drink in fertilizer. A
+  // tree whose soil is gone comes up by the roots (no player credit).
+  for (const tr of [...trees]) {
+    const soil = bodies.find(o => o.id === tr.soilId);
+    if (!soil) { uprootTree(tr, "collapse"); continue; }
+    tr.x = soil.x; tr.y = soil.y - soil.r * 0.4;
+    if (tr.growth < 1) {
+      const env = treeEnv(tr, bodies);
+      if (env.fert) env.fert.nutri = Math.max(0, (env.fert.nutri || 0) - dt * 0.0012);
+      growTree(tr, dt, env);
+    }
+  }
+  bodies = bodies.filter(b => b.mat !== "fertilizer" || (b.nutri || 0) > 0);
+  // A hard enough hit near a trunk knocks the tree up by its roots.
+  for (const tr of [...trees]) {
+    const hit = bodies.find(b => Math.abs(b.x - tr.x) < 18 && b.y > tr.y - 52 && b.y < tr.y + 8 && Math.hypot(b.vx, b.vy) > 6.5);
+    if (hit) uprootTree(tr, "impact");
+  }
+  // Remains decay away after a long while.
+  for (const b of bodies) if (b.mat === "meat" || b.mat === "sinew" || b.mat === "leaf") b.ageT = (b.ageT || 0) + dt;
+  bodies = bodies.filter(b => !((b.mat === "meat" || b.mat === "sinew" || b.mat === "leaf") && (b.ageT || 0) > LIFE_RULES.decayTime));
+  // Shelter watch, throttled: the achievement can be earned in any
+  // macro scene, and the story reads lifeShelter for Checkpoint 5.
+  shelterT -= dt;
+  if (shelterT <= 0) {
+    shelterT = 20;
+    lifeShelter = detectShelter(bodies);
+    if (lifeShelter) unlock("first-shelter");
+  }
+  stepCreatures(dt);
+  // Extinction is not the end: after a quiet spell a new randomly
+  // generated creature wanders in from the edge of the world, and
+  // the generation counter turns over. It may be the other species.
+  if (creatures.length === 0 && ecoHadCreatures) {
+    reseedT -= dt;
+    if (reseedT <= 0) {
+      const c = spawnCreature(Math.random() < 0.5 ? 36 : Math.max(40, W - 36), Math.random() < 0.45 ? "B" : "A");
+      if (c) {
+        life.generations++;
+        showToast("A new creature wanders in from the wilds.");
+      }
+    }
+  }
+}
+function resetEcoForTest() {
+  trees = []; creatures = [];
+  ecoHadCreatures = false; reseedT = 0; shelterT = 0; lifeShelter = null;
+}
+
 
 /* ---------- Spawning + physics + drawing: Quantum view ---------- */
 function spawnQ(type, x, y, vx, vy) {
@@ -1575,16 +2204,25 @@ function deserializeMacroBodies(list) {
     return body;
   });
 }
+/* Ecosystem entities (trees, creatures) are plain JSON-safe data,
+   so they ride the same per-planet persistence as the bodies. */
+function serializeEco(list) { return JSON.parse(JSON.stringify(list || [])); }
 function persistMacroScene(planetId) {
   const s = planetId === currentMacroPlanetId ? scenes.macro : planetScenes[planetId];
   if (!s) return;
-  try { localStorage.setItem(macroSceneKey(planetId), JSON.stringify({ bodies: serializeMacroBodies(s.bodies) })); } catch (e) {}
+  try { localStorage.setItem(macroSceneKey(planetId), JSON.stringify({
+    bodies: serializeMacroBodies(s.bodies), trees: serializeEco(s.trees), creatures: serializeEco(s.creatures)
+  })); } catch (e) {}
 }
 function loadPersistedMacroScene(planetId) {
   let data = null;
   try { data = JSON.parse(localStorage.getItem(macroSceneKey(planetId)) || "null"); } catch (e) { data = null; }
   if (!data || !Array.isArray(data.bodies)) return null;
-  return { bodies: deserializeMacroBodies(data.bodies), flashes: [] };
+  const ecoTrees = Array.isArray(data.trees) ? data.trees : [];
+  const ecoCreatures = Array.isArray(data.creatures) ? data.creatures : [];
+  for (const tr of ecoTrees) if (tr.id >= treeSeq) treeSeq = tr.id + 1;
+  for (const c of ecoCreatures) if (c.id >= creatureSeq) creatureSeq = c.id + 1;
+  return { bodies: deserializeMacroBodies(data.bodies), flashes: [], trees: ecoTrees, creatures: ecoCreatures };
 }
 function selectPlanet(id) {
   if (!planets.some(p => p.id === id)) return false;
@@ -1971,7 +2609,27 @@ function drawMacro() {
   drawFlashes();
   for (const b of bodies) {
     ctx.save(); ctx.translate(b.x, b.y);
-    if (b.mat === "ice" || b.mat === "wood") {
+    if (b.mat === "soil") {
+      // Soil: a flat soft mound that sits on the ground, wider than
+      // it is tall, with darker speckles worked through it.
+      ctx.fillStyle = b.color;
+      ctx.beginPath(); ctx.ellipse(0, b.r * 0.32, b.r * 1.45, b.r * 0.72, 0, 0, 6.29); ctx.fill();
+      ctx.fillStyle = "rgba(30,18,8,0.5)";
+      for (let k = 0; k < 4; k++) {
+        const sx = Math.sin(b.id * 7 + k * 2.4) * b.r * 0.9, sy = b.r * 0.3 + Math.cos(b.id * 5 + k * 1.7) * b.r * 0.3;
+        ctx.beginPath(); ctx.arc(sx, sy, 1.6, 0, 6.29); ctx.fill();
+      }
+    } else if (b.mat === "log") {
+      // A log: a long rounded body (length r x LOG_LEN, shared with
+      // the shelter detector) with a ring at the cut end.
+      ctx.rotate(b.angle);
+      ctx.fillStyle = b.color;
+      const len = b.r * LOG_LEN, wid = b.r * 1.25;
+      ctx.beginPath(); ctx.roundRect(-len / 2, -wid / 2, len, wid, wid / 2); ctx.fill();
+      ctx.strokeStyle = "rgba(60,35,15,0.65)"; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(len / 2 - wid / 2, 0, wid * 0.3, 0, 6.29); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-len / 2 + 4, -wid * 0.18); ctx.lineTo(len / 2 - wid - 2, -wid * 0.18); ctx.stroke();
+    } else if (b.mat === "ice" || b.mat === "wood") {
       ctx.rotate(b.angle);
       ctx.fillStyle = b.color;
       const s = b.r * 1.55;
@@ -1979,8 +2637,17 @@ function drawMacro() {
       if (b.mat === "wood") { ctx.strokeStyle = "rgba(60,35,15,0.6)"; ctx.beginPath(); ctx.moveTo(-s / 2 + 3, 0); ctx.lineTo(s / 2 - 3, 0); ctx.stroke(); }
       else { ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.beginPath(); ctx.moveTo(-s / 4, -s / 4); ctx.lineTo(s / 5, s / 5); ctx.stroke(); }
     } else {
+      if (b.mat === "leaf") ctx.scale(1, 0.55);
+      else if (b.mat === "sinew") ctx.scale(1.35, 0.6);
       ctx.beginPath(); ctx.arc(0, 0, b.r, 0, 6.29);
-      ctx.fillStyle = b.color; ctx.globalAlpha = b.mat === "water" ? 0.82 : 1; ctx.fill(); ctx.globalAlpha = 1;
+      // Stagnant water goes green: bacteria have moved in.
+      ctx.fillStyle = b.mat === "water" && poolIsStagnant(b) ? "#5f9e4e" : b.color;
+      ctx.globalAlpha = b.mat === "water" ? 0.82 : 1; ctx.fill(); ctx.globalAlpha = 1;
+      if (b.mat === "meat") { ctx.fillStyle = "rgba(120,30,45,0.55)"; ctx.beginPath(); ctx.arc(-b.r * 0.25, -b.r * 0.15, b.r * 0.34, 0, 6.29); ctx.fill(); }
+      if (b.mat === "fertilizer") {
+        ctx.fillStyle = "rgba(20,12,4,0.6)";
+        for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(Math.sin(b.id * 3 + k * 2.1) * b.r * 0.5, Math.cos(b.id * 4 + k * 1.9) * b.r * 0.5, 1.5, 0, 6.29); ctx.fill(); }
+      }
       if (b.form === "pool") {
         // Combined water: one sloshing blob with a wave line riding its
         // top edge; the wobble phase and amplitude live on the body.
@@ -1992,6 +2659,14 @@ function drawMacro() {
           if (px === -b.r) ctx.moveTo(px, py); else ctx.lineTo(px, py);
         }
         ctx.stroke();
+        if (poolIsStagnant(b)) {
+          // Bacteria motes drifting in the green.
+          ctx.fillStyle = "rgba(24,48,16,0.75)";
+          for (let k = 0; k < 5; k++) {
+            const ma = hash01(b.id + ":mote" + k) * 6.28, mr = hash01(b.id + ":mr" + k) * b.r * 0.55;
+            ctx.beginPath(); ctx.arc(Math.cos(ma) * mr, Math.sin(ma) * mr * 0.7, 1.7, 0, 6.29); ctx.fill();
+          }
+        }
       }
       if (b.form === "fused") {
         // Fused rock: a dark jagged seam across the welded join.
@@ -2004,9 +2679,83 @@ function drawMacro() {
     }
     ctx.restore();
     if (ui.labels.checked) {
-      const label = b.form && FORM_LABELS[b.form] ? FORM_LABELS[b.form] : MATERIALS[b.mat].name;
+      const label = poolIsStagnant(b) ? "Stagnant" : (b.form && FORM_LABELS[b.form] ? FORM_LABELS[b.form] : MATERIALS[b.mat].name);
       ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(label, b.x + b.r + 4, b.y - 4);
     }
+  }
+  for (const tr of trees) drawTree(tr);
+  for (const c of creatures) drawCreature(c, floorY);
+}
+/* A tree: a tapered trunk and a leaf canopy, by growth stage
+   (sprout, sapling, mature), swaying gently. The canopy shrinks as
+   creatures eat it (tree.leaves). */
+function drawTree(tr) {
+  const hgt = 12 + tr.growth * 42;
+  const swayX = Math.sin(frame * 0.03 + tr.sway) * (1 + tr.stage * 0.8);
+  const topX = tr.x + swayX, topY = tr.y - hgt;
+  ctx.strokeStyle = "#7a4e26"; ctx.lineWidth = 2.5 + tr.stage * 1.6;
+  ctx.beginPath(); ctx.moveTo(tr.x, tr.y + 2); ctx.quadraticCurveTo(tr.x + swayX * 0.4, tr.y - hgt * 0.55, topX, topY); ctx.stroke();
+  const cr = (4 + tr.stage * 6.5) * (0.3 + 0.7 * Math.max(0, tr.leaves));
+  if (cr > 1.2) {
+    ctx.fillStyle = "hsl(" + tr.hue + ",52%,42%)";
+    for (const [ox, oy, orr] of [[0, 0, 1], [-0.8, 0.25, 0.72], [0.8, 0.22, 0.72], [0.1, -0.55, 0.66]]) {
+      ctx.beginPath(); ctx.arc(topX + ox * cr, topY + oy * cr, cr * orr, 0, 6.29); ctx.fill();
+    }
+    ctx.fillStyle = "hsla(" + (tr.hue + 18) + ",60%,55%,0.7)";
+    ctx.beginPath(); ctx.arc(topX - cr * 0.3, topY - cr * 0.3, cr * 0.45, 0, 6.29); ctx.fill();
+  }
+  if (ui.labels.checked) { ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(tr.stage >= 2 ? "Tree" : (tr.stage === 1 ? "Sapling" : "Sprout"), tr.x + 8, tr.y - hgt * 0.6); }
+}
+/* A creature renders as ONE animal (its meat-particle parts stay
+   internal): a patterned body from its genome hue, animated legs
+   that swing as it walks, and eyes facing its direction. Children
+   draw smaller until they are grown. Burrowed creatures are just a
+   mound in the soil. */
+function drawCreature(c, floorY) {
+  if (c.burrowed) {
+    ctx.fillStyle = "#5d4028";
+    ctx.beginPath(); ctx.ellipse(c.x, floorY - 2, c.r * 1.25, c.r * 0.5, 0, Math.PI, 6.29); ctx.fill();
+    ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif";
+    if (ui.labels.checked) ctx.fillText("burrowed", c.x + c.r + 4, floorY - 8);
+    return;
+  }
+  const g = c.genome;
+  const scale = c.ageSec < LIFE_RULES.adultAge ? 0.55 + 0.45 * (c.ageSec / LIFE_RULES.adultAge) : 1;
+  const r = c.r * scale, legLen = 9 * g.limbLen * scale;
+  // Legs: two-segment chains swinging with the walk phase.
+  ctx.strokeStyle = "hsl(" + g.hue + ",45%,32%)"; ctx.lineWidth = 2.2;
+  for (let i = 0; i < g.limbs; i++) {
+    const off = (i - (g.limbs - 1) / 2) * (r * 1.5 / Math.max(1, g.limbs - 1 || 1));
+    const swing = Math.sin(c.walk + i * 2.1) * r * 0.42;
+    const hipX = c.x + off, hipY = c.y + r * 0.35;
+    const kneeX = hipX + swing * 0.5, kneeY = hipY + legLen * 0.55;
+    const footX = hipX + swing, footY = Math.min(floorY, hipY + legLen);
+    ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(kneeX, kneeY); ctx.lineTo(footX, footY); ctx.stroke();
+  }
+  // Body with a genome pattern: spots placed by a stable hash.
+  ctx.fillStyle = "hsl(" + g.hue + ",55%,55%)";
+  ctx.beginPath(); ctx.ellipse(c.x, c.y, r, r * 0.72, 0, 0, 6.29); ctx.fill();
+  ctx.fillStyle = "hsl(" + g.hue + ",50%,38%)";
+  for (let k = 0; k < 3; k++) {
+    const sx = (hash01(c.id + ":spot" + k) - 0.5) * r * 1.1, sy = (hash01(c.id + ":spy" + k) - 0.5) * r * 0.6;
+    ctx.beginPath(); ctx.arc(c.x + sx, c.y + sy, r * (0.16 + hash01(c.id + ":spr" + k) * 0.12), 0, 6.29); ctx.fill();
+  }
+  ctx.fillStyle = "hsla(" + g.hue + ",60%,78%,0.8)";
+  ctx.beginPath(); ctx.ellipse(c.x - c.dir * r * 0.1, c.y + r * 0.3, r * 0.55, r * 0.3, 0, 0, 6.29); ctx.fill();
+  // Eyes toward the facing direction.
+  for (const [ex, ey] of [[0.52, -0.28], [0.78, -0.08]]) {
+    ctx.fillStyle = "#fff";
+    ctx.beginPath(); ctx.arc(c.x + c.dir * r * ex, c.y + r * ey, r * 0.17, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "#10151d";
+    ctx.beginPath(); ctx.arc(c.x + c.dir * r * ex + c.dir * r * 0.06, c.y + r * ey, r * 0.09, 0, 6.29); ctx.fill();
+  }
+  if (c.sickT > 0) {
+    ctx.fillStyle = "rgba(110,200,90,0.9)";
+    for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(c.x - r * 0.4 + k * r * 0.4, c.y - r - 5 - (k % 2) * 3, 2, 0, 6.29); ctx.fill(); }
+  }
+  if (ui.labels.checked) {
+    ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif";
+    ctx.fillText("Species " + c.species + " - " + c.state, c.x + r + 5, c.y - 4);
   }
 }
 function loop(t) {
@@ -2022,6 +2771,7 @@ function loop(t) {
     else if (view === "macro") {
       stepMacro(Math.min(rawDt, 2));
       if (storyMode && story.phase === 4) evalWorldGoal(Math.min(rawDt, 2));
+      if (storyMode && story.phase === 5) evalLifeGoal(Math.min(rawDt, 2));
     }
     else if (view === "planetary") stepPlanetary(Math.min(rawDt, 2));
     else stepQuantum(Math.min(rawDt, 2));
@@ -2036,8 +2786,8 @@ function loop(t) {
       stats.collisions + " collisions - " + stats.annihilations + " annihilations - " + points() + " pts";
     else if (view === "molecular") ui.hud.textContent = atoms.length + " atoms - " + bonds.length + " bonds - " +
       life.moleculesBuilt + " molecules built - " + Math.round(fps) + " fps - " + points() + " pts";
-    else if (view === "macro") ui.hud.textContent = bodies.length + " bodies - " + life.bodiesBroken + " broken - " +
-      Math.round(fps) + " fps - " + points() + " pts";
+    else if (view === "macro") ui.hud.textContent = bodies.length + " bodies - " + trees.length + " trees - " + creatures.length + " creatures - " +
+      life.bodiesBroken + " broken - " + Math.round(fps) + " fps - " + points() + " pts";
     else if (view === "planetary") ui.hud.textContent = planets.length + (planets.length === 1 ? " planet" : " planets") + " - " +
       currentPlanet().name + " selected - " + Math.round(fps) + " fps - " + points() + " pts";
     else ui.hud.textContent = qparts.length + " quantum pieces - " + life.quantumBuilt + " combined - " +
@@ -2084,6 +2834,12 @@ function gustAt(p, dvx, dvy) {
     }
   }
   if (freed) { life.duneBreaks++; life.combinedBreaks++; checkCombinedBreaks(); }
+  // A hard enough gust tears a tree up by its roots.
+  if (Math.hypot(dvx, dvy) > 7) {
+    for (const tr of [...trees]) {
+      if (Math.hypot(tr.x - p.x, tr.y - 24 - p.y) < R) uprootTree(tr, "gust");
+    }
+  }
 }
 
 /* ---------- Input: spawn, drag, fling, tools ---------- */
@@ -2101,6 +2857,13 @@ function spawnDragAt(p, item, vx, vy, force) {
   } else if (view === "molecular") {
     if (!force && drag && drag.lastSpawn && Math.hypot(p.x - drag.lastSpawn.x, p.y - drag.lastSpawn.y) < 15) return;
     spawnAtom(item.type, p.x + (Math.random() - 0.5) * 6, p.y + (Math.random() - 0.5) * 6, vx * 0.2, vy * 0.2);
+    if (drag) drag.lastSpawn = p;
+  } else if (item.type === "creature") {
+    // A creature is an entity, not a material body: one per click,
+    // never sprayed by dragging. Mostly species A; now and then the
+    // other species wanders in instead.
+    if (!force) return;
+    spawnCreature(p.x, Math.random() < 0.3 ? "B" : "A");
     if (drag) drag.lastSpawn = p;
   } else {
     const t = MATERIALS[item.type];
@@ -2130,6 +2893,7 @@ canvas.addEventListener("pointerdown", e => {
   canvas.setPointerCapture(e.pointerId);
   if (drag.mode === "eraser") eraseAt(p);
   else if (drag.mode === "breakbonds") breakBondsAt(p);
+  else if (drag.mode === "uproot") uprootAt(p);
   else if (drag.mode === "spawn") spawnDragAt(p, item, 0, 0, true);
 });
 canvas.addEventListener("pointermove", e => {
@@ -2139,6 +2903,7 @@ canvas.addEventListener("pointermove", e => {
   if (drag.mode === "spawn") spawnDragAt(p, currentItem(), drag.vx, drag.vy, false);
   else if (drag.mode === "eraser") eraseAt(p);
   else if (drag.mode === "breakbonds") breakBondsAt(p);
+  else if (drag.mode === "uproot") uprootAt(p);
   else if (drag.mode === "gust") gustAt(p, drag.vx, drag.vy);
   else if (drag.mode === "cosmic" && Math.hypot(p.x - drag.last.x, p.y - drag.last.y) > 14) planetaryPointer(p, currentItem());
   drag.last = p; drag.t = now;
@@ -2280,7 +3045,7 @@ ui.clearBtn.addEventListener("click", () => {
   if (view === "quantum") { qparts = []; }
   else if (view === "particle") { particles = []; holes = []; }
   else if (view === "molecular") { atoms = []; bonds = []; countedMol = new Set(); detectAndCount._found = []; ui.molHud.textContent = ""; }
-  else bodies = [];
+  else { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; }
   flashes = []; stats = freshStats(); showToast("Sandbox cleared");
 });
 ui.journeyBtn.addEventListener("click", () => { renderJourney(); document.getElementById("journeyPanel").classList.toggle("open"); document.getElementById("profilePanel").classList.remove("open"); });
@@ -2501,9 +3266,14 @@ function renderSaves() {
     html += "<p style='color:var(--muted);font-size:14px'>No story saves yet. Story saves happen at milestone checkpoints, so nothing is saved mid-phase.</p>";
   }
   html += storySaves.map(sv => {
-    const reached = sv.complete ? "Story complete" : ("Next: Phase " + sv.phase + " (" + (PHASE_NAMES[sv.phase] || "") + ")");
+    const doneAll = sv.complete && sv.story && sv.story.checkpoints >= 6;
+    const chapterWaits = sv.complete && !doneAll;
+    const reached = doneAll ? "Story complete"
+      : chapterWaits ? "First World built. A new chapter waits: First Life."
+      : ("Next: Phase " + sv.phase + " (" + (PHASE_NAMES[sv.phase] || "") + ")");
+    const btnLabel = chapterWaits ? "Continue: First Life" : "Continue";
     return "<div class='save-row'><div><b>" + sv.checkpoint + "</b><div class='sm'>" + reached + " - " + new Date(sv.at).toLocaleString() + "</div></div>" +
-      "<div class='save-actions'><button type='button' data-continue='" + sv.id + "'>Continue</button><button type='button' data-delsave='" + sv.id + "'>Delete</button></div></div>";
+      "<div class='save-actions'><button type='button' data-continue='" + sv.id + "'>" + btnLabel + "</button><button type='button' data-delsave='" + sv.id + "'>Delete</button></div></div>";
   }).join("");
   box.innerHTML = html;
 }
@@ -2557,7 +3327,7 @@ function clearViewEntities(v) {
   if (v === "quantum") qparts = [];
   else if (v === "particle") { particles = []; holes = []; }
   else if (v === "molecular") { atoms = []; bonds = []; countedMol = new Set(); if (detectAndCount) detectAndCount._found = []; }
-  else if (v === "macro") bodies = [];
+  else if (v === "macro") { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; }
   else if (v === "planetary") { /* planets are removed one by one from the info line, never cleared */ }
   flashes = [];
 }
@@ -2584,6 +3354,33 @@ function enterStoryPhase() {
   storyAtomTimer = 0; storyWorldTimer = 0;
   updateStoryCard();
   showToast("Story - Phase " + story.phase + ": " + PHASE_NAMES[story.phase]);
+  // Continuing a Checkpoint 5 save lands here with the anomaly still
+  // owed: the beat plays on entry, in the fresh scene.
+  if (story.phase === 5 && story.checkpoints >= 5 && !story.life.anomaly) runAnomaly();
+}
+/* The anomaly beat: scripted story text first, then the first
+   creature. It can only fire after Checkpoint 5 (First Shelter);
+   runAnomaly itself refuses earlier states, so no other caller can
+   jump the order. */
+function runAnomaly() {
+  if (story.checkpoints < 5 || story.life.anomaly) return null;
+  story.life.anomaly = true;
+  persistStory();
+  unlock("anomaly");
+  if (typeof updateStoryCard === "function") updateStoryCard();
+  const ov = el("anomalyOverlay");
+  if (ov) ov.classList.add("open");
+  return true;
+}
+/* Dismissing the anomaly text spawns the first creature, of species
+   A, near the shelter the player built. */
+function spawnAnomalyCreature() {
+  if (!story.life.anomaly || story.life.anomalySpawned) return null;
+  story.life.anomalySpawned = true;
+  persistStory();
+  const c = spawnCreature(story.life.shelterX || W / 2, "A");
+  if (c) showToast("It looks around. It is alive, and it is hungry.");
+  return c;
 }
 function exitStory(toMenu) {
   saveScene();
@@ -2605,11 +3402,21 @@ function exitStory(toMenu) {
 }
 function startStory(snapshot) {
   if (snapshot) {
-    story = Object.assign(freshStory(), JSON.parse(JSON.stringify(snapshot)), { built: Object.assign(freshStory().built, snapshot.built || {}) });
+    story = Object.assign(freshStory(), JSON.parse(JSON.stringify(snapshot)),
+      { built: Object.assign(freshStory().built, snapshot.built || {}),
+        life: Object.assign(freshLife5(), snapshot.life || {}) });
     persistStory();
   }
-  if (!story.started || story.complete) {
-    if (story.complete) story = freshStory();
+  if (story.complete && story.checkpoints >= 6) {
+    story = freshStory();   // the whole arc is done: a true replay
+  } else if (story.complete && story.checkpoints === 4) {
+    // A story finished under the old four-checkpoint arc does not
+    // restart: it continues into the First Life chapter.
+    story.complete = false;
+    story.phase = 5;
+    persistStory();
+  }
+  if (!story.started) {
     story.started = true;
     persistStory();
     unlock("awakening");
@@ -2621,9 +3428,10 @@ function startStory(snapshot) {
 function renderStoryScreen() {
   const st = el("storyStatus"), btn = el("storyStartBtn");
   if (!st || !btn) return;
-  if (!story.started) { st.textContent = "Not started yet. Four phases: Quantum, Atomic, Molecular, Macro."; btn.textContent = "Start Story"; }
-  else if (story.complete) { st.textContent = "Story complete. You built a universe from nothing. Replay any time."; btn.textContent = "Replay Story"; }
-  else { st.textContent = "In progress: Phase " + story.phase + " (" + PHASE_NAMES[story.phase] + "), " + story.checkpoints + " of 4 checkpoints reached."; btn.textContent = "Continue Story"; }
+  if (!story.started) { st.textContent = "Not started yet. Five phases: Quantum, Atomic, Molecular, Macro, First Life."; btn.textContent = "Start Story"; }
+  else if (story.complete && story.checkpoints >= 6) { st.textContent = "Story complete. You built a universe from nothing, and then it woke up. Replay any time."; btn.textContent = "Replay Story"; }
+  else if (story.complete) { st.textContent = "You built a first world. A new chapter waits: First Life."; btn.textContent = "Continue: First Life"; }
+  else { st.textContent = "In progress: Phase " + story.phase + " (" + (PHASE_NAMES[story.phase] || "") + "), " + story.checkpoints + " of 6 checkpoints reached."; btn.textContent = "Continue Story"; }
 }
 function updateStoryCard() {
   const card = el("storyCard");
@@ -2637,6 +3445,16 @@ function updateStoryCard() {
   else if (story.phase === 2) g.innerHTML = "Build a stable atom: a nucleus of protons and neutrons, with 2 or more electrons in orbit range.<br>Stability: " + Math.min(storyAtomTimer, 3).toFixed(1) + "s / 3s" + (story.atomName ? "<br>First atom held: " + story.atomName : "");
   else if (story.phase === 3) g.innerHTML = "Build: H2O (" + f(b.water) + "/1), then CO2 (" + f(b.co2) + "/1)." + (b.water ? "<br>Nitrogen is unlocked in the bank." : "");
   else if (story.phase === 4) g.innerHTML = "Shape a world: bodies " + Math.min(storyWorldInfo.bodies, 25) + "/25, tallest standing stack " + Math.min(storyWorldInfo.stack, 4) + "/4, held " + Math.min(storyWorldTimer, 3).toFixed(1) + "s / 3s.";
+  else if (story.phase === 5) {
+    const L = story.life;
+    if (story.checkpoints < 5) {
+      g.innerHTML = "First Life, part one: shape a home.<br>Soil patches: " + Math.min(L.soil, 6) + "/6 - Seeds planted: " + Math.min(L.seeds, 4) + "/4 - Trees grown: " + Math.min(L.trees, 3) + "/3 - Tree uprooted: " + (L.uprooted ? 1 : 0) + "/1 - Shelter: " + (lifeShelter ? "standing" : "not yet") +
+        ".<br>Seeds only sprout in soil. Fresh water and fertilizer grow trees faster. Rip a tree up with the Uproot tool (or a hard knock) for logs: two near-vertical logs with a log across their tops, plus one more log in the footprint, make a shelter.";
+    } else {
+      g.innerHTML = "First Life, part two: keep them alive.<br>Creatures alive now: " + creatures.length + " - A birth witnessed: " + (L.born ? "yes" : "no") + " - Fertilizer dropped: " + (L.fert ? "yes" : "no") + " - Three alive at once: " + (L.pop3 ? "yes" : "no") +
+        ".<br>They eat leaves and remains, drink from pools, and burrow into soil to rest. Water left sitting turns stagnant, and stagnant water can make a drinker sick.";
+    }
+  }
 }
 function showCheckpoint(name, n) {
   const ov = el("checkpointOverlay");
@@ -2676,7 +3494,12 @@ el("replayWelcome").addEventListener("click", () => startWelcome(() => showMenuP
 el("checkpointBtn").addEventListener("click", () => {
   el("checkpointOverlay").classList.remove("open");
   if (story.complete) showStoryComplete();
+  else if (story.checkpoints === 5 && story.phase === 5 && !story.life.anomaly) runAnomaly();
   else enterStoryPhase();
+});
+el("anomalyBtn").addEventListener("click", () => {
+  el("anomalyOverlay").classList.remove("open");
+  spawnAnomalyCreature();
 });
 el("completePlayBtn").addEventListener("click", () => { el("completeOverlay").classList.remove("open"); exitStory(false); });
 el("completeMenuBtn").addEventListener("click", () => exitStory(true));
@@ -2740,7 +3563,15 @@ function serverCounters() {
     flag_system_five: life.flag_system_five,
     // Story mode counters (additive keys, same whitelist pattern as v2)
     storyPhase: story.phase, storyCheckpoints: story.checkpoints,
-    quantumBuilt: life.quantumBuilt, atomsBuilt: life.atomsBuilt
+    quantumBuilt: life.quantumBuilt, atomsBuilt: life.atomsBuilt,
+    // First Life v6 counters (additive keys, same whitelist pattern)
+    treesGrown: life.treesGrown, logsMade: life.logsMade,
+    creaturesBorn: life.creaturesBorn, creaturesDied: life.creaturesDied,
+    extinctions: life.extinctions, generations: life.generations,
+    flag_first_shelter: ach["first-shelter"] ? 1 : 0,
+    flag_anomaly: ach["anomaly"] ? 1 : 0,
+    flag_extinction: ach["extinction-event"] ? 1 : 0,
+    flag_circle_of_life: ach["circle-of-life"] ? 1 : 0
   };
 }
 let syncTimer = null, syncBusy = false;
@@ -2865,11 +3696,18 @@ if (typeof module !== "undefined" && module.exports) {
     enterGame, loadProfileAndEnter, getWelcomeAnim: () => welcomeAnim,
     setSessionForTest: x => { session = x; },
     TREE_NODES, treeStates, computeStackHeight,
-    storyMarkBuilt, reachCheckpoint, evalAtomStability, evalWorldGoal, storyMoleculeBuilt,
+    storyMarkBuilt, reachCheckpoint, evalAtomStability, evalWorldGoal, evalLifeGoal, storyMoleculeBuilt,
     getStory: () => story, getStorySaves: () => storySaves,
     setStoryMode: v => { storyMode = !!v; },
+    startStory, exitStory, renderStoryScreen, renderSaves,
     resetStoryForTest,
-    getState: () => ({ atoms, bonds, bodies, life }),
+    LIFE_RULES, LOG_LEN, logAngleNorm, detectShelter,
+    poolIsStagnant, poolIsFresh, makeTree, treeEnv, treeStageFor, growTree, plantSeed, uprootTree, uprootAt,
+    randomGenome, mixGenomes, buildParts, makeCreature, spawnCreature, collapseParts, killCreature,
+    drinkFromPool, thinkCreature, stepCreatures, stepLife, runAnomaly, spawnAnomalyCreature,
+    getTrees: () => trees, getCreatures: () => creatures, getLifeShelter: () => lifeShelter,
+    resetEcoForTest,
+    getState: () => ({ atoms, bonds, bodies, life, trees, creatures }),
     getQ: () => qparts,
     spawnParticle: spawn, getParticles: () => particles, clearParticles: () => { particles = []; holes = []; },
     countersShape: () => serverCounters(),
