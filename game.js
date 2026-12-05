@@ -1207,7 +1207,7 @@ function resize() {
 window.addEventListener("resize", resize);
 
 const ui = {};
-["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal","modeTag","toolReadout","worldMoreBtn","qualitySel","manualSel","captionMirror","srViewSummary","battlePanel","battleTitle","battleInfluence","battlePressBtn","battleWithdrawBtn","battleStatus","enterSurfaceBtn","planetOpenSel","ecoScoreLine","ecoWarnFlag","ecoWarnings","ecoCard","grpView","grpItem","grpTool","grpClear","grpGravity","grpTemp","grpSol","grpTimescale","grpBrush","grpWorldMore","grpTrails","grpLabels","grpCamera","grpQuality","stripWorld","openFarm","grpPlanet","macroPlanetSel"].forEach(id => ui[id] = document.getElementById(id));
+["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal","modeTag","toolReadout","worldMoreBtn","qualitySel","manualSel","captionMirror","srViewSummary","battlePanel","battleTitle","battleInfluence","battlePressBtn","battleWithdrawBtn","battleStatus","enterSurfaceBtn","planetOpenSel","ecoScoreLine","ecoWarnFlag","ecoWarnings","ecoCard","grpView","grpItem","grpTool","grpClear","grpGravity","grpTemp","grpSol","grpTimescale","grpBrush","grpWorldMore","grpTrails","grpLabels","grpCamera","grpQuality","stripWorld","openFarm","grpPlanet","macroPlanetSel","toolSel","brushCatSel","atmosSel","grpBrushCat","grpAtmos"].forEach(id => ui[id] = document.getElementById(id));
 
 /* ---------- True camera + the Macro Plane (v15) ----------
    The zoom ladder switches SCALE (which view you are in); the
@@ -1468,6 +1468,12 @@ let possession = null, selectedEntity = null;
 let cellMeta = freshCellMeta();
 let cellPointer = null, cellSeq = 1;
 let scenes = { quantum: null, particle: null, molecular: null, cellular: null, macro: null };
+/* The condition fields (v28): the active view's field, swapped
+   with its scene, and the Planetary system field. Declared here,
+   early, because the boot restores touch them; the field engine
+   itself lives in the Atmos section near the end of the file. */
+let condField = null;
+let systemField = null;
 let paused = false, frame = 0, lastT = performance.now(), fps = 60;
 let atomSeq = 1, bodySeq = 1;
 let brush = { quantum: "up", particle: "proton", molecular: "H", cellular: "cellplant", macro: "sand" };
@@ -1477,19 +1483,20 @@ function currentItem() {
 }
 function setBrushForTest(v, id) { brush[v] = id; }
 function saveScene() {
-  if (view === "quantum") scenes.quantum = { qparts, flashes };
-  else if (view === "particle") scenes.particle = { particles, holes, flashes };
-  else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol };
-  else if (view === "cellular") scenes.cellular = { cells, cellFood, cellToxins, cellMeta, flashes };
+  if (view === "quantum") scenes.quantum = { qparts, flashes, field: condField };
+  else if (view === "particle") scenes.particle = { particles, holes, flashes, field: condField };
+  else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol, field: condField };
+  else if (view === "cellular") scenes.cellular = { cells, cellFood, cellToxins, cellMeta, flashes, field: condField };
   else if (view === "planetary") { /* the space scene derives from planets state; nothing to stash */ }
   else if (view === "accelerator") { /* the ring keeps no scene (v17) */ }
   else if (view === "workshop") { /* the bench keeps its own session (v18) */ }
-  else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult, sentience, scrollX: macroScrollX };
+  else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult, sentience, scrollX: macroScrollX, field: condField };
   if (view === "macro" && typeof persistMacroScene === "function") persistMacroScene(currentMacroPlanetId);
 }
 function loadScene(v) {
-  if (v === "planetary") return true;   // derived from planets state; never seeds an opening scene
+  if (v === "planetary") { condField = systemField; return true; }   // derived from planets state; never seeds an opening scene
   const s = scenes[v];
+  condField = s && s.field ? s.field : null;
   if (v === "quantum") { qparts = s ? s.qparts : []; flashes = s ? s.flashes : []; }
   else if (v === "particle") { particles = s ? s.particles : []; holes = s ? s.holes : []; flashes = s ? s.flashes : []; resetQPTransient(); }
   else if (v === "molecular") { atoms = s ? s.atoms : []; bonds = s ? s.bonds : []; flashes = s ? s.flashes : []; countedMol = s ? s.countedMol : new Set(); }
@@ -2283,7 +2290,10 @@ function stepParticle(dt) {
         if (d2 > 56 * 56 || d2 === 0) continue;
         const d = Math.sqrt(d2);
         if (E > 0 && p.charge && q.charge && !p.photon && !q.photon) {
-          const f = -E * 0.012 * p.charge * q.charge / Math.max(d2, 36);
+          // Ionization (v28): the condition field's charge channel
+          // couples the EM force harder where the air is ionized.
+          const ionF = 1 + 0.5 * Math.max(0, fieldQAt((p.x + q.x) / 2, (p.y + q.y) / 2));
+          const f = -E * 0.012 * ionF * p.charge * q.charge / Math.max(d2, 36);
           const fx = dx / d * f, fy = dy / d * f;
           p.vx += fx / p.mass * 16 * dt; p.vy += fy / p.mass * 16 * dt;
           q.vx -= fx / q.mass * 16 * dt; q.vy -= fy / q.mass * 16 * dt;
@@ -2313,8 +2323,13 @@ function stepParticle(dt) {
       }
     }
     if (!p.photon) {
-      const j = temp * 0.006;
+      // The field's local temperature (v28) rides the slider's:
+      // Heat painted here makes this corner of the view jitter
+      // hotter, Cold calmer, and the pressure flow drags gently.
+      const j = (temp + fieldTAt(p.x, p.y)) * 0.006;
       p.vx += (Math.random() - 0.5) * j * 16 * dt; p.vy += (Math.random() - 0.5) * j * 16 * dt;
+      const flw = fieldFlowAt(p.x, p.y);
+      p.vx += flw.x * 0.004 * dt; p.vy += flw.y * 0.004 * dt;
       const damp = p.type === "electron" ? 0.999 : 0.9985;
       p.vx *= damp; p.vy *= damp;
     } else {
@@ -2700,23 +2715,32 @@ function stepMolecular(dt) {
         if (j <= i) continue;
         const b = atoms[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
         const touch = a.r + b.r;
-        if (d > touch + 14 || d === 0) continue;
+        // Catalysis (v28): the field's working channel here is
+        // bonding energy; where it runs high the reaction table's
+        // pairs bond across a wider speed window and a longer
+        // reach. Ambient field, factor exactly 1, as always.
+        const catF = 1 + fieldXAt((a.x + b.x) / 2, (a.y + b.y) / 2) * 0.9;
+        if (d > touch + 14 * (1 + (catF - 1) * 0.55) || d === 0) continue;
         const relSpeed = Math.hypot(a.vx - b.vx, a.vy - b.vy);
         if (d < touch) {
           const closing = bouncePair(a, b, 0.9);
           if (closing > 5.5) { breakBondsOf(a); breakBondsOf(b); flashes.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, r: 4, life: 0.8 }); }
-          else if (canBond(a, b) && relSpeed < 1.9) addBond(a, b);
-        } else if (canBond(a, b) && relSpeed < 1.4) {
+          else if (canBond(a, b) && relSpeed < 1.9 * catF) addBond(a, b);
+        } else if (canBond(a, b) && relSpeed < 1.4 * catF) {
           addBond(a, b);
         }
       }
     }
   }
   // Drift: temperature jitter, a whisper of gravity, damping, walls.
-  const jit = temp * 0.004;
   for (const a of atoms) {
+    // Solvent Mist (v28): the field's moisture here is solvent;
+    // where it hangs, atoms stir and mix faster.
+    const jit = temp * 0.004 * (1 + fieldMAt(a.x, a.y) * 1.2);
     a.vx += (Math.random() - 0.5) * jit * 16 * dt;
     a.vy += (Math.random() - 0.5) * jit * 16 * dt + G * 0.004 * dt;
+    const flw = fieldFlowAt(a.x, a.y);
+    a.vx += flw.x * 0.003 * dt; a.vy += flw.y * 0.003 * dt;
     a.vx *= 0.996; a.vy *= 0.996;
     a.x += a.vx * dt * ts * 1.6; a.y += a.vy * dt * ts * 1.6;
     if (a.x < a.r) { a.x = a.r; a.vx = Math.abs(a.vx); } if (a.x > W - a.r) { a.x = W - a.r; a.vx = -Math.abs(a.vx); }
@@ -2821,7 +2845,10 @@ function stepMacro(dt) {
     // Wind carries the light loose things (v16): leaves ride it
     // far, seeds ride it a shorter, plantable distance.
     if ((b.mat === "leaf" || b.mat === "seed") && typeof weather !== "undefined" && weather && !b.supported && !b.settled) {
-      b.vx += windDirXOf(weather) * windSpeedOf(weather) * (b.mat === "leaf" ? 0.020 : 0.011) * dt * windAltitudeFactor(b.x) * bodyMobility(b);
+      // The wind that carries leaves and seeds is the whole wind
+      // (v28): the pattern machine's plus the field's local
+      // pressure flow at this spot.
+      b.vx += (windDirXOf(weather) * windSpeedOf(weather) + windLocalAt(b.x)) * (b.mat === "leaf" ? 0.020 : 0.011) * dt * windAltitudeFactor(b.x) * bodyMobility(b);
     }
     // Pool slosh: the wobble phase always advances, the amplitude
     // rings down toward a calm baseline after each excitation.
@@ -2980,6 +3007,17 @@ function stepMacro(dt) {
   // Sol + Weather pass (v9): evaporation, vapor, clouds, and the
   // Weather Phenomena engine run over the settled world.
   stepWeather(dt);
+  // Gas and plasma ride the condition field (v28): the field's
+  // flow (painted wind plus pressure gradient) drags the airy
+  // bodies along with it, so a Gust Front's pressure pulse
+  // visibly becomes weather moving through the vapor.
+  for (const b of bodies) {
+    const st = b.plasma ? "plasma" : matterStateFor(b).state;
+    if (st !== "gas" && st !== "plasma") continue;
+    const flw = fieldFlowAt(b.x, b.y);
+    b.vx += (flw.x * 2.2 - b.vx) * 0.012 * dt;
+    b.vy += (flw.y * 2.2 - b.vy) * 0.006 * dt;
+  }
   // High ground watch (Terrain, v10): the greatest altitude any
   // body or creature currently stands at is the world's record.
   if ((frame % 20) === 0) {
@@ -4795,7 +4833,7 @@ function freshSentience() {
    a sibling planet store, localStorage, or a fresh empty world. */
 function sceneForPlanet(id) {
   if (id === currentMacroPlanetId) {
-    if (view === "macro") return { bodies, trees, creatures, weather, terrain, worldMult, sentience, live: true };
+    if (view === "macro") return { bodies, trees, creatures, weather, terrain, worldMult, sentience, field: condField, live: true };
     if (scenes.macro) { if (!scenes.macro.sentience) scenes.macro.sentience = freshSentience(); return scenes.macro; }
   }
   if (planetScenes[id]) { if (!planetScenes[id].sentience) planetScenes[id].sentience = freshSentience(); return planetScenes[id]; }
@@ -6978,7 +7016,9 @@ function spawnComet(targetId, roll) {
 }
 function applyAnomalyPassThrough(anomaly, planetId, scaleOverride) {
   const owner = civForPlanet(planetId);
-  const scale = typeof scaleOverride === "number" ? scaleOverride : defenseEffectScale(owner);
+  // A Magnetosphere Shield (v28) drinks part of the sky's anger
+  // before any defense does: the painted charge scales the blow.
+  const scale = (typeof scaleOverride === "number" ? scaleOverride : defenseEffectScale(owner)) * planetShieldFactor(planetId);
   const planet = findWorld(planetId);
   if (!planet) return scale;
   if (anomaly.kind === "electrostatic") {
@@ -7012,7 +7052,7 @@ function applyAnomalyPassThrough(anomaly, planetId, scaleOverride) {
 }
 function applyCometImpact(planetId, comet) {
   const owner = civForPlanet(planetId);
-  let scale = defenseEffectScale(owner);
+  let scale = defenseEffectScale(owner) * planetShieldFactor(planetId);   // the shield (v28) drinks part of the fire too
   if (owner && owner.traits.includes("Delvers")) scale *= 0.5;   // a burrowing people rides out the fire underground
   const planet = findWorld(planetId);
   if (!planet) return scale;
@@ -7114,6 +7154,10 @@ function stepPhenomena(dt) {
     }
   }
   for (const comet of [...comets]) {
+    // Solar Wind (v28): the system field's wash leans on the
+    // comet's course, tails and all, the way it leans on seeds.
+    const cw = sysFieldFlowAt(comet.ux, comet.uy);
+    comet.vx += cw.x * ATMOS_RULES.solarWindPush * step; comet.vy += cw.y * ATMOS_RULES.solarWindPush * step;
     comet.ux += comet.vx * step; comet.uy += comet.vy * step;
     const target = findWorld(comet.targetId);
     if (target) {
@@ -8559,8 +8603,10 @@ function stepEvaporation(dt, sol) {
     for (const b of poolRepresentatives(bodies)) {
       if (!evaporationApplies(b, sol)) { b.evapT = 0; continue; }
       // The zone's climate leans on the pace (Climate, v10): arid
-      // air drinks faster, humid air holds its water.
-      b.evapT = (b.evapT || 0) + dt * pace * climateFactorAt("evap", b.x) * evaporationWindFactor();
+      // air drinks faster, humid air holds its water. The
+      // condition field leans too (v28): a Warm Front over the
+      // pool quickens the drinking, seeded moisture holds it.
+      b.evapT = (b.evapT || 0) + dt * pace * climateFactorAt("evap", b.x) * evaporationWindFactor() * fieldEvapFactor(b.x, b.y);
       if (b.evapT >= WEATHER_RULES.evapInterval) { b.evapT = 0; evaporatePoolUnit(b); }
     }
   }
@@ -8584,16 +8630,20 @@ function stepVapor(dt) {
   const keep = [];
   for (const m of weather.vapor) {
     m.y -= WEATHER_RULES.vaporRise * m.vy * dt * 2;
-    // Vapor motes travel with the wind before they coalesce (v16).
-    m.x += (m.vx + Math.sin(frame * 0.02 + m.seed) * 0.15 + windDirXOf(weather) * windSpeedOf(weather) * 0.3) * dt;
+    // Vapor motes travel with the wind before they coalesce (v16),
+    // and the wind here is the whole wind (v28): the pattern
+    // machine's plus the field's local pressure flow.
+    m.x += (m.vx + Math.sin(frame * 0.02 + m.seed) * 0.15 + (windDirXOf(weather) * windSpeedOf(weather) + windLocalAt(m.x)) * 0.3) * dt;
     if (m.y <= skyY) {
       weather.skyVapor++;
       weather.lastVaporX = m.x;
       if (weather.clouds.length) {
         const c = weather.clouds[0];
         // Humid and coastal skies load faster; arid skies shrug
-        // vapor off (Climate, v10).
-        c.moisture = Math.min(1, c.moisture + WEATHER_RULES.cloudMoisturePerMote * climateFactorAt("moisture", c.x));
+        // vapor off (Climate, v10). Condensation reads the field
+        // too (v28): vapor reaching a moisture-laden sky gathers
+        // into the cloud faster.
+        c.moisture = Math.min(1, c.moisture + WEATHER_RULES.cloudMoisturePerMote * climateFactorAt("moisture", c.x) * (1 + fieldMAt(m.x, skyY)));
       }
     } else keep.push(m);
   }
@@ -8701,11 +8751,23 @@ function stepPattern(dt) {
   for (const c of weather.clouds) {
     if (phase.id === "night") c.moisture = Math.max(0, c.moisture - dt * 0.0006);
     else if (weather.pattern === "fair" || weather.pattern === "clearing") c.moisture = Math.max(0, c.moisture - dt * 0.0003);
-    else if (weather.pattern === "building" && phase.id === "day")
-      c.moisture = Math.min(1, c.moisture + dt * 0.0002 * sceneWetness());
+    else if (weather.pattern === "building" && phase.id === "day") {
+      // A Pressure Dome (v28) damps the ambient gathering by
+      // half over the sky it covers.
+      const dome = fieldPAt(c.x, c.y) > ATMOS_RULES.domePressure ? 0.5 : 1;
+      c.moisture = Math.min(1, c.moisture + dt * 0.0002 * sceneWetness() * dome);
+    }
+    // Rain Seeding (v28): moisture painted into the field feeds
+    // a building or overcast cloud directly, so a seeded sky can
+    // actually reach the precipitation line the machine reads.
+    if ((weather.pattern === "building" || weather.pattern === "overcast") && phase.id !== "night")
+      c.moisture = Math.min(1, c.moisture + dt * 0.0011 * fieldMAt(c.x, c.y));
   }
   const cloud = wettestCloud();
   const moist = cloud ? cloud.moisture : 0;
+  // A Pressure Dome (v28) holds its sky calm: while the wettest
+  // cloud sits under one, precipitation needs a heavier load.
+  const precipNeed = cloud && fieldPAt(cloud.x, cloud.y) > ATMOS_RULES.domePressure ? 0.75 : 0.55;
   switch (weather.pattern) {
     case "fair":
       if (cloud && moist > 0.22) setPattern("building");
@@ -8716,7 +8778,7 @@ function stepPattern(dt) {
       else if (weather.patternT > 3600 && moist < 0.3) setPattern("fair");
       break;
     case "overcast":
-      if (moist >= 0.55) startPatternPrecipitation();
+      if (moist >= precipNeed) startPatternPrecipitation();
       else if (moist < 0.28) setPattern("clearing");
       break;
     case "precipitating":
@@ -8883,6 +8945,11 @@ function startWeatherEvent(kind, opts) {
 const EXTREME_EVENT_ORDER = ["hurricane", "tornado", "thunderstorm", "lightningstorm"];
 function maybeStartWeather() {
   if (weather.pattern !== "building" && weather.pattern !== "overcast") return null;
+  // A Pressure Dome (v28) holds its sky calm against the
+  // extreme layer too: while the wettest cloud sits under one,
+  // no violence starts over it.
+  const wc0 = wettestCloud();
+  if (wc0 && fieldPAt(wc0.x, wc0.y) > ATMOS_RULES.domePressure) return null;
   const cond = currentConditions();
   // The shared phenomena discipline (v27): the gates stay
   // phenomenonReady, exactly as written; WHICH eligible
@@ -8929,6 +8996,11 @@ function lightningStrike(x) {
   flashes.push({ x, y: floorY - 70, r: 26, life: 1 });
   weather.flashT = 6;
   weather.lastBoltX = x;   // the bolt's draw reads it (v26)
+  // A strike ionizes the air it tore through (v28): the field's
+  // charge channel jumps at the strike point, so the next bolt
+  // finds the path a little easier. The field forgets, on its
+  // own decay, the way air does.
+  fieldAddAt("q", x, Math.max(10, floorY - 60), 70, 0.9);
   // The strike leaves a plasma core (addition 3): a breath of
   // vapor flash-heated past ionization at the strike point,
   // dangerous and brief.
@@ -9033,7 +9105,9 @@ function stepWeatherEvent(dt) {
     if (ev.strikeT <= 0) {
       ev.strikeT = every;
       const c = weather.clouds[0];
-      lightningStrike(c ? c.x + (Math.random() - 0.5) * 220 : Math.random() * macroWorldW());
+      // The bolt prefers ionized paths (v28): the target picker
+      // weighs candidate ground by the field's charge channel.
+      lightningStrike(c ? lightningTargetX(c.x) : Math.random() * macroWorldW());
     }
     if (kind === "lightningstorm") pushFx("rain", dt * 0.4);
   }
@@ -9529,6 +9603,9 @@ function makePlanetRecord(id, name, hue) {
   return { id, name, hue, baseHue: hue,
            water: PLANET_DEFAULTS.water, ice: PLANET_DEFAULTS.ice,
            atmosphere: PLANET_DEFAULTS.atmosphere, heat: PLANET_DEFAULTS.heat,
+           // Atmos (v28): the Magnetosphere Shield charge painted
+           // onto this world; decays on the field's own rules.
+           shield: 0,
            terraformed: false,
            // Orbital Mechanics (v12): how many Planet Seeds this
            // world is made of (its macro width follows), and its
@@ -9904,6 +9981,12 @@ function stepOrbits(dt) {
   const starR = (starLayout(W, H).r || 29) / (orbitScale(W, H) || 1);
   const dead = new Set();
   for (const s of seeds) orbitStepBody(s, step, true);
+  // Solar Wind (v28): the system field's wash pushes drifting
+  // seeds measurably off their pure Kepler course.
+  for (const s of seeds) {
+    const sw = sysFieldFlowAt(s.x, s.y);
+    s.vx += sw.x * ATMOS_RULES.solarWindPush * step; s.vy += sw.y * ATMOS_RULES.solarWindPush * step;
+  }
   // Encounters with planets: capture, crash, or a crowded pass.
   for (const s of seeds) {
     if (s.frozen || dead.has(s)) continue;
@@ -10009,7 +10092,8 @@ function persistPlanets() {
    planets key keeps its shape, the orbits key carries the rest
    of the system. */
 function persistOrbits() {
-  try { localStorage.setItem(ORBITS_KEY, JSON.stringify({ seeds, moons, seedSeq, moonSeq })); } catch (e) {}
+  try { localStorage.setItem(ORBITS_KEY, JSON.stringify({ seeds, moons, seedSeq, moonSeq,
+    sysField: systemField ? JSON.parse(JSON.stringify(systemField)) : null })); } catch (e) {}
 }
 function loadOrbits() {
   let data = null;
@@ -10026,6 +10110,8 @@ function restoreOrbits() {
     .map(m => Object.assign(makePlanetRecord(m.id, m.name || "Moon", m.hue || PLANET_PALETTE[0]), m));
   seedSeq = typeof data.seedSeq === "number" ? data.seedSeq : seeds.length;
   moonSeq = typeof data.moonSeq === "number" ? data.moonSeq : moons.length;
+  systemField = data.sysField && Array.isArray(data.sysField.p) ? data.sysField : null;
+  if (view === "planetary") condField = systemField;
   if (selectedPlanetId && !findWorld(selectedPlanetId)) selectedPlanetId = "home";
 }
 function loadPlanets() {
@@ -10073,7 +10159,7 @@ function persistMacroScene(planetId) {
   // persist from inside the view (a terrain edit, a celebration)
   // writes the world as it stands.
   const s = planetId === currentMacroPlanetId && view === "macro"
-    ? { bodies, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult, sentience, scrollX: macroScrollX }
+    ? { bodies, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult, sentience, scrollX: macroScrollX, field: condField }
     : (planetId === currentMacroPlanetId ? scenes.macro : planetScenes[planetId]);
   if (!s) return;
   try { localStorage.setItem(macroSceneKey(planetId), JSON.stringify({
@@ -10083,6 +10169,7 @@ function persistMacroScene(planetId) {
     terrain: s.terrain ? JSON.parse(JSON.stringify(s.terrain)) : null,
     worldMult: typeof s.worldMult === "number" ? s.worldMult : null,
     scrollX: typeof s.scrollX === "number" ? s.scrollX : null,
+    field: s.field ? JSON.parse(JSON.stringify(s.field)) : null,
     sentience: s.sentience ? JSON.parse(JSON.stringify(s.sentience)) : null
   })); } catch (e) {}
 }
@@ -10100,6 +10187,7 @@ function loadPersistedMacroScene(planetId) {
            terrain: data.terrain ? normalizeTerrain(data.terrain) : null,
            worldMult: typeof data.worldMult === "number" && data.worldMult > 0 ? data.worldMult : null,
            scrollX: typeof data.scrollX === "number" ? data.scrollX : null,
+           field: data.field && Array.isArray(data.field.p) ? data.field : null,
            sentience: data.sentience ? Object.assign(freshSentience(), data.sentience) : null };
 }
 function selectPlanet(id) {
@@ -10364,6 +10452,9 @@ function renderPlanetInfo() {
   // and the lock button only ever shows for an unlocked world,
   // armed with its confirm wording after the first click.
   if (p.ecosphereLocked) text.textContent += " - Ecosphere locked";
+  // A Magnetosphere Shield (v28) names itself on the card for as
+  // long as the painted charge holds.
+  if ((p.shield || 0) > 0.02) text.textContent += " - Magnetosphere shield " + Math.round(p.shield * 100) + "%";
   // Ruins and the sphere's cold (v19): a ruined world says so,
   // and an uncompensated world names the sol it actually gets.
   if (p.ruined) text.textContent += " - Ruins of a fallen breakaway";
@@ -10440,6 +10531,10 @@ let planetSpin = 0;
 let planetStars = [], planetStarsKey = "";
 function stepPlanetary(dt) {
   planetSpin += dt * 0.06;
+  // Painted shields fade (v28): a Magnetosphere Shield is a
+  // charge, and charges bleed off on the field's own timescale.
+  for (const p of planets) if (p.shield > 0) { p.shield *= Math.pow(ATMOS_RULES.shieldDecay, dt); if (p.shield < 0.005) p.shield = 0; }
+  for (const m of moons) if (m.shield > 0) { m.shield *= Math.pow(ATMOS_RULES.shieldDecay, dt); if (m.shield < 0.005) m.shield = 0; }
   // The star's brush-off message fades; when it does, the info
   // line goes back to reading the star.
   if (starIgnoreT > 0) { starIgnoreT -= dt; if (starIgnoreT <= 0) renderPlanetInfo(); }
@@ -10720,14 +10815,22 @@ function stepQuantum(dt) {
       }
     }
   }
-  const jit = temp * 0.005;
   for (const e of qparts) {
     if (e.type === "qphoton") {
       const sp = Math.hypot(e.vx, e.vy) || 1;
       e.vx = e.vx / sp * 3; e.vy = e.vy / sp * 3;
     } else {
+      // Excitation (v28): the field's temperature channel in
+      // Quantum is raw excitation energy; it rides the slider's
+      // jitter, and charged pieces lean along the charge field's
+      // gradient while everything drifts on the pressure flow.
+      const jit = (temp + fieldTAt(e.x, e.y)) * 0.005;
       e.vx += (Math.random() - 0.5) * jit * 16 * dt;
       e.vy += (Math.random() - 0.5) * jit * 16 * dt;
+      const chg = e.type === "qup" ? 1 : (e.type === "qdown" || e.type === "qelectron") ? -1 : 0;
+      if (chg) { const gq = fieldGradAt("q", e.x, e.y); e.vx += gq.x * chg * 0.03 * dt; e.vy += gq.y * chg * 0.03 * dt; }
+      const flw = fieldFlowAt(e.x, e.y);
+      e.vx += flw.x * 0.004 * dt; e.vy += flw.y * 0.004 * dt;
       const damp = e.kind === "product" ? 0.998 : 0.996;
       e.vx *= damp; e.vy *= damp;
     }
@@ -11556,6 +11659,9 @@ function loop(t) {
     else if (view === "accelerator") stepAccelerator(Math.min(rawDt, 2));
     else if (view === "workshop") stepWorkshop(Math.min(rawDt, 2));
     else stepQuantum(Math.min(rawDt, 2));
+    // The condition field (v28) breathes on its own fixed cadence
+    // after the view's own step, in every view that carries one.
+    stepActiveField(Math.min(rawDt, 2));
   }
   if (view === "particle") drawParticle();
   else if (view === "molecular") drawMolecular();
@@ -11639,6 +11745,9 @@ function brushRadiusFor(v, item, pWorld) {
   // the eraser they grew from.
   const tk = typeof activeTool === "function" ? activeTool(v) : "brush";
   if (tk === "navigate") return 0;
+  // Atmos (v28): the field ring is wide and soft, its own size,
+  // because what it lays is condition, not matter.
+  if (tk === "brush" && typeof brushCategory === "function" && brushCategory(v) === "atmos") return atmosRadius();
   if (tk === "grab") return grabRadius();
   if (tk === "gust") return gustRadius();
   if (tk === "remove") return eraseRadius();
@@ -11691,6 +11800,12 @@ function brushRingState() {
   // ring is the bank item's, as it has been since v16.
   const tk = typeof activeTool === "function" ? activeTool(view) : "brush";
   let style = brushRingStyleFor(item), color = item.color || "#cfe9ff", tool = item.tool || null;
+  // Atmos (v28): the ring wears the soft field dress, in the
+  // active Atmos brush's own color.
+  if (tk === "brush" && typeof brushCategory === "function" && brushCategory(view) === "atmos") {
+    const ad = currentAtmosBrush(view);
+    style = "atmos"; color = ad ? ad.color : "#9fd8ff"; tool = "atmos";
+  }
   if (tk === "grab") { style = "grab"; color = "#1fe2ff"; tool = "grab"; }
   else if (tk === "gust") { style = "gust"; color = "#7bf1ff"; tool = "gust"; }
   else if (tk === "remove") { style = "dash"; color = "#ff5252"; tool = "remove"; }
@@ -11717,6 +11832,20 @@ function drawBrushRing() {
   ctx.stroke();
   if (s.style === "double" && s.r > 6) {
     ctx.beginPath(); ctx.arc(s.x, s.y, s.r - 4.5, 0, Math.PI * 2); ctx.stroke();
+  }
+  if (s.style === "atmos") {
+    // The soft field ring (v28): a wide faint wash with a
+    // breathing inner edge, nothing like the matter ring's hard
+    // circle. Condition, not stuff.
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.globalAlpha = 0.07; ctx.fillStyle = s.color; ctx.fill();
+    ctx.globalAlpha = 0.35; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(s.x, s.y, Math.max(4, s.r - 3), 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1.6;
+    if (ctx.setLineDash) ctx.setLineDash([2, 9]);
+    ctx.globalAlpha = 0.8;
+    ctx.beginPath(); ctx.arc(s.x, s.y, Math.max(3, s.r * 0.55), 0, Math.PI * 2); ctx.stroke();
+    if (ctx.setLineDash) ctx.setLineDash([]);
   }
   if (s.style === "grab" && s.r > 8) {
     // Inward ticks: four short strokes reaching for the center.
@@ -11962,6 +12091,15 @@ canvas.addEventListener("pointerdown", e => {
       canvas.setPointerCapture(e.pointerId);
       return;
     }
+    // Atmos in orbit (v28): with the Atmos kind in hand, a press
+    // paints condition: Solar Wind into the system field, or a
+    // shield / atmosphere nudge onto the world under the point.
+    if (ptool === "brush" && brushCategory("planetary") === "atmos") {
+      atmosPaintAt(p, 0, 0);
+      drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "atmos", lastSpawn: null };
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
     // Drake (v14): a comet under the tap dies before anything
     // else in space is touched.
     if (drakePointerDown(p)) {
@@ -11987,6 +12125,13 @@ canvas.addEventListener("pointerdown", e => {
   // was: the bank item drives. Any other tool overrides the
   // item for as long as it is held.
   const tool = activeTool();
+  if (tool === "brush" && brushCategory(view) === "atmos") {
+    // Atmos (v28): the press lays condition, never matter.
+    drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "atmos", lastSpawn: null, tool };
+    canvas.setPointerCapture(e.pointerId);
+    atmosPaintAt(p, 0, 0);
+    return;
+  }
   if (tool === "brush" && item.kind === "tool" && item.tool === "blackhole") {
     holes.push({ x: p.x, y: p.y, mass: 160, r: 13 }); life.holesCreated++;
     if (160 > life.maxHoleMass) life.maxHoleMass = 160;
@@ -12041,17 +12186,20 @@ canvas.addEventListener("pointermove", e => {
     if (Math.abs(p.x - drag.last.x) > ww / 2) p.x += drag.last.x > p.x ? ww : -ww;
   }
   drag.vx = (p.x - drag.last.x) / dtm * 16; drag.vy = (p.y - drag.last.y) / dtm * 16;
-  if (view === "cellular" && drag.mode !== "pan") cellPointer = { x: p.x, y: p.y };
+  if (view === "cellular" && drag.mode !== "pan" && drag.mode !== "atmos") cellPointer = { x: p.x, y: p.y };
   // Drake (v14): in Planetary view every press-drag also works
   // the sky: it scrubs the anomalies it crosses, and a fast pass
   // near a comet swats it off its course. A grabbed seed or a
-  // Remove drag works its own errand instead (v20).
+  // Remove drag works its own errand instead (v20). An Atmos
+  // drag paints the system field instead (v28).
   if (view === "planetary") {
     if (drag.mode === "grab-seed") planetaryGrabMove(drag, p);
     else if (drag.mode === "remove") removeToolAt(p);
+    else if (drag.mode === "atmos") atmosPaintAt(p, drag.vx, drag.vy);
     else drakePointerDrag(p, Math.hypot(p.x - drag.last.x, p.y - drag.last.y));
   }
-  if (drag.mode === "spawn") spawnDragAt(p, currentItem(), drag.vx, drag.vy, false);
+  if (drag.mode === "atmos" && view !== "planetary") atmosPaintAt(p, drag.vx, drag.vy);
+  else if (drag.mode === "spawn") spawnDragAt(p, currentItem(), drag.vx, drag.vy, false);
   else if (drag.mode === "grab") grabPull(p);
   else if (drag.mode === "remove" && view !== "planetary") removeToolAt(p);
   else if (drag.mode === "eraser") eraseAt(p);
@@ -12447,7 +12595,11 @@ function updateToolReadout() {
   const tool = activeTool(view);
   const r = Math.round(brushRadiusFor(view));
   let line = "";
-  if (tool === "brush") {
+  if (tool === "brush" && typeof brushCategory === "function" && brushCategory(view) === "atmos") {
+    const ad = currentAtmosBrush(view);
+    line = ad ? "Atmos: " + ad.name + ", reach " + r + ". " + ad.blurb + " Lays condition only; no particle is ever added or removed."
+      : "Atmos: no brush for this view.";
+  } else if (tool === "brush") {
     const item = currentItem();
     line = "Brush: " + (item ? item.name : "nothing selected") + ", radius " + r + ". Click or drag to paint; hold Shift for a straight line.";
   } else if (tool === "navigate") {
@@ -17262,12 +17414,53 @@ function cycleTool(v) {
   const i = list.indexOf(activeTool(vv));
   return setTool(vv, list[(i + 1) % list.length]);
 }
+/* ----- The Atmos brushes ----- */
+const ATMOS_BRUSHES = {
+  quantum: [
+    { id: "q-field", name: "Field", channel: "p", amount: 1.6, color: "#8fd0ff", blurb: "Pressure in the vacuum; its gradient becomes flow." },
+    { id: "q-charge", name: "Charge", channel: "q", amount: 1.2, color: "#ffb066", blurb: "Charge laid into the field; charged pieces lean along it." },
+    { id: "q-excite", name: "Excitation", channel: "t", amount: 26, color: "#ffe9a8", blurb: "Raw excitation energy; the vacuum jitters hotter here." },
+    { id: "q-vacuum", name: "Vacuum", clear: true, color: "#c9d4e3", blurb: "The clearing brush: pulls every channel back toward ambient." }
+  ],
+  particle: [
+    { id: "a-heat", name: "Heat", channel: "t", amount: 26, color: "#ff8c5a", blurb: "Local heat only; the slider's temperature is untouched." },
+    { id: "a-cold", name: "Cold", channel: "t", amount: -26, color: "#7fb2ff", blurb: "Local cold; matter here calms toward stillness." },
+    { id: "a-ion", name: "Ionization", channel: "q", amount: 1.2, color: "#ffd76e", blurb: "Ionized air couples the EM force harder." },
+    { id: "a-pressure", name: "Pressure", channel: "p", amount: 1.6, color: "#8fd0ff", blurb: "A pressure cell; its edges breathe outward as flow." }
+  ],
+  molecular: [
+    { id: "m-catalysis", name: "Catalysis", channel: "x", amount: 1.2, color: "#a8ffb0", blurb: "Bonding energy: the reaction pairs bond across a wider window here." },
+    { id: "m-solvent", name: "Solvent Mist", channel: "m", amount: 1.2, color: "#9fd8e8", blurb: "Solvent in the air; atoms stir and mix faster here." }
+  ],
+  cellular: [
+    { id: "c-warm", name: "Warm Current", channel: "t", amount: 20, wind: true, color: "#ff9d6e", blurb: "A warm current: moving water, dragged with your hand." },
+    { id: "c-cold", name: "Cold Current", channel: "t", amount: -20, wind: true, color: "#7fb2ff", blurb: "A cold current: moving water, dragged with your hand." },
+    { id: "c-bloom", name: "Nutrient Bloom", channel: "m", amount: 1.2, color: "#8fe388", blurb: "Fertility in the medium; food seeds itself where the bloom runs high." },
+    { id: "c-wash", name: "Toxin Wash", channel: "x", amount: 1.2, color: "#cfe9ff", blurb: "A remedy in the water; toxin clouds inside it thin and clear." }
+  ],
+  macro: [
+    { id: "w-warm", name: "Warm Front", channel: "t", amount: 18, alsoM: 0.25, color: "#ff9d6e", blurb: "Warm air moves in; pools under it drink faster." },
+    { id: "w-cold", name: "Cold Snap", channel: "t", amount: -18, color: "#7fb2ff", blurb: "Local cold only; the system Sol never moves." },
+    { id: "w-rain", name: "Rain Seeding", channel: "m", amount: 1.4, color: "#7ec3ff", blurb: "Moisture seeded into the sky; building clouds gather it and rain sooner." },
+    { id: "w-gust", name: "Gust Front", channel: "p", amount: 2.2, wind: true, color: "#7bf1ff", blurb: "A pressure pulse, not a shove: the wind does the moving afterward." },
+    { id: "w-dome", name: "Pressure Dome", channel: "p", amount: 2.6, color: "#b48cff", blurb: "A stable high-pressure cell; the sky it covers calms while it holds." },
+    { id: "w-ion", name: "Ionized Air", channel: "q", amount: 1.4, color: "#ffd76e", blurb: "Charged air; lightning finds its next path here." }
+  ],
+  planetary: [
+    { id: "s-wind", name: "Solar Wind", wind: true, color: "#ffe9a8", blurb: "A directional wash over the system; seeds and comet tails lean with it." },
+    { id: "s-shield", name: "Magnetosphere Shield", planet: "shield", color: "#8fd0ff", blurb: "Painted on a world: a decaying charge that drinks flare and anomaly blows." },
+    { id: "s-atmo", name: "Atmosphere Work", planet: "atmo", color: "#a8ffb0", blurb: "Painted on a world: walks its atmosphere gently back toward balance, at a capped rate." }
+  ]
+};
+const ATMOS_VIEWS = ["quantum", "particle", "molecular", "cellular", "macro", "planetary"];
+let brushCatByView = {}, atmosBrushByView = {};
 function syncToolUI() {
   const sel = document.getElementById("toolSel");
   if (!sel) return;
   const list = toolsForView(view);
   sel.innerHTML = list.map(t => "<option value='" + t + "'>" + TOOL_DEFS[t].name + "</option>").join("");
   sel.value = activeTool(view);
+  syncAtmosUI();
   syncNavCursor();
   updateToolReadout();
 }
@@ -17475,9 +17668,13 @@ function cellRand() {
    plus whatever gust the player's hand has stirred into it. */
 function cellFlowAt(x, y) {
   const s = cellMeta.flowSeed * 0.001;
+  // The condition field (v28) rides the medium's own current:
+  // painted currents (Warm, Cold, and the rest) push through the
+  // same flow every mote and cell already answers.
+  const ff = view === "cellular" ? fieldFlowAt(x, y) : { x: 0, y: 0 };
   return {
-    x: (Math.sin(y * 0.011 + s) + Math.sin((x + y) * 0.005 + s * 1.7)) * 0.011 + cellMeta.gustX,
-    y: (Math.cos(x * 0.009 + s * 0.6) + Math.sin((y - x) * 0.004 + s)) * 0.011 + cellMeta.gustY
+    x: (Math.sin(y * 0.011 + s) + Math.sin((x + y) * 0.005 + s * 1.7)) * 0.011 + cellMeta.gustX + ff.x * 0.05,
+    y: (Math.cos(x * 0.009 + s * 0.6) + Math.sin((y - x) * 0.004 + s)) * 0.011 + cellMeta.gustY + ff.y * 0.05
   };
 }
 
@@ -17950,6 +18147,17 @@ function stepCellular(dt) {
     cellMeta.ambientT = 26;
     if (cellFood.length < CELL_RULES.foodTarget) spawnCellFood(cellRand() < 0.62 ? "plant" : "protein", cellRand() * W, cellRand() * H);
     if (cellToxins.length < CELL_RULES.toxinTarget) spawnCellToxin(cellRand() * W, cellRand() * H);
+    // Nutrient Bloom (v28): while the field's fertility channel
+    // runs high somewhere, the medium feeds there: probe a few
+    // spots, and where the bloom is strongest, seed extra food.
+    if (cellFood.length < CELL_RULES.maxFood) {
+      let bx = 0, by = 0, bm = 0.35;
+      for (let k = 0; k < 5; k++) {
+        const px = cellRand() * W, py = cellRand() * H, pm = fieldMAt(px, py);
+        if (pm > bm) { bm = pm; bx = px; by = py; }
+      }
+      if (bm > 0.35) spawnCellFood(cellRand() < 0.62 ? "plant" : "protein", bx, by);
+    }
   }
   for (const f of cellFood) {
     const fl = cellFlowAt(f.x, f.y);
@@ -17961,9 +18169,13 @@ function stepCellular(dt) {
     const fl = cellFlowAt(t.x, t.y);
     t.x += fl.x * 1.4 * dt; t.y += fl.y * 1.4 * dt;
     t.age += dt;
+    // Toxin Wash (v28): the field's working channel here is a
+    // remedy; a washed cloud thins and shrinks until it is gone.
+    const wash = fieldXAt(t.x, t.y);
+    if (wash > 0.05) { t.strength -= wash * 0.006 * dt; t.r = Math.max(6, t.r - wash * 0.012 * dt); }
     wrapCellPoint(t);
   }
-  cellToxins = cellToxins.filter(t => t.age < 5400);
+  cellToxins = cellToxins.filter(t => t.age < 5400 && t.strength > 0.12);
   // Death is final for the cell (v23): nothing buds in its
   // place for the player, because no cell was ever the
   // player's. The medium reseeds itself only by division, the
@@ -18598,6 +18810,19 @@ const toolSelEl = document.getElementById("toolSel");
 if (toolSelEl) toolSelEl.addEventListener("change", () => {
   const t = setTool(view, toolSelEl.value);
   if (t) showToast("Tool: " + TOOL_DEFS[t].name);
+});
+/* Atmos wiring (v28): the Brush kind dropdown and the per-view
+   Atmos brush dropdown, both plain selects like everything else. */
+const brushCatSelEl = document.getElementById("brushCatSel");
+if (brushCatSelEl) brushCatSelEl.addEventListener("change", () => {
+  setBrushCategory(view, brushCatSelEl.value);
+  const ad = currentAtmosBrush(view);
+  showToast(brushCatSelEl.value === "atmos" && ad ? "Atmos: " + ad.name : "Brush: Particle");
+});
+const atmosSelEl = document.getElementById("atmosSel");
+if (atmosSelEl) atmosSelEl.addEventListener("change", () => {
+  const ad = setAtmosBrush(view, atmosSelEl.value);
+  if (ad) showToast("Atmos: " + ad.name);
 });
 const cellEditorBtnEl = document.getElementById("cellEditorBtn");
 if (cellEditorBtnEl) cellEditorBtnEl.addEventListener("click", openCellEditor);
@@ -20306,14 +20531,16 @@ const CONSOLE_OVERLAYS = {
   cellular: [
     { id: "food", label: "Food", legend: "Food: the field glows where food gathers.", base: "#0e1410" },
     { id: "toxin", label: "Toxin", legend: "Toxin: blooms read dark and deep.", base: "#120e14" },
-    { id: "population", label: "Population", legend: "Population: cells tint by diet, carnivore warm, herbivore green, omnivore gold.", base: "#101418" }
+    { id: "population", label: "Population", legend: "Population: cells tint by diet, carnivore warm, herbivore green, omnivore gold.", base: "#101418" },
+    { id: "currents", label: "Currents", legend: "Currents: the medium's drift streaks along its flow, painted currents and born ones alike.", base: "#0d1216" }
   ],
   macro: [
     { id: "climate", label: "Climate", legend: "Climate: zones wash in their climate tint.", base: "#10161c" },
     { id: "water", label: "Water", legend: "Water: pools and rain shine; the dry land dims.", base: "#0d1218" },
     { id: "vegetation", label: "Vegetation", legend: "Vegetation: living green shines by niche.", base: "#0e140e" },
     { id: "creatures", label: "Creatures", legend: "Creatures: bodies tint by niche; sentients ring gold.", base: "#12100c" },
-    { id: "terrain", label: "Terrain", legend: "Terrain: altitude bands, snow above the line.", base: "#12141a" }
+    { id: "terrain", label: "Terrain", legend: "Terrain: altitude bands, snow above the line.", base: "#12141a" },
+    { id: "field", label: "Field", legend: "Field: the condition field itself; pressure glows violet, warmth runs red, cold runs blue.", base: "#10131a" }
   ],
   planetary: [
     { id: "trade", label: "Trade", legend: "Trade: routes glow by value; foreign routes dashed.", base: "#0d1017" },
@@ -20373,6 +20600,16 @@ function drawOverlayPass(v, layout) {
     if (id === "food") for (let i = 0; i < cellFood.length; i += 2) { const f = cellFood[i]; ctx.fillStyle = "rgba(90,220,120,.20)"; ctx.beginPath(); ctx.arc(f.x, f.y, 13, 0, 7); ctx.fill(); }
     if (id === "toxin") for (const t of cellToxins) { ctx.fillStyle = "rgba(30,8,44,.5)"; ctx.beginPath(); ctx.arc(t.x, t.y, t.r || 16, 0, 7); ctx.fill(); ring(t.x, t.y, (t.r || 16) + 2, "rgba(170,80,220,.8)"); }
     if (id === "population") for (const c of cells) ring(c.x, c.y, c.r + 3, cellDiet(c) === "carnivore" ? "rgba(255,138,106,.9)" : cellDiet(c) === "herbivore" ? "rgba(127,227,138,.9)" : "rgba(255,215,106,.9)");
+    if (id === "currents") {
+      // Currents (v28): short streaks along the medium's flow,
+      // the born current and the painted one read together.
+      ctx.strokeStyle = "rgba(127,227,255,.55)"; ctx.lineWidth = 1.5;
+      for (let gx = 30; gx < W; gx += 42) for (let gy = 26; gy < H; gy += 42) {
+        const fl = cellFlowAt(gx, gy);
+        ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + fl.x * 260, gy + fl.y * 260); ctx.stroke();
+      }
+      ctx.lineWidth = 1;
+    }
   }
   if (v === "macro") {
     const x0 = macroScrollX - 60, x1 = macroScrollX + macroViewportW() + 60;
@@ -20400,6 +20637,24 @@ function drawOverlayPass(v, layout) {
       const datum = H - 6;
       for (const band of [40, 80, 115]) { line(x0, datum - band, x1, datum - band, "rgba(180,200,225,.35)", [6, 6]); }
       for (let x = x0; x < x1; x += 24) if (localTempAt(x) <= TERRAIN_RULES.snowTemp) { ctx.fillStyle = "rgba(235,244,255,.85)"; ctx.fillRect(x, groundY(x) - 3, 24, 3); }
+    }
+    if (id === "field") {
+      // The Field overlay (v28): the condition field as tint,
+      // cell by cell over the visible plane. Pressure glows
+      // violet, heat runs red, cold runs blue, charge sparks.
+      const f = ensureField("macro");
+      if (f) for (let gy = 0; gy < f.h; gy++) for (let gx = 0; gx < f.w; gx++) {
+        const cx = f.ox + gx * f.cell, cy = f.oy + gy * f.cell;
+        if (cx + f.cell < x0 || cx > x1) continue;
+        const i = gy * f.w + gx;
+        const tv = f.t[i], pv = f.p[i], qv = f.q[i];
+        if (Math.abs(tv) < 1.5 && pv < 0.12 && qv < 0.12) continue;
+        if (tv > 1.5) ctx.fillStyle = "rgba(255,110,70," + Math.min(0.5, tv / 60).toFixed(3) + ")";
+        else if (tv < -1.5) ctx.fillStyle = "rgba(90,140,255," + Math.min(0.5, -tv / 60).toFixed(3) + ")";
+        else if (pv >= 0.12) ctx.fillStyle = "rgba(170,120,255," + Math.min(0.45, pv / 3).toFixed(3) + ")";
+        else ctx.fillStyle = "rgba(255,220,120," + Math.min(0.45, qv / 2).toFixed(3) + ")";
+        ctx.fillRect(cx, cy, f.cell, f.cell);
+      }
     }
   }
   if (v === "planetary" && layout) {
@@ -24568,6 +24823,519 @@ function creatureRoute(c, tx) {
     .map(p => ({ x: p.x * ROUTE_RULES.cell + ROUTE_RULES.cell / 2 }));
 }
 
+/* ================= Atmos: The Condition Field (v28, 1.27.0-atmos1) =================
+   Every scene breathes through a CONDITION FIELD: a coarse grid
+   laid over the world, coarser than the render light grid (48 px
+   cells in the stage views against the light grid's finer mesh,
+   60 px on the Macro plane, 40 system units in Planetary),
+   carrying five scalar channels and a painted wind:
+
+     p   pressure offset (dimensionless, ambient 0)
+     t   temperature offset in degrees (Quantum reads it as
+         excitation energy; the same channel, an older name)
+     q   ionization / charge (signed)
+     m   moisture (Macro sky water; Cellular fertility; the
+         Molecular solvent; one channel, three weathers)
+     x   the working channel: catalysis in Molecular, remedy in
+         Cellular, treatment wherever a view needs one
+     wx, wy   painted wind velocity, in the view's own units
+
+   The field steps on a fixed cadence, once per simulation step,
+   with a Stam-style stable step: a velocity field is formed
+   (painted wind plus the pressure gradient's flow), the scalar
+   channels are advected semi-Lagrangian along it, diffused by a
+   neighbor blend, and decayed exponentially toward ambient.
+   Every operation is a convex blend or a contraction, and every
+   channel is clamped each step, so the field cannot oscillate,
+   blow up, or go NaN by construction; a non-finite cell is
+   zeroed on sight as a backstop. The field REPLACES nothing: the
+   existing systems READ it (wind, evaporation, condensation,
+   lightning, bonding, currents, seeds, comets), each through one
+   small hook, and with the field at ambient every read returns
+   exactly the pre-Atmos behavior.
+
+   The field is per scene and persists with the scene: it rides
+   the view stashes (saveScene/loadScene), the Macro per-planet
+   persistence, and the Planetary orbits payload (the system
+   field). A field is seeded per scene from a hash of its view
+   and world; a fresh field rests at ambient with a whisper of
+   seed noise in pressure and temperature only.
+
+   ATMOS BRUSHES lay condition, never matter. The Brush gains a
+   CATEGORY (the Brush kind dropdown: Particle or Atmos); with
+   Atmos in hand, painting writes into the field inside the ring
+   and the field's own rules carry it from there. Painting Atmos
+   changes no particle count in any view, ever; the suite proves
+   it per view. In Story the brushes are simply part of each
+   view, like every other feature (no new walls), and one law
+   holds absolutely: Heat and Cold in Macro move the LOCAL field
+   temperature only. The system Sol is the star's; Atmos cannot
+   change solValue, in Story or anywhere.
+
+   Performance budget: the field step must cost under
+   FIELD_RULES.budgetMs (0.5 ms) per step at the real caps, the
+   way the v27 physics benches measured; build-v28 measures it
+   headlessly on the largest grids (a 3x Macro plane and the
+   full system grid) and prints the number. */
+
+const FIELD_RULES = {
+  cellStage: 48,        // px per cell: Quantum, Atomic, Molecular, Cellular
+  cellMacro: 60,        // px per cell on the Macro plane
+  cellUnits: 40,        // system units per cell in Planetary
+  sysExtent: 680,       // the system field's half-extent in units (viewR 470 + margin)
+  diffuse: 0.16,        // neighbor blend per step
+  flowK: 12.0,          // pressure gradient to flow velocity (a full-charge cell breathes at weather-wind scale)
+  decay: { p: 0.0025, t: 0.002, q: 0.003, m: 0.0018, x: 0.002, w: 0.01 },
+  clamp: { p: 3, t: 60, q: 2, m: 2, x: 2, w: 3 },
+  noiseAmp: 0.02,       // the seed whisper in p and t only
+  budgetMs: 0.5         // the documented per-step budget at caps
+};
+const FIELD_CHANNELS = ["p", "t", "q", "m", "x"];
+const ATMOS_RULES = {
+  paintScale: 0.35,        // each paint application lays this share of the brush amount
+  domePressure: 0.8,       // field pressure above which a sky counts as domed
+  shieldPerStamp: 0.3,     // shield charge per Magnetosphere stamp
+  shieldMax: 1,
+  shieldBlock: 0.75,       // a full shield drinks this share of a blow
+  shieldDecay: 0.9998,     // per-step retention (half-life ~3500 steps)
+  atmoWorkStep: 0.008,     // Atmosphere Work's rate cap per application
+  solarWindPush: 0.004,    // seed/comet acceleration per unit of field wind
+  windPaint: 1.6           // painted wind strength for current brushes
+};
+
+/* The active view's field and the Planetary system field are
+   declared with the scene state near the top of the file (the
+   boot restores touch them); the active field swaps with its
+   scene (saveScene/loadScene), and the system field is its own
+   record, persisted with the orbits. */
+function fieldSeedFor(kind, tag) {
+  let h = 2166136261;
+  const s = "field:" + kind + ":" + (tag || "");
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) || 1;
+}
+function makeField(kind, tag) {
+  let cell, w, h, ox = 0, oy = 0, wrapX = false, worldW, worldH;
+  if (kind === "macro") {
+    cell = FIELD_RULES.cellMacro;
+    worldW = Math.max(320, macroWorldW()); worldH = Math.max(200, H || 600);
+    wrapX = true;
+  } else if (kind === "planetary") {
+    cell = FIELD_RULES.cellUnits;
+    worldW = worldH = FIELD_RULES.sysExtent * 2;
+    ox = oy = -FIELD_RULES.sysExtent;
+  } else {
+    cell = FIELD_RULES.cellStage;
+    worldW = Math.max(320, W || 900); worldH = Math.max(200, H || 600);
+  }
+  w = Math.max(4, Math.ceil(worldW / cell) + 1);
+  h = Math.max(4, Math.ceil(worldH / cell) + 1);
+  const n = w * h;
+  const f = { v: 1, kind, cell, w, h, ox, oy, wrapX, seed: fieldSeedFor(kind, tag),
+              p: new Array(n).fill(0), t: new Array(n).fill(0), q: new Array(n).fill(0),
+              m: new Array(n).fill(0), x: new Array(n).fill(0),
+              wx: new Array(n).fill(0), wy: new Array(n).fill(0) };
+  // The seed whisper: a gentle large-scale breathing in pressure
+  // and temperature only, small enough that every pre-Atmos read
+  // is untouched to three decimal places.
+  const rng = genAlea(f.seed);
+  const ph1 = rng() * 6.28, ph2 = rng() * 6.28;
+  for (let gy = 0; gy < h; gy++) for (let gx = 0; gx < w; gx++) {
+    const i = gy * w + gx;
+    f.p[i] = Math.sin(gx / Math.max(2, w) * 6.28 + ph1) * FIELD_RULES.noiseAmp;
+    f.t[i] = Math.cos(gy / Math.max(2, h) * 6.28 + ph2) * FIELD_RULES.noiseAmp * 10;
+  }
+  return f;
+}
+function fieldDimsMatch(f, kind) {
+  if (!f || f.kind !== kind) return false;
+  if (kind === "macro") return Math.abs(f.w * f.cell - macroWorldW()) <= f.cell * 1.5;
+  if (kind === "planetary") return f.cell === FIELD_RULES.cellUnits;
+  return Math.abs(f.w * f.cell - (W || 900)) <= f.cell * 1.5 && Math.abs(f.h * f.cell - (H || 600)) <= f.cell * 1.5;
+}
+/* The field for a view, created on first touch and kept with its
+   scene. Planetary reads the system field; the feature surfaces
+   (accelerator, workshop) carry none. */
+function ensureField(v) {
+  v = v || view;
+  if (v === "planetary") {
+    if (!fieldDimsMatch(systemField, "planetary")) systemField = makeField("planetary", "system");
+    condField = systemField;
+    return systemField;
+  }
+  if (v === "accelerator" || v === "workshop" || v === "factory") return null;
+  const kind = v === "macro" ? "macro" : v;
+  if (!fieldDimsMatch(condField, kind)) {
+    const tag = v === "macro" ? (currentMacroPlanetId || "home") : v;
+    condField = makeField(kind, tag);
+    if (v === "macro" && scenes.macro) scenes.macro.field = condField;
+    else if (scenes[v]) scenes[v].field = condField;
+  }
+  return condField;
+}
+function fieldCellOf(f, x, y) {
+  let fx = (x - f.ox) / f.cell, fy = (y - f.oy) / f.cell;
+  if (f.wrapX) { const ww = f.w; fx = ((fx % ww) + ww) % ww; }
+  return { fx: Math.max(0, Math.min(f.w - 1.001, fx)), fy: Math.max(0, Math.min(f.h - 1.001, fy)) };
+}
+/* Bilinear sample of one channel at a world point. */
+function fieldSampleCh(f, ch, x, y) {
+  if (!f) return 0;
+  const { fx, fy } = fieldCellOf(f, x, y);
+  const x0 = Math.floor(fx), y0 = Math.floor(fy);
+  const x1 = f.wrapX ? (x0 + 1) % f.w : Math.min(f.w - 1, x0 + 1);
+  const y1 = Math.min(f.h - 1, y0 + 1);
+  const tx = fx - x0, ty = fy - y0, arr = f[ch];
+  const a = arr[y0 * f.w + x0], b = arr[y0 * f.w + x1], c = arr[y1 * f.w + x0], d = arr[y1 * f.w + x1];
+  return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+}
+function fieldAt(ch, x, y) { const f = ensureField(); return f ? fieldSampleCh(f, ch, x, y) : 0; }
+function fieldTAt(x, y) { return fieldAt("t", x, y); }
+function fieldQAt(x, y) { return fieldAt("q", x, y); }
+function fieldMAt(x, y) { return fieldAt("m", x, y); }
+function fieldXAt(x, y) { return fieldAt("x", x, y); }
+function fieldPAt(x, y) { return fieldAt("p", x, y); }
+/* The gradient of a channel at a point, per world unit. */
+function fieldGradCh(f, ch, x, y) {
+  if (!f) return { x: 0, y: 0 };
+  const e = f.cell * 0.5;
+  return {
+    x: (fieldSampleCh(f, ch, x + e, y) - fieldSampleCh(f, ch, x - e, y)) / (2 * e),
+    y: (fieldSampleCh(f, ch, x, y + e) - fieldSampleCh(f, ch, x, y - e)) / (2 * e)
+  };
+}
+function fieldGradAt(ch, x, y) { const f = ensureField(); return f ? fieldGradCh(f, ch, x, y) : { x: 0, y: 0 }; }
+/* The field's flow velocity at a point: painted wind plus the
+   pressure gradient's push, high to low. This is the velocity
+   the Stam step advects along and the one the world reads. */
+function fieldFlowCh(f, x, y) {
+  if (!f) return { x: 0, y: 0 };
+  const g = fieldGradCh(f, "p", x, y);
+  return { x: fieldSampleCh(f, "wx", x, y) - g.x * FIELD_RULES.flowK,
+           y: fieldSampleCh(f, "wy", x, y) - g.y * FIELD_RULES.flowK };
+}
+function fieldFlowAt(x, y) { const f = ensureField(); return f ? fieldFlowCh(f, x, y) : { x: 0, y: 0 }; }
+function sysFieldFlowAt(ux, uy) {
+  const f = ensureField("planetary");
+  return f ? fieldFlowCh(f, ux, uy) : { x: 0, y: 0 };
+}
+/* The Macro wind's local component (v28): the 1.15 windState is
+   the sky's general wind; this is what the field adds at one
+   spot on the ground, from its pressure gradient and painted
+   wind. A painted high-pressure cell pushes air away from
+   itself, measurably, at a downwind probe. */
+function windLocalAt(x) {
+  if (view !== "macro") return 0;
+  const f = ensureField("macro");
+  if (!f) return 0;
+  return fieldFlowCh(f, x, Math.max(20, groundY(x) - 40)).x;
+}
+/* Evaporation's field factor (v28): local heat quickens the
+   drinking, local moisture holds the water back. Ambient field,
+   factor exactly 1. */
+function fieldEvapFactor(x, y) {
+  const t = fieldTAt(x, y), m = Math.max(0, Math.min(2, fieldMAt(x, y)));
+  return (1 + 0.015 * t) * (1 - 0.2 * m);
+}
+/* The Stam-style stable step. Velocity first (painted wind plus
+   pressure flow, computed per cell), then each scalar channel:
+   semi-Lagrangian advect, neighbor diffuse, exponential decay
+   toward ambient, clamp. All blends are convex and all decays
+   are contractions, so the step is unconditionally stable. */
+const _fieldVel = { x: null, y: null };
+function stepField(f, dt) {
+  if (!f) return f;
+  const step = Math.max(0.1, Math.min(3, dt || 1));
+  const w = f.w, h = f.h, n = w * h, cell = f.cell;
+  if (!_fieldVel.x || _fieldVel.x.length !== n) { _fieldVel.x = new Float32Array(n); _fieldVel.y = new Float32Array(n); }
+  const vx = _fieldVel.x, vy = _fieldVel.y;
+  for (let gy = 0; gy < h; gy++) for (let gx = 0; gx < w; gx++) {
+    const i = gy * w + gx;
+    const xm = f.wrapX ? (gx - 1 + w) % w : Math.max(0, gx - 1), xp = f.wrapX ? (gx + 1) % w : Math.min(w - 1, gx + 1);
+    const ym = Math.max(0, gy - 1), yp = Math.min(h - 1, gy + 1);
+    vx[i] = f.wx[i] - (f.p[gy * w + xp] - f.p[gy * w + xm]) / ((xp === xm ? 1 : 2) * cell) * FIELD_RULES.flowK;
+    vy[i] = f.wy[i] - (f.p[yp * w + gx] - f.p[ym * w + gx]) / ((yp === ym ? 1 : 2) * cell) * FIELD_RULES.flowK;
+  }
+  const src = { p: f.p.slice(), t: f.t.slice(), q: f.q.slice(), m: f.m.slice(), x: f.x.slice() };
+  const sampleSrc = (arr, fx, fy) => {
+    if (f.wrapX) fx = ((fx % w) + w) % w;
+    fx = Math.max(0, Math.min(w - 1.001, fx)); fy = Math.max(0, Math.min(h - 1.001, fy));
+    const x0 = Math.floor(fx), y0 = Math.floor(fy);
+    const x1 = f.wrapX ? (x0 + 1) % w : Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
+    const tx = fx - x0, ty = fy - y0;
+    return (arr[y0 * w + x0] * (1 - tx) + arr[y0 * w + x1] * tx) * (1 - ty) + (arr[y1 * w + x0] * (1 - tx) + arr[y1 * w + x1] * tx) * ty;
+  };
+  for (const ch of FIELD_CHANNELS) {
+    const arr = f[ch], sarr = src[ch], dec = Math.pow(1 - FIELD_RULES.decay[ch], step), cl = FIELD_RULES.clamp[ch];
+    for (let gy = 0; gy < h; gy++) for (let gx = 0; gx < w; gx++) {
+      const i = gy * w + gx;
+      // Advect: trace the cell center back along the velocity.
+      let v = sampleSrc(sarr, gx - vx[i] * step / cell, gy - vy[i] * step / cell);
+      // Diffuse: lean toward the neighbor mean.
+      const xm = f.wrapX ? (gx - 1 + w) % w : Math.max(0, gx - 1), xp = f.wrapX ? (gx + 1) % w : Math.min(w - 1, gx + 1);
+      const ym = Math.max(0, gy - 1), yp = Math.min(h - 1, gy + 1);
+      const mean = (sarr[gy * w + xm] + sarr[gy * w + xp] + sarr[ym * w + gx] + sarr[yp * w + gx]) * 0.25;
+      v += (mean - v) * FIELD_RULES.diffuse;
+      v *= dec;
+      if (!isFinite(v)) v = 0;
+      // Pressure, temperature, and charge are signed offsets
+      // from ambient; moisture and the working channel floor at 0.
+      arr[i] = Math.max((ch === "m" || ch === "x") ? 0 : -cl, Math.min(cl, v));
+    }
+  }
+  // The painted wind itself diffuses a little and decays faster:
+  // a gust front spends itself; a current settles.
+  const wdec = Math.pow(1 - FIELD_RULES.decay.w, step), wcl = FIELD_RULES.clamp.w;
+  for (let i = 0; i < n; i++) {
+    for (const ch of ["wx", "wy"]) {
+      let v = f[ch][i] * wdec;
+      if (!isFinite(v)) v = 0;
+      f[ch][i] = Math.max(-wcl, Math.min(wcl, v));
+    }
+  }
+  return f;
+}
+function stepActiveField(dt) {
+  if (view === "accelerator" || view === "workshop") return null;
+  const f = ensureField(view);
+  if (!f) return null;
+  return stepField(f, dt);
+}
+/* Painting: add to a channel inside a radius, with a smooth
+   falloff, in the field's own coordinates. Returns how many
+   cells were touched. */
+function fieldPaintCh(f, ch, x, y, radius, amount) {
+  if (!f || !radius) return 0;
+  const gx0 = Math.floor((x - radius - f.ox) / f.cell), gx1 = Math.ceil((x + radius - f.ox) / f.cell);
+  const gy0 = Math.floor((y - radius - f.oy) / f.cell), gy1 = Math.ceil((y + radius - f.oy) / f.cell);
+  let touched = 0;
+  for (let gy = gy0; gy <= gy1; gy++) {
+    if (gy < 0 || gy >= f.h) continue;
+    for (let gx = gx0; gx <= gx1; gx++) {
+      let cx = gx;
+      if (f.wrapX) cx = ((gx % f.w) + f.w) % f.w;
+      else if (gx < 0 || gx >= f.w) continue;
+      const px = f.ox + (cx + 0.5) * f.cell, py = f.oy + (gy + 0.5) * f.cell;
+      // On a wrapping plane the distance reads across the seam.
+      let dx = px - x;
+      if (f.wrapX) { const ww = f.w * f.cell; if (dx > ww / 2) dx -= ww; if (dx < -ww / 2) dx += ww; }
+      const d = Math.hypot(dx, py - y);
+      if (d > radius) continue;
+      const fall = 0.5 + 0.5 * Math.cos(Math.PI * d / radius);
+      const i = gy * f.w + cx, cl = FIELD_RULES.clamp[ch];
+      f[ch][i] = Math.max((ch === "m" || ch === "x") ? 0 : -cl, Math.min(cl, f[ch][i] + amount * fall));
+      touched++;
+    }
+  }
+  return touched;
+}
+function fieldAddAt(ch, x, y, radius, amount) {
+  const f = ensureField();
+  return f ? fieldPaintCh(f, ch, x, y, radius, amount) : 0;
+}
+function fieldPaintWindCh(f, x, y, radius, wvx, wvy, strength) {
+  if (!f || !radius) return 0;
+  const gx0 = Math.floor((x - radius - f.ox) / f.cell), gx1 = Math.ceil((x + radius - f.ox) / f.cell);
+  const gy0 = Math.floor((y - radius - f.oy) / f.cell), gy1 = Math.ceil((y + radius - f.oy) / f.cell);
+  let touched = 0;
+  for (let gy = gy0; gy <= gy1; gy++) {
+    if (gy < 0 || gy >= f.h) continue;
+    for (let gx = gx0; gx <= gx1; gx++) {
+      let cx = gx;
+      if (f.wrapX) cx = ((gx % f.w) + f.w) % f.w;
+      else if (gx < 0 || gx >= f.w) continue;
+      const px = f.ox + (cx + 0.5) * f.cell, py = f.oy + (gy + 0.5) * f.cell;
+      let dx = px - x;
+      if (f.wrapX) { const ww = f.w * f.cell; if (dx > ww / 2) dx -= ww; if (dx < -ww / 2) dx += ww; }
+      const d = Math.hypot(dx, py - y);
+      if (d > radius) continue;
+      const fall = 0.5 + 0.5 * Math.cos(Math.PI * d / radius), i = gy * f.w + cx, cl = FIELD_RULES.clamp.w;
+      f.wx[i] = Math.max(-cl, Math.min(cl, f.wx[i] + wvx * strength * fall));
+      f.wy[i] = Math.max(-cl, Math.min(cl, f.wy[i] + wvy * strength * fall));
+      touched++;
+    }
+  }
+  return touched;
+}
+/* The Vacuum's work: pull every scalar channel toward ambient
+   inside the radius. Returns the strongest pull applied. */
+function fieldClearCh(f, x, y, radius, strength) {
+  if (!f || !radius) return 0;
+  let peak = 0;
+  for (const ch of FIELD_CHANNELS) {
+    const before = fieldSampleCh(f, ch, x, y);
+    const gx0 = Math.floor((x - radius - f.ox) / f.cell), gx1 = Math.ceil((x + radius - f.ox) / f.cell);
+    const gy0 = Math.floor((y - radius - f.oy) / f.cell), gy1 = Math.ceil((y + radius - f.oy) / f.cell);
+    for (let gy = gy0; gy <= gy1; gy++) {
+      if (gy < 0 || gy >= f.h) continue;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        let cx = gx;
+        if (f.wrapX) cx = ((gx % f.w) + f.w) % f.w;
+        else if (gx < 0 || gx >= f.w) continue;
+        const px = f.ox + (cx + 0.5) * f.cell, py = f.oy + (gy + 0.5) * f.cell;
+        let dx = px - x;
+        if (f.wrapX) { const ww = f.w * f.cell; if (dx > ww / 2) dx -= ww; if (dx < -ww / 2) dx += ww; }
+        const d = Math.hypot(dx, py - y);
+        if (d > radius) continue;
+        const fall = 0.5 + 0.5 * Math.cos(Math.PI * d / radius), i = gy * f.w + cx;
+        f[ch][i] *= (1 - strength * fall);
+      }
+    }
+    peak = Math.max(peak, Math.abs(before));
+  }
+  return peak;
+}
+
+/* ----- The Atmos brushes: the table lives with the Tool Bank (boot order); the paint engine is below. ----- */
+function atmosBrushesFor(v) { return ATMOS_BRUSHES[v] || []; }
+function brushCategory(v) { v = v || view; return brushCatByView[v] || "particle"; }
+function currentAtmosBrush(v) {
+  v = v || view;
+  const list = atmosBrushesFor(v);
+  if (!list.length) return null;
+  const id = atmosBrushByView[v];
+  return list.find(b => b.id === id) || list[0];
+}
+function setBrushCategory(v, cat) {
+  brushCatByView[v] = cat === "atmos" ? "atmos" : "particle";
+  syncAtmosUI();
+  updateToolReadout();
+  return brushCatByView[v];
+}
+function setAtmosBrush(v, id) {
+  const def = atmosBrushesFor(v).find(b => b.id === id);
+  if (!def) return null;
+  atmosBrushByView[v] = id;
+  syncAtmosUI();
+  updateToolReadout();
+  return def;
+}
+function atmosRadius() {
+  // The ring must span at least a field cell and a half, or the
+  // paint lands between cells and dilutes to nothing (the Macro
+  // field's 60 px cells against a 40 px ring, caught in testing).
+  const base = (parseFloat(ui.brush.value) || 14) * 2 + 12;
+  const cell = view === "macro" ? FIELD_RULES.cellMacro : FIELD_RULES.cellStage;
+  return Math.max(base, cell * 1.6);
+}
+function syncAtmosUI() {
+  const catSel = document.getElementById("brushCatSel"), aSel = document.getElementById("atmosSel");
+  const gCat = document.getElementById("grpBrushCat"), gA = document.getElementById("grpAtmos");
+  const simView = ATMOS_VIEWS.includes(view);
+  if (gCat) gCat.style.display = simView ? "" : "none";
+  if (catSel) catSel.value = brushCategory(view);
+  const cat = brushCategory(view);
+  if (gA) gA.style.display = simView && cat === "atmos" ? "" : "none";
+  if (aSel && simView) {
+    const list = atmosBrushesFor(view), cur = currentAtmosBrush(view);
+    aSel.innerHTML = list.map(b => "<option value='" + b.id + "'>" + b.name + "</option>").join("");
+    if (cur) aSel.value = cur.id;
+  }
+}
+/* One Atmos application at a world point. dvx/dvy are the drag
+   velocity (world units per 16 ms), used by the current and
+   wind brushes for direction. Returns a record of what was laid,
+   for the suite and the readout; matter counts are never touched. */
+function atmosPaintAt(p, dvx, dvy) {
+  const def = currentAtmosBrush(view);
+  if (!def) return null;
+  const R = atmosRadius();
+  const out = { brush: def.id, view, touched: 0 };
+  if (view === "planetary") {
+    const u = stageToUnits(p.x, p.y);
+    if (def.planet) {
+      const hit = planetAtPoint(p);
+      if (!hit) { out.missed = true; return out; }
+      if (def.planet === "shield") {
+        hit.shield = Math.min(ATMOS_RULES.shieldMax, (hit.shield || 0) + ATMOS_RULES.shieldPerStamp);
+        out.planet = hit.id; out.shield = hit.shield;
+        persistPlanets(); renderPlanetInfo();
+      } else {
+        out.planet = hit.id; out.delta = atmosphereWorkStep(hit);
+        persistPlanets(); renderPlanetInfo();
+      }
+      return out;
+    }
+    // Solar Wind: painted into the system field, in units. The
+    // drag gives the direction; a still press blows radially
+    // outward from the star, the way the real wind does.
+    const f = ensureField("planetary");
+    let dirx = dvx || 0, diry = dvy || 0;
+    if (Math.hypot(dirx, diry) < 0.2) { const m = Math.hypot(u.x, u.y) || 1; dirx = u.x / m; diry = u.y / m; }
+    const dm = Math.hypot(dirx, diry) || 1;
+    const sc = orbitScale(W, H) || 1;
+    out.touched = fieldPaintWindCh(f, u.x, u.y, R / sc, dirx / dm, diry / dm, ATMOS_RULES.windPaint * ATMOS_RULES.paintScale * 3);
+    return out;
+  }
+  const f = ensureField(view);
+  if (!f) return out;
+  if (def.clear) { out.cleared = fieldClearCh(f, p.x, p.y, R, 0.55); return out; }
+  if (def.channel) out.touched = fieldPaintCh(f, def.channel, p.x, p.y, R, def.amount * ATMOS_RULES.paintScale);
+  if (def.alsoM) fieldPaintCh(f, "m", p.x, p.y, R, def.alsoM * ATMOS_RULES.paintScale);
+  if (def.wind) {
+    let dirx = dvx || 0, diry = dvy || 0;
+    if (Math.hypot(dirx, diry) < 0.2) { dirx = 1; diry = 0; }
+    const dm = Math.hypot(dirx, diry) || 1;
+    fieldPaintWindCh(f, p.x, p.y, R, dirx / dm, diry / dm, ATMOS_RULES.windPaint * ATMOS_RULES.paintScale);
+  }
+  return out;
+}
+/* Lightning's target picker (v28): candidate ground around a
+   center, weighed by the field's ionization. Ionized air draws
+   the bolt; ambient air leaves the classic uniform choice. The
+   rng is injectable so the suite can seed the comparison. */
+function lightningTargetX(centerX, rng) {
+  const rand = rng || Math.random;
+  const K = 7, spread = 220;
+  let bestX = centerX, bestW = -1;
+  for (let k = 0; k < K; k++) {
+    const cx = centerX + (rand() - 0.5) * spread * 2;
+    const wgt = (1 + 6 * Math.max(0, fieldQAt(cx, Math.max(20, (typeof groundY === "function" ? groundY(cx) : H) - 60)))) * (0.35 + rand() * 0.65);
+    if (wgt > bestW) { bestW = wgt; bestX = cx; }
+  }
+  return bestX;
+}
+/* The shield's share of a blow (v28): 1 unshielded, down to
+   1 - shieldBlock at a full charge. Flares ride the anomaly
+   path, so this one factor covers flare, anomaly, and comet. */
+function planetShieldFactor(planetId) {
+  const p = findWorld(planetId);
+  if (!p) return 1;
+  return 1 - ATMOS_RULES.shieldBlock * Math.max(0, Math.min(1, p.shield || 0));
+}
+/* Atmosphere Work (v28): one application walks a world's
+   atmosphere record toward its natural equilibrium (the
+   PLANET_DEFAULTS balance) by at most the documented cap, and
+   never past it. Returns the delta actually applied. */
+function atmosphereWorkStep(planet) {
+  if (!planet) return 0;
+  const eq = PLANET_DEFAULTS.atmosphere, cur = planet.atmosphere;
+  const d = Math.max(-ATMOS_RULES.atmoWorkStep, Math.min(ATMOS_RULES.atmoWorkStep, eq - cur));
+  planet.atmosphere = Math.round((cur + d) * 10000) / 10000;
+  return d;
+}
+/* Test steering: wipe a view's field back to a fresh ambient
+   one (or the system field), the way reset helpers treat the
+   other scene state. */
+function resetFieldForTest(v) {
+  v = v || view;
+  if (v === "planetary") { systemField = makeField("planetary", "system"); condField = systemField; return systemField; }
+  const kind = v === "macro" ? "macro" : v;
+  condField = makeField(kind, v === "macro" ? (currentMacroPlanetId || "home") : v);
+  if (v === "macro" && scenes.macro) scenes.macro.field = condField;
+  else if (scenes[v]) scenes[v].field = condField;
+  return condField;
+}
+
+/* Every Atmos brush carries its own visual signature in the
+   registry (v27's law): a soft ring in the brush's color with a
+   channel glyph, drawn by the brush ring's atmos dress. */
+for (const v of ATMOS_VIEWS) for (const b of ATMOS_BRUSHES[v]) {
+  visRegister("atmos:" + v + ":" + b.id,
+    "A soft field ring in " + b.color + " lays " + b.name + "'s condition into the field; the ring breathes and the painted channel tints the view's field overlay while it lasts.",
+    "Atmos brush " + b.name + " (" + v + ")");
+}
+
 /* ----- v27 exports ----- */
 if (typeof module !== "undefined" && module.exports) {
   Object.assign(module.exports, {
@@ -24601,5 +25369,28 @@ if (typeof module !== "undefined" && module.exports) {
     // H: benchmarks + routing
     PHYSICS_BENCH, PATH_BENCH, ROUTE_RULES, buildRouteGrid, creatureRoute,
     wsStepParts, wsLinks, wsLinkRetention, flipOrder, securityPop, EXTREME_EVENT_ORDER
+  });
+}
+
+/* ----- v28 exports ----- */
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    // A: the condition field
+    FIELD_RULES, FIELD_CHANNELS, ATMOS_RULES, ATMOS_BRUSHES, ATMOS_VIEWS,
+    makeField, ensureField, stepField, stepActiveField, resetFieldForTest,
+    fieldSampleCh, fieldAt, fieldTAt, fieldQAt, fieldMAt, fieldXAt, fieldPAt,
+    fieldGradCh, fieldGradAt, fieldFlowCh, fieldFlowAt, sysFieldFlowAt,
+    fieldPaintCh, fieldAddAt, fieldPaintWindCh, fieldClearCh,
+    windLocalAt, fieldEvapFactor,
+    get condField() { return condField; }, set condField(v) { condField = v; },
+    get systemField() { return systemField; }, set systemField(v) { systemField = v; },
+    // B: the Atmos brushes
+    atmosBrushesFor, brushCategory, setBrushCategory, currentAtmosBrush, setAtmosBrush,
+    atmosRadius, atmosPaintAt, syncAtmosUI,
+    get brushCatByView() { return brushCatByView; },
+    get atmosBrushByView() { return atmosBrushByView; },
+    // C: the reads that bite
+    lightningTargetX, planetShieldFactor, atmosphereWorkStep,
+    stepPlanetary
   });
 }
