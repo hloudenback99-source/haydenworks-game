@@ -2521,6 +2521,14 @@ function qpFire(id) {
     if (id === "tunneling") { life.flag_tunnel = 1; unlock("tunnel-runner"); }
     if (qpWitnessed.size >= 3 && !life.flag_vacuum_witness) { life.flag_vacuum_witness = 1; unlock("vacuum-witness"); }
   }
+  // A quantum phenomenon witnessed in a world's depths is
+  // a notable of the world whose stack you stand in (v37):
+  // something its civilization could one day catalogue.
+  try {
+    const pid = typeof currentStackPlanetId !== "undefined" ? currentStackPlanetId : null;
+    if (pid && typeof stackLedger === "function" && typeof noteNotable === "function")
+      noteNotable(stackLedger(pid), pid, "phenomena", id, phenomenonDisplayName(id), 1, true);
+  } catch (e) { /* the stacks are not born yet */ }
   if (typeof renderQPPanel === "function") renderQPPanel();
   if (typeof syncProgress === "function") syncProgress();
 }
@@ -5586,6 +5594,9 @@ function normalizeCiv(civ) {
   num("attempts", 0); num("launchAttempts", 0); num("launchT", 0); num("shipT", 0);
   num("energyStored", ENERGY_RULES.foundingGrant);
   if (!civ.badges) civ.badges = {};
+  // Findings (v37): older records wake with an empty
+  // catalogue of discoveries.
+  if (!Array.isArray(civ.findings)) civ.findings = [];
   num("peakPop", () => Array.isArray(civ.colonies) ? totalPop(civ) : civ.pop);
   if (typeof civ.fellToAshes !== "boolean") civ.fellToAshes = false;
   num("diplomacyWins", 0);
@@ -5786,7 +5797,12 @@ function infraSurfaceUsed(infra) {
   for (const k of Object.keys(INFRA_ITEMS)) if (INFRA_ITEMS[k].surface) n += (infra[k] || 0) * INFRA_ITEMS[k].cap;
   return n;
 }
-function energyBankCap(civ) { return ENERGY_RULES.bankBase + civ.stage * ENERGY_RULES.bankPerStage; }
+function energyBankCap(civ) {
+  const base = ENERGY_RULES.bankBase + civ.stage * ENERGY_RULES.bankPerStage;
+  // A superconductor-class finding widens the bank (v37):
+  // the same factored storage term the civ card prints.
+  return Math.round(base * (1 + findingsTerms(civ).storage));
+}
 function energyClassLabel(totalGen) {
   return totalGen >= 150 ? "Stellar" : totalGen >= 50 ? "Planetary" : "Subplanetary";
 }
@@ -5820,6 +5836,11 @@ function planetEnergy(planetId, civ) {
   // A civilization pre-ladder and unchosen reads exactly 1.
   const genMult = energyGenMult(civ);
   if (genMult !== 1) for (const k of Object.keys(sources)) sources[k] *= genMult;
+  // Findings feed the generators (v37): a catalogued fuel
+  // or a witnessed decay lifts every source together, the
+  // same factored value the civ card prints.
+  const fGen = findingsTerms(civ).energyGen;
+  if (fGen) for (const k of Object.keys(sources)) sources[k] *= (1 + fGen);
   // A Military Draft or a Peaceful Proposal (v27) halts this
   // world's energy production for its revolution: every
   // source reads zero while the halt stands.
@@ -5949,6 +5970,10 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            // revolution it was earned), the history the badges
            // read, and the laser's per-planet heat state.
            badges: {}, peakPop: 0, fellToAshes: false, diplomacyWins: 0,
+           // Findings (v37): the discoveries this civilization
+           // has catalogued out of its worlds' matter, each a
+           // named, permanent effect while the civ lives.
+           findings: [],
            coloniesLifetime: 0, firstAttemptOutcome: null, stormPending: false,
            laserTier: 1, laserHoldRevs: 0, lasers: {}, lastContactSettle: -99,
            // Tech Levels + Cov'Tech Bank (v18): inherited from the
@@ -6179,6 +6204,12 @@ function settleCivRevolution(civ) {
   // the civ card prints, read from the home world's ledger.
   const homeTerms = stackTerms(civ.homePlanetId);
   const homeGrowthTerms = homeTerms.diseaseGrowth + homeTerms.oxygenGrowth + homeTerms.toxinGrowth;
+  // Emergence (v37): the civ's own findings, factored once,
+  // and the pandemic terms of the home world, read through
+  // the same helpers the civ card prints. No hidden second
+  // set of numbers anywhere in this settlement.
+  const fTerms = findingsTerms(civ);
+  const homePand = pandemicTermsFor(civ, civ.homePlanetId);
   const producers = totalPop(civ) * (civ.workingPct / 100) * (1 - civ.securityPct / 100);
   civ.production = Math.round(producers * civ.resources * (0.7 + civ.stage * 0.15));
   // A grown Cov'Tech Bank makes everything a little easier to
@@ -6188,6 +6219,11 @@ function settleCivRevolution(civ) {
   // A living home biosphere feeds the work (v33): production
   // runs up to a fifth richer on a thriving stack.
   civ.production = Math.round(civ.production * (1 + homeTerms.bioFood));
+  // Findings work the same benches (v37): catalogued
+  // catalysts and witnessed wonders raise production, and
+  // a pandemic on the home world sags it.
+  if (fTerms.production || fTerms.research) civ.production = Math.round(civ.production * (1 + fTerms.production + fTerms.research));
+  if (homePand) civ.production = Math.round(civ.production * (1 - homePand.productionSag));
   const routes = routesFor(civ);
   let income = 0, anyPaid = false;
   for (const r of routes) {
@@ -6201,7 +6237,7 @@ function settleCivRevolution(civ) {
   // factor on the same routes (v23): cargo and endurance,
   // read off the design the player fitted. No player design,
   // no factor: the rolled fleet trades at par.
-  civ.tradeIncome = Math.round(income * orderTradeMult(civ) * tradeQualityFactor(civ));
+  civ.tradeIncome = Math.round(income * orderTradeMult(civ) * tradeQualityFactor(civ) * (1 + fTerms.trade));
   // Energy settles after income and before compliance and
   // fortitude (v16): a deficit revolution produces at 60
   // percent, and the bank absorbs the balance either way.
@@ -6226,6 +6262,8 @@ function settleCivRevolution(civ) {
   if (civ.tradeIncome > 0) drift += 1.5;
   // Disease pressure in the home medium sours the year (v33).
   drift += homeTerms.diseaseCompliance;
+  // A burning pandemic sours it further (v37).
+  if (homePand) drift -= homePand.complianceSag;
   civ.compliance = drakeClamp100(civ.compliance + drift + energy.complianceDelta);
   // Chaos & Order reads compliance (v19): Govern grinds it
   // down, a hard cap and a steady small tax every settlement;
@@ -6247,6 +6285,8 @@ function settleCivRevolution(civ) {
   // Radiation off the home fields weighs on fortitude (v33):
   // a hot, ionized stack makes surface life harder to hold.
   fort += homeTerms.radiationFort;
+  // A pandemic wears a people's nerve down (v37).
+  if (homePand) fort -= homePand.fortitudeSag;
   if (civ.traits.includes("Endurers")) fort += 8;
   civ.fortitude = drakeClamp100(Math.round(fort));
   // Chaos & Order reads fortitude (v19): Govern's is volatile,
@@ -6260,6 +6300,10 @@ function settleCivRevolution(civ) {
   // The home stack breathes on growth (v33): disease presses
   // it down, oxygen carries it up, toxins press it down.
   growth += homeGrowthTerms;
+  // Findings breathe on growth too (v37): the sugars and
+  // clean airs a civilization has catalogued carry its
+  // people upward, inside the same clamp as everything else.
+  growth += fTerms.growth;
   growth = Math.max(-6, Math.min(5, growth));
   civ.lastGrowth = growth;
   civ.pop = Math.max(0, Math.round(civ.pop * (1 + growth / 100)));
@@ -6270,6 +6314,16 @@ function settleCivRevolution(civ) {
     let cg = growth - homeGrowthTerms + (ct.diseaseGrowth + ct.oxygenGrowth + ct.toxinGrowth);
     cg = Math.max(-6, Math.min(5, cg));
     col.pop = Math.max(0, Math.round(col.pop * (1 + cg / 100)));
+  }
+  // The pandemic's tithe (v37): on a burning world the
+  // people themselves fall, a severity-scaled share each
+  // settlement, softened by whatever disease resistance the
+  // civilization has catalogued. Home pays for its own
+  // world; each colony pays for the world it stands on.
+  if (homePand) civ.pop = Math.max(0, Math.round(civ.pop * (1 - homePand.decline)));
+  for (const col of civ.colonies) {
+    const cp = pandemicTermsFor(civ, col.planetId);
+    if (cp) col.pop = Math.max(0, Math.round(col.pop * (1 - cp.decline)));
   }
   civ.lastTrend = pop0 > 0 ? (totalPop(civ) - pop0) / pop0 : 0;
   civ.negGrowthRevs = growth < 0 ? (civ.negGrowthRevs || 0) + 1 : 0;
@@ -6335,6 +6389,16 @@ function settleCivRevolution(civ) {
   // Badges settle last (v17): a badge earned this revolution is
   // earned by a civilization that demonstrably survived it.
   checkCivBadges(civ);
+  // Emergence settles with the year (v37): the civilization
+  // may catalogue one of its worlds' notables as a finding,
+  // and every world it holds steps its pandemic clock:
+  // outbreaks roll, courses run, recoveries land. A civ
+  // that never touches these systems settles exactly as it
+  // always has: no notables matured, no roll; no disease
+  // above the line, no step.
+  maybeDiscovery(civ);
+  stepPlanetPandemic(civ.homePlanetId, false, true);
+  for (const col of civ.colonies) stepPlanetPandemic(col.planetId, false, true);
   // The tech bank settles with the year (v18): a civ set to
   // auto-manage works its own bank here, one step or upgrade.
   autoManageTech(civ);
@@ -6649,6 +6713,10 @@ function arriveShip(ship) {
   const civ = civs.find(c => c.id === ship.civId);
   if (ship.mission === "trade") {
     if (civ) { civ.routePaid[ship.routeKey] = civ.settleCount + 1; persistCivs(); }
+    // A completed haul can carry a pandemic with it (v37):
+    // the roll happens only while an outbreak burns at one
+    // end of the route, and it seeds the clean end.
+    pandemicSpreadCheck(ship);
     const f = ship.fromId; ship.fromId = ship.toId; ship.toId = f; ship.t = 0;
     const pos = shipPos(ship); ship.ux = pos.ux; ship.uy = pos.uy;
     persistDrake();
@@ -7634,7 +7702,11 @@ function drakeFactorsHTML(civ) {
     " plant species on the home world (fl x" + bio.fl.toFixed(2) + ", fi x" + bio.fi.toFixed(2) + ")</div>" +
     // The home stack's own terms (v33): the same numbers the
     // settlement reads, printed beside the factors they join.
-    stackTermsHTML(civ);
+    stackTermsHTML(civ) +
+    // Emergence (v37): the civ's findings and the pandemics
+    // on its worlds, factored by the same helpers the
+    // settlement reads, printed in the same family.
+    findingsHTML(civ) + pandemicCivHTML(civ);
 }
 function drakePanelHTML(planetId) {
   const rec = findWorld(planetId);
@@ -7829,7 +7901,8 @@ const BADGES = [
   { id: "not-a-moon", name: "That's Not a Moon", desc: "Its Orbital Laser grew into a Planetary Laser." },
   { id: "ultimate-loyalty", name: "Ultimate Loyalty", desc: "Held one Chaos & Order way for five whole revolutions, and the way became prestige: Governed, or Guided." },
   { id: "military-prestige", name: "Military Prestige", desc: "A Governed civilization raised its first Military Draft: a world's people, taken up with pride." },
-  { id: "power-through-peace", name: "Power Through Peace", desc: "A Guided civilization completed a Peaceful Proposal, win or lose: a revolution spent unarmed on purpose." }
+  { id: "power-through-peace", name: "Power Through Peace", desc: "A Guided civilization completed a Peaceful Proposal, win or lose: a revolution spent unarmed on purpose." },
+  { id: "plague-survivor", name: "Plague Survivor", desc: "Lived on a world through the whole course of a pandemic, and was still standing when it ended." }
 ];
 const BADGE_BY_ID = {};
 for (const b of BADGES) BADGE_BY_ID[b.id] = b;
@@ -10581,9 +10654,19 @@ function freshStackLedger(p) {
   const base = stackBaselines(p);
   return { v: 1, visited: false, rev: 0, base,
     bio: { cells: base.raw.cells, chains: 0, chainLen: 0, lineages: base.raw.lineages, score: base.bio },
-    disease: { toxin: base.raw.toxin, mortality: base.raw.mortality, bacteria: 0, virus: 0, score: base.disease },
+    disease: { toxin: base.raw.toxin, mortality: base.raw.mortality, bacteria: 0, virus: 0, score: base.disease, spike: 0 },
     chem: { diversity: base.raw.diversity, oxygen: base.raw.oxygen, toxinShare: base.raw.toxinShare, score: base.chem },
-    rad: { excitation: base.raw.excitation, ionization: base.raw.ionization, phenomena: 0, score: base.rad } };
+    rad: { excitation: base.raw.excitation, ionization: base.raw.ionization, phenomena: 0, score: base.rad },
+    // Emergence (v37): what the world's matter holds that a
+    // civilization could one day catalogue, what has been
+    // released into it from elsewhere, and what has burned
+    // through it. Notables are keyed by kind then id; every
+    // entry carries its standing count, the revolution it
+    // was first recorded, whether it predates any colony on
+    // the world, and who catalogued it, if anyone has.
+    notables: { compounds: {}, elements: {}, phenomena: {} },
+    invasives: [], lastInvasive: null,
+    pandemic: null, pandemicHistory: [], pandemicStepRev: -1 };
 }
 /* The ledger of a world, created from its baselines on first
    ask. The bacteria and virus channels are written by the
@@ -10835,6 +10918,20 @@ function computeStackLedger(planetId) {
   const L = freshStackLedger(p);
   const prev = stackLedgers[planetId];
   if (prev) L.rad.phenomena = prev.rad.phenomena || 0;
+  // Emergence carries over (v37): the notables a world has
+  // accumulated, its invasives, its pandemic state and
+  // history, and any standing disease spike are the
+  // ledger's memory, not a reading of the scenes, so the
+  // recompute keeps them exactly as they stood.
+  if (prev) {
+    if (prev.notables) L.notables = prev.notables;
+    if (Array.isArray(prev.invasives)) L.invasives = prev.invasives;
+    L.lastInvasive = prev.lastInvasive || null;
+    L.pandemic = prev.pandemic || null;
+    if (Array.isArray(prev.pandemicHistory)) L.pandemicHistory = prev.pandemicHistory;
+    if (typeof prev.pandemicStepRev === "number") L.pandemicStepRev = prev.pandemicStepRev;
+    if (prev.disease && typeof prev.disease.spike === "number") L.disease.spike = prev.disease.spike;
+  }
   const rec = stackScenes[planetId];
   if (!rec) return L;
   L.visited = STACK_VIEWS.some(v => rec[v]);
@@ -10891,6 +10988,16 @@ function computeStackLedger(planetId) {
     const virusPrev = clamp01((vir.length + infected * 4) / 48);
     L.disease.bacteria = Math.round(bactPrev * 1000) / 1000;
     L.disease.virus = Math.round(virusPrev * 1000) / 1000;
+    // Pandemic culling pressure (v37): while an outbreak
+    // burns on this world, the medium itself is harsher:
+    // cell mortality reads higher and the bacteria thrive.
+    // The press lands on the components, before the score
+    // formula reads them, so the ledger stays one path.
+    if (prev && prev.pandemic) {
+      const psev = prev.pandemic.severity || 0.5;
+      L.disease.mortality = clamp01(L.disease.mortality + 0.15 * psev);
+      L.disease.bacteria = Math.round(Math.min(1, L.disease.bacteria + 0.10 * psev) * 1000) / 1000;
+    }
     const protoScore = 0.6 * L.disease.toxin + 0.4 * L.disease.mortality;
     const bioPressure = Math.max(L.disease.bacteria, L.disease.virus);
     L.disease.score = clamp01(protoScore + bioPressure * 0.35 * (1 - protoScore));
@@ -10906,6 +11013,22 @@ function computeStackLedger(planetId) {
     L.chem.oxygen = at.length ? clamp01(oAtoms / at.length) : 0;
     L.chem.toxinShare = molAtoms ? clamp01(toxAtoms / molAtoms) : 0;
     L.chem.score = clamp01(clamp01(0.5 * Math.min(1, L.chem.diversity / 10) + 0.5 * L.chem.oxygen) - L.chem.toxinShare * 0.3);
+    // Notables census (v37): the compounds standing formed
+    // in this world's Molecular view right now, and the
+    // element atoms of its mix. A compound registers at its
+    // standing formed count; an element registers when it
+    // is rare (past iron in the table) or stands in real
+    // abundance, eight atoms or more. The census takes the
+    // richest reading ever seen, never a lesser one.
+    const molCounts = {}, molNames = {};
+    for (const m of found) { molCounts[m.formula] = (molCounts[m.formula] || 0) + 1; molNames[m.formula] = m.name; }
+    for (const f of Object.keys(molCounts)) noteNotable(L, planetId, "compounds", f, molNames[f], molCounts[f], false);
+    const elCounts = {};
+    for (const a of at) if (a.elem) elCounts[a.elem] = (elCounts[a.elem] || 0) + 1;
+    for (const sym of Object.keys(elCounts)) {
+      const def = ATOMS[sym];
+      if (def && (def.z > 26 || elCounts[sym] >= 8)) noteNotable(L, planetId, "elements", sym, def.name, elCounts[sym], false);
+    }
   }
   const exc = rec.quantum && rec.quantum.field ? Math.max(0, fieldMean(rec.quantum.field, "t")) / FIELD_RULES.clamp.t : null;
   const ion = rec.particle && rec.particle.field ? Math.max(0, fieldMean(rec.particle.field, "q")) / FIELD_RULES.clamp.q : null;
@@ -10936,7 +11059,13 @@ function tickStackLedger(planetId) {
   if (!p) return null;
   ensureStacks();
   const L = stackLedger(planetId);
-  if (stackVisited(planetId)) { refreshStackLedger(planetId); return stackLedgers[planetId]; }
+  if (stackVisited(planetId)) {
+    refreshStackLedger(planetId);
+    // A visited world with no settling civilization still
+    // lives its pandemics on the revolution cadence (v37).
+    stepPlanetPandemic(planetId);
+    return stackLedgers[planetId];
+  }
   const base = stackBaselines(p);
   L.base = base;
   const drift = (cur, target) => cur + (target - cur) * 0.25;
@@ -10954,7 +11083,17 @@ function tickStackLedger(planetId) {
   L.rad.excitation = drift(L.rad.excitation, base.raw.excitation);
   L.rad.ionization = drift(L.rad.ionization, base.raw.ionization);
   L.rad.phenomena = Math.max(0, L.rad.phenomena * 0.5 - 0.05);
+  // A standing disease spike cools on the same cadence
+  // (v37), and the world's unwitnessed depths go on
+  // quietly accumulating what a future colony could find:
+  // bounded aggregate estimates, seeded per world and
+  // revolution, never a simulated particle.
+  if (L.disease.spike > 0) L.disease.spike = Math.max(0, L.disease.spike - PANDEMIC_RULES.spikeDecay);
+  accumulateNotablesAggregate(planetId, L);
   L.rev++;
+  // An uncolonized world's outbreak burns in its ledger
+  // alone, on this same tick (v37).
+  stepPlanetPandemic(planetId);
   persistStacks();
   return L;
 }
@@ -10970,6 +11109,10 @@ function stackNoteEvent(planetId, kind) {
   const bump = kind === "flare" ? 1 : kind === "anomaly" ? 0.7 : 0.5;
   L.rad.phenomena = Math.min(6, (L.rad.phenomena || 0) + bump);
   L.rad.score = clamp01(0.5 * L.rad.excitation + 0.35 * L.rad.ionization + 0.15 * Math.min(1, L.rad.phenomena / 3) + bump * 0.05);
+  // A witnessed sky event is also a notable of this world
+  // (v37): something a civilization here could one day
+  // catalogue as a finding.
+  noteNotable(L, planetId, "phenomena", kind, phenomenonDisplayName(kind), 1, true);
   const rec = stackScenes[planetId];
   if (rec) {
     if (rec.particle && rec.particle.field) {
@@ -11032,14 +11175,19 @@ function stackTerms(planetId) {
                  oxygenGrowth: 0, toxinGrowth: 0, bio: 0, disease: 0, chem: 0, rad: 0, oxygen: 0, toxinShare: 0 };
   if (!findWorld(planetId)) return zero;
   const L = stackLedger(planetId);
+  // The disease terms read the effective score (v37): the
+  // ledger's own blend plus any standing spike, so a world
+  // under a fresh spike or an invasive release presses its
+  // civilizations exactly as hard as its outbreak risk says.
+  const dScore = diseaseScoreOf(L);
   return {
     bioFood: Math.min(0.2, L.bio.score * 0.25),
-    diseaseGrowth: -(L.disease.score * 2.4),
-    diseaseCompliance: -(L.disease.score * 1.5),
+    diseaseGrowth: -(dScore * 2.4),
+    diseaseCompliance: -(dScore * 1.5),
     radiationFort: -(L.rad.score * 6),
     oxygenGrowth: L.chem.oxygen * 1.2,
     toxinGrowth: -(L.chem.toxinShare * 2),
-    bio: L.bio.score, disease: L.disease.score, chem: L.chem.score, rad: L.rad.score,
+    bio: L.bio.score, disease: dScore, chem: L.chem.score, rad: L.rad.score,
     oxygen: L.chem.oxygen, toxinShare: L.chem.toxinShare };
 }
 function stackTermsHTML(civ) {
@@ -11063,16 +11211,38 @@ function worldDataHTML(planetId) {
   const pct = x => Math.round(x * 100) + "%";
   const bioLine = L.bio.cells + " living cells in " + L.bio.lineages + " lineages" +
     (L.bio.chains ? ", " + L.bio.chains + " chains to " + L.bio.chainLen + " long" : ", no chains yet");
+  const dScore = diseaseScoreOf(L);
   const disLine = "toxin load " + pct(L.disease.toxin) + ", cell mortality pressure " + pct(L.disease.mortality) +
-    (L.disease.bacteria || L.disease.virus ? ", bacteria " + pct(L.disease.bacteria) + ", virus " + pct(L.disease.virus) : "");
+    (L.disease.bacteria || L.disease.virus ? ", bacteria " + pct(L.disease.bacteria) + ", virus " + pct(L.disease.virus) : "") +
+    (L.disease.spike > 0.01 ? ", plus a fresh disease spike " + pct(L.disease.spike) + " still working through the medium" : "");
   const chemLine = L.chem.diversity + " compounds known, oxygen share " + pct(L.chem.oxygen) + ", toxin share " + pct(L.chem.toxinShare);
   const radLine = "field excitation " + pct(L.rad.excitation) + ", ionization " + pct(L.rad.ionization) +
     (L.rad.phenomena ? ", " + Math.round(L.rad.phenomena * 10) / 10 + " recent sky events" : "");
+  // Notables (v37): counts by kind only. The unfound are
+  // never named here, on any world; a civilization's own
+  // findings live on its card, not on the planet's.
+  const nb = L.notables || { compounds: {}, elements: {}, phenomena: {} };
+  const unfound = { compounds: 0, elements: 0, phenomena: 0 };
+  for (const kind of Object.keys(unfound))
+    for (const id of Object.keys(nb[kind] || {})) if (!nb[kind][id].foundBy) unfound[kind]++;
+  const notablesLine = "<div class='ms'><b>Notables</b> - waiting in the matter of this world: " +
+    unfound.compounds + " compounds, " + unfound.elements + " elements, " + unfound.phenomena + " phenomena, none of them catalogued yet.</div>";
+  const invasiveLines = (L.invasives || []).map(iv =>
+    "<div class='ms'><b>Invasive</b> - " + iv.name + ", released here from " + worldName(iv.origin) + " in revolution " + iv.atRev + ". Its line runs in this medium now.</div>").join("");
+  const burnedLine = (L.pandemicHistory || []).some(h => h.preColonial)
+    ? "<div class='ms'>A pandemic burned here before colonization.</div>" : "";
+  const pandemicBlock = L.pandemic
+    ? "<div class='ms'><b>Pandemic: " + L.pandemic.name + "</b> - severity " + pct(L.pandemic.severity) +
+      ", " + Math.max(0, L.pandemic.duration - L.pandemic.steps) + " revolutions of course left to run. " +
+      "While it burns: population falls each settlement, production and compliance sag, fortitude sags, and the Cellular medium culls cells while its bacteria thrive. " +
+      "Haulers flying to or from this world can carry it onward.</div>"
+    : "";
   const body =
     "<div class='ms'><b>Biosphere</b> - " + stackWord(L.bio.score) + " (" + pct(L.bio.score) + "): " + bioLine + "</div>" +
-    "<div class='ms'><b>Disease pressure</b> - " + stackWord(L.disease.score) + " (" + pct(L.disease.score) + "): " + disLine + "</div>" +
+    "<div class='ms'><b>Disease pressure</b> - " + stackWord(dScore) + " (" + pct(dScore) + "): " + disLine + "</div>" +
     "<div class='ms'><b>Chemistry</b> - " + stackWord(L.chem.score) + " (" + pct(L.chem.score) + "): " + chemLine + "</div>" +
     "<div class='ms'><b>Radiation</b> - " + stackWord(L.rad.score) + " (" + pct(L.rad.score) + "): " + radLine + "</div>" +
+    notablesLine + invasiveLines + burnedLine + pandemicBlock +
     "<div class='ms'>" + (L.visited ? "Read from this world's own Quantum, Atomic, Molecular, and Cellular views."
                                     : "Not yet visited below the surface: read from the world's seeded character.") + "</div>";
   return discHTML("world-data", "World data: the small views of " + p.name, body);
@@ -11081,6 +11251,555 @@ function renderWorldData(p) {
   const el = document.getElementById("worldDataCard");
   if (!el) return;
   el.innerHTML = p ? worldDataHTML(p.id) : "";
+}
+
+/* ================= Emergence (v37) =================
+   The matter views change civilizations. Three systems,
+   all reading and writing the stack ledgers of 1.32:
+
+   NOTABLES AND DISCOVERIES. Every world's ledger keeps a
+   book of notables: compounds standing formed in its
+   Molecular view, rare elements present in its atom mix
+   (rare means past iron in the element table, atomic
+   number over 26, plus any element standing in real
+   abundance that no civilization here has catalogued),
+   and phenomena witnessed in its Quantum and Atomic
+   views. Visited stacks accumulate from the live scenes
+   on every ledger recompute; unvisited stacks accumulate
+   by bounded, seeded aggregate estimate on the revolution
+   tick, so a world can hold discoveries nobody has found
+   yet. A notable must season one full revolution in the
+   book before it can be catalogued. At settlement, a
+   civilization may catalogue ONE matured, uncatalogued
+   notable from a world it holds (the richest standing
+   first), with a chance scaled by its stage, its tech
+   level, and the notable's count. Cataloguing writes a
+   FINDING on the civ: a named effect from the table
+   below, bounded, permanent while the civ lives, read by
+   the settlement through findingsTerms and printed by
+   the civ card from the same factored values. A civ that
+   catalogues an element no other living civ holds is its
+   sole holder, and its routes pay a monopoly bonus until
+   a second holder lands.
+
+   PANDEMICS. A world whose effective disease score (the
+   ledger blend plus any standing spike) sits above the
+   outbreak threshold rolls at every settlement step,
+   harder the higher the excess. An outbreak writes a
+   PANDEMIC state on the ledger: a generated name, a
+   severity, a course in revolutions. While it burns,
+   every civilization on the world pays named terms
+   (population tithe, production, compliance, and
+   fortitude sags, softened by catalogued disease
+   resistance), the Cellular medium takes culling
+   pressure, and completed trade hauls can carry the
+   sickness to a clean world as a disease spike. It ends
+   when its course runs out, or when the world's disease
+   score holds below the recovery line for two
+   consecutive steps: cleaning the Cellular view, culling
+   bacteria, and quarantining with Calibrated isolations
+   all genuinely lower the score. Survivors earn the
+   Plague Survivor badge and a lasting resistance
+   finding. On an uncolonized world an outbreak burns in
+   the ledger alone, eats its own fuel, and leaves a
+   history line on the planet card.
+
+   INVASIVE RELEASES. The Cell Creator's library can
+   release a saved design into any VISITED world's
+   Cellular stack. The toxic profile is read off the
+   Creator's own test tank: a design whose build carries
+   contact damage of 1.6 or more (one full-weight rim
+   spike) wounds whatever bites it, which is precisely
+   the toxic bacterium's bargain, so the release rules
+   class it a pathogen. A toxic release lands as an
+   INVASIVE: named in the target world's ledger with its
+   origin world, a disease spike scaled by its spike
+   rating, and its name remembered, so an outbreak it
+   causes is named for it. A benign design releases as an
+   ordinary new lineage, the old behavior, now
+   cross-planet. */
+
+const DISCOVERY_RULES = { perStage: 0.04, perTech: 0.05, countRef: 12, countFloor: 0.6, cap: 0.85 };
+const PANDEMIC_RULES = { threshold: 0.55, rollScale: 1.6, recoverLine: 0.35,
+  durationBase: 3, durationSpan: 4,
+  declinePerSeverity: 0.06, productionSag: 0.30, complianceSag: 5, fortitudeSag: 7,
+  spreadChance: 0.35, spreadSpike: 0.30, spikeDecay: 0.05, spikeCap: 0.6, cullPerSeverity: 0.10 };
+const MONOPOLY_TRADE_BONUS = 0.10, MONOPOLY_TRADE_CAP = 0.20;
+const NOTABLE_COUNT_CAP = 60;
+const TOXIC_SPIKE_LINE = 1.6;
+
+/* The effect table: every cataloguable notable maps to a
+   named, bounded effect. Anything unlisted falls back by
+   kind, so no notable is ever worthless or wordless. */
+const FINDING_EFFECTS = {
+  "compound:CH4": { effect: "energyGen", value: 0.08, label: "Fuel gas dividend" },
+  "compound:C2H6": { effect: "energyGen", value: 0.06, label: "Fuel gas dividend" },
+  "compound:CH4O": { effect: "energyGen", value: 0.06, label: "Fuel spirit dividend" },
+  "compound:H2": { effect: "energyGen", value: 0.05, label: "Light gas dividend" },
+  "compound:C6H12O6": { effect: "growth", value: 0.5, label: "The sugar of life" },
+  "compound:O2": { effect: "growth", value: 0.3, label: "Breath of the world" },
+  "compound:H2O2": { effect: "diseaseResist", value: 0.25, label: "The clean wound" },
+  "compound:NH3": { effect: "production", value: 0.07, label: "Fields from air" },
+  "compound:CaCO3": { effect: "production", value: 0.05, label: "Stone from the sea" },
+  "compound:H2SO4": { effect: "production", value: 0.06, label: "The acid works" },
+  "compound:NaCl": { effect: "trade", value: 0.06, label: "Salt roads" },
+  "compound:Fe2O3": { effect: "research", value: 0.06, label: "Red earth instruments" },
+  "element:U": { effect: "energyGen", value: 0.12, label: "The heavy fire" },
+  "element:Pu": { effect: "energyGen", value: 0.15, label: "The deepest fire" },
+  "element:Th": { effect: "energyGen", value: 0.08, label: "The slow fire" },
+  "element:Au": { effect: "trade", value: 0.10, label: "The yellow standard" },
+  "element:Pt": { effect: "trade", value: 0.08, label: "The noble metal" },
+  "element:Ag": { effect: "trade", value: 0.05, label: "The bright metal" },
+  "element:Pb": { effect: "storage", value: 0.20, label: "The cold lattice" },
+  "element:Cu": { effect: "storage", value: 0.10, label: "The wired world" },
+  "element:Nd": { effect: "research", value: 0.07, label: "The magnet earth" },
+  "element:W": { effect: "production", value: 0.06, label: "The hard edge" },
+  "element:Co": { effect: "production", value: 0.05, label: "The catalyst metal" },
+  "element:Ni": { effect: "production", value: 0.04, label: "The catalyst metal" },
+  "phenomenon:tunneling": { effect: "research", value: 0.06, label: "Applied tunneling" },
+  "phenomenon:entanglement": { effect: "research", value: 0.08, label: "The linked instruments" },
+  "phenomenon:wormhole": { effect: "trade", value: 0.08, label: "The short road" },
+  "phenomenon:superposition": { effect: "research", value: 0.05, label: "Both-ways reckoning" },
+  "phenomenon:virtualpair": { effect: "research", value: 0.04, label: "Borrowed light" },
+  "phenomenon:decay": { effect: "energyGen", value: 0.05, label: "Harvested decay" },
+  "phenomenon:fluctuation": { effect: "research", value: 0.03, label: "Foam readings" },
+  "phenomenon:flare": { effect: "research", value: 0.03, label: "Storm astronomy" },
+  "phenomenon:anomaly": { effect: "research", value: 0.04, label: "Anomaly charts" },
+  "phenomenon:comet": { effect: "trade", value: 0.03, label: "The comet roads" },
+  "legacy:plague-resistance": { effect: "diseaseResist", value: 0.30, label: "Hard-won immunity" }
+};
+const FINDING_FALLBACKS = {
+  compound: { effect: "production", value: 0.03, label: "A useful compound" },
+  element: { effect: "trade", value: 0.03, label: "A rare metal" },
+  phenomenon: { effect: "research", value: 0.03, label: "A witnessed wonder" },
+  legacy: { effect: "diseaseResist", value: 0.20, label: "Hard-won immunity" }
+};
+const FINDING_CAPS = { production: 0.5, research: 0.5, energyGen: 0.6, trade: 0.5, growth: 1.5, storage: 0.75 };
+function findingSpecFor(kind, id) {
+  return FINDING_EFFECTS[kind + ":" + id] || FINDING_FALLBACKS[kind] || FINDING_FALLBACKS.compound;
+}
+function findingEffectText(f) {
+  const v = f.value || 0;
+  switch (f.effect) {
+    case "energyGen": return "energy generation +" + Math.round(v * 100) + "%";
+    case "production": return "production +" + Math.round(v * 100) + "%";
+    case "research": return "research production +" + Math.round(v * 100) + "%";
+    case "trade": return "trade income +" + Math.round(v * 100) + "%";
+    case "storage": return "energy storage +" + Math.round(v * 100) + "%";
+    case "growth": return "growth +" + (Math.round(v * 100) / 100) + " per settlement";
+    case "diseaseResist": return "disease resistance " + Math.round(v * 100) + "%";
+    default: return String(f.effect || "");
+  }
+}
+const SKY_PHENOMENON_NAMES = { flare: "Solar flare", anomaly: "Sky anomaly", comet: "Comet passage" };
+function phenomenonDisplayName(id) {
+  if (SKY_PHENOMENON_NAMES[id]) return SKY_PHENOMENON_NAMES[id];
+  if (typeof QP_DEFS !== "undefined" && QP_DEFS[id] && QP_DEFS[id].name) return QP_DEFS[id].name;
+  return id;
+}
+/* Write one notable into a ledger's book. Census reads
+   take the richest count ever seen; witnessed and
+   aggregate writes add. First recording stamps the
+   revolution and whether the world was uncolonized then:
+   that stamp is what "present before colonization"
+   means, and it never changes afterward. */
+function noteNotable(L, planetId, kind, id, name, count, add) {
+  if (!L || !id) return null;
+  if (!L.notables) L.notables = { compounds: {}, elements: {}, phenomena: {} };
+  const book = L.notables[kind];
+  if (!book) return null;
+  let e = book[id];
+  if (!e) {
+    e = book[id] = { count: 0, name: name || id, firstRev: currentRev(planetId),
+      preColonial: !civForPlanet(planetId), foundBy: null, foundRev: 0 };
+  }
+  if (name) e.name = name;
+  e.count = add ? Math.min(NOTABLE_COUNT_CAP, (e.count || 0) + (count || 0))
+                : Math.max(e.count || 0, count || 0);
+  return e;
+}
+function notablesOf(planetId) {
+  const L = stackLedger(planetId);
+  if (!L.notables) L.notables = { compounds: {}, elements: {}, phenomena: {} };
+  return L.notables;
+}
+/* The effective disease score: the ledger's own blend
+   plus any standing spike, blended so the spike presses
+   hardest on a clean world and cannot push past one.
+   Every disease reader in the emergence systems, and the
+   stack terms themselves, read this one value. */
+function diseaseScoreOf(L) {
+  if (!L || !L.disease) return 0;
+  const base = L.disease.score || 0, spike = L.disease.spike || 0;
+  return clamp01(base + spike * (1 - base));
+}
+function addDiseaseSpike(planetId, amount) {
+  const L = stackLedger(planetId);
+  L.disease.spike = Math.min(PANDEMIC_RULES.spikeCap, (L.disease.spike || 0) + Math.max(0, amount || 0));
+  persistStacks();
+  return L.disease.spike;
+}
+/* Aggregate accumulation for unwitnessed depths: seeded
+   per world and revolution, bounded, and plain about
+   being an estimate. The pools are the game's own
+   compounds, elements, and sky events. */
+const AGGREGATE_COMPOUNDS = [["H2O", "Water"], ["CO2", "Carbon dioxide"], ["CH4", "Methane"], ["NH3", "Ammonia"],
+  ["O2", "Oxygen gas"], ["N2", "Nitrogen gas"], ["H2S", "Hydrogen sulfide"], ["SiO2", "Quartz"],
+  ["NaCl", "Table salt"], ["CaCO3", "Limestone"], ["C6H12O6", "Glucose"], ["Fe2O3", "Hematite"]];
+const AGGREGATE_ELEMENTS = [["Fe", "Iron"], ["Si", "Silicon"], ["Al", "Aluminium"], ["Cu", "Copper"], ["Zn", "Zinc"],
+  ["Ag", "Silver"], ["Sn", "Tin"], ["Pb", "Lead"], ["Au", "Gold"], ["Pt", "Platinum"], ["Nd", "Neodymium"], ["U", "Uranium"]];
+const AGGREGATE_PHENOMENA = ["flare", "anomaly", "comet", "tunneling", "fluctuation"];
+function accumulateNotablesAggregate(planetId, L) {
+  const rng = stackMulberry(stackSeedFor(planetId, "notables-" + (L.rev || 0)));
+  if (rng() < 0.45) { const c = AGGREGATE_COMPOUNDS[Math.floor(rng() * AGGREGATE_COMPOUNDS.length)]; noteNotable(L, planetId, "compounds", c[0], c[1], 1 + Math.floor(rng() * 3), true); }
+  if (rng() < 0.30) { const e = AGGREGATE_ELEMENTS[Math.floor(rng() * AGGREGATE_ELEMENTS.length)]; noteNotable(L, planetId, "elements", e[0], e[1], 1 + Math.floor(rng() * 2), true); }
+  if (rng() < 0.12) { const ph = AGGREGATE_PHENOMENA[Math.floor(rng() * AGGREGATE_PHENOMENA.length)]; noteNotable(L, planetId, "phenomena", ph, phenomenonDisplayName(ph), 1, true); }
+}
+
+/* ---------- Findings: factored once, read everywhere ---------- */
+function monopolyElements(civ) {
+  if (!civ || !Array.isArray(civ.findings)) return [];
+  const out = [];
+  for (const f of civ.findings) {
+    if (!f || f.kind !== "element") continue;
+    const holders = civs.filter(c => c && !c.extinct && Array.isArray(c.findings) &&
+      c.findings.some(x => x && x.kind === "element" && x.id === f.id));
+    if (holders.length === 1 && holders[0] === civ) out.push(f);
+  }
+  return out;
+}
+function findingsTerms(civ) {
+  const out = { production: 0, research: 0, energyGen: 0, trade: 0, growth: 0, storage: 0, diseaseResist: 0, monopolies: [] };
+  if (!civ || !Array.isArray(civ.findings)) return out;
+  let resistKeep = 1;
+  for (const f of civ.findings) {
+    if (!f) continue;
+    if (f.effect === "diseaseResist") resistKeep *= (1 - Math.min(0.75, f.value || 0));
+    else if (Object.prototype.hasOwnProperty.call(FINDING_CAPS, f.effect)) out[f.effect] += f.value || 0;
+  }
+  for (const k of Object.keys(FINDING_CAPS)) out[k] = Math.min(FINDING_CAPS[k], out[k]);
+  out.diseaseResist = Math.min(0.75, 1 - resistKeep);
+  out.monopolies = monopolyElements(civ);
+  out.trade = Math.min(0.7, out.trade + Math.min(MONOPOLY_TRADE_CAP, out.monopolies.length * MONOPOLY_TRADE_BONUS));
+  return out;
+}
+function findingsHTML(civ) {
+  if (!civ || !Array.isArray(civ.findings) || !civ.findings.length) return "";
+  const lines = civ.findings.map(f =>
+    "<div class='ms'>&#183; <b>Finding: " + f.name + "</b> - " + f.kind + " of " + worldName(f.planetId) +
+    "; " + (f.label ? f.label + ": " : "") + findingEffectText(f) +
+    (f.preColonial ? "; present before colonization" : "") + ", catalogued in revolution " + f.rev + "</div>");
+  for (const m of findingsTerms(civ).monopolies)
+    lines.push("<div class='ms'>&#183; <b>Sole holder of " + m.name + "</b> - no other living civilization holds it; trade income +" +
+      Math.round(MONOPOLY_TRADE_BONUS * 100) + "% on its routes</div>");
+  return lines.join("");
+}
+
+/* ---------- Discovery ---------- */
+function discoveryCandidates(civ) {
+  const out = [];
+  if (!civ) return out;
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  for (const pid of held) {
+    if (!findWorld(pid)) continue;
+    const L = stackLedger(pid), rev = currentRev(pid);
+    for (const kind of ["compounds", "elements", "phenomena"]) {
+      const book = (L.notables || {})[kind] || {};
+      for (const id of Object.keys(book)) {
+        const e = book[id];
+        if (e && !e.foundBy && e.firstRev < rev) out.push({ planetId: pid, kind, id, entry: e });
+      }
+    }
+  }
+  return out;
+}
+function discoveryChance(civ, entry) {
+  const t = typeof techOf === "function" ? techOf(civ) : null;
+  const lvl = t ? (t.level || 0) : 0;
+  const base = DISCOVERY_RULES.perStage * (civ.stage || 1) + DISCOVERY_RULES.perTech * lvl;
+  const countFactor = DISCOVERY_RULES.countFloor + (1 - DISCOVERY_RULES.countFloor) * Math.min(1, (entry.count || 1) / DISCOVERY_RULES.countRef);
+  return Math.min(DISCOVERY_RULES.cap, base * countFactor);
+}
+function catalogueNotable(civ, planetId, kindPlural, id) {
+  if (!civ || civ.extinct) return null;
+  const L = stackLedger(planetId);
+  const book = (L.notables || {})[kindPlural];
+  const entry = book ? book[id] : null;
+  if (!entry || entry.foundBy) return null;
+  const kind = kindPlural === "compounds" ? "compound" : kindPlural === "elements" ? "element" : "phenomenon";
+  const spec = findingSpecFor(kind, id);
+  // Monopoly bookkeeping reads the world as it stands the
+  // moment before this finding lands.
+  let priorHolders = [];
+  if (kind === "element")
+    priorHolders = civs.filter(c => c && !c.extinct && c !== civ && Array.isArray(c.findings) &&
+      c.findings.some(x => x && x.kind === "element" && x.id === id));
+  entry.foundBy = civ.id;
+  entry.foundRev = currentRev(planetId);
+  const finding = { kind, id, planetId, name: entry.name || id, effect: spec.effect, value: spec.value,
+    label: spec.label, rev: currentRev(planetId), preColonial: !!entry.preColonial };
+  if (!Array.isArray(civ.findings)) civ.findings = [];
+  civ.findings.push(finding);
+  drakeEvent(civ.name + " catalogues a finding on " + worldName(planetId) + ": " + finding.name +
+    " (" + findingEffectText(finding) + ")" + (finding.preColonial ? ". It was present before colonization." : "."), true);
+  if (kind === "element") {
+    if (!priorHolders.length)
+      drakeEvent(civ.name + " is the sole holder of " + finding.name + ": no other living civilization has catalogued it.", true);
+    else if (priorHolders.length === 1)
+      drakeEvent(priorHolders[0].name + " is no longer the sole holder of " + finding.name + ": " + civ.name + " has catalogued it too.", true);
+  }
+  persistStacks();
+  persistCivs();
+  return finding;
+}
+function maybeDiscovery(civ) {
+  if (!civ || civ.extinct) return null;
+  const cands = discoveryCandidates(civ);
+  if (!cands.length) return null;
+  // The richest standing notable is the one a civilization
+  // notices first. One catalogue per settlement, ever.
+  cands.sort((a, b) => (b.entry.count || 0) - (a.entry.count || 0));
+  const pick = cands[0];
+  if (drakeRng() >= discoveryChance(civ, pick.entry)) return null;
+  return catalogueNotable(civ, pick.planetId, pick.kind, pick.id);
+}
+
+/* ---------- Pandemics ---------- */
+function pandemicOf(planetId) {
+  if (!findWorld(planetId)) return null;
+  return stackLedger(planetId).pandemic || null;
+}
+const PANDEMIC_WORDS = { bacterial: "Festering", viral: "Virulent", toxic: "Poisoned" };
+const PANDEMIC_NOUNS = ["Fever", "Rot", "Wasting", "Sweats"];
+function pandemicFlavor(L) {
+  const d = L.disease || {};
+  if ((d.bacteria || 0) >= (d.virus || 0) && (d.bacteria || 0) >= (d.toxin || 0)) return "bacterial";
+  if ((d.virus || 0) >= (d.toxin || 0)) return "viral";
+  return "toxic";
+}
+function pandemicName(planetId, L, sourceInvasive) {
+  if (sourceInvasive) return "The " + sourceInvasive + " Blight";
+  const rng = stackMulberry(stackSeedFor(planetId, "pandemic-" + currentRev(planetId)));
+  const noun = PANDEMIC_NOUNS[Math.floor(rng() * PANDEMIC_NOUNS.length)];
+  return "The " + worldName(planetId) + " " + PANDEMIC_WORDS[pandemicFlavor(L)] + " " + noun;
+}
+/* The pandemic terms one civilization feels on one world,
+   factored through its own catalogued resistance: the
+   settlement reads these, the civ card prints these. */
+function pandemicTermsFor(civ, planetId) {
+  const P = pandemicOf(planetId);
+  if (!P) return null;
+  const resist = civ ? findingsTerms(civ).diseaseResist : 0;
+  const sev = (P.severity || 0.5) * (1 - resist);
+  return { name: P.name, planetId, severity: sev, rawSeverity: P.severity || 0.5,
+    decline: PANDEMIC_RULES.declinePerSeverity * sev,
+    productionSag: PANDEMIC_RULES.productionSag * sev,
+    complianceSag: PANDEMIC_RULES.complianceSag * sev,
+    fortitudeSag: PANDEMIC_RULES.fortitudeSag * sev,
+    stepsLeft: Math.max(0, (P.duration || 0) - (P.steps || 0)) };
+}
+function pandemicCivHTML(civ) {
+  if (!civ) return "";
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  const lines = [];
+  for (const pid of held) {
+    const t = pandemicTermsFor(civ, pid);
+    if (!t) continue;
+    lines.push("<div class='ms'>&#183; <b>Pandemic: " + t.name + "</b> - burning on " + worldName(pid) +
+      ": population -" + (Math.round(t.decline * 1000) / 10) + "% each settlement, production -" + Math.round(t.productionSag * 100) +
+      "%, compliance -" + (Math.round(t.complianceSag * 10) / 10) + ", fortitude -" + (Math.round(t.fortitudeSag * 10) / 10) +
+      " (after this civilization's resistance)</div>");
+  }
+  return lines.join("");
+}
+function startPandemic(planetId) {
+  const L = stackLedger(planetId);
+  if (L.pandemic) return L.pandemic;
+  const score = diseaseScoreOf(L);
+  const excess = Math.max(0, (score - PANDEMIC_RULES.threshold) / (1 - PANDEMIC_RULES.threshold));
+  const severity = Math.round((0.35 + 0.65 * excess) * 100) / 100;
+  const src = L.lastInvasive && (currentRev(planetId) - L.lastInvasive.rev <= 3) ? L.lastInvasive.name : null;
+  const P = { name: pandemicName(planetId, L, src), flavor: pandemicFlavor(L), severity,
+    startedRev: currentRev(planetId), steps: 0,
+    duration: PANDEMIC_RULES.durationBase + Math.round(severity * PANDEMIC_RULES.durationSpan),
+    cleanStreak: 0, sourceInvasive: src, preColonial: !civForPlanet(planetId) };
+  L.pandemic = P;
+  drakeEvent("Outbreak on " + worldName(planetId) + ": " + P.name + " takes hold (severity " + Math.round(severity * 100) + "%)." +
+    (src ? " Its line runs back to the released organism " + src + "." : ""), true);
+  persistStacks();
+  return P;
+}
+function endPandemic(planetId, how) {
+  const L = stackLedger(planetId);
+  const P = L.pandemic;
+  if (!P) return null;
+  L.pandemic = null;
+  if (!Array.isArray(L.pandemicHistory)) L.pandemicHistory = [];
+  L.pandemicHistory.push({ name: P.name, endedRev: currentRev(planetId), preColonial: !!P.preColonial, how: how || "duration" });
+  drakeEvent(P.name + " burns out on " + worldName(planetId) +
+    (how === "recovery" ? ": the medium reads clean again." : ": its course is run."), true);
+  // The aftermath: every living civilization holding this
+  // world lived through it. The badge is permanent under
+  // the usual rules; the immunity is a finding like any
+  // other, and lands only on a civ that holds none.
+  const holders = civs.filter(c => c && !c.extinct &&
+    (c.homePlanetId === planetId || (c.colonies || []).some(col => col.planetId === planetId)));
+  for (const civ of holders) {
+    awardBadge(civ, "plague-survivor");
+    if (!Array.isArray(civ.findings)) civ.findings = [];
+    if (!civ.findings.some(f => f && f.effect === "diseaseResist")) {
+      const spec = findingSpecFor("legacy", "plague-resistance");
+      civ.findings.push({ kind: "legacy", id: "plague-resistance", planetId, name: "Hard-Won Immunity",
+        effect: spec.effect, value: spec.value, label: spec.label, rev: currentRev(planetId), preColonial: false });
+      drakeEvent(civ.name + " carries a hard-won immunity out of " + P.name + ".", true);
+    }
+  }
+  persistStacks();
+  persistCivs();
+  return P;
+}
+/* Culling pressure on the medium itself: while a pandemic
+   burns, a share of the world's cells die each step. The
+   bacteria need no help; the ledger press in the recompute
+   is their thriving. */
+function pandemicCullEcology(planetId, severity) {
+  const rec = stackScenes[planetId];
+  if (!rec || !rec.cellular || !Array.isArray(rec.cellular.cells)) return 0;
+  const cells = rec.cellular.cells;
+  const kill = Math.floor(cells.length * PANDEMIC_RULES.cullPerSeverity * (severity || 0.5));
+  if (kill <= 0) return 0;
+  let culled = 0;
+  for (let i = cells.length - 1; i >= 0 && culled < kill; i--) {
+    const c = cells[i];
+    if (c && !c.infected) { cells.splice(i, 1); culled++; }
+  }
+  return culled;
+}
+/* One pandemic step for one world: an outbreak roll when
+   the disease stands above the line, a course step when
+   one burns. Called once per revolution per world,
+   guarded on the ledger's own step stamp (settlements and
+   revolution ticks share the cadence); tests may force.
+   Settlement-driven steps roll for outbreak only on a
+   world the civilization registry actually inhabits: a
+   staged record settling in isolation is not an
+   inhabitant, and the world's own tick carries the roll
+   for every world regardless. */
+function stepPlanetPandemic(planetId, force, viaSettlement) {
+  const p = findWorld(planetId);
+  if (!p) return null;
+  ensureStacks();
+  const L = stackLedger(planetId);
+  const rev = currentRev(planetId);
+  if (!force && L.pandemicStepRev === rev) return L.pandemic;
+  L.pandemicStepRev = rev;
+  if (L.disease.spike > 0) L.disease.spike = Math.max(0, L.disease.spike - PANDEMIC_RULES.spikeDecay);
+  const P = L.pandemic;
+  if (P) {
+    P.steps++;
+    pandemicCullEcology(planetId, P.severity || 0.5);
+    // An uncolonized burn eats its own fuel: with nobody
+    // there to suffer it, the world's disease load falls
+    // step by step until the fire starves.
+    if (!civForPlanet(planetId)) {
+      L.disease.toxin = clamp01((L.disease.toxin || 0) * 0.9);
+      L.disease.mortality = clamp01((L.disease.mortality || 0) * 0.92);
+      const proto = 0.6 * L.disease.toxin + 0.4 * L.disease.mortality;
+      const bioP = Math.max(L.disease.bacteria || 0, L.disease.virus || 0);
+      L.disease.score = clamp01(proto + bioP * 0.35 * (1 - proto));
+    }
+    if (diseaseScoreOf(L) < PANDEMIC_RULES.recoverLine) P.cleanStreak = (P.cleanStreak || 0) + 1;
+    else P.cleanStreak = 0;
+    if (P.steps >= P.duration) endPandemic(planetId, "duration");
+    else if (P.cleanStreak >= 2) endPandemic(planetId, "recovery");
+  } else {
+    const score = diseaseScoreOf(L);
+    const mayRoll = !viaSettlement || !!civForPlanet(planetId);
+    if (mayRoll && score > PANDEMIC_RULES.threshold) {
+      const chance = (score - PANDEMIC_RULES.threshold) * PANDEMIC_RULES.rollScale;
+      if (drakeRng() < chance) startPandemic(planetId);
+    }
+  }
+  persistStacks();
+  return stackLedger(planetId).pandemic;
+}
+/* A completed trade haul between a burning world and a
+   clean one rolls to carry the sickness across: the clean
+   end takes a disease spike, which can outbreak by the
+   same rule as any other pressure. No outbreak at either
+   end, no roll is drawn. */
+function pandemicSpreadCheck(ship) {
+  if (!ship) return false;
+  const aP = pandemicOf(ship.fromId), bP = pandemicOf(ship.toId);
+  if (!aP && !bP) return false;
+  if (aP && bP) return false;
+  const dest = aP ? ship.toId : ship.fromId;
+  const srcName = (aP || bP).name;
+  if (drakeRng() >= PANDEMIC_RULES.spreadChance) return false;
+  addDiseaseSpike(dest, PANDEMIC_RULES.spreadSpike);
+  drakeEvent("A hauler carries " + srcName + " to " + worldName(dest) + ": disease pressure spikes in its medium.", true);
+  return true;
+}
+
+/* ---------- Invasive releases ---------- */
+/* The toxic profile, read off the Creator's own test
+   tank: the tank prices a build's contact damage from its
+   rim spikes, and at 1.6 (one full-weight rim spike) a
+   build wounds whatever bites it. That is the toxic
+   bacterium's bargain exactly, so the release rules class
+   any design at or over the line as a pathogen profile. */
+function designToxicProfile(design) {
+  if (!design || !Array.isArray(design.parts)) return { toxic: false, spike: 0, defense: 0 };
+  const res = testCellBuild(design.parts);
+  const spike = res && res.stats ? (res.stats.spike || 0) : 0;
+  return { toxic: spike >= TOXIC_SPIKE_LINE, spike, defense: res ? res.defense : 0 };
+}
+function releaseDesignToPlanet(designId, planetId) {
+  const design = cellDesignLibrary().find(d => d.id === designId);
+  if (!design) return { ok: false, reason: "Choose a saved design in the library first." };
+  const p = findWorld(planetId);
+  if (!p) return { ok: false, reason: "That world is not on the chart." };
+  ensureStacks();
+  if (planetId !== currentStackPlanetId && !stackVisited(planetId))
+    return { ok: false, reason: "The depths of " + p.name + " are unvisited: descend into one of its small views before releasing life there." };
+  const profile = designToxicProfile(design);
+  const originId = currentStackPlanetId;
+  const wasStack = currentStackPlanetId;
+  setStackPlanet(planetId);
+  if (!scenes.cellular) {
+    seedStackScene("cellular");
+    if (!scenes.cellular && view !== "cellular")
+      scenes.cellular = { cells, cellFood, cellToxins, cellBacteria, cellViruses, cellMeta,
+        flashes: [], field: condField, iso: isoByView.cellular, isoOn: isoOnByView.cellular };
+  }
+  const org = effectiveCellOrg(design.parts);
+  const x = W / 2 + (cellRand() - 0.5) * 120, y = H / 2 + (cellRand() - 0.5) * 120;
+  let cell = null;
+  if (view === "cellular") {
+    cell = spawnCell(x, y, { org, hue: design.paintHue, pattern: design.pattern, lineage: design.name });
+  } else if (scenes.cellular) {
+    cell = makeCell(x, y, { org, hue: design.paintHue, pattern: design.pattern, lineage: design.name });
+    if (cell) scenes.cellular.cells.push(cell);
+  }
+  stashCurrentStack();
+  if (wasStack !== planetId) setStackPlanet(wasStack);
+  if (!cell) return { ok: false, reason: "The release did not take." };
+  const L = stackLedger(planetId);
+  if (profile.toxic) {
+    cell.invasive = true;
+    const spike = Math.min(0.45, 0.15 + profile.spike * 0.1);
+    if (!Array.isArray(L.invasives)) L.invasives = [];
+    L.invasives.push({ name: design.name, origin: originId, atRev: currentRev(planetId), spike: Math.round(spike * 100) / 100 });
+    L.lastInvasive = { name: design.name, rev: currentRev(planetId) };
+    addDiseaseSpike(planetId, spike);
+    drakeEvent("An invasive organism takes hold in the medium of " + p.name + ": " + design.name +
+      ", released from " + worldName(originId) + ". The water there will sicken faster now.", true);
+    persistStacks();
+    return { ok: true, toxic: true, cell, message: design.name + " released into " + p.name + ": its thorns make it an invasive there." };
+  }
+  drakeEvent(design.name + " is released into the medium of " + p.name + " as a new lineage.", false);
+  persistStacks();
+  return { ok: true, toxic: false, cell, message: design.name + " released into " + p.name + " as a new lineage." };
 }
 function stepZoom(dir) {
   const cur = zoomValueForView(view);
@@ -20087,6 +20806,19 @@ function renderCellEditor() {
       : "<option value=''>No saved designs yet</option>";
     if (cellBench.designId) lib.value = cellBench.designId;
   }
+  // Release targets (v37): every visited world's Cellular
+  // stack can receive a library design, not only the
+  // medium on stage. The dropdown lists visited worlds,
+  // the current medium first among equals.
+  const relPlanet = document.getElementById("cellReleasePlanetSel");
+  if (relPlanet) {
+    const targets = planets.concat(moons).filter(p => p.id === currentStackPlanetId || stackVisited(p.id));
+    const keep = relPlanet.value;
+    relPlanet.innerHTML = targets.length
+      ? targets.map(p => "<option value='" + p.id + "'>" + p.name + (p.id === currentStackPlanetId ? " (this medium)" : "") + "</option>").join("")
+      : "<option value=''>No visited worlds yet</option>";
+    if (targets.some(p => p.id === keep)) relPlanet.value = keep;
+  }
   const partSel = document.getElementById("cellPartSel");
   if (partSel && !partSel.innerHTML) partSel.innerHTML = ORGANELLES.map(o =>
     "<option value='" + o.id + "'>" + o.name + " (" + o.cost + " pt)</option>").join("");
@@ -20517,6 +21249,13 @@ onCellBtn("cellReleaseBtn", () => {
   const nameEl = document.getElementById("cellName");
   const r = releaseCellBuild(nameEl ? nameEl.value : "");
   if (!r.ok && r.reason) showToast(r.reason);
+});
+onCellBtn("cellReleasePlanetBtn", () => {
+  const lib = document.getElementById("cellLibSel");
+  const sel = document.getElementById("cellReleasePlanetSel");
+  const r = releaseDesignToPlanet(lib ? lib.value : "", sel ? sel.value : "");
+  if (r && !r.ok && r.reason) showToast(r.reason);
+  else if (r && r.ok) showToast(r.message || "Released.");
 });
 onCellBtn("cellTemplateBtn", () => { const r = cellTemplateFromMarked(); if (!r.ok && r.reason) showToast(r.reason); });
 onCellBtn("cellSaveBtn", () => {
@@ -23375,7 +24114,10 @@ function discPlanets() {
       crim: Math.round(p.crim || 0), hosting: Math.round(p.hosting || 0),
       // The stack's biosphere chip (v33): the register row
       // carries the world's living-web reading at a glance.
-      bio: Math.round(stackLedger(p.id).bio.score * 100), bioWord: stackWord(stackLedger(p.id).bio.score) };
+      bio: Math.round(stackLedger(p.id).bio.score * 100), bioWord: stackWord(stackLedger(p.id).bio.score),
+      // Findings (v37): an inhabited world's row carries the
+      // count of discoveries its civilization has catalogued.
+      findings: civ ? (civ.findings || []).length : 0 };
   });
 }
 function discCivs() {
@@ -23447,7 +24189,8 @@ function discPlanetDetail(r) {
     (r.pirate ? statPair("Regime", "Pirate world, under the Jolly Roger") : "") +
     (r.badges && r.badges.length ? statPair("Planet badges", r.badges.map(id => PLANET_BADGES[id] ? PLANET_BADGES[id].name : id).join(", ")) : "") +
     (!r.pirate && r.crim ? statPair("Criminality", r.crim) : "") +
-    (r.hosting ? statPair("Hosting Pirates", "-" + r.hosting + " compliance") : "") + "</div>" +
+    (r.hosting ? statPair("Hosting Pirates", "-" + r.hosting + " compliance") : "") +
+    (r.civId ? statPair("Findings catalogued", r.findings || 0) : "") + "</div>" +
     "<div class='disc-jumps'><button type='button' data-sys='" + r.id + "'>System</button><button type='button' data-surf='" + r.id + "'>Surface</button></div>";
 }
 function discCivDetail(r) {
@@ -23479,7 +24222,7 @@ function renderDisc() {
   list.innerHTML = rows.map(r => {
     const open = discExpanded.has(discRegister + ":" + r.id);
     const head = discRegister === "planets"
-      ? "<span class='dr-name'>" + r.name + (r.moon ? " (moon)" : "") + "</span><span class='dr-state'>" + (r.civName ? "Held by " + r.civName : "Unclaimed") + " - eco " + r.ecoScore + " - biosphere " + r.bioWord + " " + r.bio + "%</span>"
+      ? "<span class='dr-name'>" + r.name + (r.moon ? " (moon)" : "") + "</span><span class='dr-state'>" + (r.civName ? "Held by " + r.civName : "Unclaimed") + " - eco " + r.ecoScore + " - biosphere " + r.bioWord + " " + r.bio + "%" + (r.civName ? " - findings " + (r.findings || 0) : "") + "</span>"
       : "<span class='dr-name'>" + r.name + "</span><span class='dr-state'>Stage " + r.stage + (r.extinct ? " - extinct" : "") + "</span>";
     return "<div class='disc-row'><div class='dr-head' data-expand='" + r.id + "'>" + head + "</div>" +
       (open ? "<div class='disc-detail'>" + (discRegister === "planets" ? discPlanetDetail(r) : discCivDetail(r)) + "</div>" : "") + "</div>";
@@ -23655,6 +24398,12 @@ function buildCivPayload(civ) {
     techLevel: tech.level || 0, techScore: techScoreOf(tech),
     bankBests: Object.keys(bests).sort().map(t => bests[t]),
     badges: Object.keys(civ.badges || {}).map(id => ({ id, name: BADGE_BY_ID[id] ? BADGE_BY_ID[id].name : id, rev: civ.badges[id] })),
+    // Findings (v37): an uploaded civilization carries its
+    // discoveries as identity. The field is optional by
+    // design: payloads written before this build lack it,
+    // and readers treat its absence as an empty catalogue.
+    findings: (civ.findings || []).map(f => ({ kind: f.kind, id: f.id, name: f.name,
+      planet: worldName(f.planetId), effect: f.effect, value: f.value, rev: f.rev, preColonial: !!f.preColonial })),
     designs, worlds,
     economy: { population: totalPop(civ), resources: Math.round((civ.resources || 0) * 100),
       compliance: Math.round(civ.compliance || 0), fortitude: Math.round(civ.fortitude || 0),
@@ -28937,7 +29686,7 @@ function musicWonderPulse(strength) {
   sWonder = { at: sMusicClock, strength: Math.max(musicWonderNow(), strength || 0) };
 }
 function musicState() {
-  const out = { tension: 0, wonder: musicWonderNow(), weather: soundWeatherMix(), battle: false, contested: false, crim: 0, planet: null };
+  const out = { tension: 0, wonder: musicWonderNow(), weather: soundWeatherMix(), battle: false, contested: false, crim: 0, planet: null, pandemic: null };
   try {
     const b = typeof activeBattle === "function" ? activeBattle() : null;
     if (b && !b.resolved) { out.battle = true; out.tension = Math.max(out.tension, 1); }
@@ -28953,6 +29702,14 @@ function musicState() {
     out.crim = crim;
     if (crim >= 35) out.tension = Math.max(out.tension, Math.min(0.8, (crim - 35) / 65 * 0.8));
   } catch (e) { /* stacks mid-build */ }
+  try {
+    // A pandemic burning on the world whose depths you
+    // stand in is a tension source of its own (v37): the
+    // worse the severity, the harder the layer leans.
+    const pid = typeof currentStackPlanetId !== "undefined" ? currentStackPlanetId : "home";
+    const P = typeof pandemicOf === "function" ? pandemicOf(pid) : null;
+    if (P) { out.pandemic = P.name; out.tension = Math.max(out.tension, 0.55 + 0.35 * (P.severity || 0.5)); }
+  } catch (e) { /* emergence mid-build */ }
   return out;
 }
 
@@ -29526,5 +30283,21 @@ if (typeof module !== "undefined" && module.exports) {
     MUSIC_VIEWS, MUSIC_PROFILES, MUSIC_WONDER_STINGERS, MUSIC_WONDER_DECAY_S,
     musicPieceFor, musicPhraseAt, musicSegmentSong, musicLayerSong, musicState, musicSparkleOn,
     soundSetMusicVolume, soundApplyMusic
+  });
+}
+
+/* ----- v37 exports ----- */
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    // Emergence: notables, discoveries, pandemics, invasive releases
+    DISCOVERY_RULES, PANDEMIC_RULES, FINDING_EFFECTS, FINDING_FALLBACKS, FINDING_CAPS,
+    MONOPOLY_TRADE_BONUS, MONOPOLY_TRADE_CAP, TOXIC_SPIKE_LINE,
+    phenomenonDisplayName, noteNotable, notablesOf, diseaseScoreOf, addDiseaseSpike,
+    accumulateNotablesAggregate, findingSpecFor, findingEffectText,
+    findingsTerms, monopolyElements, findingsHTML,
+    discoveryCandidates, discoveryChance, catalogueNotable, maybeDiscovery,
+    pandemicOf, pandemicFlavor, pandemicName, pandemicTermsFor, pandemicCivHTML,
+    startPandemic, endPandemic, stepPlanetPandemic, pandemicCullEcology, pandemicSpreadCheck,
+    designToxicProfile, releaseDesignToPlanet
   });
 }

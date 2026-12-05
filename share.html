@@ -153,6 +153,7 @@ canvas.art-space{background:#05080f;border:1px solid var(--line)}
       pair("Worlds held", (p.worlds || []).map(function (w) { return w.name; }).join(", ") || "none") + "</div>" +
       ((p.bankBests || []).length ? "<div class='ms'>Bank bests: " + p.bankBests.map(function (b) { return esc(b.tag) + ": " + esc(b.name) + " (" + esc(b.countedScore) + ")"; }).join(", ") + "</div>" : "") +
       ((p.badges || []).length ? "<div class='ms'>Badges: " + p.badges.map(function (b) { return esc(b.name); }).join(", ") + "</div>" : "") +
+      (Array.isArray(p.findings) && p.findings.length ? "<div class='ms'>Findings: " + p.findings.length + " discoveries catalogued (" + p.findings.map(function (f) { return esc(f.name || f.id || "finding"); }).join(", ") + ")</div>" : "") +
       ((p.designs || []).length ? "<div class='ms'>Designs: " + p.designs.map(function (d) { return esc(d.name) + " (" + (d.origin === "factory" ? "Factory " : "") + esc(d.kind) + ")"; }).join(", ") + "</div>" : "") +
       "</div>";
   }
