@@ -1238,7 +1238,7 @@ function resize() {
 window.addEventListener("resize", resize);
 
 const ui = {};
-["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal","modeTag","toolReadout","worldMoreBtn","qualitySel","manualSel","captionMirror","srViewSummary","battlePanel","battleTitle","battleInfluence","battlePressBtn","battleWithdrawBtn","battleStatus","enterSurfaceBtn","planetOpenSel","ecoScoreLine","ecoWarnFlag","ecoWarnings","ecoCard","grpView","grpItem","grpTool","grpClear","grpGravity","grpTemp","grpSol","grpTimescale","grpBrush","grpWorldMore","grpTrails","grpLabels","grpCamera","grpQuality","stripWorld","openFarm","grpPlanet","macroPlanetSel","toolSel","brushCatSel","atmosSel","grpBrushCat","grpAtmos","soundVol","soundVolVal","soundMute","grpSound"].forEach(id => ui[id] = document.getElementById(id));
+["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal","modeTag","toolReadout","worldMoreBtn","qualitySel","manualSel","captionMirror","srViewSummary","battlePanel","battleTitle","battleInfluence","battlePressBtn","battleWithdrawBtn","battleStatus","enterSurfaceBtn","planetOpenSel","ecoScoreLine","ecoWarnFlag","ecoWarnings","ecoCard","grpView","grpItem","grpTool","grpClear","grpGravity","grpTemp","grpSol","grpTimescale","grpBrush","grpWorldMore","grpTrails","grpLabels","grpCamera","grpQuality","stripWorld","openFarm","grpPlanet","macroPlanetSel","toolSel","brushCatSel","atmosSel","grpBrushCat","grpAtmos","soundVol","soundVolVal","soundMute","soundMusicVol","soundMusicVolVal","grpSound"].forEach(id => ui[id] = document.getElementById(id));
 
 /* ---------- True camera + the Macro Plane (v15) ----------
    The zoom ladder switches SCALE (which view you are in); the
@@ -27709,7 +27709,14 @@ const SOUND_FAMILY_TEMPLATES = {
   drone: { volume: .5, attack: .4, sustain: .9, release: .5, shape: 0 },
   pluck: { volume: .8, attack: 0, sustain: .05, decay: .18, release: .12, shape: 1 },
   pad: { volume: .45, attack: .5, sustain: .8, release: .6, shape: 0 },
-  noise: { volume: .6, shape: 4, noise: 1, sustain: .2, decay: .2, release: .2 }
+  noise: { volume: .6, shape: 4, noise: 1, sustain: .2, decay: .2, release: .2 },
+  /* v34: appended AFTER the original four, on purpose. The
+     identity loop draws per family in key order, so appending
+     keeps every 1.28 family's parameters byte-identical for a
+     given seed; bass and bell are new draws off the same
+     stream, not a re-roll of the world's identity. */
+  bass: { volume: .7, attack: .01, sustain: .3, decay: .12, release: .18, shape: 1, filter: 40 },
+  bell: { volume: .5, attack: 0, sustain: .02, decay: .8, release: .7, shape: 0, modulation: .35 }
 };
 function soundIdentityFor(seedStr) {
   const rng = genAlea("audio:" + String(seedStr == null ? "" : seedStr));
@@ -27755,7 +27762,11 @@ function soundSetSeed(str) {
   soundWorldSeedCache = String(str);
   try { localStorage.setItem("hwgame_world_seed_v1", soundWorldSeedCache); } catch (e) { /* storage off */ }
   soundIdentityMemo = null; soundPlayRng = null;
-  soundBedCache = {};
+  /* v34: this used to assign an undeclared soundBedCache,
+     which throws under strict mode the moment anyone calls
+     it. Clear the real render cache and the music caches. */
+  sBedCache = {};
+  musicInvalidateCaches();
   if (soundBankImpl) soundBankImpl.resetBed();
 }
 /* ----- The recipe bank. Every entry: a family to start from,
@@ -27878,8 +27889,11 @@ const SOUND_STINGERS = {
   "prestige": (identity, opts) => songFromNotes(opts && opts.seedStr ? soundIdentityFor(opts.seedStr) : identity, [0, 4, 7, 4], { tempoMult: 0.85 }),
   "dyson-complete": (identity) => songFromNotes(identity, [0, 2, 4, 7, 4, 2], { tempoMult: 0.55 })
 };
-/* ----- Per-view beds: seeded song data, rendered lazily and
-   cached per world seed. Macro carries two extra looped
+/* ----- Per-view bed profiles: the 1.28 density ladder.
+   Since v34 these anchor the sound registry's bed entries
+   and the view-to-bed mapping; the music itself is composed
+   by the v34 engine below (MUSIC_PROFILES carries the same
+   ladder for the pieces). Macro carries two extra looped
    layers (rain, wind) whose gains follow the live sky. ----- */
 const SOUND_BED_PROFILES = {
   quantum: { mult: .55, steps: 32, drone: 1, pluck: .10, pad: 0, sine: 1 },
@@ -27894,28 +27908,18 @@ function soundBedFor(viewKey) {
   const map = { quantum: "quantum", particle: "particle", molecular: "molecular", cellular: "cellular", macro: "macro", planetary: "planetary", accelerator: "particle", workshop: "particle", factory: "planetary", menu: "menu" };
   return map[viewKey] || null;
 }
+/* v34: the bed IS the composition now. soundBedSong keeps
+   its name and contract (deterministic song data for a view)
+   but returns the opening phrase of the view's piece; the
+   player below walks the phrases from there. */
 function soundBedSong(viewKey) {
+  const seg = musicSegmentSong(soundBedFor(viewKey) || viewKey, 0);
+  if (seg) return seg;
   const identity = soundIdentityFor(soundSeed());
-  const prof = SOUND_BED_PROFILES[viewKey] || SOUND_BED_PROFILES.particle;
-  const rng = genAlea("audio:bed:" + soundSeed() + ":" + viewKey);
   const inst = soundSongInstruments(identity);
-  if (prof.sine) inst.pluck[6] = 0;
-  const steps = prof.steps;
-  const droneCh = [0, 0], pluckCh = [1, 0.1], padCh = [2, -0.1], noiseCh = [3, 0];
-  for (let i = 0; i < steps; i++) { droneCh.push(0); pluckCh.push(0); padCh.push(0); noiseCh.push(0); }
-  if (prof.drone) { droneCh[2] = soundNoteFor(identity, 0, -1); droneCh[2 + Math.floor(steps / 2)] = soundNoteFor(identity, 0, -1); }
-  let deg = 0;
-  for (let st = 0; st < steps; st++) {
-    if (rng() < identity.density * prof.pluck * 2) {
-      let note = soundNoteFor(identity, deg, prof.high ? 1 : 0);
-      if (rng() < 0.3) note += 0.4;
-      pluckCh[2 + st] = note;
-    }
-    deg += Math.floor(rng() * 5) - 2;
-    if (deg > 9) deg = 9; if (deg < -2) deg = -2;
-  }
-  if (prof.pad) { const prog = [0, 3, 4, 1]; for (let s = 0; s < steps; s += 16) padCh[2 + s] = soundNoteFor(identity, prog[Math.floor(s / 16) % 4], 0); }
-  return [[inst.drone, inst.pluck, inst.pad, inst.noise], [[droneCh, pluckCh, padCh, noiseCh]], [0], Math.max(30, Math.round(identity.tempo * prof.mult))];
+  const ch = [2, 0, soundNoteFor(identity, 0, 0)];
+  for (let i = 0; i < 30; i++) ch.push(0);
+  return [[inst.drone, inst.pluck, inst.pad, inst.noise], [[ch]], [0], identity.tempo];
 }
 function soundLayerSong(kind) {
   const identity = soundIdentityFor(soundSeed());
@@ -27946,6 +27950,267 @@ function soundWeatherMix() {
   } catch (e) { /* weather mid-build: silence is fine */ }
   return out;
 }
+/* ================================================================
+   v34: MUSIC PASS 2. The 1.28 beds were short seeded loops.
+   This pass replaces them with a composition engine: every
+   view owns a structured piece built on the SAME SoundBank
+   identity (same world key, scale, tempo band, families), so
+   a world's musical identity is continuous with 1.28; only
+   the writing got longer. A piece is a chord progression of
+   4 to 8 chords drawn from the world's scale, arranged in
+   eight phrases; each phrase decides which voices play
+   (bass on the roots, pad sustaining the chords, a melody
+   that enters and rests, a sparse bell sparkle at HD only).
+   The player renders one phrase at a time and crossfades
+   into the next, so pieces evolve over minutes: at long
+   intervals the arrangement re-voices the melody up an
+   octave and the progression transposes a degree. Menu gets
+   the same identity with a theme treatment (an anchored
+   opening motif, stepwise and returning home). Planetary is
+   the fullest arrangement; Quantum the sparsest.
+   Over the bed ride reactive layers, read through one
+   musicState() function: TENSION (minor-leaning, pulsing)
+   rises while a battle is staged, while the Dyson sphere
+   stands contested, or while the CURRENT STACK PLANET runs
+   criminal; WONDER (high bells) swells at dawn, founding,
+   first contact, and prestige, then subsides over about
+   24 seconds; WEATHER is the 1.28 rain/wind pair, formalized
+   into the same layer system. The music identity stays per
+   SAVE (the world seed), never per planet; only the tension
+   layer reads the stack planet you are standing on.
+   Everything here draws from the audio stream alone. The
+   simulation's RNG streams are never touched, so a battle
+   resolves identically with the music running, muted, or
+   off (the v34 suite proves it number for number).
+   ================================================================ */
+const MUSIC_VIEWS = ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "menu"];
+const MUSIC_PROFILES = {
+  quantum:   { mult: .55, bass: 0,   pad: .55, melody: .45, sparkle: 0 },
+  particle:  { mult: .8,  bass: .45, pad: .65, melody: .55, sparkle: 0 },
+  molecular: { mult: 1,   bass: .65, pad: .5,  melody: .7,  sparkle: .35 },
+  cellular:  { mult: .7,  bass: .55, pad: .85, melody: .6,  sparkle: .3 },
+  macro:     { mult: 1,   bass: .85, pad: .9,  melody: .75, sparkle: .5 },
+  planetary: { mult: .6,  bass: 1,   pad: 1,   melody: .9,  sparkle: .8 },
+  menu:      { mult: .65, bass: .55, pad: .95, melody: .55, sparkle: .25, theme: true }
+};
+let musicPieceCache = {};
+function musicInvalidateCaches() {
+  musicPieceCache = {};
+  if (typeof sBedCache !== "undefined") {
+    for (const k of Object.keys(sBedCache)) if (k.indexOf("seg:") === 0 || k.indexOf("mlayer:") === 0) delete sBedCache[k];
+  }
+}
+/* The piece itself: pure data, a pure function of the world
+   seed and the view. Same seed, same piece, on every visit. */
+function musicPieceFor(viewKey) {
+  const prof = MUSIC_PROFILES[viewKey];
+  if (!prof) return null;
+  if (musicPieceCache[viewKey]) return musicPieceCache[viewKey];
+  const identity = soundIdentityFor(soundSeed());
+  const rng = genAlea("audio:piece:" + soundSeed() + ":" + viewKey);
+  const nChords = 4 + Math.floor(rng() * 5);
+  const progression = [0];
+  let deg = 0;
+  const walk = [1, -1, 2, -2, 3, -3, 4, -4];
+  for (let i = 1; i < nChords; i++) {
+    deg += walk[Math.floor(rng() * walk.length)];
+    if (deg > 9) deg = 9;
+    if (deg < -2) deg = -2;
+    progression.push(deg);
+  }
+  const stepsPerChord = 8, phraseSteps = nChords * stepsPerChord;
+  const phrases = [];
+  for (let p = 0; p < 8; p++) {
+    const voices = {
+      pad: p === 0 ? true : rng() < prof.pad,
+      bass: prof.bass > 0 && p > 0 && rng() < Math.min(1, prof.bass + 0.15),
+      melody: rng() < prof.melody,
+      sparkle: prof.sparkle > 0 && rng() < prof.sparkle
+    };
+    let motif = null;
+    if (voices.melody) {
+      motif = [];
+      const nNotes = 3 + Math.floor(rng() * 5);
+      let mstep = Math.floor(rng() * 4);
+      const offs = [0, 2, 4, 2, 1, 3];
+      for (let n = 0; n < nNotes; n++) {
+        motif.push({ step: mstep, off: offs[Math.floor(rng() * offs.length)] });
+        mstep += 2 + Math.floor(rng() * 5);
+        if (mstep >= phraseSteps - 2) break;
+      }
+      if (prof.theme && p === 0) {
+        motif = [{ step: 0, off: 0 }, { step: 4, off: 2 }, { step: 8, off: 4 }, { step: 12, off: 2 }, { step: 16, off: 0 }]
+          .filter(m => m.step < phraseSteps);
+      }
+    }
+    phrases.push({ voices, motif, gain: Math.round((0.8 + rng() * 0.25) * 100) / 100 });
+  }
+  /* The melody must both sing and rest inside one piece, for
+     every view that has one: fix up the seeded extremes. */
+  if (prof.melody > 0) {
+    if (phrases.every(ph => ph.voices.melody)) { phrases[7].voices.melody = false; phrases[7].motif = null; }
+    if (phrases.every(ph => !ph.voices.melody)) {
+      phrases[0].voices.melody = true;
+      phrases[0].motif = [{ step: 0, off: 0 }, { step: 6, off: 2 }, { step: 12, off: 4 }].filter(m => m.step < phraseSteps);
+    }
+  }
+  /* The theme treatment is structural, not a dice roll: a
+     themed piece (the menu's) always opens on its anchored
+     motif, whatever the seeded arrangement did elsewhere. */
+  if (prof.theme) {
+    phrases[0].voices.melody = true;
+    phrases[0].motif = [{ step: 0, off: 0 }, { step: 4, off: 2 }, { step: 8, off: 4 }, { step: 12, off: 2 }, { step: 16, off: 0 }]
+      .filter(m => m.step < phraseSteps);
+  }
+  const piece = {
+    view: viewKey, seed: soundSeed(),
+    bpm: Math.max(30, Math.round(identity.tempo * prof.mult)),
+    stepsPerChord, phraseSteps, progression, phrases
+  };
+  musicPieceCache[viewKey] = piece;
+  return piece;
+}
+/* Phrase n of a piece, across arrangement passes: alternate
+   passes re-voice the melody an octave up, and every second
+   pass transposes the whole progression one degree, so a
+   long stay in one view keeps moving without ever leaving
+   the world's scale. */
+function musicPhraseAt(piece, n) {
+  const count = piece.phrases.length;
+  const idx = ((n % count) + count) % count;
+  const pass = Math.floor(n / count);
+  const base = piece.phrases[idx];
+  return { index: idx, pass, voices: base.voices, motif: base.motif, gain: base.gain, transpose: Math.floor(pass / 2), melodyOct: pass % 2 };
+}
+/* The music voices: proper instruments built from the
+   identity's families, written at rootHz / 2 like every
+   song instrument in this bank. Indices are fixed across
+   segments and layers: 0 bass, 1 pad, 2 pluck, 3 bell,
+   4 drone. */
+function musicSongInstruments(identity) {
+  const mk = (fam, vol) => { const p = soundParamsWith(null, identity.families[fam]); p[0] = vol; p[2] = identity.rootHz / 2; return p; };
+  return { bass: mk("bass", .55), pad: mk("pad", .38), pluck: mk("pluck", .42), bell: mk("bell", .3), drone: mk("drone", .5) };
+}
+/* The sparkle voice is an HD-density voice: it is written
+   into a segment only when the effective quality is HD. */
+function musicSparkleOn() {
+  try {
+    const mode = typeof texQualityMode === "function" ? texQualityMode() : "auto";
+    if (mode === "hd") return true;
+    if (mode === "auto") return typeof effectiveQuality === "function" ? effectiveQuality().rung === "hd" : true;
+    return false;
+  } catch (e) { return true; }
+}
+/* One phrase of a piece, as ZzFXM song data. Chord tones are
+   scale degrees (root, root+2, root+4), so every note of
+   every voice is in the world's scale by construction. */
+function musicSegmentSong(viewKey, phraseIndex) {
+  const identity = soundIdentityFor(soundSeed());
+  const piece = musicPieceFor(viewKey);
+  if (!piece) return null;
+  const ph = musicPhraseAt(piece, phraseIndex);
+  const inst = musicSongInstruments(identity);
+  const steps = piece.phraseSteps, spc = piece.stepsPerChord, nCh = piece.progression.length;
+  const chordDegAt = step => piece.progression[Math.min(nCh - 1, Math.floor(step / spc))] + ph.transpose;
+  const mkCh = (instIdx, pan) => { const ch = [instIdx, pan]; for (let i = 0; i < steps; i++) ch.push(0); return ch; };
+  const channels = [];
+  if (ph.voices.pad) {
+    const pans = [-0.15, 0, 0.15];
+    for (let tone = 0; tone < 3; tone++) {
+      const ch = mkCh(1, pans[tone]);
+      for (let c = 0; c < nCh; c++) ch[2 + c * spc] = soundNoteFor(identity, piece.progression[c] + ph.transpose + tone * 2, 0);
+      channels.push(ch);
+    }
+  }
+  if (ph.voices.bass) {
+    const ch = mkCh(0, 0);
+    for (let c = 0; c < nCh; c++) {
+      const root = soundNoteFor(identity, piece.progression[c] + ph.transpose, -1);
+      ch[2 + c * spc] = root;
+      ch[2 + c * spc + Math.floor(spc / 2)] = root;
+    }
+    channels.push(ch);
+  }
+  if (ph.voices.melody && ph.motif) {
+    const ch = mkCh(2, 0.1);
+    for (const m of ph.motif) if (m.step < steps) ch[2 + m.step] = soundNoteFor(identity, chordDegAt(m.step) + m.off, ph.melodyOct);
+    channels.push(ch);
+  }
+  if (ph.voices.sparkle && musicSparkleOn()) {
+    const ch = mkCh(3, -0.1);
+    const arp = [4, 7, 9, 7];
+    let ai = 0;
+    for (let s = 2; s < steps; s += 4) ch[2 + s] = soundNoteFor(identity, chordDegAt(s) + arp[ai++ % arp.length], 1) + 0.45;
+    channels.push(ch);
+  }
+  if (!channels.length) {
+    const ch = mkCh(1, 0);
+    ch[2] = soundNoteFor(identity, ph.transpose, 0);
+    channels.push(ch);
+  }
+  return [[inst.bass, inst.pad, inst.pluck, inst.bell, inst.drone], [channels], [0], piece.bpm];
+}
+/* The reactive layers as looped song data. Tension leans on
+   the aeolian voicing of the world's own root (the defeat
+   stinger's trick, generalized); wonder is bells over a soft
+   pad, high in the world's own scale. */
+function musicLayerSong(kind) {
+  const identity = soundIdentityFor(soundSeed());
+  const inst = musicSongInstruments(identity);
+  const steps = 32;
+  const mkCh = (i, pan) => { const ch = [i, pan]; for (let s = 0; s < steps; s++) ch.push(0); return ch; };
+  if (kind === "tension") {
+    const minor = Object.assign({}, identity, { intervals: SOUND_SCALES.aeolian.slice() });
+    const low = mkCh(4, 0);
+    low[2] = soundNoteFor(minor, 0, -1);
+    low[2 + 16] = soundNoteFor(minor, 0, -1);
+    const pulse = mkCh(2, 0);
+    for (let s = 0; s < steps; s += 4) pulse[2 + s] = soundNoteFor(minor, 0, -1) + 0.3;
+    return [[inst.bass, inst.pad, inst.pluck, inst.bell, inst.drone], [[low, pulse]], [0], Math.max(30, Math.round(identity.tempo * 0.7))];
+  }
+  const bellCh = mkCh(3, 0.05);
+  const offs = [4, 7, 9, 11, 9, 7];
+  [3, 8, 13, 19, 24, 29].forEach((s, i) => { bellCh[2 + s] = soundNoteFor(identity, offs[i], 1) + 0.25; });
+  const padCh = mkCh(1, -0.05);
+  padCh[2] = soundNoteFor(identity, 0, 0);
+  padCh[2 + 16] = soundNoteFor(identity, 4, 0);
+  return [[inst.bass, inst.pad, inst.pluck, inst.bell, inst.drone], [[padCh, bellCh]], [0], Math.max(30, Math.round(identity.tempo * 0.6))];
+}
+/* ----- The one read the layers mix by. Pure reads of live
+   game state plus the wonder envelope; safe headless, safe
+   mid-build, and it never writes anything. ----- */
+let sMusicClock = 0;                       // seconds of music time, advanced by the tick
+let sWonder = { at: -1e9, strength: 0 };   // the wonder envelope's last swell
+const MUSIC_WONDER_DECAY_S = 24;
+const MUSIC_WONDER_STINGERS = { "dawn": 1, "founding": 1, "first-contact": 1, "prestige": 1, "dyson-complete": 0.9 };
+function musicWonderNow() {
+  const age = sMusicClock - sWonder.at;
+  if (sWonder.strength > 0 && age >= 0 && age < MUSIC_WONDER_DECAY_S) return sWonder.strength * (1 - age / MUSIC_WONDER_DECAY_S);
+  return 0;
+}
+function musicWonderPulse(strength) {
+  sWonder = { at: sMusicClock, strength: Math.max(musicWonderNow(), strength || 0) };
+}
+function musicState() {
+  const out = { tension: 0, wonder: musicWonderNow(), weather: soundWeatherMix(), battle: false, contested: false, crim: 0, planet: null };
+  try {
+    const b = typeof activeBattle === "function" ? activeBattle() : null;
+    if (b && !b.resolved) { out.battle = true; out.tension = Math.max(out.tension, 1); }
+  } catch (e) { /* battle mid-build */ }
+  try {
+    if (typeof dyson !== "undefined" && dyson && dyson.active && dyson.contested) { out.contested = true; out.tension = Math.max(out.tension, 0.7); }
+  } catch (e) { /* dyson mid-build */ }
+  try {
+    const pid = typeof currentStackPlanetId !== "undefined" ? currentStackPlanetId : "home";
+    out.planet = pid;
+    const w = typeof findWorld === "function" ? findWorld(pid) : null;
+    const crim = w && typeof w.crim === "number" ? w.crim : 0;
+    out.crim = crim;
+    if (crim >= 35) out.tension = Math.max(out.tension, Math.min(0.8, (crim - 35) / 65 * 0.8));
+  } catch (e) { /* stacks mid-build */ }
+  return out;
+}
+
 /* ----- Distance and presence. Documented curve: gain falls
    as 1 / (1 + distance / 300) from the view's focus point, so
    an event at the focus plays full, at 300 units it plays at
@@ -27982,14 +28247,15 @@ function soundAttenuation(opts) {
 /* ----- Preferences: volume and mute, persisted with the
    game's other preferences. Mute is a hard zero on the
    master gain, not a remembered volume. ----- */
-let soundPrefMem = { volume: 0.8, muted: false };
+let soundPrefMem = { volume: 0.8, muted: false, music: 0.7 };
 function soundPrefs() {
-  let v = soundPrefMem.volume, m = soundPrefMem.muted;
+  let v = soundPrefMem.volume, m = soundPrefMem.muted, mu = soundPrefMem.music;
   try {
     const sv = localStorage.getItem("hwgame_sound_vol"); if (sv !== null && sv !== "") { const pv = parseFloat(sv); if (isFinite(pv)) v = Math.min(1, Math.max(0, pv)); }
     const sm = localStorage.getItem("hwgame_sound_mute"); if (sm !== null) m = sm === "1";
+    const smu = localStorage.getItem("hwgame_music_vol"); if (smu !== null && smu !== "") { const pv = parseFloat(smu); if (isFinite(pv)) mu = Math.min(1, Math.max(0, pv)); }
   } catch (e) { /* storage off: memory stands */ }
-  soundPrefMem = { volume: v, muted: m };
+  soundPrefMem = { volume: v, muted: m, music: mu };
   return soundPrefMem;
 }
 function soundSetVolume(v) {
@@ -28003,6 +28269,17 @@ function soundSetMuted(m) {
   try { localStorage.setItem("hwgame_sound_mute", m ? "1" : "0"); } catch (e) { /* storage off */ }
   soundApplyMaster();
 }
+/* v34: the Music slider drives the music bus (beds and
+   music layers) under the master. Effects keep riding the
+   Volume slider exactly as before; Mute still hard-zeros
+   the master over both buses. */
+function soundApplyMusic() { if (sMusic && sctx) { try { sMusic.gain.value = soundPrefs().music; } catch (e) { /* fake ctx */ } } }
+function soundSetMusicVolume(v) {
+  v = Math.min(1, Math.max(0, +v || 0));
+  soundPrefMem.music = v;
+  try { localStorage.setItem("hwgame_music_vol", String(v)); } catch (e) { /* storage off */ }
+  soundApplyMusic();
+}
 /* ----- The playback engine. The context exists only after
    soundUnlock() runs inside a user gesture. Voices are
    capped at 24: a new voice may evict the oldest voice of
@@ -28010,7 +28287,7 @@ function soundSetMuted(m) {
    interface sounds can never push out the world. ----- */
 let sctx = null, sMaster = null, sSfx = null, sMusic = null;
 let sVoices = [], sRateWin = {}, sBedCache = {};
-let sBed = { key: null, wanted: null, nodes: [], layers: {} };
+let sBed = { key: null, wanted: null, nodes: [], layers: {}, phrase: 0, segStart: 0, segDur: 0 };
 function soundApplyMaster() { if (sMaster && sctx) { const p = soundPrefs(); try { sMaster.gain.value = p.muted ? 0 : p.volume; } catch (e) { /* fake ctx */ } } }
 function soundRamp(param, value, seconds) {
   if (!param || !sctx) return;
@@ -28094,15 +28371,28 @@ function soundPlayRecipe(name, opts) {
 function soundPlayStinger(name, opts) {
   const builder = SOUND_STINGERS[name];
   if (!builder || !sctx) return;
+  if (MUSIC_WONDER_STINGERS[name]) musicWonderPulse(MUSIC_WONDER_STINGERS[name]);
   const identity = soundIdentityNow();
   const song = builder(identity, opts || {});
   const pair = zzfxRenderSong(song, soundPlayRng);
   soundPlaySamples(pair[0], pair[1], { prio: 3, gain: 0.9, kind: "stinger" });
 }
-function soundBedSamples(viewKey) {
-  if (sBedCache[viewKey]) return sBedCache[viewKey];
-  const pair = zzfxRenderSong(soundBedSong(viewKey), genAlea("audio:bedplay:" + soundSeed() + ":" + viewKey));
-  sBedCache[viewKey] = pair;
+/* v34: beds are played phrase by phrase. Each segment is
+   rendered once, cached, and crossfaded into the next as
+   its end approaches (the tick watches the clock), so the
+   piece evolves for as long as the player stays. */
+function musicSegmentSamples(viewKey, phraseIdx) {
+  const key = "seg:" + viewKey + ":" + phraseIdx;
+  if (sBedCache[key]) return sBedCache[key];
+  const pair = zzfxRenderSong(musicSegmentSong(viewKey, phraseIdx), genAlea("audio:segplay:" + soundSeed() + ":" + viewKey + ":" + phraseIdx));
+  sBedCache[key] = pair;
+  return pair;
+}
+function musicLayerSamples(kind) {
+  const key = "mlayer:" + kind;
+  if (sBedCache[key]) return sBedCache[key];
+  const pair = zzfxRenderSong(musicLayerSong(kind), genAlea("audio:mlayerplay:" + kind + ":" + soundSeed()));
+  sBedCache[key] = pair;
   return pair;
 }
 function soundLayerSamples(kind) {
@@ -28112,17 +28402,27 @@ function soundLayerSamples(kind) {
   sBedCache[key] = pair;
   return pair;
 }
-function soundStopBed() {
-  for (const n of sBed.nodes) { try { n.node.stop(); } catch (e) { /* done */ } }
-  for (const k of Object.keys(sBed.layers)) { try { sBed.layers[k].node.stop(); } catch (e) { /* done */ } }
-  sBed.nodes = []; sBed.layers = {}; sBed.key = null;
+function musicPlaySegment(viewKey, phraseIdx, fadeSec) {
+  const piece = musicPieceFor(viewKey);
+  if (!piece || !sctx) return null;
+  const pair = musicSegmentSamples(viewKey, phraseIdx);
+  const voice = soundPlaySamples(pair[0], pair[1], { prio: 0, gain: 0, loop: false, dest: sMusic, kind: "bed" });
+  if (voice) {
+    const ph = musicPhraseAt(piece, phraseIdx);
+    soundRamp(voice.gainNode.gain, 0.85 * (ph.gain || 1), fadeSec || 1.2);
+    sBed.nodes = [voice];
+    sBed.phrase = phraseIdx;
+    sBed.segStart = sctx.currentTime;
+    sBed.segDur = piece.phraseSteps * (60 / piece.bpm / 4);
+  }
+  return voice;
 }
-function soundStartBed(key) {
-  soundStopBed();
-  if (!sctx || !key) return;
-  const pair = soundBedSamples(key);
-  const voice = soundPlaySamples(pair[0], pair[1], { prio: 0, gain: 0, loop: true, dest: sMusic, kind: "bed" });
-  if (voice) { soundRamp(voice.gainNode.gain, 0.85, 1.2); sBed.nodes = [voice]; }
+function musicStartLayers(key) {
+  for (const kind of ["tension", "wonder"]) {
+    const lp = musicLayerSamples(kind);
+    const lv = soundPlaySamples(lp[0], lp[1], { prio: 0, gain: 0, loop: true, dest: sMusic, kind: "layer" });
+    if (lv) sBed.layers[kind] = lv;
+  }
   if (key === "macro") {
     for (const kind of ["rain", "wind"]) {
       const lp = soundLayerSamples(kind);
@@ -28130,6 +28430,18 @@ function soundStartBed(key) {
       if (lv) sBed.layers[kind] = lv;
     }
   }
+}
+function soundStopBed() {
+  for (const n of sBed.nodes) { try { n.node.stop(); } catch (e) { /* done */ } }
+  for (const k of Object.keys(sBed.layers)) { try { sBed.layers[k].node.stop(); } catch (e) { /* done */ } }
+  sBed.nodes = []; sBed.layers = {}; sBed.key = null;
+  sBed.phrase = 0; sBed.segStart = 0; sBed.segDur = 0;
+}
+function soundStartBed(key) {
+  soundStopBed();
+  if (!sctx || !key) return;
+  musicPlaySegment(key, 0, 1.2);
+  musicStartLayers(key);
   sBed.key = key;
 }
 function soundSetBedImpl(viewKey) {
@@ -28145,16 +28457,8 @@ function soundSetBedImpl(viewKey) {
   for (const k of Object.keys(oldLayers)) soundRamp(oldLayers[k].gainNode.gain, 0, 1.2);
   if (typeof setTimeout === "function") setTimeout(() => { for (const n of old) { try { n.node.stop(); } catch (e) { /* done */ } } for (const k of Object.keys(oldLayers)) { try { oldLayers[k].node.stop(); } catch (e) { /* done */ } } }, 1400);
   if (resolved) {
-    const pair = soundBedSamples(resolved);
-    const voice = soundPlaySamples(pair[0], pair[1], { prio: 0, gain: 0, loop: true, dest: sMusic, kind: "bed" });
-    if (voice) { soundRamp(voice.gainNode.gain, 0.85, 1.2); sBed.nodes = [voice]; }
-    if (resolved === "macro") {
-      for (const kind of ["rain", "wind"]) {
-        const lp = soundLayerSamples(kind);
-        const lv = soundPlaySamples(lp[0], lp[1], { prio: 0, gain: 0, loop: true, dest: sMusic, kind: "layer" });
-        if (lv) sBed.layers[kind] = lv;
-      }
-    }
+    musicPlaySegment(resolved, 0, 1.2);
+    musicStartLayers(resolved);
   }
   sBed.key = resolved;
 }
@@ -28166,7 +28470,7 @@ function soundUnlock() {
   try { sctx = new AC(); } catch (e) { sctx = null; return false; }
   sMaster = sctx.createGain(); sMaster.connect(sctx.destination);
   sSfx = sctx.createGain(); sSfx.gain.value = 0.9; sSfx.connect(sMaster);
-  sMusic = sctx.createGain(); sMusic.gain.value = 0.8; sMusic.connect(sMaster);
+  sMusic = sctx.createGain(); sMusic.gain.value = soundPrefs().music; sMusic.connect(sMaster);
   soundApplyMaster();
   const want = sBed.wanted || (typeof view !== "undefined" ? soundBedFor(view) : null) || "menu";
   sBed.key = null;
@@ -28176,6 +28480,7 @@ function soundUnlock() {
 }
 function soundTickImpl(dt) {
   if (!sctx) return;
+  sMusicClock += Math.max(0, dt || 0) / 60;
   sVoices = sVoices.filter(v => !v.done);
   try {
     const ml = typeof el === "function" ? el("menuLayer") : null;
@@ -28185,8 +28490,31 @@ function soundTickImpl(dt) {
     else if (want && want !== sBed.key && sBed.wanted === want) { /* crossfade in flight */ }
     else if (want && sBed.wanted !== want) sBed.wanted = want;
   } catch (e) { /* menu mid-build */ }
+  /* v34: walk the piece. When the current phrase nears its
+     end, crossfade into the next; the arrangement pass logic
+     lives in musicPhraseAt. */
+  if (sBed.key && sBed.nodes.length && sBed.segDur > 0 && sctx.currentTime >= sBed.segStart + sBed.segDur - 1.3) {
+    const old = sBed.nodes.slice();
+    for (const n of old) soundRamp(n.gainNode.gain, 0, 1.2);
+    if (typeof setTimeout === "function") setTimeout(() => { for (const n of old) { try { n.node.stop(); } catch (e) { /* done */ } } }, 1400);
+    musicPlaySegment(sBed.key, sBed.phrase + 1, 1.2);
+  }
+  /* v34: the reactive layers mix by musicState(), always
+     with slow fades (a per-second approach rate, never a
+     snap). Weather keeps its 1.28 response, now read through
+     the same state function. */
+  const ms = musicState();
+  const dtSec = Math.max(0, dt || 0) / 60;
+  const layerTargets = { tension: ms.tension * 0.75, wonder: ms.wonder * 0.8 };
+  for (const kind of ["tension", "wonder"]) {
+    const lv = sBed.layers[kind];
+    if (lv && lv.gainNode) {
+      const target = layerTargets[kind], cur = lv.gainNode.gain.value || 0;
+      try { lv.gainNode.gain.value = cur + (target - cur) * Math.min(1, dtSec * 0.45); } catch (e) { /* fake ctx */ }
+    }
+  }
   if (sBed.key === "macro" && sBed.layers.rain) {
-    const mix = soundWeatherMix();
+    const mix = ms.weather;
     for (const kind of ["rain", "wind"]) {
       const lv = sBed.layers[kind];
       if (lv && lv.gainNode) { const target = (mix[kind] || 0) * 0.8; const cur = lv.gainNode.gain.value || 0; try { lv.gainNode.gain.value = cur + (target - cur) * Math.min(1, dt * 0.8); } catch (e) { /* fake ctx */ } }
@@ -28197,6 +28525,7 @@ function soundEventImpl(key, opts) {
   const reg = SOUND_REGISTRY[key];
   if (!reg || reg.silent) return;
   if (!sctx) return;
+  if (key === "event:planet-founding") musicWonderPulse(0.9);
   if (reg.recipe) {
     soundPlayRecipe(reg.recipe, opts);
     if (key === "event:celebration" && opts && opts.kind && SOUND_RECIPES["weather-" + opts.kind]) soundPlayRecipe("weather-" + opts.kind, opts);
@@ -28208,7 +28537,10 @@ function soundStingerImpl(name, opts) {
 }
 function soundState() {
   const p = soundPrefs();
-  return { ctxCreated: !!sctx, unlocked: !!sctx, voices: sVoices.filter(v => !v.done && v.kind !== "bed" && v.kind !== "layer").length, bed: sBed.key, wantedBed: sBed.wanted, volume: p.volume, muted: p.muted };
+  const layerGain = kind => (sBed.layers[kind] && sBed.layers[kind].gainNode ? sBed.layers[kind].gainNode.gain.value : 0);
+  return { ctxCreated: !!sctx, unlocked: !!sctx, voices: sVoices.filter(v => !v.done && v.kind !== "bed" && v.kind !== "layer").length, bed: sBed.key, wantedBed: sBed.wanted, volume: p.volume, muted: p.muted, musicVolume: p.music, musicPhrase: sBed.phrase,
+    masterGain: sMaster ? sMaster.gain.value : null, sfxBusGain: sSfx ? sSfx.gain.value : null, musicBusGain: sMusic ? sMusic.gain.value : null,
+    layers: { tension: layerGain("tension"), wonder: layerGain("wonder"), rain: layerGain("rain"), wind: layerGain("wind") } };
 }
 function soundVoicesForTest() {
   return sVoices.filter(v => !v.done).map(v => ({ prio: v.prio, kind: v.kind }));
@@ -28218,8 +28550,10 @@ function soundResetForTest() {
   soundStopBed();
   sVoices = []; sRateWin = {}; sBedCache = {};
   sctx = null; sMaster = null; sSfx = null; sMusic = null;
-  sBed = { key: null, wanted: null, nodes: [], layers: {} };
+  sBed = { key: null, wanted: null, nodes: [], layers: {}, phrase: 0, segStart: 0, segDur: 0 };
   soundIdentityMemo = null; soundPlayRng = null;
+  sMusicClock = 0; sWonder = { at: -1e9, strength: 0 };
+  musicPieceCache = {};
 }
 soundBankImpl = { event: soundEventImpl, stinger: soundStingerImpl, setBed: soundSetBedImpl, tick: soundTickImpl,
   resetBed: () => { const w = sBed.wanted; soundStopBed(); if (sctx && w) soundStartBed(w); } };
@@ -28276,6 +28610,14 @@ const SOUND_REGISTRY = {};
   SOUND_REGISTRY["bed:factory"] = { bed: "planetary" };
   SOUND_REGISTRY["bedlayer:rain"] = { layer: "rain" };
   SOUND_REGISTRY["bedlayer:wind"] = { layer: "wind" };
+  /* v34: the compositions and the reactive music layers
+     register under the same law as everything else. */
+  for (const v of MUSIC_VIEWS) SOUND_REGISTRY["music:" + v] = { music: v };
+  SOUND_REGISTRY["music:accelerator"] = { music: "particle" };
+  SOUND_REGISTRY["music:workshop"] = { music: "particle" };
+  SOUND_REGISTRY["music:factory"] = { music: "planetary" };
+  SOUND_REGISTRY["musiclayer:tension"] = { layer: "tension" };
+  SOUND_REGISTRY["musiclayer:wonder"] = { layer: "wonder" };
 })();
 function soundAudit() {
   const types = [];
@@ -28287,6 +28629,8 @@ function soundAudit() {
   for (const k of SOUND_EXTRA_TYPES) types.push(k);
   for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "accelerator", "workshop", "factory", "menu"]) types.push("bed:" + v);
   types.push("bedlayer:rain", "bedlayer:wind");
+  for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "accelerator", "workshop", "factory", "menu"]) types.push("music:" + v);
+  types.push("musiclayer:tension", "musiclayer:wonder");
   const missing = [];
   for (const t of types) {
     const e = SOUND_REGISTRY[t];
@@ -28295,7 +28639,8 @@ function soundAudit() {
       if (e.recipe) ok = !!SOUND_RECIPES[e.recipe];
       else if (e.song) ok = !!SOUND_STINGERS[e.song];
       else if (e.bed) ok = !!SOUND_BED_PROFILES[e.bed];
-      else if (e.layer) ok = e.layer === "rain" || e.layer === "wind";
+      else if (e.music) ok = !!MUSIC_PROFILES[e.music] && !!musicPieceFor(e.music);
+      else if (e.layer) ok = e.layer === "rain" || e.layer === "wind" || e.layer === "tension" || e.layer === "wonder";
       else if (e.silent) ok = typeof e.silent === "string" && e.silent.length > 8;
     }
     if (!ok) missing.push(t);
@@ -28323,6 +28668,14 @@ function soundAudit() {
         const now = !soundPrefs().muted;
         soundSetMuted(now);
         ui.soundMute.textContent = now ? "Unmute" : "Mute";
+      });
+    }
+    if (typeof ui !== "undefined" && ui.soundMusicVol) {
+      ui.soundMusicVol.value = String(Math.round(p.music * 100));
+      if (ui.soundMusicVolVal) ui.soundMusicVolVal.textContent = Math.round(p.music * 100) + "%";
+      ui.soundMusicVol.addEventListener("input", () => {
+        soundSetMusicVolume((+ui.soundMusicVol.value || 0) / 100);
+        if (ui.soundMusicVolVal) ui.soundMusicVolVal.textContent = ui.soundMusicVol.value + "%";
       });
     }
   } catch (e) { /* partial DOM: controls wire on a fuller boot */ }
@@ -28416,5 +28769,15 @@ if (typeof module !== "undefined" && module.exports) {
     getStackScenes: () => stackScenes, getStackLedgers: () => stackLedgers,
     getCurrentStackPlanetId: () => currentStackPlanetId,
     getStackRecent: () => stackRecent.slice()
+  });
+}
+
+/* ----- v34 exports ----- */
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    // Music Pass 2: the composition engine, the layers, the bus
+    MUSIC_VIEWS, MUSIC_PROFILES, MUSIC_WONDER_STINGERS, MUSIC_WONDER_DECAY_S,
+    musicPieceFor, musicPhraseAt, musicSegmentSong, musicLayerSong, musicState, musicSparkleOn,
+    soundSetMusicVolume, soundApplyMusic
   });
 }
