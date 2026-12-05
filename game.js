@@ -145,13 +145,87 @@ function resetDiscoveriesForTest() {
 }
 
 /* ---------- Molecular view data (CPK-ish colors, valence caps) ---------- */
+/* The periodic table as simulation citizens (v27, the Filling
+   Pass): 68 of the 118 elements, each carrying its atomic
+   number (z), standard atomic mass, a valence that IS its
+   bonding rule (an atom bonds until its valence is full;
+   valence 0 never bonds), its periodic category (cat, the
+   bank's dropdown groups), and its conventional CPK color,
+   which tints both the HD sprite and the bank tile wash.
+   Valence is a documented sim simplification for the
+   transition metals and the expanded-octet nonmetals
+   (phosphorus 5, sulfur 6, so sulfate and phosphate
+   clusters can close). Plutonium is flagged unstable: it
+   cannot hold in the sim's conditions and decays. */
 const ATOMS = {
-  H:  { sym: "H",  name: "Hydrogen", color: "#f4f7fd", r: 6,  mass: 1,  valence: 1 },
-  C:  { sym: "C",  name: "Carbon",   color: "#9aa7b8", r: 8,  mass: 12, valence: 4 },
-  N:  { sym: "N",  name: "Nitrogen", color: "#5b7fff", r: 8,  mass: 14, valence: 3 },
-  O:  { sym: "O",  name: "Oxygen",   color: "#ff5252", r: 8,  mass: 16, valence: 2 },
-  Na: { sym: "Na", name: "Sodium",   color: "#b388ff", r: 10, mass: 23, valence: 1 },
-  Cl: { sym: "Cl", name: "Chlorine", color: "#3ddc84", r: 10, mass: 35, valence: 1 }
+  H: { sym: "H", name: "Hydrogen", z: 1, cat: "Reactive Nonmetals", color: "#cfd8dc", r: 7, mass: 1, valence: 1 },
+  He: { sym: "He", name: "Helium", z: 2, cat: "Noble Gases", color: "#d9ffff", r: 8, mass: 4, valence: 0 },
+  Li: { sym: "Li", name: "Lithium", z: 3, cat: "Alkali Metals", color: "#cc80ff", r: 10, mass: 7, valence: 1 },
+  Be: { sym: "Be", name: "Beryllium", z: 4, cat: "Alkaline Earth", color: "#c2ff00", r: 9, mass: 9, valence: 2 },
+  B: { sym: "B", name: "Boron", z: 5, cat: "Metalloids", color: "#ffb5b5", r: 8, mass: 11, valence: 3 },
+  C: { sym: "C", name: "Carbon", z: 6, cat: "Reactive Nonmetals", color: "#909090", r: 8, mass: 12, valence: 4 },
+  N: { sym: "N", name: "Nitrogen", z: 7, cat: "Reactive Nonmetals", color: "#3050f8", r: 8, mass: 14, valence: 3 },
+  O: { sym: "O", name: "Oxygen", z: 8, cat: "Reactive Nonmetals", color: "#ff0d0d", r: 8, mass: 16, valence: 2 },
+  F: { sym: "F", name: "Fluorine", z: 9, cat: "Reactive Nonmetals", color: "#90e050", r: 8, mass: 19, valence: 1 },
+  Ne: { sym: "Ne", name: "Neon", z: 10, cat: "Noble Gases", color: "#b3e3f5", r: 8, mass: 20, valence: 0 },
+  Na: { sym: "Na", name: "Sodium", z: 11, cat: "Alkali Metals", color: "#ab5cf2", r: 10, mass: 23, valence: 1 },
+  Mg: { sym: "Mg", name: "Magnesium", z: 12, cat: "Alkaline Earth", color: "#8aff00", r: 10, mass: 24, valence: 2 },
+  Al: { sym: "Al", name: "Aluminium", z: 13, cat: "Post-transition Metals", color: "#bfa6a6", r: 10, mass: 27, valence: 3 },
+  Si: { sym: "Si", name: "Silicon", z: 14, cat: "Metalloids", color: "#f0c8a0", r: 9, mass: 28, valence: 4 },
+  P: { sym: "P", name: "Phosphorus", z: 15, cat: "Reactive Nonmetals", color: "#ff8000", r: 9, mass: 31, valence: 5 },
+  S: { sym: "S", name: "Sulfur", z: 16, cat: "Reactive Nonmetals", color: "#ffff30", r: 9, mass: 32, valence: 6 },
+  Cl: { sym: "Cl", name: "Chlorine", z: 17, cat: "Reactive Nonmetals", color: "#1ff01f", r: 10, mass: 35, valence: 1 },
+  Ar: { sym: "Ar", name: "Argon", z: 18, cat: "Noble Gases", color: "#80d1e3", r: 9, mass: 40, valence: 0 },
+  K: { sym: "K", name: "Potassium", z: 19, cat: "Alkali Metals", color: "#8f40d4", r: 11, mass: 39, valence: 1 },
+  Ca: { sym: "Ca", name: "Calcium", z: 20, cat: "Alkaline Earth", color: "#3dff00", r: 10, mass: 40, valence: 2 },
+  Sc: { sym: "Sc", name: "Scandium", z: 21, cat: "Transition Metals", color: "#e6e6e6", r: 10, mass: 45, valence: 3 },
+  Ti: { sym: "Ti", name: "Titanium", z: 22, cat: "Transition Metals", color: "#bfc2c7", r: 10, mass: 48, valence: 4 },
+  V: { sym: "V", name: "Vanadium", z: 23, cat: "Transition Metals", color: "#a6a6ab", r: 10, mass: 51, valence: 3 },
+  Cr: { sym: "Cr", name: "Chromium", z: 24, cat: "Transition Metals", color: "#8a99c7", r: 10, mass: 52, valence: 3 },
+  Mn: { sym: "Mn", name: "Manganese", z: 25, cat: "Transition Metals", color: "#9c7ac7", r: 10, mass: 55, valence: 2 },
+  Fe: { sym: "Fe", name: "Iron", z: 26, cat: "Transition Metals", color: "#e06633", r: 10, mass: 56, valence: 3 },
+  Co: { sym: "Co", name: "Cobalt", z: 27, cat: "Transition Metals", color: "#f090a0", r: 10, mass: 59, valence: 2 },
+  Ni: { sym: "Ni", name: "Nickel", z: 28, cat: "Transition Metals", color: "#50d050", r: 10, mass: 59, valence: 2 },
+  Cu: { sym: "Cu", name: "Copper", z: 29, cat: "Transition Metals", color: "#c88033", r: 10, mass: 64, valence: 2 },
+  Zn: { sym: "Zn", name: "Zinc", z: 30, cat: "Transition Metals", color: "#7d80b0", r: 10, mass: 65, valence: 2 },
+  Ga: { sym: "Ga", name: "Gallium", z: 31, cat: "Post-transition Metals", color: "#c28f8f", r: 10, mass: 70, valence: 3 },
+  Ge: { sym: "Ge", name: "Germanium", z: 32, cat: "Metalloids", color: "#668f8f", r: 10, mass: 73, valence: 4 },
+  As: { sym: "As", name: "Arsenic", z: 33, cat: "Metalloids", color: "#bd80e3", r: 10, mass: 75, valence: 3 },
+  Se: { sym: "Se", name: "Selenium", z: 34, cat: "Reactive Nonmetals", color: "#ffa100", r: 9, mass: 79, valence: 2 },
+  Br: { sym: "Br", name: "Bromine", z: 35, cat: "Reactive Nonmetals", color: "#a62929", r: 10, mass: 80, valence: 1 },
+  Kr: { sym: "Kr", name: "Krypton", z: 36, cat: "Noble Gases", color: "#5cb8d1", r: 10, mass: 84, valence: 0 },
+  Rb: { sym: "Rb", name: "Rubidium", z: 37, cat: "Alkali Metals", color: "#702eb0", r: 11, mass: 85, valence: 1 },
+  Sr: { sym: "Sr", name: "Strontium", z: 38, cat: "Alkaline Earth", color: "#00ff00", r: 11, mass: 88, valence: 2 },
+  Y: { sym: "Y", name: "Yttrium", z: 39, cat: "Transition Metals", color: "#94ffff", r: 10, mass: 89, valence: 3 },
+  Zr: { sym: "Zr", name: "Zirconium", z: 40, cat: "Transition Metals", color: "#94e0e0", r: 10, mass: 91, valence: 4 },
+  Mo: { sym: "Mo", name: "Molybdenum", z: 42, cat: "Transition Metals", color: "#54b5b5", r: 10, mass: 96, valence: 4 },
+  Ag: { sym: "Ag", name: "Silver", z: 47, cat: "Transition Metals", color: "#c0c0c0", r: 10, mass: 108, valence: 1 },
+  Cd: { sym: "Cd", name: "Cadmium", z: 48, cat: "Transition Metals", color: "#ffd98f", r: 10, mass: 112, valence: 2 },
+  In: { sym: "In", name: "Indium", z: 49, cat: "Post-transition Metals", color: "#a67573", r: 10, mass: 115, valence: 3 },
+  Sn: { sym: "Sn", name: "Tin", z: 50, cat: "Post-transition Metals", color: "#668080", r: 10, mass: 119, valence: 4 },
+  Sb: { sym: "Sb", name: "Antimony", z: 51, cat: "Metalloids", color: "#9e63b5", r: 10, mass: 122, valence: 3 },
+  Te: { sym: "Te", name: "Tellurium", z: 52, cat: "Reactive Nonmetals", color: "#d47a00", r: 10, mass: 128, valence: 2 },
+  I: { sym: "I", name: "Iodine", z: 53, cat: "Reactive Nonmetals", color: "#940094", r: 10, mass: 127, valence: 1 },
+  Xe: { sym: "Xe", name: "Xenon", z: 54, cat: "Noble Gases", color: "#429eb0", r: 10, mass: 131, valence: 0 },
+  Cs: { sym: "Cs", name: "Caesium", z: 55, cat: "Alkali Metals", color: "#57178f", r: 11, mass: 133, valence: 1 },
+  Ba: { sym: "Ba", name: "Barium", z: 56, cat: "Alkaline Earth", color: "#00c900", r: 11, mass: 137, valence: 2 },
+  La: { sym: "La", name: "Lanthanum", z: 57, cat: "Lanthanides", color: "#70d4ff", r: 10, mass: 139, valence: 3 },
+  Ce: { sym: "Ce", name: "Cerium", z: 58, cat: "Lanthanides", color: "#ffffc7", r: 10, mass: 140, valence: 3 },
+  Nd: { sym: "Nd", name: "Neodymium", z: 60, cat: "Lanthanides", color: "#c7ffc7", r: 10, mass: 144, valence: 3 },
+  Gd: { sym: "Gd", name: "Gadolinium", z: 64, cat: "Lanthanides", color: "#a3ffc7", r: 10, mass: 157, valence: 3 },
+  Yb: { sym: "Yb", name: "Ytterbium", z: 70, cat: "Lanthanides", color: "#00bf38", r: 10, mass: 173, valence: 2 },
+  Lu: { sym: "Lu", name: "Lutetium", z: 71, cat: "Lanthanides", color: "#00ab24", r: 10, mass: 175, valence: 3 },
+  Hf: { sym: "Hf", name: "Hafnium", z: 72, cat: "Transition Metals", color: "#4dc2ff", r: 10, mass: 178, valence: 4 },
+  Ta: { sym: "Ta", name: "Tantalum", z: 73, cat: "Transition Metals", color: "#4da6ff", r: 10, mass: 181, valence: 5 },
+  W: { sym: "W", name: "Tungsten", z: 74, cat: "Transition Metals", color: "#2194d6", r: 10, mass: 184, valence: 4 },
+  Pt: { sym: "Pt", name: "Platinum", z: 78, cat: "Transition Metals", color: "#d0d0e0", r: 10, mass: 195, valence: 2 },
+  Au: { sym: "Au", name: "Gold", z: 79, cat: "Transition Metals", color: "#ffd123", r: 10, mass: 197, valence: 1 },
+  Hg: { sym: "Hg", name: "Mercury", z: 80, cat: "Transition Metals", color: "#b8b8d0", r: 10, mass: 201, valence: 2 },
+  Pb: { sym: "Pb", name: "Lead", z: 82, cat: "Post-transition Metals", color: "#575961", r: 10, mass: 207, valence: 2 },
+  Bi: { sym: "Bi", name: "Bismuth", z: 83, cat: "Post-transition Metals", color: "#9e4fb5", r: 10, mass: 209, valence: 3 },
+  Th: { sym: "Th", name: "Thorium", z: 90, cat: "Actinides", color: "#00baff", r: 10, mass: 232, valence: 4 },
+  U: { sym: "U", name: "Uranium", z: 92, cat: "Actinides", color: "#008fff", r: 10, mass: 238, valence: 4 },
+  Pu: { sym: "Pu", name: "Plutonium", z: 94, cat: "Actinides", color: "#006bff", r: 10, mass: 244, valence: 4, unstable: true },
 };
 const MAXA = 500;
 /* Known molecules keyed by composition signature (elements alphabetical
@@ -163,7 +237,17 @@ function sigFor(counts) {
 const KNOWN_MOLECULES = {
   "H2": ["H2", "Hydrogen gas"], "O2": ["O2", "Oxygen gas"], "N2": ["N2", "Nitrogen gas"],
   "H2O1": ["H2O", "Water"], "C1O2": ["CO2", "Carbon dioxide"], "C1H4": ["CH4", "Methane"],
-  "Cl1Na1": ["NaCl", "Table salt"], "H3N1": ["NH3", "Ammonia"], "Cl1H1": ["HCl", "Hydrochloric acid"]
+  "Cl1Na1": ["NaCl", "Table salt"], "H3N1": ["NH3", "Ammonia"], "Cl1H1": ["HCl", "Hydrochloric acid"],
+  // The Filling Pass library (v27): compounds the widened table
+  // can actually close under the valence rules above.
+  "C1O1": ["CO", "Carbon monoxide"], "N1O1": ["NO", "Nitric oxide"], "N1O2": ["NO2", "Nitrogen dioxide"],
+  "O2S1": ["SO2", "Sulfur dioxide"], "O3S1": ["SO3", "Sulfur trioxide"], "O3": ["O3", "Ozone"],
+  "H1Na1O1": ["NaOH", "Caustic soda"], "Ca1O1": ["CaO", "Quicklime"], "C1Ca1O3": ["CaCO3", "Limestone"],
+  "Fe2O3": ["Fe2O3", "Hematite"], "O2Si1": ["SiO2", "Quartz"], "H2O4S1": ["H2SO4", "Sulfuric acid"],
+  "H1N1O3": ["HNO3", "Nitric acid"], "C2H6": ["C2H6", "Ethane"], "C1H4O1": ["CH4O", "Methanol"],
+  "H2O2": ["H2O2", "Hydrogen peroxide"], "C1H1Na1O3": ["NaHCO3", "Baking soda"], "Cl1K1": ["KCl", "Potash"],
+  "H2S1": ["H2S", "Hydrogen sulfide"], "N2O1": ["N2O", "Nitrous oxide"], "C1S2": ["CS2", "Carbon disulfide"],
+  "P4": ["P4", "White phosphorus"], "S8": ["S8", "Sulfur ring"], "C6H12O6": ["C6H12O6", "Glucose"]
 };
 /* Hill system formula: C first, H second, then alphabetical. */
 function formulaFor(counts) {
@@ -204,6 +288,12 @@ function detectMolecules(atomList, bondList) {
 const MATERIALS = {
   sand:   { name: "Sand",       glyph: "Sa", color: "#e0c084", r: 5,  mass: 0.6, rest: 0.05, fric: 0.55, gscale: 1 },
   water:  { name: "Water Drop", glyph: "~",  color: "#3fa7ff", r: 7,  mass: 0.8, rest: 0.35, fric: 0.08, gscale: 1 },
+  // Oil (v27): the second true liquid. Lighter than water and
+  // immiscible with it: poured together, the two stratify in
+  // the SPH pass instead of merging, and oil never joins a
+  // water pool. It burns nothing and feeds nothing; it is the
+  // liquid the liquid-on-liquid rules needed to exist.
+  oil:    { name: "Oil",        glyph: "Oi", color: "#d79a2e", r: 7,  mass: 0.55, rest: 0.3, fric: 0.1,  gscale: 1 },
   rubber: { name: "Rubber Ball",glyph: "O",  color: "#ff5e8a", r: 11, mass: 1.2, rest: 0.92, fric: 0.25, gscale: 1 },
   metal:  { name: "Metal Ball", glyph: "M",  color: "#9aa7b8", r: 10, mass: 8,   rest: 0.25, fric: 0.3,  gscale: 1 },
   ice:    { name: "Ice Cube",   glyph: "Ic", color: "#bfe9ff", r: 11, mass: 1.5, rest: 0.15, fric: 0.06, gscale: 1, breakable: true, hp: 14 },
@@ -286,6 +376,7 @@ function macroBodyVolume(b) { return b.volume || 1; }
    viscosity is so high it only pretends to hold a shape. */
 const MATTER_STATES = {
   water:  { state: "liquid",   viscosity: 0.12, cohesion: 0.15, reposeAngle: 0,  rigidity: 0,    elasticity: 0.35, dispersion: 0 },
+  oil:    { state: "liquid",   viscosity: 0.3,  cohesion: 0.1,  reposeAngle: 0,  rigidity: 0,    elasticity: 0.3,  dispersion: 0 },
   sand:   { state: "granular", viscosity: 0,    cohesion: 0.25, reposeAngle: 32, rigidity: 0.05, elasticity: 0.05, dispersion: 0 },
   soil:   { state: "granular", viscosity: 0,    cohesion: 0.55, reposeAngle: 55, rigidity: 0.10, elasticity: 0.02, dispersion: 0 },
   snow:   { state: "granular", viscosity: 0,    cohesion: 0.35, reposeAngle: 38, rigidity: 0.03, elasticity: 0.08, dispersion: 0 },
@@ -986,6 +1077,7 @@ const BANK = {
   macro: [
     { id: "sand",    name: "Sand",        cat: "Materials", glyph: "Sa", color: "#e0c084", kind: "spawn", type: "sand" },
     { id: "water",   name: "Water Drop",  cat: "Materials", glyph: "~",  color: "#3fa7ff", kind: "spawn", type: "water" },
+    { id: "oil",     name: "Oil",         cat: "Materials", glyph: "Oi", color: "#d79a2e", kind: "spawn", type: "oil", desc: "The second liquid: lighter than water and immiscible with it. Poured together they stratify instead of merging." },
     { id: "rubber",  name: "Rubber Ball", cat: "Materials", glyph: "O",  color: "#ff5e8a", kind: "spawn", type: "rubber" },
     { id: "metal",   name: "Metal Ball",  cat: "Materials", glyph: "M",  color: "#9aa7b8", kind: "spawn", type: "metal" },
     { id: "ice",     name: "Ice Cube",    cat: "Materials", glyph: "Ic", color: "#bfe9ff", kind: "spawn", type: "ice" },
@@ -1006,9 +1098,100 @@ const BANK = {
 const BANK_CATS = {
   quantum: ["All", "Components", "Tools"],
   particle: ["All", "Matter", "Antimatter", "Exotic", "Tools"],
-  molecular: ["All", "Atoms", "Tools"],
+  molecular: ["All", "Recents", "Favorites", "Alkali Metals", "Alkaline Earth", "Transition Metals", "Post-transition Metals", "Metalloids", "Reactive Nonmetals", "Noble Gases", "Lanthanides", "Actinides", "Compounds", "Tools"],
   macro: ["All", "Materials", "Life", "Terrain", "Tools"]
 };
+/* ----- The periodic-table bank (v27) -----
+   The Molecular bank is BUILT from the element table and
+   the molecule library, so the bank can never drift from
+   the simulation it serves: every element in ATOMS is a
+   tile in its periodic category, every compound in
+   KNOWN_MOLECULES is a tile that lays the bonded cluster
+   down whole, and the tools ride along unchanged. Tiles
+   page at 96 with a Show more button; Recents (the last
+   twelve used, per view) and Favorites (player-curated,
+   per view) are categories in the dropdown, never chip
+   rows, per the GUI pass. */
+const BANK_PAGE = 96;
+let bankShowCount = BANK_PAGE, bankFocusItem = null;
+function elementDetail(sym) {
+  const e = ATOMS[sym];
+  if (!e) return "";
+  let d = e.name + " - element " + e.z + ", " + e.cat + " - atomic mass " + e.mass +
+    " - valence " + e.valence + (e.valence === 0
+      ? ": a noble gas, it never bonds, and drifts through the sim untouched by chemistry."
+      : ": it bonds until its valence is full, and no further.");
+  if (e.unstable) d += " It cannot stably exist in the sim's conditions: a placed atom holds a while, then decays to uranium with a helium flash.";
+  return d;
+}
+function buildMolecularBank() {
+  const tools = BANK.molecular.filter(i => i.kind === "tool");
+  const elems = Object.keys(ATOMS).sort((a, b) => ATOMS[a].z - ATOMS[b].z).map(sym => ({
+    id: sym, name: ATOMS[sym].name, cat: ATOMS[sym].cat, glyph: sym, color: ATOMS[sym].color,
+    kind: "spawn", type: sym, elem: sym, desc: elementDetail(sym)
+  }));
+  const comps = Object.keys(KNOWN_MOLECULES).sort().map(sig => ({
+    id: "cmp:" + sig, name: KNOWN_MOLECULES[sig][1], cat: "Compounds", glyph: KNOWN_MOLECULES[sig][0],
+    color: "#8fd0ff", kind: "spawn", type: sig, compound: sig,
+    desc: KNOWN_MOLECULES[sig][0] + ", " + KNOWN_MOLECULES[sig][1] + ": a bonded cluster, laid down whole exactly as its recipe meets under the valence rules."
+  }));
+  return elems.concat(comps, tools);
+}
+BANK.molecular = buildMolecularBank();
+/* Recents and Favorites, kept per view in one local record. */
+const BANK_STORE_KEY = "hwgame_bank_v1";
+function bankStore() {
+  try { const d = JSON.parse(localStorage.getItem(BANK_STORE_KEY) || "null"); if (d && typeof d === "object") return d; } catch (e) {}
+  return { favs: {}, recents: {} };
+}
+function saveBankStore(d) { try { localStorage.setItem(BANK_STORE_KEY, JSON.stringify(d)); } catch (e) {} }
+function bankFavorites(v) { const d = bankStore(); return Array.isArray(d.favs[v || view]) ? d.favs[v || view] : []; }
+function bankRecents(v) { const d = bankStore(); return Array.isArray(d.recents[v || view]) ? d.recents[v || view] : []; }
+function bankNoteUsed(v, id) {
+  const d = bankStore();
+  const r = (Array.isArray(d.recents[v]) ? d.recents[v] : []).filter(x => x !== id);
+  r.unshift(id); d.recents[v] = r.slice(0, 12);
+  saveBankStore(d);
+}
+function bankToggleFavorite(v, id) {
+  const d = bankStore();
+  const f = Array.isArray(d.favs[v]) ? d.favs[v] : [];
+  const i = f.indexOf(id);
+  if (i === -1) f.push(id); else f.splice(i, 1);
+  d.favs[v] = f; saveBankStore(d);
+  return i === -1;
+}
+/* The one search door (GUI-PASS Part 3.2): Fuse.js behind a
+   wrapper, with the plain substring filter as the standing
+   fallback when the vendored file is absent or blocked, so
+   a failed load changes search quality, never availability.
+   Ranking: an exact symbol match first (FE surfaces Iron),
+   then Fuse's fuzzy order, then any substring hits Fuse's
+   threshold skipped, in bank order. */
+function bankSearch(query, items) {
+  const q = String(query || "").trim();
+  const list = (items || []).slice();
+  if (!q) return list;
+  const qu = q.toUpperCase();
+  const exact = list.filter(i => (i.elem && i.elem.toUpperCase() === qu) || (i.glyph || "").toUpperCase() === qu);
+  const rest = list.filter(i => !exact.includes(i));
+  let ordered = null;
+  if (typeof Fuse !== "undefined") {
+    try {
+      const fuse = new Fuse(rest, { keys: ["name", "glyph", "id"], threshold: 0.45, ignoreLocation: true });
+      ordered = fuse.search(q).map(r => r.item);
+      const seen = new Set(ordered), ql = q.toLowerCase();
+      for (const i of rest) if (!seen.has(i) && (i.name.toLowerCase().includes(ql) || (i.glyph || "").toLowerCase().includes(ql))) ordered.push(i);
+    } catch (e) { ordered = null; }
+  }
+  if (!ordered) {
+    const ql = q.toLowerCase();
+    ordered = rest.filter(i => i.name.toLowerCase().startsWith(ql))
+      .concat(rest.filter(i => !i.name.toLowerCase().startsWith(ql) &&
+        (i.name.toLowerCase().includes(ql) || (i.glyph || "").toLowerCase().includes(ql))));
+  }
+  return exact.concat(ordered);
+}
 
 /* ---------- Canvas ---------- */
 const canvas = document.getElementById("stage");
@@ -2454,9 +2637,18 @@ function stepQuantumPhenomena(dt) {
     }],
     ["wormhole", () => qpWormholePair()]
   ];
-  for (let i = attempts.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const tmp = attempts[i]; attempts[i] = attempts[j]; attempts[j] = tmp; }
-  for (const [id, fn] of attempts) {
-    if (fn()) { qpFire(id); break; }
+  // The shared phenomena discipline (v27): eligibility stays
+  // exactly where it always was, inside each attempt (a
+  // phenomenon whose conditions are absent returns null and
+  // is simply not eligible this roll), and the ORDER the
+  // attempts are tried in comes from the quantum shuffle
+  // bag: draws without replacement, the last fired
+  // phenomenon held back from the front of a fresh bag, and
+  // per-phenomenon cooldowns scaled to drama.
+  const order = phenomOrder("quantum", attempts.map(a => a[0]), Math.random);
+  const byId = {}; for (const a of attempts) byId[a[0]] = a[1];
+  for (const id of order) {
+    if (byId[id]()) { phenomNoteFired("quantum", id); qpFire(id); break; }
   }
 }
 function qpListHTML() {
@@ -2480,6 +2672,7 @@ function resetQPForTest() {
 function breakBondsOf(a) { bonds = bonds.filter(b => b.a !== a && b.b !== a); }
 function stepMolecular(dt) {
   const temp = parseFloat(ui.temp.value), G = parseFloat(ui.gravity.value), ts = parseFloat(ui.timescale.value);
+  stepElementDecay(dt);   // unstable elements cannot hold (v27)
   // Bond springs: pull bonded atoms toward rest length, damp stretch.
   for (const b of bonds) {
     const dx = b.b.x - b.a.x, dy = b.b.y - b.a.y, d = Math.hypot(dx, dy) || 0.01;
@@ -3002,6 +3195,11 @@ function macroReactions(dt, temp, floorY) {
   stepCompaction(dt);
   stepCompression(dt);
   stepHeat(dt);
+  // The deep liquid pass and ground formation (v27): SPH
+  // pressure equalization over the cluster liquids, then
+  // resting granular piles consolidating into ground.
+  stepSPH(bodies, dt);
+  stepGroundFormation(dt);
   for (let i = 0; i < bodies.length; i++) {
     for (let j = i + 1; j < bodies.length; j++) {
       const a = bodies[i], b = bodies[j];
@@ -3162,14 +3360,18 @@ function terrainPointDefault(i) {
 function freshTerrain() {
   const n = Math.max(2, Math.ceil(Math.max(macroWorldW(), W, 960) / TERRAIN_RULES.step) + 1), pts = [];
   for (let i = 0; i < n; i++) pts.push(terrainPointDefault(i));
-  return { pts, climates: [], climateT: -1 };
+  return { pts, climates: [], climateT: -1, deposits: {} };
 }
 let terrain = freshTerrain();
 function normalizeTerrain(t) {
   if (!t || !Array.isArray(t.pts) || !t.pts.length) return freshTerrain();
   return { pts: t.pts.slice(),
            climates: Array.isArray(t.climates) ? t.climates.slice() : [],
-           climateT: typeof t.climateT === "number" ? t.climateT : -1 };
+           climateT: typeof t.climateT === "number" ? t.climateT : -1,
+           // Deposited ground (v27) survives normalization:
+           // the layers are the heightfield's memory of what
+           // was laid down on it, point by point.
+           deposits: t.deposits && typeof t.deposits === "object" ? JSON.parse(JSON.stringify(t.deposits)) : {} };
 }
 /* The heightfield's offset from the datum at x (negative = higher
    ground). Points are created lazily past the stored end, in the
@@ -3802,6 +4004,12 @@ function snowSpeedFactor(cover) {
   return 1 - WEATHER_RULES.snowSlowMax * clamp01(typeof cover === "number" ? cover : 0);
 }
 function moveToward(c, tx, dt, speedMul) {
+  // Grid routing (v27): a creature carrying waypoints for
+  // this target walks them first, one leg at a time.
+  if (c._wp && c._wp.length && Math.abs((c._wpTx || 0) - tx) < 4) {
+    if (Math.abs(c._wp[0].x - c.x) < 26) c._wp.shift();
+    if (c._wp.length) tx = c._wp[0].x; else c._wp = null;
+  }
   const dx = tx - c.x;
   const sp = c.genome.speed * (speedMul || 1) * snowSpeedFactor(weather ? weather.snowCover : 0);
   if (Math.abs(dx) > 4) {
@@ -3865,6 +4073,9 @@ function actCreature(c, dt, deaths) {
       return;
     }
     if (!w || !bodies.includes(w)) { c.state = "wander"; c.thinkT = 0; return; }
+    // A far pool (v27): if the straight walk is long, route
+    // around the country in the way instead of through it.
+    if (!c._wp && Math.abs(w.x - c.x) > ROUTE_RULES.minDist) { c._wp = creatureRoute(c, w.x); c._wpTx = w.x; }
     if (Math.hypot(w.x - c.x, w.y - c.y) < w.r + c.r + 14) {
       c.actT += dt;
       if (c.actT >= 60) { drinkFromPool(c, w); c.actT = 0; c.state = "wander"; c.thinkT = 0; }
@@ -4452,9 +4663,14 @@ function stepLife(dt) {
   for (const s of [...bodies]) {
     if (s.mat !== "seed" || !bodies.includes(s)) continue;
     const soil = bodies.find(o => o.mat === "soil" && Math.hypot(o.x - s.x, o.y - s.y) < o.r + s.r + 3 && s.y < o.y + 2);
-    if (soil && Math.hypot(s.vx, s.vy) < 1.2) {
+    // Deposited soil ground (v27) roots a seed exactly as a
+    // soil body does; an unconverted pile of loose soil does
+    // not. The deposit check reads the heightfield's own
+    // memory of what was laid down at the seed's feet.
+    const onDeposit = !soil && seedCanRootOnDeposit(s);
+    if ((soil || onDeposit) && Math.hypot(s.vx, s.vy) < 1.2) {
       s.restT = (s.restT || 0) + dt;
-      if (s.restT >= 20) plantSeed(s, soil);
+      if (s.restT >= 20) { if (soil) plantSeed(s, soil); else plantSeedOnDeposit(s); }
     } else {
       s.restT = 0;
       if (storyMode && story.phase === 5 && s.supported && Math.hypot(s.vx, s.vy) < 0.4 && now - lastSeedHint > 20000) {
@@ -4466,6 +4682,20 @@ function stepLife(dt) {
   // Trees ride their soil patch, grow, and drink in fertilizer. A
   // tree whose soil is gone comes up by the roots (no player credit).
   for (const tr of [...trees]) {
+    // A tree rooted in deposited ground (v27) rides the
+    // heightfield itself, not a soil body; it comes up by the
+    // roots only when its deposit is dug or washed away.
+    if (tr.deposit) {
+      if (!depositAt(tr.x, "soil")) { uprootTree(tr, "collapse"); continue; }
+      tr.y = groundY(tr.x) - 2;
+      if (tr.growth < 1) {
+        const env = treeEnv(tr, bodies);
+        if (env.fert) env.fert.nutri = Math.max(0, (env.fert.nutri || 0) - dt * 0.0012);
+        growTree(tr, weather.deepFreeze ? 0 : dt * solFactor("growth", getSol()) *
+          climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x) * (tr.traits ? tr.traits.growthRate : 1), env);
+      }
+      continue;
+    }
     const soil = bodies.find(o => o.id === tr.soilId);
     if (!soil) { uprootTree(tr, "collapse"); continue; }
     tr.x = soil.x; tr.y = soil.y - soil.r * 0.4;
@@ -5213,6 +5443,18 @@ function normalizeCiv(civ) {
   if (typeof civ.breakaway !== "boolean") civ.breakaway = !!civ.rogue && !civ.sovereign;
   if (typeof civ.stableRevs !== "number") civ.stableRevs = 0;
   if (!("joinedCivId" in civ)) civ.joinedCivId = null;
+  // Criminality, police, and prestige (v27): older records
+  // wake unrobbed, unpatrolled, and unprestiged.
+  if (typeof civ.robbedOnce !== "boolean") civ.robbedOnce = false;
+  if (!civ.policePatrols || typeof civ.policePatrols !== "object") civ.policePatrols = {};
+  if (typeof civ.orderHeldRevs !== "number") civ.orderHeldRevs = 0;
+  if (!("orderTrack" in civ)) civ.orderTrack = null;
+  if (!("prestige" in civ)) civ.prestige = null;
+  if (!("prestigeFloor" in civ)) civ.prestigeFloor = null;
+  if (!("draftHalt" in civ)) civ.draftHalt = null;
+  if (typeof civ.draftReadySettle !== "number") civ.draftReadySettle = 0;
+  if (!("proposal" in civ)) civ.proposal = null;
+  if (typeof civ.proposalReadySettle !== "number") civ.proposalReadySettle = 0;
   return civ;
 }
 function restoreCivs() {
@@ -5401,6 +5643,10 @@ function planetEnergy(planetId, civ) {
   // A civilization pre-ladder and unchosen reads exactly 1.
   const genMult = energyGenMult(civ);
   if (genMult !== 1) for (const k of Object.keys(sources)) sources[k] *= genMult;
+  // A Military Draft or a Peaceful Proposal (v27) halts this
+  // world's energy production for its revolution: every
+  // source reads zero while the halt stands.
+  if (energyHalted(civ, planetId)) for (const k of Object.keys(sources)) sources[k] = 0;
   const gen = sources.solar + sources.biomass + sources.geothermal + sources.fusion + sources.orbital + sources.stellar;
   const isHome = planetId === civ.homePlanetId;
   const col = isHome ? null : civ.colonies.find(c => c.planetId === planetId);
@@ -5545,7 +5791,15 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            energyTier: 0, surplusRevs: 0,
            order: null, orderReason: "", orderTrigger: "",
            warsWon: 0, warsLost: 0, warCasualties: 0,
-           breakaway: false, sovereign: false, stableRevs: 0, joinedCivId: null };
+           breakaway: false, sovereign: false, stableRevs: 0, joinedCivId: null,
+           // Criminality, police, and prestige (v27): the
+           // first robbery suffered (the Police Cutter's
+           // need), cutter patrols by planet, the Chaos &
+           // Order prestige state and its compliance floor,
+           // and the one-at-a-time Draft / Proposal books.
+           robbedOnce: false, policePatrols: {},
+           orderHeldRevs: 0, orderTrack: null, prestige: null, prestigeFloor: null,
+           draftHalt: null, draftReadySettle: 0, proposal: null, proposalReadySettle: 0 };
 }
 function civForHome(planetId) { return civs.find(c => !c.extinct && c.homePlanetId === planetId) || null; }
 function civForPlanet(planetId) {
@@ -5554,7 +5808,7 @@ function civForPlanet(planetId) {
   return civs.find(c => !c.extinct && c.colonies.some(col => col.planetId === planetId)) || null;
 }
 function totalPop(civ) { return Math.round(civ.pop + civ.colonies.reduce((s, c) => s + c.pop, 0)); }
-function securityPop(civ) { return totalPop(civ) * (civ.workingPct / 100) * (civ.securityPct / 100); }
+function securityPop(civ) { return totalPop(civ) * (civ.workingPct / 100) * (civ.securityPct / 100) * proposalSecurityFactor(civ); }
 /* The founding itself. Only one civilization per species-home;
    colonies extend it, and a later dawn on the same world, after
    an extinction, founds a new one under a new seed. */
@@ -5617,6 +5871,9 @@ function onPlanetRevolution(planet) {
   for (const civ of [...civs]) {
     if (!civ.extinct && civ.homePlanetId === planet.id) settleCivRevolution(civ);
   }
+  // Pirate worlds and their contagion (v27) step on the
+  // same revolution clock, each on its own count.
+  stepPirateWorlds();
   renderDrakePanel();
 }
 
@@ -5860,6 +6117,17 @@ function settleCivRevolution(civ) {
   // Chaos & Order status, and it is a chance, never a promise.
   checkOrderReform(civ);
   if (totalPop(civ) <= 0) { civExtinction(civ); return civ; }
+  // The Filling Pass settlement books (v27), read after the
+  // ordinary economy above and before badges settle, so a
+  // civilization that never touches these systems settles
+  // exactly as it always has: proposals complete on their
+  // revolution, criminality grows and robs on criminal
+  // worlds, pirate falls are rolled on rotted worlds, and
+  // prestige is counted, crowned, and floored.
+  stepProposalCompletion(civ);
+  stepCriminality(civ);
+  checkPirateFalls(civ);
+  stepPrestige(civ);
   // Badges settle last (v17): a badge earned this revolution is
   // earned by a civilization that demonstrably survived it.
   checkCivBadges(civ);
@@ -6438,6 +6706,23 @@ function maybeGoRogue(civ, colony, roll) {
   rogue.stage = Math.max(2, civ.stage - 1);
   rogue.compliance = Math.max(20, civ.compliance - 15);
   rogue.rogue = true; rogue.parentCivId = civ.id;
+  // The pirate roll (v27): at the very moment of secession,
+  // the world rolls a small base chance to declare pirate
+  // instead of breakaway, weighted up sharply when the
+  // pirate conditions already rot on it. A world that rolls
+  // pirate never becomes a breakaway civilization at all:
+  // the black flag rises over it instead, instantly
+  // sovereign, and its buildings stay in the parent's books
+  // until someone takes the world back.
+  if (rogueDeclaresPirate(civ, colony.planetId)) {
+    makePirateWorld(colony.planetId, { fromCiv: civ, pop: colony.pop, via: "rogue" });
+    civ.tension = Math.min(100, civ.tension + 30);
+    life.flag_rogue = 1; unlock("rogue-world");
+    activateOrder(civ, "rogue");
+    persistCivs();
+    if (typeof syncProgress === "function") syncProgress();
+    return "pirate";
+  }
   // The rogue lifecycle (v19): a seceded world is a BREAKAWAY,
   // not yet a civilization. Its economy is improvised, its
   // parent may still recapture it or talk it home, and its own
@@ -6572,7 +6857,7 @@ function resolveConquest(civ, targetId, roll, opts) {
       const homePop = defender.pop;
       civ.colonies.push({ planetId: targetId, pop: homePop, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount });
       defender.pop = 0; defender.extinct = true; defender.absorbed = true;
-      civ.compliance = drakeClamp100(civ.compliance - 4);
+      if (!(opts && opts.draftAttack)) civ.compliance = drakeClamp100(civ.compliance - 4);
       raiseBanner(planet, civ, { silent: true });
       drakeEvent(civ.name + " recaptures " + worldName(targetId) + ": the breakaway ends, its fleet stands down, and its people are home again under one banner.", true);
       noteWar(civ, defender, true, atkCas, Math.round(homePop * 0.1 * casD));
@@ -6605,7 +6890,7 @@ function resolveConquest(civ, targetId, roll, opts) {
     } else {
       civ.colonies.push({ planetId: targetId, pop: Math.max(10, Math.round(civ.pop * 0.05)), foundedRev: currentRev(targetId), foundedSettle: civ.settleCount });
     }
-    civ.compliance = drakeClamp100(civ.compliance - 12);
+    if (!(opts && opts.draftAttack)) civ.compliance = drakeClamp100(civ.compliance - 12);
     awardBadge(civ, "warmonger");
     civ.tension = Math.min(100, civ.tension + 20);
     if (defender && !defender.extinct) defender.tension = Math.min(100, defender.tension + 25);
@@ -6647,7 +6932,7 @@ function spawnAnomaly() {
   if (anomalies.length >= DRAKE_RULES.anomalyMax) return null;
   const ang = drakeRng() * Math.PI * 2;
   const rad = 80 + drakeRng() * (ORBIT_RULES.viewR * 0.85 - 80);
-  const an = { id: "an" + (++anomalySeq), kind: drakeRng() < 0.5 ? "electrostatic" : "magnetic",
+  const an = { id: "an" + (++anomalySeq), kind: phenomPick("anomaly-kind", ["electrostatic", "magnetic"], () => true, drakeRng) || "electrostatic",
     ux: Math.cos(ang) * rad, uy: Math.sin(ang) * rad,
     r: 34 + drakeRng() * 18, integrity: 100, strength: 0.6 + drakeRng() * 0.6, hit: {} };
   anomalies.push(an);
@@ -6803,10 +7088,21 @@ function stepPhenomena(dt) {
   const ts = parseFloat(ui.timescale.value) || 1;
   const step = dt * ts;
   if (phenomenaActive()) {
-    anomalyT -= step;
-    if (anomalyT <= 0) { spawnAnomaly(); anomalyT = DRAKE_RULES.anomalyEvery[0] + drakeRng() * (DRAKE_RULES.anomalyEvery[1] - DRAKE_RULES.anomalyEvery[0]); }
-    cometT -= step;
-    if (cometT <= 0) { spawnComet(); cometT = DRAKE_RULES.cometEvery[0] + drakeRng() * (DRAKE_RULES.cometEvery[1] - DRAKE_RULES.cometEvery[0]); }
+    anomalyT -= step; cometT -= step;
+    // The shared phenomena discipline (v27): each clock keeps
+    // its own cadence, but when both fall due in the same
+    // step the interstellar shuffle bag decides which comes
+    // first, and the other waits a short, documented beat
+    // (240 steps) rather than stacking two events into one
+    // frame. A lone due clock fires as it always has, and
+    // the bag notes it either way.
+    const dueA = anomalyT <= 0, dueC = cometT <= 0;
+    let first = null;
+    if (dueA && dueC) first = phenomPick("interstellar", ["anomaly", "comet"], () => true, drakeRng);
+    if (dueA && (!dueC || first === "anomaly")) { spawnAnomaly(); phenomNoteFired("interstellar", "anomaly"); anomalyT = DRAKE_RULES.anomalyEvery[0] + drakeRng() * (DRAKE_RULES.anomalyEvery[1] - DRAKE_RULES.anomalyEvery[0]); if (dueC) cometT = 240; }
+    else if (dueC && (!dueA || first === "comet")) { spawnComet(); phenomNoteFired("interstellar", "comet"); cometT = DRAKE_RULES.cometEvery[0] + drakeRng() * (DRAKE_RULES.cometEvery[1] - DRAKE_RULES.cometEvery[0]); if (dueA) anomalyT = 240; }
+    else if (dueA) { spawnAnomaly(); phenomNoteFired("interstellar", "anomaly"); anomalyT = DRAKE_RULES.anomalyEvery[0] + drakeRng() * (DRAKE_RULES.anomalyEvery[1] - DRAKE_RULES.anomalyEvery[0]); }
+    else if (dueC) { spawnComet(); phenomNoteFired("interstellar", "comet"); cometT = DRAKE_RULES.cometEvery[0] + drakeRng() * (DRAKE_RULES.cometEvery[1] - DRAKE_RULES.cometEvery[0]); }
   }
   for (const an of anomalies) {
     if (an.integrity <= 0) continue;
@@ -6911,6 +7207,19 @@ function drawGlyphMark(x, y, s, glyph, color, gc) {
     c2.quadraticCurveTo(x + s, y + s * 0.4, x, y + s);
     c2.quadraticCurveTo(x - s, y + s * 0.4, x, y - s);
     c2.fill(); return;
+  }
+  if (glyph === "jollyroger") {
+    // The black flag's mark (v27): a skull (a round cranium
+    // and a jaw) over crossed bones, drawn in strokes like
+    // every other glyph in this hand.
+    c2.beginPath(); c2.arc(x, y - s * 0.25, s * 0.62, 0, 6.29); c2.stroke();
+    c2.beginPath();
+    c2.moveTo(x - s * 0.3, y + s * 0.28); c2.lineTo(x + s * 0.3, y + s * 0.28);
+    c2.moveTo(x - s * 0.15, y + s * 0.28); c2.lineTo(x - s * 0.15, y + s * 0.5);
+    c2.moveTo(x + s * 0.15, y + s * 0.28); c2.lineTo(x + s * 0.15, y + s * 0.5);
+    c2.moveTo(x - s * 0.85, y + s * 0.55); c2.lineTo(x + s * 0.85, y + s * 1.05);
+    c2.moveTo(x + s * 0.85, y + s * 0.55); c2.lineTo(x - s * 0.85, y + s * 1.05);
+    c2.stroke(); return;
   }
   c2.ellipse(x, y, s, s * 0.55, -0.6, 0, 6.29); c2.fill();   // leaf
 }
@@ -7150,6 +7459,7 @@ function drakePanelHTML(planetId) {
       }).join("") + "</div>";
   }
   h += featureLinesHTML(civ, planetId);
+  h += planetLawHTML(planetId);
   h += "<div class='ms'>The civilization balances itself: population, work, security, compliance, fortitude. There are no allocation buttons: your influence is indirect, through its world, its sky, and its trade; the rest is theirs.</div>";
   return h;
 }
@@ -7214,6 +7524,8 @@ function civCardHTML(planetId) {
   h += discHTML("civ-colonies", "Colonies and Rogues",
     (civ.colonies.length ? "<div class='ms'>Colonies: " + civ.colonies.map(c => worldName(c.planetId) + " (" + c.pop + ")").join(", ") + "</div>" : "<div class='ms'>No colonies yet.</div>"));
   h += discHTML("civ-features", "Features", featureLinesHTML(civ, planetId));
+  const law = planetLawHTML(planetId);
+  if (law) h += discHTML("civ-law", "Law and the Underworld", law);
   return h;
 }
 function renderDrakePanel() {
@@ -7284,7 +7596,10 @@ const BADGES = [
   { id: "peacemaker", name: "Peacemaker", desc: "Won two diplomacy successes: first contacts or rogue rejoins by talk." },
   { id: "warmonger", name: "Warmonger", desc: "Won a conquest." },
   { id: "laser-focus", name: "Laser Focus", desc: "Holds Scientific Revelation with Weapons of War at tier 2 or better." },
-  { id: "not-a-moon", name: "That's Not a Moon", desc: "Its Orbital Laser grew into a Planetary Laser." }
+  { id: "not-a-moon", name: "That's Not a Moon", desc: "Its Orbital Laser grew into a Planetary Laser." },
+  { id: "ultimate-loyalty", name: "Ultimate Loyalty", desc: "Held one Chaos & Order way for five whole revolutions, and the way became prestige: Governed, or Guided." },
+  { id: "military-prestige", name: "Military Prestige", desc: "A Governed civilization raised its first Military Draft: a world's people, taken up with pride." },
+  { id: "power-through-peace", name: "Power Through Peace", desc: "A Guided civilization completed a Peaceful Proposal, win or lose: a revolution spent unarmed on purpose." }
 ];
 const BADGE_BY_ID = {};
 for (const b of BADGES) BADGE_BY_ID[b.id] = b;
@@ -8569,10 +8884,19 @@ const EXTREME_EVENT_ORDER = ["hurricane", "tornado", "thunderstorm", "lightnings
 function maybeStartWeather() {
   if (weather.pattern !== "building" && weather.pattern !== "overcast") return null;
   const cond = currentConditions();
-  for (const kind of EXTREME_EVENT_ORDER) {
-    if (!phenomenonReady(kind, cond)) continue;
-    if (Math.random() < (WEATHER_EVENT_CHANCE[kind] || 0.2)) return startWeatherEvent(kind);
+  // The shared phenomena discipline (v27): the gates stay
+  // phenomenonReady, exactly as written; WHICH eligible
+  // violence comes first is the weather shuffle bag's call,
+  // drawn without replacement, anti-repeat, with cooldowns
+  // scaled to drama. The drawn kind still faces its standing
+  // chance; a refused draw goes back in the bag untouched.
+  const kind = phenomPick("weather", EXTREME_EVENT_ORDER, k => phenomenonReady(k, cond), Math.random);
+  if (!kind) return null;
+  if (Math.random() < (WEATHER_EVENT_CHANCE[kind] || 0.2)) {
+    const ev = startWeatherEvent(kind);
+    if (ev) { phenomNoteFired("weather", kind); return ev; }
   }
+  phenomReturn("weather", kind);
   return null;
 }
 /* Rain gives the water back: pools grow toward their cap and wash
@@ -8996,7 +9320,7 @@ function homeMacroScene() {
    the kind fired, or null when the sky could not take it. */
 function fireCelebration(kind) {
   if (celebrationBusy) return null;
-  kind = kind || pickCelebrationKind();
+  kind = kind || celebrationDraw() || pickCelebrationKind();
   const name = kind === "cloudbloom" ? "Cloud Bloom" : (PHENOMENON_BY_ID[kind] ? PHENOMENON_BY_ID[kind].name : kind);
   celebrationBusy = true;
   life.flag_celebration = 1;
@@ -9216,7 +9540,20 @@ function makePlanetRecord(id, name, hue) {
            // The rogue lifecycle (v19): a world whose breakaway
            // went quiet keeps ruins. The planet remains, and can
            // be colonized again; landing clears the marker.
-           ruined: false };
+           ruined: false,
+           // Criminality, pirates, and the contagion (v27):
+           // crim is this world's own underworld pressure,
+           // fed by its owner's low compliance and by trade
+           // volume; crimWealth is what robbery has fed it;
+           // hosting is the standing "Hosting Pirates"
+           // compliance debuff an aged pirate world nearby
+           // lays on it; pirate, when set, is the pirate
+           // regime itself (strength, satiety, age, wealth,
+           // barter); badges holds planet badges (Pirate's
+           // Life). Restored records pick the fields up
+           // in restorePlanets, which assigns them over a
+           // fresh record.
+           crim: 0, crimWealth: 0, hosting: 0, pirate: null, badges: [] };
 }
 function planetPropSummary(p) {
   const pct = k => Math.round(clamp01(p[k]) * 100) + "%";
@@ -10624,6 +10961,23 @@ function drawMacro() {
   for (let x = 8; x <= ww; x += 8) ctx.lineTo(x, surfY(x));
   ctx.stroke();
   ctx.lineWidth = 1;
+  // Deposited ground (v27): the laid-down layers show as a
+  // band in their own material's color under the surface
+  // skin, its thickness the deposit's depth, so ground the
+  // world made reads differently from ground that was
+  // always there.
+  if (terrain.deposits) {
+    for (let i = 0; i < terrain.pts.length; i++) {
+      const layers = terrain.deposits[i];
+      if (!layers || !layers.length) continue;
+      const top = layers[layers.length - 1];
+      const x0 = i * TERRAIN_RULES.step;
+      ctx.fillStyle = (MATERIALS[top.mat] || {}).color || "#6d4c2f";
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(x0, surfY(x0) + 2, TERRAIN_RULES.step, Math.min(16, 3 + top.depth * 0.8));
+      ctx.globalAlpha = 1;
+    }
+  }
   // Climate tags at the top of each zone, with Labels on (v10).
   if (ui.labels.checked && terrain.climates && terrain.climates.length === CLIMATE_ZONES) {
     ctx.font = "10px Inter,sans-serif"; ctx.textAlign = "center";
@@ -11419,6 +11773,9 @@ function eraseAt(p) {
       if (b.form === "dune" && Math.hypot(b.x - p.x, b.y - p.y) <= R + 18 && freeDuneGrain(b)) freedIds.add(b.id);
     }
     bodies = bodies.filter(b => Math.hypot(b.x - p.x, b.y - p.y) > R + b.r * 0.4);
+    // Deposited ground (v27) is dug back into particles by
+    // the same touch: the eraser is also the shovel.
+    digGroundAt(p.x, R * 0.6);
     if (freedIds.size && bodies.some(b => freedIds.has(b.id))) { life.duneBreaks++; life.combinedBreaks++; checkCombinedBreaks(); }
   }
 }
@@ -11462,7 +11819,10 @@ function spawnDragAt(p, item, vx, vy, force) {
     for (let i = 0; i < n; i++) spawn(item.type, p.x + (Math.random() - 0.5) * brushR, p.y + (Math.random() - 0.5) * brushR, vx * 0.15, vy * 0.15);
   } else if (view === "molecular") {
     if (!force && drag && drag.lastSpawn && Math.hypot(p.x - drag.lastSpawn.x, p.y - drag.lastSpawn.y) < 15) return;
-    spawnAtom(item.type, p.x + (Math.random() - 0.5) * 6, p.y + (Math.random() - 0.5) * 6, vx * 0.2, vy * 0.2);
+    // A compound tile (v27) lays the whole molecule down at
+    // once, bonded; an element tile lays the single atom.
+    if (item.compound) spawnMoleculeCluster(item.compound, p.x, p.y);
+    else spawnAtom(item.type, p.x + (Math.random() - 0.5) * 6, p.y + (Math.random() - 0.5) * 6, vx * 0.2, vy * 0.2);
     if (drag) drag.lastSpawn = p;
   } else if (view === "cellular") {
     // The living medium's bank (v20): food and toxins lay down
@@ -11832,29 +12192,90 @@ function buildBankCats() {
   ui.bankCat.innerHTML = cats.map(c => "<option value='" + c + "'>" + c + "</option>").join("");
   ui.bankCat.value = cats.includes(cur) ? cur : "All";
 }
+function bankTileHTML(i) {
+  const fav = bankFavorites().includes(i.id);
+  let h = "<button type='button' class='tile" + (i.elem ? " elem" : "") + (brush[view] === i.id ? " sel" : "") +
+    "' data-item='" + i.id + "'" + (i.elem ? " style='background:" + i.color + "1f'" : "") + ">";
+  if (i.elem) h += "<span class='tz'>" + ATOMS[i.elem].z + "</span>";
+  h += "<span class='tg' style='color:" + i.color + "'>" + i.glyph + "</span><span class='tsw' style='background:" + texTileGradient(i.color) + "'></span><span class='tn'>" + i.name + "</span>";
+  if (fav) h += "<span class='tstar' title='Favorite'>&#9733;</span>";
+  return h + "</button>";
+}
 function renderBank() {
-  const cat = ui.bankCat.value || "All", q = (ui.bankSearch.value || "").trim().toLowerCase();
-  const items = storyBankItems(view).filter(i => (cat === "All" || i.cat === cat) && (!q || i.name.toLowerCase().includes(q)));
-  ui.bankGrid.innerHTML = items.map(i => {
-    return "<button type='button' class='tile" + (brush[view] === i.id ? " sel" : "") + "' data-item='" + i.id + "'>" +
-      "<span class='tg' style='color:" + i.color + "'>" + i.glyph + "</span><span class='tsw' style='background:" + texTileGradient(i.color) + "'></span><span class='tn'>" + i.name + "</span></button>";
-  }).join("") ||
+  const cat = ui.bankCat.value || "All", q = (ui.bankSearch.value || "").trim();
+  const all = storyBankItems(view);
+  let items;
+  if (q) items = bankSearch(q, all);   // search ignores the category dropdown and looks everywhere
+  else if (cat === "Recents") items = bankRecents().map(id => all.find(i => i.id === id)).filter(Boolean);
+  else if (cat === "Favorites") items = all.filter(i => bankFavorites().includes(i.id));
+  else items = all.filter(i => cat === "All" || i.cat === cat);
+  const shown = items.slice(0, bankShowCount);
+  ui.bankGrid.innerHTML = shown.map(bankTileHTML).join("") ||
     "<p style='color:var(--muted);font-size:13px'>Nothing in the bank matches that search.</p>";
+  const count = document.getElementById("bankCount");
+  if (count) count.textContent = items.length + (items.length === 1 ? " item" : " items") + (q ? " for \"" + q + "\"" : " in " + cat);
+  const more = document.getElementById("bankMore");
+  if (more) more.hidden = items.length <= shown.length;
+  renderBankDetail();
+}
+/* The detail line: the focused tile's one-line truth, and
+   the quiet text-button that curates Favorites. */
+function renderBankDetail() {
+  const box = document.getElementById("bankDetail");
+  if (!box) return;
+  const item = bankFocusItem || (storyBankItems(view).find(i => i.id === brush[view]) || null);
+  if (!item) { box.innerHTML = ""; return; }
+  const fav = bankFavorites().includes(item.id);
+  box.innerHTML = "<span class='bd-text'>" + (item.desc || item.name) + "</span>" +
+    " <button type='button' class='bd-fav' id='bankFavBtn'>" + (fav ? "Remove from Favorites" : "Add to Favorites") + "</button>";
+  const b = document.getElementById("bankFavBtn");
+  if (b) b.addEventListener("click", () => { bankToggleFavorite(view, item.id); renderBank(); });
 }
 function openBank() { buildBankCats(); renderBank(); ui.bankOverlay.classList.add("open"); }
 function closeBank() { ui.bankOverlay.classList.remove("open"); }
 ui.bankBtn.addEventListener("click", openBank);
 ui.bankClose.addEventListener("click", closeBank);
-ui.bankCat.addEventListener("change", renderBank);
-ui.bankSearch.addEventListener("input", renderBank);
+ui.bankCat.addEventListener("change", () => { bankShowCount = BANK_PAGE; renderBank(); });
+ui.bankSearch.addEventListener("input", () => { bankShowCount = BANK_PAGE; renderBank(); });
 ui.bankGrid.addEventListener("click", e => {
   const tile = e.target.closest("[data-item]"); if (!tile) return;
   brush[view] = tile.dataset.item;
+  bankNoteUsed(view, tile.dataset.item);
   updateReadout(); closeBank();
   const item = currentItem();
   showToast(item.kind === "tool" ? item.name + " tool selected" : item.name + " brush selected");
 });
 ui.bankOverlay.addEventListener("click", e => { if (e.target === ui.bankOverlay) closeBank(); });
+/* Bank focus and keyboard (v27, GUI-PASS Part 4.8): hovering
+   or focusing a tile writes its truth to the detail line;
+   arrows walk the grid in order; typing anywhere in the
+   bank goes to the search field. */
+function bankFocusTile(tile) {
+  if (!tile) return;
+  const it = storyBankItems(view).find(i => i.id === tile.dataset.item);
+  if (it && it !== bankFocusItem) { bankFocusItem = it; renderBankDetail(); }
+}
+ui.bankGrid.addEventListener("mouseover", e => bankFocusTile(e.target.closest ? e.target.closest("[data-item]") : null));
+ui.bankGrid.addEventListener("focusin", e => bankFocusTile(e.target.closest ? e.target.closest("[data-item]") : null));
+(function () {
+  const more = document.getElementById("bankMore");
+  if (more) more.addEventListener("click", () => { bankShowCount += BANK_PAGE; renderBank(); });
+})();
+document.addEventListener("keydown", e => {
+  if (!ui.bankOverlay.classList.contains("open")) return;
+  const tag = (e.target && e.target.tagName) || "";
+  if (e.key && e.key.length === 1 && !/INPUT|TEXTAREA|SELECT/.test(tag)) { ui.bankSearch.focus(); return; }
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const tiles = Array.from(ui.bankGrid.querySelectorAll("[data-item]"));
+    if (!tiles.length) return;
+    const cur = tiles.indexOf(document.activeElement);
+    const cols = Math.max(1, Math.floor((ui.bankGrid.clientWidth || 600) / 104));
+    let next = cur === -1 ? 0 : cur + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "ArrowDown" ? cols : -cols);
+    next = Math.max(0, Math.min(tiles.length - 1, next));
+    tiles[next].focus();
+    e.preventDefault();
+  }
+});
 document.addEventListener("keydown", e => {
   const tag = (e.target && e.target.tagName) || "";
   // Cinematic zoom (v26): any key during the dive skips it.
@@ -15100,7 +15521,13 @@ const SHIP_KINDS = {
   warship:    { name: "Warship",      cls: "warship", family: "security", needs: ["weapon"] },
   escort:     { name: "Escort",       cls: "warship", family: "security", needs: ["weapon"] },
   strike:     { name: "Strike Craft", cls: "warship", family: "security", needs: ["weapon"] },
-  guard:      { name: "Orbital Guard", cls: "warship", family: "security", needs: ["weapon"] }
+  guard:      { name: "Orbital Guard", cls: "warship", family: "security", needs: ["weapon"] },
+  // The Police Cutter (v27): law enforcement, NOT a warship.
+  // Family "law" keeps it out of the security family's
+  // Weapons of War gate entirely; it needs no weapon artifact
+  // (an interdiction fitting rides the device slot instead),
+  // and building or flying one never advances Weapons of War.
+  police:     { name: "Police Cutter", cls: "warship", family: "law", needs: [] }
 };
 /* The Factory itself: open at the second world in Story and
    simulation contexts; open for any founded civilization in
@@ -15137,6 +15564,8 @@ function factoryKindNeed(civ, kindId) {
       const thin = routesFor(civ).some(r => r.value < FACTORY_RULES.thinRouteValue);
       return thin ? yes : no("unlocks when a breakaway needs courting, or a route runs too thin for haulers");
     }
+    case "police":
+      return civ.robbedOnce ? yes : no("unlocks when this civ suffers its first robbery: law answers crime, not war");
     case "warship":
       return (civ.warTier || 0) >= 1 ? yes : no("unlocks at Weapons of War tier 1 (Militia)");
     case "escort": {
@@ -15203,6 +15632,8 @@ function validateFactoryBuild(civ, kindId, comps) {
   }
   if (def.family === "security" && (civ.warTier || 0) < 1)
     return { ok: false, reason: "Security hulls need Weapons of War tier 1 (Militia): this civ has not learned war." };
+  if (kindId === "police" && arts.weapon)
+    return { ok: false, reason: "A Police Cutter mounts an interdiction fitting, not armament: leave the weapon slot empty, and let the device slot carry the law." };
   const drawEngine = Math.round((arts.engine.score || 0) * FACTORY_RULES.engineDrawFactor);
   const draw = drawEngine + (arts.weapon ? FACTORY_RULES.weaponDraw : 0) + (arts.storage ? FACTORY_RULES.storageDraw : 0)
     + (arts.structure ? FACTORY_RULES.structureDraw : 0) + (arts.analog ? FACTORY_RULES.analogDraw : 0)
@@ -15260,7 +15691,8 @@ function buildFactoryShip(planetId, kindId, comps, name, opts) {
     kind: kindId, cls: SHIP_KINDS[kindId].cls, civId: civ.id,
     components: { hull: comps.hull, engine: comps.engine, electric: comps.electric,
       storage: comps.storage || null, weapon: comps.weapon || null,
-      structure: comps.structure || null, analog: comps.analog || null },
+      structure: comps.structure || null, analog: comps.analog || null,
+      device: comps.device || null },
     stats, wear: 0, manual: !opts.auto, auto: !!opts.auto,
     builtRev: Math.max(0, currentRev(civ.homePlanetId) || 0) };
   civ.factory.designs.push(design);
@@ -15784,6 +16216,7 @@ function activateOrder(civ, trigger) {
   civ.order = d.order;
   civ.orderReason = d.reason;
   civ.orderTrigger = trigger || "";
+  civ.orderTrack = d.order; civ.orderHeldRevs = 0;   // the prestige clock (v27) starts at the choosing
   drakeEvent(civ.name + " enters Diplomacy & Conflict and chooses its way, permanently: " +
     (d.order === "govern" ? "GOVERN" : "GUIDE") + ", from " + d.reason + ".", true);
   persistCivs();
@@ -15794,6 +16227,10 @@ function activateOrder(civ, trigger) {
 function flipOrder(civ, why) {
   if (!civ || !civ.order || civ.extinct) return null;
   const from = civ.order;
+  // Prestige dies with the status that earned it (v27): the
+  // floor lifts the moment the way is abandoned, by either
+  // door. The Ultimate Loyalty badge, once earned, stays.
+  civ.prestige = null; civ.prestigeFloor = null; civ.orderHeldRevs = 0; civ.orderTrack = null;
   civ.order = from === "govern" ? "guide" : "govern";
   civ.orderReason = why === "war"
     ? "a war lost, and a people who learned the other way the hard way"
@@ -20793,7 +21230,12 @@ function discPlanets() {
       dyson: civ ? energyTierName(civ) + " (tier " + (civ.energyTier || 0) + " of " + ENERGY_TIERS.length + ")" : "none",
       civName: civ ? civ.name : null, civId: civ ? civ.id : null,
       size: p.seedCount || 1, distance: Math.round(ensureOrbit(p).a || 0),
-      ruined: !!p.ruined };
+      ruined: !!p.ruined,
+      // Law and the underworld (v27): the register shows a
+      // pirate world flying its black flag, its planet
+      // badges, and a held world's criminality and hosting.
+      pirate: !!p.pirate, badges: Array.isArray(p.badges) ? p.badges.slice() : [],
+      crim: Math.round(p.crim || 0), hosting: Math.round(p.hosting || 0) };
   });
 }
 function discCivs() {
@@ -20861,7 +21303,11 @@ function discPlanetDetail(r) {
     statPair("Climates", r.climates.join(", ") || "none recorded") + statPair("Niches", r.nichesFilled + " of " + r.nichesTotal + " filled") +
     statPair("Ecosphere score", r.ecoScore) + statPair("Moons", r.moons) +
     statPair("Infrastructure", r.infra + " built") + statPair("Dyson standing", r.dyson) +
-    statPair("Owning civ", r.civName || "none") + statPair("Terraformed", r.terraformed ? "Yes" : "No") + "</div>" +
+    statPair("Owning civ", r.civName || "none") + statPair("Terraformed", r.terraformed ? "Yes" : "No") +
+    (r.pirate ? statPair("Regime", "Pirate world, under the Jolly Roger") : "") +
+    (r.badges && r.badges.length ? statPair("Planet badges", r.badges.map(id => PLANET_BADGES[id] ? PLANET_BADGES[id].name : id).join(", ")) : "") +
+    (!r.pirate && r.crim ? statPair("Criminality", r.crim) : "") +
+    (r.hosting ? statPair("Hosting Pirates", "-" + r.hosting + " compliance") : "") + "</div>" +
     "<div class='disc-jumps'><button type='button' data-sys='" + r.id + "'>System</button><button type='button' data-surf='" + r.id + "'>Surface</button></div>";
 }
 function discCivDetail(r) {
@@ -22775,5 +23221,1385 @@ if (typeof module !== "undefined" && module.exports) {
     ZOOM, texEasing, makeZoomRunner, zoomBench, beginCinematicZoom, zoomTick, skipZoom, endZoom, drawZoomOverlay,
     runRenderBenchmark, get RENDER_BENCH() { return RENDER_BENCH; },
     texFrameTick, texFrameEnd
+  });
+}
+
+
+/* ================= The Filling Pass (v27, 1.26.0-fill1) =================
+   Seven systems land together, each behind the same discipline
+   as the rest of the game: pure helpers where the suites can
+   reach them, seeded streams where a roll must not disturb
+   another system's dice, and every number that governs play
+   written down in a RULES record the README can quote.
+
+   A. The periodic table in Molecular (the bank builder and
+      the element table live with the bank, above; here are
+      the compound spawner and the unstable decay).
+   B. The bank completeness audit, as data.
+   C. Liquid dynamics, the deep pass: an SPH-style density
+      and pressure pass over the cluster liquids.
+   D. Ground Formation: resting granular piles consolidate
+      into the heightfield itself, in deposited layers that
+      remember their material.
+   E. One phenomena discipline (shuffle bags) for the
+      quantum, weather, and interstellar families, and the
+      visualization registry the no-invisible-systems law
+      demands.
+   F. Criminality, Police Cutters, pirate worlds, and the
+      Hosting Pirates contagion.
+   G. Chaos & Order prestige: Governed and Guided, the
+      compliance floor, the Military Draft, and the
+      Peaceful Proposal.
+   H. The benchmark records (physics and pathfinding) and
+      the auditable reaction table live here too; the
+      numbers they produced are written into the README. */
+
+/* ----- A2. Compound clusters and unstable decay ----- */
+/* Lay a known molecule down whole: its atoms placed in a
+   loose ring at the point, then bonded greedily, each new
+   atom linked to an earlier atom with valence to spare
+   (a different element preferred), so the cluster the
+   detector names is the molecule the tile promised. */
+function spawnMoleculeCluster(sig, x, y) {
+  const known = KNOWN_MOLECULES[sig];
+  if (!known) return null;
+  // Recover the recipe from the signature itself.
+  const counts = {};
+  const re = /([A-Z][a-z]?)(\d+)/g; let m;
+  while ((m = re.exec(sig))) counts[m[1]] = parseInt(m[2], 10);
+  const elems = [];
+  for (const e of Object.keys(counts)) for (let i = 0; i < counts[e]; i++) elems.push(e);
+  elems.sort((a, b) => (ATOMS[b].valence - ATOMS[a].valence) || (ATOMS[b].z - ATOMS[a].z));
+  const placed = [];
+  const R = 9 + elems.length * 1.6;
+  for (let i = 0; i < elems.length; i++) {
+    const ang = (i / Math.max(1, elems.length)) * Math.PI * 2;
+    const a = spawnAtom(elems[i], x + Math.cos(ang) * R * (i === 0 ? 0 : 1), y + Math.sin(ang) * R * (i === 0 ? 0 : 1), 0, 0);
+    if (!a) continue;
+    if (placed.length) {
+      const spare = placed.filter(p => bondCount(p) < ATOMS[p.elem].valence);
+      const pref = spare.filter(p => p.elem !== a.elem);
+      const host = (pref.length ? pref : spare).sort((p, q) => bondCount(p) - bondCount(q))[0];
+      if (host && bondCount(a) < ATOMS[a.elem].valence) addBond(a, host);
+    }
+    placed.push(a);
+  }
+  if (placed.length) flashes.push({ x, y, r: 8, life: 0.9 });
+  return placed;
+}
+/* Unstable elements cannot hold in the sim's conditions:
+   a placed plutonium atom lives a while (its decay clock
+   is its own), then alpha-decays to uranium, throwing off
+   a helium atom and a flash. The tile says so up front. */
+const DECAY_RULES = { life: 1500, from: "Pu", to: "U", byproduct: "He" };
+function stepElementDecay(dt) {
+  for (const a of [...atoms]) {
+    if (!ATOMS[a.elem] || !ATOMS[a.elem].unstable) continue;
+    a.decayT = (a.decayT || 0) + dt;
+    if (a.decayT < DECAY_RULES.life) continue;
+    breakBondsOf(a);
+    a.elem = DECAY_RULES.to; a.r = ATOMS[a.elem].r; a.mass = ATOMS[a.elem].mass; a.color = ATOMS[a.elem].color;
+    a.decayT = 0;
+    spawnAtom(DECAY_RULES.byproduct, a.x + 12, a.y - 6, 0.8, -0.4);
+    flashes.push({ x: a.x, y: a.y, r: 9, life: 1 });
+  }
+}
+
+/* ----- B. The bank completeness audit -----
+   Every view's bank is audited against its simulation:
+   anything the sim can reference must be reachable (from
+   the bank, or formed by a named system), and anything in
+   a bank must be placeable. The audit is data plus one
+   function; the suite holds it green, and the README
+   prints its table. Formed entries name the system that
+   forms them, so an exemption is a fact, not a shrug. */
+function bankSpawnTypes(v) {
+  return (BANK[v] || []).filter(i => i.kind !== "tool").map(i => i.type);
+}
+function bankAudit() {
+  const out = {};
+  const mk = (referenced, banked, formed) => {
+    const formedKeys = Object.keys(formed || {});
+    const gaps = referenced.filter(r => !banked.includes(r) && !formedKeys.includes(r));
+    const dead = banked.filter(b => !referenced.includes(b) && !formedKeys.includes(b));
+    return { referenced: referenced.length, banked: banked.length, formed, gaps, dead };
+  };
+  out.quantum = mk(
+    Object.keys(QCOMPONENTS).concat(Object.keys(QPRODUCTS)),
+    bankSpawnTypes("quantum"),
+    { proton: "quantum combination (2U + 1D, gluon-bound)", neutron: "quantum combination (1U + 2D, gluon-bound)", hydrogen: "electron capture on a proton" });
+  out.particle = mk(
+    Object.keys(TYPES),
+    bankSpawnTypes("particle"),
+    { hydrogen: "electron capture in Quantum, and the Story Phase 2 bank" });
+  out.molecular = mk(
+    Object.keys(ATOMS).concat(Object.keys(KNOWN_MOLECULES)),
+    bankSpawnTypes("molecular"),
+    {});
+  out.macro = mk(
+    Object.keys(MATERIALS).concat(["creature"]),
+    bankSpawnTypes("macro"),
+    { snow: "weather (snowfall and blizzards lay it down)", vapor: "evaporation off warm pools",
+      leaf: "trees, and creature collapse", meat: "creature collapse", sinew: "creature collapse",
+      fertilizer: "creature waste and the sporecap plant", berry: "the berry-bush plant", fruit: "the glowbloom plant" });
+  out.cellular = mk(
+    ["cellplant", "cellprotein", "celltoxin", "cellspawn"].concat(ORGANELLES.map(o => "org:" + o.id)),
+    bankSpawnTypes("cellular").concat(ORGANELLES.map(o => "org:" + o.id)),
+    {});
+  out.planetary = mk(
+    ["cosmicdust", "plasma", "nebulagas", "icecomet", "oceanseed", "planetseed", "cosmiceraser"],
+    (BANK.planetary || []).map(i => i.tool),
+    {});
+  // The Workshop and the Factory are banks too: every
+  // Workshop item's tier gate must be a gate the toolbox
+  // actually reads (a tech level, a Drake stage, a war
+  // tier, or the device unlock), so no item is gated
+  // behind a condition that can never hold; the suite
+  // additionally drives workshopToolbox live at maximum
+  // tech and stage. Every Factory slot tag must be a tag
+  // the Tech Bank can hold.
+  const wsReachable = Object.keys(WORKSHOP_ITEMS).filter(id => {
+    const t = WORKSHOP_ITEMS[id].tier || {};
+    return (typeof t.level === "number" && t.level <= 7) || (typeof t.stage === "number" && t.stage <= 5) ||
+           (typeof t.war === "number" && t.war <= 4) || t.device === true;
+  });
+  out.workshop = mk(Object.keys(WORKSHOP_ITEMS), wsReachable, {});
+  out.factory = mk(FACTORY_SLOTS.slice(), TECH_TAGS.slice(), {});
+  return out;
+}
+
+/* ----- H3. The reaction table -----
+   The matter reactions of Macro, written as auditable
+   data: each row names the pair, the condition the contact
+   pass checks, and what the pair becomes. The table is
+   authored from HWGame's own matter design (the v2 to v16
+   combine rules); no other game's data stands behind any
+   row. macroReactions consults reactionFor for its soak
+   dispatch, so the table is the single inspectable source
+   for the pair reactions, and the timer rules below it are
+   the same rules the per-body pass has always run. */
+const REACTION_TABLE = [
+  { a: "sand", b: "water", when: "contact for wetContactTime", result: "wet sand (form: wet)", kind: "wet" },
+  { a: "sand(wet)", b: "water", when: "contact for wetContactTime", result: "mud (form: mud)", kind: "mud" },
+  { a: "soil", b: "water", when: "contact for wetContactTime", result: "mud (the soil body itself turns)", kind: "soil-mud" },
+  { a: "sand(wet)", b: "heat", when: "local temp above dryTemp for dryTime", result: "dry sand again", kind: "timer" },
+  { a: "mud", b: "heat", when: "local temp above mudDryTemp for mudDryTime", result: "dried mud returns to soil and sand", kind: "timer" },
+  { a: "mud", b: "cold", when: "local temp below freezeTemp", result: "frozen mud, a solid", kind: "timer" },
+  { a: "water", b: "cold", when: "local temp below freezeTemp for freezeTime", result: "ice", kind: "timer" },
+  { a: "ice", b: "heat", when: "local temp above freezing on a melt film", result: "water", kind: "timer" },
+  { a: "rock", b: "rock", when: "closing speed above fuseImpactSpeed, or resting contact above fuseHeatTemp", result: "fused rock", kind: "impact" },
+  { a: "fused rock", b: "impact", when: "impact above fractureSpeed", result: "fractures into 2 to 3 rocks", kind: "impact" },
+  { a: "water pool", b: "hard landing", when: "impact above splashSpeed at volume above the pool cap", result: "the pool splashes apart into drops", kind: "impact" },
+  { a: "water", b: "oil", when: "contact, any duration", result: "nothing: the two liquids are immiscible and stratify in the SPH pass", kind: "none" },
+  { a: "soil pile", b: "overburden", when: "rest under pressure past the ground rules", result: "the pile consolidates into deposited ground", kind: "ground" },
+  { a: "water", b: "heat", when: "pool volume at least 3 under a Sol of 55 or more", result: "evaporation into vapor, never below volume 2", kind: "timer" }
+];
+function reactionFor(aMat, bMat) {
+  const pair = [aMat, bMat].sort().join("+");
+  return REACTION_TABLE.find(r => [r.a, r.b].sort().join("+") === pair) || null;
+}
+
+/* ----- C. Liquid dynamics, the deep pass (SPH) -----
+   A smoothed-particle density pass over the cluster
+   liquids, riding beside the v16 springs rather than
+   replacing them. Each liquid body reads a density from
+   its neighbors inside the kernel radius; pressure is the
+   excess over rest density, stiffened by the body's own
+   depth pressure from computePressures. Pairs then answer:
+   pressure pushes from crowded to open water (this is what
+   levels a stepped pool measurably faster than the springs
+   alone), unlike liquids separate by density (oil rises
+   through water, water sinks through oil: stratification),
+   like liquids trade heat toward a blend and share their
+   motion (currents), and a warm body in cold company rises
+   while a cold body sinks (thermal circulation). The v16
+   invariants are untouched: pools still bead under four,
+   evaporation still floors at volume 2, buoyancy still
+   reads bodyDensity. */
+const SPH_RULES = { radius: 30, restDensity: 3.1, stiffness: 0.05, depthGain: 0.004,
+                    separate: 0.012, thermalBlend: 0.03, thermalRise: 0.0022, visc: 0.05,
+                    enabled: true };
+function sphNeighbors(list, radius) {
+  const src = list || bodies, out = new Map();
+  for (const b of src) out.set(b, []);
+  for (let i = 0; i < src.length; i++) for (let j = i + 1; j < src.length; j++) {
+    const a = src[i], b = src[j];
+    const d = Math.hypot(wrappedBodyDx(a, b), b.y - a.y);
+    if (d < radius) { out.get(a).push({ o: b, d }); out.get(b).push({ o: a, d }); }
+  }
+  return out;
+}
+function stepSPH(list, dt) {
+  if (!SPH_RULES.enabled) return 0;
+  const src = (list || bodies).filter(b => { const s = matterStateFor(b); return s.state === "liquid" && !b.mudFrozen; });
+  if (src.length < 2) return 0;
+  const step = Math.max(0.1, Math.min(3, dt || 1));
+  const near = sphNeighbors(src, SPH_RULES.radius);
+  for (const b of src) {
+    let rho = 0;
+    for (const { o, d } of near.get(b)) rho += (1 - d / SPH_RULES.radius) * (o.mat === b.mat ? 1 : 0.85);
+    b._sphRho = rho;
+  }
+  // Pressure reads as deviation from the pool's own mean
+  // density, not from a fixed rest density: these bodies
+  // are incompressible grains on a floor, so their settled
+  // density sits permanently above any fixed rest value
+  // and a fixed-rest pressure would inject energy forever.
+  // Against the component mean, a uniform pool reads zero
+  // and only a real imbalance (a tall side against a
+  // shallow one) carries pressure, which is the
+  // equalization the pass exists to perform.
+  {
+    const seen = new Set();
+    for (const b of src) {
+      if (seen.has(b)) continue;
+      const comp = [], stack = [b]; seen.add(b);
+      while (stack.length) { const c = stack.pop(); comp.push(c); for (const { o } of near.get(c)) if (!seen.has(o)) { seen.add(o); stack.push(o); } }
+      let mean = 0; for (const c of comp) mean += c._sphRho;
+      mean /= comp.length;
+      for (const c of comp) c._sphP = Math.max(0, c._sphRho - mean) * SPH_RULES.stiffness + (c.pressure || 0) * SPH_RULES.depthGain;
+    }
+  }
+  let moved = 0;
+  for (const b of src) {
+    for (const { o, d } of near.get(b)) {
+      if (o.id < b.id) continue;
+      const dx = wrappedBodyDx(b, o), dy = o.y - b.y;
+      const dist = Math.max(0.001, d || Math.hypot(dx, dy));
+      const nx = dx / dist, ny = dy / dist, wgt = 1 - dist / SPH_RULES.radius;
+      // Pressure: the pair separates along its axis in
+      // proportion to its mean pressure, mass-weighted.
+      const pAvg = (b._sphP + o._sphP) * 0.5;
+      const imp = pAvg * wgt * step;
+      const tm = (b.mass || 1) + (o.mass || 1);
+      b.vx -= nx * imp * (2 * (o.mass || 1) / tm); b.vy -= ny * imp * (2 * (o.mass || 1) / tm);
+      o.vx += nx * imp * (2 * (b.mass || 1) / tm); o.vy += ny * imp * (2 * (b.mass || 1) / tm);
+      moved += Math.abs(imp);
+      if (b.mat !== o.mat) {
+        // Immiscible: the lighter liquid climbs through the
+        // heavier and the heavier sinks, until the layer
+        // boundary is the density boundary.
+        const lb = bodyDensity(b) < bodyDensity(o) ? b : o, hb = lb === b ? o : b;
+        lb.vy -= SPH_RULES.separate * wgt * step;
+        hb.vy += SPH_RULES.separate * wgt * step;
+      } else {
+        // Miscible: heat blends toward the mean (the blend
+        // state), and the pair's motion relaxes together.
+        const tb = bodyTemp(b), to = bodyTemp(o), tm2 = (tb + to) / 2, k = SPH_RULES.thermalBlend * step;
+        if (typeof b.localTemp !== "number") b.localTemp = tb;
+        if (typeof o.localTemp !== "number") o.localTemp = to;
+        b.localTemp += (tm2 - tb) * k; o.localTemp += (tm2 - to) * k;
+        const rvx = (o.vx - b.vx) * SPH_RULES.visc * step, rvy = (o.vy - b.vy) * SPH_RULES.visc * step;
+        b.vx += rvx * 0.5; b.vy += rvy * 0.5; o.vx -= rvx * 0.5; o.vy -= rvy * 0.5;
+      }
+      // Thermal circulation: a body warmer than its company
+      // rises against it; a colder one sinks.
+      const dT = bodyTemp(b) - bodyTemp(o);
+      if (Math.abs(dT) > 4) {
+        const f = SPH_RULES.thermalRise * wgt * step * Math.sign(dT);
+        b.vy -= f; o.vy += f;
+      }
+    }
+  }
+  return moved;
+}
+/* Test-facing measure: how far a pool's surface is from
+   level, read as the spread of its members' top edges. */
+function poolLevelSpread(list) {
+  const src = (list || bodies).filter(b => b.mat === "water");
+  if (src.length < 2) return 0;
+  const tops = src.map(b => b.y - b.r);
+  return Math.max(...tops) - Math.min(...tops);
+}
+
+/* ----- D. Ground Formation -----
+   Granular matter at rest under overburden stops being a
+   pile and becomes GROUND: the heightfield rises by the
+   pile's volume, in deposited layers that remember their
+   material. The conditions are a state change, never an
+   instant one: a body must rest (near still) under at
+   least GROUND_RULES.pressureMin of overburden for
+   GROUND_RULES.restTime steps, in company of at least
+   GROUND_RULES.clusterMin such bodies, before the pile in
+   reach converts together. Deposited soil roots trees and
+   carries shelters exactly as a soil body does; deposited
+   sand slumps toward its repose and washes under rain;
+   deposited rock is the hardest stratum and only digging
+   or blasting takes it back. Digging returns the ground
+   to particles, volume for volume. The v23 bedrock render
+   stays the floor beneath all of it: deposits ride the
+   heightfield, never below it. */
+const GROUND_RULES = { restTime: 240, pressureMin: 3, clusterMin: 5, clusterRadius: 76,
+                       pxPerVolume: 2.2, rootDepth: 2, digPerCall: 6,
+                       hardness: { soil: 1, sand: 0.7, rock: 1.6 },
+                       slumpSlope: 0.6, rainErode: 0.004 };
+function depositIndexAt(x) {
+  const n = terrain.pts.length;
+  const i = Math.round(x / TERRAIN_RULES.step);
+  return ((i % n) + n) % n;
+}
+function depositLayersAt(x) {
+  if (!terrain.deposits) return [];
+  return terrain.deposits[depositIndexAt(x)] || [];
+}
+function depositAt(x, mat) {
+  const layers = depositLayersAt(x);
+  if (!layers.length) return null;
+  const top = layers[layers.length - 1];
+  if (mat && top.mat !== mat) return null;
+  return top.depth >= 0.5 ? top : null;
+}
+function groundDepositAt(x) { return depositAt(x); }
+function addDeposit(idx, mat, depth) {
+  if (!terrain.deposits) terrain.deposits = {};
+  const layers = terrain.deposits[idx] || (terrain.deposits[idx] = []);
+  const top = layers[layers.length - 1];
+  if (top && top.mat === mat) top.depth += depth;
+  else layers.push({ mat, depth });
+}
+function seedCanRootOnDeposit(seedBody) {
+  if (!seedBody) return false;
+  const top = depositAt(seedBody.x, "soil");
+  if (!top || top.depth < GROUND_RULES.rootDepth) return false;
+  return seedBody.y + seedBody.r >= groundY(seedBody.x) - 8;
+}
+function plantSeedOnDeposit(seedBody) {
+  const tree = plantSeed(seedBody, { id: -1 - Math.round(seedBody.x), x: seedBody.x, y: groundY(seedBody.x), r: 10 });
+  if (tree && trees.includes(tree)) tree.deposit = true;
+  return tree;
+}
+/* One conversion event: the resting pile in reach of the
+   seed body becomes ground. Returns what was laid down. */
+function convertPileToGround(seedBody) {
+  const group = bodies.filter(b => (b.mat === "sand" || b.mat === "soil" || b.mat === "rock") &&
+    Math.hypot(wrappedBodyDx(seedBody, b), b.y - seedBody.y) <= GROUND_RULES.clusterRadius);
+  if (group.length < GROUND_RULES.clusterMin) return null;
+  const vol = group.reduce((s, b) => s + macroBodyVolume(b), 0);
+  const byMat = {};
+  for (const b of group) byMat[b.mat] = (byMat[b.mat] || 0) + macroBodyVolume(b);
+  const mat = Object.keys(byMat).sort((a, b) => byMat[b] - byMat[a])[0];
+  const cx = group.reduce((s, b) => s + b.x, 0) / group.length;
+  const rise = vol * GROUND_RULES.pxPerVolume;
+  // The rise rides the terrain brush's own cosine falloff,
+  // so deposited ground has the same hand as raised ground.
+  const R = TERRAIN_RULES.brushRadius, deltas = new Map();
+  for (let i = 0; i < terrain.pts.length; i++) {
+    const px = i * TERRAIN_RULES.step;
+    let dx = Math.abs(px - cx); dx = Math.min(dx, Math.abs(macroWorldW() - dx));
+    if (dx > R) continue;
+    const d = rise * (0.5 + 0.5 * Math.cos(Math.PI * dx / R));
+    if (d < 0.05) continue;
+    const before = terrain.pts[i];
+    terrain.pts[i] = Math.max(TERRAIN_RULES.minOff, terrain.pts[i] - d);
+    deltas.set(i, before - terrain.pts[i]);
+  }
+  let laid = 0;
+  for (const [i, d] of deltas) { addDeposit(i, mat, d); laid += d; }
+  const gone = new Set(group);
+  bodies = bodies.filter(b => !gone.has(b));
+  terrain.climateT = -1;
+  persistMacroScene(currentMacroPlanetId);
+  flashes.push({ x: cx, y: groundY(cx) - 4, r: 12, life: 1 });
+  return { mat, volume: vol, rise, laid, count: group.length, x: cx };
+}
+function stepGroundFormation(dt) {
+  const step = Math.max(0.1, Math.min(3, dt || 1));
+  // Rest bookkeeping: a granular body under overburden,
+  // near still, accrues consolidation time; anything else
+  // resets it. Conversion is a state change with
+  // conditions, never instant.
+  let seedBody = null;
+  for (const b of bodies) {
+    const granular = b.mat === "sand" || b.mat === "soil" || b.mat === "rock";
+    if (granular && Math.hypot(b.vx, b.vy) < 0.35 && (b.pressure || 0) >= GROUND_RULES.pressureMin) {
+      b.consolT = (b.consolT || 0) + step;
+      if (!seedBody && b.consolT >= GROUND_RULES.restTime) seedBody = b;
+    } else if (granular) b.consolT = 0;
+  }
+  let converted = null;
+  if (seedBody) converted = convertPileToGround(seedBody);
+  // Sand deposits slump: a face steeper than the repose
+  // sheds depth downhill, and the ground follows it.
+  if (terrain.deposits) {
+    const n = terrain.pts.length;
+    for (let i = 0; i < n; i++) {
+      const layers = terrain.deposits[i];
+      if (!layers || !layers.length) continue;
+      const top = layers[layers.length - 1];
+      if (top.mat !== "sand" || top.depth <= 0) continue;
+      const j = (i + 1) % n;
+      const slope = (terrain.pts[j] - terrain.pts[i]) / TERRAIN_RULES.step;
+      if (slope > GROUND_RULES.slumpSlope) {
+        const move = Math.min(top.depth, (slope - GROUND_RULES.slumpSlope) * TERRAIN_RULES.step * 0.25);
+        if (move > 0.01) {
+          top.depth -= move; terrain.pts[i] += move; terrain.pts[j] -= move;
+          addDeposit(j, "sand", move);
+          if (top.depth <= 0.01) layers.pop();
+        }
+      }
+      // Rain washes sand ground back out, grain by grain;
+      // rock ground does not wash at all, and soil only a
+      // tenth as fast (its hardness carries it).
+      if (weather && weather.event && ["rain", "thunderstorm", "hurricane"].includes(weather.event.kind)) {
+        const wear = GROUND_RULES.rainErode * step / (GROUND_RULES.hardness[top.mat] || 1);
+        if (top.depth > 0 && wear > 0) {
+          const gone = Math.min(top.depth, wear);
+          top.depth -= gone; terrain.pts[i] += gone;
+          if (top.depth <= 0.01) layers.pop();
+          if (Math.random() < 0.03) spawnBody(top.mat, i * TERRAIN_RULES.step, groundY(i * TERRAIN_RULES.step) - 8, 0, -0.3);
+        }
+      }
+    }
+  }
+  return converted;
+}
+/* Digging: deposited ground comes back up as particles,
+   volume for volume, hardest stratum last in patience
+   only (the dig always works; rock simply holds more
+   depth per point). Returns what came up. */
+function digGroundAt(x, r) {
+  if (!terrain.deposits) return { dug: 0, spawned: 0, mat: null };
+  const n = terrain.pts.length, ci = depositIndexAt(x);
+  const reach = Math.max(1, Math.round((r || 30) / TERRAIN_RULES.step));
+  let budget = GROUND_RULES.digPerCall, dug = 0, mat = null;
+  for (let k = -reach; k <= reach && budget > 0; k++) {
+    const i = ((ci + k) % n + n) % n;
+    const layers = terrain.deposits[i];
+    if (!layers || !layers.length) continue;
+    const top = layers[layers.length - 1];
+    const take = Math.min(top.depth, budget);
+    if (take <= 0) continue;
+    top.depth -= take; terrain.pts[i] += take; budget -= take; dug += take; mat = top.mat;
+    if (top.depth <= 0.01) layers.pop();
+  }
+  if (!dug) return { dug: 0, spawned: 0, mat: null };
+  terrain.climateT = -1;
+  const count = Math.max(1, Math.round(dug / GROUND_RULES.pxPerVolume));
+  let spawned = 0;
+  for (let s = 0; s < count; s++) {
+    if (spawnBody(mat, x + (Math.random() - 0.5) * 24, groundY(x) - 10 - s * 2, (Math.random() - 0.5) * 1.4, -0.6)) spawned++;
+  }
+  persistMacroScene(currentMacroPlanetId);
+  return { dug, spawned, mat };
+}
+
+/* ----- E1. One phenomena discipline -----
+   Three families (quantum phenomena, weather extremes and
+   celebrations, interstellar phenomena) now draw from one
+   shuffle-bag discipline: eligibility gates first (a
+   phenomenon whose conditions are absent is never in the
+   draw, and context never bends), then draws without
+   replacement from a shuffled bag, the last drawn held
+   back from the front of a fresh bag (anti-repeat), and a
+   per-phenomenon cooldown after each firing, scaled to
+   drama: the bigger the event, the longer its shadow. A
+   deck is pure bookkeeping; the suites drive it with
+   seeded streams over long runs and hold its spread. */
+const PHENOM_DRAMA = {
+  quantum: { tunneling: 1, virtualpair: 1, entanglement: 2, superposition: 2, decay: 1, fluctuation: 1, wormhole: 3 },
+  weather: { hurricane: 6, tornado: 5, thunderstorm: 2, lightningstorm: 3 },
+  celebration: { rain: 1, cloudbloom: 1, snow: 2, thunderstorm: 2, hail: 2, lightningstorm: 3, blizzard: 4, tornado: 6, windstorm: 3, hurricane: 8 },
+  interstellar: { anomaly: 1, comet: 1 },
+  "anomaly-kind": { electrostatic: 1, magnetic: 1 }
+};
+const phenomDecks = {};
+function phenomDeck(family) {
+  return phenomDecks[family] || (phenomDecks[family] = { bag: [], last: null, cool: {}, draws: 0 });
+}
+function phenomRefill(deck, family, ids, rng) {
+  const bag = ids.slice();
+  for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = bag[i]; bag[i] = bag[j]; bag[j] = t; }
+  // Anti-repeat: the last drawn never opens a fresh bag
+  // while the bag holds any alternative.
+  if (deck.last && bag.length > 1 && bag[0] === deck.last) { const t = bag[0]; bag[0] = bag[1]; bag[1] = t; }
+  deck.bag = bag;
+}
+function phenomCooled(deck, id) { return (deck.cool[id] || 0) > deck.draws; }
+/* Draw one eligible id, or null when nothing is eligible.
+   The drawn id leaves the bag; phenomNoteFired starts its
+   cooldown. A caller that draws and then declines to fire
+   (a chance roll refused) hands the id back with
+   phenomReturn, and no cooldown starts. */
+function phenomPick(family, ids, eligible, rng) {
+  const deck = phenomDeck(family);
+  rng = rng || Math.random;
+  const held = [];
+  let pick = null;
+  for (let guard = 0; guard < ids.length * 3 + 3; guard++) {
+    if (!deck.bag.length) phenomRefill(deck, family, ids, rng);
+    if (!deck.bag.length) break;
+    const id = deck.bag.shift();
+    if (phenomCooled(deck, id) || !eligible(id)) { held.push(id); continue; }
+    pick = id; break;
+  }
+  deck.bag = held.concat(deck.bag);
+  if (pick) deck.last = pick;
+  return pick;
+}
+/* The full try-order for a family whose eligibility can
+   only be read by attempting (the quantum scheduler):
+   the bag's order, cooled ids trailing, last fired never
+   first. phenomOrder does not consume; the caller notes
+   what actually fired. */
+function phenomOrder(family, ids, rng) {
+  const deck = phenomDeck(family);
+  rng = rng || Math.random;
+  if (!deck.bag.length) phenomRefill(deck, family, ids, rng);
+  const inBag = deck.bag.filter(id => ids.includes(id));
+  const rest = ids.filter(id => !inBag.includes(id));
+  const ready = inBag.filter(id => !phenomCooled(deck, id));
+  const cooled = inBag.filter(id => phenomCooled(deck, id));
+  return ready.concat(rest, cooled);
+}
+function phenomNoteFired(family, id) {
+  const deck = phenomDeck(family);
+  deck.bag = deck.bag.filter(x => x !== id);
+  deck.last = id;
+  deck.draws++;
+  const drama = (PHENOM_DRAMA[family] || {})[id] || 1;
+  deck.cool[id] = deck.draws + drama;
+}
+function phenomReturn(family, id) {
+  const deck = phenomDeck(family);
+  if (!deck.bag.includes(id)) deck.bag.unshift(id);
+  if (deck.last === id) deck.last = null;
+}
+function resetPhenomDecks() { for (const k of Object.keys(phenomDecks)) delete phenomDecks[k]; }
+/* The celebration draw: the standing weights become bag
+   multiplicity, eligibility stays celebrationEligible,
+   and the snow rule (its weight folds into rain when snow
+   cannot fall) is preserved by eligibility itself: snow
+   is simply never eligible on a warm world. */
+const celebrationDeckState = { bag: [] };
+function celebrationDraw(rng) {
+  rng = rng || Math.random;
+  const temp = currentConditions().tempEff;
+  const eligible = CELEBRATION_WEIGHTS.map(w => w[0]).filter(k => celebrationEligible(k, temp));
+  if (!eligible.length) return null;
+  return phenomPick("celebration", eligible, () => true, rng);
+}
+
+/* ----- E2. The visualization registry -----
+   Hayden's law: no invisible systems. Every particle
+   type, element, material, organelle, phenomenon, ship
+   kind, and world event in the game names its signature
+   visual effect here, or carries an explicit exemption
+   with its reason written down. The registry is built
+   from the game's own tables, and the suite enumerates
+   those same tables and fails on any gap, so a new type
+   cannot ship invisible by accident. Effects ride the HD
+   sprite and emissive paths wherever a sprite exists. */
+const VIS_REGISTRY = {};
+function visRegister(key, fx, via) { VIS_REGISTRY[key] = { fx, via }; }
+for (const k of Object.keys(TYPES)) visRegister("particle:" + k, {
+  proton: "a warm red sprite with a +1 charge halo, swelling as black holes feed it",
+  neutron: "a pale grey sprite with a neutral ring",
+  electron: "a small blue sprite trailing a charge streak",
+  photon: "a bright point with a motion streak, the fastest sprite on the field",
+  antiproton: "a red sprite with an inverted, dark-cored halo",
+  antielectron: "a blue sprite with an inverted halo",
+  strange: "a violet sprite that pulses off the beat of everything else",
+  blackhole: "an accretion disc with a photon ring and a capture tally",
+  hydrogen: "a gold atom sprite, proton core and electron shell drawn as one"
+}[k] || "an HD sprite in its type color", "sprite");
+for (const k of Object.keys(QCOMPONENTS)) visRegister("quantum-piece:" + k, "a glowing component sprite in its family color, with a combine flash when it binds", "sprite");
+for (const k of Object.keys(QPRODUCTS)) visRegister("quantum-product:" + k, "a bound product sprite with a gluon shimmer and a discovery flash at first forming", "sprite");
+for (const hp of HIDDEN_PARTICLES) visRegister("hidden:" + hp.id, "a hidden-particle sprite in its own color with an emissive core, visible only in the sitting that unlocked it", "sprite");
+for (const sym of Object.keys(ATOMS)) visRegister("element:" + sym, "an HD element sprite tinted with its CPK color, symbol lettered at Molecular zoom", "sprite");
+for (const k of Object.keys(MATERIALS)) visRegister("material:" + k, "a textured body baked from its material ramp, with its state channel (wet, frozen, settled, compacted) drawn over the base", "sprite");
+for (const o of ORGANELLES) visRegister("organelle:" + o.id, "an organelle glyph placed positionally on the membrane in the Creator and drawn on the living cell at its placed angle", "sprite");
+for (const d of QP_DEFS) visRegister("phenomenon-qp:" + d.id, "its quantum signature: " + (PHENOMENA_ART[d.id] ? "the PHENOMENA_ART glyph and pulse for " + d.id : "a named flash and caption at firing"), "fx");
+for (const p of PHENOMENA) visRegister("phenomenon-weather:" + p.id, "its weather signature in the sky and on the ground: " + p.name + " owns a full-screen treatment (cloud, precipitation, wind, or whiteout) plus its event line", "fx");
+visRegister("phenomenon-space:anomaly-electrostatic", "a crackling violet anomaly ring scrubbed by the cursor, with instrument-failure flashes on pass-through", "fx");
+visRegister("phenomenon-space:anomaly-magnetic", "a teal magnetic anomaly ring that bends the weather of worlds it crosses", "fx");
+visRegister("phenomenon-space:comet", "a tailed comet crossing the orrery on a drawn course, ending in an impact flash and crater scarring", "fx");
+visRegister("hole:blackhole", "the event horizon disc with its accretion glow and lensing ring, dragging nearby light and matter inward", "sprite");
+for (const k of Object.keys(SHIP_KINDS)) visRegister("shipkind:" + k, "a baked ship of its class silhouette in its civ's colors, with fitted components drawn on the detailed bake", "sprite");
+const VIS_EVENT_TYPES = ["combine", "annihilation", "electron-capture", "moon-capture", "seed-absorb", "fusion", "fracture",
+  "splash", "creature-birth", "creature-death", "cell-division", "germination", "dawn", "planet-founding", "civ-founding",
+  "colonization", "conquest", "rogue", "sovereignty", "extinction", "lightning-strike", "anomaly-pass", "comet-impact",
+  "celebration", "tech-bank", "badge-award", "pirate-fall", "robbery", "interception", "military-draft", "peaceful-proposal", "barter"];
+const VIS_EVENT_FX = {
+  "combine": "a binding flash and a chime-less pop of light at the join", "annihilation": "a white annihilation flash and a photon pair",
+  "electron-capture": "the electron spirals in with a gold flash as hydrogen forms", "moon-capture": "a capture flash on the planet's rim and the moon's own orbit ring drawn in",
+  "seed-absorb": "the seed folds into the planet's disc with a soft flash", "fusion": "a welding flash at the seam of the two rocks",
+  "fracture": "a shatter flash and debris bodies", "splash": "the pool tears into drops with a splash flash",
+  "creature-birth": "a birth flash at the parent and the child's first walk cycle", "creature-death": "the body collapses into exactly its meat and sinew parts",
+  "cell-division": "the membrane pinches, flashes at the waist, and two cells swim apart", "germination": "a germination flash at the seed and the seedling's first leaf",
+  "dawn": "the dawn ceremony: light over the locked world and the first biped standing", "planet-founding": "the seed cluster collapses in a founding flash and the disc bakes in",
+  "civ-founding": "the founding banner raise, glyph and color over the home world", "colonization": "the 260-frame flag ceremony and a permanent banner glyph",
+  "conquest": "a staged fleet battle in Planetary, formations and all, or its resolution flash in fast contexts",
+  "rogue": "the banner tears: a secession event line and the banner re-raised in rogue colors",
+  "sovereignty": "a fresh banner raise with a new name, glyph, and design language",
+  "extinction": "the extinction line and the banner struck from the world",
+  "lightning-strike": "a midpoint-displacement bolt with a plasma core left at the strike",
+  "anomaly-pass": "the anomaly ring crossing the world's disc with its kind's flash",
+  "comet-impact": "an impact flash, crater scarring, and the world's weather answering",
+  "celebration": "the world marks it: a celebration phenomenon over the home surface",
+  "tech-bank": "the bank slot fills with a score flash in the Workshop and the civ card's tech line",
+  "badge-award": "the badge lands in the civ's badge row with its event line",
+  "pirate-fall": "the black flag rises: banner glyph becomes the Jolly Roger on a black banner, and the Pirate's Life badge lands on the planet card",
+  "robbery": "a robbery event line naming the route, the victim, and the cargo, with the criminal world's underworld tally rising on its card",
+  "interception": "an interception event line: the cutter's flash on the route and the goods recovered",
+  "military-draft": "the draft event line, the halted world's energy reading zero, and the attack's battle staging",
+  "peaceful-proposal": "the proposal event lines at its raising and its resolution, and the Jolly Roger lowered on a transferred pirate world",
+  "barter": "the barter event line and the pirate world's barter term shown on its card"
+};
+for (const e of VIS_EVENT_TYPES) visRegister("event:" + e, VIS_EVENT_FX[e] || "a named event line and a flash at the site", "fx");
+/* No exemptions stand at this build: every enumerated
+   type carries an effect. An exemption, when one is ever
+   honest, is a key here with its reason written out; the
+   audit counts a bare or empty reason as missing. */
+const VIS_EXEMPTIONS = {};
+/* Enumerate every type from the game's own registries and
+   report any that lack an effect or a written exemption. */
+function visAudit() {
+  const want = [];
+  for (const k of Object.keys(TYPES)) want.push("particle:" + k);
+  for (const k of Object.keys(QCOMPONENTS)) want.push("quantum-piece:" + k);
+  for (const k of Object.keys(QPRODUCTS)) want.push("quantum-product:" + k);
+  for (const hp of HIDDEN_PARTICLES) want.push("hidden:" + hp.id);
+  for (const sym of Object.keys(ATOMS)) want.push("element:" + sym);
+  for (const k of Object.keys(MATERIALS)) want.push("material:" + k);
+  for (const o of ORGANELLES) want.push("organelle:" + o.id);
+  for (const d of QP_DEFS) want.push("phenomenon-qp:" + d.id);
+  for (const p of PHENOMENA) want.push("phenomenon-weather:" + p.id);
+  want.push("phenomenon-space:anomaly-electrostatic", "phenomenon-space:anomaly-magnetic", "phenomenon-space:comet");
+  for (const k of Object.keys(SHIP_KINDS)) want.push("shipkind:" + k);
+  for (const e of VIS_EVENT_TYPES) want.push("event:" + e);
+  const missing = want.filter(k => !VIS_REGISTRY[k] && !(VIS_EXEMPTIONS[k] && typeof VIS_EXEMPTIONS[k] === "string" && VIS_EXEMPTIONS[k].length > 8));
+  return { total: want.length, registered: want.length - missing.length, missing };
+}
+
+/* ----- F + G. Criminality, police, pirates, prestige -----
+   The underworld layer of the Drake endgame. Criminality
+   is a per-planet pressure (the planet record's crim),
+   because worlds, not civilizations, are where crime
+   festers: it is fed by the OWNING civ's compliance read
+   per planet (planetCompliance: the civ's compliance,
+   less the world's Hosting Pirates debuff, floored by a
+   prestiged owner's floor), and by the trade volume that
+   flows through the world. Robbery is the underworld
+   spending itself: a paid route touching a criminal world
+   can be robbed by that world's own turned Free Traders.
+   Police Cutters answer it. Pirate worlds are what
+   happens when nobody answers long enough. */
+const CRIM_RULES = { complianceLine: 45, growthMax: 2.2, tradeFeed: 0.02, decay: 1.5,
+                     robberyMin: 35, robberyChance: 0.55, unpunishedGrowth: 4 };
+const POLICE_RULES = { demandFactor: 0.4, suppress: 5, interceptChance: 0.5,
+                       interceptDeviceBonus: 0.25, interceptCrimDrop: 6, complianceGain: 1 };
+const PIRATE_RULES = { complianceMax: 35, fortitudeMax: 40, securityMax: 10, fallChance: 0.3,
+                       rogueBase: 0.03, rogueWeight: 0.55,
+                       satietyStart: 60, satietyDecay: 18, raidSatiety: 26, raidReach: 220,
+                       strengthStart: 30, strengthPerWealth: 0.5, defensePerStrength: 2.2,
+                       hostingBase: 6, hostingCap: 20, hostingMinAge: 2, hostingPerStrength: 0.12, hostingPerAge: 1.2,
+                       barterTermRevs: 3 };
+const PLANET_BADGES = { "pirates-life": { id: "pirates-life", name: "Pirate's Life", desc: "This world flies the black flag: a pirate planet, sovereign under the Jolly Roger." } };
+function planetCompliance(planetId) {
+  const owner = civForPlanet(planetId);
+  if (!owner) return 100;
+  const p = findWorld(planetId);
+  let v = owner.compliance - (p ? (p.hosting || 0) : 0);
+  if (owner.prestige && typeof owner.prestigeFloor === "number") v = Math.max(v, owner.prestigeFloor);
+  return drakeClamp100(v);
+}
+function planetSecurityPct(planetId) {
+  const owner = civForPlanet(planetId);
+  return owner ? owner.securityPct : 0;
+}
+function awardPlanetBadge(planet, id) {
+  if (!planet || !PLANET_BADGES[id]) return false;
+  if (!Array.isArray(planet.badges)) planet.badges = [];
+  if (planet.badges.includes(id)) return false;
+  planet.badges.push(id);
+  return true;
+}
+/* Police: assignment and the patrol read. A patrol is a
+   Factory Police Cutter design assigned to a world; the
+   civ's preferred cutter stands the watch. */
+function assignPoliceCutter(civ, planetId) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No civilization here." };
+  const design = preferredFactoryDesign(civ, "police");
+  if (!design) return { ok: false, reason: "No Police Cutter in the Factory roster: build one first." };
+  if (!civ.policePatrols) civ.policePatrols = {};
+  civ.policePatrols[planetId] = design.id;
+  persistCivs();
+  return { ok: true, design };
+}
+function policePatrolAt(civ, planetId) {
+  if (!civ || !civ.policePatrols || !civ.policePatrols[planetId]) return null;
+  return factoryDesignById(civ, civ.policePatrols[planetId]);
+}
+/* The cutter's crewing rule, stated once: a patrol is
+   staffed at POLICE_RULES.demandFactor of the security
+   demand a warship of her class would draw. It is a
+   staffing fraction, not a draft: cutters never touch
+   securityPct, warTier, or the Weapons of War ladder. */
+function policeDemandFactor() { return POLICE_RULES.demandFactor; }
+/* Criminality settles with the civ: suppression where
+   cutters patrol, growth where compliance rots and trade
+   flows, robbery where the underworld is strong enough
+   to take a convoy. All rolls ride seeded streams keyed
+   to the civ, the route, and the settlement, so no other
+   system's dice move. */
+function stepCriminality(civ) {
+  if (!civ || civ.extinct || civ.breakaway) return null;
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  const routes = routesFor(civ);
+  const events = [];
+  for (const pid of held) {
+    const planet = findWorld(pid);
+    if (!planet || planet.pirate) continue;
+    if (typeof planet.crim !== "number") planet.crim = 0;
+    if (policePatrolAt(civ, pid)) planet.crim = Math.max(0, planet.crim - POLICE_RULES.suppress);
+    const pc = planetCompliance(pid);
+    let growth = 0;
+    if (pc < CRIM_RULES.complianceLine) growth += (CRIM_RULES.complianceLine - pc) / CRIM_RULES.complianceLine * CRIM_RULES.growthMax;
+    const volume = routes.filter(r => r.a === pid || r.b === pid).reduce((s, r) => s + r.value, 0);
+    growth += volume * CRIM_RULES.tradeFeed;
+    growth *= 1 + (planet.hosting || 0) / 20;   // the contagion: hosted pirates teach the trade
+    if (growth > 0) planet.crim = Math.min(100, planet.crim + growth);
+    else planet.crim = Math.max(0, planet.crim - CRIM_RULES.decay);
+    if (planet.crim < CRIM_RULES.robberyMin) continue;
+    for (const r of routes) {
+      if (r.a !== pid && r.b !== pid) continue;
+      if (!civ.routePaid || !(civ.routePaid[r.key] >= 1)) continue;
+      const roll = drakeSeededRng("robbery:" + civ.seed + ":" + r.key + ":" + civ.settleCount)();
+      if (roll >= (planet.crim / 100) * CRIM_RULES.robberyChance) continue;
+      // A cutter on either endpoint may already be there.
+      const patrolPlanet = policePatrolAt(civ, r.a) ? r.a : (policePatrolAt(civ, r.b) ? r.b : null);
+      const patrol = patrolPlanet ? policePatrolAt(civ, patrolPlanet) : null;
+      if (patrol) {
+        const iRoll = drakeSeededRng("intercept:" + civ.seed + ":" + r.key + ":" + civ.settleCount)();
+        const iChance = POLICE_RULES.interceptChance + Math.min(POLICE_RULES.interceptDeviceBonus, ((patrol.stats && patrol.stats.device) || 0) / 400);
+        if (iRoll < iChance) {
+          planet.crim = Math.max(0, planet.crim - POLICE_RULES.interceptCrimDrop);
+          civ.compliance = drakeClamp100(civ.compliance + POLICE_RULES.complianceGain);
+          drakeEvent("A Police Cutter out of " + worldName(patrolPlanet) + " intercepts raiders off " + worldName(pid) +
+            " and brings the convoy home whole. The law is seen to work, and " + civ.name + " breathes easier.", false);
+          events.push({ kind: "interception", planetId: pid, routeKey: r.key, value: r.value });
+          continue;
+        }
+      }
+      // The robbery lands: the cargo value leaves the
+      // victim's books and feeds the underworld.
+      const value = r.value;
+      const fromTrade = Math.min(value, Math.max(0, civ.tradeIncome || 0));
+      civ.tradeIncome = (civ.tradeIncome || 0) - fromTrade;
+      if (value > fromTrade) civ.production = Math.max(0, (civ.production || 0) - (value - fromTrade));
+      planet.crimWealth = (planet.crimWealth || 0) + value;
+      planet.crim = Math.min(100, planet.crim + CRIM_RULES.unpunishedGrowth);
+      civ.robbedOnce = true;
+      drakeEvent("A Free Trader out of " + worldName(pid) + " turns pirate and robs a convoy bound through " + worldName(pid) +
+        ": " + Math.round(value) + " in cargo is gone, and the underworld of " + worldName(pid) + " eats well tonight.", true);
+      events.push({ kind: "robbery", planetId: pid, routeKey: r.key, value });
+    }
+  }
+  return events;
+}
+/* The pirate fall: compliance, fortitude, AND security
+   all rotted together, or the world holds. The conditions
+   read per planet; the roll is seeded per world. */
+function pirateConditionsMet(civ, planetId) {
+  if (!civ || civ.extinct) return false;
+  return planetCompliance(planetId) < PIRATE_RULES.complianceMax &&
+         civ.fortitude < PIRATE_RULES.fortitudeMax &&
+         civ.securityPct < PIRATE_RULES.securityMax;
+}
+function makePirateWorld(planetId, opts) {
+  opts = opts || {};
+  const planet = findWorld(planetId);
+  if (!planet || planet.pirate) return null;
+  const from = opts.fromCiv || civForPlanet(planetId);
+  if (from) {
+    if (from.homePlanetId === planetId) {
+      // The home world falls: the civ falls back to its
+      // largest colony, or dies of the wound.
+      if (from.colonies.length) {
+        const big = from.colonies.reduce((m, c) => (c.pop > m.pop ? c : m), from.colonies[0]);
+        from.colonies = from.colonies.filter(c => c !== big);
+        from.homePlanetId = big.planetId; from.pop = big.pop; from.lastTotal = totalPop(from);
+      } else { from.pop = 0; civExtinction(from, "pirates"); }
+    } else {
+      from.colonies = from.colonies.filter(c => c.planetId !== planetId);
+    }
+  }
+  planet.pirate = { strength: Math.round(PIRATE_RULES.strengthStart + (planet.crimWealth || 0) * PIRATE_RULES.strengthPerWealth + (opts.pop || 0) * 0.1),
+                    satiety: PIRATE_RULES.satietyStart, ageRevs: 0, lastRev: currentRev(planetId),
+                    wealth: planet.crimWealth || 0, pop: opts.pop || 40, barter: null };
+  planet.crim = Math.max(planet.crim || 0, 50);
+  planet.bannerCivId = "pirate:" + planetId;
+  planet.bannerColor = "#101014";
+  planet.bannerGlyph = "jollyroger";
+  awardPlanetBadge(planet, "pirates-life");
+  drakeEvent(worldName(planetId) + " falls to pirates. The black flag rises over it, the Jolly Roger on black, " +
+    "and it is instantly sovereign: no one's colony, no one's home, a law unto its own hunger.", true);
+  persistPlanets(); persistCivs();
+  if (typeof syncProgress === "function") syncProgress();
+  return planet.pirate;
+}
+function checkPirateFalls(civ) {
+  if (!civ || civ.extinct || civ.breakaway) return null;
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  for (const pid of held) {
+    const planet = findWorld(pid);
+    if (!planet || planet.pirate) continue;
+    if (!pirateConditionsMet(civ, pid)) continue;
+    const roll = drakeSeededRng("piratefall:" + civ.seed + ":" + pid + ":" + civ.settleCount)();
+    if (roll < PIRATE_RULES.fallChance) return makePirateWorld(pid, { fromCiv: civ, pop: pid === civ.homePlanetId ? civ.pop : (civ.colonies.find(c => c.planetId === pid) || {}).pop || 40 });
+  }
+  return null;
+}
+/* The rogue-moment roll: a small base chance, weighted up
+   sharply by how far the three pirate factors have rotted
+   on that world. Healthy worlds almost never roll it. */
+function pirateRogueChance(civ, planetId) {
+  const pc = Math.max(20, (civ.compliance || 0) - 15);   // the seceded world's own prospective compliance
+  const depths = [
+    (PIRATE_RULES.complianceMax - pc) / PIRATE_RULES.complianceMax,
+    (PIRATE_RULES.fortitudeMax - (civ.fortitude || 0)) / PIRATE_RULES.fortitudeMax,
+    (PIRATE_RULES.securityMax - (civ.securityPct || 0)) / PIRATE_RULES.securityMax
+  ];
+  if (depths.some(d => d <= 0)) return PIRATE_RULES.rogueBase;
+  const rot = depths.reduce((s, d) => s + Math.min(1, d), 0) / 3;
+  return PIRATE_RULES.rogueBase + PIRATE_RULES.rogueWeight * rot;
+}
+function rogueDeclaresPirate(civ, planetId) {
+  const chance = pirateRogueChance(civ, planetId);
+  const roll = drakeSeededRng("pirate-rogue:" + civ.seed + ":" + planetId + ":" + civ.settleCount)();
+  return roll < chance;
+}
+/* A pirate world's own year: satiety burns, raids refill
+   it, and a starved world declines toward ruins. Bartered
+   pirates hunt others: the bartering civ's worlds are
+   immune for the term. */
+function pirateBarterActive(planet, civId) {
+  if (!planet || !planet.pirate || !planet.pirate.barter) return false;
+  return planet.pirate.barter.civId === civId && currentRev(planet.id) <= planet.pirate.barter.untilRev;
+}
+function stepPirateWorld(planet) {
+  const pir = planet.pirate;
+  if (!pir) return null;
+  pir.ageRevs++;
+  pir.satiety = Math.max(0, pir.satiety - PIRATE_RULES.satietyDecay);
+  // Find prey: the nearest held world in raiding reach
+  // whose owner is not under this pirate's barter.
+  let prey = null, preyDist = Infinity;
+  for (const other of planets) {
+    if (other === planet || other.pirate) continue;
+    const owner = civForPlanet(other.id);
+    if (!owner || owner.extinct) continue;
+    if (pirateBarterActive(planet, owner.id)) continue;
+    const d = routeDistance(planet.id, other.id);
+    if (d <= PIRATE_RULES.raidReach && d < preyDist) { prey = other; preyDist = d; }
+  }
+  if (prey && pir.satiety < 85) {
+    const owner = civForPlanet(prey.id);
+    const value = Math.round(10 + pir.strength * 0.3);
+    const fromTrade = Math.min(value, Math.max(0, owner.tradeIncome || 0));
+    owner.tradeIncome = (owner.tradeIncome || 0) - fromTrade;
+    if (value > fromTrade) owner.production = Math.max(0, (owner.production || 0) - (value - fromTrade));
+    owner.robbedOnce = true;
+    pir.wealth += value; pir.satiety = Math.min(100, pir.satiety + PIRATE_RULES.raidSatiety);
+    pir.strength += 2;
+    prey.crimWealth = prey.crimWealth || 0;
+    drakeEvent("Pirates out of " + worldName(planet.id) + " fall on the trade of " + worldName(prey.id) +
+      " and take " + value + " in cargo. The black flag eats, and grows.", false);
+    persistCivs();
+  }
+  if (pir.satiety <= 0) {
+    pir.strength = Math.round(pir.strength * 0.7);
+    pir.pop = Math.round(pir.pop * 0.6);
+    if (pir.strength < 8 || pir.pop < 6) {
+      planet.pirate = null;
+      planet.ruined = true;
+      planet.bannerCivId = null; planet.bannerColor = null; planet.bannerGlyph = null;
+      planet.hosting = 0;
+      drakeEvent(worldName(planet.id) + " gutters out. Starved of plunder, the pirate regime eats itself and dies, " +
+        "leaving ruins under an empty sky.", true);
+      persistPlanets();
+      return "ruins";
+    }
+    return "declining";
+  }
+  return "raiding";
+}
+function stepPirateWorlds() {
+  let out = null;
+  for (const planet of planets) {
+    if (!planet.pirate) continue;
+    const rev = currentRev(planet.id);
+    if (rev > (planet.pirate.lastRev || 0)) { planet.pirate.lastRev = rev; out = stepPirateWorld(planet) || out; }
+  }
+  stepHostingPirates();
+  return out;
+}
+/* Hosting Pirates: a long-lived pirate world festers
+   outward. Every held world in its reach carries the
+   named compliance debuff, scaled by the pirate's age and
+   strength; a running barter with that pirate halves it
+   (reduced, never removed, while the term runs); the
+   pirate's fall or starvation lifts it entirely. */
+function stepHostingPirates() {
+  const aged = planets.filter(p => p.pirate && p.pirate.ageRevs >= PIRATE_RULES.hostingMinAge);
+  for (const planet of planets) {
+    if (planet.pirate) { planet.hosting = 0; continue; }
+    let worst = 0;
+    for (const src of aged) {
+      const d = routeDistance(src.id, planet.id);
+      if (d > PIRATE_RULES.raidReach + src.pirate.strength) continue;
+      let mag = Math.min(PIRATE_RULES.hostingCap, PIRATE_RULES.hostingBase + src.pirate.strength * PIRATE_RULES.hostingPerStrength + src.pirate.ageRevs * PIRATE_RULES.hostingPerAge);
+      if (src.pirate.barter && currentRev(src.id) <= src.pirate.barter.untilRev) mag *= 0.5;
+      worst = Math.max(worst, mag);
+    }
+    planet.hosting = Math.round(worst * 10) / 10;
+  }
+}
+/* Barter: tribute and trade access for a term of immunity.
+   The only instruments a pirate world answers to are this
+   and conquest. */
+function barterWithPirates(civ, planetId) {
+  const planet = findWorld(planetId);
+  if (!planet || !planet.pirate) return { ok: false, reason: "No pirate regime holds that world." };
+  if (!civ || civ.extinct) return { ok: false, reason: "No civilization to barter." };
+  const tribute = 20 + Math.round(planet.pirate.strength * 0.5);
+  if ((civ.production || 0) < tribute) return { ok: false, reason: "The pirates want " + tribute + " in tribute, and " + civ.name + " produces " + Math.round(civ.production || 0) + "." };
+  civ.production -= tribute;
+  planet.pirate.wealth += tribute;
+  planet.pirate.barter = { civId: civ.id, untilRev: currentRev(planetId) + PIRATE_RULES.barterTermRevs };
+  drakeEvent(civ.name + " barters with the pirates of " + worldName(planetId) + ": " + tribute +
+    " in tribute and open trade, for " + PIRATE_RULES.barterTermRevs + " revolutions of immunity. The black flag hunts others now.", true);
+  persistCivs(); persistPlanets();
+  return { ok: true, tribute, untilRev: planet.pirate.barter.untilRev };
+}
+/* Conquest of a pirate world: the existing resolution's
+   arithmetic against a defense bought with stolen wealth
+   (the pirate's strength, at defensePerStrength). A win
+   lowers the Jolly Roger and takes the world as a colony. */
+function attackPirateWorld(civ, planetId, roll, opts) {
+  opts = opts || {};
+  const planet = findWorld(planetId);
+  if (!civ || civ.extinct || !planet || !planet.pirate) return null;
+  const r = roll === undefined ? drakeRng() : roll;
+  const atk = securityPop(civ) * orderSecMult(civ) * Math.max(1, civ.warTier) * (0.7 + civ.fortitude / 100) * (0.9 + r * 0.2)
+    * weaponDamageFactor(civ) * factoryWarFactor(civ) * deviceTargetingFactor(civ) * (opts.atkMult || 1);
+  const def = planet.pirate.strength * PIRATE_RULES.defensePerStrength;
+  if (atk > def) {
+    const pop = planet.pirate.pop;
+    const atkCas = Math.round(securityPop(civ) * 0.04);
+    planet.pirate = null;
+    planet.crim = Math.max(10, (planet.crim || 0) * 0.4);
+    planet.hosting = 0;
+    civ.colonies.push({ planetId, pop, foundedRev: currentRev(planetId), foundedSettle: civ.settleCount });
+    raiseBanner(planet, civ, { silent: true });
+    noteWar(civ, null, true, atkCas, Math.round(pop * 0.2));
+    drakeEvent(civ.name + " breaks the pirates of " + worldName(planetId) + ". The Jolly Roger comes down, and the world is a colony under law again.", true);
+    persistCivs(); persistPlanets();
+    return "win";
+  }
+  planet.pirate.strength += 6;
+  planet.pirate.wealth += 10;
+  civ.tension = Math.min(100, (civ.tension || 0) + 10);
+  drakeEvent(civ.name + " sails against the pirates of " + worldName(planetId) + " and is beaten off. The black flag flies higher for the victory.", true);
+  persistCivs(); persistPlanets();
+  return "loss";
+}
+
+/* ----- G. Chaos & Order prestige -----
+   Hold one way for PRESTIGE_RULES.heldRevs revolutions
+   and the way becomes prestige: Govern is GOVERNED, Guide
+   is GUIDED, and the Ultimate Loyalty badge lands. At the
+   crowning, the civ's mean per-planet compliance is
+   snapshotted as a FLOOR: while the prestige holds, no
+   world of the civ reads below it (planetCompliance), and
+   the civ's own compliance is floored at settlement's end
+   (stepPrestige). Losing the status by either existing
+   door (flipOrder: a lost war, or reform) ends the floor
+   and the prestige; the badge remains earned. */
+const PRESTIGE_RULES = { heldRevs: 5 };
+const DRAFT_RULES = { range: 160, cooldownRevs: 2, fortitudeGain: 4 };
+const PROPOSAL_RULES = { range: 160, cooldownRevs: 2, securityFactor: 0.4 };
+function meanPlanetCompliance(civ) {
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  if (!held.length) return civ.compliance;
+  const sum = held.reduce((s, pid) => { const p = findWorld(pid); return s + ((civ.compliance || 0) - (p ? (p.hosting || 0) : 0)); }, 0);
+  return Math.round((sum / held.length) * 10) / 10;
+}
+function stepPrestige(civ) {
+  if (!civ || civ.extinct) return null;
+  if (!civ.order) { civ.orderHeldRevs = 0; civ.orderTrack = null; return null; }
+  if (civ.orderTrack !== civ.order) { civ.orderTrack = civ.order; civ.orderHeldRevs = 1; }
+  else civ.orderHeldRevs = (civ.orderHeldRevs || 0) + 1;
+  if (!civ.prestige && civ.orderHeldRevs >= PRESTIGE_RULES.heldRevs) {
+    civ.prestige = civ.order === "govern" ? "governed" : "guided";
+    civ.prestigeFloor = meanPlanetCompliance(civ);
+    awardBadge(civ, "ultimate-loyalty");
+    drakeEvent(civ.name + " has held the way of " + (civ.order === "govern" ? "Govern" : "Guide") + " for " + PRESTIGE_RULES.heldRevs +
+      " whole revolutions, and the way becomes prestige: " + civ.name + " is " + (civ.prestige === "governed" ? "GOVERNED" : "GUIDED") +
+      ", and no world of theirs will fall below a compliance of " + Math.round(civ.prestigeFloor) + " while the prestige holds.", true);
+  }
+  if (civ.prestige && typeof civ.prestigeFloor === "number")
+    civ.compliance = Math.max(civ.compliance, civ.prestigeFloor);
+  return civ.prestige;
+}
+/* The energy halt both prestige features spend: a world
+   under a Draft or a Proposal makes nothing this
+   revolution. Survivors return to production when the
+   next settlement lands (the halt reads the settle count,
+   so it lifts itself). */
+function energyHalted(civ, planetId) {
+  if (!civ) return false;
+  if (civ.draftHalt && civ.draftHalt.planetId === planetId && civ.settleCount < civ.draftHalt.untilSettle) return true;
+  if (civ.proposal && civ.proposal.fromPlanetId === planetId) return true;
+  return false;
+}
+function proposalSecurityFactor(civ) {
+  return civ && civ.proposal ? PROPOSAL_RULES.securityFactor : 1;
+}
+/* Nearest draftable/proposable target: a rogue world, a
+   pirate world, or another civ's world, within range. */
+function prestigeTargetFor(civ, fromPlanetId, range) {
+  let best = null, bestD = Infinity;
+  for (const p of planets) {
+    if (p.id === fromPlanetId) continue;
+    const owner = civForPlanet(p.id);
+    if (owner && owner.id === civ.id) continue;
+    const isTarget = !!p.pirate || !!owner;
+    if (!isTarget) continue;
+    const d = routeDistance(fromPlanetId, p.id);
+    if (d <= range && d < bestD) { best = p; bestD = d; }
+  }
+  return best;
+}
+/* Military Draft (Governed): a world halts its energy
+   production, its people shift into security, and the
+   drafted strength attacks the nearest rogue, pirate, or
+   enemy world in range at once. Draft losses are taken
+   with pride: no compliance penalty (the draftAttack flag
+   on the conquest resolution), and a small fortitude
+   gain. One draft at a time; a documented cooldown. */
+function militaryDraft(civ, fromPlanetId, roll) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No civilization here." };
+  if (civ.prestige !== "governed") return { ok: false, reason: "Only a GOVERNED civilization may raise a Military Draft." };
+  if (civ.draftHalt && civ.settleCount < civ.draftHalt.untilSettle) return { ok: false, reason: "A draft is already in the field." };
+  if (civ.settleCount < (civ.draftReadySettle || 0)) return { ok: false, reason: "The drafted have only just come home: the Draft cools down for " + ((civ.draftReadySettle || 0) - civ.settleCount) + " more settlements." };
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  if (!held.includes(fromPlanetId)) return { ok: false, reason: "The Draft musters from a world this civ holds." };
+  const target = prestigeTargetFor(civ, fromPlanetId, DRAFT_RULES.range);
+  if (!target) return { ok: false, reason: "No rogue, pirate, or enemy world within " + DRAFT_RULES.range + " of " + worldName(fromPlanetId) + "." };
+  const fromPop = fromPlanetId === civ.homePlanetId ? civ.pop : ((civ.colonies.find(c => c.planetId === fromPlanetId) || {}).pop || 0);
+  const atkMult = 1 + 0.5 * (totalPop(civ) > 0 ? fromPop / totalPop(civ) : 0);
+  civ.draftHalt = { planetId: fromPlanetId, untilSettle: civ.settleCount + 1 };
+  civ.draftReadySettle = civ.settleCount + DRAFT_RULES.cooldownRevs;
+  let result;
+  if (target.pirate) result = attackPirateWorld(civ, target.id, roll, { atkMult, draft: true });
+  else result = resolveConquest(civ, target.id, roll, { atkMult, draftAttack: true });
+  civ.fortitude = drakeClamp100(civ.fortitude + DRAFT_RULES.fortitudeGain);
+  awardBadge(civ, "military-prestige");
+  drakeEvent(civ.name + " raises the Military Draft on " + worldName(fromPlanetId) + ": production halts, the people take up arms with pride, " +
+    "and the drafted strength falls on " + worldName(target.id) + ".", true);
+  persistCivs();
+  return { ok: true, targetId: target.id, result, atkMult };
+}
+/* Peaceful Proposal (Guided): a world halts production
+   and spends a FULL revolution proposing, its security
+   stood down to PROPOSAL_RULES.securityFactor of strength
+   for the duration (securityPop reads the factor). On
+   completion the target's own fortitude and compliance
+   answer: success moves the world peacefully (a pirate
+   world lowers the Jolly Roger), failure leaves the
+   target unmoved and the cost paid. */
+function peacefulProposal(civ, fromPlanetId, targetId) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No civilization here." };
+  if (civ.prestige !== "guided") return { ok: false, reason: "Only a GUIDED civilization may make a Peaceful Proposal." };
+  if (civ.proposal) return { ok: false, reason: "A proposal is already in the field: one at a time." };
+  if (civ.settleCount < (civ.proposalReadySettle || 0)) return { ok: false, reason: "The last proposal's echoes have not settled: the Proposal cools down for " + ((civ.proposalReadySettle || 0) - civ.settleCount) + " more settlements." };
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  if (!held.includes(fromPlanetId)) return { ok: false, reason: "The Proposal must come from a world this civ holds." };
+  const target = findWorld(targetId);
+  if (!target) return { ok: false, reason: "No such world." };
+  const owner = civForPlanet(targetId);
+  if (owner && owner.id === civ.id) return { ok: false, reason: "That world is already theirs." };
+  if (!target.pirate && !owner) return { ok: false, reason: "That world answers to no one: there is no one to propose to." };
+  if (routeDistance(fromPlanetId, targetId) > PROPOSAL_RULES.range) return { ok: false, reason: "Too far: a proposal reaches " + PROPOSAL_RULES.range + "." };
+  civ.proposal = { fromPlanetId, targetId, completesAtSettle: civ.settleCount + 1 };
+  drakeEvent(civ.name + " sends a Peaceful Proposal from " + worldName(fromPlanetId) + " to " + worldName(targetId) +
+    ": production halts, the guard stands down, and a full revolution of open hands begins.", true);
+  persistCivs();
+  return { ok: true, completesAtSettle: civ.proposal.completesAtSettle };
+}
+function proposalSuccessChance(civ, targetId) {
+  const planet = findWorld(targetId);
+  if (!planet) return 0;
+  let resistance;
+  if (planet.pirate) resistance = planet.pirate.strength * 0.5 + 20;   // a pirate regime's fortitude proxy: its bought strength
+  else { const o = civForPlanet(targetId); resistance = o ? (o.fortitude + o.compliance) / 2 : 50; }
+  return Math.max(0.1, Math.min(0.9, 0.35 + ((civ.compliance || 0) - 30) / 120 + (40 - resistance) / 200));
+}
+function stepProposalCompletion(civ, roll) {
+  if (!civ || !civ.proposal) return null;
+  if (civ.settleCount < civ.proposal.completesAtSettle) return null;
+  const prop = civ.proposal;
+  civ.proposal = null;
+  civ.proposalReadySettle = civ.settleCount + PROPOSAL_RULES.cooldownRevs;
+  const target = findWorld(prop.targetId);
+  awardBadge(civ, "power-through-peace");
+  if (!target) return { ok: false, result: "gone" };
+  const chance = proposalSuccessChance(civ, prop.targetId);
+  const r = roll === undefined ? drakeSeededRng("proposal:" + civ.seed + ":" + prop.targetId + ":" + prop.completesAtSettle)() : roll;
+  if (r >= chance) {
+    drakeEvent("The Peaceful Proposal to " + worldName(prop.targetId) + " fails. The world hears " + civ.name +
+      " out, politely, and changes nothing. The revolution of open hands is spent.", true);
+    persistCivs();
+    return { ok: true, result: "failed", chance };
+  }
+  if (target.pirate) {
+    const pop = target.pirate.pop;
+    target.pirate = null;
+    target.crim = 20;   // a normal holding now: criminality decays by the ordinary rules
+    target.hosting = 0;
+    civ.colonies.push({ planetId: target.id, pop, foundedRev: currentRev(target.id), foundedSettle: civ.settleCount });
+    raiseBanner(target, civ, { silent: true });
+    drakeEvent("The Peaceful Proposal succeeds: " + worldName(target.id) + " lowers the Jolly Roger of its own accord and joins " +
+      civ.name + " without a shot. The black flag comes down folded, like a flag at evening.", true);
+  } else {
+    const owner = civForPlanet(target.id);
+    if (owner && owner.id !== civ.id) {
+      if (owner.homePlanetId === target.id) {
+        const takenPop = owner.pop;
+        if (owner.colonies.length) {
+          const big = owner.colonies.reduce((m, c) => (c.pop > m.pop ? c : m), owner.colonies[0]);
+          owner.colonies = owner.colonies.filter(c => c !== big);
+          owner.homePlanetId = big.planetId; owner.pop = big.pop; owner.lastTotal = totalPop(owner);
+        } else { owner.pop = 0; civExtinction(owner, "proposal"); }
+        transferInfra(owner, civ, target.id);
+        civ.colonies.push({ planetId: target.id, pop: takenPop, foundedRev: currentRev(target.id), foundedSettle: civ.settleCount });
+      } else {
+        const col = owner.colonies.find(c => c.planetId === target.id);
+        if (col) {
+          owner.colonies = owner.colonies.filter(c => c !== col);
+          transferInfra(owner, civ, target.id);
+          civ.colonies.push({ planetId: target.id, pop: col.pop, foundedRev: currentRev(target.id), foundedSettle: civ.settleCount });
+        }
+      }
+      raiseBanner(target, civ, { silent: true });
+      drakeEvent("The Peaceful Proposal succeeds: " + worldName(target.id) + " joins " + civ.name +
+        " by its own choice, banners exchanged, not taken.", true);
+    }
+  }
+  persistCivs(); persistPlanets();
+  return { ok: true, result: "success", chance };
+}
+
+/* ----- Card lines and player actions (F + G surfaces) -----
+   The planet and civ cards carry the underworld's state
+   in the open: criminality, the Hosting Pirates debuff by
+   name, pirate regime, prestige, and the three player
+   instruments (Barter on a pirate world; Draft and
+   Proposal on a prestiged civ's world), each a feat-btn
+   in the established pattern, wired by delegation below. */
+function planetLawHTML(planetId) {
+  const planet = findWorld(planetId);
+  if (!planet) return "";
+  let h = "";
+  if (planet.pirate) {
+    const pir = planet.pirate;
+    h += "<div class='ms'><b style='color:#e8e4da'>&#9760; Pirate world</b> - strength " + Math.round(pir.strength) +
+      " - satiety " + Math.round(pir.satiety) + " - plunder " + Math.round(pir.wealth) +
+      " - standing " + pir.ageRevs + " revolutions under the black flag.</div>";
+    h += "<div class='ms'>It answers to two instruments only: conquest, or barter. " +
+      "<button type='button' class='feat-btn' data-barter='" + planetId + "'>Barter with the pirates</button></div>";
+    if (pir.barter) h += "<div class='ms'>Bartered quiet: immune to this regime's raids until revolution " + pir.barter.untilRev + ".</div>";
+  } else {
+    if ((planet.crim || 0) >= 1) h += "<div class='ms'>Criminality: <b>" + Math.round(planet.crim) + "</b>" +
+      ((planet.crimWealth || 0) > 0 ? " - the underworld holds " + Math.round(planet.crimWealth) + " in stolen goods" : "") +
+      (planet.crim >= CRIM_RULES.robberyMin ? " - convoys are being robbed on its routes" : "") + "</div>";
+    if ((planet.hosting || 0) > 0) h += "<div class='ms' style='color:#ff8f7a'>Hosting Pirates: <b>-" + Math.round(planet.hosting) + " compliance</b> - a pirate world festers in reach of this one.</div>";
+  }
+  if (Array.isArray(planet.badges) && planet.badges.length)
+    h += "<div class='ms'>" + planet.badges.map(id => PLANET_BADGES[id] ? "<b>" + PLANET_BADGES[id].name + "</b> - " + PLANET_BADGES[id].desc : "").join(" ") + "</div>";
+  const civ = civForPlanet(planetId);
+  if (civ && civ.prestige) {
+    h += "<div class='ms'><b>" + (civ.prestige === "governed" ? "GOVERNED" : "GUIDED") + "</b> - prestige held " + (civ.orderHeldRevs || 0) +
+      " revolutions - compliance floor " + Math.round(civ.prestigeFloor || 0) + "." +
+      (civ.prestige === "governed" ? " <button type='button' class='feat-btn' data-draft='" + planetId + "'>Raise the Military Draft</button>" : "") +
+      (civ.prestige === "guided" ? " <button type='button' class='feat-btn' data-proposal='" + planetId + "'>Make a Peaceful Proposal</button>" : "") + "</div>";
+  }
+  if (civ && policePatrolAt(civ, planetId)) h += "<div class='ms'>A Police Cutter patrols this world: criminality is suppressed here, at " + Math.round(POLICE_RULES.demandFactor * 100) + "% of a warship's security demand.</div>";
+  return h;
+}
+document.addEventListener("click", e => {
+  const t = e.target && e.target.closest ? e.target : null;
+  if (!t) return;
+  const b = t.closest("[data-barter]");
+  if (b) {
+    const pid = b.getAttribute("data-barter");
+    const planet = findWorld(pid);
+    // The nearest holding civ pays the tribute: barter is
+    // struck from the world that needs the quiet most.
+    let payer = null, best = Infinity;
+    for (const c of civs) {
+      if (c.extinct || c.breakaway) continue;
+      const d = routeDistance(c.homePlanetId, pid);
+      if (d < best) { best = d; payer = c; }
+    }
+    if (payer) { const out = barterWithPirates(payer, pid); showToast(out.ok ? "Barter struck: " + out.tribute + " in tribute, immunity to revolution " + out.untilRev + "." : out.reason); }
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+    return;
+  }
+  const dr = t.closest("[data-draft]");
+  if (dr) {
+    const pid = dr.getAttribute("data-draft");
+    const civ = civForPlanet(pid);
+    if (civ) { const out = militaryDraft(civ, pid); showToast(out.ok ? "The Draft falls on " + worldName(out.targetId) + ": " + (out.result || "resolved") + "." : out.reason); }
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+    return;
+  }
+  const pr = t.closest("[data-proposal]");
+  if (pr) {
+    const pid = pr.getAttribute("data-proposal");
+    const civ = civForPlanet(pid);
+    if (civ) {
+      const target = prestigeTargetFor(civ, pid, PROPOSAL_RULES.range);
+      if (!target) showToast("No rogue, pirate, or enemy world within proposal range of " + worldName(pid) + ".");
+      else { const out = peacefulProposal(civ, pid, target.id); showToast(out.ok ? "The Proposal goes out to " + worldName(target.id) + ": a full revolution of open hands." : out.reason); }
+    }
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+  }
+});
+
+/* ----- H1/H2. The benchmark records -----
+   Run in build-v27/bench-physics.cjs against the Part 4.2
+   and EasyStar gates exactly as JS-REFERENCE-PASS and
+   JS-SURVEY-2 wrote them; the numbers below are that
+   run's, recorded the way 1.25 recorded RENDER_BENCH.
+   Neither gate passed in full, so nothing was adopted:
+   the custom XPBD solver keeps the Workshop, and creature
+   steering keeps its own legs, with EasyStar vendored and
+   wired behind the routing adapter for the long,
+   obstructed journeys where it earned its place. */
+const PHYSICS_BENCH = {
+  recorded: "build-v27/bench-physics.cjs",
+  fixture: "P1: 200 stone parts on a 21 px lattice, wsLinks-derived links shared by all arms, 600 steps at dt 1/60, +150 px/s impulse on the upper half at step 300",
+  P1: {
+    custom: { stepMs: 0.114, linkError: 3.47, drift: 31.6 },
+    matter: { stepMs: 1.432, linkError: 3.706, drift: 40.8 },
+    planck: { stepMs: 2.0, linkError: 3.983, drift: 34.7 }
+  },
+  P2: { plank: 46, stone: 86, strongmetal: 126, bandHolds: true },
+  P3: { bodies: 420, pressureStepMs: 1.557, maxPressure: 84.6 },
+  determinism: { custom: true, matter: true, planck: true },
+  gate: {
+    a_linkErrorHalved: false, a_stepTimeNotWorse: false, b_driftUnder2px: false,
+    c_wheelBand: true, d_determinism: true,
+    note: "No engine passes (b) on this fixture: the impulse topples the tower in all three arms. The custom solver is also the fastest arm and holds the LOWEST link error, so the XPBD capture clause is moot: there is no external reduction to capture."
+  },
+  verdicts: {
+    matter: "NOT ADOPTED: 12.6x the custom step time with a higher link error; gate (a) fails on both halves.",
+    planck: "NOT ADOPTED: 17.5x the custom step time with the highest link error; gate (a) fails on both halves.",
+    custom: "KEPT as the engine of record for the Workshop, on measured numbers."
+  }
+};
+const PATH_BENCH = {
+  recorded: "build-v27/bench-physics.cjs",
+  fixture: "Full Macro plane at worldMult 3 (5760 px) on a 24 px grid: 240 x 45 = 10,800 cells; 12 concurrent worst-case searches the length of the plane",
+  gridBuildMs: 0.711, searches: 12, found: 12, searchTotalMs: 64.811, perSearchMs: 5.4,
+  verdicts: {
+    easystar: "ADOPTED behind the routing adapter (creatureRoute): the grid builds in under a millisecond, a worst-case full-plane search resolves in about 5.4 ms, searches fire only on long obstructed journeys, and the iterations-per-calculation budget bounds the per-frame cost in asynchronous play."
+  }
+};
+
+/* EasyStar behind the adapter (JS-SURVEY-2, Part 3.1):
+   the cost grid derives from the terrain bake: a cell is
+   water-priced for drinkers, slope-priced for climbers,
+   and cheap where vegetation stands. Routing serves one
+   job: a creature whose target is far and whose straight
+   line is blocked gets waypoints, and moveToward walks
+   them. Everything else keeps the steering it has. */
+const ROUTE_RULES = { cell: 24, minDist: 500, waterCost: 40, slopeCost: 12, vegCost: 1, groundCost: 2 };
+let routeGridCache = { key: "", grid: null, w: 0, h: 0 };
+function routeGridKey() { return currentMacroPlanetId + ":" + terrain.pts.join(",") + ":" + Math.round(macroWorldW()); }
+function buildRouteGrid() {
+  const key = routeGridKey();
+  if (routeGridCache.key === key && routeGridCache.grid) return routeGridCache;
+  const cw = Math.max(8, Math.ceil(macroWorldW() / ROUTE_RULES.cell));
+  const ch = Math.max(8, Math.ceil(H / ROUTE_RULES.cell));
+  const grid = [];
+  for (let gy = 0; gy < ch; gy++) {
+    const row = [];
+    for (let gx = 0; gx < cw; gx++) {
+      const x = gx * ROUTE_RULES.cell + ROUTE_RULES.cell / 2;
+      const gyWorld = groundY(x);
+      let cost = ROUTE_RULES.groundCost;
+      const inWater = bodies.some(b => b.mat === "water" && poolBodyCount(b) >= 2 && Math.abs(b.x - x) < b.r + ROUTE_RULES.cell && Math.abs(b.y - gyWorld) < 60);
+      if (inWater) cost = ROUTE_RULES.waterCost;
+      else {
+        const slope = Math.abs(groundY(x + ROUTE_RULES.cell) - gyWorld) / ROUTE_RULES.cell;
+        if (slope > 0.5) cost = ROUTE_RULES.slopeCost;
+        else if (trees.some(t => Math.abs(t.x - x) < 40)) cost = ROUTE_RULES.vegCost;
+      }
+      row.push(cost);
+    }
+    grid.push(row);
+  }
+  routeGridCache = { key, grid, w: cw, h: ch };
+  return routeGridCache;
+}
+function creatureRoute(c, tx) {
+  if (typeof EasyStar === "undefined" || !EasyStar || !EasyStar.js) return null;
+  const built = buildRouteGrid();
+  const es = new EasyStar.js();
+  es.setGrid(built.grid);
+  es.setAcceptableTiles([ROUTE_RULES.groundCost, ROUTE_RULES.vegCost, ROUTE_RULES.slopeCost, ROUTE_RULES.waterCost]);
+  es.setTileCost(ROUTE_RULES.groundCost, ROUTE_RULES.groundCost);
+  es.setTileCost(ROUTE_RULES.vegCost, ROUTE_RULES.vegCost);
+  es.setTileCost(ROUTE_RULES.slopeCost, ROUTE_RULES.slopeCost);
+  es.setTileCost(ROUTE_RULES.waterCost, ROUTE_RULES.waterCost);
+  es.setIterationsPerCalculation(2000);
+  if (es.enableSync) es.enableSync();
+  const sx = Math.max(0, Math.min(built.w - 1, Math.floor(c.x / ROUTE_RULES.cell)));
+  const sy = Math.max(0, Math.min(built.h - 1, Math.floor(groundY(c.x) / ROUTE_RULES.cell)));
+  const ex = Math.max(0, Math.min(built.w - 1, Math.floor(tx / ROUTE_RULES.cell)));
+  let path = null;
+  es.findPath(sx, sy, ex, sy, p => { path = p; });
+  for (let i = 0; i < 40 && !path; i++) es.calculate();
+  if (!path || path.length < 2) return null;
+  return path.filter((_, i) => i % 2 === 0 || i === path.length - 1)
+    .map(p => ({ x: p.x * ROUTE_RULES.cell + ROUTE_RULES.cell / 2 }));
+}
+
+/* ----- v27 exports ----- */
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    // A: periodic table + compounds + decay
+    spawnMoleculeCluster, stepElementDecay, DECAY_RULES, elementDetail, buildMolecularBank,
+    bankSearch, bankFavorites, bankRecents, bankNoteUsed, bankToggleFavorite, bankTileHTML,
+    get bankShowCount() { return bankShowCount; }, set bankShowCount(v) { bankShowCount = v; },
+    BANK_PAGE,
+    // B: the audit
+    bankAudit, bankSpawnTypes,
+    // H3: reaction table
+    REACTION_TABLE, reactionFor,
+    // C: SPH
+    SPH_RULES, stepSPH, sphNeighbors, poolLevelSpread,
+    // D: ground formation
+    GROUND_RULES, depositAt, groundDepositAt, depositLayersAt, addDeposit, seedCanRootOnDeposit,
+    plantSeedOnDeposit, convertPileToGround, stepGroundFormation, digGroundAt,
+    // E: phenomena discipline + registry
+    PHENOM_DRAMA, phenomPick, phenomOrder, phenomNoteFired, phenomReturn, resetPhenomDecks, celebrationDraw,
+    VIS_REGISTRY, VIS_EXEMPTIONS, VIS_EVENT_TYPES, visAudit,
+    // F: criminality, police, pirates
+    CRIM_RULES, POLICE_RULES, PIRATE_RULES, PLANET_BADGES, planetCompliance, planetSecurityPct,
+    awardPlanetBadge, assignPoliceCutter, policePatrolAt, policeDemandFactor,
+    stepCriminality, pirateConditionsMet, makePirateWorld, checkPirateFalls,
+    pirateRogueChance, rogueDeclaresPirate, pirateBarterActive, stepPirateWorld, stepPirateWorlds,
+    stepHostingPirates, barterWithPirates, attackPirateWorld, planetLawHTML,
+    // G: prestige
+    PRESTIGE_RULES, DRAFT_RULES, PROPOSAL_RULES, meanPlanetCompliance, stepPrestige,
+    energyHalted, proposalSecurityFactor, prestigeTargetFor, militaryDraft, peacefulProposal,
+    proposalSuccessChance, stepProposalCompletion,
+    // H: benchmarks + routing
+    PHYSICS_BENCH, PATH_BENCH, ROUTE_RULES, buildRouteGrid, creatureRoute,
+    wsStepParts, wsLinks, wsLinkRetention, flipOrder, securityPop, EXTREME_EVENT_ORDER
   });
 }

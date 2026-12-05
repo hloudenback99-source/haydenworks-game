@@ -70,6 +70,14 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .tile.sel{border-color:var(--cyan);box-shadow:0 0 0 1px var(--cyan),0 0 14px rgba(31,226,255,.35)}
 .tile .tg{font-size:24px;font-weight:700;line-height:1.1}
 .tile .tn{font-size:11px;color:var(--muted);text-align:center}
+.tile{position:relative}
+.tile:focus-visible{outline:2px solid #ffd94d;outline-offset:1px}
+.tile .tz{position:absolute;top:5px;left:7px;font-size:10px;color:var(--muted);font-weight:600}
+.tile .tstar{position:absolute;top:4px;right:7px;font-size:11px;color:#ffd94d}
+.bank-detail{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:var(--muted);min-height:20px}
+.bank-detail .bd-fav{background:none;border:none;color:var(--cyan);cursor:pointer;font-size:12.5px;padding:0;text-decoration:underline}
+.bank-more{margin-top:10px;width:100%}
+#bankCount{font-size:12px;color:var(--muted);font-weight:400;margin-left:10px}
 .bank-hint{color:var(--muted);font-size:12px;margin:12px 0 0}
 
 /* Welcome animation overlay */
@@ -388,12 +396,14 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     </div>
     <div class="bank-overlay" id="bankOverlay">
       <div class="bank-panel">
-        <div class="bank-head"><h2>Particle Bank</h2><button class="x" id="bankClose" type="button">Close</button></div>
+        <div class="bank-head"><h2>Particle Bank<span id="bankCount"></span></h2><button class="x" id="bankClose" type="button">Close</button></div>
         <div class="bank-controls">
           <div class="grp"><label for="bankCat">Category</label><select id="bankCat"></select></div>
-          <div class="grp grow"><label for="bankSearch">Search</label><input type="text" id="bankSearch" placeholder="Search items"></div>
+          <div class="grp grow"><label for="bankSearch">Search</label><input type="text" id="bankSearch" placeholder="Search the bank"></div>
         </div>
         <div class="bank-grid" id="bankGrid"></div>
+        <div class="bank-detail" id="bankDetail"></div>
+        <button class="x bank-more" id="bankMore" type="button" hidden>Show more</button>
         <p class="bank-hint">Click an item to make it your brush and get back to playing. Press B any time to open or close the bank.</p>
       </div>
     </div>
@@ -806,6 +816,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>alea, a seeded random number generator (MIT License).</li>
         <li>simplex-noise, simplex noise for procedural generation (MIT License).</li>
         <li>Fuse.js, light-weight fuzzy search, adopted for the Particle Bank search (Apache License 2.0).</li>
+        <li>EasyStar.js, asynchronous grid pathfinding, adopted behind the creature routing adapter for long, obstructed journeys (MIT License).</li>
+        <li>Matter.js and Planck.js were benchmarked for the Workshop solver gate and not adopted; the custom XPBD solver kept its bench on the recorded numbers.</li>
         <li>pixelship, a seeded spaceship sprite baker, whose lab pipeline (shape, mounts, shading, palette, bank) this game's ship baker adapts behind its own interface (MIT License).</li>
         <li>lindenmayer, an L-system engine (MIT License).</li>
         <li>tween.js, whose Easing functions (the Penner equations) drive the cinematic zoom through the game's own retargeting runner (MIT License).</li>
@@ -836,7 +848,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.25.0-hd1",
+    version: "1.26.0-fill1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -848,6 +860,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script>window.SimplexNoiseLib = exports; exports = undefined;</script>
 <script src="vendor/lindenmayer.js"></script>
 <script src="vendor/tween.js"></script>
-<script src="game.js?v=1.25.0-hd1"></script>
+<script src="vendor/fuse.js"></script>
+<script src="vendor/easystar.js"></script>
+<script src="game.js?v=1.26.0-fill1"></script>
 </body>
 </html>
