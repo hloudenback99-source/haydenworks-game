@@ -1024,7 +1024,7 @@ function resize() {
 window.addEventListener("resize", resize);
 
 const ui = {};
-["viewSel","preset","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","molHud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal"].forEach(id => ui[id] = document.getElementById(id));
+["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","molHud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal"].forEach(id => ui[id] = document.getElementById(id));
 
 /* ---------- True camera + the Macro Plane (v15) ----------
    The zoom ladder switches SCALE (which view you are in); the
@@ -1226,11 +1226,12 @@ function saveScene() {
   else if (view === "particle") scenes.particle = { particles, holes, flashes };
   else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol };
   else if (view === "planetary") { /* the space scene derives from planets state; nothing to stash */ }
+  else if (view === "accelerator") { /* the ring keeps no scene (v17) */ }
   else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult, sentience, scrollX: macroScrollX };
   if (view === "macro" && typeof persistMacroScene === "function") persistMacroScene(currentMacroPlanetId);
 }
 function loadScene(v) {
-  if (v === "planetary") return true;   // derived from planets state; never runs a preset
+  if (v === "planetary") return true;   // derived from planets state; never seeds an opening scene
   const s = scenes[v];
   if (v === "quantum") { qparts = s ? s.qparts : []; flashes = s ? s.flashes : []; }
   else if (v === "particle") { particles = s ? s.particles : []; holes = s ? s.holes : []; flashes = s ? s.flashes : []; resetQPTransient(); }
@@ -1903,120 +1904,41 @@ function breakBody(b, why) {
   if (life.bodiesBroken >= 10) unlock("demolition");
 }
 
-/* ---------- Presets per view ---------- */
-const PRESETS = {
-  particle: {
-    empty() { particles = []; holes = []; },
-    nebula() { particles = []; burst(260, null, W / 2, H / 2, Math.min(W, H) * 0.42, 0.4); },
-    orbit() {
-      particles = []; holes = [{ x: W / 2, y: H / 2, mass: 220, r: 16 }]; life.holesCreated++; if (220 > life.maxHoleMass) life.maxHoleMass = 220;
-      unlock("event-horizon");
-      for (let i = 0; i < 90; i++) {
-        const a = Math.random() * Math.PI * 2, d = 90 + Math.random() * 160;
-        const x = W / 2 + Math.cos(a) * d, y = H / 2 + Math.sin(a) * d;
-        const sp = Math.sqrt(0.055 * 220 / d) * 8;
-        spawn(pickType(), x, y, -Math.sin(a) * sp, Math.cos(a) * sp);
-      }
-    },
-    collider() {
-      particles = [];
-      for (let i = 0; i < 70; i++) { spawn("proton", 40, Math.random() * H, 3.4 + Math.random(), (Math.random() - 0.5) * 0.4); spawn("proton", W - 40, Math.random() * H, -3.4 - Math.random(), (Math.random() - 0.5) * 0.4); }
-    },
-    antimatter() {
-      particles = [];
-      for (let i = 0; i < 120; i++) burst(1, i % 2 ? "proton" : "antiproton", Math.random() * W, Math.random() * H, 4, 1.2);
-      for (let i = 0; i < 60; i++) burst(1, i % 2 ? "electron" : "antielectron", Math.random() * W, Math.random() * H, 4, 1.6);
-    },
-    feast() {
-      particles = []; holes = [{ x: W / 2, y: H / 2, mass: 160, r: 13 }]; life.holesCreated++; if (160 > life.maxHoleMass) life.maxHoleMass = 160; unlock("event-horizon");
-      burst(320, null, W / 2, H / 2, Math.min(W, H) * 0.5, 0.8);
-    }
+/* ---------- Opening scenes (v17) ----------
+   Scene presets are GONE (Hayden's order): no picker, no
+   buttons, no handlers. What remains is only this: a view
+   entered for the very first time, with no saved scene behind
+   it, opens on a starter arrangement so the sandbox is never
+   a void. It is not a feature and it is never offered as a
+   choice; saved scenes and player content are untouched. */
+const OPENING_SCENES = {
+  particle() { particles = []; burst(260, null, W / 2, H / 2, Math.min(W, H) * 0.42, 0.4); },
+  molecular() {
+    atoms = []; bonds = []; countedMol = new Set();
+    for (let i = 0; i < 60; i++) spawnAtom("H", Math.random() * W, Math.random() * H, (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.6);
+    for (let i = 0; i < 30; i++) spawnAtom("O", Math.random() * W, Math.random() * H, (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.6);
   },
-  molecular: {
-    emptyLab() { atoms = []; bonds = []; countedMol = new Set(); },
-    waterkit() {
-      atoms = []; bonds = []; countedMol = new Set();
-      for (let i = 0; i < 60; i++) spawnAtom("H", Math.random() * W, Math.random() * H, (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.6);
-      for (let i = 0; i < 30; i++) spawnAtom("O", Math.random() * W, Math.random() * H, (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.6);
-    },
-    greenhouse() {
-      atoms = []; bonds = []; countedMol = new Set();
-      for (let i = 0; i < 18; i++) spawnAtom("C", Math.random() * W, Math.random() * H, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5);
-      for (let i = 0; i < 44; i++) spawnAtom("O", Math.random() * W, Math.random() * H, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5);
-      for (let i = 0; i < 16; i++) spawnAtom("H", Math.random() * W, Math.random() * H, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5);
-    },
-    saltacid() {
-      atoms = []; bonds = []; countedMol = new Set();
-      for (let i = 0; i < 25; i++) spawnAtom("Na", Math.random() * W, Math.random() * H, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5);
-      for (let i = 0; i < 25; i++) spawnAtom("Cl", Math.random() * W, Math.random() * H, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5);
-      for (let i = 0; i < 30; i++) spawnAtom("H", Math.random() * W, Math.random() * H, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5);
-    },
-    soup() {
-      atoms = []; bonds = []; countedMol = new Set();
-      const elems = ["H", "H", "C", "N", "O", "O", "Na", "Cl"];
-      for (let i = 0; i < 110; i++) spawnAtom(elems[Math.floor(Math.random() * elems.length)], Math.random() * W, Math.random() * H, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8);
-      ui.temp.value = 55; syncLabels();
-      showToast("Primordial Soup runs warm. Bonds form, heat breaks them.");
+  macro() {
+    bodies = [];
+    const cx = macroWorldW() / 2, floorY = H - 6;
+    for (let row = 0; row < 4; row++) for (let colI = -2; colI <= 2; colI++) {
+      const mat = (row + colI) % 2 ? "wood" : "ice";
+      const t = MATERIALS[mat];
+      spawnBody(mat, cx + colI * (t.r * 2 + 2), floorY - t.r - row * (t.r * 2 + 1), 0, 0);
     }
+    spawnBody("boulder", cx - 190, floorY - 130, 1.6, 0);
+    spawnBody("boulder", cx + 200, floorY - 200, -0.8, 0);
+    spawnBody("metal", cx, 60, 0, 0);
   },
-  macro: {
-    emptyYard() { bodies = []; },
-    rain() {
-      bodies = [];
-      for (let i = 0; i < 70; i++) spawnBody("water", Math.random() * macroWorldW(), Math.random() * H * 0.5, 0, 1 + Math.random() * 2);
-      for (let i = 0; i < 22; i++) spawnBody("ice", Math.random() * macroWorldW(), Math.random() * H * 0.4, 0, 1 + Math.random());
-      for (let i = 0; i < 10; i++) spawnBody("rubber", Math.random() * macroWorldW(), Math.random() * H * 0.3, (Math.random() - 0.5) * 2, 0);
-    },
-    demolition() {
-      bodies = [];
-      const cx = macroWorldW() / 2, floorY = H - 6;
-      for (let row = 0; row < 4; row++) for (let colI = -2; colI <= 2; colI++) {
-        const mat = (row + colI) % 2 ? "wood" : "ice";
-        const t = MATERIALS[mat];
-        spawnBody(mat, cx + colI * (t.r * 2 + 2), floorY - t.r - row * (t.r * 2 + 1), 0, 0);
-      }
-      spawnBody("boulder", cx - 190, floorY - 130, 1.6, 0);
-      spawnBody("boulder", cx + 200, floorY - 200, -0.8, 0);
-      spawnBody("metal", cx, 60, 0, 0);
-    },
-    beach() {
-      bodies = [];
-      for (let i = 0; i < 170; i++) spawnBody("sand", macroWorldW() * 0.15 + Math.random() * macroWorldW() * 0.5, H * 0.35 + Math.random() * H * 0.5, 0, 0.5);
-      for (let i = 0; i < 45; i++) spawnBody("water", macroWorldW() * 0.62 + Math.random() * macroWorldW() * 0.3, H * 0.5 + Math.random() * H * 0.4, 0, 0.5);
-      spawnBody("rubber", macroWorldW() * 0.8, H * 0.25, -1, 0);
-    },
-    zerog() {
-      bodies = [];
-      ui.gravity.value = 0; syncLabels();
-      const mats = ["rubber", "metal", "rubber", "ice", "wood", "rubber", "metal", "boulder"];
-      mats.forEach((m, i) => spawnBody(m, macroWorldW() * (0.15 + 0.1 * i), H * (0.25 + 0.35 * Math.random()), (Math.random() - 0.5) * 3.4, (Math.random() - 0.5) * 3.4));
-      showToast("Zero-G Playground. Gravity is off, everything drifts and bounces.");
-    }
+  quantum() {
+    qparts = [];
+    const put = (type, n, sp) => { for (let i = 0; i < n; i++) spawnQ(type, Math.random() * W, Math.random() * H, (Math.random() - 0.5) * sp, (Math.random() - 0.5) * sp); };
+    put("up", 26, 0.7); put("down", 26, 0.7); put("qelectron", 10, 0.9); put("gluon", 6, 0.5);
   }
 };
-const VIEW_PRESETS = {
-  particle: [["empty", "Empty Space"], ["nebula", "Nebula"], ["orbit", "Orbit"], ["collider", "Collider"], ["antimatter", "Antimatter Rain"], ["feast", "Black Hole Feast"]],
-  molecular: [["emptyLab", "Empty Lab"], ["waterkit", "Water Kit"], ["greenhouse", "Greenhouse"], ["saltacid", "Salt and Acid"], ["soup", "Primordial Soup"]],
-  macro: [["emptyYard", "Empty Yard"], ["rain", "Rain"], ["demolition", "Demolition"], ["beach", "Beach"], ["zerog", "Zero-G Playground"]]
-};
-const VIEW_DEFAULT_PRESET = { particle: "nebula", molecular: "waterkit", macro: "demolition" };
-function buildPresetOptions() {
-  ui.preset.innerHTML = "<option value=''>Choose a preset</option>" +
-    VIEW_PRESETS[view].map(([k, label]) => "<option value='" + k + "'>" + label + "</option>").join("");
-}
-function runPreset(key, silent) {
-  // A locked ecosphere (v13) refuses presets on its surface.
-  if (view === "macro" && macroLockedNow()) { refuseLocked(); return; }
-  const fn = PRESETS[view] && PRESETS[view][key];
-  if (!fn) return;
-  fn();
-  presetsRun.add(view + ":" + key);
-  localStorage.setItem("hwgame_presets_v1", JSON.stringify([...presetsRun]));
-  if (presetsRun.size >= 3) unlock("creator");
-  if (!silent) {
-    const opt = VIEW_PRESETS[view].find(([k]) => k === key);
-    showToast("Preset loaded: " + (opt ? opt[1] : key));
-  }
+function seedOpeningScene(v) {
+  const fn = OPENING_SCENES[v];
+  if (fn) fn();
 }
 
 /* ---------- Shared physics helpers ---------- */
@@ -5089,10 +5011,28 @@ function persistCivs() { try { localStorage.setItem(CIVS_KEY, JSON.stringify({ c
 function persistDrake() {
   try { localStorage.setItem(DRAKE_KEY, JSON.stringify({ ships, anomalies, comets, events: drakeEvents, shipSeq, anomalySeq, cometSeq, anomalyT, cometT })); } catch (e) {}
 }
+/* Older saves wake into newer rules (v17): fill the fields a
+   civilization record has grown since it was written, so badges,
+   lasers, and feature state always read a complete record. */
+function normalizeCiv(civ) {
+  if (!civ) return civ;
+  if (!civ.badges) civ.badges = {};
+  if (typeof civ.peakPop !== "number") civ.peakPop = totalPop(civ);
+  if (typeof civ.fellToAshes !== "boolean") civ.fellToAshes = false;
+  if (typeof civ.diplomacyWins !== "number") civ.diplomacyWins = 0;
+  if (typeof civ.coloniesLifetime !== "number") civ.coloniesLifetime = (civ.colonies || []).length;
+  if (!("firstAttemptOutcome" in civ)) civ.firstAttemptOutcome = (civ.colonies && civ.colonies.length) || civ.attempts > 0 ? "success" : null;
+  if (typeof civ.stormPending !== "boolean") civ.stormPending = false;
+  if (typeof civ.laserTier !== "number") civ.laserTier = 1;
+  if (typeof civ.laserHoldRevs !== "number") civ.laserHoldRevs = 0;
+  if (!civ.lasers) civ.lasers = {};
+  if (typeof civ.lastContactSettle !== "number") civ.lastContactSettle = -99;
+  return civ;
+}
 function restoreCivs() {
   try {
     const d = JSON.parse(localStorage.getItem(CIVS_KEY) || "null");
-    if (d && Array.isArray(d.civs)) { civs = d.civs; civSeq = d.seq || civs.length; }
+    if (d && Array.isArray(d.civs)) { civs = d.civs.map(normalizeCiv); civSeq = d.seq || civs.length; }
   } catch (e) {}
 }
 function restoreDrake() {
@@ -5210,11 +5150,17 @@ const INFRA_ITEMS = {
   solar:  { name: "Solar Field", cap: 1, gen: ENERGY_RULES.solarFieldGen, surface: true },
   geo:    { name: "Geothermal Plant", cap: 2, gen: ENERGY_RULES.geoPlantGen, surface: true },
   fusion: { name: "Fusion Plant", cap: 3, gen: ENERGY_RULES.fusionPlantGen, surface: true, minStage: 3 },
-  ring:   { name: "Orbital Ring", cap: 4, gen: ENERGY_RULES.ringGen, surface: false, minStage: 4 }
+  ring:   { name: "Orbital Ring", cap: 4, gen: ENERGY_RULES.ringGen, surface: false, minStage: 4 },
+  // Civilization features (v17) hold capacity in the same law:
+  // the shipyard rides orbit (no surface), the xenolinguistics
+  // array stands on the ground. The governor never builds these;
+  // the player raises them from badges, through the feature code.
+  shipyard: { name: "Orbital Shipyard", cap: 3, gen: 0, surface: false, feature: true },
+  xeno:   { name: "Xenolinguistics Array", cap: 2, gen: 0, surface: true, feature: true }
 };
 function ensureInfra(civ, planetId) {
   if (!civ.infra) civ.infra = {};
-  if (!civ.infra[planetId]) civ.infra[planetId] = { solar: 0, geo: 0, fusion: 0, ring: 0 };
+  if (!civ.infra[planetId]) civ.infra[planetId] = { solar: 0, geo: 0, fusion: 0, ring: 0, shipyard: 0, xeno: 0 };
   return civ.infra[planetId];
 }
 /* The capacity law: a planet's size (its macro plane length,
@@ -5225,12 +5171,15 @@ function infraCapacity(planet, stage) {
 }
 function infraUsed(infra) {
   if (!infra) return 0;
-  return infra.solar * INFRA_ITEMS.solar.cap + infra.geo * INFRA_ITEMS.geo.cap +
-         infra.fusion * INFRA_ITEMS.fusion.cap + infra.ring * INFRA_ITEMS.ring.cap;
+  let n = 0;
+  for (const k of Object.keys(INFRA_ITEMS)) n += (infra[k] || 0) * INFRA_ITEMS[k].cap;
+  return n;
 }
 function infraSurfaceUsed(infra) {
   if (!infra) return 0;
-  return infra.solar * INFRA_ITEMS.solar.cap + infra.geo * INFRA_ITEMS.geo.cap + infra.fusion * INFRA_ITEMS.fusion.cap;
+  let n = 0;
+  for (const k of Object.keys(INFRA_ITEMS)) if (INFRA_ITEMS[k].surface) n += (infra[k] || 0) * INFRA_ITEMS[k].cap;
+  return n;
 }
 function energyBankCap(civ) { return ENERGY_RULES.bankBase + civ.stage * ENERGY_RULES.bankPerStage; }
 function energyClassLabel(totalGen) {
@@ -5374,7 +5323,13 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            // a per-civ bank, the last settlement's accounts, and
            // built infrastructure keyed by planet.
            energyStored: ENERGY_RULES.foundingGrant, lastEnergy: null, energyStalled: false,
-           infra: {} };
+           infra: {},
+           // Badges + features (v17): the badge record (id to the
+           // revolution it was earned), the history the badges
+           // read, and the laser's per-planet heat state.
+           badges: {}, peakPop: 0, fellToAshes: false, diplomacyWins: 0,
+           coloniesLifetime: 0, firstAttemptOutcome: null, stormPending: false,
+           laserTier: 1, laserHoldRevs: 0, lasers: {}, lastContactSettle: -99 };
 }
 function civForHome(planetId) { return civs.find(c => !c.extinct && c.homePlanetId === planetId) || null; }
 function civForPlanet(planetId) {
@@ -5598,8 +5553,20 @@ function settleCivRevolution(civ) {
       col.pop = Math.floor(col.pop * 0.4);
       if (col.pop < 10) {
         civ.colonies = civ.colonies.filter(c => c !== col);
+        // Starving out is the third way a first attempt fails
+        // (Scientific Revelation, v17).
+        if (col.firstAttempt) noteAttemptFailed(civ);
         drakeEvent("The colony on " + worldName(col.planetId) + " starved out. The world could not feed them.", true);
       }
+    }
+  }
+  // A first-attempt colony that lives through its first full
+  // settlement resolves the first attempt as a success (v17):
+  // Scientific Revelation can no longer be earned after it.
+  for (const col of civ.colonies) {
+    if (col.firstAttempt && civ.settleCount - col.foundedSettle >= 1) {
+      col.firstAttempt = false;
+      if (civ.firstAttemptOutcome == null) civ.firstAttemptOutcome = "success";
     }
   }
   checkWeapons(civ);
@@ -5618,6 +5585,9 @@ function settleCivRevolution(civ) {
   if (civ.rogue) maybeRejoin(civ);
   maybeLaunchConquest(civ);
   if (totalPop(civ) <= 0) { civExtinction(civ); return civ; }
+  // Badges settle last (v17): a badge earned this revolution is
+  // earned by a civilization that demonstrably survived it.
+  checkCivBadges(civ);
   civ.lastTotal = totalPop(civ);
   life.revolutionsSurvived++;
   persistCivs();
@@ -5653,8 +5623,12 @@ function advanceStage(civ, n) {
   if (civ.designs) for (const cls of Object.keys(civ.designs.classes)) {
     if (civ.designs.classes[cls] && !civ.refitQueue.includes(cls)) civ.refitQueue.push(cls);
   }
+  // An active Orbital Shipyard does not wait for the revolution:
+  // its refits complete on the spot (v17).
+  if (civ.designs && shipyardActive(civ)) applyRefits(civ);
   if (n === 2) {
     life.flag_first_signals = 1; unlock("first-signals");
+    awardBadge(civ, "skybound");
     drakeEvent(civ.name + " completes First Signals. Their voices carry between worlds now.", true);
   }
   if (n === 3) {
@@ -5722,6 +5696,7 @@ function attemptLaunch(civ, roll) {
 function checkWeapons(civ) {
   if (civ.securityPct >= DRAKE_RULES.securityUnlock) civ.securityHighRevs++;
   else civ.securityHighRevs = 0;
+  checkLaserFocus(civ);
   if (civ.warTier === 0 && civ.securityHighRevs >= 2) {
     civ.warTier = 1; civ.warTierRevs = 0;
     rollClassDesign(civ, "warship");
@@ -5772,6 +5747,13 @@ function rollClassDesign(civ, cls) {
     durability: 25 + civ.stage * 16 + Math.floor(rng() * 11),
     speed: +(CLASS_BASE_SPEED[cls] * (0.8 + civ.stage * 0.08)).toFixed(3),
     stage: civ.stage };
+  // An active Orbital Shipyard builds stronger hulls (v17):
+  // classes designed while one flies over a managed world gain
+  // a quarter again their durability.
+  if (shipyardActive(civ)) {
+    design.durability = Math.round(design.durability * FEATURE_RULES.shipyardDurabilityBonus);
+    design.shipyard = true;
+  }
   civ.designs.classes[cls] = design;
   return design;
 }
@@ -5833,6 +5815,9 @@ function destroyShip(ship, why) {
   life.shipsLost++;
   const civ = civs.find(c => c.id === ship.civId);
   if (civ && (ship.mission === "colony" || ship.mission === "scout")) civ.attempts++;
+  // A colony ship lost in the dark is a failed first attempt,
+  // if it was the first (Scientific Revelation, v17).
+  if (civ && ship.mission === "colony") noteAttemptFailed(civ);
   drakeEvent("A " + ship.cls + " ship of " + (civ ? civ.name : "a lost fleet") + " is lost: " + why + ".", false);
   persistDrake();
   if (typeof syncProgress === "function") syncProgress();
@@ -5875,6 +5860,14 @@ function arriveShip(ship) {
     const pos = shipPos(ship); ship.ux = pos.ux; ship.uy = pos.uy;
     persistDrake();
     return "trade";
+  }
+  if (ship.mission === "signal") {
+    // A xenolinguistics signal ship (v17): it was heard, or it
+    // was not; the resolution already happened at the sending.
+    // The hull simply goes home and is struck from the board.
+    removeShip(ship);
+    persistDrake();
+    return "signal";
   }
   if (ship.mission === "scout") {
     removeShip(ship);
@@ -5932,8 +5925,12 @@ function launchColonyShip(civ, targetId) {
 function foundColonyHere(civ, targetId) {
   const amount = Math.max(10, Math.round(civ.pop * DRAKE_RULES.colonyShare));
   civ.pop = Math.max(0, civ.pop - amount);
-  const colony = { planetId: targetId, pop: amount, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount };
+  const colony = { planetId: targetId, pop: amount, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount,
+                   firstAttempt: civ.firstAttemptOutcome == null };
   civ.colonies.push(colony);
+  // Badges (v17): the lifetime count feeds Diaspora.
+  civ.coloniesLifetime = (civ.coloniesLifetime || 0) + 1;
+  if (civ.coloniesLifetime >= 3) awardBadge(civ, "diaspora");
   ensureInfra(civ, targetId);
   life.coloniesFounded++;
   if (!life.flag_first_colony) { life.flag_first_colony = 1; unlock("first-colony"); }
@@ -5962,6 +5959,7 @@ function resolveColonyArrival(ship, roll) {
   const r = roll === undefined ? drakeRng() : roll;
   if (r >= chance) {
     life.shipsLost++;
+    noteAttemptFailed(civ);
     drakeEvent("A colony ship of " + civ.name + (hab < 0.3
       ? " crashed on approach to " + worldName(targetId) + ". The world refused them."
       : " was lost in the dark between worlds, bound for " + worldName(targetId) + "."), true);
@@ -5981,10 +5979,13 @@ function resolveColonyArrival(ship, roll) {
 function resolveFirstContact(civ, targetId, ownerCiv, roll) {
   civ.contactDone = true;
   if (!life.flag_first_contact) { life.flag_first_contact = 1; unlock("first-contact"); }
-  const chance = 0.15 + (civ.stage >= 4 ? 0.10 : 0) + (civ.traits.includes("Brokers") ? 0.10 : 0);
+  // A built Xenolinguistics Array talks better (v17).
+  const chance = 0.15 + (civ.stage >= 4 ? 0.10 : 0) + (civ.traits.includes("Brokers") ? 0.10 : 0) +
+                 (xenoActive(civ) ? FEATURE_RULES.xenoDiplomacyBonus : 0);
   const r = roll === undefined ? drakeRng() : roll;
   if (r < chance) {
     foundColonyHere(civ, targetId);
+    noteDiplomacy(civ);
     civ.compliance = drakeClamp100(civ.compliance + 5);
     if (ownerCiv) {
       ownerCiv.compliance = drakeClamp100(ownerCiv.compliance + 5);
@@ -6063,10 +6064,12 @@ function maybeRejoin(civ, roll) {
   const total = routesFor(parent).reduce((s, r) => s + r.value, 0) + link;
   const share = total > 0 ? link / total : 0;
   if (share < DRAKE_RULES.rejoinShare) return false;
-  const chance = 0.25 + share + (parent.traits.includes("Brokers") ? 0.10 : 0);
+  const chance = 0.25 + share + (parent.traits.includes("Brokers") ? 0.10 : 0) +
+                 (xenoActive(parent) ? FEATURE_RULES.xenoDiplomacyBonus : 0);
   const r = roll === undefined ? drakeRng() : roll;
   if (r >= chance) return false;
   parent.colonies.push({ planetId: civ.homePlanetId, pop: civ.pop, foundedRev: currentRev(civ.homePlanetId), foundedSettle: parent.settleCount });
+  noteDiplomacy(parent);
   transferInfra(civ, parent, civ.homePlanetId);   // the buildings come home too (v16)
   civ.pop = 0; civ.extinct = true; civ.absorbed = true;
   raiseBanner(findWorld(civ.homePlanetId), parent, { silent: true });
@@ -6137,6 +6140,7 @@ function resolveConquest(civ, targetId, roll) {
       civ.colonies.push({ planetId: targetId, pop: Math.max(10, Math.round(civ.pop * 0.05)), foundedRev: currentRev(targetId), foundedSettle: civ.settleCount });
     }
     civ.compliance = drakeClamp100(civ.compliance - 12);
+    awardBadge(civ, "warmonger");
     civ.tension = Math.min(100, civ.tension + 20);
     if (defender && !defender.extinct) defender.tension = Math.min(100, defender.tension + 25);
     raiseBanner(planet, civ, { silent: true });
@@ -6524,6 +6528,23 @@ function drawDrakeSpace(layout) {
     ctx.fillStyle = civ ? civ.bannerColor : "#cfe4ff"; ctx.fill();
     ctx.beginPath(); ctx.arc(pos.x, pos.y, 1.4, 0, 6.29); ctx.fillStyle = "#ffffff"; ctx.fill();
   }
+  // Lasers (v17): the armed planet's reach ring, and the beams
+  // themselves, brief and bright, drawn from the firing platform.
+  if (laserArm) {
+    const lc = civForPlanet(laserArm);
+    const plat = laserPlatformFor(laserArm);
+    if (lc && plat) {
+      ctx.beginPath(); ctx.arc(plat.x, plat.y, laserRangeFor(lc, laserArm), 0, 6.29);
+      ctx.strokeStyle = (lc.laserTier || 1) >= 2 ? "rgba(255,209,102,0.35)" : "rgba(127,231,255,0.35)";
+      ctx.lineWidth = 1.5; ctx.stroke();
+    }
+  }
+  for (const b of laserBeams) {
+    ctx.globalAlpha = Math.max(0, b.life);
+    ctx.beginPath(); ctx.moveTo(b.x1, b.y1); ctx.lineTo(b.x2, b.y2);
+    ctx.strokeStyle = b.tier >= 2 ? "#ffd166" : "#7fe7ff"; ctx.lineWidth = b.tier >= 2 ? 3.5 : 2; ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
 }
 
 /* ----- The continuous pass: missions, patrols, the sky ----- */
@@ -6572,6 +6593,7 @@ function stepDrake(dt) {
   }
   stepShips(dt);
   stepPhenomena(dt);
+  stepLaser(dt);
 }
 
 /* ----- Panels: the civilization card ----- */
@@ -6604,6 +6626,7 @@ function drakePanelHTML(planetId) {
     (civ.rogue ? "rogue civilization, broken away" : "Planetary Civilization") +
     " - Stage " + civ.stage + ": " + DRAKE_STAGE_NAMES[civ.stage] + (civ.drakeComplete ? " - the equation complete" : "") + "</div>";
   h += "<div class='ms'>Traits: " + civ.traits.join(", ") + " - Banner glyph: " + bannerGlyph(civ) + "</div>";
+  h += badgeRowHTML(civ);
   h += drakeFactorsHTML(civ);
   h += "<div class='ms'>Population " + totalPop(civ) + " - Working " + Math.round(civ.workingPct) + "% - Security " + Math.round(civ.securityPct) + "%</div>";
   h += "<div class='ms'>Compliance " + Math.round(civ.compliance) + " - Fortitude " + Math.round(civ.fortitude) + " - Resources " + Math.round(civ.resources * 100) + "%</div>";
@@ -6621,6 +6644,7 @@ function drakePanelHTML(planetId) {
         return d ? " - " + k + ": " + d.name + " (durability " + d.durability + ", speed " + d.speed + ")" : "";
       }).join("") + "</div>";
   }
+  h += featureLinesHTML(civ, planetId);
   h += "<div class='ms'>The civilization balances itself: population, work, security, compliance, fortitude. There are no allocation buttons: your influence is indirect, through its world, its sky, and its trade; the rest is theirs.</div>";
   return h;
 }
@@ -6665,6 +6689,688 @@ function resetDrakeForTest() {
   anomalyT = 1800; cometT = 2600; drakeNow = 0;
   try { localStorage.removeItem(CIVS_KEY); localStorage.removeItem(DRAKE_KEY); } catch (e) {}
 }
+/* ---------- Civilization Badges + Features (v17) ----------
+   Badges are a civilization's own honors: earned once, kept
+   forever, shown on its card with the revolution it was earned
+   in, and announced in the event log the moment they land.
+   They are civ-side, not player achievements: no server
+   milestones, no new client counters.
+   Features are player-operated abilities on worlds the civ
+   manages. A feature is Available while its conditions hold,
+   and Dark with the unmet condition named while they do not.
+   The accelerator, the shipyard, the array, and the laser all
+   live here; the dynamic background module closes the section. */
+const BADGES = [
+  { id: "revelation", name: "Scientific Revelation", desc: "Its first colonization attempt failed, and it learned from the wreck." },
+  { id: "skybound", name: "Skybound", desc: "Reached First Orbit: First Signals complete." },
+  { id: "diaspora", name: "Diaspora", desc: "Founded three colonies over its lifetime." },
+  { id: "web-of-worlds", name: "Web of Worlds", desc: "Four trade routes active at once." },
+  { id: "phoenix", name: "Phoenix", desc: "Fell below a quarter of its peak population and climbed back past half." },
+  { id: "enduring", name: "Enduring", desc: "Survived ten revolutions since its founding." },
+  { id: "stormtouched", name: "Stormtouched", desc: "Took a tornado or hurricane on its home world and lived the revolution out." },
+  { id: "peacemaker", name: "Peacemaker", desc: "Won two diplomacy successes: first contacts or rogue rejoins by talk." },
+  { id: "warmonger", name: "Warmonger", desc: "Won a conquest." },
+  { id: "laser-focus", name: "Laser Focus", desc: "Holds Scientific Revelation with Weapons of War at tier 2 or better." },
+  { id: "not-a-moon", name: "That's Not a Moon", desc: "Its Orbital Laser grew into a Planetary Laser." }
+];
+const BADGE_BY_ID = {};
+for (const b of BADGES) BADGE_BY_ID[b.id] = b;
+function hasBadge(civ, id) { return !!(civ && civ.badges && civ.badges[id] !== undefined); }
+function awardBadge(civ, id) {
+  if (!civ || civ.extinct || !BADGE_BY_ID[id]) return false;
+  if (!civ.badges) civ.badges = {};
+  if (civ.badges[id] !== undefined) return false;
+  civ.badges[id] = currentRev(civ.homePlanetId);
+  drakeEvent(civ.name + " earns the " + BADGE_BY_ID[id].name + " badge.", true);
+  persistCivs();
+  // Revelation is half of Laser Focus; recheck the moment it lands.
+  if (id === "revelation") checkLaserFocus(civ);
+  return true;
+}
+/* The first colonization attempt's failure, from any of its
+   three doors: lost en route, crashed on approach, or starved
+   out inside its first revolution. Only the FIRST attempt
+   counts; a success resolved first closes the door forever. */
+function noteAttemptFailed(civ) {
+  if (!civ || civ.firstAttemptOutcome != null) return false;
+  civ.firstAttemptOutcome = "failed";
+  return awardBadge(civ, "revelation");
+}
+function noteDiplomacy(civ) {
+  if (!civ || civ.extinct) return;
+  civ.diplomacyWins = (civ.diplomacyWins || 0) + 1;
+  if (civ.diplomacyWins >= 2) awardBadge(civ, "peacemaker");
+}
+function noteStormImpact(planetId) {
+  const civ = civForPlanet(planetId);
+  if (civ && civ.homePlanetId === planetId && !civ.extinct) { civ.stormPending = true; persistCivs(); return true; }
+  return false;
+}
+function checkLaserFocus(civ) {
+  if (!civ || civ.extinct) return false;
+  if (hasBadge(civ, "revelation") && (civ.warTier || 0) >= 2) return awardBadge(civ, "laser-focus");
+  return false;
+}
+/* Settlement-time badge checks: the ones that read history
+   rather than a single event. Runs at the end of a revolution
+   the civ survived (the caller checks extinction first). */
+function checkCivBadges(civ) {
+  if (!civ || civ.extinct) return;
+  const total = totalPop(civ);
+  if (total > (civ.peakPop || 0)) civ.peakPop = total;
+  if (civ.peakPop >= 200) {
+    if (total < civ.peakPop * 0.25) civ.fellToAshes = true;
+    else if (civ.fellToAshes && total > civ.peakPop * 0.5) awardBadge(civ, "phoenix");
+  }
+  if (civ.settleCount >= 10) awardBadge(civ, "enduring");
+  if (routesFor(civ).length >= 4) awardBadge(civ, "web-of-worlds");
+  if (civ.stormPending) { civ.stormPending = false; awardBadge(civ, "stormtouched"); }
+  checkLaserFocus(civ);
+  // The Planetary Laser window (v17): both badges held and the
+  // guard at a quarter strength, three settlements running.
+  if (hasBadge(civ, "revelation") && hasBadge(civ, "laser-focus") && (civ.securityPct || 0) >= 25) civ.laserHoldRevs = (civ.laserHoldRevs || 0) + 1;
+  else civ.laserHoldRevs = 0;
+  if ((civ.laserTier || 1) < 2 && civ.laserHoldRevs >= 3) {
+    civ.laserTier = 2;
+    drakeEvent("The laser of " + civ.name + " is rebuilt at planetary scale. Its reach now covers the neighboring orbits.", true);
+    awardBadge(civ, "not-a-moon");
+    persistCivs();
+  }
+}
+
+/* ---------- Feature rules and states ---------- */
+const FEATURE_RULES = {
+  acceleratorMinGen: 45,          // the ring drinks: generation at or above this
+  acceleratorCostPerEnergy: 0.6,  // stored energy per beam-energy point fired
+  acceleratorCooldown: 240,       // ring cycle time, dt units (about 4 seconds)
+  stockChance: 0.12,              // antimatter / strange stock from a collision
+  shipyardCap: INFRA_ITEMS.shipyard.cap,
+  xenoCap: INFRA_ITEMS.xeno.cap,
+  contactEnergyCost: 15,          // a signal ship's stored-energy fare
+  xenoDiplomacyBonus: 0.15,       // +15% diplomacy with an array built
+  shipyardDurabilityBonus: 1.25   // +25% durability on designs rolled under one
+};
+function civManages(civ, planetId) {
+  if (!civ || civ.extinct || !planetId) return false;
+  return civ.homePlanetId === planetId || civ.colonies.some(c => c.planetId === planetId);
+}
+/* The one place feature availability is decided. Returns
+   { ok, active, reason }: reason names the unmet condition in
+   words when the feature is Dark. */
+function featureState(civ, planetId, feat) {
+  if (!civ) return { ok: false, active: false, reason: "No civilization manages this world." };
+  if (civ.extinct) return { ok: false, active: false, reason: civ.name + " is gone." };
+  if (!civManages(civ, planetId)) return { ok: false, active: false, reason: civ.name + " does not manage this world." };
+  const infra = (civ.infra && civ.infra[planetId]) || {};
+  if (feat === "accelerator") {
+    if (!hasBadge(civ, "revelation")) return { ok: false, active: false, reason: "Requires the Scientific Revelation badge." };
+    if (civ.stage < 3) return { ok: false, active: false, reason: "Requires Drake stage 3 (Colonization); " + civ.name + " is at stage " + civ.stage + "." };
+    const pe = planetEnergy(planetId, civ);
+    if (pe.gen < FEATURE_RULES.acceleratorMinGen) return { ok: false, active: false, reason: "The ring needs generation of " + FEATURE_RULES.acceleratorMinGen + " or more; this world generates " + Math.round(pe.gen) + "." };
+    return { ok: true, active: view === "accelerator" && !!accelSession && accelSession.civId === civ.id && accelSession.planetId === planetId, reason: "" };
+  }
+  if (feat === "shipyard") {
+    if (!hasBadge(civ, "diaspora")) return { ok: false, active: false, reason: "Requires the Diaspora badge." };
+    if (civ.stage < 4) return { ok: false, active: false, reason: "Requires Drake stage 4 (Trade Web); " + civ.name + " is at stage " + civ.stage + "." };
+    const on = (infra.shipyard || 0) > 0;
+    if (!on && infraCapacity(planetId) - infraUsed(infra) < FEATURE_RULES.shipyardCap)
+      return { ok: false, active: false, reason: "Infrastructure capacity is full on this world; the shipyard needs " + FEATURE_RULES.shipyardCap + " free." };
+    return { ok: true, active: on, reason: "" };
+  }
+  if (feat === "xeno") {
+    if (!hasBadge(civ, "peacemaker")) return { ok: false, active: false, reason: "Requires the Peacemaker badge." };
+    const on = (infra.xeno || 0) > 0;
+    if (!on && infraCapacity(planetId) - infraUsed(infra) < FEATURE_RULES.xenoCap)
+      return { ok: false, active: false, reason: "Infrastructure capacity is full on this world; the array needs " + FEATURE_RULES.xenoCap + " free." };
+    return { ok: true, active: on, reason: "" };
+  }
+  if (feat === "laser") {
+    if (!hasBadge(civ, "laser-focus")) return { ok: false, active: false, reason: "Requires the Laser Focus badge." };
+    const ls = laserStateFor(civ, planetId);
+    return { ok: true, active: laserArm === planetId, reason: "", heat: ls.heat, overheated: ls.overheated, tier: civ.laserTier || 1 };
+  }
+  return { ok: false, active: false, reason: "Unknown feature." };
+}
+function shipyardActive(civ) {
+  if (!civ || civ.extinct || !civ.infra) return false;
+  const ids = [civ.homePlanetId, ...civ.colonies.map(c => c.planetId)];
+  return ids.some(pid => civ.infra[pid] && (civ.infra[pid].shipyard || 0) > 0);
+}
+function xenoActive(civ) {
+  if (!civ || civ.extinct || !civ.infra) return false;
+  const ids = [civ.homePlanetId, ...civ.colonies.map(c => c.planetId)];
+  return ids.some(pid => civ.infra[pid] && (civ.infra[pid].xeno || 0) > 0);
+}
+function toggleShipyard(civ, planetId) {
+  if (!civ) return { ok: false, reason: "No civilization manages this world." };
+  const infra = ensureInfra(civ, planetId);
+  if ((infra.shipyard || 0) > 0) {
+    infra.shipyard = 0;
+    drakeEvent("The Orbital Shipyard over " + worldName(planetId) + " stands down.", false);
+    persistCivs();
+    return { ok: true, active: false };
+  }
+  const st = featureState(civ, planetId, "shipyard");
+  if (!st.ok) return { ok: false, reason: st.reason };
+  infra.shipyard = 1;
+  drakeEvent(civ.name + " raises an Orbital Shipyard over " + worldName(planetId) + ". Refits finish at once here, and new designs fly stronger.", true);
+  persistCivs();
+  return { ok: true, active: true };
+}
+function toggleXeno(civ, planetId) {
+  if (!civ) return { ok: false, reason: "No civilization manages this world." };
+  const infra = ensureInfra(civ, planetId);
+  if ((infra.xeno || 0) > 0) {
+    infra.xeno = 0;
+    drakeEvent("The Xenolinguistics Array on " + worldName(planetId) + " goes quiet.", false);
+    persistCivs();
+    return { ok: true, active: false };
+  }
+  const st = featureState(civ, planetId, "xeno");
+  if (!st.ok) return { ok: false, reason: st.reason };
+  infra.xeno = 1;
+  drakeEvent(civ.name + " raises a Xenolinguistics Array on " + worldName(planetId) + ". Its voice now carries further, and kinder.", true);
+  persistCivs();
+  return { ok: true, active: true };
+}
+/* The deliberate contact (v17): the player points the array at
+   another dawned world. A signal ship flies; the diplomacy
+   roll resolves on the spot. Success opens routes both ways
+   when the world belongs to a civilization, and steadies the
+   sender. Failure is silence, never hostility. */
+function attemptContact(civ, targetId, roll) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living civilization to speak." };
+  if (!hasBadge(civ, "peacemaker")) return { ok: false, reason: "Requires the Peacemaker badge." };
+  if (!xenoActive(civ)) return { ok: false, reason: "Requires a built Xenolinguistics Array." };
+  if (!targetId || targetId === civ.homePlanetId || civManages(civ, targetId))
+    return { ok: false, reason: "Choose another civilization's world, or a dawned world with no ruler." };
+  const target = planets.find(p => p.id === targetId) || moons.find(m => m.id === targetId);
+  if (!target) return { ok: false, reason: "That world is not in this system." };
+  const owner = civForPlanet(targetId);
+  if (!owner && !(target.sentience && target.sentience.dawned))
+    return { ok: false, reason: "No dawned species lives on " + worldName(targetId) + " to answer." };
+  if (civ.settleCount - (civ.lastContactSettle || -99) < 1)
+    return { ok: false, reason: "The array is still listening for the last signal's echo. One contact per revolution." };
+  if ((civ.energyStored || 0) < FEATURE_RULES.contactEnergyCost)
+    return { ok: false, reason: "A signal ship costs " + FEATURE_RULES.contactEnergyCost + " stored energy; " + civ.name + " holds " + Math.round(civ.energyStored || 0) + "." };
+  civ.energyStored -= FEATURE_RULES.contactEnergyCost;
+  civ.lastContactSettle = civ.settleCount;
+  if (!civ.designs) civ.designs = generateDesigns(civ);
+  if (!civ.designs.classes.scout) rollClassDesign(civ, "scout");
+  makeShip(civ, "scout", civ.homePlanetId, targetId, "signal");
+  const chance = 0.15 + (civ.stage >= 4 ? 0.10 : 0) + (civ.traits.includes("Brokers") ? 0.10 : 0) + FEATURE_RULES.xenoDiplomacyBonus;
+  const r = roll === undefined ? drakeRng() : roll;
+  if (r < chance) {
+    // The route opens the way first contact opens it: an entry
+    // in the foreign ledger, mirrored on the other side when
+    // the other side is a civilization of its own.
+    if (owner && !owner.extinct) {
+      if (!civ.foreign.some(f => f.civId === owner.id)) civ.foreign.push({ civId: owner.id, planetId: targetId });
+      if (!owner.foreign.some(f => f.civId === civ.id)) owner.foreign.push({ civId: civ.id, planetId: civ.homePlanetId });
+    } else if (!civ.foreign.some(f => f.planetId === targetId)) {
+      civ.foreign.push({ civId: "wild:" + targetId, planetId: targetId });
+    }
+    civ.compliance = drakeClamp100(civ.compliance + 5);
+    noteDiplomacy(civ);
+    drakeEvent(civ.name + " signals " + worldName(targetId) + ", and something answers in kind. A route of words opens.", true);
+    persistCivs(); persistDrake();
+    return { ok: true, outcome: "diplomacy", chance };
+  }
+  drakeEvent(civ.name + " signals " + worldName(targetId) + ". The dark answers with silence.", false);
+  persistCivs(); persistDrake();
+  return { ok: true, outcome: "silence", chance };
+}
+
+/* ---------- The Orbital Laser, and its Planetary heir ---------- */
+const LASER_RULES = {
+  range: 200,               // stage px, from the platform
+  moonBonus: 1.25,          // an outermost-moon platform reaches further
+  planetaryRangeMult: 2.2,  // the Planetary Laser covers neighboring orbits
+  cometHeat: 0.22,          // fraction of heat capacity per comet shot
+  anomalyHeat: 0.45,        // fraction per anomaly shot (orbital)
+  planetaryHeatMult: 2.3,   // the aggressive ratio: planetary heat per shot
+  anomalyDamage: 55,        // orbital integrity damage: two shots for a full anomaly
+  energyCostComet: 3,
+  energyCostAnomaly: 6,
+  dissipOrbital: 0.12,      // fraction of capacity shed per window
+  dissipPlanetary: 0.07,    // slower relative cooling for the bigger gun
+  dissipWindow: 600         // dt units (about 10 seconds)
+};
+let laserBeams = [];
+let laserArm = null;    // planetId whose laser is targeting
+let contactArm = null;  // civId whose array is choosing a world
+function laserStateFor(civ, planetId) {
+  if (!civ.lasers) civ.lasers = {};
+  if (!civ.lasers[planetId]) civ.lasers[planetId] = { heat: 0, overheated: false };
+  return civ.lasers[planetId];
+}
+function laserCapacityFor(civ, planetId) {
+  // Heat capacity IS the planet's energy generation: a world
+  // that makes more power can fire more before it glows.
+  return Math.max(20, planetEnergy(planetId, civ).gen);
+}
+function laserPlatformFor(planetId) {
+  const layout = planetLayout(planets, selectedPlanetId, W, H);
+  const base = layout[planetId];
+  if (!base) return null;
+  const ms = moonsOf(planetId);
+  if (ms.length) {
+    const pos = moonScreenPos(ms[ms.length - 1], layout);
+    if (pos) return { x: pos.x, y: pos.y, r: pos.r, fromMoon: true, moonId: ms[ms.length - 1].id };
+  }
+  return { x: base.x, y: base.y, r: base.r, fromMoon: false, moonId: null };
+}
+function laserRangeFor(civ, planetId) {
+  const plat = laserPlatformFor(planetId);
+  let range = LASER_RULES.range;
+  if (plat && plat.fromMoon) range *= LASER_RULES.moonBonus;
+  if ((civ.laserTier || 1) >= 2) range *= LASER_RULES.planetaryRangeMult;
+  return range;
+}
+/* Fire the laser of the civ managing planetId at a stage-space
+   point. Returns null when the click hits nothing (the caller
+   lets it fall through), a refusal object with the reason, or
+   the shot's outcome. */
+function laserFireAt(civ, planetId, point) {
+  let target = null;
+  for (const c of comets) {
+    const sp = unitsToStage(c.ux, c.uy);
+    if (Math.hypot(point.x - sp.x, point.y - sp.y) <= 20) { target = { kind: "comet", obj: c, x: sp.x, y: sp.y, rad: 10 }; break; }
+  }
+  if (!target) for (const an of anomalies) {
+    if (an.integrity <= 0) continue;
+    const sp = unitsToStage(an.ux, an.uy);
+    const rr = an.r * (orbitScale(W, H) || 1);
+    if (Math.hypot(point.x - sp.x, point.y - sp.y) <= rr + 12) { target = { kind: "anomaly", obj: an, x: sp.x, y: sp.y, rad: rr }; break; }
+  }
+  if (!target) return null;
+  const st = featureState(civ, planetId, "laser");
+  if (!st.ok) { showToast(st.reason); return { ok: false, reason: st.reason }; }
+  const plat = laserPlatformFor(planetId);
+  if (!plat) return { ok: false, reason: "No platform." };
+  if (Math.hypot(plat.x - target.x, plat.y - target.y) > laserRangeFor(civ, planetId) + target.rad) {
+    showToast("Out of range. The beam from " + worldName(planetId) + " cannot reach that far.");
+    return { ok: false, reason: "out-of-range" };
+  }
+  const ls = laserStateFor(civ, planetId);
+  const cap = laserCapacityFor(civ, planetId);
+  if (ls.overheated) { showToast("The laser over " + worldName(planetId) + " is OVERHEATED and cooling."); return { ok: false, reason: "overheated" }; }
+  const cost = target.kind === "comet" ? LASER_RULES.energyCostComet : LASER_RULES.energyCostAnomaly;
+  if ((civ.energyStored || 0) < cost) { showToast("The shot needs " + cost + " stored energy; " + civ.name + " holds " + Math.round(civ.energyStored || 0) + "."); return { ok: false, reason: "energy" }; }
+  civ.energyStored -= cost;
+  const tier = civ.laserTier || 1;
+  let heatAdd = cap * (target.kind === "comet" ? LASER_RULES.cometHeat : LASER_RULES.anomalyHeat);
+  if (tier >= 2) heatAdd *= LASER_RULES.planetaryHeatMult;
+  ls.heat = Math.min(cap, ls.heat + heatAdd);
+  if (ls.heat >= cap - 0.001) { ls.heat = cap; ls.overheated = true; }
+  laserBeams.push({ x1: plat.x, y1: plat.y, x2: target.x, y2: target.y, life: 1, tier });
+  let destroyed = false;
+  if (target.kind === "comet") {
+    destroyed = explodeComet(target.obj, "laser");
+  } else {
+    target.obj.integrity -= tier >= 2 ? 1000 : LASER_RULES.anomalyDamage;
+    if (target.obj.integrity <= 0) {
+      anomalies = anomalies.filter(a => a !== target.obj);
+      life.anomaliesScrubbed++;
+      destroyed = true;
+      drakeEvent("The laser of " + civ.name + " unmakes an anomaly over " + worldName(planetId) + ".", false);
+      if (typeof syncProgress === "function") syncProgress();
+    }
+    persistDrake();
+  }
+  persistCivs();
+  renderPlanetInfo();
+  return { ok: true, kind: target.kind, destroyed, heat: ls.heat, cap, fromMoon: plat.fromMoon };
+}
+/* Heat only ever leaves through time. The Planetary Laser
+   sheds a smaller fraction of its (larger) heat per window:
+   the aggressive ratio cuts both ways. */
+function stepLaser(dt) {
+  const ts = parseFloat(ui.timescale.value) || 1;
+  for (const civ of civs) {
+    if (!civ.lasers) continue;
+    for (const pid of Object.keys(civ.lasers)) {
+      const st = civ.lasers[pid];
+      if (!st || st.heat <= 0) continue;
+      const cap = laserCapacityFor(civ, pid);
+      const rate = cap * ((civ.laserTier || 1) >= 2 ? LASER_RULES.dissipPlanetary : LASER_RULES.dissipOrbital) / LASER_RULES.dissipWindow;
+      st.heat = Math.max(0, st.heat - rate * dt * ts);
+      if (st.overheated && st.heat < cap * 0.4) st.overheated = false;
+    }
+  }
+  for (const b of laserBeams) b.life -= dt / 26;
+  laserBeams = laserBeams.filter(b => b.life > 0);
+}
+function planetAtPoint(p) {
+  const layout = planetLayout(planets, selectedPlanetId, W, H);
+  for (const m of moons) { const pos = moonScreenPos(m, layout); if (pos && Math.hypot(p.x - pos.x, p.y - pos.y) <= pos.r + 3) return m; }
+  for (const pl of planets) { const pos = layout[pl.id]; if (pos && Math.hypot(p.x - pos.x, p.y - pos.y) <= pos.r) return pl; }
+  return null;
+}
+
+/* ---------- The Particle Accelerator ---------- */
+const HIDDEN_PARTICLES = [
+  { id: "graviton", name: "Graviton", glyph: "G", color: "#ffd166", r: 4, mass: 0.8, charge: 0 },
+  { id: "tachyon", name: "Tachyon", glyph: "T", color: "#7bf1ff", r: 3, mass: 0.2, charge: 0 },
+  { id: "darklet", name: "Darklet", glyph: "D", color: "#5e548e", r: 5, mass: 2.4, charge: 0 },
+  { id: "chronon", name: "Chronon", glyph: "C", color: "#f4a261", r: 4, mass: 1.1, charge: 0 },
+  { id: "axion", name: "Axion", glyph: "A", color: "#90e0a8", r: 3, mass: 0.5, charge: 0 },
+  { id: "gluonx", name: "Gluon X", glyph: "gX", color: "#3ddc84", r: 4, mass: 0.9, charge: 0 }
+];
+const HIDDEN_BY_ID = {};
+for (const hp of HIDDEN_PARTICLES) HIDDEN_BY_ID[hp.id] = hp;
+const ACCEL_PARTICLES = [
+  { id: "up", name: "Up Quark" }, { id: "down", name: "Down Quark" },
+  { id: "qelectron", name: "Electron (field)" }, { id: "qphoton", name: "Photon (field)" },
+  { id: "gluon", name: "Gluon" },
+  { id: "proton", name: "Proton" }, { id: "neutron", name: "Neutron" },
+  { id: "hydrogen", name: "Hydrogen" }, { id: "electron", name: "Electron" },
+  { id: "photon", name: "Photon" }, { id: "antiproton", name: "Antiproton" },
+  { id: "antielectron", name: "Positron" }, { id: "strange", name: "Strange" }
+];
+/* Session-only state, on purpose: the unlock set, the stock
+   tally, and the ring itself live in memory and die with the
+   page. The UI says so in plain words. Nothing hidden is ever
+   written to storage. */
+const hiddenUnlocked = new Set();
+const accelStock = { antimatter: 0, strange: 0 };
+let accelSession = null;
+let accelSpin = 0;
+const accelFx = [];
+function hiddenForPair(aId, bId) {
+  const key = [aId, bId].sort().join("+");
+  const rng = drakeSeededRng("accel:" + key);
+  const def = HIDDEN_PARTICLES[Math.floor(rng() * HIDDEN_PARTICLES.length)];
+  const center = 34 + Math.floor(rng() * 48);   // beam energy 34..81
+  return { def, lo: center - 9, hi: center + 9, key };
+}
+function revealHidden(def) {
+  if (hiddenUnlocked.has(def.id)) return false;
+  hiddenUnlocked.add(def.id);
+  if (!TYPES[def.id]) TYPES[def.id] = { label: def.name, charge: def.charge, mass: def.mass, r: def.r, color: def.color, anti: null };
+  if (!QCOMPONENTS[def.id]) QCOMPONENTS[def.id] = { name: def.name, glyph: def.glyph, color: def.color, r: def.r, mass: def.mass };
+  buildBankCats();
+  return true;
+}
+function hiddenBankItems() {
+  return [...hiddenUnlocked].map(id => ({ id: "hidden-" + id, name: HIDDEN_BY_ID[id].name, cat: "Hidden", kind: "spawn", type: id, color: HIDDEN_BY_ID[id].color, glyph: HIDDEN_BY_ID[id].glyph }));
+}
+function enterAccelerator(planetId) {
+  const civ = civForPlanet(planetId);
+  const st = featureState(civ, planetId, "accelerator");
+  if (!st.ok) { showToast(st.reason); return false; }
+  accelSession = { civId: civ.id, planetId, cooldown: 0, anim: null };
+  accelSpin = 0;
+  view = "accelerator";
+  closeBank();
+  const ov = document.getElementById("accelOverlay");
+  if (ov) ov.classList.add("open");
+  populateAccelPanel();
+  if (typeof updateZoomUI === "function") updateZoomUI();
+  return true;
+}
+function exitAccelerator() {
+  const ov = document.getElementById("accelOverlay");
+  if (ov) ov.classList.remove("open");
+  accelSession = null;
+  if (view === "accelerator") view = "planetary";
+  if (typeof updateZoomUI === "function") updateZoomUI();
+  renderPlanetInfo();
+}
+function populateAccelPanel() {
+  const opts = ACCEL_PARTICLES.map(pt => "<option value='" + pt.id + "'>" + pt.name + "</option>").join("");
+  const a = document.getElementById("accelA"), b = document.getElementById("accelB");
+  if (a) { a.innerHTML = opts; a.value = "proton"; }
+  if (b) { b.innerHTML = opts; b.value = "antiproton"; }
+  updateAccelPanel();
+}
+function updateAccelPanel(resultMsg) {
+  const info = document.getElementById("accelInfo");
+  const civ = accelSession ? civs.find(c => c.id === accelSession.civId) : null;
+  if (info && civ && accelSession) {
+    const pe = planetEnergy(accelSession.planetId, civ);
+    info.textContent = civ.name + " - " + worldName(accelSession.planetId) +
+      " - generation " + Math.round(pe.gen) + " - stored energy " + Math.round(civ.energyStored || 0) +
+      (accelSession.cooldown > 0 ? " - ring cycling: " + Math.ceil(accelSession.cooldown / 60) + "s" : " - ring ready");
+  }
+  const res = document.getElementById("accelResult");
+  if (res && typeof resultMsg === "string") res.textContent = resultMsg;
+  const found = document.getElementById("accelFound");
+  if (found) found.textContent = (hiddenUnlocked.size
+    ? "Revealed this sitting: " + [...hiddenUnlocked].map(id => HIDDEN_BY_ID[id].name).join(", ") + ". "
+    : "Nothing hidden revealed yet. ") +
+    "Collision stock: antimatter " + accelStock.antimatter + ", strange " + accelStock.strange + ".";
+  const fire = document.getElementById("accelFire");
+  if (fire) fire.disabled = !accelSession || accelSession.cooldown > 0;
+}
+/* One shot of the ring. Energy below the pair's band makes
+   sparks; inside it, the seeded hidden particle shows itself;
+   above it, the collision is too violent to hold anything
+   new: a shower of the inputs. Every shot costs stored energy
+   and starts the ring's cooldown. */
+function acceleratorFire(aId, bId, energyVal, roll) {
+  if (!accelSession) return { ok: false, reason: "The ring is not open." };
+  const civ = civs.find(c => c.id === accelSession.civId);
+  const st = featureState(civ, accelSession.planetId, "accelerator");
+  if (!st.ok) return { ok: false, reason: st.reason };
+  if (accelSession.cooldown > 0) return { ok: false, reason: "The ring is still cycling from the last shot." };
+  const energy = Math.max(5, Math.min(100, Math.round(energyVal || 0)));
+  const cost = Math.round(energy * FEATURE_RULES.acceleratorCostPerEnergy);
+  if ((civ.energyStored || 0) < cost) {
+    const msg = "Firing at " + energy + " costs " + cost + " stored energy; " + civ.name + " holds " + Math.round(civ.energyStored || 0) + ".";
+    updateAccelPanel(msg);
+    return { ok: false, reason: msg };
+  }
+  civ.energyStored -= cost;
+  accelSession.cooldown = FEATURE_RULES.acceleratorCooldown;
+  const pair = hiddenForPair(aId, bId);
+  const r = roll === undefined ? drakeRng() : roll;
+  let outcome, revealed = null, msg;
+  if (r < FEATURE_RULES.stockChance) {
+    const stockKind = aId.startsWith("anti") || bId.startsWith("anti") ? "antimatter" : "strange";
+    accelStock[stockKind]++;
+    outcome = "stock";
+    msg = "The collision condenses into bank stock: +1 " + stockKind + ".";
+  } else if (energy >= pair.lo && energy <= pair.hi) {
+    const isNew = revealHidden(pair.def);
+    revealed = pair.def;
+    outcome = "discovery";
+    msg = isNew
+      ? "The detectors go quiet, then loud: a " + pair.def.name + " has been seen. It joins the Quantum and Atomic banks for this sitting."
+      : "The " + pair.def.name + " shows itself again, right where the band said it would be.";
+  } else if (energy > pair.hi) {
+    outcome = "shower";
+    msg = "Too hot: the collision blows apart into a shower of the inputs. Nothing new survives it.";
+  } else {
+    outcome = "sparks";
+    msg = "Too cold: sparks and a thin shower of the inputs. The ring wanted more energy than that.";
+  }
+  accelSession.anim = { t: 0, dur: 90, outcome, revealed, collided: false };
+  persistCivs();
+  updateAccelPanel(msg);
+  return { ok: true, outcome, revealed, cost, band: { lo: pair.lo, hi: pair.hi } };
+}
+function stepAccelerator(dt) {
+  const ts = parseFloat(ui.timescale.value) || 1;
+  accelSpin += dt * 0.02 * ts;
+  if (accelSession) {
+    if (accelSession.cooldown > 0) {
+      const before = Math.ceil(accelSession.cooldown / 60);
+      accelSession.cooldown = Math.max(0, accelSession.cooldown - dt * ts);
+      if (Math.ceil(accelSession.cooldown / 60) !== before) updateAccelPanel();
+    }
+    const an = accelSession.anim;
+    if (an) {
+      an.t += dt * ts;
+      if (!an.collided && an.t >= an.dur * 0.62) {
+        an.collided = true;
+        const col = an.outcome === "discovery" && an.revealed ? an.revealed.color : an.outcome === "shower" ? "#ffb35e" : "#ffd166";
+        for (let i = 0; i < 26; i++) {
+          const a = Math.random() * 6.29, s = 0.6 + Math.random() * 2.4;
+          accelFx.push({ x: W / 2, y: H / 2, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, color: col });
+        }
+      }
+      if (an.t >= an.dur * 1.6) accelSession.anim = null;
+    }
+  }
+  for (const f of accelFx) { f.x += f.vx * dt * ts; f.y += f.vy * dt * ts; f.life -= 0.02 * dt * ts; }
+  for (let i = accelFx.length - 1; i >= 0; i--) if (accelFx[i].life <= 0) accelFx.splice(i, 1);
+}
+function drawAccelerator() {
+  paintBackground("quantum");
+  const cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.32;
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.29); ctx.strokeStyle = "rgba(127,231,255,0.25)"; ctx.lineWidth = 10; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.29); ctx.strokeStyle = "rgba(215,179,106,0.8)"; ctx.lineWidth = 2; ctx.stroke();
+  const pulse = 0.7 + 0.3 * Math.sin(accelSpin * 3);
+  if (typeof ctx.createRadialGradient === "function") {
+    const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, 42 * pulse + 10);
+    g.addColorStop(0, "rgba(255,240,200,0.9)"); g.addColorStop(1, "rgba(255,180,80,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, 52, 0, 6.29); ctx.fill();
+  }
+  const an = accelSession && accelSession.anim;
+  const speed = an ? 1 + (an.t / an.dur) * 2.2 : 1;
+  for (const sgn of [0, Math.PI]) {
+    const a = accelSpin * speed + sgn;
+    ctx.beginPath(); ctx.arc(cx + Math.cos(a) * R, cy + Math.sin(a) * R, 6, 0, 6.29);
+    ctx.fillStyle = sgn === 0 ? "#7fe7ff" : "#ffb35e"; ctx.fill();
+  }
+  for (const f of accelFx) {
+    ctx.globalAlpha = Math.max(0, f.life);
+    ctx.beginPath(); ctx.arc(f.x, f.y, 2.4, 0, 6.29); ctx.fillStyle = f.color; ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  let mi = 0;
+  for (const id of hiddenUnlocked) {
+    const d = HIDDEN_BY_ID[id];
+    const a = accelSpin * 0.4 + mi * 1.7;
+    const mx = cx + Math.cos(a) * (R + 36), my = cy + Math.sin(a) * (R + 36);
+    ctx.beginPath(); ctx.arc(mx, my, d.r + 2, 0, 6.29); ctx.fillStyle = d.color; ctx.fill();
+    ctx.fillStyle = "#cfe4ff"; ctx.font = "11px Inter,sans-serif"; ctx.textAlign = "center";
+    ctx.fillText(d.name, mx, my - 12); ctx.textAlign = "left";
+    mi++;
+  }
+  ctx.fillStyle = "#f4f7fd"; ctx.font = "bold 16px Inter,sans-serif";
+  const civ = accelSession ? civs.find(c => c.id === accelSession.civId) : null;
+  ctx.fillText("Particle Accelerator" + (civ ? " - " + civ.name + " over " + worldName(accelSession.planetId) : ""), 16, 28);
+  ctx.fillStyle = "#9db0c6"; ctx.font = "12px Inter,sans-serif";
+  ctx.fillText("Two beams, one ring, and energies no bank sells. What collides here may not exist anywhere else.", 16, 48);
+}
+
+/* ---------- Feature lines + buttons (planet info, civ card) ---------- */
+function badgeRowHTML(civ) {
+  const ids = Object.keys((civ && civ.badges) || {});
+  if (!ids.length) return "";
+  return "<div class='ms'>Badges: " + ids.map(id => "<b>" + (BADGE_BY_ID[id] ? BADGE_BY_ID[id].name : id) + "</b> (rev " + civ.badges[id] + ")").join(", ") + "</div>";
+}
+function featureLinesHTML(civ, planetId) {
+  if (!civ || civ.extinct) return "";
+  const line = (name, st, extra) => "<div class='ms'>" + name + ": " + (st.active ? "<b>Active</b>" : st.ok ? "<b>Available</b>" : "Dark: " + st.reason) + (extra || "") + "</div>";
+  let h = line("Particle Accelerator", featureState(civ, planetId, "accelerator"));
+  h += line("Orbital Shipyard", featureState(civ, planetId, "shipyard"));
+  h += line("Xenolinguistics Array", featureState(civ, planetId, "xeno"));
+  const lz = featureState(civ, planetId, "laser");
+  let extra = "";
+  if (lz.ok) {
+    const cap = laserCapacityFor(civ, planetId);
+    extra = " - heat " + Math.round((lz.heat || 0) / Math.max(1, cap) * 100) + "% of capacity" +
+      (lz.overheated ? " - OVERHEATED, cooling" : "") +
+      " - " + ((civ.laserTier || 1) >= 2 ? "Planetary tier" : "Orbital tier");
+  }
+  h += line((civ.laserTier || 1) >= 2 ? "Planetary Laser" : "Orbital Laser", lz, extra);
+  return h;
+}
+function renderFeatureButtons(p) {
+  const ids = ["accelBtn", "shipyardBtn", "xenoBtn", "contactBtn", "laserBtn"];
+  const els = {};
+  for (const id of ids) { els[id] = document.getElementById(id); if (els[id]) els[id].style.display = "none"; }
+  if (!p) return;
+  const civ = civForPlanet(p.id);
+  if (!civ || civ.extinct) return;
+  const show = (id, label) => { const e = els[id]; if (e) { e.style.display = ""; e.textContent = label; } };
+  show("accelBtn", "Particle Accelerator");
+  const sy = featureState(civ, p.id, "shipyard");
+  show("shipyardBtn", "Orbital Shipyard" + (sy.active ? ": On" : ""));
+  const xe = featureState(civ, p.id, "xeno");
+  show("xenoBtn", "Xenolinguistics Array" + (xe.active ? ": On" : ""));
+  if (xe.active) show("contactBtn", contactArm === civ.id ? "Signaling: choose a world" : "Signal a World");
+  const lz = featureState(civ, p.id, "laser");
+  show("laserBtn", ((civ.laserTier || 1) >= 2 ? "Planetary Laser" : "Orbital Laser") +
+    (laserArm === p.id ? ": Targeting" : "") + (lz.overheated ? " (overheated)" : ""));
+}
+
+/* ---------- Dynamic Backgrounds (v17) ----------
+   One module, five readers. Every view's sky is derived from
+   the state the simulation already keeps: no new simulation,
+   only light. paintBackground returns the spec it used, so
+   tests (and the Planetary starfield) can read the decision. */
+function bgMix(a, b, t) { return hexLerp(a, b, Math.max(0, Math.min(1, t))); }
+function backgroundSpec(v) {
+  if (v === "macro") {
+    const phase = dayPhaseAt(weather.dayT).id;
+    const light = phase === "day" ? 1 : phase === "dawn" ? 0.55 : phase === "dusk" ? 0.5 : 0.16;
+    const climate = climateAt(W / 2);
+    const dayPalettes = {
+      temperate: ["#5f9ec9", "#9dc3dd", "#d9e7ec"],
+      coastal: ["#4f9fd8", "#93c6e4", "#dceef2"],
+      humid: ["#3f7d8c", "#6fa5a8", "#b9d3c8"],
+      arid: ["#c2a06b", "#d9bd8a", "#ecdcbc"],
+      alpine: ["#8fa9c4", "#c3d2e0", "#e8eef2"]
+    };
+    let stops = (dayPalettes[climate] || dayPalettes.temperate).map(c => bgMix("#05070f", c, 0.25 + light * 0.75));
+    const ev = weather.event;
+    let storm = 0;
+    if (ev && ["thunderstorm", "lightningstorm", "lightning", "tornado", "hurricane", "windstorm"].includes(ev.kind)) storm = 0.7;
+    else if (weather.pattern === "precipitating") storm = 0.5;
+    else if (weather.pattern === "overcast") storm = 0.35;
+    if (ev && ev.kind === "blizzard") stops = stops.map(c => bgMix(c, "#d7dee8", 0.55));
+    else if (storm > 0) stops = stops.map(c => bgMix(c, "#39424f", storm));
+    return { stops, phase, climate, storm, light };
+  }
+  if (v === "particle") {
+    const t = (parseFloat(ui.temp.value) || 0) / 100;
+    let sp = 0, n = 0;
+    for (const p of particles) { if (n >= 40) break; sp += Math.hypot(p.vx, p.vy); n++; }
+    const energy = clamp01((n ? sp / n : 0) / 3 * 0.6 + t * 0.55);
+    return { stops: [bgMix("#0a1428", "#33122e", energy), bgMix("#0d1b33", "#421a3a", energy), bgMix("#081020", "#1c0b26", energy)], energy };
+  }
+  if (v === "quantum") {
+    const activity = clamp01(0.2 + qpLinks.length * 0.09 + qpGhosts.length * 0.06 + (qpWormhole ? 0.22 : 0) + qpWitnessed.size * 0.04);
+    return { stops: [bgMix("#04060d", "#170b2e", activity), bgMix("#070a18", "#1e1240", activity), bgMix("#030409", "#0d0722", activity)], activity };
+  }
+  if (v === "molecular") {
+    const t = (parseFloat(ui.temp.value) || 0) / 100;
+    const density = atoms.length ? clamp01(bonds.length / atoms.length) : 0;
+    const heat = clamp01(t * 0.6 + density * 0.5);
+    return { stops: [bgMix("#07131a", "#2e1a10", heat), bgMix("#0a1e26", "#3a2412", heat), bgMix("#050d12", "#170d08", heat)], heat, density };
+  }
+  if (v === "planetary") {
+    const alive = civs.filter(c => !c.extinct).length;
+    const lifeScore = planets.length + moons.length * 0.5 + alive * 2 + Math.min(3, ships.length * 0.15);
+    return {
+      stops: ["#04060e", bgMix("#060a18", "#0d1440", clamp01(alive * 0.3)), "#03040a"],
+      starCount: Math.round(90 + Math.min(120, lifeScore * 9)),
+      starAlpha: 0.35 + Math.min(0.3, alive * 0.08),
+      lifeScore
+    };
+  }
+  return { stops: ["#080d18", "#080d18", "#05080f"] };
+}
+function paintBackground(v) {
+  const spec = backgroundSpec(v);
+  const fade = v !== "planetary" && ui.trails && ui.trails.checked;
+  ctx.globalAlpha = fade ? 0.22 : 1;
+  if (typeof ctx.createLinearGradient === "function") {
+    const g = ctx.createLinearGradient(0, 0, 0, Math.max(1, H));
+    g.addColorStop(0, spec.stops[0]);
+    g.addColorStop(0.55, spec.stops[1]);
+    g.addColorStop(1, spec.stops[2]);
+    ctx.fillStyle = g;
+  } else ctx.fillStyle = spec.stops[1];
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = 1;
+  return spec;
+}
+
 /* ---------- Sol + Weather Phenomena (v9) ----------
    THE SOL is the local star's intensity, one value for the whole
    system, shared by every planet's macro surface and kept on this
@@ -7225,6 +7931,10 @@ function startWeatherEvent(kind, opts) {
   }
   life.weatherEvents++;
   witnessWeather(kind);
+  // A tornado or hurricane over a civilization's home world is
+  // an impact it must survive the revolution to be honored for
+  // (Stormtouched, v17).
+  if (kind === "tornado" || kind === "hurricane") noteStormImpact(currentMacroPlanetId);
   showToast(WEATHER_EVENT_LINES[kind] || ("Weather: " + kind));
   if (typeof updateStoryCard === "function") updateStoryCard();
   if (typeof syncProgress === "function") syncProgress();
@@ -7799,23 +8509,6 @@ function spawnQ(type, x, y, vx, vy) {
   qparts.push(e);
   return e;
 }
-PRESETS.quantum = {
-  void() { qparts = []; },
-  dust() {
-    qparts = [];
-    const put = (type, n, sp) => { for (let i = 0; i < n; i++) spawnQ(type, Math.random() * W, Math.random() * H, (Math.random() - 0.5) * sp, (Math.random() - 0.5) * sp); };
-    put("up", 26, 0.7); put("down", 26, 0.7); put("qelectron", 10, 0.9); put("gluon", 6, 0.5);
-  },
-  soup() {
-    PRESETS.quantum.dust();
-    for (let i = 0; i < 16; i++) spawnQ("qphoton", Math.random() * W, Math.random() * H, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3);
-    ui.temp.value = 45; syncLabels();
-    showToast("Quark Soup runs warm. Slow pieces combine, fast ones fly apart.");
-  }
-};
-VIEW_PRESETS.quantum = [["void", "Empty Void"], ["dust", "Quantum Dust"], ["soup", "Quark Soup"]];
-VIEW_DEFAULT_PRESET.quantum = "dust";
-
 /* ---------- Sandbox Zoom Ladder + Planetary view (v5) ----------
    A slider pinned at the bottom of the Sandbox screen is a view
    zoom: band 0 Quantum, 1 Atomic, 2 Molecular, 3 Macro,
@@ -8565,6 +9258,7 @@ function renderPlanetInfo() {
     text.textContent = starIgnoreT > 0 ? "The star ignores that." : "Local Star - Sol " + Math.round(solValue);
     if (btn) btn.style.display = "none";
     if (lockBtn) lockBtn.style.display = "none";
+    renderFeatureButtons(null);
     renderSentiencePanel();
     renderDrakePanel();
     return;
@@ -8591,6 +9285,7 @@ function renderPlanetInfo() {
     lockBtn.textContent = lockConfirmId === p.id ? "Confirm lock-in: this cannot be undone" : "Lock In Ecosphere";
   }
   if (btn) btn.style.display = p.id === "home" ? "none" : "";
+  renderFeatureButtons(p);
   renderSentiencePanel();
   renderDrakePanel();
 }
@@ -8639,8 +9334,6 @@ BANK.planetary = [
   { id: "eraser",     name: "Eraser",      cat: "Cosmic", glyph: "X",  color: "#ff5252", kind: "tool", tool: "cosmiceraser" }
 ];
 BANK_CATS.planetary = ["All", "Cosmic"];
-VIEW_PRESETS.planetary = [];
-PRESETS.planetary = {};
 brush.planetary = "oceanseed";
 scenes.planetary = null;
 restorePlanets();
@@ -8665,17 +9358,21 @@ function stepPlanetary(dt) {
   stepDrake(dt);
 }
 function drawPlanetary() {
-  ctx.fillStyle = "#04060e"; ctx.fillRect(0, 0, W, H);
-  const key = W + "x" + H;
+  // The starfield is a pre-rendered layer (v17): its density and
+  // depth come from the background module's read of system life,
+  // and the layer regenerates only when that read changes in
+  // bucket, never per frame.
+  const spec = paintBackground("planetary");
+  const key = W + "x" + H + ":" + spec.starCount;
   if (planetStarsKey !== key) {
     planetStarsKey = key;
     planetStars = [];
-    for (let i = 0; i < 130; i++) {
+    for (let i = 0; i < spec.starCount; i++) {
       planetStars.push({ x: hash01("sx" + i) * W, y: hash01("sy" + i) * H, r: 0.6 + hash01("sr" + i) * 1.4, tw: hash01("st" + i) * 6.28 });
     }
   }
   for (const s of planetStars) {
-    ctx.globalAlpha = 0.35 + 0.3 * Math.sin(planetSpin * 2 + s.tw);
+    ctx.globalAlpha = spec.starAlpha + 0.25 * Math.sin(planetSpin * 2 + s.tw);
     ctx.fillStyle = "#cfe4ff";
     ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.29); ctx.fill();
   }
@@ -8906,7 +9603,7 @@ function stepQuantum(dt) {
   }
 }
 function drawQuantum() {
-  drawBackground();
+  drawBackground("quantum");
   beginCamera("quantum");
   drawFlashes();
   for (const e of qparts) {
@@ -8953,12 +9650,12 @@ function drawFlashes() {
   }
   flashes = flashes.filter(f => f.life > 0);
 }
-function drawBackground() {
-  if (ui.trails.checked) { ctx.fillStyle = "rgba(8,13,24,0.22)"; ctx.fillRect(0, 0, W, H); }
-  else { ctx.fillStyle = "#080d18"; ctx.fillRect(0, 0, W, H); }
-}
+/* The static sky is gone (v17): every view's background is
+   painted by the dynamic background module in the badges
+   section, which reads the scene's own state. */
+function drawBackground(v) { return paintBackground(v || view); }
 function drawParticle() {
-  drawBackground();
+  drawBackground("particle");
   beginCamera("particle");
   drawFlashes();
   for (const h of holes) {
@@ -9007,7 +9704,7 @@ function drawParticle() {
   endCamera();
 }
 function drawMolecular() {
-  drawBackground();
+  drawBackground("molecular");
   beginCamera("molecular");
   ctx.lineWidth = 3; ctx.strokeStyle = "rgba(201,212,227,0.75)";
   for (const b of bonds) {
@@ -9045,7 +9742,7 @@ function drawMolecular() {
   endCamera();
 }
 function drawMacro() {
-  drawBackground();
+  drawBackground("macro");
   const floorY = H - 6;
   // The ground wears the current planet's colors (Zoom Ladder v5):
   // hue-tinted, water-blue on ocean worlds, white on ice worlds.
@@ -9576,14 +10273,16 @@ function loop(t) {
       stepPlanetary(Math.min(rawDt, 2));
       if (storyMode && story.phase === 9) evalDrakeGoal(Math.min(rawDt, 2));
     }
+    else if (view === "accelerator") stepAccelerator(Math.min(rawDt, 2));
     else stepQuantum(Math.min(rawDt, 2));
   }
   if (view === "particle") drawParticle();
   else if (view === "molecular") drawMolecular();
   else if (view === "macro") drawMacro();
   else if (view === "planetary") drawPlanetary();
+  else if (view === "accelerator") drawAccelerator();
   else drawQuantum();
-  drawBrushRing();   // the cursor's footprint rides on top of every view (v16)
+  if (view !== "accelerator") drawBrushRing();   // the cursor's footprint rides on top of every view (v16)
   if ((frame++ & 7) === 0) {
     if (view === "particle") ui.hud.textContent = particles.length + " particles - " + Math.round(fps) + " fps - " +
       stats.collisions + " collisions - " + stats.annihilations + " annihilations - " + points() + " pts";
@@ -9596,6 +10295,9 @@ function loop(t) {
       (moons.length ? " - " + moons.length + (moons.length === 1 ? " moon" : " moons") : "") +
       (seeds.length ? " - " + seeds.length + (seeds.length === 1 ? " seed" : " seeds") + " flying" : "") +
       " - " + currentPlanet().name + " selected - " + Math.round(fps) + " fps - " + points() + " pts";
+    else if (view === "accelerator") ui.hud.textContent = "Particle Accelerator - " +
+      (accelSession && accelSession.cooldown > 0 ? "ring cycling " + Math.ceil(accelSession.cooldown / 60) + "s" : "ring ready") +
+      " - " + hiddenUnlocked.size + " hidden revealed this sitting - " + Math.round(fps) + " fps";
     else ui.hud.textContent = qparts.length + " quantum pieces - " + life.quantumBuilt + " combined - " +
       Math.round(fps) + " fps - " + points() + " pts";
     if (view === "macro") { updateTerrainReadout(); syncPlaneSlider(); }
@@ -9803,6 +10505,9 @@ function spawnDragAt(p, item, vx, vy, force) {
   }
 }
 canvas.addEventListener("pointerdown", e => {
+  // The accelerator view is a console, not a canvas sandbox:
+  // the ring takes no brush.
+  if (view === "accelerator") return;
   const item = currentItem();
   // Every view reads world coordinates (v15): the camera turns
   // the stage point into a world point before anything uses it,
@@ -9814,6 +10519,34 @@ canvas.addEventListener("pointerdown", e => {
   // no spawning, no tools, no terrain edits. Watching still works.
   if (view === "macro" && macroLockedNow()) { refuseLocked(); return; }
   if (view === "planetary") {
+    // Civilization features (v17): an armed laser fires before
+    // anything else in space is touched, and an armed array
+    // speaks to the world it is pointed at.
+    if (laserArm) {
+      const lc = civForPlanet(laserArm);
+      if (lc) {
+        const shot = laserFireAt(lc, laserArm, p);
+        if (shot) {
+          drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "drake", lastSpawn: null };
+          canvas.setPointerCapture(e.pointerId);
+          return;
+        }
+      } else laserArm = null;
+    }
+    if (contactArm) {
+      const cc = civs.find(c => c.id === contactArm);
+      const hitW = planetAtPoint(p);
+      if (cc && hitW && !civManages(cc, hitW.id)) {
+        const r = attemptContact(cc, hitW.id);
+        if (!r.ok) showToast(r.reason);
+        contactArm = null;
+        renderPlanetInfo();
+        drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "drake", lastSpawn: null };
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
+      if (!cc || !hitW) { contactArm = null; renderPlanetInfo(); }
+    }
     // Drake (v14): a comet under the tap dies before anything
     // else in space is touched.
     if (drakePointerDown(p)) {
@@ -9901,6 +10634,7 @@ canvas.addEventListener("pointerup", e => {
    resets the camera to 100%. */
 canvas.addEventListener("wheel", e => {
   e.preventDefault();
+  if (view === "accelerator") return;
   if (e.shiftKey && view === "macro") {
     macroScrollX += (e.deltaY + e.deltaX) * 0.6;
     clampMacroScroll(); syncPlaneSlider();
@@ -9912,6 +10646,7 @@ canvas.addEventListener("wheel", e => {
 const activePointers = new Map();
 let pinchState = null;
 canvas.addEventListener("pointerdown", e => {
+  if (view === "accelerator") return;
   activePointers.set(e.pointerId, pos(e));
   if (activePointers.size === 2) {
     const [a, b] = [...activePointers.values()];
@@ -9980,10 +10715,19 @@ function updateReadout() {
 }
 function buildBankCats() {
   const cur = ui.bankCat.value;
-  let cats = BANK_CATS[view];
+  // Views outside the ladder (the accelerator, v17) have no
+  // bank of their own; the category list simply stays generic.
+  let cats = BANK_CATS[view] || ["All"];
   if (storyMode) {
     cats = ["All"];
     storyBankItems(view).forEach(i => { if (!cats.includes(i.cat)) cats.push(i.cat); });
+  }
+  // The Hidden category appears while any hidden particle is
+  // unlocked this sitting (v17). Copy before pushing: the
+  // freeplay list is the shared BANK_CATS array.
+  if ((view === "quantum" || view === "particle") && hiddenUnlocked.size && !cats.includes("Hidden")) {
+    cats = cats.slice();
+    cats.push("Hidden");
   }
   ui.bankCat.innerHTML = cats.map(c => "<option value='" + c + "'>" + c + "</option>").join("");
   ui.bankCat.value = cats.includes(cur) ? cur : "All";
@@ -10034,6 +10778,9 @@ document.addEventListener("keydown", e => {
 /* ---------- View switching ---------- */
 function switchView(v, silent) {
   if (!BANK[v]) return;
+  // Leaving the accelerator always goes through its own door
+  // (v17): the console closes and the view settles back first.
+  if (view === "accelerator" && v !== "accelerator") exitAccelerator();
   if (v !== view) saveScene();
   view = v;
   ui.viewSel.value = v;
@@ -10045,8 +10792,8 @@ function switchView(v, silent) {
   ui.electroGrp.style.display = v === "particle" ? "" : "none";
   ui.molHud.style.display = v === "molecular" ? "block" : "none";
   syncDensityUI();
-  buildPresetOptions(); buildBankCats(); updateReadout(); closeBank();
-  if (!had) runPreset(VIEW_DEFAULT_PRESET[v], true);
+  buildBankCats(); updateReadout(); closeBank();
+  if (!had) seedOpeningScene(v);
   if (v === "molecular") detectAndCount();
   if (typeof updateZoomUI === "function") updateZoomUI();
   if (!silent) showToast("View: " + (ZOOM_LABELS[v] || (v[0].toUpperCase() + v.slice(1))) + ". Your other scenes are saved and waiting.");
@@ -10111,6 +10858,59 @@ if (lockEcoBtnEl) lockEcoBtnEl.addEventListener("click", () => {
   lockEcosphere(currentPlanet().id);
 });
 
+/* Civilization feature buttons (v17): the planet info's row of
+   feature controls. Every handler refuses in the feature's own
+   words when the feature is Dark. */
+function wireFeatureButton(id, fn) {
+  const e = document.getElementById(id);
+  if (e) e.addEventListener("click", fn);
+}
+wireFeatureButton("accelBtn", () => {
+  const p = currentPlanet();
+  enterAccelerator(p.id);
+});
+wireFeatureButton("shipyardBtn", () => {
+  const p = currentPlanet();
+  const r = toggleShipyard(civForPlanet(p.id), p.id);
+  if (!r.ok) showToast(r.reason);
+  renderPlanetInfo();
+});
+wireFeatureButton("xenoBtn", () => {
+  const p = currentPlanet();
+  const r = toggleXeno(civForPlanet(p.id), p.id);
+  if (!r.ok) showToast(r.reason);
+  renderPlanetInfo();
+});
+wireFeatureButton("contactBtn", () => {
+  const p = currentPlanet();
+  const civ = civForPlanet(p.id);
+  if (!civ) return;
+  if (contactArm === civ.id) { contactArm = null; showToast("The array stops reaching out."); }
+  else { contactArm = civ.id; showToast(civ.name + " tunes its array. Choose a dawned world to signal."); }
+  renderPlanetInfo();
+});
+wireFeatureButton("laserBtn", () => {
+  const p = currentPlanet();
+  const civ = civForPlanet(p.id);
+  const st = featureState(civ, p.id, "laser");
+  if (!st.ok) { showToast(st.reason); return; }
+  laserArm = laserArm === p.id ? null : p.id;
+  showToast(laserArm ? "The laser over " + p.name + " is armed. Click an anomaly or a comet inside its reach." : "The laser stands down.");
+  renderPlanetInfo();
+});
+/* The accelerator console (v17). */
+wireFeatureButton("accelExit", () => exitAccelerator());
+wireFeatureButton("accelFire", () => {
+  const a = document.getElementById("accelA"), b = document.getElementById("accelB"), e = document.getElementById("accelEnergy");
+  if (!a || !b || !e) return;
+  const r = acceleratorFire(a.value, b.value, parseFloat(e.value));
+  if (!r.ok) showToast(r.reason);
+});
+(function () {
+  const e = document.getElementById("accelEnergy"), v = document.getElementById("accelEnergyVal");
+  if (e && v) e.addEventListener("input", () => { v.textContent = e.value; });
+})();
+
 /* ---------- Controls ---------- */
 function syncLabels() {
   ui.gVal.textContent = ui.gravity.value; ui.eVal.textContent = ui.electro.value;
@@ -10125,7 +10925,6 @@ if (ui.sol) ui.sol.addEventListener("input", () => {
   if (solLocked()) { updateSolUI(); return; }
   setSol(parseFloat(ui.sol.value));
 });
-ui.preset.addEventListener("change", () => { const v = ui.preset.value; if (v) runPreset(v); });
 ui.pauseBtn.addEventListener("click", () => { paused = !paused; ui.pauseBtn.textContent = paused ? "Resume" : "Pause"; });
 ui.clearBtn.addEventListener("click", () => {
   // A locked ecosphere (v13) cannot be cleared from the surface.
@@ -10635,16 +11434,22 @@ function openTree(from) {
 
 /* Story bank: only unlocked items for the current phase. */
 function storyBankItems(v) {
-  if (!storyMode) return BANK[v];
-  if (v === "particle" && story.phase === 2) {
-    return BANK.particle.filter(i => ["proton", "neutron", "electron", "eraser"].indexOf(i.id) !== -1)
+  let items;
+  if (!storyMode) items = BANK[v];
+  else if (v === "particle" && story.phase === 2) {
+    items = BANK.particle.filter(i => ["proton", "neutron", "electron", "eraser"].indexOf(i.id) !== -1)
       .concat([{ id: "hydrogen", name: "Hydrogen", cat: "Matter", glyph: "H", color: "#d7b36a", kind: "spawn", type: "hydrogen" }]);
   }
-  if (v === "molecular" && story.phase === 3) {
+  else if (v === "molecular" && story.phase === 3) {
     const atomsOk = ["H", "C", "O"].concat(story.built.water ? ["N"] : []);
-    return BANK.molecular.filter(i => atomsOk.indexOf(i.id) !== -1 || i.kind === "tool");
+    items = BANK.molecular.filter(i => atomsOk.indexOf(i.id) !== -1 || i.kind === "tool");
   }
-  return BANK[v];
+  else items = BANK[v];
+  // Hidden particles (v17): revealed by a civilization's
+  // accelerator, they join the Quantum and Atomic banks for
+  // this sitting only. Nothing about them is ever saved.
+  if ((v === "quantum" || v === "particle") && hiddenUnlocked.size) items = (items || []).concat(hiddenBankItems());
+  return items;
 }
 /* The Quantum view joins the dropdown in Story, and stays in freeplay
    once Checkpoint 1 has unlocked it. The Atomic option carries its
@@ -10696,7 +11501,6 @@ function enterStoryPhase() {
   // Chain of Life epilogue, where it offers Macro and Planetary.
   ui.viewSel.disabled = !story.planetaryUnlocked;
   if (typeof updateZoomUI === "function") updateZoomUI();
-  el("presetGrp").style.display = "none";
   el("storyBar").classList.add("on");
   el("storyCard").classList.add("on");
   storyAtomTimer = 0; storyWorldTimer = 0;
@@ -10737,7 +11541,6 @@ function exitStory(toMenu) {
   storyMode = false;
   storyAtomTimer = 0; storyWorldTimer = 0;
   ui.viewSel.disabled = false;
-  el("presetGrp").style.display = "";
   el("storyBar").classList.remove("on");
   el("storyCard").classList.remove("on");
   el("checkpointOverlay").classList.remove("open");
@@ -11171,7 +11974,7 @@ function enterGame(name, email, opts) {
   const inp = document.getElementById("profNameInput"); if (name && !name.includes("(demo)")) inp.value = name;
   const rw = document.getElementById("replayWelcome");
   if (rw) rw.style.display = signedIn ? "" : "none";
-  resize(); runPreset("nebula", true);
+  resize(); seedOpeningScene("particle");
   if (welcome) startWelcomeThenMenu(); else showMenu();
   if (session && DEPLOY.live) {
     apiFetch("/api/journey").then(res => { if (res.ok) applyServerJourney(res.body); }).catch(() => {});
@@ -11395,8 +12198,25 @@ if (typeof module !== "undefined" && module.exports) {
     applyAnomalyPassThrough, applyCometImpact, ensureHaulers, civMissionTick, stepDrake,
     raiseBanner, bannerGlyph, bannerMarkerFor, drawBannerGlyph, drawFlagRaise, drawDrakeSpace,
     drakeFactorsHTML, drakePanelHTML, renderDrakePanel, evalDrakeGoal, resetDrakeForTest,
+    // Badges + features (v17)
+    BADGES, BADGE_BY_ID, hasBadge, awardBadge, noteAttemptFailed, noteDiplomacy,
+    noteStormImpact, checkLaserFocus, checkCivBadges, normalizeCiv,
+    FEATURE_RULES, civManages, featureState, shipyardActive, xenoActive,
+    toggleShipyard, toggleXeno, attemptContact,
+    LASER_RULES, laserStateFor, laserCapacityFor, laserPlatformFor, laserRangeFor,
+    laserFireAt, stepLaser, planetAtPoint,
+    HIDDEN_PARTICLES, HIDDEN_BY_ID, ACCEL_PARTICLES, hiddenForPair, revealHidden,
+    unitsToStage, stageToUnits, storyBankItems,
+    hiddenBankItems, enterAccelerator, exitAccelerator, acceleratorFire,
+    stepAccelerator, drawAccelerator, backgroundSpec, paintBackground,
+    badgeRowHTML, featureLinesHTML, renderFeatureButtons, seedOpeningScene, OPENING_SCENES,
+    get hiddenUnlocked() { return hiddenUnlocked; },
+    get accelStock() { return accelStock; },
+    get accelSession() { return accelSession; },
+    get laserArm() { return laserArm; },
+    get laserBeams() { return laserBeams; },
     refreshViewOptions };
 }
 
-refreshViewOptions(); buildPresetOptions(); buildBankCats(); updateReadout();
+refreshViewOptions(); buildBankCats(); updateReadout();
 syncLabels(); renderJourney(); resize(); requestAnimationFrame(loop);
