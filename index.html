@@ -223,6 +223,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 #railRight{color:var(--ink);font-weight:600;white-space:nowrap}
 #consoleZones{display:flex;gap:10px;padding:8px 10px;align-items:stretch}
 #consoleOverview{width:216px;flex:none;display:flex;flex-direction:column;gap:4px}
+#overviewLabel{font-size:12.5px;color:var(--muted);min-height:16px}
 .cz-head{display:flex;align-items:center;gap:8px}
 .cz-head label{margin:0}
 .cz-head select{flex:1;padding:4px 6px;font-size:12.5px}
@@ -604,6 +605,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <div id="consoleRail"><span id="railLeft"></span><span id="railRight"></span></div>
     <div id="consoleZones">
       <div id="consoleOverview">
+        <div id="overviewLabel">Overview</div>
         <div class="cz-head"><label for="overlaySel">Overlay</label><select id="overlaySel"><option value="off">Off</option></select></div>
         <canvas id="overviewCanvas" width="216" height="62"></canvas>
         <div id="overviewLedger"></div>
@@ -871,7 +873,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.28.0-sound1",
+    version: "1.29.0-fix1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -885,6 +887,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.28.0-sound1"></script>
+<script src="game.js?v=1.29.0-fix1"></script>
 </body>
 </html>

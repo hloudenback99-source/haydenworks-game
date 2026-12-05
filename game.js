@@ -11670,6 +11670,12 @@ function drawSentient(c) {
 }
 let lastToastT = 0;
 function loop(t) {
+  // Schedule first (v30 hardening): the next frame is registered
+  // before any work runs, so an exception anywhere in step or
+  // draw costs one frame instead of stopping the animation for
+  // good. (The missing-overviewLabel throw of 1.28 killed the
+  // loop on frame 1 precisely because registration came last.)
+  requestAnimationFrame(loop);
   const rawDt = Math.min((t - lastT) / 16.7, 3); lastT = t;
   // The caption queue's clock (v15): real elapsed time, capped
   // per frame so a backgrounded tab does not flush the queue.
@@ -11732,7 +11738,6 @@ function loop(t) {
     if (view === "macro") { updateTerrainReadout(); syncPlaneSlider(); }
     renderConsole();
   }
-  requestAnimationFrame(loop);
 }
 /* The pointer's terrain readout (Terrain, v10): over the macro
    scene, the small line under the stage names the altitude and
@@ -21372,7 +21377,7 @@ function renderConsole() {
     const defs = CONSOLE_OVERLAYS[ctx] || [];
     osel.innerHTML = "<option value='off'>Overlay: Off</option>" + defs.map(o => "<option value='" + o.id + "'>" + o.label + "</option>").join("");
     osel.value = overlayOf(ctx);
-    czEl("overviewLabel").textContent = "Overview";
+    const ovLabel = czEl("overviewLabel"); if (ovLabel) ovLabel.textContent = "Overview";
   }
   // Overview zone.
   const matrix = CONSOLE_MATRIX[ctx] || CONSOLE_MATRIX.quantum;
