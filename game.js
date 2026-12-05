@@ -1088,6 +1088,40 @@ function densityGhosted(obj, v) {
   const d = getDensity(v || view);
   return d < 1 && !!obj && densityRank(obj.id) >= d;
 }
+/* The Density wash (v19): ghosting is no longer a flat fade.
+   A surrendered particle WASHES OUT toward the view's own
+   current background color, read live from the dynamic
+   background module (v17), so the wash target moves with the
+   scene: a hot Atomic field washes toward ember-dark, a busy
+   Quantum field toward violet-black. The deeper a particle
+   sits in the surrendered tail (its stable rank past the
+   density line), the stronger the wash, the softer and wider
+   its halo (the blur treatment), and the lower its opacity,
+   down to a floor of ten percent for the deepest ghosts. The
+   assignment is a pure function of the particle's id, the
+   density setting, and the background spec: the same pieces
+   surrender first, in the same order, every frame, and at
+   100 percent density nothing is ghosted at all. Simulation
+   is untouched, exactly as before: only the light changes. */
+function densityBgColor(v) {
+  const spec = backgroundSpec(v || view);
+  return (spec && spec.stops && spec.stops[1]) || "#080d18";
+}
+function densityWash(obj, v) {
+  const vv = v || view;
+  const d = getDensity(vv);
+  if (!obj || d >= 1) return { ghosted: false, alpha: 1, wash: 0, depth: 0, color: obj ? obj.color : null, bg: null };
+  const rank = densityRank(obj.id);
+  if (rank < d) return { ghosted: false, alpha: 1, wash: 0, depth: 0, color: obj.color, bg: null };
+  const depth = Math.min(1, (rank - d) / Math.max(0.0001, 1 - d));
+  const bg = densityBgColor(vv);
+  const wash = 0.35 + depth * 0.6;
+  return { ghosted: true, depth, wash,
+           alpha: Math.max(0.10, 0.55 - depth * 0.45),
+           haloAlpha: Math.max(0.10, 0.34 - depth * 0.24),
+           haloScale: 2.2 + depth * 1.6,
+           bg, color: obj.color ? hexLerp(obj.color, bg, wash) : bg };
+}
 function syncDensityUI() {
   if (!ui.densityGrp) return;
   const show = DENSITY_VIEWS.includes(view);
@@ -1528,7 +1562,11 @@ function freshStory() {
            // No checkpoint of its own: completion is a marker in
            // the story record (tech.complete), which rides into
            // the Checkpoint 10 save when Drake's Equation closes.
-           tech: { curious: false, wheel: false, engine: false, power: false, complete: false } };
+           tech: { curious: false, wheel: false, engine: false, power: false, complete: false },
+           // The Dyson Accord epilogue (v19): past Checkpoint 10,
+           // a marker and nothing more. The sphere closing is
+           // the whole of it.
+           dyson: { complete: false } };
 }
 let story = freshStory();
 try {
@@ -1538,7 +1576,8 @@ try {
       life: Object.assign(freshLife5(), savedStory.life || {}),
       sent: Object.assign(freshStory().sent, savedStory.sent || {}),
       drake: Object.assign(freshStory().drake, savedStory.drake || {}),
-      tech: Object.assign(freshStory().tech, savedStory.tech || {}) });
+      tech: Object.assign(freshStory().tech, savedStory.tech || {}),
+      dyson: Object.assign(freshStory().dyson, savedStory.dyson || {}) });
 } catch (e) { story = freshStory(); }
 let storySaves = [];
 try { storySaves = JSON.parse(localStorage.getItem(STORY_SAVES_KEY) || "[]"); if (!Array.isArray(storySaves)) storySaves = []; } catch (e) { storySaves = []; }
@@ -5047,6 +5086,21 @@ function normalizeCiv(civ) {
   if (!civ.tech) civ.tech = freshTech();
   if (typeof civ.techBaseline !== "number") civ.techBaseline = techScoreOf(civ.tech);
   if (!("techBlock" in civ)) civ.techBlock = null;
+  // The Dyson Accord, Chaos & Order, the rogue lifecycle (v19):
+  // older records wake pre-ladder, unchosen, and with a seceded
+  // world read as the breakaway it already was.
+  if (typeof civ.energyTier !== "number") civ.energyTier = 0;
+  if (typeof civ.surplusRevs !== "number") civ.surplusRevs = 0;
+  if (!("order" in civ)) civ.order = null;
+  if (typeof civ.orderReason !== "string") civ.orderReason = "";
+  if (typeof civ.orderTrigger !== "string") civ.orderTrigger = "";
+  if (typeof civ.warsWon !== "number") civ.warsWon = 0;
+  if (typeof civ.warsLost !== "number") civ.warsLost = 0;
+  if (typeof civ.warCasualties !== "number") civ.warCasualties = 0;
+  if (typeof civ.sovereign !== "boolean") civ.sovereign = false;
+  if (typeof civ.breakaway !== "boolean") civ.breakaway = !!civ.rogue && !civ.sovereign;
+  if (typeof civ.stableRevs !== "number") civ.stableRevs = 0;
+  if (!("joinedCivId" in civ)) civ.joinedCivId = null;
   return civ;
 }
 function restoreCivs() {
@@ -5216,13 +5270,25 @@ function planetEnergy(planetId, civ) {
   const mature = trees.filter(t => t.stage >= 2).length;
   const fruit = trees.filter(t => t.kind && t.kind !== "tree").length;
   const sources = {
-    solar: solValue * 0.6 * (0.4 + (planet.heat || 0)) + infra.solar * ENERGY_RULES.solarFieldGen,
+    // The star a world actually receives (v19): while the
+    // Dyson sphere stands contested or monopolized, a world
+    // whose civilization holds no share of it is beamed no
+    // compensation, and its effective sol falls with the
+    // captured percentage. Under the Accord, or before the
+    // sphere, every world reads the full sol.
+    solar: effectiveSol(planetId) * 0.6 * (0.4 + (planet.heat || 0)) + infra.solar * ENERGY_RULES.solarFieldGen,
     biomass: mature * 1.5 + fruit * 2,
     geothermal: planetWorldMult(planet.seedCount) * ENERGY_RULES.geoBasePerMult + infra.geo * ENERGY_RULES.geoPlantGen,
     fusion: infra.fusion * ENERGY_RULES.fusionPlantGen,
     orbital: (civ.stage >= 4 ? ENERGY_RULES.orbitalBase : 0) + infra.ring * ENERGY_RULES.ringGen,
     stellar: civ.stage >= 5 ? ENERGY_RULES.stellarBase : 0
   };
+  // The energy ladder and the Chaos & Order choice scale every
+  // source together (v19): each ladder tier adds an eighth
+  // again, Govern runs a quarter hotter, Guide a shade leaner.
+  // A civilization pre-ladder and unchosen reads exactly 1.
+  const genMult = energyGenMult(civ);
+  if (genMult !== 1) for (const k of Object.keys(sources)) sources[k] *= genMult;
   const gen = sources.solar + sources.biomass + sources.geothermal + sources.fusion + sources.orbital + sources.stellar;
   const isHome = planetId === civ.homePlanetId;
   const col = isHome ? null : civ.colonies.find(c => c.planetId === planetId);
@@ -5356,7 +5422,18 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            // founded with: design and production factors read the
            // growth ABOVE it, so the mandatory questline is priced
            // into the base numbers and only later gains compound.
-           tech: freshTech(), techBaseline: 0, techBlock: null };
+           tech: freshTech(), techBaseline: 0, techBlock: null,
+           // The Dyson Accord, Chaos & Order, and the rogue
+           // lifecycle (v19): the energy technology ladder and
+           // its sustained-surplus clock; the permanent Govern or
+           // Guide choice and the war record it is read from (and
+           // that reads it back); and the breakaway state a
+           // seceded world lives in until it steadies, joins, is
+           // retaken, or goes quiet.
+           energyTier: 0, surplusRevs: 0,
+           order: null, orderReason: "", orderTrigger: "",
+           warsWon: 0, warsLost: 0, warCasualties: 0,
+           breakaway: false, sovereign: false, stableRevs: 0, joinedCivId: null };
 }
 function civForHome(planetId) { return civs.find(c => !c.extinct && c.homePlanetId === planetId) || null; }
 function civForPlanet(planetId) {
@@ -5389,6 +5466,9 @@ function foundCivilization(planetId) {
     civ.tech.autoManage = storyMode ? false : true;
   civ.pop = Math.max(600, sentientCount(scene.creatures) * 120);
   civ.lastTotal = civ.pop;
+  // A founding on a ruined world clears the ruins (v19): the
+  // new civilization is the world's second story, not its echo.
+  if (planet && planet.ruined) { planet.ruined = false; persistPlanets(); }
   civs.push(civ);
   life.civsFounded++;
   drakeEvent(identity.name + " is founded on " + (planet ? planet.name : "a world") + ". A civilization takes its place in the equation.", true);
@@ -5557,12 +5637,25 @@ function settleCivRevolution(civ) {
   }
   // A rogue child raids the routes it was born on.
   if (civs.some(c => c.rogue && !c.extinct && c.parentCivId === civ.id)) income = Math.round(income * 0.8);
-  civ.tradeIncome = Math.round(income);
+  // A Guide civilization trades richer (v19): its routes pay a
+  // fifth again. Govern and the unchosen trade at par.
+  civ.tradeIncome = Math.round(income * orderTradeMult(civ));
   // Energy settles after income and before compliance and
   // fortitude (v16): a deficit revolution produces at 60
   // percent, and the bank absorbs the balance either way.
   const energy = settleEnergy(civ);
   if (energy.deficit) civ.production = Math.round(civ.production * 0.6);
+  // The energy ladder's clock (v19): a surplus revolution is
+  // one where generation covered demand; sustained surplus,
+  // read with the Drake stage, earns the next technology.
+  if (energy.balance > 0) civ.surplusRevs = (civ.surplusRevs || 0) + 1;
+  else civ.surplusRevs = 0;
+  checkEnergyTier(civ);
+  // The Dyson Accord settles with the year (v19): a cooperating
+  // civilization contributes production and stored energy to
+  // the sphere, and a contested sphere invites its wars.
+  settleDyson(civ);
+  if (dyson.contested) maybeSwarmWar(civ);
   const pop0 = totalPop(civ);
   const perCapita = pop0 > 0 ? (civ.production + civ.tradeIncome * 10) / pop0 : 0;
   let drift = perCapita > 1.2 ? 3 : perCapita > 0.6 ? 1 : -3;
@@ -5570,6 +5663,11 @@ function settleCivRevolution(civ) {
   drift -= Math.min(10, civ.recentDamage * 0.5);
   if (civ.tradeIncome > 0) drift += 1.5;
   civ.compliance = drakeClamp100(civ.compliance + drift + energy.complianceDelta);
+  // Chaos & Order reads compliance (v19): Govern grinds it
+  // down, a hard cap and a steady small tax every settlement;
+  // Guide rests it upward toward its higher ceiling.
+  if (civ.order === "govern") civ.compliance = Math.min(ORDER_RULES.governCompCap, civ.compliance + ORDER_RULES.governCompDrift);
+  else if (civ.order === "guide") civ.compliance = drakeClamp100(civ.compliance + ORDER_RULES.guideCompRest);
   const trend = civ.lastTotal > 0 ? (pop0 - civ.lastTotal) / civ.lastTotal : 0;
   const threatLevel = clamp01(Math.max(civ.tension / 100, civ.recentDamage / 12));
   const secAdequacy = threatLevel <= 0.02 ? 0.7 : clamp01((civ.securityPct / 100) / Math.max(0.08, threatLevel));
@@ -5584,6 +5682,12 @@ function settleCivRevolution(civ) {
   if (energy.deficit) fort -= 5;
   if (civ.traits.includes("Endurers")) fort += 8;
   civ.fortitude = drakeClamp100(Math.round(fort));
+  // Chaos & Order reads fortitude (v19): Govern's is volatile,
+  // a seeded swing of up to eight points either way on top of
+  // the weighed value; Guide's is stronger and steadier, a
+  // flat bonus with barely a tremor. The rolls run through
+  // drakeRng, so fate stays testable.
+  if (civ.order) civ.fortitude = drakeClamp100(civ.fortitude + orderFortitudeAdjust(civ));
   let growth = (civ.fortitude - 45) * 0.06 + (civ.compliance - 50) * 0.03;
   if (civ.compliance < 25) { civ.workingPct = Math.max(15, civ.workingPct - 3); growth -= 3; }
   growth = Math.max(-6, Math.min(5, growth));
@@ -5618,8 +5722,13 @@ function settleCivRevolution(civ) {
   checkWeapons(civ);
   applyRefits(civ);
   // The governor: threat is tension and fresh damage, decaying.
+  // Chaos & Order sets the governor's ceiling (v19): Govern
+  // drafts deep toward the threat, Guide will not draft past
+  // fifteen percent of its people no matter the sky, and the
+  // unchosen keep the old forty-five.
   civ.threat = threatLevel;
-  const targetSec = Math.round(threatLevel * 45);
+  const draftCap = civ.order === "govern" ? ORDER_RULES.governDraftCap : civ.order === "guide" ? ORDER_RULES.guideDraftCap : 45;
+  const targetSec = Math.min(draftCap, Math.round(threatLevel * (civ.order === "govern" ? ORDER_RULES.governDraftCap : 45)));
   const floorSec = Math.max(5, targetSec);
   if (civ.securityPct < targetSec) civ.securityPct = Math.min(targetSec, civ.securityPct + 6);
   else if (civ.securityPct > floorSec) civ.securityPct = Math.max(floorSec, civ.securityPct - 3);
@@ -5630,6 +5739,10 @@ function settleCivRevolution(civ) {
   for (const col of [...civ.colonies]) maybeGoRogue(civ, col);
   if (civ.rogue) maybeRejoin(civ);
   maybeLaunchConquest(civ);
+  // A chosen civilization whose worlds have all lost heart
+  // may reform (v19): the second of only two doors out of a
+  // Chaos & Order status, and it is a chance, never a promise.
+  checkOrderReform(civ);
   if (totalPop(civ) <= 0) { civExtinction(civ); return civ; }
   // Badges settle last (v17): a badge earned this revolution is
   // earned by a civilization that demonstrably survived it.
@@ -5637,6 +5750,10 @@ function settleCivRevolution(civ) {
   // The tech bank settles with the year (v18): a civ set to
   // auto-manage works its own bank here, one step or upgrade.
   autoManageTech(civ);
+  // A breakaway's own year closes the rogue lifecycle (v19):
+  // steadied, joined, or decayed, read after everything else
+  // in its settlement has landed.
+  if (civ.breakaway && !civ.extinct) stepBreakaway(civ);
   civ.lastTotal = totalPop(civ);
   life.revolutionsSurvived++;
   persistCivs();
@@ -6000,6 +6117,14 @@ function launchColonyShip(civ, targetId) {
 function foundColonyHere(civ, targetId) {
   const amount = Math.max(10, Math.round(civ.pop * DRAKE_RULES.colonyShare));
   civ.pop = Math.max(0, civ.pop - amount);
+  // Landing on a ruined world clears the ruins (v19): the new
+  // colony builds among them, then over them.
+  const targetRec = findWorld(targetId);
+  if (targetRec && targetRec.ruined) {
+    targetRec.ruined = false;
+    persistPlanets();
+    drakeEvent("The colonists of " + civ.name + " land among the ruins on " + targetRec.name + " and raise new walls from the old stones.", false);
+  }
   const colony = { planetId: targetId, pop: amount, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount,
                    firstAttempt: civ.firstAttemptOutcome == null };
   civ.colonies.push(colony);
@@ -6068,11 +6193,14 @@ function resolveFirstContact(civ, targetId, ownerCiv, roll) {
       if (!ownerCiv.foreign.some(f => f.civId === civ.id)) ownerCiv.foreign.push({ civId: civ.id, planetId: civ.homePlanetId });
     }
     drakeEvent("First contact at " + worldName(targetId) + ": against the odds, " + civ.name + " and the people of that world choose diplomacy. The world is shared, and trade opens between them.", true);
+    activateOrder(civ, "contact");
+    if (ownerCiv) activateOrder(ownerCiv, "contact");
     persistCivs();
     if (typeof syncProgress === "function") syncProgress();
     return "diplomacy";
   }
   life.shipsLost++;
+  const civPopBefore = civ.pop, ownerPopBefore = ownerCiv ? ownerCiv.pop : 0;
   civ.pop = Math.max(0, Math.round(civ.pop * 0.98));
   civ.compliance = drakeClamp100(civ.compliance - 6);
   civ.tension = Math.min(100, civ.tension + 15);
@@ -6083,7 +6211,14 @@ function resolveFirstContact(civ, targetId, ownerCiv, roll) {
     const scene = sceneForPlanet(targetId);
     if (scene && scene.creatures.length) scene.creatures.splice(0, Math.max(1, Math.floor(scene.creatures.length * 0.1)));
   }
+  // The dead of a fought first contact enter the war record
+  // (v19), and the meeting itself, kind or armed, is a first
+  // Diplomacy & Conflict event for everyone who was in it.
+  civ.warCasualties = (civ.warCasualties || 0) + Math.max(0, civPopBefore - civ.pop);
+  if (ownerCiv) ownerCiv.warCasualties = (ownerCiv.warCasualties || 0) + Math.max(0, ownerPopBefore - ownerCiv.pop);
   drakeEvent("First contact at " + worldName(targetId) + ": the defenders fight off the landing, and the ship of " + civ.name + " is lost. The sky between them stays armed.", true);
+  activateOrder(civ, "contact");
+  if (ownerCiv) activateOrder(ownerCiv, "contact");
   persistCivs();
   if (typeof syncProgress === "function") syncProgress();
   return "fight";
@@ -6107,6 +6242,13 @@ function maybeGoRogue(civ, colony, roll) {
   // covered this settlement is half as ready to break away.
   // This evaluation runs after energy settlement by design.
   if (colony.energyCovered) chance *= 0.5;
+  // The Chaos & Order law of secession (v19, binding): a
+  // planet's fortitude feeds its rogue chance ONLY under
+  // Govern, where a brittle world is a flight risk. Under
+  // Guide, fortitude has no say at all: worlds leave a Guide
+  // over neglected trade, never over fear. The unchosen keep
+  // the base formula above, untouched.
+  if (civ.order === "govern") chance += Math.max(0, ORDER_RULES.rogueFortLine - civ.fortitude) * ORDER_RULES.rogueFortWeight;
   const r = roll === undefined ? drakeRng() : roll;
   if (r >= chance) return false;
   civ.colonies = civ.colonies.filter(c => c !== colony);
@@ -6121,12 +6263,24 @@ function maybeGoRogue(civ, colony, roll) {
   rogue.stage = Math.max(2, civ.stage - 1);
   rogue.compliance = Math.max(20, civ.compliance - 15);
   rogue.rogue = true; rogue.parentCivId = civ.id;
+  // The rogue lifecycle (v19): a seceded world is a BREAKAWAY,
+  // not yet a civilization. Its economy is improvised, its
+  // parent may still recapture it or talk it home, and its own
+  // Chaos & Order choice waits for the sovereignty it has not
+  // earned. The lifecycle runs in stepBreakaway, at the close
+  // of each of its own settlements.
+  rogue.breakaway = true; rogue.sovereign = false; rogue.stableRevs = 0;
   if (civ.designs) rogue.designs = JSON.parse(JSON.stringify(civ.designs));
   civs.push(rogue);
   civ.tension = Math.min(100, civ.tension + 30);
   life.flag_rogue = 1; unlock("rogue-world");
   raiseBanner(findWorld(colony.planetId), rogue, { silent: true });
   drakeEvent(worldName(colony.planetId) + " goes rogue: " + rogue.name + " breaks from " + civ.name + ", keeps its people, and turns its ships to raiding the routes.", true);
+  drakeEvent("It is a breakaway, not yet a civilization: " + civ.name + " may still recapture it or talk it home. If it steadies its own economy, it will claim sovereignty, and the window closes forever.", false);
+  // A first rogue world is a first Diplomacy & Conflict event
+  // for the parent (v19): its Chaos & Order choice is made now,
+  // from the record it has so far.
+  activateOrder(civ, "rogue");
   persistCivs();
   if (typeof syncProgress === "function") syncProgress();
   return true;
@@ -6177,6 +6331,13 @@ function maybeLaunchConquest(civ) {
   if (!target || target === civ.homePlanetId) return null;
   if (!civ.designs || !civ.designs.classes.warship) rollClassDesign(civ, "warship");
   drakeEvent(civ.name + " launches a conquest fleet toward " + worldName(target) + ".", true);
+  // A war fleet in flight is a broken Accord while any of the
+  // sphere stands built (v19): cooperation reads the sky.
+  if (dyson.active && dyson.progress > 0 && !dyson.contested) {
+    dyson.contested = true; dyson.quietRevs = 0;
+    drakeEvent("The Dyson Accord breaks: a war fleet is in flight, and the sphere's beaming falters over worlds that hold no share of it.", true);
+    persistDysonState();
+  }
   return makeShip(civ, "warship", civ.homePlanetId, target, "conquest");
 }
 function resolveConquest(civ, targetId, roll) {
@@ -6184,11 +6345,38 @@ function resolveConquest(civ, targetId, roll) {
   const defender = civForPlanet(targetId);
   if (defender && defender.id === civ.id) return null;
   const r = roll === undefined ? drakeRng() : roll;
-  const atk = securityPop(civ) * Math.max(1, civ.warTier) * (0.7 + civ.fortitude / 100) * (0.9 + r * 0.2);
+  // Chaos & Order arms its sides (v19): Govern's security
+  // strikes a third harder, Guide's a shade softer, and the
+  // unchosen fight at the old weight.
+  const atk = securityPop(civ) * orderSecMult(civ) * Math.max(1, civ.warTier) * (0.7 + civ.fortitude / 100) * (0.9 + r * 0.2);
   let def = 0;
-  if (defender) def = securityPop(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2);
+  if (defender) def = securityPop(defender) * orderSecMult(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2);
+  // A recapture is not a foreign war (v19): a parent retaking
+  // its own breakaway fights a world whose will to resist is
+  // discounted by the claim, so the same fleet costs less.
+  const recapture = !!(defender && defender.breakaway && !defender.sovereign && defender.parentCivId === civ.id);
+  if (recapture) def *= BREAKAWAY_RULES.recaptureDefMult;
+  // The war record is counted before the banners move (v19):
+  // casualties are the people each side loses from its own
+  // rolls in this resolution, winners lightly, losers heavily.
+  const defColony = defender && defender.homePlanetId !== targetId ? defender.colonies.find(c => c.planetId === targetId) : null;
   const planet = findWorld(targetId);
   if (atk > def) {
+    const atkCas = Math.round(securityPop(civ) * 0.04);
+    const defCas = defender ? Math.round((defender.homePlanetId === targetId ? defender.pop : (defColony ? defColony.pop : 0)) * 0.5) : 0;
+    if (recapture) {
+      transferInfra(defender, civ, targetId);
+      const homePop = defender.pop;
+      civ.colonies.push({ planetId: targetId, pop: homePop, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount });
+      defender.pop = 0; defender.extinct = true; defender.absorbed = true;
+      civ.compliance = drakeClamp100(civ.compliance - 4);
+      raiseBanner(planet, civ, { silent: true });
+      drakeEvent(civ.name + " recaptures " + worldName(targetId) + ": the breakaway ends, its fleet stands down, and its people are home again under one banner.", true);
+      noteWar(civ, defender, true, atkCas, Math.round(homePop * 0.1));
+      persistCivs();
+      if (typeof syncProgress === "function") syncProgress();
+      return "recapture";
+    }
     if (defender) transferInfra(defender, civ, targetId);   // conquest takes the infrastructure too (v16)
     if (defender && defender.homePlanetId === targetId) {
       const takenPop = Math.round(defender.pop * 0.5);
@@ -6220,6 +6408,7 @@ function resolveConquest(civ, targetId, roll) {
     if (defender && !defender.extinct) defender.tension = Math.min(100, defender.tension + 25);
     raiseBanner(planet, civ, { silent: true });
     drakeEvent(civ.name + " conquers " + worldName(targetId) + ". The banner changes; the people remain, and they remember.", true);
+    noteWar(civ, defender, true, atkCas, defCas);
     persistCivs();
     if (typeof syncProgress === "function") syncProgress();
     return "attacker";
@@ -6227,6 +6416,7 @@ function resolveConquest(civ, targetId, roll) {
   civ.tension = Math.min(100, civ.tension + 10);
   if (defender) defender.tension = Math.min(100, defender.tension + 15);
   drakeEvent(worldName(targetId) + " holds against the fleet of " + civ.name + ". The conquest fails, and the failure is remembered on both sides.", true);
+  noteWar(civ, defender, false, Math.round(securityPop(civ) * 0.08), defender ? Math.round(securityPop(defender) * 0.03) : 0);
   persistCivs();
   return "defender";
 }
@@ -6716,6 +6906,7 @@ function drakePanelHTML(planetId) {
   h += "<div class='ms'>Population " + totalPop(civ) + " - Working " + Math.round(civ.workingPct) + "% - Security " + Math.round(civ.securityPct) + "%</div>";
   h += "<div class='ms'>Compliance " + Math.round(civ.compliance) + " - Fortitude " + Math.round(civ.fortitude) + " - Resources " + Math.round(civ.resources * 100) + "%</div>";
   h += energyLineHTML(civ);
+  h += dysonLineHTML(civ);
   if (civ.compliance < 25 || civ.negGrowthRevs >= 2) {
     h += "<div class='ms' style='color:#ff8f7a'>On the path to extinction: compliance is failing, the working population thins, and births slow. Feed their world, their trade, and their sky.</div>";
   }
@@ -6772,6 +6963,7 @@ function resetDrakeForTest() {
   comets = []; cometSeq = 0;
   drakeEvents = [];
   anomalyT = 1800; cometT = 2600; drakeNow = 0;
+  resetDysonState();   // the sphere forgets with the sky (v19)
   try { localStorage.removeItem(CIVS_KEY); localStorage.removeItem(DRAKE_KEY); } catch (e) {}
 }
 /* ---------- Civilization Badges + Features (v17) ----------
@@ -6998,6 +7190,10 @@ function attemptContact(civ, targetId, roll) {
     civ.compliance = drakeClamp100(civ.compliance + 5);
     noteDiplomacy(civ);
     drakeEvent(civ.name + " signals " + worldName(targetId) + ", and something answers in kind. A route of words opens.", true);
+    // A deliberate signal answered in kind is a first contact
+    // like any other (v19): the choice is made from the record.
+    activateOrder(civ, "contact");
+    if (owner) activateOrder(owner, "contact");
     persistCivs(); persistDrake();
     return { ok: true, outcome: "diplomacy", chance };
   }
@@ -8553,9 +8749,12 @@ function applyStarTool(tool) {
 }
 function drawStar() {
   const st = starLayout(W, H);
+  // The sphere dims its star (v19): the more of it stands
+  // built, the more of the star's light the system keeps.
+  const dim = dysonDimFactor();
   const glowR = st.r * (2.1 + solValue / 55);
   const glow = ctx.createRadialGradient(st.x, st.y, st.r * 0.4, st.x, st.y, glowR);
-  glow.addColorStop(0, "rgba(255,214,110,0.5)");
+  glow.addColorStop(0, "rgba(255,214,110," + (0.5 * dim).toFixed(3) + ")");
   glow.addColorStop(1, "rgba(255,150,50,0)");
   ctx.fillStyle = glow;
   ctx.beginPath(); ctx.arc(st.x, st.y, glowR, 0, 6.29); ctx.fill();
@@ -8574,6 +8773,11 @@ function drawStar() {
     ctx.fillText("Local Star", st.x, st.y + st.r + 18);
     ctx.fillStyle = "#9db0c6"; ctx.font = "11px Inter,sans-serif";
     ctx.fillText("Sol " + Math.round(solValue), st.x, st.y + st.r + 34);
+    // The sphere's progress rides under the star's name (v19).
+    if (dyson.active) {
+      ctx.fillStyle = dyson.contested ? "#ff9a6a" : "#9fd8c9"; ctx.font = "11px Inter,sans-serif";
+      ctx.fillText("Dyson Accord " + Math.round(dyson.progress) + "%" + (dyson.contested ? " - contested" : ""), st.x, st.y + st.r + 50);
+    }
     ctx.textAlign = "left";
   }
 }
@@ -8657,7 +8861,11 @@ function makePlanetRecord(id, name, hue) {
            seedCount: 3, orbit: null,
            // Sentience (v13): the permanent ecosphere lock-in. Set
            // once, never cleared; restored records migrate to false.
-           ecosphereLocked: false };
+           ecosphereLocked: false,
+           // The rogue lifecycle (v19): a world whose breakaway
+           // went quiet keeps ruins. The planet remains, and can
+           // be colonized again; landing clears the marker.
+           ruined: false };
 }
 function planetPropSummary(p) {
   const pct = k => Math.round(clamp01(p[k]) * 100) + "%";
@@ -9345,7 +9553,7 @@ function renderPlanetInfo() {
   // star and its sol, or, just after a tool it does not answer
   // to, it says so. A star is never removed, so the button hides.
   if (starSelected) {
-    text.textContent = starIgnoreT > 0 ? "The star ignores that." : "Local Star - Sol " + Math.round(solValue);
+    text.textContent = starIgnoreT > 0 ? "The star ignores that." : "Local Star - Sol " + Math.round(solValue) + dysonStarLine();
     if (btn) btn.style.display = "none";
     if (lockBtn) lockBtn.style.display = "none";
     renderFeatureButtons(null);
@@ -9365,6 +9573,11 @@ function renderPlanetInfo() {
   // and the lock button only ever shows for an unlocked world,
   // armed with its confirm wording after the first click.
   if (p.ecosphereLocked) text.textContent += " - Ecosphere locked";
+  // Ruins and the sphere's cold (v19): a ruined world says so,
+  // and an uncompensated world names the sol it actually gets.
+  if (p.ruined) text.textContent += " - Ruins of a fallen breakaway";
+  if (dyson.active && dyson.contested && !dysonCompensated(p.id))
+    text.textContent += " - Uncompensated under the contested sphere: effective sol " + Math.round(effectiveSol(p.id));
   // Infrastructure on the planet's own line (v16).
   const pCiv = civForPlanet(p.id);
   if (pCiv && pCiv.infra && pCiv.infra[p.id]) {
@@ -9478,6 +9691,7 @@ function drawPlanetary() {
   ctx.beginPath(); ctx.arc(W / 2, H / 2, (band.inner + band.outer) / 2 * sc, 0, 6.29);
   ctx.strokeStyle = "rgba(90,220,140,0.08)"; ctx.lineWidth = Math.max(2, (band.outer - band.inner) * sc); ctx.stroke();
   drawStar();
+  drawDysonSwarm();
   const layout = planetLayout(planets, selectedPlanetId, W, H);
   // Orbit rings, drawn faintly under the worlds that ride them.
   ctx.strokeStyle = "rgba(157,176,198,0.16)"; ctx.lineWidth = 1;
@@ -9572,6 +9786,12 @@ function drawPlanetDisc(p, pos, selected) {
     const age = typeof p.flagRaiseT === "number" ? drakeNow - p.flagRaiseT : Infinity;
     if (age < 260) drawFlagRaise(x, y, r, bm, Math.max(0, age));
     else drawBannerGlyph(x + r + 9, y - r + 4, 5.5, bm.color, bm.glyph);
+  }
+  // Ruins (v19): a world whose breakaway went quiet keeps the
+  // word over its disc until someone lands and clears it.
+  if (p.ruined) {
+    ctx.fillStyle = "#a8a29a"; ctx.font = "9px Inter,sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("ruins", x, y - r - 6);
   }
   ctx.fillStyle = selected ? "#f4f7fd" : "#9db0c6";
   ctx.font = (selected ? "bold 14px" : "11px") + " Inter,sans-serif";
@@ -9705,13 +9925,14 @@ function drawQuantum() {
   beginCamera("quantum");
   drawFlashes();
   for (const e of qparts) {
-    if (densityGhosted(e, "quantum")) {
-      // Ghosted (Density lens): soft and faint, a blurred halo
-      // with a whisper of a core. The particle itself is
-      // untouched; only its light is turned down.
-      ctx.globalAlpha = 0.10;
-      ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 3.1, 0, 6.29); ctx.fillStyle = e.color; ctx.fill();
-      ctx.globalAlpha = 0.16;
+    const qw = densityWash(e, "quantum");
+    if (qw.ghosted) {
+      // Ghosted (Density lens, v19): washed toward the field's
+      // own background, softened wide, faded toward the floor.
+      // The particle itself is untouched; only its light goes.
+      ctx.globalAlpha = qw.haloAlpha;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r * qw.haloScale, 0, 6.29); ctx.fillStyle = qw.color; ctx.fill();
+      ctx.globalAlpha = qw.alpha;
       ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 1.4, 0, 6.29); ctx.fill();
       ctx.globalAlpha = 1;
       continue;
@@ -9765,10 +9986,11 @@ function drawParticle() {
     if (ui.labels.checked) { ctx.fillStyle = "#9db0c6"; ctx.font = "11px Inter,sans-serif"; ctx.fillText("black hole", h.x + h.r + 6, h.y); }
   }
   for (const p of particles) {
-    if (densityGhosted(p, "particle")) {
-      ctx.globalAlpha = 0.10;
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 2.6, 0, 6.29); ctx.fillStyle = p.color; ctx.fill();
-      ctx.globalAlpha = 0.16;
+    const pw = densityWash(p, "particle");
+    if (pw.ghosted) {
+      ctx.globalAlpha = pw.haloAlpha;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r * pw.haloScale, 0, 6.29); ctx.fillStyle = pw.color; ctx.fill();
+      ctx.globalAlpha = pw.alpha;
       ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 1.3, 0, 6.29); ctx.fill();
       ctx.globalAlpha = 1;
       continue;
@@ -9806,17 +10028,20 @@ function drawMolecular() {
   beginCamera("molecular");
   ctx.lineWidth = 3; ctx.strokeStyle = "rgba(201,212,227,0.75)";
   for (const b of bonds) {
-    // A bond to a ghosted atom ghosts too (Density lens).
-    ctx.globalAlpha = (densityGhosted(b.a, "molecular") || densityGhosted(b.b, "molecular")) ? 0.15 : 1;
+    // A bond to a ghosted atom ghosts too (Density lens): it
+    // fades to the dimmer of its two ends' wash alphas.
+    const wa = densityWash(b.a, "molecular"), wb = densityWash(b.b, "molecular");
+    ctx.globalAlpha = (wa.ghosted || wb.ghosted) ? Math.min(wa.alpha, wb.alpha) * 0.6 : 1;
     ctx.beginPath(); ctx.moveTo(b.a.x, b.a.y); ctx.lineTo(b.b.x, b.b.y); ctx.stroke();
   }
   ctx.globalAlpha = 1;
   drawFlashes();
   for (const a of atoms) {
-    if (densityGhosted(a, "molecular")) {
-      ctx.globalAlpha = 0.10;
-      ctx.beginPath(); ctx.arc(a.x, a.y, a.r * 2.2, 0, 6.29); ctx.fillStyle = a.color; ctx.fill();
-      ctx.globalAlpha = 0.16;
+    const mw = densityWash(a, "molecular");
+    if (mw.ghosted) {
+      ctx.globalAlpha = mw.haloAlpha;
+      ctx.beginPath(); ctx.arc(a.x, a.y, a.r * mw.haloScale, 0, 6.29); ctx.fillStyle = mw.color; ctx.fill();
+      ctx.globalAlpha = mw.alpha;
       ctx.beginPath(); ctx.arc(a.x, a.y, a.r * 1.25, 0, 6.29); ctx.fill();
       ctx.globalAlpha = 1;
       continue;
@@ -9880,6 +10105,11 @@ function drawMacro() {
       ctx.fillText(CLIMATES[terrain.climates[z]].name, (z + 0.5) * ww / CLIMATE_ZONES, 14);
     ctx.textAlign = "left";
   }
+  // What the world's civilization built on it (v19), and the
+  // ruins of one that fell: drawn on the ground, inside the
+  // plane's own wrap, before the weather and the bodies.
+  drawMacroIndustry(ww);
+  if (currentMacroPlanet() && currentMacroPlanet().ruined) drawMacroRuins(ww);
   drawFlashes();
   // Connected clusters draw as ONE mass first (v16): thick
   // connecting fill along every link, so no gap of background
@@ -10371,6 +10601,7 @@ function loop(t) {
       stepPlanetary(Math.min(rawDt, 2));
       if (storyMode && story.phase === 9 && !(story.tech && story.tech.complete)) evalTechGoal(Math.min(rawDt, 2));
       if (storyMode && story.phase === 9) evalDrakeGoal(Math.min(rawDt, 2));
+      if (storyMode && story.checkpoints >= 10) evalDysonGoal(Math.min(rawDt, 2));
     }
     else if (view === "accelerator") stepAccelerator(Math.min(rawDt, 2));
     else if (view === "workshop") stepWorkshop(Math.min(rawDt, 2));
@@ -11815,6 +12046,13 @@ function updateStoryCard() {
       drakePanelHTML("home") +
       "<br>Space itself turns hostile now: scrub anomalies out of the sky with a press and drag, and swat or tap comets down before they strike. As the civilization climbs the equation, it learns to defend itself.";
   }
+  // The Dyson Accord epilogue (v19): past the last checkpoint,
+  // the card names the one work that remains, or its closing.
+  if (story.phase === 9 && story.checkpoints >= 10) {
+    g.innerHTML += "<br><br>Epilogue: <b>The Dyson Accord</b>. " + (story.dyson && story.dyson.complete
+      ? "The sphere is closed, and the story's last page is written in shared light."
+      : "One last work remains, and it belongs to every civilization at once: climb the energy ladder, raise the sphere together, and hold the Accord until it closes.");
+  }
   // The Fruits of Life runs live underneath the First Life and
   // Chain chapters too: the panel rides along so the player can
   // watch plant niches open and fill while the animals sort out
@@ -13104,6 +13342,698 @@ document.addEventListener("click", e => {
   }
 });
 
+/* ---------- The Dyson Accord, Chaos & Order, and the
+   Rogue Lifecycle (v19) ----------
+   Three systems that grow out of the Drake endgame's own
+   machinery, and one visual pass.
+
+   THE ENERGY LADDER. A civilization that ends revolution
+   after revolution in energy surplus climbs a technology
+   ladder, Biomass to Dyson Sphere, each tier gated by the
+   surplus held and the Drake stage stood at, and each tier
+   raising every generation source by an eighth. The top of
+   the ladder is not a private prize: from Orbital Swarm the
+   Dyson project exists, and it is SYSTEM-WIDE. Construction
+   advances only while every living civilization cooperates:
+   trade routes flowing, no war fleet in flight, no rogue
+   holdout unaccounted for. Cooperating civilizations at
+   Fusion or better contribute production and stored energy
+   at each of their settlements, and the sphere's shares are
+   reweighed by diplomacy at every cooperative settlement:
+   trade strength and compliance carry the weight, Guide
+   civilizations give ground readily, Govern slowly. When
+   war breaks the Accord, the built sphere is CONTESTED:
+   construction halts, shares freeze, and civilizations may
+   fight swarm wars over segments, moving share by the same
+   arithmetic as conquest. While contested, the sphere beams
+   compensation only to share-holders' worlds; every other
+   planet's effective sol falls with the built percentage,
+   and its climates and economy feel the cold through the
+   ordinary energy ledger. Two consecutive cooperative
+   settlements restore the Accord, reweigh the shares, and
+   resume the beaming. A civilization whose share stands
+   alone holds a monopoly in everything but name: only its
+   worlds are compensated.
+
+   CHAOS & ORDER. The first time a civilization enters
+   Diplomacy & Conflict, its first rogue world, first
+   contact, or first war, it PERMANENTLY chooses Govern or
+   Guide, and the choice is read off its own record at that
+   moment: wars, security posture, and the war dead weigh
+   toward Govern; trade, diplomacy, and a content people
+   weigh toward Guide. Govern generates a quarter more
+   energy and strikes a third harder, its governor drafts
+   deep, but its compliance is capped and taxed, and its
+   fortitude swings wildly settlement to settlement. Guide
+   trades a fifth richer, rests its compliance upward, and
+   stands on a stronger, steadier fortitude, but its
+   governor will not draft past fifteen percent and its
+   generation runs lean. The secession law is binding and
+   asymmetric: fortitude feeds a planet's rogue chance ONLY
+   under Govern; under Guide it has no say at all. A status
+   changes through exactly two doors: losing a war flips it,
+   and a civilization whose fortitude has fallen below
+   thirty carries a one-in-four chance each settlement of
+   reforming into the other way. There is no third door,
+   and no player control anywhere in it.
+
+   THE ROGUE LIFECYCLE. A seceded world is a BREAKAWAY, not
+   a civilization: its parent may talk it home (the old
+   rejoin road) or recapture it by force at a discount,
+   while the window stands open. A breakaway whose economy
+   steadies, compliance and fortitude above the line and
+   its people not dwindling, across two consecutive
+   revolutions CLAIMS SOVEREIGNTY: a full civilization with
+   its own seeded name, banner, and design language, its
+   own fresh Chaos & Order choice, and the recapture window
+   closed forever. Or it may judge another civilization a
+   better home and JOIN it whole, which closes the window
+   the same way. A breakaway that does none of this decays,
+   six percent of its people a revolution, until it can go
+   quiet: an empty planet, a ruins marker, and a world the
+   next ship may claim again. */
+const ENERGY_TIERS = [
+  { name: "Biomass", minStage: 1, surplus: 1 },
+  { name: "Solar Fields", minStage: 2, surplus: 2 },
+  { name: "Deep Geothermal", minStage: 2, surplus: 3 },
+  { name: "Fusion", minStage: 3, surplus: 3 },
+  { name: "Orbital Swarm", minStage: 4, surplus: 4 },
+  { name: "Dyson Swarm", minStage: 4, surplus: 4, dyson: true },
+  { name: "Dyson Sphere", minStage: 5, surplus: 5, sphere: true }
+];
+const DYSON_RULES = {
+  tierGenStep: 0.12,        // generation gained per ladder tier, as a fraction
+  contributionTier: 4,      // Fusion or better contributes to the sphere
+  contributionEnergy: 25,   // stored energy offered per contributing settlement
+  baseGain: 3,              // sphere progress per contributing settlement
+  restoreRevs: 2,           // cooperative settlements that restore a contested Accord
+  dimMax: 0.8,              // an uncompensated world loses up to this share of its sol
+  swarmWarChance: 0.5,      // a Govern civilization's settlement roll to contest the sphere
+  swarmWarTake: 10          // base share points a swarm war moves, before the roll's part
+};
+const ORDER_RULES = {
+  governGen: 1.25, governSec: 1.3, governDraftCap: 60,
+  governCompCap: 85, governCompDrift: -2, governSwing: 8,
+  guideGen: 0.85, guideSec: 0.85, guideDraftCap: 15,
+  guideTrade: 1.2, guideCompRest: 2, guideFortBonus: 5, guideSwing: 2,
+  rogueFortLine: 45, rogueFortWeight: 0.006,
+  reformFortMean: 30, reformChance: 0.25
+};
+const BREAKAWAY_RULES = {
+  stableCompliance: 55, stableFortitude: 50, stableRevs: 2,
+  decayRate: 0.06, quietPop: 25,
+  recaptureDefMult: 0.6,
+  joinThreshold: 55, joinCompatBonus: 15, joinProtectionCap: 15
+};
+const DYSON_KEY = "hwgame_dyson_v1";
+function freshDyson() {
+  return { active: false, progress: 0, complete: false, contested: false, quietRevs: 0, shares: {}, lastCoop: null };
+}
+let dyson = freshDyson();
+function persistDysonState() { try { localStorage.setItem(DYSON_KEY, JSON.stringify(dyson)); } catch (e) {} }
+function restoreDysonState() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DYSON_KEY) || "null");
+    if (d && typeof d === "object") dyson = Object.assign(freshDyson(), d,
+      { shares: (d.shares && typeof d.shares === "object") ? d.shares : {} });
+  } catch (e) {}
+}
+restoreDysonState();
+function resetDysonState() {
+  dyson = freshDyson();
+  try { localStorage.removeItem(DYSON_KEY); } catch (e) {}
+}
+
+/* ----- The energy ladder ----- */
+function energyTierName(civ) {
+  const t = civ ? (civ.energyTier || 0) : 0;
+  return t > 0 && t <= ENERGY_TIERS.length ? ENERGY_TIERS[t - 1].name : "None";
+}
+/* One multiplier for every generation source: the ladder
+   climbs by eighths, and the Chaos & Order choice leans on
+   the whole ladder at once. Pre-ladder and unchosen, the
+   multiplier is exactly one, and the v16 ledger is untouched. */
+function energyGenMult(civ) {
+  if (!civ) return 1;
+  return (1 + DYSON_RULES.tierGenStep * (civ.energyTier || 0)) * orderGenMult(civ);
+}
+function checkEnergyTier(civ) {
+  if (!civ || civ.extinct) return null;
+  // The Dyson gates read the project as it stood when this
+  // settlement's grants began: raising the Orbital Swarm
+  // starts the Accord, but the Dyson Swarm tier above it is
+  // earned under a project that already exists, never in the
+  // same breath that creates it.
+  const dysonWasActive = dyson.active, dysonWasComplete = dyson.complete;
+  let granted = null;
+  while ((civ.energyTier || 0) < ENERGY_TIERS.length) {
+    const next = ENERGY_TIERS[civ.energyTier || 0];
+    if (civ.stage < next.minStage) break;
+    if ((civ.surplusRevs || 0) < next.surplus) break;
+    if (next.dyson && !dysonWasActive) break;
+    if (next.sphere && !dysonWasComplete) break;
+    civ.energyTier = (civ.energyTier || 0) + 1;
+    granted = next;
+    drakeEvent(civ.name + " masters a new energy technology: " + next.name + " (tier " + civ.energyTier + " of " + ENERGY_TIERS.length + "). Its generation climbs.", true);
+    if (next.name === "Orbital Swarm" && !dyson.active) {
+      dyson.active = true;
+      drakeEvent("The Dyson Accord begins: " + civ.name + " has raised an orbital swarm, and the sphere is now a project every civilization in the system must build together, or not at all.", true);
+      persistDysonState();
+    }
+    persistCivs();
+  }
+  return granted;
+}
+
+/* ----- Chaos & Order ----- */
+function orderGenMult(civ) {
+  if (!civ || !civ.order) return 1;
+  return civ.order === "govern" ? ORDER_RULES.governGen : ORDER_RULES.guideGen;
+}
+function orderSecMult(civ) {
+  if (!civ || !civ.order) return 1;
+  return civ.order === "govern" ? ORDER_RULES.governSec : ORDER_RULES.guideSec;
+}
+function orderTradeMult(civ) {
+  if (!civ || !civ.order) return 1;
+  return civ.order === "guide" ? ORDER_RULES.guideTrade : 1;
+}
+/* The fortitude adjustment a settlement applies, as a pure
+   function of the choice and the roll: Govern swings up to
+   eight points either way; Guide adds its flat five with a
+   tremor of at most two. */
+function orderFortitudeAdjust(civ, roll) {
+  if (!civ || !civ.order) return 0;
+  const r = roll === undefined ? drakeRng() : roll;
+  if (civ.order === "govern") return Math.round((r * 2 - 1) * ORDER_RULES.governSwing);
+  return ORDER_RULES.guideFortBonus + Math.round((r * 2 - 1) * ORDER_RULES.guideSwing);
+}
+/* Pure: the choice a record makes. War history, security
+   posture, and the war dead weigh toward Govern; trade,
+   diplomacy, and a content people weigh toward Guide. Ties
+   and quiet records fall to Guide: a civilization that has
+   not earned its hardness is assumed gentle. */
+function deriveOrder(civ) {
+  if (!civ) return { order: "guide", reason: "a quiet record", warScore: 0, tradeScore: 0 };
+  let war = 0; const warWhy = [];
+  if ((civ.warsWon || 0) > 0) { war += civ.warsWon * 2; warWhy.push("wars it has won"); }
+  if ((civ.warsLost || 0) > 0) { war += civ.warsLost * 1.5; warWhy.push("wars it has survived"); }
+  if ((civ.securityPct || 0) >= 25) { war += 2; warWhy.push("a heavy security draft"); }
+  else if ((civ.securityPct || 0) >= 15) { war += 1; warWhy.push("a standing security draft"); }
+  if ((civ.warTier || 0) > 0) { war += civ.warTier; warWhy.push("weapons of war"); }
+  const cas = Math.min(3, Math.floor((civ.warCasualties || 0) / 400));
+  if (cas > 0) { war += cas; warWhy.push("its war dead"); }
+  let trade = 0; const tradeWhy = [];
+  const ti = Math.min(4, Math.floor((civ.tradeIncome || 0) / 50));
+  if (ti > 0) { trade += ti; tradeWhy.push("a rich trade web"); }
+  if ((civ.diplomacyWins || 0) > 0) { trade += civ.diplomacyWins * 2; tradeWhy.push("diplomacy that worked"); }
+  if ((civ.compliance || 0) >= 65) { trade += 2; tradeWhy.push("a compliant, content people"); }
+  else if ((civ.compliance || 0) >= 55) { trade += 1; tradeWhy.push("a steady people"); }
+  if (civ.traits && civ.traits.includes("Brokers")) { trade += 1; tradeWhy.push("born brokers"); }
+  if (war > trade) return { order: "govern", reason: "a record of " + (warWhy.slice(0, 2).join(" and ") || "hard years"), warScore: war, tradeScore: trade };
+  return { order: "guide", reason: "a record of " + (tradeWhy.slice(0, 2).join(" and ") || "quiet years"), warScore: war, tradeScore: trade };
+}
+/* The choosing itself. It fires once, at the first Diplomacy
+   & Conflict event, and never again: the record is read, the
+   way is named, and the event line carries it. A breakaway
+   does not choose here: its choice waits for sovereignty. */
+function activateOrder(civ, trigger) {
+  if (!civ || civ.extinct || civ.order) return null;
+  if (civ.breakaway && !civ.sovereign) return null;
+  const d = deriveOrder(civ);
+  civ.order = d.order;
+  civ.orderReason = d.reason;
+  civ.orderTrigger = trigger || "";
+  drakeEvent(civ.name + " enters Diplomacy & Conflict and chooses its way, permanently: " +
+    (d.order === "govern" ? "GOVERN" : "GUIDE") + ", from " + d.reason + ".", true);
+  persistCivs();
+  return d.order;
+}
+/* The only other way a status ever changes, and it is never
+   chosen: a lost war, or a people's despair. */
+function flipOrder(civ, why) {
+  if (!civ || !civ.order || civ.extinct) return null;
+  const from = civ.order;
+  civ.order = from === "govern" ? "guide" : "govern";
+  civ.orderReason = why === "war"
+    ? "a war lost, and a people who learned the other way the hard way"
+    : "fortitude failed across its worlds, and the old way was abandoned in despair";
+  drakeEvent(civ.name + " abandons " + (from === "govern" ? "Govern" : "Guide") + " for " +
+    (civ.order === "govern" ? "Govern" : "Guide") + ": " + civ.orderReason + ".", true);
+  persistCivs();
+  return civ.order;
+}
+/* Fortitude is kept per civilization and stands as the value
+   on every world it holds, so the mean across its planets is
+   that value, read plainly. */
+function meanPlanetFortitude(civ) { return civ ? (civ.fortitude || 0) : 0; }
+function checkOrderReform(civ, roll) {
+  if (!civ || civ.extinct || !civ.order) return false;
+  if (meanPlanetFortitude(civ) >= ORDER_RULES.reformFortMean) return false;
+  const r = roll === undefined ? drakeRng() : roll;
+  if (r >= ORDER_RULES.reformChance) return false;
+  return flipOrder(civ, "reform") !== null;
+}
+/* The war record, kept by every armed resolution: wins,
+   losses, and the dead counted from each side's own losses,
+   then the Diplomacy & Conflict bookkeeping, activation for
+   the unchosen and the flip for a loser who already held a
+   way, and the breaking of the Accord over a built sphere. */
+function noteWar(attacker, defender, attackerWon, atkCas, defCas) {
+  if (attacker) {
+    if (attackerWon) attacker.warsWon = (attacker.warsWon || 0) + 1;
+    else attacker.warsLost = (attacker.warsLost || 0) + 1;
+    attacker.warCasualties = (attacker.warCasualties || 0) + (atkCas || 0);
+  }
+  if (defender) {
+    if (attackerWon) defender.warsLost = (defender.warsLost || 0) + 1;
+    else defender.warsWon = (defender.warsWon || 0) + 1;
+    defender.warCasualties = (defender.warCasualties || 0) + (defCas || 0);
+  }
+  const atkHad = !!(attacker && attacker.order), defHad = !!(defender && defender.order);
+  if (attacker) activateOrder(attacker, "war");
+  if (defender) activateOrder(defender, "war");
+  const loser = attackerWon ? defender : attacker;
+  const loserHad = attackerWon ? defHad : atkHad;
+  if (loser && loserHad && !loser.extinct) flipOrder(loser, "war");
+  if (dyson.active && dyson.progress > 0 && !dyson.contested) {
+    dyson.contested = true; dyson.quietRevs = 0;
+    drakeEvent("War breaks the Dyson Accord: the sphere's beaming falters, and what was built together stands contested.", true);
+    persistDysonState();
+  }
+}
+
+/* ----- The Dyson Accord ----- */
+/* Cooperation, evaluated live: every living civilization in
+   the system, trade routes flowing somewhere among them, no
+   war fleet in flight, and no breakaway unaccounted for. */
+function dysonCooperation() {
+  const living = civs.filter(c => !c.extinct);
+  const reasons = [];
+  let war = false;
+  if (!living.length) reasons.push("no living civilization");
+  if (ships.some(s => s.mission === "conquest")) { reasons.push("a war fleet is in flight"); war = true; }
+  if (living.some(c => c.breakaway && !c.sovereign)) reasons.push("a rogue holdout is unaccounted for");
+  if (living.length >= 2 && !living.some(c => routesFor(c).length > 0)) reasons.push("no trade routes are flowing");
+  return { ok: reasons.length === 0, reasons, war, civs: living };
+}
+/* The diplomacy evaluation that weighs a share: trade
+   strength first, then production, then a content people,
+   with Guide readier to give and Govern slower. */
+function dysonShareWeight(civ) {
+  let w = 10 + (civ.tradeIncome || 0) + (civ.production || 0) * 0.05 + (civ.compliance || 0) * 0.5;
+  if (civ.order === "guide") w *= 1.15;
+  else if (civ.order === "govern") w *= 0.9;
+  return Math.round(w * 10) / 10;
+}
+/* One civilization's settlement with the sphere. While
+   cooperation fails, nothing advances, and a war in the sky
+   over a built sphere contests it. While contested, nothing
+   advances either, until two consecutive cooperative
+   settlements restore the Accord. In cooperation, shares
+   are reweighed and a contributor at Fusion or better pays
+   production and stored energy into the next percent. */
+function settleDyson(civ) {
+  if (!dyson.active || !civ || civ.extinct) return null;
+  const coop = dysonCooperation();
+  dyson.lastCoop = { ok: coop.ok, reasons: coop.reasons.slice() };
+  if (!coop.ok) {
+    dyson.quietRevs = 0;
+    if (coop.war && dyson.progress > 0) dyson.contested = true;
+    persistDysonState();
+    return { advanced: 0, cooperation: coop, contributed: false };
+  }
+  if (dyson.contested) {
+    dyson.quietRevs = (dyson.quietRevs || 0) + 1;
+    if (dyson.quietRevs < DYSON_RULES.restoreRevs) {
+      persistDysonState();
+      return { advanced: 0, cooperation: coop, restoring: true, contributed: false };
+    }
+    dyson.contested = false; dyson.quietRevs = 0;
+    drakeEvent("The Dyson Accord is restored: every civilization cooperates again, the shares are reweighed, and the beaming resumes over every world.", true);
+  }
+  const weights = coop.civs.map(c => ({ id: c.id, w: dysonShareWeight(c) }));
+  const totalW = weights.reduce((s, x) => s + x.w, 0);
+  dyson.shares = {};
+  if (totalW > 0) for (const x of weights) dyson.shares[x.id] = Math.round(x.w / totalW * 1000) / 10;
+  let gain = 0, contributed = false;
+  if (!dyson.complete && (civ.energyTier || 0) >= DYSON_RULES.contributionTier) {
+    const spend = Math.min(Math.max(0, civ.energyStored || 0), DYSON_RULES.contributionEnergy);
+    civ.energyStored -= spend;
+    gain = DYSON_RULES.baseGain + Math.min(4, (civ.production || 0) / 400) + spend * 0.04;
+    dyson.progress = Math.min(100, Math.round((dyson.progress + gain) * 10) / 10);
+    contributed = true;
+    if (dyson.progress >= 100 && !dyson.complete) {
+      dyson.complete = true;
+      drakeEvent("The Dyson Sphere closes around the star. Every cooperating civilization holds its share of a finished sun, and the Accord is written into the light itself.", true);
+    }
+    persistCivs();
+  }
+  persistDysonState();
+  return { advanced: gain, cooperation: coop, contributed };
+}
+/* Who the sphere's light reaches. Under the Accord, or
+   before any of it is built, every world is compensated.
+   Contested, only share-holders' worlds are; a sphere one
+   civilization holds alone compensates that civilization
+   alone, which is what a monopoly means here. */
+function dysonCompensated(planetId) {
+  if (!dyson.active || dyson.progress <= 0) return true;
+  if (!dyson.contested) return true;
+  const civ = civForPlanet(planetId);
+  return !!(civ && (dyson.shares[civ.id] || 0) > 0);
+}
+/* The sol a world's energy ledger actually receives: the
+   full star, or the star diminished by the captured share
+   of it, up to four fifths gone at a finished sphere. */
+function effectiveSol(planetId) {
+  if (dysonCompensated(planetId)) return solValue;
+  const captured = Math.max(0, Math.min(100, dyson.progress));
+  return Math.round(solValue * (1 - DYSON_RULES.dimMax * captured / 100) * 10) / 10;
+}
+/* How much the star itself dims in the sky as the sphere
+   closes around it: nearly half its glow at completion. */
+function dysonDimFactor() { return 1 - 0.45 * (dyson.active ? dyson.progress : 0) / 100; }
+function dysonStarLine() {
+  if (!dyson.active) return "";
+  return " - Dyson Accord: " + Math.round(dyson.progress) + "% built" +
+    (dyson.complete ? " - the sphere is closed" : dyson.contested ? " - CONTESTED" : " - the Accord holds");
+}
+/* A swarm war: conquest's arithmetic aimed at a share
+   instead of a planet. Only a contested sphere can be
+   fought over; the winner tears share points from the
+   loser, and the war enters both records like any other. */
+function resolveSwarmWar(attacker, defenderId, roll) {
+  if (!attacker || attacker.extinct || !dyson.active || dyson.progress <= 0 || !dyson.contested) return null;
+  const defender = civs.find(c => c.id === defenderId && !c.extinct);
+  if (!defender || defender.id === attacker.id) return null;
+  const r = roll === undefined ? drakeRng() : roll;
+  const atk = securityPop(attacker) * orderSecMult(attacker) * Math.max(1, attacker.warTier) * (0.7 + attacker.fortitude / 100) * (0.9 + r * 0.2);
+  const def = securityPop(defender) * orderSecMult(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2);
+  const atkHad = !!attacker.order, defHad = !!defender.order;
+  if (atk > def) {
+    const take = Math.min(dyson.shares[defender.id] || 0, DYSON_RULES.swarmWarTake + Math.floor(r * 10));
+    dyson.shares[defender.id] = Math.round(((dyson.shares[defender.id] || 0) - take) * 10) / 10;
+    dyson.shares[attacker.id] = Math.round(((dyson.shares[attacker.id] || 0) + take) * 10) / 10;
+    attacker.warsWon = (attacker.warsWon || 0) + 1;
+    defender.warsLost = (defender.warsLost || 0) + 1;
+    attacker.warCasualties = (attacker.warCasualties || 0) + Math.round(securityPop(attacker) * 0.03);
+    defender.warCasualties = (defender.warCasualties || 0) + Math.round(securityPop(defender) * 0.06);
+    activateOrder(attacker, "war"); activateOrder(defender, "war");
+    if (defHad) flipOrder(defender, "war");
+    drakeEvent(attacker.name + " tears " + take + " points of the sphere's share from " + defender.name + " in a swarm war. The worlds under no share grow colder.", true);
+    persistCivs(); persistDysonState();
+    return "attacker";
+  }
+  attacker.warsLost = (attacker.warsLost || 0) + 1;
+  defender.warsWon = (defender.warsWon || 0) + 1;
+  attacker.warCasualties = (attacker.warCasualties || 0) + Math.round(securityPop(attacker) * 0.06);
+  defender.warCasualties = (defender.warCasualties || 0) + Math.round(securityPop(defender) * 0.03);
+  activateOrder(attacker, "war"); activateOrder(defender, "war");
+  if (atkHad) flipOrder(attacker, "war");
+  drakeEvent(defender.name + " holds its segment of the sphere against " + attacker.name + ". The swarm war moves no shares, and both sides count their dead.", true);
+  persistCivs(); persistDysonState();
+  return "defender";
+}
+/* Who starts swarm wars: Govern civilizations with fleets
+   and grievances, at their settlements, against the largest
+   other share. Guide civilizations never start one. */
+function maybeSwarmWar(civ, roll) {
+  if (!civ || civ.extinct || !dyson.contested || dyson.progress <= 0) return null;
+  if (civ.order !== "govern" || (civ.warTier || 0) < 2 || (civ.tension || 0) < 40) return null;
+  const others = civs.filter(c => !c.extinct && c.id !== civ.id && (dyson.shares[c.id] || 0) > 0);
+  if (!others.length) return null;
+  const r = roll === undefined ? drakeRng() : roll;
+  if (r >= DYSON_RULES.swarmWarChance) return null;
+  const target = others.reduce((m, c) => ((dyson.shares[c.id] || 0) > (dyson.shares[m.id] || 0) ? c : m), others[0]);
+  return resolveSwarmWar(civ, target.id, r);
+}
+
+/* ----- The rogue lifecycle ----- */
+/* The stability a sovereignty claim is made of: compliance
+   and fortitude above the line, and a people not dwindling,
+   read off the settlement that just closed. */
+function breakawayStable(civ) {
+  return !!civ && (civ.compliance || 0) >= BREAKAWAY_RULES.stableCompliance &&
+         (civ.fortitude || 0) >= BREAKAWAY_RULES.stableFortitude && (civ.lastTrend || 0) >= 0;
+}
+/* A sovereign's own identity, seeded from the breakaway it
+   was: a new name from the same syllable well, a banner of
+   its own hue. Its design language is re-rolled from its
+   new seed by generateDesigns at the claiming. */
+function generateSovereignIdentity(civ) {
+  const rng = drakeSeededRng("sov:" + civ.seed + ":" + civ.id);
+  const nSyl = 2 + Math.floor(rng() * 2);
+  let stem = "";
+  for (let i = 0; i < nSyl; i++) stem += CIV_SYLLABLES[Math.floor(rng() * CIV_SYLLABLES.length)];
+  stem = stem.charAt(0).toUpperCase() + stem.slice(1);
+  return { name: stem + " " + CIV_SUFFIXES[Math.floor(rng() * CIV_SUFFIXES.length)],
+           bannerColor: hslHex(Math.floor(rng() * 360), 55, 55) };
+}
+function claimSovereignty(civ) {
+  if (!civ || civ.extinct || !civ.breakaway || civ.sovereign) return null;
+  const identity = generateSovereignIdentity(civ);
+  const oldName = civ.name;
+  civ.name = identity.name;
+  civ.bannerColor = identity.bannerColor;
+  civ.traits = (civ.traits || []).filter(t => t !== "Breakaway").concat(["Sovereign"]);
+  civ.seed = civ.seed + ":sov";
+  civ.designs = null;
+  generateDesigns(civ);
+  civ.sovereign = true; civ.breakaway = false; civ.rogue = false; civ.stableRevs = 0;
+  raiseBanner(findWorld(civ.homePlanetId), civ, { silent: true });
+  drakeEvent(oldName + " claims sovereignty as " + civ.name + ": its economy has steadied across two revolutions, its banner and designs are its own, and the recapture window closes forever. It is a foreign civilization now.", true);
+  // Its own Chaos & Order choice, made fresh, from its own
+  // circumstances and no one else's.
+  activateOrder(civ, "sovereignty");
+  persistCivs();
+  if (typeof syncProgress === "function") syncProgress();
+  return civ;
+}
+/* The patron a breakaway would choose, by its own lights:
+   the worth of the road between them, the protection the
+   candidate's security offers over its own, and whether the
+   candidate's way matches the way the breakaway itself
+   leans. The parent is never a candidate here: the road
+   home is the rejoin, and it is the parent's to open. */
+function breakawayJoinCandidate(civ) {
+  if (!civ || !civ.breakaway) return null;
+  let best = null, bestScore = -1;
+  for (const cand of civs) {
+    if (!cand || cand.extinct || cand.id === civ.id || cand.id === civ.parentCivId) continue;
+    if (cand.breakaway) continue;
+    let score = routeValue(cand, cand.homePlanetId, civ.homePlanetId);
+    score += Math.min(BREAKAWAY_RULES.joinProtectionCap, Math.max(0, securityPop(cand) - securityPop(civ)) / 100);
+    if (cand.order && cand.order === deriveOrder(civ).order) score += BREAKAWAY_RULES.joinCompatBonus;
+    if (score > bestScore) { bestScore = score; best = cand; }
+  }
+  return best ? { civ: best, score: Math.round(bestScore * 10) / 10 } : null;
+}
+function joinBreakaway(civ, host) {
+  if (!civ || !host || civ.extinct || host.extinct || !civ.breakaway || civ.sovereign) return false;
+  transferInfra(civ, host, civ.homePlanetId);
+  host.colonies.push({ planetId: civ.homePlanetId, pop: civ.pop, foundedRev: currentRev(civ.homePlanetId), foundedSettle: host.settleCount });
+  civ.pop = 0; civ.extinct = true; civ.absorbed = true; civ.joinedCivId = host.id;
+  raiseBanner(findWorld(civ.homePlanetId), host, { silent: true });
+  drakeEvent(civ.name + " judges that " + host.name + " serves it better, and joins it whole: planet, people, and economy under a new banner. The recapture window closes.", true);
+  activateOrder(host, "contact");
+  persistCivs();
+  if (typeof syncProgress === "function") syncProgress();
+  return true;
+}
+/* The quiet end: too few people, too little heart. The
+   planet remains, ruined and claimable. */
+function goQuiet(civ) {
+  if (!civ || civ.extinct) return false;
+  const planet = findWorld(civ.homePlanetId);
+  civ.extinct = true; civ.pop = 0; civ.colonies = [];
+  if (planet) { planet.ruined = true; persistPlanets(); }
+  drakeEvent(civ.name + " goes quiet: too few people, too little heart. " + worldName(civ.homePlanetId) + " stands empty under its ruins, waiting for the next ship.", true);
+  persistCivs();
+  return true;
+}
+/* One breakaway settlement's own roads, run at the close of
+   its settlement: steadied toward sovereignty, joined by
+   its own judgment, or decayed toward the quiet. The
+   parent's roads, rejoin by talk and recapture by force,
+   run elsewhere and are not this function's business. */
+function stepBreakaway(civ) {
+  if (!civ || civ.extinct || !civ.breakaway || civ.sovereign) return null;
+  if (breakawayStable(civ)) {
+    civ.stableRevs = (civ.stableRevs || 0) + 1;
+    if (civ.stableRevs >= BREAKAWAY_RULES.stableRevs) { claimSovereignty(civ); return "sovereign"; }
+    drakeEvent(civ.name + " steadies: its economy held its line this revolution (" + civ.stableRevs + " of " + BREAKAWAY_RULES.stableRevs + "). One more like it, and it will claim sovereignty.", false);
+    persistCivs();
+    return "steadying";
+  }
+  civ.stableRevs = 0;
+  const join = breakawayJoinCandidate(civ);
+  if (join && join.score >= BREAKAWAY_RULES.joinThreshold) { joinBreakaway(civ, join.civ); return "joined"; }
+  civ.pop = Math.max(0, Math.round(civ.pop * (1 - BREAKAWAY_RULES.decayRate)));
+  if (civ.pop < BREAKAWAY_RULES.quietPop) { goQuiet(civ); return "quiet"; }
+  persistCivs();
+  return "decaying";
+}
+
+/* ----- Panel lines: the ladder, the choice, the Accord ----- */
+function dysonLineHTML(civ) {
+  if (!civ) return "";
+  let h = "<div class='ms'>Energy technology: <b>" + energyTierName(civ) + "</b> (tier " + (civ.energyTier || 0) + " of " + ENERGY_TIERS.length + ")" +
+    ((civ.surplusRevs || 0) > 0 ? " - surplus held " + civ.surplusRevs + " revolution" + (civ.surplusRevs === 1 ? "" : "s") : "") + "</div>";
+  if (civ.order) {
+    h += "<div class='ms'>Chaos &amp; Order: <b>" + (civ.order === "govern" ? "Govern" : "Guide") + "</b>, from " + civ.orderReason + ". The choice is permanent: only a lost war, or despair across its worlds, can turn it.</div>";
+  } else if (!civ.breakaway) {
+    h += "<div class='ms'>Chaos &amp; Order: unchosen. The choice comes with the first rogue world, first contact, or first war, and is made from the civilization's own record.</div>";
+  }
+  if (civ.breakaway) {
+    h += "<div class='ms'><b>Breakaway.</b> Not yet a civilization: its parent may recapture it or talk it home while the window stands open. Stability toward sovereignty: " + (civ.stableRevs || 0) + " of " + BREAKAWAY_RULES.stableRevs + " revolutions. Failing that, it may join another civilization by its own judgment, or decay into ruins.</div>";
+  } else if (civ.sovereign) {
+    h += "<div class='ms'><b>Sovereign.</b> This civilization was a breakaway once; it steadied its own economy and claimed itself. The recapture window is closed forever.</div>";
+  }
+  if (dyson.active) {
+    const share = dyson.shares[civ.id];
+    h += "<div class='ms'>The Dyson Accord: the sphere stands " + Math.round(dyson.progress) + "% built" +
+      (dyson.complete ? ", and closed" : dyson.contested ? ", and CONTESTED: its beaming reaches only share-holders' worlds" : ", and the Accord holds: its beaming reaches every world") +
+      (share !== undefined ? " - this civilization's share: " + share + "%" : "") + "</div>";
+  }
+  return h;
+}
+
+/* ----- Planetary rendering: the swarm around the star ----- */
+/* Collector rings at swarm tier, then the sphere itself
+   accreting: scattered motes, then arcs, then a segmented
+   shell, tinted ember while contested. The star's own glow
+   dims behind it in drawStar, by dysonDimFactor. */
+function drawDysonSwarm() {
+  const anySwarm = civs.some(c => !c.extinct && (c.energyTier || 0) >= 5);
+  if (!anySwarm && !dyson.active) return;
+  const st = starLayout(W, H);
+  if (anySwarm) {
+    ctx.beginPath(); ctx.arc(st.x, st.y, st.r + 13, 0, 6.29);
+    ctx.strokeStyle = "rgba(150,220,255,0.35)"; ctx.lineWidth = 1.5;
+    if (typeof ctx.setLineDash === "function") { ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]); }
+    else ctx.stroke();
+  }
+  if (!dyson.active || dyson.progress <= 0) return;
+  const R = st.r + 24;
+  const n = Math.round(dyson.progress * 1.4);
+  ctx.fillStyle = dyson.contested ? "rgba(255,150,90,0.85)" : "rgba(190,225,255,0.85)";
+  for (let i = 0; i < n; i++) {
+    const a = hash01("dyson-a" + i) * 6.283 + planetSpin * 0.15;
+    const rr = R + (hash01("dyson-r" + i) - 0.5) * 7;
+    ctx.beginPath(); ctx.arc(st.x + Math.cos(a) * rr, st.y + Math.sin(a) * rr, 1.6, 0, 6.29); ctx.fill();
+  }
+  if (dyson.progress >= 35) {
+    ctx.strokeStyle = dyson.contested ? "rgba(255,150,90,0.5)" : "rgba(190,225,255,0.45)";
+    ctx.lineWidth = 3;
+    const arcs = Math.max(2, Math.round(dyson.progress / 12));
+    for (let k = 0; k < arcs; k++) {
+      const a0 = hash01("dyson-arc" + k) * 6.283 + planetSpin * 0.1;
+      ctx.beginPath(); ctx.arc(st.x, st.y, R, a0, a0 + 0.7); ctx.stroke();
+    }
+  }
+  if (dyson.progress >= 70) {
+    ctx.strokeStyle = "rgba(220,235,255,0.28)"; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(st.x, st.y, R, 0, 6.29); ctx.stroke();
+  }
+}
+
+/* ----- Macro rendering: a civilization's surface industry ----- */
+/* Drawn from the managing civilization's infrastructure
+   record for this world, which the capacity law already
+   governs: the governor and the features never build past
+   infraCapacity, so the drawing never shows more industry
+   than the planet can hold. Solar rows, geothermal stacks,
+   and fusion domes stand on the real ground; a swarm-tier
+   civilization's collectors glint in its sky; and while the
+   Accord beams to this world, a pillar of light stands on
+   it, thin and steady. */
+function drawMacroIndustry(ww) {
+  const planet = currentMacroPlanet();
+  if (!planet) return;
+  const civ = civForPlanet(planet.id);
+  if (civ && civ.infra && civ.infra[planet.id]) {
+    const infra = civ.infra[planet.id];
+    const kinds = [["solar", infra.solar || 0], ["geo", infra.geo || 0], ["fusion", infra.fusion || 0]];
+    for (const [kind, count] of kinds) {
+      for (let i = 0; i < count; i++) {
+        const x = (0.08 + 0.84 * hash01(planet.id + ":ind:" + kind + ":" + i)) * ww;
+        const gy = groundY(x);
+        if (kind === "solar") {
+          ctx.strokeStyle = "rgba(30,40,55,0.9)"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x, gy - 7); ctx.stroke();
+          ctx.save(); ctx.translate(x, gy - 9); ctx.rotate(-0.35);
+          ctx.fillStyle = "#2b5ea7"; ctx.fillRect(-8, -2.5, 16, 5);
+          ctx.strokeStyle = "rgba(160,210,255,0.8)"; ctx.lineWidth = 0.8; ctx.strokeRect(-8, -2.5, 16, 5);
+          ctx.restore();
+        } else if (kind === "geo") {
+          ctx.fillStyle = "#5a4632"; ctx.fillRect(x - 3, gy - 16, 6, 16);
+          ctx.fillStyle = "rgba(230,240,250,0.5)";
+          ctx.beginPath(); ctx.arc(x + Math.sin(frame * 0.05 + i) * 2, gy - 20 - ((frame * 0.3 + i * 7) % 8), 2.6, 0, 6.29); ctx.fill();
+        } else {
+          ctx.beginPath(); ctx.arc(x, gy, 10, Math.PI, 0); ctx.closePath();
+          ctx.fillStyle = "rgba(140,190,235,0.5)"; ctx.fill();
+          ctx.strokeStyle = "rgba(200,230,255,0.85)"; ctx.lineWidth = 1.2; ctx.stroke();
+          ctx.fillStyle = "rgba(255,220,150,0.9)";
+          ctx.beginPath(); ctx.arc(x, gy - 4, 1.8 + Math.sin(frame * 0.2 + i * 2) * 0.7, 0, 6.29); ctx.fill();
+        }
+      }
+    }
+    if ((civ.energyTier || 0) >= 5) {
+      ctx.fillStyle = "rgba(210,235,255,0.8)";
+      for (let i = 0; i < 7; i++) {
+        const gx = hash01(planet.id + ":glint:" + i) * ww;
+        const gy2 = 20 + hash01(planet.id + ":glinty:" + i) * 60;
+        ctx.globalAlpha = (0.4 + 0.6 * Math.abs(Math.sin(frame * 0.07 + i * 1.7))) * 0.8;
+        ctx.beginPath(); ctx.arc(gx, gy2, 1.6, 0, 6.29); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+  if (dyson.active && dyson.progress > 0 && dysonCompensated(planet.id)) {
+    const bx = (0.3 + 0.4 * hash01(planet.id + ":beam")) * ww;
+    if (typeof ctx.createLinearGradient === "function") {
+      const grd = ctx.createLinearGradient(bx, 0, bx, groundY(bx));
+      grd.addColorStop(0, "rgba(255,240,190,0.20)"); grd.addColorStop(1, "rgba(255,240,190,0.03)");
+      ctx.fillStyle = grd;
+    } else ctx.fillStyle = "rgba(255,240,190,0.10)";
+    ctx.fillRect(bx - 5, 0, 10, groundY(bx));
+  }
+}
+/* Ruins on the surface: broken columns where a breakaway's
+   people built, seeded by the world's own id. */
+function drawMacroRuins(ww) {
+  const planet = currentMacroPlanet();
+  if (!planet) return;
+  ctx.fillStyle = "rgba(120,118,110,0.85)";
+  for (let i = 0; i < 4; i++) {
+    const x = (0.15 + 0.7 * hash01(planet.id + ":ruins:" + i)) * ww;
+    const hgt = 10 + hash01(planet.id + ":ruinh:" + i) * 14 - (i % 2) * 5;
+    const gy = groundY(x);
+    ctx.fillRect(x - 2.5, gy - hgt, 5, hgt);
+    ctx.fillRect(x - 4, gy - hgt, 8, 2.5);
+  }
+}
+
+/* ----- Story epilogue: The Dyson Accord ----- */
+/* Past Checkpoint 10 the story has one page left, and it is
+   not the player's to write alone: the epilogue completes
+   when the sphere closes, which takes every civilization in
+   the system cooperating at once. The marker rides in the
+   story record beside the others; no checkpoint renumbers. */
+function evalDysonGoal(dt) {
+  if (!storyMode || story.checkpoints < 10) return null;
+  if (!story.dyson) story.dyson = { complete: false };
+  if (story.dyson.complete) return null;
+  if (!dyson.complete) return null;
+  story.dyson.complete = true;
+  persistStory();
+  showToast("Epilogue complete: The Dyson Accord. The sphere is closed, and the story ends in shared light.");
+  drakeEvent("The Dyson Accord: the story's epilogue is complete. What one consciousness began in the void, every civilization in the system finished together.", true);
+  if (typeof updateStoryCard === "function") updateStoryCard();
+  return "dyson";
+}
+
 /* Node smoke-test exports (no effect in the browser). */
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { TYPES, ATOMS, MATERIALS, BANK, BANK_CATS, MILESTONES, WORLDS,
@@ -13274,6 +14204,19 @@ if (typeof module !== "undefined" && module.exports) {
     evalLifeSupportAssembly, evalTechStep, autoAssemble, autoBankStep, autoManageTech,
     workshopToolbox, techLineHTML, evalTechGoal,
     enterWorkshop, exitWorkshop, runWorkshopTest, bankWorkshopBuild,
+    // The Dyson Accord, Chaos & Order, the rogue lifecycle,
+    // and the Density wash (v19)
+    ENERGY_TIERS, DYSON_RULES, ORDER_RULES, BREAKAWAY_RULES, DYSON_KEY,
+    getDyson: () => dyson, freshDyson, resetDysonState, persistDysonState,
+    energyTierName, energyGenMult, checkEnergyTier,
+    orderGenMult, orderSecMult, orderTradeMult, orderFortitudeAdjust,
+    deriveOrder, activateOrder, flipOrder, meanPlanetFortitude, checkOrderReform, noteWar,
+    dysonCooperation, dysonShareWeight, settleDyson, dysonCompensated, effectiveSol,
+    dysonDimFactor, dysonStarLine, resolveSwarmWar, maybeSwarmWar,
+    breakawayStable, generateSovereignIdentity, claimSovereignty,
+    breakawayJoinCandidate, joinBreakaway, goQuiet, stepBreakaway,
+    dysonLineHTML, drawDysonSwarm, drawMacroIndustry, drawMacroRuins, evalDysonGoal,
+    densityWash, densityBgColor,
     get wsSession() { return wsSession; },
     get hiddenUnlocked() { return hiddenUnlocked; },
     get accelStock() { return accelStock; },
