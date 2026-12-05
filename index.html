@@ -189,7 +189,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <div class="center-card"><div class="mode-tag">CHECKPOINT REACHED</div><h2 id="checkpointTitle">First Matter</h2><p>Your story was saved at this checkpoint. Story saves only happen at checkpoints.</p><button class="primary" id="checkpointBtn" type="button">Continue</button></div>
     </div>
     <div class="center-overlay" id="completeOverlay">
-      <div class="center-card"><div class="mode-tag">STORY COMPLETE</div><h2>You built a universe from nothing.</h2><p id="completeMsg"></p><button class="primary" id="completePlayBtn" type="button">Keep playing</button><button id="completeMenuBtn" type="button" style="margin-top:8px;width:100%">Back to menu</button></div>
+      <div class="center-card"><div class="mode-tag">STORY COMPLETE</div><h2 id="completeTitle">You built a universe from nothing.</h2><p id="completeMsg"></p><button class="primary" id="completePlayBtn" type="button">Keep playing</button><button id="completeMenuBtn" type="button" style="margin-top:8px;width:100%">Back to menu</button></div>
     </div>
     <div class="center-overlay" id="anomalyOverlay">
       <div class="center-card"><div class="mode-tag">THE ANOMALY</div><h2>Something wakes</h2><p>A sudden anomaly in the fabric of existence, sparked from the loneliness of the unimaginable consciousness, gives rise to an autonomous mind.</p><button class="primary" id="anomalyBtn" type="button">Witness it</button></div>
@@ -248,7 +248,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <h2>Gamemodes</h2>
       <div class="gm-card">
         <h3>Sandbox</h3>
-        <p>One sandbox, every scale. Freeplay is the open sandbox. Story mode walks you from quantum pieces to a first world, and then to first life.</p>
+        <p>One sandbox, every scale. Freeplay is the open sandbox. Story mode walks you from quantum pieces to a first world, then to first life, and finally to the Chain of Life and the planet it becomes.</p>
         <button class="menu-btn primary-menu" id="gmFreeplay" type="button">Freeplay</button>
         <button class="menu-btn" id="gmStory" type="button">Story</button>
       </div>
@@ -291,6 +291,9 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>Macro view is alive: lay Soil, drop a Seed on it, and a tree grows. Fresh pool water and Fertilizer speed growth; water left sitting turns stagnant and helps nothing. The Uproot tool rips a tree up into falling leaves and logs, and logs arranged as two walls with a roof across them make a shelter.</li>
         <li>Creatures are clusters of meat and sinew that think for themselves: they eat leaves and remains, drink from pools (stagnant water can sicken them), burrow into soil to rest, breed, fight, and drop fertilizer. When one dies it falls apart into its meat and sinew. If the last one dies, the world stays quiet for a while, then a new creature wanders in.</li>
       </ul>
+      <h3>The Chain of Life</h3>
+      <p>When the first creature wakes, the Chain of Life begins: six environmental niches in a hierarchy, and only one creature may hold each. A niche stays locked until its factor exists in the world, fresh water, grown trees, soil, remains, stagnant water, a crowd of creatures. A creature claims an open niche by living it, drinking, grazing, burrowing, scavenging, enduring, hunting, or by lingering near its factor, and the niche bends how it behaves from then on. When the holder dies, the niche opens again.</p>
+      <div id="chainListInfo"></div>
       <button class="linkish" id="replayWelcome" type="button">Replay welcome</button><br>
       <button class="linkish" data-menuback type="button">Back</button>
     </section>
@@ -313,12 +316,12 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.5.0-life1",
+    version: "1.6.0-chain1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
   };
 </script>
-<script src="game.js?v=1.5.0-life1"></script>
+<script src="game.js?v=1.6.0-chain1"></script>
 </body>
 </html>

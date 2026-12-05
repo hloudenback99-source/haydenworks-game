@@ -424,7 +424,8 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              wetSandMade: 0, wetSandDried: 0, rocksFused: 0, rocksFractured: 0, combinedBreaks: 0,
              planetsCreated: 0, terraforms: 0, flag_system_five: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
-             extinctions: 0, generations: 1 };
+             extinctions: 0, generations: 1,
+             nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0 };
 function freshStats() {
   return { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, collisionTimes: [], burstStart: 0, burstCount: 0, slowTime: 0, maxTempSeen: false, orbitTime: 0 };
 }
@@ -487,7 +488,11 @@ const MILESTONES = [
   [5,"first-shelter","First Shelter","Raise a shelter of logs: two walls and a roof",100],
   [5,"circle-of-life","Circle of Life","Have 6 creatures alive at once in Macro view",100],
   [6,"anomaly","The Anomaly","Story: witness the anomaly give rise to an autonomous mind",100],
-  [6,"extinction-event","Extinction Event","Witness a creature population die out completely",100]
+  [6,"extinction-event","Extinction Event","Witness a creature population die out completely",100],
+  // Chain of Life v7 additions (appended ids, client-side until the server catalog gains them)
+  [3,"niche-filler","Niche Filler","A creature claims the first environmental niche of the Chain of Life",100],
+  [5,"full-chain","Full Chain","Fill all six niches of the Chain of Life at the same time",100],
+  [6,"world-whole","World Whole","Story: zoom out and see your world as one planet",100]
 ];
 const WORLDS = ["First Light","Forces at Play","Collision Course","Antimatter","Gravity Wells","Singularity"];
 let ach = {};
@@ -529,8 +534,8 @@ function renderJourney() {
    except to unlock the Quantum view in the view dropdown after
    Checkpoint 1, and never gates on the tree. */
 const STORY_KEY = "hwgame_story_v1", STORY_SAVES_KEY = "hwgame_story_saves_v1";
-const PHASE_NAMES = { 1: "Quantum", 2: "Atomic", 3: "Molecular", 4: "Macro", 5: "First Life" };
-const PHASE_VIEWS = { 1: "quantum", 2: "particle", 3: "molecular", 4: "macro", 5: "macro" };
+const PHASE_NAMES = { 1: "Quantum", 2: "Atomic", 3: "Molecular", 4: "Macro", 5: "First Life", 6: "Chain of Life" };
+const PHASE_VIEWS = { 1: "quantum", 2: "particle", 3: "molecular", 4: "macro", 5: "macro", 6: "macro" };
 const ELEMENT_NAMES = { 1: "Hydrogen", 2: "Helium", 3: "Lithium", 4: "Beryllium", 5: "Boron", 6: "Carbon", 7: "Nitrogen", 8: "Oxygen" };
 /* Phase 5 (First Life) objective progress, in spec order: soil,
    seeds, trees, uproot, shelter (Checkpoint 5), then the anomaly and
@@ -542,7 +547,11 @@ function freshLife5() {
 function freshStory() {
   return { started: false, phase: 1, checkpoints: 0, complete: false, atomName: "",
            built: { proton: false, neutron: false, hydrogen: false, water: false, co2: false },
-           life: freshLife5() };
+           life: freshLife5(),
+           // Chain of Life epilogue (v7): Checkpoint 7 fills the Chain
+           // and unlocks Planetary inside Story; the story completes
+           // only when the player zooms out and witnesses the epilogue.
+           planetaryUnlocked: false, epilogueDone: false };
 }
 let story = freshStory();
 try {
@@ -579,16 +588,21 @@ function storyMarkBuilt(kind) {
 function reachCheckpoint(n, name) {
   if (story.checkpoints >= n) return null;
   story.checkpoints = n;
-  // Phases 1 to 4 advance one per checkpoint; Phase 5 (First Life)
-  // holds both Checkpoint 5 (First Shelter) and Checkpoint 6
-  // (First Life), and only Checkpoint 6 completes the story.
-  if (n < 4) story.phase = n + 1; else story.phase = 5;
-  if (n === 6) story.complete = true;
+  // Phase map: Checkpoints 1 to 3 advance one phase each; 4 and 5
+  // sit in Phase 5 (First Life); 6 opens Phase 6 (Chain of Life);
+  // 7 fills the Chain and unlocks the Planetary epilogue. The story
+  // completes at the epilogue, not at a checkpoint (completeEpilogue
+  // sets story.complete), so Checkpoint 7 leaves it open.
+  if (n <= 3) story.phase = n + 1;
+  else if (n === 4 || n === 5) story.phase = 5;
+  else if (n >= 6) story.phase = 6;
+  if (n === 7) story.planetaryUnlocked = true;
   persistStory();
   writeStorySave(name);
   const achId = { 1: "first-matter", 2: "first-atom", 3: "first-molecules", 4: "first-world", 5: "first-shelter" }[n];
   if (achId) unlock(achId);
   if (typeof refreshViewOptions === "function") refreshViewOptions();
+  if (typeof updateZoomUI === "function") updateZoomUI();
   if (typeof syncProgress === "function") syncProgress();
   if (typeof showCheckpoint === "function") showCheckpoint(name, n);
   if (typeof updateStoryCard === "function") updateStoryCard();
@@ -621,7 +635,10 @@ const TREE_NODES = [
   { id: "firsttrees", name: "First Trees", hint: "Grow planted seeds into mature trees" },
   { id: "shelter", name: "The Shelter", hint: "Uproot a tree for logs, then raise two walls and a roof" },
   { id: "anomaly", name: "The Anomaly", hint: "Finish the shelter. Something wakes up." },
-  { id: "firstlife", name: "First Life", hint: "Keep the creatures fed, watered, and breeding" }
+  { id: "firstlife", name: "First Life", hint: "Keep the creatures fed, watered, and breeding" },
+  { id: "chain", name: "The Chain", hint: "Let creatures claim the niches their world makes possible" },
+  { id: "sixniches", name: "Six Niches", hint: "Fill all six niches of the Chain of Life at the same time" },
+  { id: "worldwhole", name: "Your World Whole", hint: "Zoom out and see your macro world as one planet" }
 ];
 /* Pure: derive node states (locked / unlocked / built) from story state. */
 function treeStates(s) {
@@ -644,7 +661,10 @@ function treeStates(s) {
     firsttrees: (L.trees >= 3 || s.checkpoints >= 5) ? "built" : (s.checkpoints >= 4 ? "unlocked" : "locked"),
     shelter: s.checkpoints >= 5 ? "built" : (s.checkpoints >= 4 ? "unlocked" : "locked"),
     anomaly: L.anomaly ? "built" : (s.checkpoints >= 5 ? "unlocked" : "locked"),
-    firstlife: (s.complete && s.checkpoints >= 6) ? "built" : (L.anomaly ? "unlocked" : "locked")
+    firstlife: s.checkpoints >= 6 ? "built" : (L.anomaly ? "unlocked" : "locked"),
+    chain: s.checkpoints >= 6 ? "built" : (L.anomaly ? "unlocked" : "locked"),
+    sixniches: s.checkpoints >= 7 ? "built" : (s.checkpoints >= 6 ? "unlocked" : "locked"),
+    worldwhole: s.epilogueDone ? "built" : (s.planetaryUnlocked ? "unlocked" : "locked")
   };
 }
 /* Pure: tallest support chain in a macro body list (floor counts as base). */
@@ -738,6 +758,17 @@ function evalLifeGoal(dt) {
     if (typeof updateStoryCard === "function") updateStoryCard();
   }
   if (L.anomaly && L.born && L.fert && L.pop3) return reachCheckpoint(6, "First Life");
+  return null;
+}
+/* Phase 6 goal (Chain of Life): all six niches filled at the same
+   moment. The niche pass inside stepLife usually fires Checkpoint 7
+   first (it watches the same condition every macro step); this
+   evaluator is the story-facing backstop, and reachCheckpoint
+   guards the double fire. */
+function evalChainGoal(dt) {
+  if (view !== "macro" || story.phase !== 6) return null;
+  if (story.checkpoints >= 7) return null;
+  if (typeof chainAllFilled === "function" && chainAllFilled()) return reachCheckpoint(7, "Chain of Life");
   return null;
 }
 function resetStoryForTest() {
@@ -1698,6 +1729,7 @@ function makeCreature(x, species, genome) {
            food: 70, water: 70, energy: 85, health: 100, ageSec: 0,
            state: "wander", target: null, thinkT: Math.random() * 20, actT: 0,
            sickT: 0, mateCool: 0, gut: 0, burrowed: false, soilId: 0,
+           niche: null,
            walk: Math.random() * 6.28, wanderX: x };
 }
 function spawnCreature(x, species, genome) {
@@ -1726,6 +1758,10 @@ function killCreature(c, cause) {
   const remains = collapseParts(c);
   for (const r of remains) spawnBody(r.mat, r.x, r.y, r.vx, r.vy);
   life.creaturesDied++;
+  // A niche holder's death reopens its niche (holders are derived
+  // from the living array, so the vacancy is automatic); the Chain
+  // panel just needs a redraw.
+  if (c.niche && typeof renderChainPanel === "function") renderChainPanel();
   flashes.push({ x: c.x, y: c.y, r: 9, life: 1 });
   if (creatures.length === 0) onExtinction();
   return remains;
@@ -1738,14 +1774,22 @@ function onExtinction() {
 }
 /* Drinking: fresh water is safe. Stagnant water restores thirst but
    carries a sickness roll (the roll is a parameter so tests can
-   force the outcome). */
+   force the outcome). The Hardy niche is the exception: it drinks
+   stagnant water with no sickness at all. Every drink is also a
+   Chain of Life signature behavior: fresh water points at The
+   Drinker, surviving stagnant water at The Hardy. */
 function drinkFromPool(c, pool, roll) {
   c.water = Math.min(100, c.water + 55);
-  if (poolIsStagnant(pool) && (roll === undefined ? Math.random() : roll) < LIFE_RULES.sickChance) {
+  let result = "ok";
+  if (poolIsStagnant(pool) && c.niche !== "hardy" && (roll === undefined ? Math.random() : roll) < LIFE_RULES.sickChance) {
     c.sickT = 600;
-    return "sick";
+    result = "sick";
   }
-  return "ok";
+  if (typeof noteNicheBehavior === "function") {
+    if (poolIsFresh(pool)) noteNicheBehavior(c, "drinkFresh");
+    else if (poolIsStagnant(pool)) noteNicheBehavior(c, "drinkStagnant");
+  }
+  return result;
 }
 function hurtCreature(c, dmg, deaths) {
   c.health -= dmg;
@@ -1789,7 +1833,13 @@ function findFood(c) {
   const leafyTrees = trees.filter(tr => tr.leaves > 0.05);
   const leaves = bodies.filter(b => b.mat === "leaf");
   const remains = bodies.filter(b => b.mat === "meat" || b.mat === "sinew");
-  const classes = c.genome.diet === "meat" ? [remains, leafyTrees, leaves] : [leafyTrees, leaves, remains];
+  // Chain of Life: a niche overrides the genome's diet tilt. The
+  // Grazer works the trees first whatever its diet says; The
+  // Scavenger works the remains first.
+  let classes;
+  if (c.niche === "grazer") classes = [leafyTrees, leaves, remains];
+  else if (c.niche === "scavenger") classes = [remains, leaves, leafyTrees];
+  else classes = c.genome.diet === "meat" ? [remains, leafyTrees, leaves] : [leafyTrees, leaves, remains];
   for (const cls of classes) { const n = nearestOf(c, cls, 2400); if (n) return n; }
   return null;
 }
@@ -1800,21 +1850,37 @@ function findWater(c) {
 function findSoil(c) { return nearestOf(c, bodies.filter(b => b.mat === "soil"), 2400); }
 function thinkCreature(c) {
   if (c.burrowed) { c.state = "burrow"; return c.state; }
+  // Chain of Life: the held niche (if any) bends every threshold
+  // below through its profile. No niche, no change.
+  const prof = c.niche ? NICHE_PROFILES[c.niche] : null;
   const threat = creatures.find(o => o !== c && o.state === "attack" && o.target === c && Math.hypot(o.x - c.x, o.y - c.y) < 140);
-  if (threat && (c.genome.aggression < 0.3 || c.health < 45)) { c.state = "flee"; c.target = threat; return c.state; }
-  if (c.energy < 25 && findSoil(c)) { c.state = "seeksoil"; c.target = null; return c.state; }
-  if (c.water < 35) { const w = findWater(c); if (w) { c.state = "seekwater"; c.target = w; return c.state; } }
+  if (threat && !(prof && prof.neverFlee) && (c.genome.aggression < 0.3 || c.health < 45)) {
+    // The Burrower does not run: it dives for soil when soil exists.
+    if (prof && prof.fleeToSoil && findSoil(c)) { c.state = "seeksoil"; c.target = null; return c.state; }
+    c.state = "flee"; c.target = threat; return c.state;
+  }
+  if (c.energy < (prof ? prof.restAt : 25) && findSoil(c)) { c.state = "seeksoil"; c.target = null; return c.state; }
+  if (c.water < (prof ? prof.thirstAt : 35)) { const w = findWater(c); if (w) { c.state = "seekwater"; c.target = w; return c.state; } }
   if (c.food < 45) { const f = findFood(c); if (f) { c.state = "seekfood"; c.target = f; return c.state; } }
   if (c.ageSec >= LIFE_RULES.adultAge && c.food > 55 && c.water > 45 && c.mateCool <= 0 && creatures.length < LIFE_RULES.creatureMax) {
     const mate = creatures.find(o => o !== c && o.species === c.species && o.ageSec >= LIFE_RULES.adultAge && o.mateCool <= 0 && !o.burrowed);
     if (mate) { c.state = "seekmate"; c.target = mate; return c.state; }
   }
-  if (creatures.length > 1 && (c.food < 55 || c.genome.aggression > 0.6)) {
-    const prey = nearestOf(c, creatures.filter(o => o !== c && !o.burrowed), 280);
-    if (prey && Math.random() < 0.3 + c.genome.aggression * 0.6) { c.state = "attack"; c.target = prey; return c.state; }
+  // Hunting: a plain creature hunts when hungry or born aggressive.
+  // The Apex hunts because hunting is what it is: wider range, no
+  // hunger needed, and it never flees (handled above).
+  const hunts = (prof && prof.hunter) || c.food < 55 || c.genome.aggression > 0.6;
+  if (creatures.length > 1 && hunts) {
+    const prey = nearestOf(c, creatures.filter(o => o !== c && !o.burrowed), prof && prof.huntRadius ? prof.huntRadius : 280);
+    if (prey && Math.random() < (prof && prof.hunter ? 0.75 : 0.3 + c.genome.aggression * 0.6)) { c.state = "attack"; c.target = prey; return c.state; }
   }
   c.state = "wander";
-  if (Math.random() < 0.4 || Math.abs(c.wanderX - c.x) < 12) c.wanderX = 40 + Math.random() * Math.max(60, W - 80);
+  if (Math.random() < 0.4 || Math.abs(c.wanderX - c.x) < 12) {
+    // The Drinker stays near fresh water when there is any.
+    const home = prof && prof.homeWater ? findWater(c) : null;
+    c.wanderX = home ? Math.max(24, Math.min(W - 24, home.x + (Math.random() - 0.5) * 90))
+                     : 40 + Math.random() * Math.max(60, W - 80);
+  }
   c.target = null;
   return c.state;
 }
@@ -1832,6 +1898,7 @@ function eatTreeTick(c, tree) {
   tree.leaves = Math.max(0, tree.leaves - 0.25);
   c.food = Math.min(100, c.food + 9);
   c.gut += 9;
+  if (typeof noteNicheBehavior === "function") noteNicheBehavior(c, "eatTree");
   if (tree.leaves <= 0.02) {
     if (tree.stage >= 2) { tree.stage = 1; tree.growth = 0.7; tree.leaves = 0.6; }
     else if (tree.stage === 1) { tree.stage = 0; tree.growth = 0.2; tree.leaves = 0.6; }
@@ -1853,7 +1920,10 @@ function actCreature(c, dt, deaths) {
   if (st === "seeksoil") {
     const soil = findSoil(c);
     if (!soil) { c.state = "wander"; return; }
-    if (moveToward(c, soil.x, dt, 1) < soil.r + c.r * 0.5) { c.burrowed = true; c.soilId = soil.id; c.state = "burrow"; }
+    if (moveToward(c, soil.x, dt, 1) < soil.r + c.r * 0.5) {
+      c.burrowed = true; c.soilId = soil.id; c.state = "burrow";
+      if (typeof noteNicheBehavior === "function") noteNicheBehavior(c, "burrow");
+    }
     return;
   }
   if (st === "seekwater") {
@@ -1884,6 +1954,9 @@ function actCreature(c, dt, deaths) {
         const nut = t.mat === "meat" ? 30 : (t.mat === "sinew" ? 12 : 16);
         c.food = Math.min(100, c.food + nut);
         c.gut += nut;
+        // Eating remains is The Scavenger's signature; the note is
+        // taken while the remains still exist in the world.
+        if ((t.mat === "meat" || t.mat === "sinew") && typeof noteNicheBehavior === "function") noteNicheBehavior(c, "eatRemains");
         bodies = bodies.filter(b => b !== t);
         c.state = "wander"; c.thinkT = 0;
       }
@@ -1903,7 +1976,12 @@ function actCreature(c, dt, deaths) {
       c.actT += dt;
       if (c.actT >= 26) {
         c.actT = 0;
-        hurtCreature(prey, 4 + c.genome.size * 0.35 + c.genome.aggression * 5, deaths);
+        // A niche bends the bite: The Apex hits half again as hard,
+        // The Drinker and The Grazer much softer.
+        const biteMul = c.niche && NICHE_PROFILES[c.niche] ? NICHE_PROFILES[c.niche].aggressionMul : 1;
+        hurtCreature(prey, (4 + c.genome.size * 0.35 + c.genome.aggression * 5) * biteMul, deaths);
+        // Winning a fight is The Apex's signature behavior.
+        if (deaths.includes(prey) && typeof noteNicheBehavior === "function") noteNicheBehavior(c, "fightWin");
         if (prey.genome.aggression > 0.35 && creatures.includes(prey) && !deaths.includes(prey))
           hurtCreature(c, 2 + prey.genome.size * 0.2, deaths);
       }
@@ -1924,7 +2002,14 @@ function stepCreatures(dt) {
     if (c.mateCool > 0) c.mateCool -= dt;
     if (c.sickT > 0) { c.sickT -= dt; c.health -= 0.045 * dt; }
     if (c.food <= 0 || c.water <= 0) c.health -= 0.05 * dt;
-    else if (c.food > 50 && c.water > 50 && c.sickT <= 0) c.health = Math.min(100, c.health + 0.02 * dt);
+    else {
+      // The Hardy tolerates poor conditions: it starts recovering
+      // at half the usual food and water, and recovers faster.
+      const hardy = c.niche === "hardy";
+      const needAt = hardy ? 25 : 50;
+      if (c.food > needAt && c.water > needAt && c.sickT <= 0)
+        c.health = Math.min(100, c.health + 0.02 * dt * (hardy ? NICHE_PROFILES.hardy.regenMul : 1));
+    }
     if (c.health <= 0 || c.ageSec > (c.genome.lifespan || 360)) { deaths.push(c); continue; }
     if (c.burrowed) {
       if (c.energy >= 88) { c.burrowed = false; c.soilId = 0; c.state = "wander"; c.thinkT = 0; }
@@ -1947,6 +2032,181 @@ function stepCreatures(dt) {
     c.x = Math.max(c.r, Math.min(W - c.r, c.x));
   }
   for (const d of deaths) killCreature(d, "gone");
+}
+
+/* ----- The Chain of Life: environmental niches (v7) -----
+   When the first creature wakes, the Chain begins: a hierarchy of
+   six environmental niches. Exactly ONE creature may hold a niche,
+   and a niche stays LOCKED until its environmental factor exists in
+   the world (a fresh pool, grown trees, soil, remains, stagnant
+   water, a crowd). Holders are derived from the living creatures
+   array (each creature carries its niche id, or null), so a death
+   reopens its niche automatically and niche state rides the same
+   per-planet persistence as the creatures themselves.
+   Claiming works two ways: a creature that performs a niche's
+   signature behavior while the niche is open claims it on the spot
+   (noteNicheBehavior, called from the drink / eat / burrow / fight
+   code), and the deterministic base path: while a requirement has
+   held for CHAIN_RULES.claimHold dt, the nearest eligible creature
+   to the factor claims the vacant niche (stepNiches). A held niche
+   bends its creature's AI through NICHE_PROFILES. */
+const CHAIN_RULES = {
+  claimHold: 240,   // dt (~4 s) a requirement must hold before the base claim path fires
+  tiersNote: "Tier 0 is the producers: the trees. Every niche above them eats, drinks, hides, or hunts."
+};
+const NICHES = [
+  { id: "drinker", name: "The Drinker", tier: 1, needsText: "a fresh pool",
+    requires: w => w.freshPools > 0 },
+  { id: "grazer", name: "The Grazer", tier: 1, needsText: "3 mature trees",
+    requires: w => w.matureTrees >= 3 },
+  { id: "burrower", name: "The Burrower", tier: 2, needsText: "4 soil patches",
+    requires: w => w.soilPatches >= 4 },
+  { id: "scavenger", name: "The Scavenger", tier: 2, needsText: "meat or sinew remains in the world",
+    requires: w => w.remains > 0 },
+  { id: "hardy", name: "The Hardy", tier: 2, needsText: "a stagnant pool",
+    requires: w => w.stagnantPools > 0 },
+  { id: "apex", name: "The Apex", tier: 3, needsText: "4 living creatures",
+    requires: w => w.living >= 4 }
+];
+const NICHE_BY_ID = {};
+for (const n of NICHES) NICHE_BY_ID[n.id] = n;
+/* How a niche bends its holder's behavior. thirstAt / restAt replace
+   the plain thresholds in thinkCreature; aggressionMul scales the
+   bite in actCreature; the flags switch whole behaviors. */
+const NICHE_PROFILES = {
+  drinker:   { thirstAt: 55, restAt: 25, aggressionMul: 0.4, homeWater: true },
+  grazer:    { thirstAt: 35, restAt: 25, aggressionMul: 0.5, foodOrder: "plants" },
+  burrower:  { thirstAt: 35, restAt: 45, aggressionMul: 0.8, fleeToSoil: true },
+  scavenger: { thirstAt: 35, restAt: 25, aggressionMul: 0.9, foodOrder: "remains" },
+  hardy:     { thirstAt: 35, restAt: 25, aggressionMul: 1.0, stagnantSafe: true, regenMul: 2.5 },
+  apex:      { thirstAt: 35, restAt: 25, aggressionMul: 1.6, neverFlee: true, hunter: true, huntRadius: 600 }
+};
+/* Signature behaviors, as reported by the creature code. */
+const NICHE_BEHAVIORS = { drinkFresh: "drinker", eatTree: "grazer", burrow: "burrower",
+                          eatRemains: "scavenger", drinkStagnant: "hardy", fightWin: "apex" };
+let nicheHold = {};        // niche id -> dt its requirement has held while vacant
+let chainFullLatch = false; // the all-six-filled completion already fired for this full state
+
+/* Pure: the environmental factors of a macro world, counted from
+   plain lists (defaults to the live scene). Different environments
+   genuinely open different niche sets: this is all the checkers
+   ever read. */
+function nicheWorldState(list, treeList, creatureList) {
+  const bs = list || bodies, ts = treeList || trees, cs = creatureList || creatures;
+  const w = { freshPools: 0, stagnantPools: 0, matureTrees: 0, soilPatches: 0, remains: 0, living: cs.length };
+  for (const b of bs) {
+    if (b.mat === "water" && macroBodyVolume(b) >= 2) { if (poolIsStagnant(b)) w.stagnantPools++; else w.freshPools++; }
+    else if (b.mat === "soil") w.soilPatches++;
+    else if (b.mat === "meat" || b.mat === "sinew") w.remains++;
+  }
+  for (const tr of ts) if (tr.stage >= 2) w.matureTrees++;
+  return w;
+}
+/* The living holder of a niche, or null. One holder per niche is
+   structural: claimNiche refuses while a holder lives, and a death
+   removes the holder from the array this searches. */
+function nicheHolder(id) { return creatures.find(c => c.niche === id) || null; }
+/* locked (factor missing) / vacant (factor present, unclaimed) /
+   filled (a living holder). */
+function nicheStateOf(id) {
+  if (nicheHolder(id)) return "filled";
+  const n = NICHE_BY_ID[id];
+  if (!n) return "locked";
+  return n.requires(nicheWorldState()) ? "vacant" : "locked";
+}
+function chainAllFilled() { return NICHES.every(n => !!nicheHolder(n.id)); }
+/* Where a niche's factor sits, for the nearest-creature claim. */
+function nicheAnchor(id) {
+  if (id === "drinker") { const p = bodies.find(b => poolIsFresh(b)); return p ? { x: p.x, y: p.y } : null; }
+  if (id === "hardy") { const p = bodies.find(b => poolIsStagnant(b)); return p ? { x: p.x, y: p.y } : null; }
+  if (id === "grazer") { const t = trees.find(tr => tr.stage >= 2); return t ? { x: t.x, y: t.y } : null; }
+  if (id === "burrower") { const s = bodies.find(b => b.mat === "soil"); return s ? { x: s.x, y: s.y } : null; }
+  if (id === "scavenger") { const r = bodies.find(b => b.mat === "meat" || b.mat === "sinew"); return r ? { x: r.x, y: r.y } : null; }
+  if (id === "apex") {
+    if (!creatures.length) return null;
+    let x = 0, y = 0;
+    for (const c of creatures) { x += c.x; y += c.y; }
+    return { x: x / creatures.length, y: y / creatures.length };
+  }
+  return null;
+}
+/* Claim a niche for a creature, if the rules allow it right now:
+   the creature holds nothing, the niche has no living holder, and
+   its environmental requirement holds in the world as it stands.
+   Returns the niche id on a claim, null otherwise. */
+function claimNiche(c, id) {
+  if (!c || c.niche || !creatures.includes(c)) return null;
+  const n = NICHE_BY_ID[id];
+  if (!n || nicheHolder(id)) return null;
+  if (!n.requires(nicheWorldState())) return null;
+  c.niche = id;
+  life.nichesFilled++;
+  unlock("niche-filler");
+  if (typeof syncProgress === "function") syncProgress();
+  if (typeof renderChainPanel === "function") renderChainPanel();
+  if (typeof updateStoryCard === "function") updateStoryCard();
+  showToast(c.species + " creature claims " + n.name + ".");
+  return id;
+}
+/* A signature behavior, reported by the creature code: it claims
+   the matching niche on the spot when the niche is open (claimNiche
+   enforces vacancy and the environmental requirement). */
+function noteNicheBehavior(c, kind) {
+  const id = NICHE_BEHAVIORS[kind];
+  if (!id || !c || c.niche) return null;
+  return claimNiche(c, id);
+}
+/* The niche pass, run at the end of stepLife in every macro scene,
+   Story and Freeplay alike: deterministic claims for niches whose
+   factor has held a while, then the all-six-filled completion,
+   which fires once per continuous full state. Returns the
+   completion event when it fires, null otherwise. */
+function stepNiches(dt) {
+  for (const n of NICHES) {
+    if (nicheHolder(n.id) || !n.requires(nicheWorldState())) { nicheHold[n.id] = 0; continue; }
+    nicheHold[n.id] = (nicheHold[n.id] || 0) + dt;
+    if (nicheHold[n.id] >= CHAIN_RULES.claimHold) {
+      const anchor = nicheAnchor(n.id);
+      const cand = anchor ? nearestOf({ x: anchor.x, y: anchor.y },
+        creatures.filter(c => !c.niche && !c.burrowed), 1e9) : null;
+      if (cand) { claimNiche(cand, n.id); nicheHold[n.id] = 0; }
+    }
+  }
+  if (chainAllFilled()) {
+    if (chainFullLatch) return null;
+    chainFullLatch = true;
+    life.flag_full_chain = 1;
+    unlock("full-chain");
+    let ck = null;
+    if (storyMode && story.phase === 6 && story.checkpoints === 6) ck = reachCheckpoint(7, "Chain of Life");
+    if (typeof renderChainPanel === "function") renderChainPanel();
+    if (typeof updateStoryCard === "function") updateStoryCard();
+    if (typeof syncProgress === "function") syncProgress();
+    showToast("The Chain of Life is complete: every niche filled at once.");
+    return { type: "chain-complete", checkpoint: ck };
+  }
+  chainFullLatch = false;
+  return null;
+}
+/* The Chain panel rows, shared by the Phase 6 story card and the
+   Freeplay Info view: every niche with its tier and its state.
+   Locked rows name the missing factor. */
+function chainListHTML() {
+  return NICHES.map(n => {
+    const st = nicheStateOf(n.id);
+    const holder = nicheHolder(n.id);
+    const right = st === "filled"
+      ? "Filled - Species " + holder.species + ", " + holder.genome.limbs + " limbs"
+      : st === "vacant" ? "Vacant - the factor is here, awaiting a creature"
+      : "Locked - Needs: " + n.needsText;
+    const tag = st === "filled" ? "Filled" : (st === "vacant" ? "Vacant" : "Locked");
+    return "<div class='ms " + (st === "filled" ? "done" : "") + "'><b>" + tag + "</b> " + n.name +
+      " (Tier " + n.tier + ") - " + right + "</div>";
+  }).join("");
+}
+function renderChainPanel() {
+  const box = document.getElementById("chainListInfo");
+  if (box) box.innerHTML = chainListHTML();
 }
 
 /* ----- The ecosystem pass, run at the end of every stepMacro ----- */
@@ -2013,10 +2273,13 @@ function stepLife(dt) {
       }
     }
   }
+  // The Chain of Life pass runs last, over the settled world.
+  stepNiches(dt);
 }
 function resetEcoForTest() {
   trees = []; creatures = [];
   ecoHadCreatures = false; reseedT = 0; shelterT = 0; lifeShelter = null;
+  nicheHold = {}; chainFullLatch = false;
 }
 
 
@@ -2112,6 +2375,30 @@ function planetGroundTint(p) {
   return { ground: g, wash: g };
 }
 function isTerraform(p) { return !!p && PLANET_PROPS.some(k => clamp01(p[k]) >= 0.9); }
+/* Pure: derive a planet's look from a macro world, for the Story
+   epilogue (Chain of Life v7). Water is the pools' volume share of
+   everything on the surface; ice and heat come from the temperature
+   setting's bands (cold worlds freeze, hot worlds burn); the hue
+   leans toward soil brown by the soil share of the solids, then
+   toward plant green by the trees; atmosphere starts at the
+   baseline and rises a little with tree cover. */
+function derivePlanetFromMacro(list, treeList, temp) {
+  const bs = list || [], ts = treeList || [];
+  let waterVol = 0, solids = 0, soil = 0;
+  for (const b of bs) {
+    if (b.mat === "water") waterVol += macroBodyVolume(b);
+    else { solids++; if (b.mat === "soil") soil++; }
+  }
+  const t = typeof temp === "number" && isFinite(temp) ? temp : 25;
+  return {
+    hue: hexLerp(hexLerp(PLANET_PALETTE[0], "#6d4c2f", solids ? Math.min(0.7, soil / solids) : 0),
+                 "#5f7a52", clamp01(ts.length * 0.08)),
+    water: clamp01(waterVol / (waterVol + solids + 6)),
+    ice: t < 25 ? clamp01((25 - t) / 25) * 0.9 : 0,
+    atmosphere: clamp01(0.4 + Math.min(4, ts.length) * 0.05),
+    heat: t > 60 ? clamp01((t - 60) / 40) : 0
+  };
+}
 /* Pure: one stamp of a cosmic tool on a planet record. Properties
    move in COSMIC_STEP increments and clamp to 0..1. The Eraser walks
    every property (and the hue) back toward the planet's defaults.
@@ -2290,7 +2577,19 @@ function goToView(v) {
 function stepZoom(dir) {
   const cur = zoomValueForView(view);
   const next = Math.max(0, Math.min(ZOOM_BANDS.length - 1, (cur < 0 ? 1 : cur) + dir));
-  if (ZOOM_BANDS[next] !== view) goToView(ZOOM_BANDS[next]);
+  if (ZOOM_BANDS[next] === view) return;
+  if (storyMode) {
+    // In Story the ladder opens only for the Chain of Life
+    // epilogue, and only between Macro and Planetary: the phase
+    // views stay locked. switchView (not goToView) keeps the
+    // story's own macro scene, never a planet's surface store.
+    if (!story.planetaryUnlocked) return;
+    const target = ZOOM_BANDS[next];
+    if (target !== "planetary" && target !== "macro") return;
+    switchView(target);
+    return;
+  }
+  goToView(ZOOM_BANDS[next]);
 }
 /* One applied stamp: tool effect, terraform bookkeeping, saving, and
    the info line. The pointer handlers call this, nothing else. */
@@ -2331,9 +2630,12 @@ function syncZoomBar() {
 }
 function updateZoomUI() {
   const bar = document.getElementById("zoomBar");
-  if (bar) bar.style.display = storyMode ? "none" : "";
+  // The bar is a Freeplay fixture, with one Story exception: once
+  // the Chain of Life is complete (planetaryUnlocked), the epilogue
+  // opens the ladder inside Story too.
+  if (bar) bar.style.display = (storyMode && !story.planetaryUnlocked) ? "none" : "";
   const info = document.getElementById("planetInfo");
-  if (info) info.hidden = !(view === "planetary" && !storyMode);
+  if (info) info.hidden = !(view === "planetary" && (!storyMode || story.planetaryUnlocked));
   const sl = document.getElementById("surfaceLabel");
   if (sl) {
     const show = view === "macro" && !storyMode;
@@ -2755,7 +3057,9 @@ function drawCreature(c, floorY) {
   }
   if (ui.labels.checked) {
     ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif";
-    ctx.fillText("Species " + c.species + " - " + c.state, c.x + r + 5, c.y - 4);
+    // A niche holder wears its role in the Chain next to its name.
+    const role = c.niche && NICHE_BY_ID[c.niche] ? NICHE_BY_ID[c.niche].name + " - " : "";
+    ctx.fillText(role + "Species " + c.species + " - " + c.state, c.x + r + 5, c.y - 4);
   }
 }
 function loop(t) {
@@ -2772,6 +3076,7 @@ function loop(t) {
       stepMacro(Math.min(rawDt, 2));
       if (storyMode && story.phase === 4) evalWorldGoal(Math.min(rawDt, 2));
       if (storyMode && story.phase === 5) evalLifeGoal(Math.min(rawDt, 2));
+      if (storyMode && story.phase === 6) evalChainGoal(Math.min(rawDt, 2));
     }
     else if (view === "planetary") stepPlanetary(Math.min(rawDt, 2));
     else stepQuantum(Math.min(rawDt, 2));
@@ -2991,8 +3296,10 @@ document.addEventListener("keydown", e => {
   if ((e.key === "b" || e.key === "B") && !/INPUT|TEXTAREA|SELECT/.test(tag)) {
     ui.bankOverlay.classList.contains("open") ? closeBank() : openBank();
   }
-  // Zoom ladder keys: + and - step one band, Freeplay Sandbox only.
-  if ((e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_") && !storyMode &&
+  // Zoom ladder keys: + and - step one band. Freeplay Sandbox, plus
+  // the Story epilogue once the Chain of Life has unlocked it
+  // (stepZoom itself refuses every other Story step).
+  if ((e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_") && (!storyMode || story.planetaryUnlocked) &&
       !/INPUT|TEXTAREA|SELECT/.test(tag) && document.getElementById("gameView").style.display === "flex") {
     stepZoom(e.key === "+" || e.key === "=" ? 1 : -1);
   }
@@ -3016,16 +3323,36 @@ function switchView(v, silent) {
   if (v === "molecular") detectAndCount();
   if (typeof updateZoomUI === "function") updateZoomUI();
   if (!silent) showToast("View: " + (ZOOM_LABELS[v] || (v[0].toUpperCase() + v.slice(1))) + ". Your other scenes are saved and waiting.");
+  // Story epilogue: the first entry into Planetary with the Chain
+  // complete derives Home from the macro world the player built
+  // and finishes the story.
+  if (storyMode && v === "planetary" && story.planetaryUnlocked && !story.epilogueDone &&
+      typeof completeEpilogue === "function") completeEpilogue();
 }
-ui.viewSel.addEventListener("change", () => { if (typeof goToView === "function") goToView(ui.viewSel.value); else switchView(ui.viewSel.value); });
+ui.viewSel.addEventListener("change", () => {
+  // In Story the dropdown is the epilogue's second door (Macro and
+  // Planetary only, per refreshViewOptions); it must go through
+  // switchView so the story's own scenes are used, never goToView's
+  // per-planet surface stores.
+  if (storyMode) { if (story.planetaryUnlocked) switchView(ui.viewSel.value); return; }
+  if (typeof goToView === "function") goToView(ui.viewSel.value); else switchView(ui.viewSel.value);
+});
 /* Zoom bar wiring: the slider is the same ladder as the dropdown.
    Sliding to Macro from Planetary lands on the selected planet's
    surface (goToView handles the planet's scene swap). */
 const zoomSliderEl = document.getElementById("zoomSlider");
 if (zoomSliderEl) zoomSliderEl.addEventListener("input", () => {
-  if (storyMode) return;
   const v = zoomViewForValue(parseFloat(zoomSliderEl.value));
-  if (v && v !== view) goToView(v);
+  if (!v) return;
+  if (storyMode) {
+    // Story: the slider is live only in the Chain of Life epilogue,
+    // and only between Macro and Planetary. Anything else snaps
+    // back to the current band.
+    if (!story.planetaryUnlocked || (v !== "planetary" && v !== "macro")) { syncZoomBar(); return; }
+    if (v !== view) switchView(v);
+    return;
+  }
+  if (v !== view) goToView(v);
 });
 const removePlanetBtnEl = document.getElementById("removePlanetBtn");
 if (removePlanetBtnEl) removePlanetBtnEl.addEventListener("click", () => {
@@ -3266,12 +3593,16 @@ function renderSaves() {
     html += "<p style='color:var(--muted);font-size:14px'>No story saves yet. Story saves happen at milestone checkpoints, so nothing is saved mid-phase.</p>";
   }
   html += storySaves.map(sv => {
-    const doneAll = sv.complete && sv.story && sv.story.checkpoints >= 6;
-    const chapterWaits = sv.complete && !doneAll;
+    const doneAll = sv.story && sv.story.checkpoints >= 7 && (sv.complete || sv.story.epilogueDone);
+    const chainWaits = sv.complete && sv.story && sv.story.checkpoints === 6;
+    const lifeWaits = sv.complete && sv.story && sv.story.checkpoints < 6;
+    const epiWaits = sv.story && sv.story.checkpoints >= 7 && !doneAll;
     const reached = doneAll ? "Story complete"
-      : chapterWaits ? "First World built. A new chapter waits: First Life."
+      : chainWaits ? "First Life is awake. The final chapter waits: Chain of Life."
+      : epiWaits ? "The Chain is complete. The epilogue waits: zoom out and see your world whole."
+      : lifeWaits ? "First World built. A new chapter waits: First Life."
       : ("Next: Phase " + sv.phase + " (" + (PHASE_NAMES[sv.phase] || "") + ")");
-    const btnLabel = chapterWaits ? "Continue: First Life" : "Continue";
+    const btnLabel = chainWaits ? "Continue: Chain of Life" : (lifeWaits ? "Continue: First Life" : "Continue");
     return "<div class='save-row'><div><b>" + sv.checkpoint + "</b><div class='sm'>" + reached + " - " + new Date(sv.at).toLocaleString() + "</div></div>" +
       "<div class='save-actions'><button type='button' data-continue='" + sv.id + "'>" + btnLabel + "</button><button type='button' data-delsave='" + sv.id + "'>Delete</button></div></div>";
   }).join("");
@@ -3315,13 +3646,17 @@ function storyBankItems(v) {
    once Checkpoint 1 has unlocked it. */
 function refreshViewOptions() {
   const showQ = storyMode || story.checkpoints >= 1 || story.complete;
-  const opts = [["particle", "Particle"], ["molecular", "Molecular"], ["macro", "Macro"]];
+  let opts = [["particle", "Particle"], ["molecular", "Molecular"], ["macro", "Macro"]];
   if (showQ) opts.unshift(["quantum", "Quantum"]);
-  // Planetary joins the dropdown in Freeplay only; Story keeps its
-  // locked phase views and never offers the zoom ladder's top rung.
-  if (!storyMode) opts.push(["planetary", "Planetary"]);
+  // Planetary joins the dropdown in Freeplay. Story keeps its locked
+  // phase views until the Chain of Life completes: then the dropdown
+  // gains Planetary too, and narrows to the epilogue's two doors
+  // (Macro and Planetary) so no phase view can be re-entered.
+  if (!storyMode || story.planetaryUnlocked) opts.push(["planetary", "Planetary"]);
+  if (storyMode && story.planetaryUnlocked) opts = [["macro", "Macro"], ["planetary", "Planetary"]];
   ui.viewSel.innerHTML = opts.map(([v, label]) => "<option value='" + v + "'>" + label + "</option>").join("");
   ui.viewSel.value = view;
+  ui.viewSel.disabled = storyMode && !story.planetaryUnlocked;
 }
 function clearViewEntities(v) {
   if (v === "quantum") qparts = [];
@@ -3346,7 +3681,9 @@ function enterStoryPhase() {
   const items = storyBankItems(v);
   if (items.length) brush[v] = items[0].id;
   buildBankCats(); updateReadout();
-  ui.viewSel.disabled = true;
+  // The view switcher stays locked to the phase, except in the
+  // Chain of Life epilogue, where it offers Macro and Planetary.
+  ui.viewSel.disabled = !story.planetaryUnlocked;
   if (typeof updateZoomUI === "function") updateZoomUI();
   el("presetGrp").style.display = "none";
   el("storyBar").classList.add("on");
@@ -3407,8 +3744,14 @@ function startStory(snapshot) {
         life: Object.assign(freshLife5(), snapshot.life || {}) });
     persistStory();
   }
-  if (story.complete && story.checkpoints >= 6) {
-    story = freshStory();   // the whole arc is done: a true replay
+  if (story.complete && story.checkpoints >= 7) {
+    story = freshStory();   // the whole arc, epilogue included, is done: a true replay
+  } else if (story.complete && story.checkpoints === 6) {
+    // A story finished under the First Life arc does not restart:
+    // it continues into the Chain of Life chapter.
+    story.complete = false;
+    story.phase = 6;
+    persistStory();
   } else if (story.complete && story.checkpoints === 4) {
     // A story finished under the old four-checkpoint arc does not
     // restart: it continues into the First Life chapter.
@@ -3428,10 +3771,11 @@ function startStory(snapshot) {
 function renderStoryScreen() {
   const st = el("storyStatus"), btn = el("storyStartBtn");
   if (!st || !btn) return;
-  if (!story.started) { st.textContent = "Not started yet. Five phases: Quantum, Atomic, Molecular, Macro, First Life."; btn.textContent = "Start Story"; }
-  else if (story.complete && story.checkpoints >= 6) { st.textContent = "Story complete. You built a universe from nothing, and then it woke up. Replay any time."; btn.textContent = "Replay Story"; }
+  if (!story.started) { st.textContent = "Not started yet. Six phases: Quantum, Atomic, Molecular, Macro, First Life, Chain of Life."; btn.textContent = "Start Story"; }
+  else if (story.complete && story.checkpoints >= 7) { st.textContent = "Story complete. You built a universe from nothing, filled its Chain of Life, and saw it whole. Replay any time."; btn.textContent = "Replay Story"; }
+  else if (story.complete && story.checkpoints >= 6) { st.textContent = "First Life is awake and sustaining itself. The final chapter waits: Chain of Life."; btn.textContent = "Continue: Chain of Life"; }
   else if (story.complete) { st.textContent = "You built a first world. A new chapter waits: First Life."; btn.textContent = "Continue: First Life"; }
-  else { st.textContent = "In progress: Phase " + story.phase + " (" + (PHASE_NAMES[story.phase] || "") + "), " + story.checkpoints + " of 6 checkpoints reached."; btn.textContent = "Continue Story"; }
+  else { st.textContent = "In progress: Phase " + story.phase + " (" + (PHASE_NAMES[story.phase] || "") + "), " + story.checkpoints + " of 7 checkpoints reached."; btn.textContent = "Continue Story"; }
 }
 function updateStoryCard() {
   const card = el("storyCard");
@@ -3455,6 +3799,16 @@ function updateStoryCard() {
         ".<br>They eat leaves and remains, drink from pools, and burrow into soil to rest. Water left sitting turns stagnant, and stagnant water can make a drinker sick.";
     }
   }
+  else if (story.phase === 6) {
+    if (!story.planetaryUnlocked) {
+      g.innerHTML = "Chain of Life: one creature per niche, every niche filled at the same time.<br>" + chainListHTML() +
+        "<br>A niche opens only when its factor exists in the world. A creature claims an open niche by living it, or by lingering near its factor while the factor holds.";
+    } else if (!story.epilogueDone) {
+      g.innerHTML = "The Chain is complete, and the ladder is open.<br><b>Zoom out. See your world whole.</b><br>Slide the zoom bar at the bottom out to Planetary, or pick Planetary in the View dropdown.";
+    } else {
+      g.innerHTML = "Your world is a planet now.<br>Keep playing: zoom back in to edit the surface, or stay out and shape the planet from orbit.";
+    }
+  }
 }
 function showCheckpoint(name, n) {
   const ov = el("checkpointOverlay");
@@ -3465,15 +3819,53 @@ function showCheckpoint(name, n) {
 function showStoryComplete() {
   const ov = el("completeOverlay");
   if (!ov) return;
+  const title = el("completeTitle");
+  if (title) title.textContent = "You built a universe from nothing.";
   const earned = MILESTONES.filter(m => ach[m[1]]).length;
   el("completeMsg").textContent = "The current story arc is complete, with " + earned + " of " + MILESTONES.length + " achievements earned. Replay stays available from the Story screen.";
+  ov.classList.add("open");
+}
+/* The epilogue: the player's first entry into Planetary inside
+   Story, with the Chain complete. Home is re-derived from the
+   macro environment as it stands at this moment (its water, ice,
+   heat, hue, and air all read off the world they built), and the
+   story completes. Not a checkpoint: no story save is written
+   here, by the checkpoint-only rule. */
+function completeEpilogue() {
+  if (!storyMode || !story.planetaryUnlocked || story.epilogueDone) return null;
+  const derived = derivePlanetFromMacro(bodies, trees, parseFloat(ui.temp.value));
+  const home = planets.find(p => p.id === "home") || planets[0];
+  if (home) {
+    home.hue = derived.hue; home.baseHue = derived.hue;
+    home.water = derived.water; home.ice = derived.ice;
+    home.atmosphere = derived.atmosphere; home.heat = derived.heat;
+    persistPlanets();
+    renderPlanetInfo();
+  }
+  story.epilogueDone = true;
+  story.complete = true;
+  persistStory();
+  life.flag_world_whole = 1;
+  unlock("world-whole");
+  if (typeof syncProgress === "function") syncProgress();
+  if (typeof updateStoryCard === "function") updateStoryCard();
+  showEpilogueComplete();
+  return derived;
+}
+function showEpilogueComplete() {
+  const ov = el("completeOverlay");
+  if (!ov) return;
+  const title = el("completeTitle");
+  if (title) title.textContent = "Your world is a planet now.";
+  const earned = MILESTONES.filter(m => ach[m[1]]).length;
+  el("completeMsg").textContent = "You built a universe from nothing, woke a mind in it, filled its Chain of Life, and then stepped back far enough to see the whole of it at once: one living planet, still yours to shape. The story is complete, with " + earned + " of " + MILESTONES.length + " achievements earned. Replay stays available from the Story screen.";
   ov.classList.add("open");
 }
 
 /* Menu + story bindings */
 el("menuGamemodes").addEventListener("click", () => showMenuPage("gamemodes"));
 el("menuSaves").addEventListener("click", () => showMenuPage("saves"));
-el("menuInfo").addEventListener("click", () => showMenuPage("info"));
+el("menuInfo").addEventListener("click", () => { renderChainPanel(); showMenuPage("info"); });
 el("menuJourney").addEventListener("click", () => { hideMenu(); renderJourney(); el("journeyPanel").classList.add("open"); el("profilePanel").classList.remove("open"); });
 el("menuProfile").addEventListener("click", () => { hideMenu(); el("profilePanel").classList.add("open"); el("journeyPanel").classList.remove("open"); });
 el("menuProgression").addEventListener("click", () => { treeReturn = "menu"; showMenuPage("tree"); });
@@ -3495,6 +3887,20 @@ el("checkpointBtn").addEventListener("click", () => {
   el("checkpointOverlay").classList.remove("open");
   if (story.complete) showStoryComplete();
   else if (story.checkpoints === 5 && story.phase === 5 && !story.life.anomaly) runAnomaly();
+  else if (story.checkpoints === 6 && story.phase === 6) {
+    // Into the Chain of Life chapter in the SAME living world: the
+    // ecosystem the player just sustained is the chapter's board,
+    // so there is no phase re-entry and no scene reset here.
+    updateStoryCard();
+    showToast("Story - Phase 6: Chain of Life");
+  }
+  else if (story.checkpoints === 7 && !story.epilogueDone) {
+    // The Chain is filled and the ladder just opened: stay in the
+    // world and point at the way out.
+    updateStoryCard();
+    if (typeof updateZoomUI === "function") updateZoomUI();
+    showToast("The zoom ladder is open. Zoom out, and see your world whole.");
+  }
   else enterStoryPhase();
 });
 el("anomalyBtn").addEventListener("click", () => {
@@ -3571,7 +3977,11 @@ function serverCounters() {
     flag_first_shelter: ach["first-shelter"] ? 1 : 0,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
-    flag_circle_of_life: ach["circle-of-life"] ? 1 : 0
+    flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
+    // Chain of Life v7 counters (additive keys, same whitelist pattern)
+    nichesFilled: life.nichesFilled,
+    flag_full_chain: life.flag_full_chain,
+    flag_world_whole: life.flag_world_whole
   };
 }
 let syncTimer = null, syncBusy = false;
@@ -3696,7 +4106,12 @@ if (typeof module !== "undefined" && module.exports) {
     enterGame, loadProfileAndEnter, getWelcomeAnim: () => welcomeAnim,
     setSessionForTest: x => { session = x; },
     TREE_NODES, treeStates, computeStackHeight,
-    storyMarkBuilt, reachCheckpoint, evalAtomStability, evalWorldGoal, evalLifeGoal, storyMoleculeBuilt,
+    storyMarkBuilt, reachCheckpoint, evalAtomStability, evalWorldGoal, evalLifeGoal, evalChainGoal, storyMoleculeBuilt,
+    CHAIN_RULES, NICHES, NICHE_BY_ID, NICHE_PROFILES, NICHE_BEHAVIORS,
+    nicheWorldState, nicheHolder, nicheStateOf, chainAllFilled, nicheAnchor,
+    claimNiche, noteNicheBehavior, stepNiches, chainListHTML, renderChainPanel,
+    findFood, findWater, completeEpilogue, derivePlanetFromMacro,
+    getNicheHold: () => nicheHold, isChainFullLatched: () => chainFullLatch,
     getStory: () => story, getStorySaves: () => storySaves,
     setStoryMode: v => { storyMode = !!v; },
     startStory, exitStory, renderStoryScreen, renderSaves,
