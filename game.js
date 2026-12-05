@@ -1045,11 +1045,12 @@ const ui = {};
    zooms around the stage center like the other views. */
 const CAM_MIN = 0.5, CAM_MAX = 3;
 const cameras = {
-  quantum:   { scale: 1, fx: null, fy: null },
-  particle:  { scale: 1, fx: null, fy: null },
-  molecular: { scale: 1, fx: null, fy: null },
-  macro:     { scale: 1, fx: null, fy: null },
-  planetary: { scale: 1, fx: null, fy: null }
+  quantum:   { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
+  particle:  { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
+  molecular: { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
+  cellular:  { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
+  macro:     { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
+  planetary: { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 }
 };
 function camOf(v) { return cameras[v] || cameras.particle; }
 
@@ -1066,8 +1067,8 @@ function camOf(v) { return cameras[v] || cameras.particle; }
    20%), and tools keep acting on the real particles under the
    pointer, ghosted or not. Per-view, remembered in-session,
    exactly like the camera. */
-const DENSITY_VIEWS = ["quantum", "particle", "molecular"];
-const viewDensity = { quantum: 1, particle: 1, molecular: 1 };
+const DENSITY_VIEWS = ["quantum", "particle", "molecular", "cellular"];
+const viewDensity = { quantum: 1, particle: 1, molecular: 1, cellular: 1 };
 function densityRank(id) {
   const s = String(id);
   let h = 2166136261;
@@ -1141,9 +1142,24 @@ function camFocus(v) {
   const c = camOf(v);
   return { x: c.fx == null ? W / 2 : c.fx, y: c.fy == null ? H / 2 : c.fy };
 }
+/* The focus the render actually uses (v20): the zoom focus,
+   shifted by the view's drag-navigation pan. Panning drags the
+   world with the pointer, so the effective focus moves AGAINST
+   the accumulated pan. Every mapping (screenToWorld,
+   worldToScreen, beginCamera, setCamScale) reads this, so
+   tools land where the cursor is at any pan, exactly as they
+   do at any zoom. At zero pan this is camFocus itself. */
+function camEffFocus(v) {
+  const c = camOf(v), f = camFocus(v);
+  return { x: f.x - (c.px || 0), y: f.y - (c.py || 0) };
+}
 /* The macro plane's scroll: world px at the viewport's left
    edge. Rides the macro scene like the terrain does. */
 let macroScrollX = 0;
+/* Macro's vertical pan (v20): drag navigation moves the plane
+   sideways through macroScrollX itself, and gives the viewport
+   a modest vertical offset of its own, clamped hard. */
+let macroPanY = 0, macroPanVelX = 0, macroPanVelY = 0;
 function macroViewportW() { return (Math.max(W || 320, 320)) / camOf("macro").scale; }
 function macroMaxScroll() { return Math.max(0, macroWorldW() - macroViewportW()); }
 function clampMacroScroll() {
@@ -1161,15 +1177,15 @@ function wrapWorldX(x) {
 function screenToWorld(p, v) {
   v = v || view;
   const s = camOf(v).scale;
-  if (v === "macro") return { x: macroScrollX + p.x / s, y: H / 2 + (p.y - H / 2) / s };
-  const f = camFocus(v);
+  if (v === "macro") return { x: macroScrollX + p.x / s, y: H / 2 + (p.y - H / 2) / s - macroPanY };
+  const f = camEffFocus(v);
   return { x: f.x + (p.x - W / 2) / s, y: f.y + (p.y - H / 2) / s };
 }
 function worldToScreen(p, v) {
   v = v || view;
   const s = camOf(v).scale;
-  if (v === "macro") return { x: (p.x - macroScrollX) * s, y: H / 2 + (p.y - H / 2) * s };
-  const f = camFocus(v);
+  if (v === "macro") return { x: (p.x - macroScrollX) * s, y: H / 2 + (p.y - H / 2 + macroPanY) * s };
+  const f = camEffFocus(v);
   return { x: W / 2 + (p.x - f.x) * s, y: H / 2 + (p.y - f.y) * s };
 }
 /* Set a view's camera scale, keeping the world point under the
@@ -1185,8 +1201,10 @@ function setCamScale(v, scale, anchorScreen) {
     macroScrollX = before.x - anchor.x / next;
     clampMacroScroll();
   } else {
-    c.fx = before.x - (anchor.x - W / 2) / next;
-    c.fy = before.y - (anchor.y - H / 2) / next;
+    // The anchor's world point is stated against the EFFECTIVE
+    // focus; the stored focus sits the pan's width away from it.
+    c.fx = before.x - (anchor.x - W / 2) / next + (c.px || 0);
+    c.fy = before.y - (anchor.y - H / 2) / next + (c.py || 0);
   }
   if (v === view) updateCamUI();
   return c.scale;
@@ -1194,7 +1212,11 @@ function setCamScale(v, scale, anchorScreen) {
 function resetCamera(v) {
   const c = camOf(v || view);
   c.scale = 1; c.fx = null; c.fy = null;
-  if ((v || view) === "macro") clampMacroScroll();
+  // Coming home means the pan comes home too (v20): the
+  // double-click reset is how a player who has wandered off
+  // finds the world again.
+  c.px = 0; c.py = 0; c.pvx = 0; c.pvy = 0;
+  if ((v || view) === "macro") { macroPanY = 0; macroPanVelX = 0; macroPanVelY = 0; clampMacroScroll(); }
   if ((v || view) === view) updateCamUI();
 }
 /* Apply the view's camera on top of the DPR transform, and the
@@ -1205,9 +1227,9 @@ function beginCamera(v) {
   const s = camOf(v).scale;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   if (v === "macro") {
-    ctx.translate(0, H / 2); ctx.scale(s, s); ctx.translate(-macroScrollX, -H / 2);
+    ctx.translate(0, H / 2); ctx.scale(s, s); ctx.translate(-macroScrollX, -H / 2 + macroPanY);
   } else {
-    const f = camFocus(v);
+    const f = camEffFocus(v);
     ctx.translate(W / 2, H / 2); ctx.scale(s, s); ctx.translate(-f.x, -f.y);
   }
 }
@@ -1246,10 +1268,16 @@ let qparts = [];
 let qSeq = 1;
 let atoms = [], bonds = [], countedMol = new Set();
 let bodies = [];
-let scenes = { quantum: null, particle: null, molecular: null, macro: null };
+/* Cellular view state (v20): the living medium's cells, its
+   drifting food and toxins, and the scene's meta record (the
+   player's evolution points and the medium's own seed). */
+let cells = [], cellFood = [], cellToxins = [];
+let cellMeta = freshCellMeta();
+let cellPointer = null, cellSeq = 1;
+let scenes = { quantum: null, particle: null, molecular: null, cellular: null, macro: null };
 let paused = false, frame = 0, lastT = performance.now(), fps = 60;
 let atomSeq = 1, bodySeq = 1;
-let brush = { quantum: "up", particle: "proton", molecular: "H", macro: "sand" };
+let brush = { quantum: "up", particle: "proton", molecular: "H", cellular: "cellplant", macro: "sand" };
 function currentItem() {
   const items = storyBankItems(view);
   return items.find(i => i.id === brush[view]) || BANK[view].find(i => i.id === brush[view]) || items[0] || BANK[view][0];
@@ -1259,6 +1287,7 @@ function saveScene() {
   if (view === "quantum") scenes.quantum = { qparts, flashes };
   else if (view === "particle") scenes.particle = { particles, holes, flashes };
   else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol };
+  else if (view === "cellular") scenes.cellular = { cells, cellFood, cellToxins, cellMeta, flashes };
   else if (view === "planetary") { /* the space scene derives from planets state; nothing to stash */ }
   else if (view === "accelerator") { /* the ring keeps no scene (v17) */ }
   else if (view === "workshop") { /* the bench keeps its own session (v18) */ }
@@ -1271,6 +1300,8 @@ function loadScene(v) {
   if (v === "quantum") { qparts = s ? s.qparts : []; flashes = s ? s.flashes : []; }
   else if (v === "particle") { particles = s ? s.particles : []; holes = s ? s.holes : []; flashes = s ? s.flashes : []; resetQPTransient(); }
   else if (v === "molecular") { atoms = s ? s.atoms : []; bonds = s ? s.bonds : []; flashes = s ? s.flashes : []; countedMol = s ? s.countedMol : new Set(); }
+  else if (v === "cellular") { cells = s ? s.cells : []; cellFood = s ? s.cellFood : []; cellToxins = s ? s.cellToxins : [];
+         cellMeta = s && s.cellMeta ? s.cellMeta : freshCellMeta(); flashes = s ? s.flashes : []; cellPointer = null; }
   else { bodies = s ? s.bodies : []; flashes = s ? s.flashes : []; trees = s ? (s.trees || []) : []; creatures = s ? (s.creatures || []) : [];
          mutateActive = s ? !!s.mutate : false; ecoTreeEaten = s ? !!s.treeEaten : false;
          sentience = s && s.sentience ? s.sentience : freshSentience();
@@ -1566,7 +1597,16 @@ function freshStory() {
            // The Dyson Accord epilogue (v19): past Checkpoint 10,
            // a marker and nothing more. The sphere closing is
            // the whole of it.
-           dyson: { complete: false } };
+           dyson: { complete: false },
+           // The Cellular chapter (v20): inside Phase 4, between
+           // the molecules and the world, the way the Tech Phase
+           // sits inside Phase 9. No checkpoint of its own: the
+           // emergence is recorded here, legacy and all, and the
+           // marker rides into the Checkpoint 4 save when the
+           // First World is shaped. The legacy fields (diet,
+           // organelles, photosynthesis) are what the Macro life
+           // systems read when the organism emerges.
+           cellular: { complete: false, emerged: false, diet: null, organelles: 0, photosynthesis: false } };
 }
 let story = freshStory();
 try {
@@ -1577,7 +1617,8 @@ try {
       sent: Object.assign(freshStory().sent, savedStory.sent || {}),
       drake: Object.assign(freshStory().drake, savedStory.drake || {}),
       tech: Object.assign(freshStory().tech, savedStory.tech || {}),
-      dyson: Object.assign(freshStory().dyson, savedStory.dyson || {}) });
+      dyson: Object.assign(freshStory().dyson, savedStory.dyson || {}),
+      cellular: Object.assign(freshStory().cellular, savedStory.cellular || {}) });
 } catch (e) { story = freshStory(); }
 let storySaves = [];
 try { storySaves = JSON.parse(localStorage.getItem(STORY_SAVES_KEY) || "[]"); if (!Array.isArray(storySaves)) storySaves = []; } catch (e) { storySaves = []; }
@@ -1980,7 +2021,8 @@ const OPENING_SCENES = {
     qparts = [];
     const put = (type, n, sp) => { for (let i = 0; i < n; i++) spawnQ(type, Math.random() * W, Math.random() * H, (Math.random() - 0.5) * sp, (Math.random() - 0.5) * sp); };
     put("up", 26, 0.7); put("down", 26, 0.7); put("qelectron", 10, 0.9); put("gluon", 6, 0.5);
-  }
+  },
+  cellular() { seedCellPond(false); }
 };
 function seedOpeningScene(v) {
   const fn = OPENING_SCENES[v];
@@ -3383,6 +3425,17 @@ function plantSeed(seed, soil) {
     if (kind && !plantHolder(kind)) {
       tree.kind = kind;
       onPlantMutated(tree);
+    } else if (tree.kind === "tree" && cellularLegacyPhoto()) {
+      // The cellular legacy (v20): a photosynthesizer's world is
+      // richer soil for strange green things. A seed whose own
+      // ground calls nothing may still answer the WORLD's
+      // factors, read globally, and germinate into the niche
+      // they describe.
+      const gk = plantTriggerFor(plantContextGlobal());
+      if (gk && !plantHolder(gk)) {
+        tree.kind = gk;
+        onPlantMutated(tree);
+      }
     }
   }
   trees.push(tree);
@@ -4042,7 +4095,11 @@ function stepNiches(dt) {
   for (const n of NICHES) {
     if (nicheHolder(n.id) || !n.requires(nicheWorldState())) { nicheHold[n.id] = 0; continue; }
     nicheHold[n.id] = (nicheHold[n.id] || 0) + dt;
-    if (nicheHold[n.id] >= CHAIN_RULES.claimHold) {
+    // The cellular legacy (v20): a world whose first organism
+    // was a hunter fills its hunting niches sooner; a grazer's
+    // world fills the graze and the drink sooner. The bias only
+    // ever shortens the hold, and only in a story that emerged.
+    if (nicheHold[n.id] >= CHAIN_RULES.claimHold / nicheBiasFor(n.id)) {
       const anchor = nicheAnchor(n.id);
       const cand = anchor ? nearestOf({ x: anchor.x, y: anchor.y },
         creatures.filter(c => !c.niche && !c.burrowed && c.kind !== "sentient"), 1e9) : null;
@@ -7629,6 +7686,15 @@ function backgroundSpec(v) {
     const heat = clamp01(t * 0.6 + density * 0.5);
     return { stops: [bgMix("#07131a", "#2e1a10", heat), bgMix("#0a1e26", "#3a2412", heat), bgMix("#050d12", "#170d08", heat)], heat, density };
   }
+  if (v === "cellular") {
+    // The living medium (v20): a deep green water whose light
+    // is the Sol through water, warming as the star strengthens
+    // and souring a little where toxins gather.
+    const sol = clamp01(getSol() / 100);
+    const tox = clamp01((typeof cellToxins !== "undefined" ? cellToxins.length : 0) / 16);
+    return { stops: [bgMix("#04140d", "#0d3320", sol * 0.55), bgMix("#07231a", "#14452a", sol * 0.45), bgMix("#030d08", "#0a2417", sol * 0.3)]
+             .map(c => bgMix(c, "#3a2a4a", tox * 0.25)), sol, tox };
+  }
   if (v === "planetary") {
     const alive = civs.filter(c => !c.extinct).length;
     const lifeScore = planets.length + moons.length * 0.5 + alive * 2 + Math.min(3, ships.length * 0.15);
@@ -8815,8 +8881,8 @@ function spawnQ(type, x, y, vx, vy) {
    scene, and zooming from Planetary down to Macro lands on the
    selected planet's surface. Planets persist on this device only
    (localStorage); server sync of planets is out of scope. */
-const ZOOM_BANDS = ["quantum", "particle", "molecular", "macro", "planetary"];
-const ZOOM_LABELS = { quantum: "Quantum", particle: "Atomic", molecular: "Molecular", macro: "Macro", planetary: "Planetary" };
+const ZOOM_BANDS = ["quantum", "particle", "molecular", "cellular", "macro", "planetary"];
+const ZOOM_LABELS = { quantum: "Quantum", particle: "Atomic", molecular: "Molecular", cellular: "Cellular", macro: "Macro", planetary: "Planetary" };
 /* Pure: slider value to band index, clamped to the ladder. Band
    edges are inclusive: a value rounds to its nearest band. */
 function zoomBandForValue(v) {
@@ -10583,15 +10649,20 @@ function loop(t) {
   fps = fps * 0.92 + (60 / Math.max(rawDt, 0.01)) * 0.08;
   if (!paused) {
     checkAmbient(Math.min(rawDt, 2));
+    stepNavInertia(Math.min(rawDt, 2));
     if (view === "particle") {
       stepParticle(Math.min(rawDt, 2));
       stepQuantumPhenomena(Math.min(rawDt, 2));
       if (storyMode && story.phase === 2 && (frame % 6) === 0) evalAtomStability(Math.min(rawDt, 2) * 6);
     }
     else if (view === "molecular") stepMolecular(Math.min(rawDt, 2));
+    else if (view === "cellular") {
+      stepCellular(Math.min(rawDt, 2));
+      if (storyMode && story.phase === 4 && !(story.cellular && story.cellular.complete)) evalCellularGoal(Math.min(rawDt, 2));
+    }
     else if (view === "macro") {
       stepMacro(Math.min(rawDt, 2));
-      if (storyMode && story.phase === 4) evalWorldGoal(Math.min(rawDt, 2));
+      if (storyMode && story.phase === 4 && story.cellular && story.cellular.complete) evalWorldGoal(Math.min(rawDt, 2));
       if (storyMode && story.phase === 5) evalLifeGoal(Math.min(rawDt, 2));
       if (storyMode && story.phase === 6) evalChainGoal(Math.min(rawDt, 2));
       if (storyMode && story.phase === 7) evalGardenGoal(Math.min(rawDt, 2));
@@ -10609,6 +10680,7 @@ function loop(t) {
   }
   if (view === "particle") drawParticle();
   else if (view === "molecular") drawMolecular();
+  else if (view === "cellular") drawCellular();
   else if (view === "macro") drawMacro();
   else if (view === "planetary") drawPlanetary();
   else if (view === "accelerator") drawAccelerator();
@@ -10620,6 +10692,9 @@ function loop(t) {
       stats.collisions + " collisions - " + stats.annihilations + " annihilations - " + points() + " pts";
     else if (view === "molecular") ui.hud.textContent = atoms.length + " atoms - " + bonds.length + " bonds - " +
       life.moleculesBuilt + " molecules built - " + Math.round(fps) + " fps - " + points() + " pts";
+    else if (view === "cellular") { const pc = playerCell(); ui.hud.textContent = cells.length + " cells - " + cellFood.length + " food - " +
+      (pc ? "your cell: mass " + Math.round(pc.mass) + ", " + cellMeta.evo + " evolution pts - " : "") +
+      Math.round(fps) + " fps - " + points() + " pts"; }
     else if (view === "macro") ui.hud.textContent = bodies.length + " bodies - " + trees.length + " trees - " + creatures.length + " creatures - " +
       "wind " + (windSpeedOf(weather) < 0.08 ? "calm" : (windDirXOf(weather) >= 0 ? "→" : "←")) + " " + windStrengthWord(weather).toLowerCase() + " - " +
       life.bodiesBroken + " broken - " + Math.round(fps) + " fps - " + points() + " pts";
@@ -10678,7 +10753,7 @@ function updateTerrainReadout() {
    black hole its own radius, and the cosmic stamps a fixed
    point-stamp footprint (which widens to an anomaly's scrub
    reach while the pointer is over one). */
-const RING_OVERLAY_IDS = ["bankOverlay", "menuLayer", "welcomeOverlay", "checkpointOverlay", "completeOverlay", "anomalyOverlay"];
+const RING_OVERLAY_IDS = ["bankOverlay", "menuLayer", "welcomeOverlay", "checkpointOverlay", "completeOverlay", "anomalyOverlay", "cellOverlay"];
 function brushRadiusFor(v, item, pWorld) {
   v = v || view;
   item = item || currentItem();
@@ -10694,6 +10769,17 @@ function brushRadiusFor(v, item, pWorld) {
       if (Math.hypot(pWorld.x - sp.x, pWorld.y - sp.y) <= (an.r + 6) * sc) return (an.r + 6) * sc;
     }
   }
+  // The Tool Bank (v20): when a tool other than the Brush is in
+  // hand, the ring is THAT tool's footprint, whatever the bank
+  // item says. Grab and Remove scale with the brush slider, like
+  // the eraser they grew from.
+  const tk = typeof activeTool === "function" ? activeTool(v) : "brush";
+  if (tk === "navigate") return 0;
+  if (tk === "grab") return grabRadius();
+  if (tk === "gust") return gustRadius();
+  if (tk === "remove") return eraseRadius();
+  if (tk === "raiseland" || tk === "lowerland") return TERRAIN_RULES.brushRadius;
+  if (tk === "uproot") return 32;
   if (item.kind === "tool") {
     switch (item.tool) {
       case "eraser": case "breakbonds": case "cosmiceraser": return eraseRadius();
@@ -10725,16 +10811,33 @@ function brushRingState() {
     const o = document.getElementById(id);
     if (o && o.classList && o.classList.contains("open")) return { visible: false };
   }
+  // Navigate in hand (or a pan in flight) means no ring at
+  // all: the hand is the cursor then, and the cursor says so.
+  if (typeof activeTool === "function" && activeTool(view) === "navigate") return { visible: false };
+  if (drag && drag.mode === "pan") return { visible: false };
   const item = currentItem();
   if (!item) return { visible: false };
   const pWorld = screenToWorld(pointerPos, view);
   const rWorld = brushRadiusFor(view, item, pWorld);
   if (!(rWorld > 0)) return { visible: false };
+  // The ring wears the active tool's face (v20): Grab draws
+  // inward ticks, Gust draws chevrons that lean with the drag,
+  // Remove is the dashed red ring, the terrain tools keep their
+  // double ring. With the Brush in hand, nothing changes: the
+  // ring is the bank item's, as it has been since v16.
+  const tk = typeof activeTool === "function" ? activeTool(view) : "brush";
+  let style = brushRingStyleFor(item), color = item.color || "#cfe9ff", tool = item.tool || null;
+  if (tk === "grab") { style = "grab"; color = "#1fe2ff"; tool = "grab"; }
+  else if (tk === "gust") { style = "gust"; color = "#7bf1ff"; tool = "gust"; }
+  else if (tk === "remove") { style = "dash"; color = "#ff5252"; tool = "remove"; }
+  else if (tk === "raiseland" || tk === "lowerland") { style = "double"; tool = tk; }
+  else if (tk === "uproot") { style = "dash"; tool = "uproot"; }
   return {
     visible: true, x: pointerPos.x, y: pointerPos.y,
     r: rWorld * camOf(view).scale, rWorld: rWorld,
-    color: item.color || "#cfe9ff", style: brushRingStyleFor(item),
-    itemId: item.id, tool: item.tool || null
+    color, style,
+    itemId: item.id, tool, activeTool: tk,
+    dragging: !!drag, dragVx: drag ? drag.vx : 0, dragVy: drag ? drag.vy : 0
   };
 }
 function drawBrushRing() {
@@ -10750,6 +10853,32 @@ function drawBrushRing() {
   ctx.stroke();
   if (s.style === "double" && s.r > 6) {
     ctx.beginPath(); ctx.arc(s.x, s.y, s.r - 4.5, 0, Math.PI * 2); ctx.stroke();
+  }
+  if (s.style === "grab" && s.r > 8) {
+    // Inward ticks: four short strokes reaching for the center.
+    ctx.globalAlpha = 0.9;
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI / 2 + Math.PI / 4;
+      ctx.beginPath();
+      ctx.moveTo(s.x + Math.cos(a) * s.r, s.y + Math.sin(a) * s.r);
+      ctx.lineTo(s.x + Math.cos(a) * (s.r - 7), s.y + Math.sin(a) * (s.r - 7));
+      ctx.stroke();
+    }
+  }
+  if (s.style === "gust") {
+    // Chevrons leaning with the drag: while a gust drag runs
+    // they point along it; at rest they point gently right.
+    const sp = Math.hypot(s.dragVx || 0, s.dragVy || 0);
+    const a = s.dragging && sp > 0.2 ? Math.atan2(s.dragVy, s.dragVx) : 0;
+    ctx.globalAlpha = s.dragging ? 0.95 : 0.5;
+    for (let k = -1; k <= 1; k++) {
+      const cxp = s.x + Math.cos(a) * k * 9, cyp = s.y + Math.sin(a) * k * 9;
+      ctx.beginPath();
+      ctx.moveTo(cxp + Math.cos(a + 2.5) * 6, cyp + Math.sin(a + 2.5) * 6);
+      ctx.lineTo(cxp, cyp);
+      ctx.lineTo(cxp + Math.cos(a - 2.5) * 6, cyp + Math.sin(a - 2.5) * 6);
+      ctx.stroke();
+    }
   }
   if (ctx.setLineDash) ctx.setLineDash([]);
   ctx.restore();
@@ -10825,6 +10954,21 @@ function spawnDragAt(p, item, vx, vy, force) {
     if (!force && drag && drag.lastSpawn && Math.hypot(p.x - drag.lastSpawn.x, p.y - drag.lastSpawn.y) < 15) return;
     spawnAtom(item.type, p.x + (Math.random() - 0.5) * 6, p.y + (Math.random() - 0.5) * 6, vx * 0.2, vy * 0.2);
     if (drag) drag.lastSpawn = p;
+  } else if (view === "cellular") {
+    // The living medium's bank (v20): food and toxins lay down
+    // in a thin stream while dragging; a cell is an entity, one
+    // per click, like the Macro creature.
+    if (item.type === "cellspawn") {
+      if (!force) return;
+      spawnCell(p.x, p.y, {});
+      if (drag) drag.lastSpawn = p;
+    } else {
+      if (!force && drag && drag.lastSpawn && Math.hypot(p.x - drag.lastSpawn.x, p.y - drag.lastSpawn.y) < 13) return;
+      if (item.type === "celltoxin") spawnCellToxin(p.x + (cellRand() - 0.5) * 10, p.y + (cellRand() - 0.5) * 10);
+      else spawnCellFood(item.type === "cellprotein" ? "protein" : "plant",
+        p.x + (cellRand() - 0.5) * brushR, p.y + (cellRand() - 0.5) * brushR);
+      if (drag) drag.lastSpawn = p;
+    }
   } else if (item.type === "creature") {
     // A creature is an entity, not a material body: one per click,
     // never sprayed by dragging. Mostly species A; now and then the
@@ -10857,6 +11001,17 @@ canvas.addEventListener("pointerdown", e => {
   // plane loops, so its x wraps into the world.
   const p = screenToWorld(pos(e), view);
   if (view === "macro") p.x = wrapWorldX(p.x);
+  // Drag navigation (v20): the Navigate tool, a held Space, or
+  // the middle button makes this press a pan and nothing else.
+  // No tool fires, nothing is painted; the camera follows the
+  // hand. It works even on a locked ecosphere: watching is
+  // always allowed.
+  if (isPanPointer(e)) {
+    drag = { last: pos(e), vx: 0, vy: 0, t: performance.now(), mode: "pan", lastSpawn: null };
+    canvas.setPointerCapture(e.pointerId);
+    syncNavCursor();
+    return;
+  }
   // A locked ecosphere (v13) takes no touch at all on its surface:
   // no spawning, no tools, no terrain edits. Watching still works.
   if (view === "macro" && macroLockedNow()) { refuseLocked(); return; }
@@ -10889,6 +11044,30 @@ canvas.addEventListener("pointerdown", e => {
       }
       if (!cc || !hitW) { contactArm = null; renderPlanetInfo(); }
     }
+    // The Tool Bank in orbit (v20): Grab takes hold of a seed
+    // or a comet before anything else can claim the press, and
+    // Remove and Scrub are their own drags. The Brush keeps the
+    // classic behavior below.
+    const ptool = activeTool("planetary");
+    if (ptool === "grab") {
+      const g = planetaryGrabStart(p);
+      if (g) {
+        drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "grab-seed", grabKind: g.kind, grabId: g.id, lastSpawn: null };
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
+    if (ptool === "remove") {
+      removeToolAt(p);
+      drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "remove", lastSpawn: null };
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (ptool === "scrub") {
+      drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "drake", lastSpawn: null };
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
     // Drake (v14): a comet under the tap dies before anything
     // else in space is touched.
     if (drakePointerDown(p)) {
@@ -10909,20 +11088,36 @@ canvas.addEventListener("pointerdown", e => {
     canvas.setPointerCapture(e.pointerId);
     return;
   }
-  if (item.kind === "tool" && item.tool === "blackhole") {
+  // The Tool Bank (v20): the hand in use decides what a press
+  // means. With the Brush in hand, everything is exactly as it
+  // was: the bank item drives. Any other tool overrides the
+  // item for as long as it is held.
+  const tool = activeTool();
+  if (tool === "brush" && item.kind === "tool" && item.tool === "blackhole") {
     holes.push({ x: p.x, y: p.y, mass: 160, r: 13 }); life.holesCreated++;
     if (160 > life.maxHoleMass) life.maxHoleMass = 160;
     unlock("event-horizon"); showToast("Black hole placed. Pick another item in the bank when you are done.");
     return;
   }
-  drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: item.kind === "tool" ? item.tool : "spawn", lastSpawn: null };
+  let mode;
+  if (tool === "grab") mode = "grab";
+  else if (tool === "gust") mode = "gust";
+  else if (tool === "remove") mode = "remove";
+  else if (tool === "raiseland" || tool === "lowerland" || tool === "uproot") mode = tool;
+  else mode = item.kind === "tool" ? item.tool : "spawn";
+  drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode, lastSpawn: null, tool };
   canvas.setPointerCapture(e.pointerId);
   if (drag.mode === "eraser") eraseAt(p);
+  else if (drag.mode === "remove") removeToolAt(p);
+  else if (drag.mode === "grab") grabPull(p);
   else if (drag.mode === "breakbonds") breakBondsAt(p);
   else if (drag.mode === "uproot") uprootAt(p);
   else if (drag.mode === "raiseland") editTerrain(p.x, 1, 8);
   else if (drag.mode === "lowerland") editTerrain(p.x, -1, 8);
   else if (drag.mode === "spawn") spawnDragAt(p, item, 0, 0, true);
+  // In the water, a held pointer is also a destination: your
+  // cell swims for it while the press lasts (v20).
+  if (view === "cellular") cellPointer = { x: p.x, y: p.y };
 });
 let pointerPos = null;
 canvas.addEventListener("pointerleave", () => { pointerPos = null; });
@@ -10931,6 +11126,16 @@ canvas.addEventListener("pointermove", e => {
   updateTerrainReadout();
   if (view === "workshop") { workshopPointerMove(pos(e)); return; }
   if (!drag) return;
+  if (drag.mode === "pan") {
+    // The pan runs on screen px, not world points: the hand
+    // moves, the world follows, the fling is measured in the
+    // hand's own units.
+    const sp = pos(e), now2 = performance.now(), dtm2 = Math.max(now2 - drag.t, 1);
+    drag.vx = (sp.x - drag.last.x) / dtm2 * 16; drag.vy = (sp.y - drag.last.y) / dtm2 * 16;
+    panBy(view, sp.x - drag.last.x, sp.y - drag.last.y);
+    drag.last = sp; drag.t = now2;
+    return;
+  }
   const p = screenToWorld(pos(e), view), now = performance.now(), dtm = Math.max(now - drag.t, 1);
   if (view === "macro") {
     p.x = wrapWorldX(p.x);
@@ -10942,23 +11147,38 @@ canvas.addEventListener("pointermove", e => {
     if (Math.abs(p.x - drag.last.x) > ww / 2) p.x += drag.last.x > p.x ? ww : -ww;
   }
   drag.vx = (p.x - drag.last.x) / dtm * 16; drag.vy = (p.y - drag.last.y) / dtm * 16;
+  if (view === "cellular" && drag.mode !== "pan") cellPointer = { x: p.x, y: p.y };
   // Drake (v14): in Planetary view every press-drag also works
   // the sky: it scrubs the anomalies it crosses, and a fast pass
-  // near a comet swats it off its course.
-  if (view === "planetary") drakePointerDrag(p, Math.hypot(p.x - drag.last.x, p.y - drag.last.y));
+  // near a comet swats it off its course. A grabbed seed or a
+  // Remove drag works its own errand instead (v20).
+  if (view === "planetary") {
+    if (drag.mode === "grab-seed") planetaryGrabMove(drag, p);
+    else if (drag.mode === "remove") removeToolAt(p);
+    else drakePointerDrag(p, Math.hypot(p.x - drag.last.x, p.y - drag.last.y));
+  }
   if (drag.mode === "spawn") spawnDragAt(p, currentItem(), drag.vx, drag.vy, false);
+  else if (drag.mode === "grab") grabPull(p);
+  else if (drag.mode === "remove" && view !== "planetary") removeToolAt(p);
   else if (drag.mode === "eraser") eraseAt(p);
   else if (drag.mode === "breakbonds") breakBondsAt(p);
   else if (drag.mode === "uproot") uprootAt(p);
   else if (drag.mode === "raiseland") editTerrain(p.x, 1, 2.5);
   else if (drag.mode === "lowerland") editTerrain(p.x, -1, 2.5);
-  else if (drag.mode === "gust") gustAt(p, drag.vx, drag.vy);
+  else if (drag.mode === "gust") gustToolAt(p, drag.vx, drag.vy);
   else if (drag.mode === "cosmic" && Math.hypot(p.x - drag.last.x, p.y - drag.last.y) > 14) planetaryPointer(p, currentItem());
   drag.last = p; drag.t = now;
 });
 canvas.addEventListener("pointerup", e => {
   if (view === "workshop") { workshopPointerUp(); return; }
   if (!drag) return;
+  // The Tool Bank's release (v20): a grabbed handful keeps the
+  // drag's velocity, and a held seed is thrown onto its course.
+  // A pan keeps a little of its speed too, and settles.
+  if (drag.mode === "pan") { panFling(view, drag.vx, drag.vy); }
+  if (drag.mode === "grab") grabFling(drag.last, drag.vx, drag.vy);
+  if (drag.mode === "grab-seed") planetaryGrabRelease(drag);
+  if (view === "cellular") cellPointer = null;
   if (drag.mode === "seed" && drag.seedId && drag.seedStart) {
     const dx = drag.last.x - drag.seedStart.x, dy = drag.last.y - drag.seedStart.y;
     if (Math.hypot(dx, dy) > 20) {
@@ -10970,6 +11190,7 @@ canvas.addEventListener("pointerup", e => {
     for (let i = 0; i < 6; i++) spawn(currentItem().type, drag.last.x, drag.last.y, drag.vx * (0.5 + Math.random() * 0.4), drag.vy * (0.5 + Math.random() * 0.4));
   }
   drag = null;
+  syncNavCursor();
 });
 /* Camera gestures (v15): the wheel zooms toward the pointer in
    every view (shift+wheel scrolls the Macro plane instead), a
@@ -11136,6 +11357,8 @@ function switchView(v, silent) {
   ui.electroGrp.style.display = v === "particle" ? "" : "none";
   ui.molHud.style.display = v === "molecular" ? "block" : "none";
   syncDensityUI();
+  if (typeof syncToolUI === "function") syncToolUI();
+  if (typeof syncCellUI === "function") syncCellUI();
   buildBankCats(); updateReadout(); closeBank();
   if (!had) seedOpeningScene(v);
   if (v === "molecular") detectAndCount();
@@ -11276,6 +11499,7 @@ ui.clearBtn.addEventListener("click", () => {
   if (view === "quantum") { qparts = []; }
   else if (view === "particle") { particles = []; holes = []; resetQPTransient(); }
   else if (view === "molecular") { atoms = []; bonds = []; countedMol = new Set(); detectAndCount._found = []; ui.molHud.textContent = ""; }
+  else if (view === "cellular") { cells = []; cellFood = []; cellToxins = []; cellMeta = freshCellMeta(); cellPointer = null; }
   else { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; weather = freshWeather(); terrain = freshTerrain(); }
   flashes = []; stats = freshStats(); showToast("Sandbox cleared");
 });
@@ -11805,7 +12029,7 @@ function refreshViewOptions() {
   // too, and Atomic never carries a lock note. In Story the lock
   // note is the discovery gate's face, exactly as built in v11.
   const showQ = storyMode || story.checkpoints >= 1 || story.complete;
-  let opts = [["particle", (storyMode && !atomicUnlocked()) ? "Atomic - locked" : "Atomic"], ["molecular", "Molecular"], ["macro", "Macro"]];
+  let opts = [["particle", (storyMode && !atomicUnlocked()) ? "Atomic - locked" : "Atomic"], ["molecular", "Molecular"], ["cellular", "Cellular"], ["macro", "Macro"]];
   if (showQ || !storyMode) opts.unshift(["quantum", "Quantum"]);
   // Planetary joins the dropdown in Freeplay. Story keeps its locked
   // phase views until the Chain of Life completes: then the dropdown
@@ -11821,15 +12045,26 @@ function clearViewEntities(v) {
   if (v === "quantum") qparts = [];
   else if (v === "particle") { particles = []; holes = []; resetQPTransient(); }
   else if (v === "molecular") { atoms = []; bonds = []; countedMol = new Set(); if (detectAndCount) detectAndCount._found = []; }
+  else if (v === "cellular") { cells = []; cellFood = []; cellToxins = []; cellMeta = freshCellMeta(); cellPointer = null; }
   else if (v === "macro") { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; mutateActive = false; ecoTreeEaten = false; weather = freshWeather(); terrain = freshTerrain(); }
   else if (v === "planetary") { /* planets are removed one by one from the info line, never cleared */ }
   flashes = [];
+}
+/* The view a story phase actually opens in. Phase 4 is two
+   chapters wearing one number: until the Cellular chapter
+   completes, Phase 4 opens in the water, not on the land. Once
+   story.cellular.complete is set, Phase 4 is the Macro chapter
+   it always was. Every other phase opens where PHASE_VIEWS
+   says. */
+function storyPhaseView() {
+  if (story.phase === 4 && !(story.cellular && story.cellular.complete)) return "cellular";
+  return PHASE_VIEWS[story.phase];
 }
 /* Story phase entry: stash the freeplay scene for the phase view, start
    the phase view clean, lock the view switcher to the phase. */
 let storyStash = {};
 function enterStoryPhase() {
-  const v = PHASE_VIEWS[story.phase];
+  const v = storyPhaseView();
   if (!v) return;
   storyMode = true;
   refreshViewOptions();
@@ -11849,7 +12084,10 @@ function enterStoryPhase() {
   el("storyCard").classList.add("on");
   storyAtomTimer = 0; storyWorldTimer = 0;
   updateStoryCard();
-  showToast("Story - Phase " + story.phase + ": " + PHASE_NAMES[story.phase]);
+  showToast("Story - Phase " + story.phase + ": " + (v === "cellular" ? "Cellular" : PHASE_NAMES[story.phase]));
+  // The Cellular chapter (v20): entering Phase 4 in the water
+  // seeds the primordial pool, flavored by Home's own record.
+  if (v === "cellular") seedStoryPool();
   // Continuing a Checkpoint 5 save lands here with the anomaly still
   // owed: the beat plays on entry, in the fresh scene.
   if (story.phase === 5 && story.checkpoints >= 5 && !story.life.anomaly) runAnomaly();
@@ -11903,7 +12141,8 @@ function startStory(snapshot, chapter) {
         life: Object.assign(freshLife5(), snapshot.life || {}),
         sent: Object.assign(freshStory().sent, snapshot.sent || {}),
         drake: Object.assign(freshStory().drake, snapshot.drake || {}),
-        tech: Object.assign(freshStory().tech, snapshot.tech || {}) });
+        tech: Object.assign(freshStory().tech, snapshot.tech || {}),
+        cellular: Object.assign(freshStory().cellular, snapshot.cellular || {}) });
     persistStory();
   }
   if (chapter === "sentience" && story.complete && story.checkpoints === 7 && story.epilogueDone) {
@@ -11962,7 +12201,7 @@ function startStory(snapshot, chapter) {
 function renderStoryScreen() {
   const st = el("storyStatus"), btn = el("storyStartBtn");
   if (!st || !btn) return;
-  if (!story.started) { st.textContent = "Not started yet. Nine phases: Quantum, Atomic, Molecular, Macro, First Life, Chain of Life, Fruits of Life, Sentience, Drake's Equation."; btn.textContent = "Start Story"; }
+  if (!story.started) { st.textContent = "Not started yet. Nine phases: Quantum, Atomic, Molecular, then the Cellular chapter inside the fourth phase, Macro, First Life, Chain of Life, Fruits of Life, Sentience, Drake's Equation."; btn.textContent = "Start Story"; }
   else if (story.complete && story.checkpoints >= 10) { st.textContent = "Story complete. You built a universe from nothing, filled its Chain of Life, saw it whole, taught it to bloom, watched someone look back, and balanced the equation itself. For now. Replay any time."; btn.textContent = "Replay Story"; }
   else if (story.complete && story.checkpoints === 9 && !(story.tech && story.tech.complete)) { st.textContent = "Someone looked back. Before the stars, the workbench: a species must grow curious, bank a wheel, an engine, and power itself, before any civilization can be founded in its name."; btn.textContent = "Continue: The Workshop"; }
   else if (story.complete && story.checkpoints === 9) { st.textContent = "Someone looked back. One last chapter waits among the stars: Drake's Equation. Keep them alive long enough, and the equation balances."; btn.textContent = "Continue: Drake's Equation"; }
@@ -11977,13 +12216,23 @@ function updateStoryCard() {
   const card = el("storyCard");
   if (!card) return;
   const label = el("storyPhaseLabel");
-  if (label) label.textContent = "Story - Phase " + story.phase + ": " + (PHASE_NAMES[story.phase] || "");
+  if (label) label.textContent = "Story - Phase " + story.phase + ": " +
+    (story.phase === 4 && !(story.cellular && story.cellular.complete) ? "Cellular" : (PHASE_NAMES[story.phase] || ""));
   const g = el("storyGoalText");
   if (!g) return;
   const b = story.built, f = x => x ? "1" : "0";
   if (story.phase === 1) g.innerHTML = "Build: Proton (" + f(b.proton) + "/1), Neutron (" + f(b.neutron) + "/1), Hydrogen (" + f(b.hydrogen) + "/1).<br>Drag quarks together slowly, with a gluon close enough to bind them: only a gluon-bound triple counts as a discovery, and discoveries are the only way into the Atomic view.";
   else if (story.phase === 2) g.innerHTML = "Build a stable atom: a nucleus of protons and neutrons, with 2 or more electrons in orbit range.<br>Stability: " + Math.min(storyAtomTimer, 3).toFixed(1) + "s / 3s" + (story.atomName ? "<br>First atom held: " + story.atomName : "");
   else if (story.phase === 3) g.innerHTML = "Build: H2O (" + f(b.water) + "/1), then CO2 (" + f(b.co2) + "/1)." + (b.water ? "<br>Nitrogen is unlocked in the bank." : "");
+  else if (story.phase === 4 && !(story.cellular && story.cellular.complete)) {
+    const pc = typeof playerCell === "function" ? playerCell() : null;
+    const evolved = pc ? cellOrgTotal(pc) - 1 : 0;
+    g.innerHTML = "Cellular: before the world, the cell. Wake, eat, grow, become many.<br>" +
+      "Mass: " + (pc ? Math.round(pc.mass) : 0) + " - Organelles evolved: " + Math.min(Math.max(0, evolved), 2) + "/2 - Daughters bound: " +
+      (pc ? (pc.colony || 0) : 0) + "/" + CELL_RULES.colonyNeed +
+      ".<br>Press and hold on the water to swim. Eat plant matter and protein to grow; every stretch of growth banks evolution points, and the Cell Editor (in the controls) spends them. Divide at mass " + CELL_RULES.divideMass +
+      " and your daughters stay bound: at " + CELL_RULES.colonyNeed + " bound, the colony specializes, and the organism emerges onto the land.";
+  }
   else if (story.phase === 4) g.innerHTML = "Shape a world: bodies " + Math.min(storyWorldInfo.bodies, 25) + "/25, tallest standing stack " + Math.min(storyWorldInfo.stack, 4) + "/4, held " + Math.min(storyWorldTimer, 3).toFixed(1) + "s / 3s.";
   else if (story.phase === 5) {
     const L = story.life;
@@ -14034,9 +14283,1158 @@ function evalDysonGoal(dt) {
   return "dyson";
 }
 
+/* ---------- The Tool Bank (v20) ----------
+   One hand, chosen from one dropdown, in every view. The
+   Particle Bank still decides WHAT the Brush lays down; the
+   Tool dropdown decides what a press and drag DOES. The Brush
+   is the hand the game has always had: with it selected, every
+   pointer behavior is the pre-v20 behavior, bank item and all.
+   Any other tool overrides the bank item while it is held.
+   Choices persist per view, the way scenes do. */
+const TOOL_DEFS = {
+  brush: { name: "Brush" },
+  navigate: { name: "Navigate" },
+  grab: { name: "Grab" },
+  gust: { name: "Gust" },
+  remove: { name: "Remove" },
+  raiseland: { name: "Raise Land" },
+  lowerland: { name: "Lower Land" },
+  uproot: { name: "Uproot" },
+  scrub: { name: "Anomaly Scrub" }
+};
+const TOOL_SIM_VIEWS = ["quantum", "particle", "molecular", "cellular", "macro"];
+function toolsForView(v) {
+  if (v === "macro") return ["brush", "navigate", "grab", "gust", "remove", "raiseland", "lowerland", "uproot"];
+  if (v === "planetary") return ["brush", "navigate", "grab", "remove", "scrub"];
+  if (TOOL_SIM_VIEWS.includes(v)) return ["brush", "navigate", "grab", "gust", "remove"];
+  return ["brush", "navigate"];
+}
+let toolByView = { quantum: "brush", particle: "brush", molecular: "brush", cellular: "brush", macro: "brush", planetary: "brush" };
+function activeTool(v) {
+  const vv = v || view;
+  const t = toolByView[vv] || "brush";
+  return toolsForView(vv).includes(t) ? t : "brush";
+}
+function setTool(v, t) {
+  if (!toolsForView(v).includes(t)) return null;
+  toolByView[v] = t;
+  if (v === view) syncToolUI();
+  return t;
+}
+function cycleTool(v) {
+  const vv = v || view;
+  const list = toolsForView(vv);
+  const i = list.indexOf(activeTool(vv));
+  return setTool(vv, list[(i + 1) % list.length]);
+}
+function syncToolUI() {
+  const sel = document.getElementById("toolSel");
+  if (!sel) return;
+  const list = toolsForView(view);
+  sel.innerHTML = list.map(t => "<option value='" + t + "'>" + TOOL_DEFS[t].name + "</option>").join("");
+  sel.value = activeTool(view);
+  syncNavCursor();
+}
+
+/* The Tool Bank's Gust, dispatched by view (v20): in the small
+   views it shoves that view's own particles; in the water it
+   stirs the medium; in Macro it IS gustAt, the classic gust,
+   which keeps its exact original meaning (and its name) for
+   everything that already calls it. */
+function gustToolAt(p, dvx, dvy) {
+  if (view === "cellular") return gustCellular(p, dvx, dvy);
+  if (view === "quantum" || view === "particle" || view === "molecular") {
+    const R = gustRadius();
+    const list = view === "quantum" ? qparts : view === "particle" ? particles : atoms;
+    let n = 0;
+    for (const e of list) {
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      if (d < R) { const f = (1 - d / R) * 0.09 / Math.sqrt(e.mass || 1); e.vx += dvx * f * 10; e.vy += dvy * f * 10; n++; }
+    }
+    return n;
+  }
+  return gustAt(p, dvx, dvy);
+}
+
+/* Grab: a spring in the hand. While the press lasts, everything
+   in the ring is pulled toward the pointer; on release, the
+   drag's own velocity is handed over, which makes it a fling.
+   In Macro, bodies heavier than GRAB_BODY_MASS are rooted: a
+   hand can haul a cluster or a creature, not a mountain. */
+const GRAB_BODY_MASS = 120;
+function grabRadius() { return parseFloat(ui.brush.value) * 2 + 14; }
+function entityImpulse(e, ix, iy) {
+  if (e.nodes) { for (const n of e.nodes) { n.px -= ix; n.py -= iy; } }
+  else { e.vx = (e.vx || 0) + ix; e.vy = (e.vy || 0) + iy; }
+}
+function grabTargets(v) {
+  switch (v || view) {
+    case "quantum": return qparts;
+    case "particle": return particles;
+    case "molecular": return atoms;
+    case "cellular": return cells.concat(cellFood, cellToxins);
+    case "macro": return bodies;
+    default: return [];
+  }
+}
+function grabPull(p) {
+  if (view === "macro" && macroLockedNow()) return refuseLocked();
+  const R = grabRadius();
+  let n = 0;
+  const pull = e => {
+    const d = Math.hypot(e.x - p.x, e.y - p.y);
+    if (d >= R) return;
+    if (view === "macro" && e.mass > GRAB_BODY_MASS) return;
+    const f = (1 - d / R) * 0.06;
+    entityImpulse(e, (p.x - e.x) * f, (p.y - e.y) * f);
+    n++;
+  };
+  for (const e of grabTargets(view)) pull(e);
+  if (view === "macro") for (const c of creatures) pull(c);
+  return n;
+}
+function grabFling(p, vx, vy) {
+  const R = grabRadius();
+  let n = 0;
+  const fl = e => {
+    const d = Math.hypot(e.x - p.x, e.y - p.y);
+    if (d >= R) return;
+    if (view === "macro" && e.mass > GRAB_BODY_MASS) return;
+    const f = (1 - d / R) * 0.4;
+    entityImpulse(e, vx * f, vy * f);
+    n++;
+  };
+  for (const e of grabTargets(view)) fl(e);
+  if (view === "macro") for (const c of creatures) fl(c);
+  return n;
+}
+
+/* Remove: the eraser, grown into a tool with a conscience. It
+   clears what it touches, but three things are never deleted by
+   hand: the player's own cell, a sentient being, and a world a
+   civilization lives on. Those refusals are said out loud. */
+function removeToolAt(p) {
+  const R = eraseRadius();
+  if (view === "cellular") {
+    const pc = playerCell();
+    if (pc && Math.hypot(pc.x - p.x, pc.y - p.y) <= R + pc.r) {
+      showToast("Your cell cannot be removed. It is the one doing the living here.");
+      return { refused: "player" };
+    }
+    const before = cells.length + cellFood.length + cellToxins.length;
+    cells = cells.filter(c => c.player || Math.hypot(c.x - p.x, c.y - p.y) > R + c.r);
+    cellFood = cellFood.filter(f => Math.hypot(f.x - p.x, f.y - p.y) > R);
+    cellToxins = cellToxins.filter(t => Math.hypot(t.x - p.x, t.y - p.y) > R + t.r * 0.4);
+    return { removed: before - (cells.length + cellFood.length + cellToxins.length) };
+  }
+  if (view === "macro") {
+    const s = creatures.find(c => c.kind === "sentient" && Math.hypot(c.x - p.x, c.y - p.y) <= R + c.r);
+    if (s) { showToast("A sentient being cannot be removed by hand."); return { refused: "sentient" }; }
+    eraseAt(p);
+    return { removed: true };
+  }
+  if (view === "planetary") {
+    const hit = planetAtPoint(p);
+    if (hit && civForPlanet(hit.id)) {
+      showToast(hit.name + " is a civilization's world. It cannot be removed by hand.");
+      return { refused: "civ" };
+    }
+    let n = 0;
+    seeds = seeds.filter(s => { const sp = unitsToStage(s.x, s.y); const keep = Math.hypot(sp.x - p.x, sp.y - p.y) > R; if (!keep) n++; return keep; });
+    comets = comets.filter(c => { const sp = unitsToStage(c.ux, c.uy); const keep = Math.hypot(sp.x - p.x, sp.y - p.y) > R; if (!keep) n++; return keep; });
+    if (n) persistOrbits();
+    return { removed: n };
+  }
+  eraseAt(p);
+  return { removed: true };
+}
+
+/* Grab in orbit: a seed or a comet can be picked up, carried,
+   and thrown. The drag's stage velocity becomes the body's own
+   course on release, converted back into orbit units. */
+function planetaryGrabStart(p) {
+  const R = Math.max(22, grabRadius() * 0.6);
+  for (const c of comets) {
+    const sp = unitsToStage(c.ux, c.uy);
+    if (Math.hypot(sp.x - p.x, sp.y - p.y) <= R) return { kind: "comet", id: c.id };
+  }
+  for (const s of seeds) {
+    const sp = unitsToStage(s.x, s.y);
+    if (Math.hypot(sp.x - p.x, sp.y - p.y) <= R) return { kind: "seed", id: s.id };
+  }
+  return null;
+}
+function grabTargetOf(d) {
+  if (!d) return null;
+  return d.grabKind === "comet" ? comets.find(c => c.id === d.grabId) : seeds.find(s => s.id === d.grabId);
+}
+function planetaryGrabMove(d, p) {
+  const t = grabTargetOf(d);
+  if (!t) return null;
+  const u = stageToUnits(p.x, p.y);
+  if (d.grabKind === "comet") { t.ux = u.x; t.uy = u.y; }
+  else { t.x = u.x; t.y = u.y; }
+  return t;
+}
+function planetaryGrabRelease(d) {
+  const t = grabTargetOf(d);
+  if (!t) return null;
+  const sc = orbitScale(W, H) || 1;
+  t.vx = (d.vx || 0) / sc * 0.055;
+  t.vy = (d.vy || 0) / sc * 0.055;
+  if (d.grabKind === "seed") persistOrbits();
+  return t;
+}
+
+/* ---------- Cellular view (v20) ----------
+   A living medium between the molecules and the world: slow
+   seeded currents, drifting food, toxin clouds, and cells. A
+   cell is a soft body in the XPBD style: a ring of membrane
+   nodes integrated with Verlet steps, held together by
+   constraints PROJECTED directly each iteration (ring edge
+   lengths, then enclosed area as pressure), never by spring
+   forces balanced against a timestep. The cell's logical body
+   (mass, energy, health, organelles) rides on the ring's
+   centroid; mass sets the ring's target radius and area.
+   All randomness in this system runs on one seeded stream per
+   scene (cellRand below, the game's FNV + mulberry algorithm,
+   the same one the Drake system uses), so a scene's life is
+   reproducible from its seed. */
+const CELL_RULES = {
+  maxCells: 26, maxFood: 160, maxToxins: 30,
+  startMass: 10, minMass: 4,
+  divideMass: 42, divideEnergy: 52,
+  multiMass: 34,        // story: a division at or above this mass binds its daughters
+  colonyNeed: 4,        // bound daughters that make a colony, and then an organism
+  biteRatio: 1.3,       // mass ratio at which a cell can bite a smaller one
+  jawRatio: 2.4,        // with a jaw, prey up to this multiple of the biter can be bitten
+  evoStep: 14,          // mass gained by eating, per evolution point banked
+  senseR: 200,
+  foodTarget: 84, toxinTarget: 7,
+  nodes: 10,            // membrane nodes per cell
+  solveIters: 3,        // XPBD projection passes per step
+  toxinDps: 5.0
+};
+function cellSeedState(seed) {
+  const s = "cell:" + seed;
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h | 0;
+}
+function freshCellMeta(seed) {
+  const sd = typeof seed === "number" ? seed : Math.floor(Math.random() * 1e9);
+  return { evo: 0, evoProgress: 0, evolved: 0, respawnT: 0, seeded: false,
+           flowSeed: sd, rng: cellSeedState(sd), gustX: 0, gustY: 0, flavor: null, ambientT: 0 };
+}
+/* The scene's seeded stream: FNV-seeded mulberry, the Drake
+   system's algorithm, carried as state so a scene replays. */
+function cellRand() {
+  let a = (cellMeta.rng = (cellMeta.rng + 0x6D2B79F5) | 0);
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+/* The medium's slow currents: a fixed field per scene seed,
+   plus whatever gust the player's hand has stirred into it. */
+function cellFlowAt(x, y) {
+  const s = cellMeta.flowSeed * 0.001;
+  return {
+    x: (Math.sin(y * 0.011 + s) + Math.sin((x + y) * 0.005 + s * 1.7)) * 0.011 + cellMeta.gustX,
+    y: (Math.cos(x * 0.009 + s * 0.6) + Math.sin((y - x) * 0.004 + s)) * 0.011 + cellMeta.gustY
+  };
+}
+
+/* Organelles: bought with evolution points in the Cell Editor,
+   worn on the body, and read by every system the cell touches.
+   Diet is not chosen; it EMERGES from the build. */
+const ORGANELLES = [
+  { id: "flagellum", name: "Flagellum", cost: 2, blurb: "Swim speed, plainly." },
+  { id: "cilia", name: "Cilia", cost: 1, blurb: "Steering, and a feeding current that pulls food in." },
+  { id: "chloroplast", name: "Chloroplast", cost: 2, blurb: "Photosynthesis: under a high Sol, the light itself is food." },
+  { id: "mitochondria", name: "Mitochondria", cost: 2, blurb: "Food converts better, and the burn runs slower." },
+  { id: "spike", name: "Spike", cost: 2, blurb: "Wounds whatever crowds you or bites you." },
+  { id: "jaw", name: "Jaw", cost: 3, blurb: "Bite chunks from prey, even prey larger than you." },
+  { id: "vacuole", name: "Vacuole", cost: 1, blurb: "Storage: a deep buffer to burn through before starvation bites." },
+  { id: "membrane", name: "Tough Membrane", cost: 2, blurb: "Resistance against teeth, spikes, and toxins." }
+];
+const ORGANELLE_BY_ID = {};
+for (const o of ORGANELLES) ORGANELLE_BY_ID[o.id] = o;
+const ORG_CAP = 4;
+function freshOrg() { return { flagellum: 0, cilia: 0, chloroplast: 0, mitochondria: 0, spike: 0, jaw: 0, vacuole: 0, membrane: 0 }; }
+function cellOrgTotal(c) { let n = 0; for (const o of ORGANELLES) n += (c.org && c.org[o.id]) || 0; return n; }
+function cellRadius(mass) { return 6 + Math.sqrt(Math.max(1, mass)) * 1.9; }
+function cellDiet(c) {
+  const carn = (c.org.jaw || 0) * 2 + (c.org.spike || 0);
+  const herb = (c.org.chloroplast || 0) * 2 + (c.org.cilia || 0);
+  if (carn > herb + 1) return "carnivore";
+  if (herb > carn + 1) return "herbivore";
+  return "omnivore";
+}
+/* Pure: what a cell's build makes of it. Every number here is a
+   tuning choice the tests measure. */
+function cellStats(c) {
+  const o = c.org || freshOrg();
+  return {
+    speed: 26 * (1 + 0.4 * (o.flagellum || 0)),          // swim acceleration scale
+    feedR: 26 + (o.cilia || 0) * 9,                      // feeding current reach past the membrane
+    feedPull: (o.cilia || 0) * 14,                       // feeding current strength
+    photo: o.chloroplast || 0,                           // photosynthesis rate scale
+    eff: 1 + 0.3 * (o.mitochondria || 0),                // food and energy conversion
+    drain: Math.max(0.45, 1 - 0.16 * (o.mitochondria || 0)),  // metabolic burn multiplier
+    bite: 2.2 + (o.jaw || 0) * 2.6,                      // mass per bite
+    spike: (o.spike || 0) * 1.6,                         // contact damage scale
+    storage: 30 + (o.vacuole || 0) * 25,                 // energy debt buffer before health burns
+    resist: Math.min(0.75, (o.membrane || 0) * 0.22),    // fraction of damage shrugged off
+    diet: cellDiet(c)
+  };
+}
+function makeCell(x, y, opts) {
+  opts = opts || {};
+  const mass = opts.mass || CELL_RULES.startMass;
+  const r = cellRadius(mass);
+  const N = CELL_RULES.nodes, nodes = [];
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const nx = x + Math.cos(a) * r, ny = y + Math.sin(a) * r;
+    nodes.push({ x: nx, y: ny, px: nx, py: ny });
+  }
+  return { id: "cell" + (cellSeq++) + "-" + cellRand().toFixed(6),
+    x, y, vx: 0, vy: 0, mass, r,
+    energy: opts.energy != null ? opts.energy : 70, health: 100,
+    org: opts.org || freshOrg(), hue: opts.hue != null ? opts.hue : 90 + cellRand() * 120,
+    player: !!opts.player, bound: !!opts.bound, colony: 0, parentId: null, slot: 0,
+    seed: cellRand() * 6.28, heading: cellRand() * 6.28, wanderT: 0,
+    divideCool: 120, biteCool: 0, age: 0, nodes };
+}
+function spawnCell(x, y, opts) {
+  if (cells.length >= CELL_RULES.maxCells) return null;
+  const c = makeCell(x, y, opts);
+  cells.push(c);
+  return c;
+}
+function playerCell() { return cells.find(c => c.player) || null; }
+function rollCellOrg(archetype) {
+  const org = freshOrg();
+  const kind = archetype || (cellRand() < 0.4 ? "herbivore" : cellRand() < 0.62 ? "carnivore" : "omnivore");
+  if (kind === "herbivore") { org.chloroplast = 1 + Math.floor(cellRand() * 2); org.cilia = 1; if (cellRand() < 0.4) org.membrane = 1; }
+  else if (kind === "carnivore") { org.jaw = 1; org.flagellum = 1; if (cellRand() < 0.5) org.spike = 1; }
+  else { org.cilia = 1; if (cellRand() < 0.5) org.flagellum = 1; if (cellRand() < 0.4) org.mitochondria = 1; }
+  return org;
+}
+function spawnCellFood(kind, x, y) {
+  if (cellFood.length >= CELL_RULES.maxFood) cellFood.splice(0, cellFood.length - CELL_RULES.maxFood + 1);
+  const f = { id: "food" + (cellSeq++) + "-" + cellRand().toFixed(6), kind, x, y,
+    vx: (cellRand() - 0.5) * 0.2, vy: (cellRand() - 0.5) * 0.2,
+    r: kind === "protein" ? 3.4 : 3, value: kind === "protein" ? 3.4 : 2.2,
+    color: kind === "protein" ? "#e0a35e" : "#57d977" };
+  cellFood.push(f);
+  return f;
+}
+function spawnCellToxin(x, y) {
+  if (cellToxins.length >= CELL_RULES.maxToxins) cellToxins.splice(0, cellToxins.length - CELL_RULES.maxToxins + 1);
+  const t = { id: "toxin" + (cellSeq++) + "-" + cellRand().toFixed(6), x, y, vx: 0, vy: 0,
+    r: 16 + cellRand() * 16, strength: 0.7 + cellRand() * 0.6, age: 0 };
+  cellToxins.push(t);
+  return t;
+}
+/* A pond, seeded: your cell at the heart of it, an AI ecosystem
+   around it, food on the currents, a little poison at the
+   edges. The Story pool is the same pond, quieter, and flavored
+   by Home's own water and heat. */
+function seedCellPond(storyPool) {
+  cells = []; cellFood = []; cellToxins = [];
+  cellMeta = freshCellMeta(cellMeta.flowSeed);
+  cellMeta.seeded = true;
+  const cx = W / 2, cy = H / 2;
+  const pc = spawnCell(cx, cy, { player: true, org: Object.assign(freshOrg(), { cilia: 1 }) });
+  const aiN = storyPool ? 6 : 9;
+  for (let i = 0; i < aiN; i++) {
+    const a = (i / aiN) * 6.28 + cellRand();
+    const d = 90 + cellRand() * Math.min(W, H) * 0.32;
+    spawnCell(cx + Math.cos(a) * d, cy + Math.sin(a) * d, { org: rollCellOrg(), mass: 8 + cellRand() * 16 });
+  }
+  for (let i = 0; i < 90; i++) spawnCellFood(cellRand() < 0.62 ? "plant" : "protein", cellRand() * W, cellRand() * H);
+  const toxN = storyPool ? 3 : 6;
+  for (let i = 0; i < toxN; i++) spawnCellToxin(cellRand() * W, cellRand() * H);
+  return pc;
+}
+function seedStoryPool() {
+  const home = (typeof planets !== "undefined" && planets.length) ? planets[0] : null;
+  const pc = seedCellPond(true);
+  cellMeta.flavor = home ? { water: home.water, heat: home.heat, hue: home.hue } : null;
+  showToast("You are a single cell in the primordial pool of " + (home ? home.name : "Home") + ". Eat. Grow. Become many.");
+  return pc;
+}
+function resetCellForTest(seed) {
+  cells = []; cellFood = []; cellToxins = [];
+  cellMeta = freshCellMeta(typeof seed === "number" ? seed : 1234567);
+  cellMeta.seeded = true;
+  cellPointer = null;
+  return cellMeta;
+}
+
+/* XPBD membrane: integrate the ring under steering and flow,
+   then project the constraints. Edge lengths first, then the
+   enclosed area (the cell's pressure), a few passes; the
+   logical body is read back off the ring's centroid. */
+function stepCellBody(c, dt, ax, ay) {
+  const damp = Math.pow(0.90, dt);
+  for (const n of c.nodes) {
+    const vx = (n.x - n.px) * damp, vy = (n.y - n.py) * damp;
+    n.px = n.x; n.py = n.y;
+    const f = cellFlowAt(n.x, n.y);
+    n.x += vx + (ax + f.x) * dt;
+    n.y += vy + (ay + f.y) * dt;
+  }
+  solveCellMembrane(c);
+}
+function solveCellMembrane(c) {
+  const N = c.nodes;
+  const targetR = cellRadius(c.mass);
+  const chord = 2 * targetR * Math.sin(Math.PI / N.length);
+  for (let it = 0; it < CELL_RULES.solveIters; it++) {
+    for (let i = 0; i < N.length; i++) {
+      const a = N[i], b = N[(i + 1) % N.length];
+      let dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.hypot(dx, dy) || 0.001;
+      const diff = (d - chord) / d * 0.5;
+      dx *= diff; dy *= diff;
+      a.x += dx; a.y += dy; b.x -= dx; b.y -= dy;
+    }
+    let cx = 0, cy = 0;
+    for (const n of N) { cx += n.x; cy += n.y; }
+    cx /= N.length; cy /= N.length;
+    let area = 0;
+    for (let i = 0; i < N.length; i++) {
+      const a = N[i], b = N[(i + 1) % N.length];
+      area += a.x * b.y - b.x * a.y;
+    }
+    area = Math.abs(area) / 2;
+    const target = Math.PI * targetR * targetR;
+    if (area > 1) {
+      const s = 1 + (Math.sqrt(target / area) - 1) * 0.5;
+      for (const n of N) { n.x = cx + (n.x - cx) * s; n.y = cy + (n.y - cy) * s; }
+    }
+  }
+  for (const n of c.nodes) {
+    if (n.x < 4) n.x = 4; if (n.x > W - 4) n.x = W - 4;
+    if (n.y < 4) n.y = 4; if (n.y > H - 4) n.y = H - 4;
+  }
+  let cx = 0, cy = 0, vx = 0, vy = 0;
+  for (const n of c.nodes) { cx += n.x; cy += n.y; vx += n.x - n.px; vy += n.y - n.py; }
+  c.x = cx / N.length; c.y = cy / N.length;
+  c.vx = vx / N.length; c.vy = vy / N.length;
+  c.r = targetR;
+  if (Math.hypot(c.vx, c.vy) > 0.05) c.heading = Math.atan2(c.vy, c.vx);
+}
+function rebuildCellNodes(c) {
+  const N = CELL_RULES.nodes, r = cellRadius(c.mass);
+  c.nodes = [];
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const nx = c.x + Math.cos(a) * r, ny = c.y + Math.sin(a) * r;
+    c.nodes.push({ x: nx, y: ny, px: nx - c.vx, py: ny - c.vy });
+  }
+  c.r = r;
+}
+function translateCell(c, dx, dy) {
+  for (const n of c.nodes) { n.x += dx; n.y += dy; n.px += dx; n.py += dy; }
+  c.x += dx; c.y += dy;
+}
+
+/* Eating is where mass comes from, and for the player's cell
+   it is also where evolution points come from: every evoStep
+   of mass gained banks a point. */
+function gainCellMass(c, amt) {
+  if (!(amt > 0)) return;
+  c.mass += amt;
+  c.r = cellRadius(c.mass);
+  if (c.player) {
+    cellMeta.evoProgress += amt;
+    while (cellMeta.evoProgress >= CELL_RULES.evoStep) { cellMeta.evoProgress -= CELL_RULES.evoStep; cellMeta.evo++; }
+  }
+}
+function cellConsumeFood(c, f) {
+  const st = cellStats(c);
+  gainCellMass(c, f.value * 0.55 * st.eff);
+  c.energy = Math.min(100, c.energy + (f.kind === "protein" ? 13 : 9) * st.eff);
+}
+/* The AI mind, such as it is: flee what can eat you and what
+   can poison you; otherwise hunt or graze by the diet your
+   build gave you; otherwise wander the currents. One mercy of
+   the medium: nothing here hunts the player's cell on purpose,
+   though teeth still answer teeth on contact. */
+function thinkCell(c, dt) {
+  const st = cellStats(c);
+  const accel = st.speed * 0.0019;
+  let threat = null, threatD = 1e9;
+  for (const o of cells) {
+    if (o === c || o.bound) continue;
+    const d = Math.hypot(o.x - c.x, o.y - c.y);
+    if (d < CELL_RULES.senseR && o.mass > c.mass * CELL_RULES.biteRatio && cellStats(o).diet !== "herbivore" && d < threatD) { threat = o; threatD = d; }
+  }
+  for (const t of cellToxins) {
+    const d = Math.hypot(t.x - c.x, t.y - c.y) - t.r;
+    if (d < 60 && d < threatD) { threat = t; threatD = d; }
+  }
+  if (threat) {
+    const d = Math.max(8, Math.hypot(c.x - threat.x, c.y - threat.y));
+    return { ax: (c.x - threat.x) / d * accel * 1.35, ay: (c.y - threat.y) / d * accel * 1.35 };
+  }
+  let target = null, bestD = CELL_RULES.senseR;
+  if (st.diet !== "herbivore") {
+    for (const o of cells) {
+      if (o === c || o.bound || o.player) continue;
+      const d = Math.hypot(o.x - c.x, o.y - c.y);
+      if (d < bestD && (c.mass >= o.mass * CELL_RULES.biteRatio || (st.bite > 2.2 && c.mass >= o.mass / CELL_RULES.jawRatio))) { target = o; bestD = d; }
+    }
+  }
+  if (!target) {
+    for (const f of cellFood) {
+      if (st.diet === "carnivore" && f.kind === "plant") continue;
+      const d = Math.hypot(f.x - c.x, f.y - c.y);
+      if (d < bestD) { target = f; bestD = d; }
+    }
+  }
+  if (target) {
+    const d = Math.max(4, Math.hypot(target.x - c.x, target.y - c.y));
+    return { ax: (target.x - c.x) / d * accel, ay: (target.y - c.y) / d * accel };
+  }
+  c.wanderT -= dt;
+  if (c.wanderT <= 0) { c.wanderT = 90 + cellRand() * 160; c.heading = cellRand() * 6.28; }
+  return { ax: Math.cos(c.heading) * accel * 0.4, ay: Math.sin(c.heading) * accel * 0.4 };
+}
+function cellBite(att, def) {
+  if (att.biteCool > 0 || def.bound) return 0;
+  const st = cellStats(att), dst = cellStats(def);
+  if (st.diet === "herbivore" && !(att.org.jaw > 0)) return 0;
+  const ratio = att.mass / Math.max(1, def.mass);
+  const engulf = ratio >= CELL_RULES.biteRatio;
+  const jawBite = (att.org.jaw || 0) > 0 && ratio >= 1 / CELL_RULES.jawRatio && ratio < CELL_RULES.biteRatio;
+  if (!engulf && !jawBite) return 0;
+  const chunk = Math.min(st.bite * (engulf ? 1 : 0.55), Math.max(0, def.mass - CELL_RULES.minMass * 0.5));
+  if (chunk <= 0) return 0;
+  def.mass -= chunk;
+  def.r = cellRadius(def.mass);
+  def.health -= chunk * 1.4 * (1 - dst.resist);
+  att.biteCool = 26;
+  gainCellMass(att, chunk * 0.7);
+  att.energy = Math.min(100, att.energy + chunk * 0.9 * st.eff);
+  if (dst.spike > 0) att.health -= dst.spike * chunk * 0.35 * (1 - st.resist);
+  return chunk;
+}
+function divideCell(c) {
+  if (cells.length >= CELL_RULES.maxCells) return null;
+  const half = c.mass * 0.47;
+  c.mass = half;
+  c.energy *= 0.85;
+  const orgA = freshOrg(), orgB = freshOrg();
+  for (const o of ORGANELLES) { const n = (c.org && c.org[o.id]) || 0; orgB[o.id] = Math.floor(n / 2); orgA[o.id] = n - orgB[o.id]; }
+  c.org = orgA;
+  const a = cellRand() * 6.28;
+  const d = makeCell(c.x + Math.cos(a) * c.r * 1.5, c.y + Math.sin(a) * c.r * 1.5,
+    { mass: half, org: orgB, hue: c.hue, energy: c.energy * 0.8 });
+  d.divideCool = 240;
+  c.divideCool = 240;
+  cells.push(d);
+  rebuildCellNodes(c);
+  return d;
+}
+/* The Story division: at the multicellular threshold the
+   daughters do not swim away. They stay, bound to the parent,
+   and the count of them is the colony. */
+function bindDaughters(c) {
+  c.mass *= 0.78;
+  c.colony = (c.colony || 0) + 2;
+  c.divideCool = 200;
+  for (let k = 0; k < 2; k++) {
+    const d = spawnCell(c.x + (cellRand() - 0.5) * c.r, c.y + (cellRand() - 0.5) * c.r,
+      { mass: 6, org: freshOrg(), hue: c.hue, bound: true });
+    if (d) { d.parentId = c.id; d.slot = (c.colony - 2) + k; }
+  }
+  rebuildCellNodes(c);
+  showToast("Division, and the daughters stay. The colony is " + c.colony + " strong.");
+  return c.colony;
+}
+function killCell(c) {
+  const i = cells.indexOf(c);
+  if (i === -1) return;
+  cells.splice(i, 1);
+  // What a cell was becomes what the water eats next.
+  const bits = 3 + Math.floor(c.mass / 9);
+  for (let k = 0; k < bits; k++) {
+    const a = cellRand() * 6.28, d = cellRand() * c.r;
+    spawnCellFood(k % 3 === 2 && (c.org && c.org.chloroplast > 0) ? "plant" : "protein",
+      c.x + Math.cos(a) * d, c.y + Math.sin(a) * d);
+  }
+  flashes.push({ x: c.x, y: c.y, r: c.r + 4, life: 0.9 });
+  for (const o of cells) if (o.bound && o.parentId === c.id) { o.bound = false; o.parentId = null; }
+  if (c.player) {
+    cellMeta.respawnT = 150;
+    showToast("Your cell bursts. The water keeps your points; a new cell is already budding.");
+  }
+}
+function stepOneCell(c, dt) {
+  const st = cellStats(c);
+  c.age += dt;
+  if (c.divideCool > 0) c.divideCool -= dt;
+  if (c.biteCool > 0) c.biteCool -= dt;
+  let ax = 0, ay = 0;
+  if (c.bound) {
+    const parent = cells.find(o => o.id === c.parentId);
+    if (!parent) { c.bound = false; c.parentId = null; }
+    else {
+      const slot = (c.slot || 0) * 2.4 + frame * 0.004;
+      ax = (parent.x + Math.cos(slot) * (parent.r + c.r * 0.7) - c.x) * 0.004;
+      ay = (parent.y + Math.sin(slot) * (parent.r + c.r * 0.7) - c.y) * 0.004;
+    }
+  } else if (c.player) {
+    if (cellPointer) {
+      const dx = cellPointer.x - c.x, dy = cellPointer.y - c.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 6) { const s = st.speed * 0.0019; ax = dx / d * s; ay = dy / d * s; }
+    }
+  } else {
+    const a = thinkCell(c, dt);
+    ax = a.ax; ay = a.ay;
+  }
+  stepCellBody(c, dt, ax, ay);
+  if (c.bound) return;
+  // The feeding current, then the meal itself.
+  for (const f of [...cellFood]) {
+    const d = Math.hypot(f.x - c.x, f.y - c.y);
+    if (d < c.r + f.r + 2) { cellConsumeFood(c, f); cellFood.splice(cellFood.indexOf(f), 1); }
+    else if (st.feedPull > 0 && d > 1 && d < c.r + st.feedR) {
+      const pull = st.feedPull * 0.0035 * (1 - d / (c.r + st.feedR)) * dt;
+      f.vx += (c.x - f.x) / d * pull; f.vy += (c.y - f.y) / d * pull;
+    }
+  }
+  // Photosynthesis: only under a real sun.
+  const sol = getSol();
+  if (st.photo > 0 && sol > 30) {
+    const g = st.photo * (sol - 30) / 70;
+    c.energy = Math.min(100, c.energy + g * 0.06 * dt);
+    gainCellMass(c, g * 0.006 * dt);
+  }
+  // The burn: moving costs, size costs, mitochondria forgive.
+  const speedRatio = Math.min(1, Math.hypot(c.vx, c.vy) / 0.9);
+  c.energy -= (0.030 + speedRatio * 0.035 + c.mass * 0.0003) * st.drain * dt;
+  if (c.energy < -st.storage) { c.energy = -st.storage; c.health -= 0.30 * dt; }
+  else if (c.energy > 40 && c.health < 100) c.health = Math.min(100, c.health + 0.10 * dt);
+  // Toxin clouds burn whatever membrane sits in them.
+  for (const t of cellToxins) {
+    const d = Math.hypot(t.x - c.x, t.y - c.y);
+    const reach = t.r + c.r * 0.5;
+    if (d < reach) c.health -= CELL_RULES.toxinDps * t.strength * (1 - d / reach) * (1 - st.resist) * 0.055 * dt;
+  }
+  // Division, free or bound by the story being told.
+  if (c.mass >= CELL_RULES.divideMass && c.energy >= CELL_RULES.divideEnergy && c.divideCool <= 0) {
+    if (c.player && storyMode && story.phase === 4 && !(story.cellular && story.cellular.complete)) bindDaughters(c);
+    else divideCell(c);
+  }
+}
+function stepCellPairs(dt) {
+  for (let i = 0; i < cells.length; i++) {
+    const a = cells[i];
+    for (let j = i + 1; j < cells.length; j++) {
+      const b = cells[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.hypot(dx, dy) || 0.01;
+      const minD = (a.r + b.r) * 0.82;
+      if (d < minD) {
+        // Soft bodies press apart; the lighter cell gives more.
+        const push = minD - d, ux = dx / d, uy = dy / d;
+        const wa = b.mass / (a.mass + b.mass), wb = a.mass / (a.mass + b.mass);
+        translateCell(a, -ux * push * wa, -uy * push * wa);
+        translateCell(b, ux * push * wb, uy * push * wb);
+      }
+      if (d < a.r + b.r) {
+        cellBite(a, b); cellBite(b, a);
+        const sa = cellStats(a), sb = cellStats(b);
+        if (sa.spike > 0 && !b.bound) b.health -= sa.spike * 0.045 * dt * (1 - sb.resist);
+        if (sb.spike > 0 && !a.bound) a.health -= sb.spike * 0.045 * dt * (1 - sa.resist);
+      }
+    }
+  }
+}
+function wrapCellPoint(e) {
+  if (e.x < -10) e.x = W + 10; if (e.x > W + 10) e.x = -10;
+  if (e.y < -10) e.y = H + 10; if (e.y > H + 10) e.y = -10;
+}
+function stepCellular(dt) {
+  const ts = parseFloat(ui.timescale.value) || 1;
+  dt = dt * ts;
+  cellMeta.gustX *= Math.pow(0.94, dt); cellMeta.gustY *= Math.pow(0.94, dt);
+  cellMeta.ambientT -= dt;
+  if (cellMeta.ambientT <= 0) {
+    cellMeta.ambientT = 26;
+    if (cellFood.length < CELL_RULES.foodTarget) spawnCellFood(cellRand() < 0.62 ? "plant" : "protein", cellRand() * W, cellRand() * H);
+    if (cellToxins.length < CELL_RULES.toxinTarget) spawnCellToxin(cellRand() * W, cellRand() * H);
+  }
+  for (const f of cellFood) {
+    const fl = cellFlowAt(f.x, f.y);
+    f.vx = f.vx * 0.96 + fl.x * 2.2; f.vy = f.vy * 0.96 + fl.y * 2.2;
+    f.x += f.vx * dt; f.y += f.vy * dt;
+    wrapCellPoint(f);
+  }
+  for (const t of cellToxins) {
+    const fl = cellFlowAt(t.x, t.y);
+    t.x += fl.x * 1.4 * dt; t.y += fl.y * 1.4 * dt;
+    t.age += dt;
+    wrapCellPoint(t);
+  }
+  cellToxins = cellToxins.filter(t => t.age < 5400);
+  // Death is a pause here, never an ending: the water buds a
+  // fresh cell for the player, points and all.
+  if (!playerCell() && cellMeta.seeded) {
+    if (cellMeta.respawnT > 0) cellMeta.respawnT -= dt;
+    if (cellMeta.respawnT <= 0) {
+      spawnCell(W / 2 + (cellRand() - 0.5) * 160, H / 2 + (cellRand() - 0.5) * 160,
+        { player: true, org: Object.assign(freshOrg(), { cilia: 1 }) });
+    }
+  }
+  for (const c of [...cells]) stepOneCell(c, dt);
+  stepCellPairs(dt);
+  for (const c of [...cells]) if (c.health <= 0 || c.mass < CELL_RULES.minMass) killCell(c);
+}
+/* Test and editor steering: hold a destination for your cell. */
+function steerPlayerCell(p, dt) {
+  const pc = playerCell();
+  if (!pc) return null;
+  cellPointer = { x: p.x, y: p.y };
+  stepOneCell(pc, dt || 1);
+  return pc;
+}
+/* Gust in the water pushes the medium itself: the flow field
+   gains a current that decays, and everything floating answers. */
+function gustCellular(p, dvx, dvy) {
+  const R = gustRadius();
+  cellMeta.gustX = Math.max(-0.05, Math.min(0.05, cellMeta.gustX + dvx * 0.004));
+  cellMeta.gustY = Math.max(-0.05, Math.min(0.05, cellMeta.gustY + dvy * 0.004));
+  for (const c of cells) {
+    const d = Math.hypot(c.x - p.x, c.y - p.y);
+    if (d < R) { const f = (1 - d / R) * 0.09 / Math.sqrt(c.mass || 1); entityImpulse(c, dvx * f * 10, dvy * f * 10); }
+  }
+  for (const f of cellFood) {
+    const d = Math.hypot(f.x - p.x, f.y - p.y);
+    if (d < R) { const k = (1 - d / R) * 0.09; f.vx += dvx * k; f.vy += dvy * k; }
+  }
+  return { gustX: cellMeta.gustX, gustY: cellMeta.gustY };
+}
+
+/* ---------- The Cell Editor ----------
+   An overlay of one's own, like the Workshop and the
+   Accelerator: the player's cell, taken apart on the page, and
+   evolution points spent on the parts. Removal is free and
+   unrefunded; what was evolved stays evolved on the record. */
+function syncCellUI() {
+  const grp = document.getElementById("cellEditorGrp");
+  if (grp) grp.style.display = view === "cellular" ? "" : "none";
+  if (view !== "cellular") closeCellEditor();
+}
+function openCellEditor() {
+  if (view !== "cellular") return;
+  const ov = document.getElementById("cellOverlay");
+  if (ov) ov.classList.add("open");
+  renderCellEditor();
+}
+function closeCellEditor() {
+  const ov = document.getElementById("cellOverlay");
+  if (ov) ov.classList.remove("open");
+}
+function addOrganelle(id) {
+  const pc = playerCell();
+  const def = ORGANELLE_BY_ID[id];
+  if (!pc || !def) return { ok: false, reason: "No living cell to evolve." };
+  if ((pc.org[id] || 0) >= ORG_CAP) return { ok: false, reason: def.name + " is at its most." };
+  if (cellMeta.evo < def.cost) return { ok: false, reason: "Not enough evolution points. Eat, grow, and the points come." };
+  cellMeta.evo -= def.cost;
+  pc.org[id] = (pc.org[id] || 0) + 1;
+  cellMeta.evolved++;
+  renderCellEditor();
+  return { ok: true, count: pc.org[id] };
+}
+function removeOrganelle(id) {
+  const pc = playerCell();
+  const def = ORGANELLE_BY_ID[id];
+  if (!pc || !def || !(pc.org[id] > 0)) return { ok: false };
+  pc.org[id]--;
+  renderCellEditor();
+  return { ok: true, count: pc.org[id] };
+}
+function cellEditorHTML() {
+  const pc = playerCell();
+  if (!pc) return "<p style='color:var(--muted);font-size:13px'>No living cell right now. The water will bud another; your points are kept.</p>";
+  const st = cellStats(pc);
+  let h = "<p style='color:var(--muted);font-size:13px;margin:0 0 6px'>Evolution points: <b style='color:var(--gold)'>" + cellMeta.evo +
+    "</b> - Mass " + Math.round(pc.mass) + " - Diet: " + st.diet + " - Swim " + Math.round(st.speed) + "</p>";
+  for (const o of ORGANELLES) {
+    const n = pc.org[o.id] || 0;
+    h += "<div class='cell-row'><span class='cr-name'>" + o.name + "</span><span class='cr-blurb'>" + o.blurb + "</span>" +
+      "<span class='cr-count'>x" + n + " - " + o.cost + " pt</span>" +
+      "<button type='button' data-org-add='" + o.id + "'>+</button><button type='button' data-org-remove='" + o.id + "'>-</button></div>";
+  }
+  return h;
+}
+function renderCellEditor() {
+  const box = document.getElementById("cellOrgans");
+  if (box) box.innerHTML = cellEditorHTML();
+  const info = document.getElementById("cellInfo");
+  if (info) info.textContent = playerCell()
+    ? "Your cell, taken apart on the page. What you bolt on, it becomes. Removal is free; the points are not refunded."
+    : "No living cell right now.";
+}
+
+/* ---------- The Cellular chapter's end, and its legacy ----------
+   Emergence is recorded inside story.cellular: no checkpoint
+   of its own, no renumbering. The legacy is what the water
+   taught the organism, and the Macro life systems read it:
+   niche claims come sooner for the niches the legacy leans
+   toward, and a photosynthesizer's world germinates stranger
+   plants. */
+function evalCellularGoal(dt) {
+  if (!storyMode || story.phase !== 4 || (story.cellular && story.cellular.complete)) return null;
+  const pc = playerCell();
+  if (!pc) return null;
+  const evolved = cellOrgTotal(pc) - 1;   // the starter cilium is a birthright, not an evolution
+  if (evolved >= 2 && (pc.colony || 0) >= CELL_RULES.colonyNeed) return completeCellularPhase();
+  return null;
+}
+function completeCellularPhase() {
+  const pc = playerCell();
+  const C = story.cellular;
+  C.complete = true; C.emerged = true;
+  C.diet = pc ? cellDiet(pc) : "omnivore";
+  C.organelles = pc ? Math.max(0, cellOrgTotal(pc) - 1) : 0;
+  C.photosynthesis = pc ? (pc.org.chloroplast || 0) > 0 : false;
+  persistStory();
+  showToast("Emergence. What was one cell is now a creature of many, and it crawls toward the light.");
+  updateStoryCard();
+  // The phase view for Phase 4 is the land now. The organism
+  // comes with it: the First Life of this world is the thing
+  // the water made.
+  enterStoryPhase();
+  const org = spawnCreature(W / 2, "A");
+  if (org) showToast("It looks around. It is alive, and it is hungry.");
+  return C;
+}
+function cellularLegacy() {
+  if (typeof story !== "undefined" && story && story.cellular && story.cellular.complete) return story.cellular;
+  return null;
+}
+function cellularLegacyPhoto() { const L = cellularLegacy(); return !!(L && L.photosynthesis); }
+/* Pure: how much sooner a niche's claim lands on a world whose
+   first organism lived this way. 1 means the legacy says
+   nothing about it. */
+function nicheBiasFor(id) {
+  const L = cellularLegacy();
+  if (!L) return 1;
+  if (L.diet === "carnivore") return id === "apex" ? 2.2 : id === "scavenger" ? 1.5 : 1;
+  if (L.diet === "herbivore") return id === "grazer" ? 2.0 : id === "drinker" ? 1.6 : 1;
+  return 1.25;
+}
+
+/* ---------- Drawing the medium ---------- */
+function drawCellOrgans(c) {
+  const o = c.org || freshOrg();
+  const ink = "rgba(12,26,20,0.85)";
+  // Chloroplasts: green suns in the body.
+  for (let k = 0; k < (o.chloroplast || 0); k++) {
+    const a = c.seed + k * 2.3;
+    ctx.beginPath(); ctx.arc(c.x + Math.cos(a) * c.r * 0.52, c.y + Math.sin(a) * c.r * 0.52, 3.2, 0, 6.29);
+    ctx.fillStyle = "#2fae4e"; ctx.fill();
+  }
+  // Mitochondria: amber beans.
+  for (let k = 0; k < (o.mitochondria || 0); k++) {
+    const a = c.seed + 1.1 + k * 2.9;
+    ctx.beginPath(); ctx.arc(c.x + Math.cos(a) * c.r * 0.6, c.y + Math.sin(a) * c.r * 0.6, 2.4, 0, 6.29);
+    ctx.fillStyle = "#e08a3c"; ctx.fill();
+  }
+  // Vacuole: one pale reservoir.
+  if (o.vacuole > 0) {
+    ctx.beginPath(); ctx.arc(c.x - c.r * 0.3, c.y + c.r * 0.28, c.r * 0.26, 0, 6.29);
+    ctx.fillStyle = "rgba(220,245,255,0.35)"; ctx.fill();
+  }
+  // Cilia: a fringe that never sits still.
+  if (o.cilia > 0) {
+    ctx.strokeStyle = ink; ctx.lineWidth = 1;
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * 6.28 + frame * 0.05;
+      ctx.beginPath();
+      ctx.moveTo(c.x + Math.cos(a) * c.r, c.y + Math.sin(a) * c.r);
+      ctx.lineTo(c.x + Math.cos(a) * (c.r + 3.4), c.y + Math.sin(a) * (c.r + 3.4));
+      ctx.stroke();
+    }
+  }
+  // Spikes: the rim grows teeth.
+  if (o.spike > 0) {
+    ctx.fillStyle = ink;
+    const n = 5 + o.spike * 2;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * 6.28 + c.seed;
+      const bx = c.x + Math.cos(a) * c.r, by = c.y + Math.sin(a) * c.r;
+      ctx.beginPath();
+      ctx.moveTo(bx + Math.cos(a - 0.16) * 3, by + Math.sin(a - 0.16) * 3);
+      ctx.lineTo(c.x + Math.cos(a) * (c.r + 6), c.y + Math.sin(a) * (c.r + 6));
+      ctx.lineTo(bx + Math.cos(a + 0.16) * 3, by + Math.sin(a + 0.16) * 3);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+  // Jaw: a wedge at the heading.
+  if (o.jaw > 0) {
+    const a = c.heading;
+    ctx.beginPath();
+    ctx.moveTo(c.x + Math.cos(a - 0.5) * c.r * 0.92, c.y + Math.sin(a - 0.5) * c.r * 0.92);
+    ctx.lineTo(c.x + Math.cos(a) * (c.r + 5), c.y + Math.sin(a) * (c.r + 5));
+    ctx.lineTo(c.x + Math.cos(a + 0.5) * c.r * 0.92, c.y + Math.sin(a + 0.5) * c.r * 0.92);
+    ctx.closePath(); ctx.fillStyle = "#f2f2f2"; ctx.fill();
+  }
+  // Flagellum: a tail that writes the swim behind the cell.
+  if (o.flagellum > 0) {
+    ctx.strokeStyle = ink; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    const bx = c.x - Math.cos(c.heading) * c.r, by = c.y - Math.sin(c.heading) * c.r;
+    ctx.moveTo(bx, by);
+    for (let k = 1; k <= 4; k++) {
+      const t = k / 4, wob = Math.sin(frame * 0.35 - t * 5) * 3.4 * t;
+      ctx.lineTo(bx - Math.cos(c.heading) * t * (8 + o.flagellum * 3) - Math.sin(c.heading) * wob,
+                 by - Math.sin(c.heading) * t * (8 + o.flagellum * 3) + Math.cos(c.heading) * wob);
+    }
+    ctx.stroke();
+  }
+  // Tough membrane: a second skin line inside the first.
+  if (o.membrane > 0) {
+    ctx.beginPath(); ctx.arc(c.x, c.y, c.r * 0.86, 0, 6.29);
+    ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 1.4; ctx.stroke();
+  }
+}
+function drawCell(c) {
+  const wash = c.player ? { ghosted: false, alpha: 1, color: null } : densityWash(c, "cellular");
+  ctx.save();
+  const base = c.player ? "#ffd166" : "hsl(" + Math.round(c.hue) + ",55%,62%)";
+  const fill = wash.ghosted && wash.color ? wash.color : base;
+  const N = c.nodes;
+  ctx.beginPath();
+  ctx.moveTo((N[N.length - 1].x + N[0].x) / 2, (N[N.length - 1].y + N[0].y) / 2);
+  for (let i = 0; i < N.length; i++) {
+    const n = N[i], nx = N[(i + 1) % N.length];
+    ctx.quadraticCurveTo(n.x, n.y, (n.x + nx.x) / 2, (n.y + nx.y) / 2);
+  }
+  ctx.closePath();
+  ctx.globalAlpha = (wash.ghosted ? wash.alpha : 1) * 0.30;
+  ctx.fillStyle = fill; ctx.fill();
+  ctx.globalAlpha = wash.ghosted ? wash.alpha : 1;
+  ctx.strokeStyle = fill; ctx.lineWidth = 1.8; ctx.stroke();
+  ctx.beginPath(); ctx.arc(c.x, c.y, c.r * 0.34, 0, 6.29);
+  ctx.fillStyle = "rgba(10,20,16,0.55)"; ctx.fill();
+  ctx.strokeStyle = fill; ctx.lineWidth = 1; ctx.stroke();
+  drawCellOrgans(c);
+  if (c.player) {
+    ctx.beginPath(); ctx.arc(c.x, c.y, c.r + 5 + Math.sin(frame * 0.08) * 1.4, 0, 6.29);
+    ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 1.6; ctx.stroke();
+  }
+  if (ui.labels.checked) {
+    ctx.fillStyle = "#eafff2"; ctx.font = "10px system-ui"; ctx.textAlign = "center";
+    ctx.fillText(c.player ? "Your cell" : cellDiet(c), c.x, c.y - c.r - 7);
+  }
+  ctx.restore();
+}
+function drawCellular() {
+  drawBackground("cellular");
+  beginCamera("cellular");
+  // Motes on the current: seeded specks, drifting with the frame.
+  ctx.fillStyle = "rgba(220,255,235,0.20)";
+  for (let k = 0; k < 42; k++) {
+    const mx = (hash01("cmx" + k) * W + frame * (0.1 + hash01("cmf" + k) * 0.25)) % W;
+    const my = (hash01("cmy" + k) * H + Math.sin(frame * 0.01 + k) * 5 + H) % H;
+    ctx.beginPath(); ctx.arc(mx, my, 1.1, 0, 6.29); ctx.fill();
+  }
+  for (const t of cellToxins) {
+    const g = ctx.createRadialGradient(t.x, t.y, 2, t.x, t.y, t.r);
+    g.addColorStop(0, "rgba(179,136,255,0.40)");
+    g.addColorStop(1, "rgba(179,136,255,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(t.x, t.y, t.r, 0, 6.29); ctx.fill();
+  }
+  for (const f of cellFood) {
+    const w = densityWash(f, "cellular");
+    ctx.globalAlpha = w.ghosted ? w.alpha : 0.92;
+    ctx.fillStyle = w.ghosted ? w.color : f.color;
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  for (const c of cells) drawCell(c);
+  drawFlashes();
+  endCamera();
+}
+
+/* The living medium's bank (v20), registered like the
+   Planetary bank: what the Brush lays down in the water. */
+BANK.cellular = [
+  { id: "cellplant", name: "Plant Matter", cat: "Food", glyph: "Pm", color: "#57d977", type: "cellplant", desc: "Green food on the currents. Everything eats it; chloroplasts make it." },
+  { id: "cellprotein", name: "Protein Bit", cat: "Food", glyph: "Pr", color: "#e0a35e", type: "cellprotein", desc: "Richer food: more mass, more energy, the leavings of dead things." },
+  { id: "celltoxin", name: "Toxin", cat: "Hazards", glyph: "Tx", color: "#b388ff", type: "celltoxin", desc: "A poison cloud. Membranes burn in it; tough ones burn slower." },
+  { id: "cellspawn", name: "Cell", cat: "Life", glyph: "Ce", color: "#1fe2ff", type: "cellspawn", desc: "A wild cell, dropped into the medium with a build of its own." },
+  { id: "gust", name: "Gust", cat: "Tools", glyph: "Gu", color: "#7bf1ff", kind: "tool", tool: "gust", desc: "Drag to stir the medium: a current that pushes cells and food alike." },
+  { id: "eraser", name: "Eraser", cat: "Tools", glyph: "Er", color: "#ff9d9d", kind: "tool", tool: "eraser", desc: "Removes what it touches. Your own cell refuses, politely but firmly." }
+];
+BANK_CATS.cellular = ["All", "Food", "Hazards", "Life", "Tools"];
+
+/* Wiring for the new controls (v20): the Tool dropdown, the
+   Cell Editor's buttons, and the G key that cycles the hand. */
+const toolSelEl = document.getElementById("toolSel");
+if (toolSelEl) toolSelEl.addEventListener("change", () => {
+  const t = setTool(view, toolSelEl.value);
+  if (t) showToast("Tool: " + TOOL_DEFS[t].name);
+});
+const cellEditorBtnEl = document.getElementById("cellEditorBtn");
+if (cellEditorBtnEl) cellEditorBtnEl.addEventListener("click", openCellEditor);
+const cellExitEl = document.getElementById("cellExit");
+if (cellExitEl) cellExitEl.addEventListener("click", closeCellEditor);
+const cellOrgansEl = document.getElementById("cellOrgans");
+if (cellOrgansEl) cellOrgansEl.addEventListener("click", e => {
+  const add = e.target && e.target.dataset ? e.target.dataset.orgAdd : null;
+  const rem = e.target && e.target.dataset ? e.target.dataset.orgRemove : null;
+  if (add) { const r = addOrganelle(add); if (!r.ok && r.reason) showToast(r.reason); }
+  else if (rem) removeOrganelle(rem);
+});
+document.addEventListener("keydown", e => {
+  const tag = (e.target && e.target.tagName) || "";
+  if ((e.key === "g" || e.key === "G") && !/INPUT|TEXTAREA|SELECT/.test(tag)) {
+    const gv = document.getElementById("gameView");
+    if (!gv || gv.style.display !== "flex") return;
+    if (view === "accelerator" || view === "workshop") return;
+    const t = cycleTool(view);
+    if (t) showToast("Tool: " + TOOL_DEFS[t].name);
+  }
+});
+
+/* ---------- Drag navigation (v20) ----------
+   Every view can be panned, three ways in: the Navigate tool
+   from the Tool dropdown, a held Space or the middle mouse
+   button borrowing the hand from any tool, and a two-finger
+   touch drag (which rides the pinch gesture's anchor math from
+   v15, so it pans as the fingers travel together and zooms as
+   they spread). The small views and Planetary pan their camera
+   (a pan offset beside the zoom focus, read by every mapping);
+   Macro pans its plane scroll horizontally, the bottom slider
+   following both ways, plus a modest vertical offset. A pan
+   keeps a little of its speed on release and settles; the
+   bounds are generous but finite, soft at the edge, and the
+   double-click reset brings pan and zoom home together. */
+let spaceHeld = false;
+function setSpaceHeld(b) { spaceHeld = !!b; syncNavCursor(); return spaceHeld; }
+function getSpaceHeld() { return spaceHeld; }
+function isPanPointer(e) {
+  if (e && e.button === 1) return true;
+  if (spaceHeld) return true;
+  return typeof activeTool === "function" && activeTool() === "navigate";
+}
+function syncNavCursor() {
+  if (!canvas || !canvas.style) return;
+  canvas.style.cursor = (drag && drag.mode === "pan") ? "grabbing"
+    : (spaceHeld || (typeof activeTool === "function" && activeTool() === "navigate")) ? "grab" : "";
+}
+const PAN_BOUND_X = () => W * 1.1, PAN_BOUND_Y = () => H * 1.1;
+const MACRO_PAN_Y_MAX = 140;
+function softClampPan(c) {
+  const bx = PAN_BOUND_X(), by = PAN_BOUND_Y();
+  if (c.px > bx) c.px = bx + (c.px - bx) * 0.4;
+  if (c.px < -bx) c.px = -bx + (c.px + bx) * 0.4;
+  if (c.py > by) c.py = by + (c.py - by) * 0.4;
+  if (c.py < -by) c.py = -by + (c.py + by) * 0.4;
+  const hx = bx * 1.5, hy = by * 1.5;
+  c.px = Math.max(-hx, Math.min(hx, c.px));
+  c.py = Math.max(-hy, Math.min(hy, c.py));
+}
+/* Pan a view by a pointer delta in screen px. The world follows
+   the pointer: content moves WITH the drag, in every view. */
+function panBy(v, dx, dy) {
+  v = v || view;
+  if (v === "macro") {
+    const s = camOf("macro").scale;
+    macroScrollX -= dx / s;
+    clampMacroScroll();
+    macroPanY = Math.max(-MACRO_PAN_Y_MAX, Math.min(MACRO_PAN_Y_MAX, macroPanY + dy / s));
+    syncPlaneSlider();
+    return navPanState("macro");
+  }
+  const c = camOf(v);
+  const s = c.scale || 1;
+  c.px = (c.px || 0) + dx / s;
+  c.py = (c.py || 0) + dy / s;
+  softClampPan(c);
+  return navPanState(v);
+}
+function navPanState(v) {
+  v = v || view;
+  if (v === "macro") return { x: macroScrollX, y: macroPanY };
+  const c = camOf(v);
+  return { x: c.px || 0, y: c.py || 0 };
+}
+function panFling(v, vx, vy) {
+  v = v || view;
+  if (v === "macro") { macroPanVelX = vx || 0; macroPanVelY = vy || 0; return; }
+  const c = camOf(v);
+  c.pvx = vx || 0; c.pvy = vy || 0;
+}
+function navVelocity(v) {
+  v = v || view;
+  if (v === "macro") return { x: macroPanVelX, y: macroPanVelY };
+  const c = camOf(v);
+  return { x: c.pvx || 0, y: c.pvy || 0 };
+}
+/* The pan's afterlife: a damped fling, stepped by the main
+   loop for the view on screen. */
+function stepNavInertia(dt) {
+  const v = view;
+  if (v === "accelerator" || v === "workshop") return;
+  const vel = navVelocity(v);
+  if (Math.abs(vel.x) <= 0.02 && Math.abs(vel.y) <= 0.02) return;
+  panBy(v, vel.x * dt, vel.y * dt);
+  const d = Math.pow(0.90, dt);
+  panFling(v, vel.x * d, vel.y * d);
+}
+function clearPan(v) {
+  v = v || view;
+  if (v === "macro") { macroPanY = 0; macroPanVelX = 0; macroPanVelY = 0; return navPanState("macro"); }
+  const c = camOf(v);
+  c.px = 0; c.py = 0; c.pvx = 0; c.pvy = 0;
+  return navPanState(v);
+}
+document.addEventListener("keydown", e => {
+  if (e.code !== "Space" && e.key !== " ") return;
+  const tag = (e.target && e.target.tagName) || "";
+  if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+  const gv = document.getElementById("gameView");
+  if (!gv || gv.style.display !== "flex") return;
+  if (!spaceHeld && e.preventDefault) e.preventDefault();
+  setSpaceHeld(true);
+});
+document.addEventListener("keyup", e => {
+  if (e.code !== "Space" && e.key !== " ") return;
+  setSpaceHeld(false);
+});
+syncToolUI();
+syncCellUI();
+
 /* Node smoke-test exports (no effect in the browser). */
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { TYPES, ATOMS, MATERIALS, BANK, BANK_CATS, MILESTONES, WORLDS,
+    CELL_RULES, ORGANELLES, ORGANELLE_BY_ID, ORG_CAP, freshCellMeta, cellRand, cellFlowAt,
+    freshOrg, makeCell, spawnCell, playerCell, cellStats, cellDiet, cellOrgTotal, cellRadius,
+    spawnCellFood, spawnCellToxin, seedCellPond, seedStoryPool, resetCellForTest,
+    stepCellBody, solveCellMembrane, stepOneCell, stepCellular, steerPlayerCell,
+    gainCellMass, cellConsumeFood, cellBite, divideCell, bindDaughters, killCell, gustCellular,
+    getCells: () => cells, getCellFood: () => cellFood, getCellToxins: () => cellToxins,
+    getCellMeta: () => cellMeta, getCellPointer: () => cellPointer,
+    openCellEditor, closeCellEditor, addOrganelle, removeOrganelle, cellEditorHTML, renderCellEditor, syncCellUI,
+    evalCellularGoal, completeCellularPhase, cellularLegacy, cellularLegacyPhoto, nicheBiasFor, storyPhaseView,
+    TOOL_DEFS, toolsForView, activeTool, setTool, cycleTool, syncToolUI, getToolByView: () => toolByView,
+    grabRadius, grabPull, grabFling, removeToolAt, GRAB_BODY_MASS, gustToolAt,
+    planetaryGrabStart, planetaryGrabMove, planetaryGrabRelease,
+    panBy, navPanState, panFling, navVelocity, stepNavInertia, clearPan,
+    isPanPointer, setSpaceHeld, getSpaceHeld, syncNavCursor, camEffFocus,
     formulaFor, sigFor, detectMolecules, macroFloorHit, serverCounters,
     spawnAtom, spawnBody, stepMolecular, stepMacro,
     MACRO_RULES, FORM_LABELS, makeMacroBody, macroWeightedCount,
@@ -14156,7 +15554,7 @@ if (typeof module !== "undefined" && module.exports) {
     // Navigation + Welcome v15 exports
     CAM_MIN, CAM_MAX, cameras, camOf, getCamScale, setCamScale, resetCamera,
     screenToWorld, worldToScreen, beginCamera, endCamera, updateCamUI,
-    eraseRadius, gustRadius, brushRadiusFor, brushRingStyleFor, brushRingState, drawBrushRing, setBrushForTest,
+    eraseRadius, gustRadius, brushRadiusFor, brushRingStyleFor, brushRingState, drawBrushRing, setBrushForTest, currentItem,
     getMacroScrollX: () => macroScrollX,
     setMacroScrollX: v => { macroScrollX = v; clampMacroScroll(); },
     macroViewportW, macroMaxScroll, clampMacroScroll, wrapWorldX, syncPlaneSlider,

@@ -152,6 +152,15 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 #accelOverlay h2{margin:0;font-size:17px}
 #workshopOverlay{position:absolute;left:10px;bottom:10px;width:min(520px,94%);z-index:7;display:none}
 #workshopOverlay.open{display:block}
+#cellOverlay{position:absolute;left:10px;bottom:10px;width:min(520px,94%);z-index:7;display:none}
+#cellOverlay.open{display:block}
+#cellOverlay .accel-panel{background:var(--card);border:1px solid var(--gold);border-radius:14px;padding:14px 16px;box-shadow:0 12px 34px rgba(0,0,0,.5)}
+#cellOverlay h2{margin:0;font-size:17px}
+.cell-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(120,160,190,.12);font-size:13px}
+.cell-row .cr-name{font-weight:600;min-width:118px}
+.cell-row .cr-blurb{color:var(--muted);flex:1}
+.cell-row .cr-count{color:var(--gold);min-width:52px;text-align:center}
+.cell-row button{padding:4px 10px;font-size:13px}
 #workshopOverlay .accel-panel{background:var(--card);border:1px solid var(--gold);border-radius:14px;padding:14px 16px;box-shadow:0 12px 34px rgba(0,0,0,.5)}
 #workshopOverlay h2{margin:0;font-size:17px}
 .ws-grid{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
@@ -200,6 +209,9 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       </select></div>
     <div class="grp"><label>Selected item</label>
       <div class="current-item"><span class="cg" id="curGlyph">p+</span><span id="curName">Proton</span><button id="bankBtn" type="button">Particle Bank</button></div></div>
+    <div class="grp"><label for="toolSel">Tool</label>
+      <select id="toolSel"><option value="brush">Brush</option></select></div>
+    <div class="grp" id="cellEditorGrp" style="display:none"><label>Evolution</label><button id="cellEditorBtn" type="button">Cell Editor</button></div>
     <div class="grp"><label>Gravity <span id="gVal"></span></label><input type="range" id="gravity" min="0" max="2" step="0.05" value="0.6"></div>
     <div class="grp" id="electroGrp"><label>Electromagnetism <span id="eVal"></span></label><input type="range" id="electro" min="0" max="2" step="0.05" value="1"></div>
     <div class="grp"><label>Temperature <span id="tVal"></span></label><input type="range" id="temp" min="0" max="100" step="1" value="25"></div>
@@ -230,7 +242,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <div id="toastStack"><div class="toast-prev" id="toastPrev2"></div><div class="toast-prev" id="toastPrev1"></div><div id="toast"></div></div>
     <div id="zoomBar">
       <span class="zoom-cap">ZOOM</span>
-      <div class="ladder-mid"><input type="range" id="zoomSlider" min="0" max="4" step="1" value="1" orient="vertical" aria-label="View zoom"><div class="zoom-labels" id="zoomLabels"><span>Quantum</span><span>Atomic</span><span>Molecular</span><span>Macro</span><span>Planetary</span></div></div>
+      <div class="ladder-mid"><input type="range" id="zoomSlider" min="0" max="5" step="1" value="1" orient="vertical" aria-label="View zoom"><div class="zoom-labels" id="zoomLabels"><span>Quantum</span><span>Atomic</span><span>Molecular</span><span>Cellular</span><span>Macro</span><span>Planetary</span></div></div>
     </div>
     <div class="bank-overlay" id="bankOverlay">
       <div class="bank-panel">
@@ -275,6 +287,14 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         </div>
         <div id="wsMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:10px"></div>
         <p class="bank-hint">Pick stock, click the bench to place it, drag pieces to arrange them. Pieces that touch, bind: vine and wire bind hardest. Test judges function, never a template. Banked builds live in the Cov'Tech Bank; pull one back to upgrade it, and a worse test never lowers its banked best.</p>
+      </div>
+    </div>
+    <div id="cellOverlay">
+      <div class="accel-panel">
+        <div class="bank-head"><h2>Cell Editor</h2><button class="x" id="cellExit" type="button">Back to the water</button></div>
+        <p id="cellInfo" style="color:var(--muted);font-size:13px;margin:0 0 8px"></p>
+        <div id="cellOrgans"></div>
+        <p class="bank-hint">Evolution points are earned by eating: every stretch of mass your cell gains banks a point. Spend them on organelles and the cell changes on the spot, faster, hungrier, harder to kill. Removing an organelle is free, but the points it cost are spent for good. Your diet is not chosen; it emerges from the build.</p>
       </div>
     </div>
     <div class="panel" id="journeyPanel">
@@ -348,9 +368,9 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>Drag on the canvas to spawn and fling with your selected item.</li>
         <li>Particle Bank button, or the B key, opens the item bank.</li>
         <li>The View dropdown switches scale. Each view keeps its own scene.</li>
-        <li>The zoom ladder on the right side of the stage does the same thing as the dropdown: slide from Quantum at the bottom up through Atomic, Molecular, and Macro to Planetary at the top. The + and - keys step the ladder too.</li>
+        <li>The zoom ladder on the right side of the stage does the same thing as the dropdown: slide from Quantum at the bottom up through Atomic, Molecular, Cellular, and Macro to Planetary at the top. The + and - keys step the ladder too.</li>
         <li>Every view also has a true camera: the mouse wheel zooms toward your pointer, two fingers pinch on touch, the Camera + and - buttons zoom on the center, and a double-click on empty space resets to 100%. The camera remembers its zoom per view, and everything you point at lands where you point, at any magnification.</li>
-        <li>In Quantum, Atomic, and Molecular views, the Density slider is a visual focus lens: lower it and a share of the particles wash out toward the view's own background color, softening and fading, the deepest of them down to a whisper of their light, so you can follow the rest. The wash follows the scene: its target is whatever the background behind them is doing right now. It changes nothing underneath: the washed particles simulate, collide, combine, and answer your tools exactly as before.</li>
+        <li>In Quantum, Atomic, Molecular, and Cellular views, the Density slider is a visual focus lens: lower it and a share of the particles wash out toward the view's own background color, softening and fading, the deepest of them down to a whisper of their light, so you can follow the rest. The wash follows the scene: its target is whatever the background behind them is doing right now. It changes nothing underneath: the washed particles simulate, collide, combine, and answer your tools exactly as before.</li>
         <li>A ring at your cursor shows the current brush's footprint in every view: a soft tint for placement brushes, a dashed ring for the eraser and other removal tools, and a double ring for the terrain brushes. It scales with camera zoom, and tools without a size slider show their fixed reach.</li>
         <li>In Macro view you stand on the Macro Plane: the planet's surface, a long plane that loops around itself, as wide as the planet is large. The bottom slider scrolls it (the arrow keys, A and D, and shift+wheel travel it too), and walking off one edge brings you around the other.</li>
         <li>The yellow line at the bottom is a queue now: each message holds long enough to read, the next ones wait their turn, and the last two stay stacked above, fading.</li>
@@ -362,6 +382,13 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>In Planetary view, once a civilization reaches First Orbit, space itself needs tending: press and drag across an anomaly to scrub it out of the sky, tap a comet to blow it apart, or sweep fast past one to swat it off its course.</li>
         <li>Esc closes the bank. In Story, follow the gold goal card.</li>
       </ul>
+      <h3>The Tool Bank</h3>
+      <p>The Particle Bank chooses WHAT your brush lays down; the Tool dropdown, beside it in the controls, chooses HOW your hand works. The tools follow you from view to view, and each view keeps the tool you last used in it. <b>Brush</b> is the classic hand: it lays the selected item, paints, and works every specialist item in the bank exactly as it always has. <b>Grab</b> takes hold of what is under the ring: press and drag and the particles, bodies, and cells inside it are pulled along with your hand, and letting go mid-motion flings them with your drag's own velocity. In Macro it hauls clusters and creatures too, though a body past a honest mass is too heavy to lift. In Planetary, Grab takes hold of planet seeds and comets: drag a seed to a new orbit and release to throw it onto its new course. <b>Gust</b> is a directional shove: drag and everything in the ring is pushed along your drag, in every view; in Macro it is the old gust, wind and all. <b>Remove</b> erases what the ring touches, and it has a conscience: it refuses your own cell in Cellular view, refuses sentient beings on a Macro surface, and refuses any world a civilization calls home. Macro keeps its specialists in the same dropdown, Raise Land, Lower Land, and Uproot, and Planetary keeps Cosmic Paint (the Brush) and Anomaly Scrub. The ring at your cursor changes with the tool: inward ticks for Grab, chevrons that lean with your drag for Gust, the dashed red ring for Remove. Press G to cycle the tools of the current view.</p>
+      <p><b>Navigate</b> is the hand itself, in every view: with it selected, dragging pans across the view instead of applying a tool, the brush ring hides, and the cursor becomes a hand. You do not have to switch tools to borrow it: hold <b>Space</b>, drag with the <b>middle mouse button</b>, or drag with <b>two fingers</b> on touch, and any press becomes a pan while your tool stays selected; a two-finger drag pans as the fingers travel together and zooms as they spread. In Quantum, Atomic, Molecular, and Cellular the pan moves the camera, and tools keep landing exactly where the cursor points afterward. In Macro, panning slides the plane itself, and the plane slider at the bottom follows both ways, with a little vertical give besides. In Planetary, the pan carries you across the orrery, out to orbits that start off the stage. Let go mid-motion and the view keeps a little of your speed and settles. The pan is generous but not endless: it softens at the world's edges, and a double-click brings pan and zoom home together.</p>
+      <h3>Cellular</h3>
+      <p>Between Molecular and Macro there is a living scale: the Cellular view, a viscous medium full of drifting plant matter and protein, slow currents, toxin clouds, and cells. You have one cell of your own, ringed in gold: press and hold on the water and it swims toward your pointer. It eats what it touches and can swallow, grows as it eats, and divides when it is heavy enough and fed enough. Bigger cells bite chunks out of smaller ones; a cell at least a third again your mass is a danger, and toxins burn any cell that lingers in them. Cells with chloroplasts drink the Sol itself. When a cell starves, sickens, or is eaten down, it bursts back into the food it was made of. Your cell, if it dies, returns as a fresh cell in the same water, and your evolution points are kept.</p>
+      <p>The Cell Editor (the button appears in Cellular view) is where evolution happens. Eating banks evolution points; spend them on organelles, and each one is real: flagella swim faster, cilia steer and pull food in on a feeding current, chloroplasts photosynthesize, mitochondria convert food better and burn slower, spikes wound whatever crowds you, a jaw bites prey even larger than you, vacuoles store against famine, and a tough membrane shrugs off damage. No menu asks your diet: build teeth and you are a carnivore, build leaves and you are a herbivore, and the water can tell the difference.</p>
+      <p>In Story, the Cellular chapter waits between the molecules and the world: wake as a single cell in the primordial pool of your home world, grow, evolve at least two organelles, and divide until your daughters stay bound as one colony. When the colony specializes, the organism emerges, and Macro view, and everything after, begins with what your cell was: a carnivore's legacy leans the first creatures toward the hunt, a herbivore's toward the graze and the drink, and a photosynthesizer's legacy enriches the garden that follows.</p>
       <h3>Materials</h3>
       <ul class="info-list">
         <li>In Macro view, materials combine like real life: water drops merge into pools that slosh and splash apart on hard landings, sand settles into dunes that crumble easily, sand soaked with water becomes heavy wet sand that clumps, stacks, and dries back out in heat, and rock fuses only under a hard impact or strong heat, then fractures only under an extreme impact.</li>
@@ -439,12 +466,12 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.18.0-dyson1",
+    version: "1.19.0-cell1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
   };
 </script>
-<script src="game.js?v=1.18.0-dyson1"></script>
+<script src="game.js?v=1.19.0-cell1"></script>
 </body>
 </html>
