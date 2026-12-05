@@ -165,7 +165,9 @@ const MATERIALS = {
   leaf:   { name: "Leaf",       glyph: "Lf", color: "#58a34c", r: 5,  mass: 0.15, rest: 0.3, fric: 0.5,  gscale: 0.25 },
   meat:   { name: "Meat",       glyph: "Mt", color: "#c25e6e", r: 5,  mass: 0.5, rest: 0.2,  fric: 0.5,  gscale: 1 },
   sinew:  { name: "Sinew",      glyph: "Sn", color: "#d8cfc0", r: 4,  mass: 0.3, rest: 0.25, fric: 0.5,  gscale: 1 },
-  fertilizer: { name: "Fertilizer", glyph: "Fe", color: "#5a4028", r: 5, mass: 0.4, rest: 0.1, fric: 0.7, gscale: 1 }
+  fertilizer: { name: "Fertilizer", glyph: "Fe", color: "#5a4028", r: 5, mass: 0.4, rest: 0.1, fric: 0.7, gscale: 1 },
+  berry:  { name: "Berry", glyph: "Be", color: "#d6455b", r: 5,  mass: 0.3, rest: 0.3,  fric: 0.6,  gscale: 1 },
+  fruit:  { name: "Fruit of Life", glyph: "Fr", color: "#ffd94d", r: 6, mass: 0.4, rest: 0.25, fric: 0.6, gscale: 1 }
 };
 const MAXB = 420;
 /* Pure: one body against the floor. Returns impact speed (0 if none). */
@@ -404,7 +406,7 @@ function saveScene() {
   else if (view === "particle") scenes.particle = { particles, holes, flashes };
   else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol };
   else if (view === "planetary") { /* the space scene derives from planets state; nothing to stash */ }
-  else scenes.macro = { bodies, flashes, trees, creatures };
+  else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten };
   if (view === "macro" && typeof persistMacroScene === "function") persistMacroScene(currentMacroPlanetId);
 }
 function loadScene(v) {
@@ -413,7 +415,8 @@ function loadScene(v) {
   if (v === "quantum") { qparts = s ? s.qparts : []; flashes = s ? s.flashes : []; }
   else if (v === "particle") { particles = s ? s.particles : []; holes = s ? s.holes : []; flashes = s ? s.flashes : []; }
   else if (v === "molecular") { atoms = s ? s.atoms : []; bonds = s ? s.bonds : []; flashes = s ? s.flashes : []; countedMol = s ? s.countedMol : new Set(); }
-  else { bodies = s ? s.bodies : []; flashes = s ? s.flashes : []; trees = s ? (s.trees || []) : []; creatures = s ? (s.creatures || []) : []; }
+  else { bodies = s ? s.bodies : []; flashes = s ? s.flashes : []; trees = s ? (s.trees || []) : []; creatures = s ? (s.creatures || []) : [];
+         mutateActive = s ? !!s.mutate : false; ecoTreeEaten = s ? !!s.treeEaten : false; }
   return !!s;
 }
 let stats = freshStats();
@@ -425,7 +428,9 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              planetsCreated: 0, terraforms: 0, flag_system_five: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
-             nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0 };
+             nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
+             plantsMutated: 0, fruitsEaten: 0,
+             flag_mutate: 0, flag_full_garden: 0, flag_fruit_bearer: 0, flag_fruit_of_life: 0 };
 function freshStats() {
   return { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, collisionTimes: [], burstStart: 0, burstCount: 0, slowTime: 0, maxTempSeen: false, orbitTime: 0 };
 }
@@ -492,7 +497,12 @@ const MILESTONES = [
   // Chain of Life v7 additions (appended ids, client-side until the server catalog gains them)
   [3,"niche-filler","Niche Filler","A creature claims the first environmental niche of the Chain of Life",100],
   [5,"full-chain","Full Chain","Fill all six niches of the Chain of Life at the same time",100],
-  [6,"world-whole","World Whole","Story: zoom out and see your world as one planet",100]
+  [6,"world-whole","World Whole","Story: zoom out and see your world as one planet",100],
+  // Fruits of Life v8 additions (appended ids, client-side until the server catalog gains them)
+  [3,"first-mutation","First Mutation","A seed mutates into a new kind of plant in Macro view",100],
+  [4,"fruit-bearer","Fruit Bearer","A berry bush fills the first niche of the Fruits of Life",100],
+  [5,"full-garden","Full Garden","Fill all six niches of the Fruits of Life at the same time",100],
+  [6,"fruit-of-life","Fruit of Life","Grow the luminous bloom that bears the Fruit of Life",100]
 ];
 const WORLDS = ["First Light","Forces at Play","Collision Course","Antimatter","Gravity Wells","Singularity"];
 let ach = {};
@@ -534,8 +544,8 @@ function renderJourney() {
    except to unlock the Quantum view in the view dropdown after
    Checkpoint 1, and never gates on the tree. */
 const STORY_KEY = "hwgame_story_v1", STORY_SAVES_KEY = "hwgame_story_saves_v1";
-const PHASE_NAMES = { 1: "Quantum", 2: "Atomic", 3: "Molecular", 4: "Macro", 5: "First Life", 6: "Chain of Life" };
-const PHASE_VIEWS = { 1: "quantum", 2: "particle", 3: "molecular", 4: "macro", 5: "macro", 6: "macro" };
+const PHASE_NAMES = { 1: "Quantum", 2: "Atomic", 3: "Molecular", 4: "Macro", 5: "First Life", 6: "Chain of Life", 7: "Fruits of Life" };
+const PHASE_VIEWS = { 1: "quantum", 2: "particle", 3: "molecular", 4: "macro", 5: "macro", 6: "macro", 7: "macro" };
 const ELEMENT_NAMES = { 1: "Hydrogen", 2: "Helium", 3: "Lithium", 4: "Beryllium", 5: "Boron", 6: "Carbon", 7: "Nitrogen", 8: "Oxygen" };
 /* Phase 5 (First Life) objective progress, in spec order: soil,
    seeds, trees, uproot, shelter (Checkpoint 5), then the anomaly and
@@ -551,7 +561,11 @@ function freshStory() {
            // Chain of Life epilogue (v7): Checkpoint 7 fills the Chain
            // and unlocks Planetary inside Story; the story completes
            // only when the player zooms out and witnesses the epilogue.
-           planetaryUnlocked: false, epilogueDone: false };
+           planetaryUnlocked: false, epilogueDone: false,
+           // Fruits of Life (v8): story-level witnesses for the tree.
+           // The mutate latch itself is per-scene ecosystem state;
+           // these flags only record that Story saw it happen.
+           mutateSeen: false, mutationSeen: false };
 }
 let story = freshStory();
 try {
@@ -593,10 +607,14 @@ function reachCheckpoint(n, name) {
   // 7 fills the Chain and unlocks the Planetary epilogue. The story
   // completes at the epilogue, not at a checkpoint (completeEpilogue
   // sets story.complete), so Checkpoint 7 leaves it open.
+  // Checkpoint 8 (Fruits of Life, v8) is the exception: it closes
+  // the final chapter, so it completes the story itself.
   if (n <= 3) story.phase = n + 1;
   else if (n === 4 || n === 5) story.phase = 5;
-  else if (n >= 6) story.phase = 6;
+  else if (n === 6 || n === 7) story.phase = 6;
+  else if (n >= 8) story.phase = 7;
   if (n === 7) story.planetaryUnlocked = true;
+  if (n === 8) story.complete = true;
   persistStory();
   writeStorySave(name);
   const achId = { 1: "first-matter", 2: "first-atom", 3: "first-molecules", 4: "first-world", 5: "first-shelter" }[n];
@@ -638,7 +656,10 @@ const TREE_NODES = [
   { id: "firstlife", name: "First Life", hint: "Keep the creatures fed, watered, and breeding" },
   { id: "chain", name: "The Chain", hint: "Let creatures claim the niches their world makes possible" },
   { id: "sixniches", name: "Six Niches", hint: "Fill all six niches of the Chain of Life at the same time" },
-  { id: "worldwhole", name: "Your World Whole", hint: "Zoom out and see your macro world as one planet" }
+  { id: "worldwhole", name: "Your World Whole", hint: "Zoom out and see your macro world as one planet" },
+  { id: "mutate", name: "The Mutate Factor", hint: "Once a second creature walks the world, something changes in the seeds" },
+  { id: "firstmutation", name: "First Mutation", hint: "Plant seeds and let one germinate into something new" },
+  { id: "fullgarden", name: "The Full Garden", hint: "Fill all six niches of the Fruits of Life at the same time" }
 ];
 /* Pure: derive node states (locked / unlocked / built) from story state. */
 function treeStates(s) {
@@ -664,7 +685,10 @@ function treeStates(s) {
     firstlife: s.checkpoints >= 6 ? "built" : (L.anomaly ? "unlocked" : "locked"),
     chain: s.checkpoints >= 6 ? "built" : (L.anomaly ? "unlocked" : "locked"),
     sixniches: s.checkpoints >= 7 ? "built" : (s.checkpoints >= 6 ? "unlocked" : "locked"),
-    worldwhole: s.epilogueDone ? "built" : (s.planetaryUnlocked ? "unlocked" : "locked")
+    worldwhole: s.epilogueDone ? "built" : (s.planetaryUnlocked ? "unlocked" : "locked"),
+    mutate: s.mutateSeen ? "built" : (s.checkpoints >= 5 ? "unlocked" : "locked"),
+    firstmutation: s.mutationSeen ? "built" : (s.mutateSeen ? "unlocked" : "locked"),
+    fullgarden: s.checkpoints >= 8 ? "built" : (s.checkpoints >= 7 ? "unlocked" : "locked")
   };
 }
 /* Pure: tallest support chain in a macro body list (floor counts as base). */
@@ -769,6 +793,17 @@ function evalChainGoal(dt) {
   if (view !== "macro" || story.phase !== 6) return null;
   if (story.checkpoints >= 7) return null;
   if (typeof chainAllFilled === "function" && chainAllFilled()) return reachCheckpoint(7, "Chain of Life");
+  return null;
+}
+/* Phase 7 goal (Fruits of Life): all six plant niches filled at the
+   same moment. The plant pass inside stepLife usually fires
+   Checkpoint 8 first; this evaluator is the story-facing backstop,
+   and reachCheckpoint guards the double fire. Planetary stays
+   unlocked from Checkpoint 7: this chapter never re-gates it. */
+function evalGardenGoal(dt) {
+  if (view !== "macro" || story.phase !== 7) return null;
+  if (story.checkpoints >= 8) return null;
+  if (typeof gardenAllFilled === "function" && gardenAllFilled()) return reachCheckpoint(8, "Fruits of Life");
   return null;
 }
 function resetStoryForTest() {
@@ -1538,6 +1573,14 @@ const LIFE_RULES = {
 let trees = [], creatures = [];
 let treeSeq = 1, creatureSeq = 1;
 let ecoHadCreatures = false, reseedT = 0, shelterT = 0, lifeShelter = null, lastSeedHint = -1e9;
+/* Fruits of Life (v8): per-scene ecosystem memory. mutateActive is
+   the mutate factor latch: it turns on the first time two creatures
+   live in this scene at once, and from then on this scene's seeds
+   can mutate. ecoTreeEaten remembers that some creature has eaten
+   from a tree here (one of the Fruit Bearer's triggers). Both ride
+   the macro scene through saveScene / loadScene and the per-planet
+   localStorage persistence, exactly like trees and creatures. */
+let mutateActive = false, ecoTreeEaten = false;
 
 /* ----- Water freshness ----- */
 /* Pure: a pool (combined water, volume 2+) is stagnant once its age
@@ -1554,6 +1597,10 @@ function makeTree(soil) {
   return { id: treeSeq++, soilId: soil ? soil.id : 0,
            x: soil ? soil.x : 0, y: soil ? soil.y - soil.r * 0.4 : 0,
            stage: 0, growth: 0, leaves: 1,
+           // Fruits of Life (v8): kind is "tree" for an ordinary tree,
+           // or a plant niche id for a mutant plant. A mutant plant
+           // IS its niche's holder while it lives in the trees list.
+           kind: "tree", produceT: 0, drinkCool: 0,
            hue: 100 + Math.random() * 40, sway: Math.random() * 6.28 };
 }
 /* Pure: the growth environment around a tree. Only FRESH pools help;
@@ -1566,7 +1613,10 @@ function treeEnv(tree, list) {
     if (!fresh && b.mat === "water" && poolIsFresh(b) && d <= LIFE_RULES.freshRadius) fresh = b;
     if (!fert && b.mat === "fertilizer" && (b.nutri || 0) > 0 && d <= LIFE_RULES.fertRadius) fert = b;
   }
-  return { mult: (fresh ? LIFE_RULES.freshBoost : 1) * (fert ? LIFE_RULES.fertBoost : 1), fresh, fert };
+  // Fruits of Life (v8): a Climber's canopy shelters its neighbors;
+  // any plant growing within reach of a vine grows a little faster.
+  const vineNear = trees.some(t => t.kind === "vine" && t !== tree && Math.hypot(t.x - tree.x, t.y - tree.y) <= 160);
+  return { mult: (fresh ? LIFE_RULES.freshBoost : 1) * (fert ? LIFE_RULES.fertBoost : 1) * (vineNear ? 1.25 : 1), fresh, fert };
 }
 function treeStageFor(growth) { return growth >= 1 ? 2 : (growth >= 0.45 ? 1 : 0); }
 /* Grow a tree by dt under an environment. Returns true on the step
@@ -1593,6 +1643,19 @@ function growTree(tree, dt, env) {
 function plantSeed(seed, soil) {
   bodies = bodies.filter(b => b !== seed);
   const tree = makeTree(soil);
+  // Fruits of Life (v8): germination is where mutation happens. If
+  // this scene's mutate factor has latched, the seed's triggers are
+  // evaluated at its own position, most specific first; a winning
+  // niche that is still vacant claims this plant. Before the latch,
+  // and whenever no trigger holds or the niche is taken, the seed
+  // grows as an ordinary tree.
+  if (mutateActive && typeof plantTriggerFor === "function") {
+    const kind = plantTriggerFor(plantContextAt(seed.x, seed.y));
+    if (kind && !plantHolder(kind)) {
+      tree.kind = kind;
+      onPlantMutated(tree);
+    }
+  }
   trees.push(tree);
   flashes.push({ x: tree.x, y: tree.y - 6, r: 6, life: 0.9 });
   if (storyMode && story.phase === 5) {
@@ -1622,6 +1685,16 @@ function uprootTree(tree, cause) {
     const lg = spawnBody("log", tree.x + (k - (logN - 1) / 2) * 18, tree.y + 8, (Math.random() - 0.5) * 1.2, -0.4);
     lg.angle = Math.random() * 0.8 - 0.4;
     out.logs++;
+  }
+  // Fruits of Life (v8): a mutant plant drops its product when it is
+  // ripped up, and its niche reopens (holders are derived from the
+  // trees list, so the removal above already freed it).
+  if (tree.kind && tree.kind !== "tree") {
+    const prod = { "berry-bush": ["berry", "berry", "berry"], sporecap: ["fertilizer"],
+                   "water-reed": ["water"], cactus: ["water"], vine: [], glowbloom: ["fruit"] }[tree.kind] || [];
+    for (const m of prod) spawnBody(m, tree.x + (Math.random() - 0.5) * 22, tree.y + 4, (Math.random() - 0.5) * 1.6, -0.8);
+    out.products = prod.length;
+    if (typeof renderFruitPanel === "function") renderFruitPanel();
   }
   life.logsMade += out.logs;
   if (cause !== "collapse" && storyMode && story.phase === 5 && !story.life.uprooted) {
@@ -1833,6 +1906,8 @@ function findFood(c) {
   const leafyTrees = trees.filter(tr => tr.leaves > 0.05);
   const leaves = bodies.filter(b => b.mat === "leaf");
   const remains = bodies.filter(b => b.mat === "meat" || b.mat === "sinew");
+  const berries = bodies.filter(b => b.mat === "berry");
+  const fruits = bodies.filter(b => b.mat === "fruit");
   // Chain of Life: a niche overrides the genome's diet tilt. The
   // Grazer works the trees first whatever its diet says; The
   // Scavenger works the remains first.
@@ -1840,6 +1915,10 @@ function findFood(c) {
   if (c.niche === "grazer") classes = [leafyTrees, leaves, remains];
   else if (c.niche === "scavenger") classes = [remains, leaves, leafyTrees];
   else classes = c.genome.diet === "meat" ? [remains, leafyTrees, leaves] : [leafyTrees, leaves, remains];
+  // Fruits of Life (v8): the Fruit of Life is the finest food in
+  // the world, and berries beat leaves; both outrank every older
+  // food class, whatever the creature's niche or diet says.
+  classes = [fruits, berries].concat(classes);
   for (const cls of classes) { const n = nearestOf(c, cls, 2400); if (n) return n; }
   return null;
 }
@@ -1860,7 +1939,14 @@ function thinkCreature(c) {
     c.state = "flee"; c.target = threat; return c.state;
   }
   if (c.energy < (prof ? prof.restAt : 25) && findSoil(c)) { c.state = "seeksoil"; c.target = null; return c.state; }
-  if (c.water < (prof ? prof.thirstAt : 35)) { const w = findWater(c); if (w) { c.state = "seekwater"; c.target = w; return c.state; } }
+  if (c.water < (prof ? prof.thirstAt : 35)) {
+    const w = findWater(c);
+    if (w) { c.state = "seekwater"; c.target = w; return c.state; }
+    // Fruits of Life (v8): with no pool to drink from, a cactus is
+    // a lifeline: the Water Keeper stores a drink for the thirsty.
+    const cx = findCactus(c);
+    if (cx) { c.state = "seekwater"; c.target = cx; return c.state; }
+  }
   if (c.food < 45) { const f = findFood(c); if (f) { c.state = "seekfood"; c.target = f; return c.state; } }
   if (c.ageSec >= LIFE_RULES.adultAge && c.food > 55 && c.water > 45 && c.mateCool <= 0 && creatures.length < LIFE_RULES.creatureMax) {
     const mate = creatures.find(o => o !== c && o.species === c.species && o.ageSec >= LIFE_RULES.adultAge && o.mateCool <= 0 && !o.burrowed);
@@ -1898,6 +1984,9 @@ function eatTreeTick(c, tree) {
   tree.leaves = Math.max(0, tree.leaves - 0.25);
   c.food = Math.min(100, c.food + 9);
   c.gut += 9;
+  // Fruits of Life (v8): a creature eating from a tree is one of
+  // the Fruit Bearer's triggers. The scene remembers it.
+  ecoTreeEaten = true;
   if (typeof noteNicheBehavior === "function") noteNicheBehavior(c, "eatTree");
   if (tree.leaves <= 0.02) {
     if (tree.stage >= 2) { tree.stage = 1; tree.growth = 0.7; tree.leaves = 0.6; }
@@ -1928,6 +2017,22 @@ function actCreature(c, dt, deaths) {
   }
   if (st === "seekwater") {
     const w = c.target;
+    // Fruits of Life (v8): the target may be a cactus (a plant, not
+    // a pool body): drinking from it restores less than a pool and
+    // the plant then needs time to store more.
+    if (w && w.growth !== undefined) {
+      if (!trees.includes(w) || (w.drinkCool || 0) > 0) { c.state = "wander"; c.thinkT = 0; return; }
+      if (Math.abs(w.x - c.x) < 30) {
+        c.actT += dt;
+        if (c.actT >= 50) {
+          c.actT = 0;
+          c.water = Math.min(100, c.water + FRUIT_RULES.cactusDrink);
+          w.drinkCool = FRUIT_RULES.cactusCool;
+          c.state = "wander"; c.thinkT = 0;
+        }
+      } else { c.actT = 0; moveToward(c, w.x, dt, 1); }
+      return;
+    }
     if (!w || !bodies.includes(w)) { c.state = "wander"; c.thinkT = 0; return; }
     if (Math.hypot(w.x - c.x, w.y - c.y) < w.r + c.r + 14) {
       c.actT += dt;
@@ -1951,9 +2056,22 @@ function actCreature(c, dt, deaths) {
       c.actT += dt;
       if (c.actT >= 40) {
         c.actT = 0;
-        const nut = t.mat === "meat" ? 30 : (t.mat === "sinew" ? 12 : 16);
-        c.food = Math.min(100, c.food + nut);
-        c.gut += nut;
+        if (t.mat === "fruit") {
+          // Fruits of Life (v8): the Fruit of Life itself. It feeds
+          // fully, heals fully, clears sickness, and buys years:
+          // the lifespan grows and some age is given back.
+          c.food = 100; c.health = 100; c.sickT = 0;
+          c.genome.lifespan = (c.genome.lifespan || 360) + 120;
+          c.ageSec = Math.max(0, c.ageSec - 60);
+          c.gut += 30;
+          life.fruitsEaten++;
+          flashes.push({ x: c.x, y: c.y - 12, r: 10, life: 1 });
+        } else {
+          const nut = t.mat === "meat" ? 30 : (t.mat === "sinew" ? 12 : (t.mat === "berry" ? 45 : 16));
+          c.food = Math.min(100, c.food + nut);
+          c.gut += nut;
+          if (t.mat === "berry") life.fruitsEaten++;
+        }
         // Eating remains is The Scavenger's signature; the note is
         // taken while the remains still exist in the world.
         if ((t.mat === "meat" || t.mat === "sinew") && typeof noteNicheBehavior === "function") noteNicheBehavior(c, "eatRemains");
@@ -2209,6 +2327,255 @@ function renderChainPanel() {
   if (box) box.innerHTML = chainListHTML();
 }
 
+/* ----- The Fruits of Life: the mutate factor and plant niches (v8) -----
+   The Chain of Life, for vegetation. A world-level MUTATE FACTOR
+   latches on the first time two creatures live in a scene at once;
+   before that moment seeds never mutate, whatever the world holds.
+   After it, every seed carries the factor, and at germination the
+   seed's triggers are evaluated: certain creatures and conditions
+   call new kinds of plant into being, each filling one plant niche.
+   Exactly ONE plant may hold a niche, and a niche cannot fill until
+   its factors exist, the same law as the Chain. Holders are derived
+   from the trees list (a mutant plant carries its niche id as its
+   kind), so uprooting or losing a plant reopens its niche at once.
+   Triggers read a context object built two ways from the same
+   fields: positionally at a germinating seed, and globally for the
+   panel's Vacant rows, so the panel and the seed agree. */
+const FRUIT_RULES = {
+  poolRange: 170,      // a pool within this of a seed is "in range"
+  reedRange: 90,       // reeds want the water's very edge: a tighter range than other calls
+  remainsRange: 150,   // remains within this of a seed
+  fertRange: 150,      // fertilizer within this of a seed
+  sporeRange: 200,     // a living sporecap satisfies the remains trigger within this
+  dryRange: 320,       // the cactus wants NO fresh pool within this...
+  dryTemp: 55,         // ...and the temperature above this
+  logRange: 240,       // a log within this (or a standing shelter) invites the vine
+  berryCycle: 1500,    // dt between ripe berries on a mature Fruit Bearer
+  fruitCycle: 3600,    // dt between Fruits of Life on the bloom
+  leafCycle: 900,      // dt between shed leaves on a Climber
+  reedCleanse: 2,      // freshAge a Water Root removes per dt (pool aging adds 1)
+  berryCap: 12, fruitCap: 3, leafCap: 24,
+  cactusDrink: 35, cactusCool: 1800
+};
+const PLANT_NICHES = [
+  { id: "berry-bush", name: "The Fruit Bearer", tier: 1,
+    needsText: "a Grazer, or a creature that has eaten from a tree, and fresh water in range",
+    trigger: c => (c.grazerActive || c.treeEaten) && c.nearFreshPool },
+  { id: "sporecap", name: "The Decomposer", tier: 1,
+    needsText: "remains or fertilizer in range",
+    trigger: c => c.nearRemains || c.nearFertilizer },
+  { id: "water-reed", name: "The Water Root", tier: 2,
+    needsText: "soil at the edge of a pool",
+    trigger: c => c.nearPoolEdge },
+  { id: "cactus", name: "The Water Keeper", tier: 2,
+    needsText: "dry heat: no fresh water near, and real warmth",
+    trigger: c => c.dryHeat },
+  { id: "vine", name: "The Climber", tier: 2,
+    needsText: "logs or a shelter to climb",
+    trigger: c => c.structuresPresent },
+  { id: "glowbloom", name: "The Fruit of Life", tier: 3,
+    needsText: "an Apex on the hunt, fertilizer, and fresh water, all at once",
+    trigger: c => c.apexActive && c.nearFertilizer && c.nearFreshPool }
+];
+const PLANT_NICHE_BY_ID = {};
+for (const n of PLANT_NICHES) PLANT_NICHE_BY_ID[n.id] = n;
+/* Germination evaluates the capstone first, then tier 2, then
+   tier 1: the most specific calling wins the seed. */
+const PLANT_EVAL_ORDER = ["glowbloom", "water-reed", "cactus", "vine", "berry-bush", "sporecap"];
+let gardenFullLatch = false; // the all-six-filled completion already fired for this full state
+function plantHoldReset() { gardenFullLatch = false; }
+
+/* The trigger context at a point: what the world offers a seed
+   germinating right there. A seed always germinates in soil, so a
+   pool in range of the point IS soil at the pool's edge. */
+function plantContextAt(x, y) {
+  const temp = parseFloat(ui.temp.value);
+  const pools = bodies.filter(b => b.mat === "water" && macroBodyVolume(b) >= 2);
+  const fresh = pools.filter(poolIsFresh);
+  const nearF = list => list.some(b => Math.hypot(b.x - x, b.y - y) <= FRUIT_RULES.poolRange);
+  const sporeNear = trees.some(tr => tr.kind === "sporecap" && Math.hypot(tr.x - x, tr.y - y) <= FRUIT_RULES.sporeRange);
+  return {
+    nearFreshPool: nearF(fresh),
+    nearPool: nearF(pools),
+    nearPoolEdge: pools.some(b => Math.hypot(b.x - x, b.y - y) <= FRUIT_RULES.reedRange),
+    nearRemains: bodies.some(b => (b.mat === "meat" || b.mat === "sinew") && Math.hypot(b.x - x, b.y - y) <= FRUIT_RULES.remainsRange) || sporeNear,
+    nearFertilizer: bodies.some(b => b.mat === "fertilizer" && (b.nutri || 0) > 0 && Math.hypot(b.x - x, b.y - y) <= FRUIT_RULES.fertRange),
+    dryHeat: !fresh.some(b => Math.hypot(b.x - x, b.y - y) <= FRUIT_RULES.dryRange) && temp > FRUIT_RULES.dryTemp,
+    grazerActive: creatures.some(c => c.niche === "grazer"),
+    treeEaten: ecoTreeEaten,
+    apexActive: creatures.some(c => c.niche === "apex"),
+    structuresPresent: bodies.some(b => b.mat === "log" && Math.hypot(b.x - x, b.y - y) <= FRUIT_RULES.logRange) || !!lifeShelter,
+    temp
+  };
+}
+/* The same context for the whole scene, for the panel: a factor
+   counts as present if a seed planted in the right place could
+   meet it. nearPoolEdge here means some soil patch sits at a
+   pool's very edge, matching what a germinating seed would find. */
+function plantContextGlobal() {
+  const temp = parseFloat(ui.temp.value);
+  const pools = bodies.filter(b => b.mat === "water" && macroBodyVolume(b) >= 2);
+  const soils = bodies.filter(b => b.mat === "soil");
+  return {
+    nearFreshPool: pools.some(poolIsFresh),
+    nearPool: soils.some(s => pools.some(p => Math.hypot(p.x - s.x, p.y - s.y) <= FRUIT_RULES.poolRange)),
+    nearPoolEdge: soils.some(s => pools.some(p => Math.hypot(p.x - s.x, p.y - s.y) <= FRUIT_RULES.reedRange)),
+    nearRemains: bodies.some(b => b.mat === "meat" || b.mat === "sinew") || trees.some(tr => tr.kind === "sporecap"),
+    nearFertilizer: bodies.some(b => b.mat === "fertilizer" && (b.nutri || 0) > 0),
+    dryHeat: !pools.some(poolIsFresh) && temp > FRUIT_RULES.dryTemp,
+    grazerActive: creatures.some(c => c.niche === "grazer"),
+    treeEaten: ecoTreeEaten,
+    apexActive: creatures.some(c => c.niche === "apex"),
+    structuresPresent: bodies.some(b => b.mat === "log") || !!lifeShelter,
+    temp
+  };
+}
+/* Pure: which plant niche a context calls into being, most
+   specific first, or null for an ordinary tree. */
+function plantTriggerFor(ctx) {
+  if (!ctx) return null;
+  for (const id of PLANT_EVAL_ORDER) if (PLANT_NICHE_BY_ID[id].trigger(ctx)) return id;
+  return null;
+}
+/* The living holder of a plant niche, or null. One holder per
+   niche is structural, exactly like the Chain: plantSeed refuses
+   a filled niche, and the holder leaving the trees list reopens it. */
+function plantHolder(id) { return trees.find(tr => tr.kind === id) || null; }
+/* locked (factor missing) / vacant (factors present, unclaimed) /
+   filled (a living plant holds it). */
+function plantNicheStateOf(id) {
+  if (plantHolder(id)) return "filled";
+  const n = PLANT_NICHE_BY_ID[id];
+  if (!n) return "locked";
+  return n.trigger(plantContextGlobal()) ? "vacant" : "locked";
+}
+function gardenAllFilled() { return PLANT_NICHES.every(n => !!plantHolder(n.id)); }
+/* A seed has mutated: counters, first-fill flags, the Story
+   witness, and the announcement. Called from plantSeed only. */
+function onPlantMutated(tree) {
+  life.plantsMutated++;
+  unlock("first-mutation");
+  if (tree.kind === "berry-bush" && !life.flag_fruit_bearer) { life.flag_fruit_bearer = 1; unlock("fruit-bearer"); }
+  if (tree.kind === "glowbloom" && !life.flag_fruit_of_life) { life.flag_fruit_of_life = 1; unlock("fruit-of-life"); }
+  if (storyMode) {
+    story.mutationSeen = true;
+    persistStory();
+    if (typeof updateStoryCard === "function") updateStoryCard();
+  }
+  if (typeof renderFruitPanel === "function") renderFruitPanel();
+  if (typeof syncProgress === "function") syncProgress();
+  const n = PLANT_NICHE_BY_ID[tree.kind];
+  showToast("The seed mutates: " + (n ? n.name : tree.kind) + " rises.");
+  return tree;
+}
+/* The mutate factor itself: latched the first time two creatures
+   live in this scene at once, from any source (the anomaly, a
+   birth, a wanderer, the player's hand). It never unlatches in
+   this scene; each scene earns its own. */
+function latchMutate() {
+  if (mutateActive) return false;
+  mutateActive = true;
+  life.flag_mutate = 1;
+  if (storyMode) {
+    story.mutateSeen = true;
+    persistStory();
+    if (typeof updateStoryCard === "function") updateStoryCard();
+  }
+  showToast("Something has changed in the seeds.");
+  if (typeof syncProgress === "function") syncProgress();
+  saveScene();
+  return true;
+}
+function isMutateActive() { return mutateActive; }
+/* The Fruits panel rows, shared by the story card and the Info
+   view: every plant niche with its tier and its state. Locked
+   rows name the missing factor. */
+function fruitListHTML() {
+  return PLANT_NICHES.map(n => {
+    const st = plantNicheStateOf(n.id);
+    const holder = plantHolder(n.id);
+    const right = st === "filled"
+      ? "Filled - growing at x " + Math.round(holder.x)
+      : st === "vacant" ? "Vacant - the factors are here, awaiting a mutated seed"
+      : "Locked - Needs: " + n.needsText;
+    const tag = st === "filled" ? "Filled" : (st === "vacant" ? "Vacant" : "Locked");
+    return "<div class='ms " + (st === "filled" ? "done" : "") + "'><b>" + tag + "</b> " + n.name +
+      " (Tier " + n.tier + ") - " + right + "</div>";
+  }).join("");
+}
+function renderFruitPanel() {
+  const box = document.getElementById("fruitListInfo");
+  if (box) box.innerHTML = fruitListHTML();
+}
+/* A cactus a thirsty creature can drink from: grown, and rested
+   since the last drink it gave. */
+function findCactus(c) {
+  return nearestOf(c, trees.filter(tr => tr.kind === "cactus" && tr.stage >= 1 && (tr.drinkCool || 0) <= 0), 2400);
+}
+/* The plant pass, run at the end of stepLife in every macro scene:
+   the mutate latch, the mutant plants' work in the world (reeds
+   purifying, sporecaps decomposing, bearers and blooms and vines
+   shedding their products), then the all-six-filled completion,
+   which fires once per continuous full state and, in Story
+   Phase 7, Checkpoint 8. Returns the completion event or null. */
+function stepPlants(dt) {
+  if (!mutateActive && creatures.length >= 2) latchMutate();
+  for (const tr of [...trees]) {
+    if (!trees.includes(tr)) continue;
+    if (tr.drinkCool > 0) tr.drinkCool -= dt;
+    if (tr.kind === "water-reed") {
+      // The Water Root drinks the stagnation out of the nearest
+      // pool in reach, faster than the pool ages: a stagnant pool
+      // under reeds slowly comes back to fresh.
+      let best = null, bd = 230;
+      for (const b of bodies) {
+        if (b.mat !== "water" || macroBodyVolume(b) < 2) continue;
+        const d = Math.hypot(b.x - tr.x, b.y - tr.y);
+        if (d < bd) { bd = d; best = b; }
+      }
+      if (best) best.freshAge = Math.max(0, (best.freshAge || 0) - FRUIT_RULES.reedCleanse * dt);
+    } else if (tr.kind === "sporecap") {
+      // The Decomposer eats the dead: remains near it decay far
+      // faster, and fertilizer near it is spent into the soil.
+      for (const b of bodies) {
+        if (Math.hypot(b.x - tr.x, b.y - tr.y) > 130) continue;
+        if (b.mat === "meat" || b.mat === "sinew") b.ageT = (b.ageT || 0) + dt * 3;
+        else if (b.mat === "fertilizer") b.nutri = Math.max(0, (b.nutri || 0) - dt * 0.002);
+      }
+    }
+    if (tr.stage < 2) continue;   // products come with maturity
+    tr.produceT = (tr.produceT || 0) + dt;
+    if (tr.kind === "berry-bush" && tr.produceT >= FRUIT_RULES.berryCycle) {
+      tr.produceT = 0;
+      if (bodies.filter(b => b.mat === "berry").length < FRUIT_RULES.berryCap)
+        spawnBody("berry", tr.x + (Math.random() - 0.5) * 26, tr.y + 6, (Math.random() - 0.5) * 1.2, -0.5);
+    } else if (tr.kind === "glowbloom" && tr.produceT >= FRUIT_RULES.fruitCycle) {
+      tr.produceT = 0;
+      if (bodies.filter(b => b.mat === "fruit").length < FRUIT_RULES.fruitCap)
+        spawnBody("fruit", tr.x + (Math.random() - 0.5) * 18, tr.y + 4, (Math.random() - 0.5) * 1, -0.6);
+    } else if (tr.kind === "vine" && tr.produceT >= FRUIT_RULES.leafCycle) {
+      tr.produceT = 0;
+      if (bodies.filter(b => b.mat === "leaf").length < FRUIT_RULES.leafCap)
+        spawnBody("leaf", tr.x + (Math.random() - 0.5) * 34, tr.y - 16, (Math.random() - 0.5) * 1.4, -0.3);
+    }
+  }
+  if (gardenAllFilled()) {
+    if (gardenFullLatch) return null;
+    gardenFullLatch = true;
+    life.flag_full_garden = 1;
+    unlock("full-garden");
+    let ck = null;
+    if (storyMode && story.phase === 7 && story.checkpoints === 7) ck = reachCheckpoint(8, "Fruits of Life");
+    if (typeof renderFruitPanel === "function") renderFruitPanel();
+    if (typeof updateStoryCard === "function") updateStoryCard();
+    if (typeof syncProgress === "function") syncProgress();
+    showToast("The Fruits of Life are complete: every plant niche filled at once.");
+    return { type: "garden-complete", checkpoint: ck };
+  }
+  gardenFullLatch = false;
+  return null;
+}
+
 /* ----- The ecosystem pass, run at the end of every stepMacro ----- */
 function stepLife(dt) {
   const now = performance.now();
@@ -2248,9 +2615,10 @@ function stepLife(dt) {
     const hit = bodies.find(b => Math.abs(b.x - tr.x) < 18 && b.y > tr.y - 52 && b.y < tr.y + 8 && Math.hypot(b.vx, b.vy) > 6.5);
     if (hit) uprootTree(tr, "impact");
   }
-  // Remains decay away after a long while.
-  for (const b of bodies) if (b.mat === "meat" || b.mat === "sinew" || b.mat === "leaf") b.ageT = (b.ageT || 0) + dt;
-  bodies = bodies.filter(b => !((b.mat === "meat" || b.mat === "sinew" || b.mat === "leaf") && (b.ageT || 0) > LIFE_RULES.decayTime));
+  // Remains decay away after a long while. Berries and Fruits of
+  // Life are food too, and spoil on the same clock.
+  for (const b of bodies) if (b.mat === "meat" || b.mat === "sinew" || b.mat === "leaf" || b.mat === "berry" || b.mat === "fruit") b.ageT = (b.ageT || 0) + dt;
+  bodies = bodies.filter(b => !((b.mat === "meat" || b.mat === "sinew" || b.mat === "leaf" || b.mat === "berry" || b.mat === "fruit") && (b.ageT || 0) > LIFE_RULES.decayTime));
   // Shelter watch, throttled: the achievement can be earned in any
   // macro scene, and the story reads lifeShelter for Checkpoint 5.
   shelterT -= dt;
@@ -2273,13 +2641,18 @@ function stepLife(dt) {
       }
     }
   }
-  // The Chain of Life pass runs last, over the settled world.
+  // The Chain of Life pass runs over the settled world.
   stepNiches(dt);
+  // The Fruits of Life pass runs last of all: the mutate latch,
+  // the mutant plants' work, and the garden completion.
+  stepPlants(dt);
 }
 function resetEcoForTest() {
   trees = []; creatures = [];
   ecoHadCreatures = false; reseedT = 0; shelterT = 0; lifeShelter = null;
   nicheHold = {}; chainFullLatch = false;
+  mutateActive = false; ecoTreeEaten = false;
+  plantHoldReset();
 }
 
 
@@ -2498,7 +2871,8 @@ function persistMacroScene(planetId) {
   const s = planetId === currentMacroPlanetId ? scenes.macro : planetScenes[planetId];
   if (!s) return;
   try { localStorage.setItem(macroSceneKey(planetId), JSON.stringify({
-    bodies: serializeMacroBodies(s.bodies), trees: serializeEco(s.trees), creatures: serializeEco(s.creatures)
+    bodies: serializeMacroBodies(s.bodies), trees: serializeEco(s.trees), creatures: serializeEco(s.creatures),
+    mutate: !!s.mutate, treeEaten: !!s.treeEaten
   })); } catch (e) {}
 }
 function loadPersistedMacroScene(planetId) {
@@ -2509,7 +2883,8 @@ function loadPersistedMacroScene(planetId) {
   const ecoCreatures = Array.isArray(data.creatures) ? data.creatures : [];
   for (const tr of ecoTrees) if (tr.id >= treeSeq) treeSeq = tr.id + 1;
   for (const c of ecoCreatures) if (c.id >= creatureSeq) creatureSeq = c.id + 1;
-  return { bodies: deserializeMacroBodies(data.bodies), flashes: [], trees: ecoTrees, creatures: ecoCreatures };
+  return { bodies: deserializeMacroBodies(data.bodies), flashes: [], trees: ecoTrees, creatures: ecoCreatures,
+           mutate: !!data.mutate, treeEaten: !!data.treeEaten };
 }
 function selectPlanet(id) {
   if (!planets.some(p => p.id === id)) return false;
@@ -2950,6 +3325,19 @@ function drawMacro() {
         ctx.fillStyle = "rgba(20,12,4,0.6)";
         for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(Math.sin(b.id * 3 + k * 2.1) * b.r * 0.5, Math.cos(b.id * 4 + k * 1.9) * b.r * 0.5, 1.5, 0, 6.29); ctx.fill(); }
       }
+      if (b.mat === "seed" && mutateActive) {
+        // Fruits of Life (v8): once the mutate factor has latched,
+        // seeds carry it visibly: a slow ring of pale sparks.
+        ctx.fillStyle = "rgba(255,240,180,0.9)";
+        for (let k = 0; k < 3; k++) {
+          const a = frame * 0.08 + k * 2.1 + b.id;
+          ctx.beginPath(); ctx.arc(Math.cos(a) * b.r * 1.2, Math.sin(a) * b.r * 1.2, 1.3, 0, 6.29); ctx.fill();
+        }
+      }
+      if (b.mat === "fruit") {
+        ctx.fillStyle = "rgba(255,255,255,0.75)";
+        ctx.beginPath(); ctx.arc(0, -b.r * 0.45, b.r * 0.3, 0, 6.29); ctx.fill();
+      }
       if (b.form === "pool") {
         // Combined water: one sloshing blob with a wave line riding its
         // top edge; the wobble phase and amplitude live on the body.
@@ -2991,7 +3379,89 @@ function drawMacro() {
 /* A tree: a tapered trunk and a leaf canopy, by growth stage
    (sprout, sapling, mature), swaying gently. The canopy shrinks as
    creatures eat it (tree.leaves). */
+/* Fruits of Life (v8): a mutant plant draws as its own kind of
+   life, not as a tree. Each form is readable at a glance: the squat
+   berried bush, the capped decomposers, the tall reeds, the cactus
+   with its flower, the creeping vine, and the golden bloom. */
+function drawPlant(tr) {
+  const g = tr.growth, swayX = Math.sin(frame * 0.03 + tr.sway) * 1.2;
+  const label = ui.labels.checked ? (PLANT_NICHE_BY_ID[tr.kind] ? PLANT_NICHE_BY_ID[tr.kind].name : tr.kind) : null;
+  ctx.font = "10px Inter,sans-serif";
+  if (tr.kind === "berry-bush") {
+    const w = 14 + g * 16, h = 8 + g * 10;
+    ctx.fillStyle = "hsl(115,45%,34%)";
+    for (const [ox, oy, orr] of [[0, 0, 1], [-0.7, 0.2, 0.7], [0.7, 0.2, 0.7]]) {
+      ctx.beginPath(); ctx.ellipse(tr.x + ox * w * 0.6 + swayX * 0.3, tr.y - h * 0.4 + oy * h * 0.3, w * 0.55 * orr, h * 0.6 * orr, 0, 0, 6.29); ctx.fill();
+    }
+    if (tr.stage >= 2) {
+      ctx.fillStyle = "#d6455b";
+      for (let k = 0; k < 6; k++) {
+        const bx = tr.x + Math.sin(tr.id * 9 + k * 2.4) * w * 0.55, by = tr.y - h * 0.25 - Math.abs(Math.cos(tr.id * 7 + k * 1.9)) * h * 0.55;
+        ctx.beginPath(); ctx.arc(bx, by, 2.4, 0, 6.29); ctx.fill();
+      }
+    }
+  } else if (tr.kind === "sporecap") {
+    const n = 2 + tr.stage;
+    for (let k = 0; k < n; k++) {
+      const ox = (k - (n - 1) / 2) * 9, h = (6 + g * 8) * (0.7 + (k % 3) * 0.25);
+      ctx.strokeStyle = "#d8cfc0"; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(tr.x + ox, tr.y + 2); ctx.lineTo(tr.x + ox, tr.y - h); ctx.stroke();
+      ctx.fillStyle = k % 2 ? "#a34a3a" : "#c25e4e";
+      ctx.beginPath(); ctx.ellipse(tr.x + ox, tr.y - h, 5.5 + g * 3, 3 + g * 1.6, 0, Math.PI, 6.29); ctx.fill();
+    }
+  } else if (tr.kind === "water-reed") {
+    const n = 4 + tr.stage, h = 18 + g * 34;
+    ctx.strokeStyle = "#4e9e5f"; ctx.lineWidth = 2;
+    for (let k = 0; k < n; k++) {
+      const ox = (k - (n - 1) / 2) * 5, tip = tr.x + ox + swayX * (0.6 + k * 0.2);
+      ctx.beginPath(); ctx.moveTo(tr.x + ox, tr.y + 2); ctx.quadraticCurveTo(tr.x + ox + swayX * 0.4, tr.y - h * 0.6, tip, tr.y - h * (0.85 + (k % 2) * 0.15)); ctx.stroke();
+      ctx.fillStyle = "#8a6b3a";
+      ctx.beginPath(); ctx.arc(tip, tr.y - h * (0.85 + (k % 2) * 0.15), 2, 0, 6.29); ctx.fill();
+    }
+  } else if (tr.kind === "cactus") {
+    const h = 12 + g * 26, w = 6 + g * 4;
+    ctx.fillStyle = "#3f8f57";
+    ctx.beginPath(); ctx.roundRect(tr.x - w / 2, tr.y - h, w, h + 2, w / 2); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(tr.x + w / 2 - 1, tr.y - h * 0.72, w * 0.55, h * 0.4, w * 0.27); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(tr.x - w / 2 - w * 0.55 + 1, tr.y - h * 0.58, w * 0.55, h * 0.3, w * 0.27); ctx.fill();
+    ctx.strokeStyle = "rgba(230,255,235,0.5)"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(tr.x, tr.y - h + 3); ctx.lineTo(tr.x, tr.y - 3); ctx.stroke();
+    if (tr.stage >= 2) {
+      ctx.fillStyle = "#ff7fa5";
+      for (let k = 0; k < 5; k++) { const a = k * 1.256; ctx.beginPath(); ctx.arc(tr.x + Math.cos(a) * 3, tr.y - h - 2 + Math.sin(a) * 3, 2.2, 0, 6.29); ctx.fill(); }
+      ctx.fillStyle = "#ffd94d"; ctx.beginPath(); ctx.arc(tr.x, tr.y - h - 2, 1.8, 0, 6.29); ctx.fill();
+    }
+  } else if (tr.kind === "vine") {
+    ctx.strokeStyle = "#3e7d3a"; ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    const span = 20 + g * 30;
+    for (let px = -span; px <= span; px += 4) {
+      const py = tr.y - 2 - Math.abs(Math.sin((px + tr.id * 13) * 0.22)) * (4 + g * 9);
+      if (px === -span) ctx.moveTo(tr.x + px, py); else ctx.lineTo(tr.x + px, py);
+    }
+    ctx.stroke();
+    ctx.fillStyle = "hsl(110,50%,42%)";
+    for (let k = 0; k < 5; k++) {
+      const lx = tr.x + Math.sin(tr.id * 5 + k * 2.7) * span * 0.8, ly = tr.y - 5 - Math.abs(Math.cos(tr.id * 3 + k * 2.2)) * (5 + g * 8);
+      ctx.beginPath(); ctx.ellipse(lx, ly, 3.4, 2, 0.5, 0, 6.29); ctx.fill();
+    }
+  } else if (tr.kind === "glowbloom") {
+    const h = 12 + g * 24;
+    ctx.strokeStyle = "#7fae4c"; ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.moveTo(tr.x, tr.y + 2); ctx.quadraticCurveTo(tr.x + swayX * 0.5, tr.y - h * 0.55, tr.x + swayX, tr.y - h); ctx.stroke();
+    const bx = tr.x + swayX, by = tr.y - h, br = 4 + g * 6;
+    const pulse = 0.75 + Math.sin(frame * 0.09 + tr.sway) * 0.25;
+    ctx.fillStyle = "rgba(255,217,77," + (0.22 * pulse) + ")";
+    ctx.beginPath(); ctx.arc(bx, by, br * 2.1, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "#ffd94d";
+    for (let k = 0; k < 6; k++) { const a = k * 1.047 + frame * 0.01; ctx.beginPath(); ctx.ellipse(bx + Math.cos(a) * br * 0.62, by + Math.sin(a) * br * 0.62, br * 0.42, br * 0.26, a, 0, 6.29); ctx.fill(); }
+    ctx.fillStyle = "#fff3b0";
+    ctx.beginPath(); ctx.arc(bx, by, br * 0.36, 0, 6.29); ctx.fill();
+  }
+  if (label) { ctx.fillStyle = "#e8d9a0"; ctx.fillText(label, tr.x + 9, tr.y - 10 - g * 14); }
+}
 function drawTree(tr) {
+  if (tr.kind && tr.kind !== "tree") { drawPlant(tr); return; }
   const hgt = 12 + tr.growth * 42;
   const swayX = Math.sin(frame * 0.03 + tr.sway) * (1 + tr.stage * 0.8);
   const topX = tr.x + swayX, topY = tr.y - hgt;
@@ -3077,6 +3547,7 @@ function loop(t) {
       if (storyMode && story.phase === 4) evalWorldGoal(Math.min(rawDt, 2));
       if (storyMode && story.phase === 5) evalLifeGoal(Math.min(rawDt, 2));
       if (storyMode && story.phase === 6) evalChainGoal(Math.min(rawDt, 2));
+      if (storyMode && story.phase === 7) evalGardenGoal(Math.min(rawDt, 2));
     }
     else if (view === "planetary") stepPlanetary(Math.min(rawDt, 2));
     else stepQuantum(Math.min(rawDt, 2));
@@ -3593,16 +4064,18 @@ function renderSaves() {
     html += "<p style='color:var(--muted);font-size:14px'>No story saves yet. Story saves happen at milestone checkpoints, so nothing is saved mid-phase.</p>";
   }
   html += storySaves.map(sv => {
-    const doneAll = sv.story && sv.story.checkpoints >= 7 && (sv.complete || sv.story.epilogueDone);
+    const doneAll = sv.story && sv.story.checkpoints >= 8 && sv.complete;
+    const fruitsWaits = sv.complete && sv.story && sv.story.checkpoints === 7 && sv.story.epilogueDone;
     const chainWaits = sv.complete && sv.story && sv.story.checkpoints === 6;
     const lifeWaits = sv.complete && sv.story && sv.story.checkpoints < 6;
-    const epiWaits = sv.story && sv.story.checkpoints >= 7 && !doneAll;
+    const epiWaits = sv.story && sv.story.checkpoints === 7 && !sv.story.epilogueDone && !doneAll;
     const reached = doneAll ? "Story complete"
+      : fruitsWaits ? "Your world is whole. One more chapter waits: Fruits of Life."
       : chainWaits ? "First Life is awake. The final chapter waits: Chain of Life."
       : epiWaits ? "The Chain is complete. The epilogue waits: zoom out and see your world whole."
       : lifeWaits ? "First World built. A new chapter waits: First Life."
       : ("Next: Phase " + sv.phase + " (" + (PHASE_NAMES[sv.phase] || "") + ")");
-    const btnLabel = chainWaits ? "Continue: Chain of Life" : (lifeWaits ? "Continue: First Life" : "Continue");
+    const btnLabel = fruitsWaits ? "Continue: Fruits of Life" : (chainWaits ? "Continue: Chain of Life" : (lifeWaits ? "Continue: First Life" : "Continue"));
     return "<div class='save-row'><div><b>" + sv.checkpoint + "</b><div class='sm'>" + reached + " - " + new Date(sv.at).toLocaleString() + "</div></div>" +
       "<div class='save-actions'><button type='button' data-continue='" + sv.id + "'>" + btnLabel + "</button><button type='button' data-delsave='" + sv.id + "'>Delete</button></div></div>";
   }).join("");
@@ -3662,7 +4135,7 @@ function clearViewEntities(v) {
   if (v === "quantum") qparts = [];
   else if (v === "particle") { particles = []; holes = []; }
   else if (v === "molecular") { atoms = []; bonds = []; countedMol = new Set(); if (detectAndCount) detectAndCount._found = []; }
-  else if (v === "macro") { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; }
+  else if (v === "macro") { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; mutateActive = false; ecoTreeEaten = false; }
   else if (v === "planetary") { /* planets are removed one by one from the info line, never cleared */ }
   flashes = [];
 }
@@ -3744,8 +4217,15 @@ function startStory(snapshot) {
         life: Object.assign(freshLife5(), snapshot.life || {}) });
     persistStory();
   }
-  if (story.complete && story.checkpoints >= 7) {
-    story = freshStory();   // the whole arc, epilogue included, is done: a true replay
+  if (story.complete && story.checkpoints >= 8) {
+    story = freshStory();   // the whole arc, Fruits included, is done: a true replay
+  } else if (story.complete && story.checkpoints === 7 && story.epilogueDone) {
+    // A story that saw its world whole does not restart either:
+    // it continues into the final chapter, Fruits of Life. The
+    // Planetary unlock from Checkpoint 7 stays exactly as it was.
+    story.complete = false;
+    story.phase = 7;
+    persistStory();
   } else if (story.complete && story.checkpoints === 6) {
     // A story finished under the First Life arc does not restart:
     // it continues into the Chain of Life chapter.
@@ -3771,11 +4251,12 @@ function startStory(snapshot) {
 function renderStoryScreen() {
   const st = el("storyStatus"), btn = el("storyStartBtn");
   if (!st || !btn) return;
-  if (!story.started) { st.textContent = "Not started yet. Six phases: Quantum, Atomic, Molecular, Macro, First Life, Chain of Life."; btn.textContent = "Start Story"; }
-  else if (story.complete && story.checkpoints >= 7) { st.textContent = "Story complete. You built a universe from nothing, filled its Chain of Life, and saw it whole. Replay any time."; btn.textContent = "Replay Story"; }
+  if (!story.started) { st.textContent = "Not started yet. Seven phases: Quantum, Atomic, Molecular, Macro, First Life, Chain of Life, Fruits of Life."; btn.textContent = "Start Story"; }
+  else if (story.complete && story.checkpoints >= 8) { st.textContent = "Story complete. You built a universe from nothing, filled its Chain of Life, saw it whole, and taught it to bloom. Replay any time."; btn.textContent = "Replay Story"; }
+  else if (story.complete && story.checkpoints >= 7 && story.epilogueDone) { st.textContent = "Your world is a planet now. One more chapter waits in the garden: Fruits of Life."; btn.textContent = "Continue: Fruits of Life"; }
   else if (story.complete && story.checkpoints >= 6) { st.textContent = "First Life is awake and sustaining itself. The final chapter waits: Chain of Life."; btn.textContent = "Continue: Chain of Life"; }
   else if (story.complete) { st.textContent = "You built a first world. A new chapter waits: First Life."; btn.textContent = "Continue: First Life"; }
-  else { st.textContent = "In progress: Phase " + story.phase + " (" + (PHASE_NAMES[story.phase] || "") + "), " + story.checkpoints + " of 7 checkpoints reached."; btn.textContent = "Continue Story"; }
+  else { st.textContent = "In progress: Phase " + story.phase + " (" + (PHASE_NAMES[story.phase] || "") + "), " + story.checkpoints + " of 8 checkpoints reached."; btn.textContent = "Continue Story"; }
 }
 function updateStoryCard() {
   const card = el("storyCard");
@@ -3809,6 +4290,18 @@ function updateStoryCard() {
       g.innerHTML = "Your world is a planet now.<br>Keep playing: zoom back in to edit the surface, or stay out and shape the planet from orbit.";
     }
   }
+  else if (story.phase === 7) {
+    g.innerHTML = "Fruits of Life: one plant per niche, every niche filled at the same time.<br>" +
+      (mutateActive ? "The mutate factor is awake in this world: seeds can change." : "The seeds have not changed yet. The mutate factor wakes when a second creature lives in this world.") + "<br>" + fruitListHTML() +
+      "<br>A plant niche opens only when its factors exist in the world. Plant seeds where the factors gather, and germination decides what rises.";
+  }
+  // The Fruits of Life runs live underneath the First Life and
+  // Chain chapters too: the panel rides along so the player can
+  // watch plant niches open and fill while the animals sort out
+  // their own hierarchy.
+  if (story.phase === 5 || story.phase === 6) {
+    g.innerHTML += "<br><br>Fruits of Life: " + (mutateActive ? "the seeds have changed. Mutations are live in this world." : "the seeds are unchanged, for now.") + "<br>" + fruitListHTML();
+  }
 }
 function showCheckpoint(name, n) {
   const ov = el("checkpointOverlay");
@@ -3822,7 +4315,11 @@ function showStoryComplete() {
   const title = el("completeTitle");
   if (title) title.textContent = "You built a universe from nothing.";
   const earned = MILESTONES.filter(m => ach[m[1]]).length;
-  el("completeMsg").textContent = "The current story arc is complete, with " + earned + " of " + MILESTONES.length + " achievements earned. Replay stays available from the Story screen.";
+  // Fruits of Life (v8) is the last chapter: its completion closes
+  // the story with the garden's own line.
+  el("completeMsg").textContent = story.checkpoints >= 8
+    ? "And the world learned to bloom. The story is complete, with " + earned + " of " + MILESTONES.length + " achievements earned. Replay stays available from the Story screen."
+    : "The current story arc is complete, with " + earned + " of " + MILESTONES.length + " achievements earned. Replay stays available from the Story screen.";
   ov.classList.add("open");
 }
 /* The epilogue: the player's first entry into Planetary inside
@@ -3865,7 +4362,7 @@ function showEpilogueComplete() {
 /* Menu + story bindings */
 el("menuGamemodes").addEventListener("click", () => showMenuPage("gamemodes"));
 el("menuSaves").addEventListener("click", () => showMenuPage("saves"));
-el("menuInfo").addEventListener("click", () => { renderChainPanel(); showMenuPage("info"); });
+el("menuInfo").addEventListener("click", () => { renderChainPanel(); renderFruitPanel(); showMenuPage("info"); });
 el("menuJourney").addEventListener("click", () => { hideMenu(); renderJourney(); el("journeyPanel").classList.add("open"); el("profilePanel").classList.remove("open"); });
 el("menuProfile").addEventListener("click", () => { hideMenu(); el("profilePanel").classList.add("open"); el("journeyPanel").classList.remove("open"); });
 el("menuProgression").addEventListener("click", () => { treeReturn = "menu"; showMenuPage("tree"); });
@@ -3981,7 +4478,11 @@ function serverCounters() {
     // Chain of Life v7 counters (additive keys, same whitelist pattern)
     nichesFilled: life.nichesFilled,
     flag_full_chain: life.flag_full_chain,
-    flag_world_whole: life.flag_world_whole
+    flag_world_whole: life.flag_world_whole,
+    // Fruits of Life v8 counters (additive keys, same whitelist pattern)
+    plantsMutated: life.plantsMutated, fruitsEaten: life.fruitsEaten,
+    flag_mutate: life.flag_mutate, flag_full_garden: life.flag_full_garden,
+    flag_fruit_bearer: life.flag_fruit_bearer, flag_fruit_of_life: life.flag_fruit_of_life
   };
 }
 let syncTimer = null, syncBusy = false;
@@ -4110,6 +4611,11 @@ if (typeof module !== "undefined" && module.exports) {
     CHAIN_RULES, NICHES, NICHE_BY_ID, NICHE_PROFILES, NICHE_BEHAVIORS,
     nicheWorldState, nicheHolder, nicheStateOf, chainAllFilled, nicheAnchor,
     claimNiche, noteNicheBehavior, stepNiches, chainListHTML, renderChainPanel,
+    FRUIT_RULES, PLANT_NICHES, PLANT_NICHE_BY_ID, PLANT_EVAL_ORDER,
+    plantContextAt, plantContextGlobal, plantTriggerFor, plantHolder, plantNicheStateOf,
+    gardenAllFilled, fruitListHTML, renderFruitPanel, stepPlants, latchMutate, isMutateActive,
+    onPlantMutated, findCactus, evalGardenGoal,
+    getMutateActive: () => mutateActive, getEcoTreeEaten: () => ecoTreeEaten,
     findFood, findWater, completeEpilogue, derivePlanetFromMacro,
     getNicheHold: () => nicheHold, isChainFullLatched: () => chainFullLatch,
     getStory: () => story, getStorySaves: () => storySaves,
