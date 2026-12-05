@@ -1532,6 +1532,9 @@ function saveScene() {
   else if (view === "workshop") { /* the bench keeps its own session (v18) */ }
   else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult, sentience, scrollX: macroScrollX, field: condField };
   if (view === "macro" && typeof persistMacroScene === "function") persistMacroScene(currentMacroPlanetId);
+  // Stack scenes persist with their stash (v33): a small
+  // view's save carries its whole stack store with it.
+  if (STACK_VIEWS.includes(view)) { stashCurrentStack(); persistStacks(); }
 }
 function loadScene(v) {
   if (v === "planetary") { condField = systemField; return true; }   // derived from planets state; never seeds an opening scene
@@ -6044,6 +6047,10 @@ function onPlanetRevolution(planet) {
   for (const civ of [...civs]) {
     if (!civ.extinct && civ.homePlanetId === planet.id) settleCivRevolution(civ);
   }
+  // The stacks tick on the same clock (v33): this world's
+  // ledger, and its moons' ledgers, drift or refresh here.
+  tickStackLedger(planet.id);
+  for (const m of moonsOf(planet.id)) tickStackLedger(m.id);
   // Pirate worlds and their contagion (v27) step on the
   // same revolution clock, each on its own count.
   stepPirateWorlds();
@@ -6166,12 +6173,19 @@ function settleCivRevolution(civ) {
   if (!findWorld(civ.homePlanetId)) return null;
   civ.settleCount++;
   civ.resources = civResources(civ);
+  // The home stack's terms (v33): the same factored values
+  // the civ card prints, read from the home world's ledger.
+  const homeTerms = stackTerms(civ.homePlanetId);
+  const homeGrowthTerms = homeTerms.diseaseGrowth + homeTerms.oxygenGrowth + homeTerms.toxinGrowth;
   const producers = totalPop(civ) * (civ.workingPct / 100) * (1 - civ.securityPct / 100);
   civ.production = Math.round(producers * civ.resources * (0.7 + civ.stage * 0.15));
   // A grown Cov'Tech Bank makes everything a little easier to
   // build (v18): production reads the Tech Score above the
   // founding baseline, up to a quarter again.
   civ.production = Math.round(civ.production * techProductionFactor(civ));
+  // A living home biosphere feeds the work (v33): production
+  // runs up to a fifth richer on a thriving stack.
+  civ.production = Math.round(civ.production * (1 + homeTerms.bioFood));
   const routes = routesFor(civ);
   let income = 0, anyPaid = false;
   for (const r of routes) {
@@ -6208,6 +6222,8 @@ function settleCivRevolution(civ) {
   if (civ.securityPct > 10) drift -= (civ.securityPct - 10) * 0.35;
   drift -= Math.min(10, civ.recentDamage * 0.5);
   if (civ.tradeIncome > 0) drift += 1.5;
+  // Disease pressure in the home medium sours the year (v33).
+  drift += homeTerms.diseaseCompliance;
   civ.compliance = drakeClamp100(civ.compliance + drift + energy.complianceDelta);
   // Chaos & Order reads compliance (v19): Govern grinds it
   // down, a hard cap and a steady small tax every settlement;
@@ -6226,6 +6242,9 @@ function settleCivRevolution(civ) {
                     0.15 * clamp01(0.5 + trend * 4) + 0.15 * secAdequacy + 0.05 * diversity +
                     0.15 * energy.score);
   if (energy.deficit) fort -= 5;
+  // Radiation off the home fields weighs on fortitude (v33):
+  // a hot, ionized stack makes surface life harder to hold.
+  fort += homeTerms.radiationFort;
   if (civ.traits.includes("Endurers")) fort += 8;
   civ.fortitude = drakeClamp100(Math.round(fort));
   // Chaos & Order reads fortitude (v19): Govern's is volatile,
@@ -6236,10 +6255,20 @@ function settleCivRevolution(civ) {
   if (civ.order) civ.fortitude = drakeClamp100(civ.fortitude + orderFortitudeAdjust(civ));
   let growth = (civ.fortitude - 45) * 0.06 + (civ.compliance - 50) * 0.03;
   if (civ.compliance < 25) { civ.workingPct = Math.max(15, civ.workingPct - 3); growth -= 3; }
+  // The home stack breathes on growth (v33): disease presses
+  // it down, oxygen carries it up, toxins press it down.
+  growth += homeGrowthTerms;
   growth = Math.max(-6, Math.min(5, growth));
   civ.lastGrowth = growth;
   civ.pop = Math.max(0, Math.round(civ.pop * (1 + growth / 100)));
-  for (const col of civ.colonies) col.pop = Math.max(0, Math.round(col.pop * (1 + growth / 100)));
+  // Each colony grows by its OWN world's stack (v33): the
+  // same base year, re-factored through the colony's ledger.
+  for (const col of civ.colonies) {
+    const ct = stackTerms(col.planetId);
+    let cg = growth - homeGrowthTerms + (ct.diseaseGrowth + ct.oxygenGrowth + ct.toxinGrowth);
+    cg = Math.max(-6, Math.min(5, cg));
+    col.pop = Math.max(0, Math.round(col.pop * (1 + cg / 100)));
+  }
   civ.lastTrend = pop0 > 0 ? (totalPop(civ) - pop0) / pop0 : 0;
   civ.negGrowthRevs = growth < 0 ? (civ.negGrowthRevs || 0) + 1 : 0;
   // A young colony on a world too poor to feed it starves out
@@ -7166,6 +7195,8 @@ function applyAnomalyPassThrough(anomaly, planetId, scaleOverride) {
   const scale = (typeof scaleOverride === "number" ? scaleOverride : defenseEffectScale(owner)) * planetShieldFactor(planetId);
   const planet = findWorld(planetId);
   if (!planet) return scale;
+  // The sky's anger registers in the stack (v33).
+  stackNoteEvent(planetId, "anomaly");
   if (anomaly.kind === "electrostatic") {
     if (owner) {
       owner.compliance = drakeClamp100(owner.compliance - 6 * scale);
@@ -7197,6 +7228,8 @@ function applyAnomalyPassThrough(anomaly, planetId, scaleOverride) {
 }
 function applyCometImpact(planetId, comet) {
   soundEvent("event:comet-impact");
+  // A bombardment registers in the stack (v33).
+  stackNoteEvent(planetId, "bombardment");
   const owner = civForPlanet(planetId);
   let scale = defenseEffectScale(owner) * planetShieldFactor(planetId);   // the shield (v28) drinks part of the fire too
   if (owner && owner.traits.includes("Delvers")) scale *= 0.5;   // a burrowing people rides out the fire underground
@@ -7596,7 +7629,10 @@ function drakeFactorsHTML(civ) {
   const bio = biodiversityFactor(civ.homePlanetId);
   return facts.map(([k, on, label]) => "<div class='ms'>" + (on ? "&#10003; " : "&#183; ") + "<b>" + k + "</b> - " + label + "</div>").join("") +
     "<div class='ms'>&#183; <b>Biodiversity</b> - " + bio.creatureSpecies + " creature species, " + bio.plantSpecies +
-    " plant species on the home world (fl x" + bio.fl.toFixed(2) + ", fi x" + bio.fi.toFixed(2) + ")</div>";
+    " plant species on the home world (fl x" + bio.fl.toFixed(2) + ", fi x" + bio.fi.toFixed(2) + ")</div>" +
+    // The home stack's own terms (v33): the same numbers the
+    // settlement reads, printed beside the factors they join.
+    stackTermsHTML(civ);
 }
 function drakePanelHTML(planetId) {
   const rec = findWorld(planetId);
@@ -8531,8 +8567,12 @@ function getSol() { return solValue; }
 function setSol(v) {
   const n = Number(v);
   if (!isFinite(n)) return solValue;
+  const before = solValue;
   solValue = Math.max(0, Math.min(100, n));
   try { localStorage.setItem(SOL_KEY, String(solValue)); } catch (e) {}
+  // The stack feels the star (v33): the current world's
+  // Atomic baseline and Quantum drift move with the sol.
+  if (typeof stackSolNudge === "function") stackSolNudge(solValue - before);
   updateSolUI();
   return solValue;
 }
@@ -9374,6 +9414,8 @@ function solExtremeState() {
 function solarFlare() {
   life.weatherEvents++;
   soundEvent("star:solar-flare");
+  // The flare lands in the stack's radiation memory (v33).
+  stackNoteEvent(currentMacroPlanetId, "flare");
   for (const b of [...bodies]) {
     if (b.mat !== "water" || macroBodyVolume(b) < 2) continue;
     spawnVapor(b.x, b.y - b.r, 4);
@@ -10360,6 +10402,9 @@ function selectPlanet(id) {
   starSelected = false;   // choosing a world puts the star down
   lockConfirmId = null;   // a half-armed lock-in never follows the selection (v13)
   persistPlanets();
+  // The whole stack follows the selection (v33): choosing a
+  // world points the four small views at that world's stack.
+  setStackPlanet(id);
   renderPlanetInfo();
   return true;
 }
@@ -10384,6 +10429,7 @@ function removePlanet(id) {
     // A moon is removed on its own; its parent keeps its other moons.
     moons.splice(mi, 1);
     delete planetScenes[id];
+    forgetStack(id);   // its stack ends with it (v33)
     try { localStorage.removeItem(macroSceneKey(id)); } catch (e) {}
     if (currentMacroPlanetId === id) {
       currentMacroPlanetId = "home";
@@ -10402,12 +10448,14 @@ function removePlanet(id) {
   // A planet's moons go with it: their worlds end with their parent.
   for (const m of moonsOf(id)) {
     delete planetScenes[m.id];
+    forgetStack(m.id);   // and their stacks with them (v33)
     try { localStorage.removeItem(macroSceneKey(m.id)); } catch (e) {}
     if (currentMacroPlanetId === m.id) currentMacroPlanetId = "home";
     if (selectedPlanetId === m.id) selectedPlanetId = "home";
   }
   moons = moons.filter(m => m.moonOf !== id);
   delete planetScenes[id];
+  forgetStack(id);
   try { localStorage.removeItem(macroSceneKey(id)); } catch (e) {}
   if (currentMacroPlanetId === id) {
     currentMacroPlanetId = "home";
@@ -10452,6 +10500,546 @@ function goToView(v) {
   switchView(v);
   // Entering a locked world (v13) announces its rule once.
   if (v === "macro" && macroLockedNow()) showToast(LOCKED_REASON);
+}
+
+/* ---------- Per-planet view stacks (v33, 1.32.0-stacks1) ----------
+   Until now the four small views (Quantum, Atomic, Molecular,
+   Cellular) were single global scenes while Macro was already
+   per-planet. Now every world owns its full stack: each planet
+   and moon keeps its own four scenes, seeded from its record,
+   and the stack follows the selected planet exactly the way
+   the macro surface follows the macro planet. Two-way coupled:
+   upward, each stack keeps a summary ledger (biosphere,
+   disease pressure, chemistry, radiation) that the planet
+   card shows and the civilization math reads; downward,
+   planet-level events (sol, flares, Dyson shading, Atmosphere
+   Work) nudge the stack through the ledger and bias layer.
+   Unvisited stacks never run particle sims: their ledgers
+   drift toward seeded baselines on the revolution cadence.
+   The scenes the player already had become Home's stack,
+   intact, isolations included: nothing built is lost. */
+const STACK_VIEWS = ["quantum", "particle", "molecular", "cellular"];
+const STACKS_KEY = "hwgame_stacks_v1";
+const STACK_SCENE_STORE_MAX = 10;   // full scenes kept for the most recent worlds; ledgers are kept for all
+let stackScenes = {};               // planetId -> { quantum: rec|null, particle: rec|null, molecular: rec|null, cellular: rec|null }
+let stackLedgers = {};              // planetId -> ledger record
+let stackRecent = [];               // planet ids by visit recency, most recent first
+let currentStackPlanetId = "home";
+let stacksReady = false;
+
+/* A small standalone mulberry32, seeded from an FNV hash of a
+   string, so a planet's stack character is a pure function of
+   its id and the salt: two saves seed the same world alike. */
+function stackSeedFor(planetId, salt) {
+  let h = 2166136261;
+  const s = "stack:" + planetId + ":" + salt;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) || 1;
+}
+function stackMulberry(seed) {
+  let a = seed | 0;
+  return function () {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function withStackRandom(rng, fn) {
+  const old = Math.random;
+  Math.random = rng;
+  try { fn(); } finally { Math.random = old; }
+}
+
+/* The seeded character of a world's stack, read off its record.
+   Pure: the same record always yields the same baselines, and
+   the bands are wide enough that a wet world always out-lives
+   a dry one and a hot world always out-radiates a cold one.
+   Dyson shading enters through effectiveSol, so a world the
+   sphere starves seeds and drifts calmer. */
+function stackBaselines(p) {
+  if (!p) return { bio: 0, disease: 0, chem: 0, rad: 0,
+    raw: { cells: 0, lineages: 0, chains: 0, chainLen: 0, toxin: 0, mortality: 0,
+           diversity: 0, oxygen: 0, toxinShare: 0, excitation: 0, ionization: 0 } };
+  const rng = stackMulberry(stackSeedFor(p.id, "ledger"));
+  const r1 = rng(), r2 = rng(), r3 = rng(), r4 = rng();
+  const solF = clamp01(effectiveSol(p.id) / 100);
+  const bio = clamp01(0.12 + p.water * 0.5 + p.atmosphere * 0.22 + (p.terraformed ? 0.05 : 0) + r1 * 0.08);
+  const disease = clamp01(0.06 + p.water * 0.22 + p.heat * 0.22 + r2 * 0.08);
+  const chem = clamp01(0.08 + p.atmosphere * 0.45 + p.water * 0.2 + r3 * 0.08);
+  const rad = clamp01(0.08 + p.heat * 0.42 + (1 - p.atmosphere) * 0.18 + solF * 0.22 + r4 * 0.06);
+  return { bio, disease, chem, rad,
+    raw: { cells: Math.round(bio * 22), lineages: Math.max(0, Math.round(bio * 6)), chains: 0, chainLen: 0,
+           toxin: Math.round(disease * 80) / 100, mortality: Math.round(disease * 60) / 100,
+           diversity: Math.round(chem * 10), oxygen: clamp01(p.atmosphere * 0.55 + p.water * 0.15),
+           toxinShare: clamp01(disease * 0.3),
+           excitation: Math.round(rad * 70) / 100, ionization: Math.round(rad * 60) / 100 } };
+}
+function freshStackLedger(p) {
+  const base = stackBaselines(p);
+  return { v: 1, visited: false, rev: 0, base,
+    bio: { cells: base.raw.cells, chains: 0, chainLen: 0, lineages: base.raw.lineages, score: base.bio },
+    disease: { toxin: base.raw.toxin, mortality: base.raw.mortality, bacteria: 0, virus: 0, score: base.disease },
+    chem: { diversity: base.raw.diversity, oxygen: base.raw.oxygen, toxinShare: base.raw.toxinShare, score: base.chem },
+    rad: { excitation: base.raw.excitation, ionization: base.raw.ionization, phenomena: 0, score: base.rad } };
+}
+/* The ledger of a world, created from its baselines on first
+   ask. The bacteria and virus channels stand at zero until
+   the cellular expansion writes into them; the proto-disease
+   score runs on toxin load and cell mortality exposure, and
+   the channel's shape will not change when they arrive. */
+function stackLedger(planetId) {
+  ensureStacks();
+  if (!stackLedgers[planetId]) stackLedgers[planetId] = freshStackLedger(findWorld(planetId));
+  return stackLedgers[planetId];
+}
+function stackVisited(planetId) {
+  const rec = stackScenes[planetId];
+  return !!(rec && STACK_VIEWS.some(v => rec[v]));
+}
+function stackWord(score) {
+  return score < 0.25 ? "low" : score < 0.5 ? "moderate" : score < 0.75 ? "high" : "extreme";
+}
+
+/* ---------- Stack store: migration, stash, adopt, persist ---------- */
+/* First touch: load what a previous session stored, then adopt
+   whatever scenes the live globals currently hold as the
+   current stack planet's own (the migration: pre-stack scenes
+   were global, and global meant Home). */
+function ensureStacks() {
+  if (!stacksReady) {
+    stacksReady = true;
+    restoreStacks();
+    if (!stackScenes[currentStackPlanetId]) stackScenes[currentStackPlanetId] = { quantum: null, particle: null, molecular: null, cellular: null };
+  }
+  // The live stash IS the current stack planet's store: any
+  // scene the globals hold that the store has not seen yet
+  // belongs to the current stack planet by definition.
+  const rec = stackScenes[currentStackPlanetId];
+  if (rec) for (const v of STACK_VIEWS) if (!rec[v] && scenes[v]) rec[v] = scenes[v];
+  if (!stackLedgers[currentStackPlanetId]) stackLedgers[currentStackPlanetId] = freshStackLedger(findWorld(currentStackPlanetId));
+}
+function stashCurrentStack() {
+  if (!stackScenes[currentStackPlanetId]) stackScenes[currentStackPlanetId] = { quantum: null, particle: null, molecular: null, cellular: null };
+  const rec = stackScenes[currentStackPlanetId];
+  for (const v of STACK_VIEWS) rec[v] = scenes[v];
+}
+function adoptStackScenes(planetId) {
+  const rec = stackScenes[planetId] || { quantum: null, particle: null, molecular: null, cellular: null };
+  for (const v of STACK_VIEWS) scenes[v] = rec[v] || null;
+}
+function touchStackRecent(planetId) {
+  stackRecent = [planetId].concat(stackRecent.filter(id => id !== planetId));
+}
+/* Point the four small views at a world's stack. The outgoing
+   stack is stashed and persisted; the incoming stack's scenes
+   become the live stash, and the view on stage reloads from
+   it, seeding (with the planet's own bias) if the world has
+   never been visited in this view. */
+function setStackPlanet(id) {
+  if (!findWorld(id)) return false;
+  ensureStacks();
+  touchStackRecent(id);
+  if (id === currentStackPlanetId) { stackLedger(id); return true; }
+  if (STACK_VIEWS.includes(view)) saveScene();
+  stashCurrentStack();
+  persistStacks();
+  currentStackPlanetId = id;
+  adoptStackScenes(id);
+  stackLedger(id);
+  if (STACK_VIEWS.includes(view)) {
+    const had = loadScene(view);
+    if (!had) seedStackScene(view);
+  }
+  persistStacks();
+  return true;
+}
+function forgetStack(planetId) {
+  delete stackScenes[planetId];
+  delete stackLedgers[planetId];
+  stackRecent = stackRecent.filter(id => id !== planetId);
+  if (currentStackPlanetId === planetId) {
+    currentStackPlanetId = "home";
+    adoptStackScenes("home");
+    if (STACK_VIEWS.includes(view)) loadScene(view);
+  }
+  persistStacks();
+}
+/* Scene records hold live sim objects; persistence takes a
+   plain-data copy per view (the same discipline as the macro
+   serializer). Anything that will not round-trip is dropped
+   for that scene rather than breaking the store. */
+function stackCloneJSON(x) {
+  try { return JSON.parse(JSON.stringify(x)); } catch (e) { return null; }
+}
+function stackFieldClone(f) {
+  if (!f || !Array.isArray(f.p)) return null;
+  const c = { v: f.v, kind: f.kind, cell: f.cell, w: f.w, h: f.h, ox: f.ox, oy: f.oy, wrapX: f.wrapX, seed: f.seed };
+  for (const ch of ["p", "t", "q", "m", "x", "wx", "wy"]) {
+    const arr = f[ch];
+    c[ch] = Array.isArray(arr) ? arr.map(n => Math.round((n || 0) * 1000) / 1000) : [];
+  }
+  return c;
+}
+function serializeStackScene(v, rec) {
+  if (!rec) return null;
+  let out = null;
+  if (v === "quantum") out = { qparts: stackCloneJSON(rec.qparts || []), field: stackFieldClone(rec.field) };
+  else if (v === "particle") out = { particles: stackCloneJSON(rec.particles || []), holes: stackCloneJSON(rec.holes || []), field: stackFieldClone(rec.field) };
+  else if (v === "molecular") out = { atoms: stackCloneJSON(rec.atoms || []), bonds: stackCloneJSON(rec.bonds || []),
+    countedMol: rec.countedMol ? [...rec.countedMol] : [], field: stackFieldClone(rec.field) };
+  else if (v === "cellular") out = { cells: stackCloneJSON(rec.cells || []), cellFood: stackCloneJSON(rec.cellFood || []),
+    cellToxins: stackCloneJSON(rec.cellToxins || []), cellMeta: stackCloneJSON(rec.cellMeta || null), field: stackFieldClone(rec.field) };
+  if (!out) return null;
+  out.iso = stackCloneJSON(rec.iso || []);
+  out.isoOn = !!rec.isoOn;
+  if ((v === "quantum" && !out.qparts) || (v === "particle" && !out.particles) ||
+      (v === "molecular" && !out.atoms) || (v === "cellular" && !out.cells)) return null;
+  return out;
+}
+function deserializeStackScene(v, data) {
+  if (!data) return null;
+  const base = { flashes: [], field: data.field || null, iso: Array.isArray(data.iso) ? data.iso : [], isoOn: !!data.isoOn };
+  if (v === "quantum") return Object.assign(base, { qparts: Array.isArray(data.qparts) ? data.qparts : [] });
+  if (v === "particle") return Object.assign(base, { particles: Array.isArray(data.particles) ? data.particles : [],
+                                                     holes: Array.isArray(data.holes) ? data.holes : [] });
+  if (v === "molecular") return Object.assign(base, { atoms: Array.isArray(data.atoms) ? data.atoms : [],
+    bonds: Array.isArray(data.bonds) ? data.bonds : [],
+    countedMol: new Set(Array.isArray(data.countedMol) ? data.countedMol : []) });
+  if (v === "cellular") return Object.assign(base, { cells: Array.isArray(data.cells) ? data.cells : [],
+    cellFood: Array.isArray(data.cellFood) ? data.cellFood : [], cellToxins: Array.isArray(data.cellToxins) ? data.cellToxins : [],
+    cellMeta: data.cellMeta || freshCellMeta() });
+  return null;
+}
+function persistStacks() {
+  if (!stacksReady) return;
+  try {
+    const data = { v: 1, current: currentStackPlanetId, ledgers: {}, scenes: {}, recent: stackRecent.slice(0, STACK_SCENE_STORE_MAX) };
+    for (const id of Object.keys(stackLedgers)) if (findWorld(id)) data.ledgers[id] = stackLedgers[id];
+    for (const id of data.recent) {
+      const rec = stackScenes[id];
+      if (!rec || !findWorld(id)) continue;
+      const s = {};
+      for (const v of STACK_VIEWS) s[v] = serializeStackScene(v, rec[v]);
+      if (STACK_VIEWS.some(v => s[v])) data.scenes[id] = s;
+    }
+    localStorage.setItem(STACKS_KEY, JSON.stringify(data));
+  } catch (e) { /* storage off: the stacks still stand this session */ }
+}
+function restoreStacks() {
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem(STACKS_KEY) || "null"); } catch (e) { data = null; }
+  if (!data) return;
+  if (data.ledgers) for (const id of Object.keys(data.ledgers)) {
+    const L = data.ledgers[id];
+    if (L && L.bio && L.disease && L.chem && L.rad) stackLedgers[id] = Object.assign(freshStackLedger(findWorld(id)), L);
+  }
+  if (data.scenes) for (const id of Object.keys(data.scenes)) {
+    const s = data.scenes[id], rec = { quantum: null, particle: null, molecular: null, cellular: null };
+    for (const v of STACK_VIEWS) rec[v] = deserializeStackScene(v, s[v]);
+    stackScenes[id] = rec;
+  }
+  stackRecent = Array.isArray(data.recent) ? data.recent.filter(id => typeof id === "string") : [];
+  // The stored scenes of the home stack become the live stash,
+  // exactly as the macro boot restores Home's surface.
+  if (stackScenes.home) adoptStackScenes("home");
+}
+/* Test steering: wipe every stack back to unseeded, the way
+   the reset helpers treat the other scene state. */
+function resetStacksForTest() {
+  stackScenes = {}; stackLedgers = {}; stackRecent = [];
+  currentStackPlanetId = "home"; stacksReady = false;
+  try { localStorage.removeItem(STACKS_KEY); } catch (e) {}
+  ensureStacks();
+}
+
+/* ---------- Stack seeding: a world's own small views ---------- */
+/* Seed one small view for the current stack planet. Home and
+   Story keep the original opening scenes untouched (Home's
+   stack IS the original scenes). Any other world seeds under
+   its own seeded stream, then takes its record's bias: dry
+   worlds a sparse medium, hot worlds an excited field, rich
+   air a richer mix, a shaded world a calmer sky. */
+function seedStackScene(v) {
+  const pid = currentStackPlanetId;
+  const p = findWorld(pid);
+  if (storyMode || !p || pid === "home") {
+    seedOpeningScene(v);
+    if (pid === "home") refreshStackLedger("home");
+    return;
+  }
+  if (v === "cellular") cellMeta = freshCellMeta(stackSeedFor(pid, "cellular"));
+  withStackRandom(stackMulberry(stackSeedFor(pid, v)), () => seedOpeningScene(v));
+  applyStackSeedBias(v, p);
+  saveScene();
+  refreshStackLedger(pid);
+}
+function stackFieldBias(v, p, tempBias, exciteBias) {
+  const f = ensureField(v);
+  if (!f) return;
+  const bias = v === "quantum" ? exciteBias : tempBias;
+  if (!bias) return;
+  const cl = FIELD_RULES.clamp.t;
+  for (let i = 0; i < f.t.length; i++) f.t[i] = Math.max(-cl, Math.min(cl, f.t[i] + bias));
+}
+function applyStackSeedBias(v, p) {
+  const shaded = effectiveSol(p.id) < solValue - 1;
+  if (v === "quantum") {
+    stackFieldBias(v, p, 0, (p.heat - 0.2) * 15 + (effectiveSol(p.id) - 50) * 0.06);
+    if (shaded) for (const q of qparts) { q.vx *= 0.75; q.vy *= 0.75; }
+  } else if (v === "particle") {
+    stackFieldBias(v, p, (p.heat - 0.2) * 30 + (effectiveSol(p.id) - 50) * 0.1, 0);
+  } else if (v === "molecular") {
+    const rng = stackMulberry(stackSeedFor(p.id, "molecular-bias"));
+    const extra = Math.round((p.atmosphere - 0.4) * 60);
+    if (extra > 0) {
+      const pool = ["O", "O", "N", "C", "H"];
+      for (let i = 0; i < extra; i++)
+        spawnAtom(pool[Math.floor(rng() * pool.length)], rng() * W, rng() * H, (rng() - 0.5) * 0.6, (rng() - 0.5) * 0.6);
+    } else if (extra < 0 && atoms.length > 40) {
+      atoms.splice(0, Math.min(atoms.length - 40, -extra));
+    }
+    detectAndCount();
+  } else if (v === "cellular") {
+    const rng = stackMulberry(stackSeedFor(p.id, "cellular-bias"));
+    const foodTarget = Math.round(90 * Math.max(0.4, Math.min(1.5, 0.45 + p.water * 1.1)));
+    while (cellFood.length < foodTarget) spawnCellFood(rng() < 0.62 ? "plant" : "protein", rng() * W, rng() * H);
+    if (cellFood.length > foodTarget) cellFood.splice(0, cellFood.length - foodTarget);
+    if (p.water < 0.15 && cells.length > 4) cells.splice(0, Math.floor(cells.length * 0.3));
+    const toxTarget = Math.round(6 + p.heat * 6);
+    while (cellToxins.length < toxTarget) spawnCellToxin(rng() * W, rng() * H);
+  }
+}
+
+/* ---------- The upward ledger: scenes become world data ---------- */
+function fieldMean(f, ch) {
+  if (!f || !Array.isArray(f[ch]) || !f[ch].length) return 0;
+  let s = 0;
+  for (const n of f[ch]) s += n || 0;
+  return s / f[ch].length;
+}
+/* Compound formulas whose chemistry bites: the toxin share of
+   a world's molecular mix is read off these. */
+const STACK_TOXIN_FORMULAS = new Set(["Cl2", "HCl", "H2S", "SO2", "NO2", "CO", "NH3"]);
+/* Recompute a world's ledger from its stack scenes. Pure
+   formulas over the scene records, named channel by channel;
+   a view never visited contributes its baseline through the
+   fresh ledger the computation starts from. */
+function computeStackLedger(planetId) {
+  const p = findWorld(planetId);
+  const L = freshStackLedger(p);
+  const prev = stackLedgers[planetId];
+  if (prev) L.rad.phenomena = prev.rad.phenomena || 0;
+  const rec = stackScenes[planetId];
+  if (!rec) return L;
+  L.visited = STACK_VIEWS.some(v => rec[v]);
+  if (rec.cellular) {
+    const cs = rec.cellular.cells || [], tx = rec.cellular.cellToxins || [];
+    const sigs = new Set(), lines = new Set(), chainGroups = {};
+    for (const c of cs) {
+      sigs.add(JSON.stringify(c.org || {}));
+      if (c.lineage) lines.add(c.lineage);
+      if (c.bound && c.colony) { const k = String(c.colony); chainGroups[k] = (chainGroups[k] || 0) + 1; }
+    }
+    const groupSizes = Object.values(chainGroups);
+    L.bio.cells = cs.length;
+    L.bio.lineages = cs.length ? Math.max(lines.size, Math.min(cs.length, sigs.size)) : 0;
+    L.bio.chains = groupSizes.length;
+    L.bio.chainLen = groupSizes.length ? Math.max(...groupSizes) : 0;
+    L.bio.score = clamp01(0.45 * Math.min(1, L.bio.cells / 20) + 0.25 * Math.min(1, L.bio.lineages / 6) + 0.30 * Math.min(1, L.bio.chainLen / 12));
+    let toxinLoad = 0, exposed = 0;
+    for (const t of tx) toxinLoad += (t.strength || 1);
+    if (cs.length && tx.length) for (const c of cs) if (tx.some(t => Math.hypot(c.x - t.x, c.y - t.y) < (t.r || 16) + (c.r || 8))) exposed++;
+    L.disease.toxin = clamp01(toxinLoad / 8);
+    L.disease.mortality = clamp01(0.5 * L.disease.toxin + 0.5 * (cs.length ? exposed / cs.length : 0));
+    L.disease.score = clamp01(0.6 * L.disease.toxin + 0.4 * L.disease.mortality);
+  }
+  if (rec.molecular) {
+    const at = rec.molecular.atoms || [], bd = rec.molecular.bonds || [];
+    const found = detectMolecules(at, bd);
+    const formulas = new Set(found.map(m => m.formula));
+    let oAtoms = 0, molAtoms = 0, toxAtoms = 0;
+    for (const a of at) if (a.elem === "O") oAtoms++;
+    for (const m of found) { molAtoms += m.size; if (STACK_TOXIN_FORMULAS.has(m.formula)) toxAtoms += m.size; }
+    L.chem.diversity = formulas.size;
+    L.chem.oxygen = at.length ? clamp01(oAtoms / at.length) : 0;
+    L.chem.toxinShare = molAtoms ? clamp01(toxAtoms / molAtoms) : 0;
+    L.chem.score = clamp01(clamp01(0.5 * Math.min(1, L.chem.diversity / 10) + 0.5 * L.chem.oxygen) - L.chem.toxinShare * 0.3);
+  }
+  const exc = rec.quantum && rec.quantum.field ? Math.max(0, fieldMean(rec.quantum.field, "t")) / FIELD_RULES.clamp.t : null;
+  const ion = rec.particle && rec.particle.field ? Math.max(0, fieldMean(rec.particle.field, "q")) / FIELD_RULES.clamp.q : null;
+  if (exc !== null || ion !== null) {
+    if (exc !== null) L.rad.excitation = clamp01(exc);
+    if (ion !== null) L.rad.ionization = clamp01(ion);
+    L.rad.score = clamp01(0.5 * L.rad.excitation + 0.35 * L.rad.ionization + 0.15 * Math.min(1, L.rad.phenomena / 3));
+  }
+  return L;
+}
+/* Refresh a world's ledger from its scenes. The current stack
+   planet's live view is saved first, so the ledger reads the
+   world as it stands, not as it was left. */
+function refreshStackLedger(planetId) {
+  ensureStacks();
+  if (planetId === currentStackPlanetId && STACK_VIEWS.includes(view)) saveScene();
+  if (planetId === currentStackPlanetId) stashCurrentStack();
+  stackLedgers[planetId] = computeStackLedger(planetId);
+  return stackLedgers[planetId];
+}
+/* The aggregate tick: an unvisited world's ledger drifts
+   toward its (freshly recomputed) baselines on the revolution
+   cadence, phenomena cool, and no particle array is ever
+   created for it. A visited world refreshes from its scenes
+   instead: its ledger is its sim, summarized. */
+function tickStackLedger(planetId) {
+  const p = findWorld(planetId);
+  if (!p) return null;
+  ensureStacks();
+  const L = stackLedger(planetId);
+  if (stackVisited(planetId)) { refreshStackLedger(planetId); return stackLedgers[planetId]; }
+  const base = stackBaselines(p);
+  L.base = base;
+  const drift = (cur, target) => cur + (target - cur) * 0.25;
+  L.bio.score = drift(L.bio.score, base.bio);
+  L.disease.score = drift(L.disease.score, base.disease);
+  L.chem.score = drift(L.chem.score, base.chem);
+  L.rad.score = drift(L.rad.score, base.rad);
+  L.bio.cells = Math.round(drift(L.bio.cells, base.raw.cells));
+  L.bio.lineages = Math.round(drift(L.bio.lineages, base.raw.lineages));
+  L.disease.toxin = drift(L.disease.toxin, base.raw.toxin);
+  L.disease.mortality = drift(L.disease.mortality, base.raw.mortality);
+  L.chem.diversity = Math.round(drift(L.chem.diversity, base.raw.diversity));
+  L.chem.oxygen = drift(L.chem.oxygen, base.raw.oxygen);
+  L.chem.toxinShare = drift(L.chem.toxinShare, base.raw.toxinShare);
+  L.rad.excitation = drift(L.rad.excitation, base.raw.excitation);
+  L.rad.ionization = drift(L.rad.ionization, base.raw.ionization);
+  L.rad.phenomena = Math.max(0, L.rad.phenomena * 0.5 - 0.05);
+  L.rev++;
+  persistStacks();
+  return L;
+}
+/* Planet-level events reach the stack by name: a flare or a
+   bombardment raises the world's radiation memory, and, if
+   its stack scenes exist, stirs the live fields themselves.
+   Bounded, through the ledger layer, never a particle edit. */
+function stackNoteEvent(planetId, kind) {
+  const p = findWorld(planetId);
+  if (!p) return;
+  ensureStacks();
+  const L = stackLedger(planetId);
+  const bump = kind === "flare" ? 1 : kind === "anomaly" ? 0.7 : 0.5;
+  L.rad.phenomena = Math.min(6, (L.rad.phenomena || 0) + bump);
+  L.rad.score = clamp01(0.5 * L.rad.excitation + 0.35 * L.rad.ionization + 0.15 * Math.min(1, L.rad.phenomena / 3) + bump * 0.05);
+  const rec = stackScenes[planetId];
+  if (rec) {
+    if (rec.particle && rec.particle.field) {
+      const f = rec.particle.field;
+      for (let i = 0; i < f.q.length; i++) f.q[i] = Math.min(FIELD_RULES.clamp.q, f.q[i] + 0.15 * bump);
+    }
+    if (planetId === currentStackPlanetId && view === "particle") condField = rec.particle ? rec.particle.field : condField;
+  }
+  persistStacks();
+}
+/* Downward: a change in the sol moves the current stack's
+   Atomic temperature baseline and its Quantum excitation
+   drift, in proportion to the change and inside the field
+   clamps. Called from setSol with the signed delta. */
+function stackSolNudge(delta) {
+  if (!delta || !stacksReady) return;
+  const rec = stackScenes[currentStackPlanetId];
+  if (!rec) return;
+  const shift = (recV, viewName, amount) => {
+    if (!recV || !recV.field) return;
+    const f = recV.field, cl = FIELD_RULES.clamp.t;
+    for (let i = 0; i < f.t.length; i++) f.t[i] = Math.max(-cl, Math.min(cl, f.t[i] + amount));
+    if (currentStackPlanetId && view === viewName) condField = f;
+  };
+  shift(rec.particle, "particle", delta * 0.05);
+  shift(rec.quantum, "quantum", delta * 0.03);
+}
+/* Downward: Atmosphere Work on a world shifts its Molecular
+   seeding bias for the next visit on its own (the record is
+   what seeding reads); a visited Molecular scene takes the
+   nudge live, a few atoms of air at a time, accumulated so
+   the capped per-application step stays capped in effect. */
+let stackMolPending = {};
+function noteAtmosphereWork(planet, delta) {
+  if (!planet || !delta || !stacksReady) return;
+  const pid = planet.id;
+  stackMolPending[pid] = (stackMolPending[pid] || 0) + delta;
+  if (Math.abs(stackMolPending[pid]) < 0.05) return;
+  const steps = stackMolPending[pid] > 0 ? 6 : -6;
+  stackMolPending[pid] = 0;
+  const rec = stackScenes[pid];
+  if (!rec || !rec.molecular) return;
+  const wasView = view, wasStack = currentStackPlanetId;
+  if (pid === wasStack && wasView === "molecular") {
+    const rng = stackMulberry(stackSeedFor(pid, "atmo-nudge"));
+    if (steps > 0) { const pool = ["O", "N", "H"]; for (let i = 0; i < steps; i++) spawnAtom(pool[i % 3], rng() * W, rng() * H, 0, 0); }
+    else if (atoms.length > 40) atoms.splice(0, Math.min(6, atoms.length - 40));
+    saveScene();
+  }
+  refreshStackLedger(pid);
+}
+
+/* ---------- Civ coupling: the stack terms of a world ---------- */
+/* Every term a civilization feels from a world's small views,
+   computed from that world's ledger alone, bounded, and named.
+   The settlement reads these exact values and the civ card
+   prints them: one path, no hidden second set of numbers. */
+function stackTerms(planetId) {
+  const zero = { bioFood: 0, diseaseGrowth: 0, diseaseCompliance: 0, radiationFort: 0,
+                 oxygenGrowth: 0, toxinGrowth: 0, bio: 0, disease: 0, chem: 0, rad: 0, oxygen: 0, toxinShare: 0 };
+  if (!findWorld(planetId)) return zero;
+  const L = stackLedger(planetId);
+  return {
+    bioFood: Math.min(0.2, L.bio.score * 0.25),
+    diseaseGrowth: -(L.disease.score * 2.4),
+    diseaseCompliance: -(L.disease.score * 1.5),
+    radiationFort: -(L.rad.score * 6),
+    oxygenGrowth: L.chem.oxygen * 1.2,
+    toxinGrowth: -(L.chem.toxinShare * 2),
+    bio: L.bio.score, disease: L.disease.score, chem: L.chem.score, rad: L.rad.score,
+    oxygen: L.chem.oxygen, toxinShare: L.chem.toxinShare };
+}
+function stackTermsHTML(civ) {
+  const t = stackTerms(civ.homePlanetId);
+  const pct = x => Math.round(x * 100) + "%";
+  const signed = x => (x > 0 ? "+" : "") + (Math.round(x * 100) / 100);
+  return "<div class='ms'>&#183; <b>Biosphere</b> - the home stack's living web reads " + pct(t.bio) +
+    "; food and production run x" + (1 + t.bioFood).toFixed(2) + "</div>" +
+    "<div class='ms'>&#183; <b>Disease pressure</b> - " + pct(t.disease) + " in the home medium; growth " +
+    signed(t.diseaseGrowth) + ", compliance drift " + signed(t.diseaseCompliance) + " each settlement</div>" +
+    "<div class='ms'>&#183; <b>Chemistry</b> - oxygen share " + pct(t.oxygen) + " carries growth " + signed(t.oxygenGrowth) +
+    "; toxin share " + pct(t.toxinShare) + " presses it " + signed(t.toxinGrowth) + "</div>" +
+    "<div class='ms'>&#183; <b>Radiation</b> - the home fields read " + pct(t.rad) + "; fortitude " + signed(t.radiationFort) + "</div>";
+}
+/* The planet card's World data disclosure: the four ledgers
+   of the selected world, plain labels, one-line readings. */
+function worldDataHTML(planetId) {
+  const p = findWorld(planetId);
+  if (!p) return "";
+  const L = stackLedger(planetId);
+  const pct = x => Math.round(x * 100) + "%";
+  const bioLine = L.bio.cells + " living cells in " + L.bio.lineages + " lineages" +
+    (L.bio.chains ? ", " + L.bio.chains + " chains to " + L.bio.chainLen + " long" : ", no chains yet");
+  const disLine = "toxin load " + pct(L.disease.toxin) + ", cell mortality pressure " + pct(L.disease.mortality) +
+    (L.disease.bacteria || L.disease.virus ? ", bacteria " + pct(L.disease.bacteria) + ", virus " + pct(L.disease.virus) : "");
+  const chemLine = L.chem.diversity + " compounds known, oxygen share " + pct(L.chem.oxygen) + ", toxin share " + pct(L.chem.toxinShare);
+  const radLine = "field excitation " + pct(L.rad.excitation) + ", ionization " + pct(L.rad.ionization) +
+    (L.rad.phenomena ? ", " + Math.round(L.rad.phenomena * 10) / 10 + " recent sky events" : "");
+  const body =
+    "<div class='ms'><b>Biosphere</b> - " + stackWord(L.bio.score) + " (" + pct(L.bio.score) + "): " + bioLine + "</div>" +
+    "<div class='ms'><b>Disease pressure</b> - " + stackWord(L.disease.score) + " (" + pct(L.disease.score) + "): " + disLine + "</div>" +
+    "<div class='ms'><b>Chemistry</b> - " + stackWord(L.chem.score) + " (" + pct(L.chem.score) + "): " + chemLine + "</div>" +
+    "<div class='ms'><b>Radiation</b> - " + stackWord(L.rad.score) + " (" + pct(L.rad.score) + "): " + radLine + "</div>" +
+    "<div class='ms'>" + (L.visited ? "Read from this world's own Quantum, Atomic, Molecular, and Cellular views."
+                                    : "Not yet visited below the surface: read from the world's seeded character.") + "</div>";
+  return discHTML("world-data", "World data: the small views of " + p.name, body);
+}
+function renderWorldData(p) {
+  const el = document.getElementById("worldDataCard");
+  if (!el) return;
+  el.innerHTML = p ? worldDataHTML(p.id) : "";
 }
 function stepZoom(dir) {
   const cur = zoomValueForView(view);
@@ -10607,7 +11195,7 @@ function renderPlanetInfo() {
     if (lockBtn) lockBtn.style.display = "none";
     renderFeatureButtons(null);
     // A star has no ecosphere: the card's eco block hides.
-    for (const id of ["ecoScoreLine", "ecoWarnFlag", "ecoWarnings", "ecoCard"]) {
+    for (const id of ["ecoScoreLine", "ecoWarnFlag", "ecoWarnings", "ecoCard", "worldDataCard"]) {
       const el = document.getElementById(id);
       if (el) { el.textContent = ""; el.innerHTML = ""; }
     }
@@ -10648,6 +11236,9 @@ function renderPlanetInfo() {
   }
   if (btn) btn.style.display = p.id === "home" ? "none" : "";
   renderEcosphereCard(p);
+  // World data (v33): the selected world's four stack ledgers,
+  // in their own disclosure under the ecosphere card.
+  renderWorldData(p);
   renderFeatureButtons(p);
   renderSentiencePanel();
   renderDrakePanel();
@@ -10702,6 +11293,9 @@ scenes.planetary = null;
 restorePlanets();
 scenes.macro = loadPersistedMacroScene("home") || scenes.macro;
 if (scenes.macro) planetScenes.home = scenes.macro;
+// The stacks restore lazily on first touch (v33): their
+// baselines read the Dyson state, which is declared later in
+// this file, so no stack code may run during initial load.
 
 /* ---------- Planetary view: drawing + painting ---------- */
 let planetSpin = 0;
@@ -12706,6 +13300,10 @@ document.addEventListener("keydown", e => {
 /* ---------- View switching ---------- */
 function switchView(v, silent) {
   if (!BANK[v]) return;
+  // The stack syncs to the selection on entry (v33): standing
+  // in a small view means standing in the selected world's
+  // stack, whoever changed the selection last.
+  if (STACK_VIEWS.includes(v)) setStackPlanet(selectedPlanetId);
   // Cinematic zoom (v26): a UI-driven hop between the surface
   // and the system plays the Spore dive. The switch itself is
   // never deferred; the zoom is a visual layer over it, and
@@ -12735,7 +13333,7 @@ function switchView(v, silent) {
   if (typeof syncCellUI === "function") syncCellUI();
   if (typeof syncIsolateUI === "function") syncIsolateUI();
   buildBankCats(); updateReadout(); closeBank();
-  if (!had) seedOpeningScene(v);
+  if (!had) seedStackScene(v);
   if (v === "molecular") detectAndCount();
   if (typeof updateZoomUI === "function") updateZoomUI();
   if (!silent) showToast("View: " + (ZOOM_LABELS[v] || (v[0].toUpperCase() + v.slice(1))) + ". Your other scenes are saved and waiting.");
@@ -21777,10 +22375,13 @@ function getPlanetCardFocus() { return planetCardFocus; }
 function pluralWord(n, word, many) { return n === 1 ? word : (many || word + "s"); }
 function plural(n, word, many) { return n + " " + pluralWord(n, word, many); }
 function railLeftFor(ctx) {
-  if (ctx === "quantum") return plural(qparts.length, "quantum piece") + " - " + life.quantumBuilt + " combined";
-  if (ctx === "particle") return plural(particles.length, "particle") + " - " + plural(stats.collisions, "collision") + " - " + plural(stats.annihilations, "annihilation");
-  if (ctx === "molecular") return plural(atoms.length, "atom") + " - " + plural(bonds.length, "bond") + " - " + plural(life.moleculesBuilt, "molecule") + " built";
-  if (ctx === "cellular") return plural(cells.length, "cell") + " - " + cellFood.length + " food - " + cellMeta.evo + " evolution pts in the pool";
+  // The small views name their stack's world (v33): the rail
+  // says whose matter is on stage.
+  const stackLine = STACK_VIEWS.includes(ctx) ? " - Stack: " + (findWorld(currentStackPlanetId) || { name: "Home" }).name : "";
+  if (ctx === "quantum") return plural(qparts.length, "quantum piece") + " - " + life.quantumBuilt + " combined" + stackLine;
+  if (ctx === "particle") return plural(particles.length, "particle") + " - " + plural(stats.collisions, "collision") + " - " + plural(stats.annihilations, "annihilation") + stackLine;
+  if (ctx === "molecular") return plural(atoms.length, "atom") + " - " + plural(bonds.length, "bond") + " - " + plural(life.moleculesBuilt, "molecule") + " built" + stackLine;
+  if (ctx === "cellular") return plural(cells.length, "cell") + " - " + cellFood.length + " food - " + cellMeta.evo + " evolution pts in the pool" + stackLine;
   if (ctx === "macro") return plural(bodies.length, "body", "bodies") + " - " + plural(trees.length, "tree") + " - " + plural(creatures.length, "creature") + " - wind " +
     (windSpeedOf(weather) < 0.08 ? "calm" : (windDirXOf(weather) >= 0 ? "east" : "west")) + " " + windStrengthWord(weather).toLowerCase() + " - " + life.bodiesBroken + " broken" +
     " - Plane " + Math.round(macroScrollX).toLocaleString("en-US") + " m";
@@ -22038,7 +22639,10 @@ function discPlanets() {
       // pirate world flying its black flag, its planet
       // badges, and a held world's criminality and hosting.
       pirate: !!p.pirate, badges: Array.isArray(p.badges) ? p.badges.slice() : [],
-      crim: Math.round(p.crim || 0), hosting: Math.round(p.hosting || 0) };
+      crim: Math.round(p.crim || 0), hosting: Math.round(p.hosting || 0),
+      // The stack's biosphere chip (v33): the register row
+      // carries the world's living-web reading at a glance.
+      bio: Math.round(stackLedger(p.id).bio.score * 100), bioWord: stackWord(stackLedger(p.id).bio.score) };
   });
 }
 function discCivs() {
@@ -22142,7 +22746,7 @@ function renderDisc() {
   list.innerHTML = rows.map(r => {
     const open = discExpanded.has(discRegister + ":" + r.id);
     const head = discRegister === "planets"
-      ? "<span class='dr-name'>" + r.name + (r.moon ? " (moon)" : "") + "</span><span class='dr-state'>" + (r.civName ? "Held by " + r.civName : "Unclaimed") + " - eco " + r.ecoScore + "</span>"
+      ? "<span class='dr-name'>" + r.name + (r.moon ? " (moon)" : "") + "</span><span class='dr-state'>" + (r.civName ? "Held by " + r.civName : "Unclaimed") + " - eco " + r.ecoScore + " - biosphere " + r.bioWord + " " + r.bio + "%</span>"
       : "<span class='dr-name'>" + r.name + "</span><span class='dr-state'>Stage " + r.stage + (r.extinct ? " - extinct" : "") + "</span>";
     return "<div class='disc-row'><div class='dr-head' data-expand='" + r.id + "'>" + head + "</div>" +
       (open ? "<div class='disc-detail'>" + (discRegister === "planets" ? discPlanetDetail(r) : discCivDetail(r)) + "</div>" : "") + "</div>";
@@ -26125,6 +26729,10 @@ function atmosphereWorkStep(planet) {
   const eq = PLANET_DEFAULTS.atmosphere, cur = planet.atmosphere;
   const d = Math.max(-ATMOS_RULES.atmoWorkStep, Math.min(ATMOS_RULES.atmoWorkStep, eq - cur));
   planet.atmosphere = Math.round((cur + d) * 10000) / 10000;
+  // The stack hears of it (v33): unvisited stacks shift their
+  // Molecular bias through the record itself; a visited one
+  // takes the nudge live through noteAtmosphereWork.
+  if (d && typeof noteAtmosphereWork === "function") noteAtmosphereWork(planet, d);
   return d;
 }
 /* Test steering: wipe a view's field back to a fresh ambient
@@ -27792,5 +28400,21 @@ if (typeof module !== "undefined" && module.exports) {
     // Feature 2: dynamic lighting
     LIGHT, lightDeposit, lightCellColorAt, lightPhaseAt, lightFlickerAt, lightEmitterUpsert,
     lightSampleBlock, lightSampleSmooth, lightFillBuffer, lightBufAt, texDrawLightField
+  });
+}
+
+/* ----- v33 exports ----- */
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    // Per-planet view stacks
+    STACK_VIEWS, STACKS_KEY, STACK_TOXIN_FORMULAS,
+    stackSeedFor, stackMulberry, stackBaselines, freshStackLedger,
+    stackLedger, stackVisited, stackWord, ensureStacks, setStackPlanet, forgetStack,
+    seedStackScene, applyStackSeedBias, computeStackLedger, refreshStackLedger, tickStackLedger,
+    stackNoteEvent, stackSolNudge, noteAtmosphereWork, stackTerms, stackTermsHTML,
+    worldDataHTML, renderWorldData, persistStacks, resetStacksForTest, fieldMean,
+    getStackScenes: () => stackScenes, getStackLedgers: () => stackLedgers,
+    getCurrentStackPlanetId: () => currentStackPlanetId,
+    getStackRecent: () => stackRecent.slice()
   });
 }

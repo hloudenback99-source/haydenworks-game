@@ -687,6 +687,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
             <span id="openFarm" hidden><button id="accelBtn" class="feat-btn" type="button">Particle Accelerator</button><button id="shipyardBtn" class="feat-btn" type="button">Orbital Shipyard</button><button id="xenoBtn" class="feat-btn" type="button">Xenolinguistics Array</button><button id="laserBtn" class="feat-btn" type="button">Orbital Laser</button><button id="workshopBtn" class="feat-btn" type="button">Workshop</button><button id="studioBtn" class="feat-btn" type="button">Design Studio</button><button id="factoryBtn" class="feat-btn" type="button">Factory</button></span>
           </div>
           <div id="ecoCard"></div>
+          <div id="worldDataCard"></div>
           <div class="pc-foot"><button id="removePlanetBtn" type="button">Remove planet</button></div>
         </div>
         <div id="sentDisc" hidden><button type="button" class="disc-head" id="sentDiscHead">Sentience</button><div class="disc-body" id="sentiencePanel" hidden></div></div>
@@ -827,6 +828,9 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <p>Between Molecular and Macro there is a living scale: the Cellular view, a viscous medium full of drifting plant matter and protein, slow currents, toxin clouds, and cells. No cell in the water is yours: the medium is an ecosystem, like every other view. Cells eat what they touch and can swallow, grow as they eat, and divide when they are heavy enough and fed enough. Bigger cells bite chunks out of smaller ones; a cell at least a third again another's mass is a danger to it, and toxins burn any cell that lingers in them. Cells with chloroplasts drink the Sol itself. When a cell starves, sickens, or is eaten down, it bursts back into the food it was made of, and nothing replaces it but its own daughters. Click a cell to mark it (it wears the gold ring while your attention is on it), and possess it to swim it yourself; a ridden cell is hunted by the same rules as any other.</p>
       <p>The Cell Creator (the button appears in Cellular view) is where evolution is designed. Every cell's eating banks evolution points into one pool for the medium, and the pool is the creator's budget: on the bench, a top-down membrane disc, you place organelles positionally, and placement is real: flagella thrust from the rear arc, the jaw bites from the front, spikes defend on the rim, and cilia, chloroplasts, mitochondria, vacuoles, and membrane work anywhere. Each organelle is real in the water too: flagella swim faster, cilia steer and pull food in on a feeding current, chloroplasts photosynthesize, mitochondria convert food better and burn slower, spikes wound whatever crowds the cell, a jaw bites prey even larger than the biter, vacuoles store against famine, and a tough membrane shrugs off damage. Test the build in the tank, paint it, name the lineage, and release it: the spend lands at release, the design files itself in the library for reuse, and the cell lives and divides by the same rules as every wild cell, its daughters inheriting the build. Any living cell can be taken as a template. No menu asks a diet: build teeth and the cell is a carnivore, build leaves and it is a herbivore, and the water can tell the difference.</p>
       <p>In Story, the Cellular chapter waits between the molecules and the world: the primordial pool of your home world, where some cell, any cell, grows, evolves at least two organelles, and divides until its daughters stay bound as one colony. When the colony specializes, the organism emerges, and Macro view, and everything after, begins with what that winning cell was: a carnivore's legacy leans the first creatures toward the hunt, a herbivore's toward the graze and the drink, and a photosynthesizer's legacy enriches the garden that follows.</p>
+      <h3>Every World Has Its Own Depths</h3>
+      <p>Quantum, Atomic, Molecular, and Cellular are not one shared deep: every planet and moon owns its own stack of the four, seeded from what that world is. A dry world seeds a sparse medium and a thin mix of gases; a hot world an excited atomic field; a world under a closing Dyson sphere a calmer sky. Choose a world, by the Macro planet dropdown, by a Discoveries jump, or in Planetary, and the whole ladder beneath it changes: descend on any world and you are working that world's matter. The rail names the stack you stand in. Worlds you have never descended into keep no particles at all: their depths are summarized, and drift with their character, until your first visit seeds them for real.</p>
+      <p>Each stack keeps four ledgers, and the planet card's World data names them: Biosphere (the living web of its Cellular medium), Disease pressure (toxin load and cell mortality, with room in the ledger for bacteria and viruses when they come), Chemistry (its compounds, and how much of its air is oxygen), and Radiation (the excitation and ionization of its small fields, and the sky events it remembers). The coupling runs both ways. Downward: the sol moves the current stack's atomic heat and quantum drift, a flare raises a world's radiation, Dyson shading calms it, and Atmosphere Work breathes on a visited world's molecular mix. Upward: a civilization feels its home stack in its settlement, a thriving biosphere enriching production, disease pressing growth and compliance, radiation weighing on fortitude, oxygen carrying growth and toxins pressing it, and every colony reads its own world's ledger, never Home's. The civ card prints each term by name, the same numbers the settlement used.</p>
       </div>
       <div class="manual-section" data-manual="materials" hidden>
       <h3>Materials</h3>
@@ -940,7 +944,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.31.0-isolate1",
+    version: "1.32.0-stacks1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -954,6 +958,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.31.0-isolate1"></script>
+<script src="game.js?v=1.32.0-stacks1"></script>
 </body>
 </html>
