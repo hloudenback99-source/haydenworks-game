@@ -462,7 +462,7 @@ function saveScene() {
   else if (view === "particle") scenes.particle = { particles, holes, flashes };
   else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol };
   else if (view === "planetary") { /* the space scene derives from planets state; nothing to stash */ }
-  else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult };
+  else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult, sentience };
   if (view === "macro" && typeof persistMacroScene === "function") persistMacroScene(currentMacroPlanetId);
 }
 function loadScene(v) {
@@ -473,6 +473,7 @@ function loadScene(v) {
   else if (v === "molecular") { atoms = s ? s.atoms : []; bonds = s ? s.bonds : []; flashes = s ? s.flashes : []; countedMol = s ? s.countedMol : new Set(); }
   else { bodies = s ? s.bodies : []; flashes = s ? s.flashes : []; trees = s ? (s.trees || []) : []; creatures = s ? (s.creatures || []) : [];
          mutateActive = s ? !!s.mutate : false; ecoTreeEaten = s ? !!s.treeEaten : false;
+         sentience = s && s.sentience ? s.sentience : freshSentience();
          weather = s && s.weather ? s.weather : freshWeather();
          terrain = s && s.terrain ? normalizeTerrain(s.terrain) : freshTerrain();
          // The scene's world width (v12): a stamped scene keeps its
@@ -499,7 +500,12 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              terrainEdits: 0, altitudeReached: 0, flag_three_climates: 0, flag_celebration: 0,
              quantumEvents: 0, flag_tunnel: 0, flag_entangled: 0, flag_vacuum_witness: 0,
              seedsPlanted: 0, seedsBurned: 0, moonsFormed: 0, planetsFormed: 0,
-             flag_moon: 0, flag_world_forged: 0, flag_seed_burned: 0 };
+             flag_moon: 0, flag_world_forged: 0, flag_seed_burned: 0,
+             // Sentience counters (v13, additive): births and plantings by
+             // sentients anywhere, the player's total dawn count across all
+             // worlds, and the three achievement flags.
+             sentientsBorn: 0, sentientsPlanted: 0, dawnCount: 0,
+             flag_dawn: 0, flag_second_dawn: 0, flag_flourishing: 0 };
 function freshStats() {
   return { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, collisionTimes: [], burstStart: 0, burstCount: 0, slowTime: 0, maxTempSeen: false, orbitTime: 0 };
 }
@@ -589,7 +595,11 @@ const MILESTONES = [
   [3,"seed-planter","Seed Planter","Drop a Planet Seed into orbit in Planetary view",100],
   [5,"moon-maker","Moon Maker","Capture a seed as a moon around a planet in Planetary view",100],
   [5,"world-forged","World Forged","Form a planet from five or more Planet Seeds in Planetary view",100],
-  [6,"casualty-of-the-star","Casualty of the Star","Lose a Planet Seed to the star's glare in Planetary view",100]
+  [6,"casualty-of-the-star","Casualty of the Star","Lose a Planet Seed to the star's glare in Planetary view",100],
+  // Sentience v13 additions (appended ids, client-side until the server catalog gains them)
+  [5,"the-dawn","The Dawn","A sentient species dawns in a locked ecosphere",100],
+  [6,"second-dawn","Second Dawn","After an extinction, sentience dawns again in the same locked world",100],
+  [6,"flourishing-minds","Flourishing Minds","A sentient species of six or more whose cultivation matches its consumption",100]
 ];
 const WORLDS = ["First Light","Forces at Play","Collision Course","Antimatter","Gravity Wells","Singularity"];
 let ach = {};
@@ -636,8 +646,8 @@ function renderJourney() {
    except to unlock the Quantum view in the view dropdown after
    Checkpoint 1, and never gates on the tree. */
 const STORY_KEY = "hwgame_story_v1", STORY_SAVES_KEY = "hwgame_story_saves_v1";
-const PHASE_NAMES = { 1: "Quantum", 2: "Atomic", 3: "Molecular", 4: "Macro", 5: "First Life", 6: "Chain of Life", 7: "Fruits of Life" };
-const PHASE_VIEWS = { 1: "quantum", 2: "particle", 3: "molecular", 4: "macro", 5: "macro", 6: "macro", 7: "macro" };
+const PHASE_NAMES = { 1: "Quantum", 2: "Atomic", 3: "Molecular", 4: "Macro", 5: "First Life", 6: "Chain of Life", 7: "Fruits of Life", 8: "Sentience" };
+const PHASE_VIEWS = { 1: "quantum", 2: "particle", 3: "molecular", 4: "macro", 5: "macro", 6: "macro", 7: "macro", 8: "macro" };
 const ELEMENT_NAMES = { 1: "Hydrogen", 2: "Helium", 3: "Lithium", 4: "Beryllium", 5: "Boron", 6: "Carbon", 7: "Nitrogen", 8: "Oxygen" };
 /* Phase 5 (First Life) objective progress, in spec order: soil,
    seeds, trees, uproot, shelter (Checkpoint 5), then the anomaly and
@@ -657,14 +667,20 @@ function freshStory() {
            // Fruits of Life (v8): story-level witnesses for the tree.
            // The mutate latch itself is per-scene ecosystem state;
            // these flags only record that Story saw it happen.
-           mutateSeen: false, mutationSeen: false };
+           mutateSeen: false, mutationSeen: false,
+           // Sentience (v13): Phase 8 objectives witnessed by Story.
+           // The lock itself lives on Home's planet record and the
+           // species state lives in Home's macro scene; these flags
+           // only record that Story saw each step happen.
+           sent: { locked: false, dawned: false, settled: false } };
 }
 let story = freshStory();
 try {
   const savedStory = JSON.parse(localStorage.getItem(STORY_KEY) || "null");
   if (savedStory && savedStory.built) story = Object.assign(freshStory(), savedStory,
     { built: Object.assign(freshStory().built, savedStory.built),
-      life: Object.assign(freshLife5(), savedStory.life || {}) });
+      life: Object.assign(freshLife5(), savedStory.life || {}),
+      sent: Object.assign(freshStory().sent, savedStory.sent || {}) });
 } catch (e) { story = freshStory(); }
 let storySaves = [];
 try { storySaves = JSON.parse(localStorage.getItem(STORY_SAVES_KEY) || "[]"); if (!Array.isArray(storySaves)) storySaves = []; } catch (e) { storySaves = []; }
@@ -714,12 +730,16 @@ function reachCheckpoint(n, name) {
   // sets story.complete), so Checkpoint 7 leaves it open.
   // Checkpoint 8 (Fruits of Life, v8) is the exception: it closes
   // the final chapter, so it completes the story itself.
+  // Checkpoint 9 (Sentience, v13) closes the post-completion
+  // chapter the same way: it completes the story at Phase 8.
   if (n <= 3) story.phase = n + 1;
   else if (n === 4 || n === 5) story.phase = 5;
   else if (n === 6 || n === 7) story.phase = 6;
-  else if (n >= 8) story.phase = 7;
+  else if (n === 8) story.phase = 7;
+  else if (n >= 9) story.phase = 8;
   if (n === 7) story.planetaryUnlocked = true;
   if (n === 8) story.complete = true;
+  if (n === 9) story.complete = true;
   persistStory();
   writeStorySave(name);
   const achId = { 1: "first-matter", 2: "first-atom", 3: "first-molecules", 4: "first-world", 5: "first-shelter" }[n];
@@ -774,7 +794,10 @@ const TREE_NODES = [
   { id: "worldwhole", name: "Your World Whole", hint: "Zoom out and see your macro world as one planet" },
   { id: "mutate", name: "The Mutate Factor", hint: "Once a second creature walks the world, something changes in the seeds" },
   { id: "firstmutation", name: "First Mutation", hint: "Plant seeds and let one germinate into something new" },
-  { id: "fullgarden", name: "The Full Garden", hint: "Fill all six niches of the Fruits of Life at the same time" }
+  { id: "fullgarden", name: "The Full Garden", hint: "Fill all six niches of the Fruits of Life at the same time" },
+  { id: "lockedworld", name: "The Locked World", hint: "Lock in Home's ecosphere, and let the world run itself" },
+  { id: "thedawn", name: "The Dawn", hint: "Watch a locked world until someone wakes up in it" },
+  { id: "looksback", name: "Someone Looks Back", hint: "Raise the sentient species to its first born child" }
 ];
 /* Pure: derive node states (locked / unlocked / built) from story state. */
 function treeStates(s) {
@@ -803,7 +826,10 @@ function treeStates(s) {
     worldwhole: s.epilogueDone ? "built" : (s.planetaryUnlocked ? "unlocked" : "locked"),
     mutate: s.mutateSeen ? "built" : (s.checkpoints >= 5 ? "unlocked" : "locked"),
     firstmutation: s.mutationSeen ? "built" : (s.mutateSeen ? "unlocked" : "locked"),
-    fullgarden: s.checkpoints >= 8 ? "built" : (s.checkpoints >= 7 ? "unlocked" : "locked")
+    fullgarden: s.checkpoints >= 8 ? "built" : (s.checkpoints >= 7 ? "unlocked" : "locked"),
+    lockedworld: (s.sent && s.sent.locked) ? "built" : (s.checkpoints >= 7 ? "unlocked" : "locked"),
+    thedawn: (s.sent && s.sent.dawned) ? "built" : ((s.sent && s.sent.locked) ? "unlocked" : "locked"),
+    looksback: s.checkpoints >= 9 ? "built" : ((s.sent && s.sent.dawned) ? "unlocked" : "locked")
   };
 }
 /* Pure: tallest support chain in a macro body list (floor counts as base). */
@@ -1108,6 +1134,8 @@ function buildPresetOptions() {
     VIEW_PRESETS[view].map(([k, label]) => "<option value='" + k + "'>" + label + "</option>").join("");
 }
 function runPreset(key, silent) {
+  // A locked ecosphere (v13) refuses presets on its surface.
+  if (view === "macro" && macroLockedNow()) { refuseLocked(); return; }
   const fn = PRESETS[view] && PRESETS[view][key];
   if (!fn) return;
   fn();
@@ -2130,6 +2158,8 @@ function altitudeGrowthFactor(x) {
    to the heightfield's limits. Amount is px of lift at the brush
    center for this stamp. Returns true when the land moved. */
 function editTerrain(x, dir, amount) {
+  // A locked ecosphere (v13) refuses the terrain tools.
+  if (macroLockedNow()) return refuseLocked();
   const pts = terrain.pts;
   groundOffsetAt(x + TERRAIN_RULES.brushRadius);   // make sure the points exist
   let changed = false;
@@ -2261,6 +2291,9 @@ let ecoHadCreatures = false, reseedT = 0, shelterT = 0, lifeShelter = null, last
    the macro scene through saveScene / loadScene and the per-planet
    localStorage persistence, exactly like trees and creatures. */
 let mutateActive = false, ecoTreeEaten = false;
+// Sentience state (v13) for the live macro scene; rides the scene
+// stash and the per-planet scene payload like the mutate flag.
+let sentience = freshSentience();
 
 /* ----- Water freshness ----- */
 /* Pure: a pool (combined water, volume 2+) is stagnant once its age
@@ -2387,6 +2420,7 @@ function uprootTree(tree, cause) {
 }
 /* The Uproot tool: rip up the tree whose trunk the point touches. */
 function uprootAt(p) {
+  if (macroLockedNow()) return refuseLocked();
   for (const tr of [...trees]) {
     if (Math.abs(p.x - tr.x) < 32 && p.y > tr.y - 74 && p.y < tr.y + 16) {
       uprootTree(tr, "tool");
@@ -2505,6 +2539,9 @@ function collapseParts(c) {
 /* Death: the unique creature falls apart into its meat and sinew.
    The last death in a population is an extinction. */
 function killCreature(c, cause) {
+  // Sentients die by their own path (v13): same collapse into
+  // meat and sinew, plus the species bookkeeping.
+  if (c && c.kind === "sentient") return killSentient(c, cause);
   const i = creatures.indexOf(c);
   if (i === -1) return null;
   creatures.splice(i, 1);
@@ -2789,6 +2826,12 @@ function actCreature(c, dt, deaths) {
         // The Drinker and The Grazer much softer.
         const biteMul = c.niche && NICHE_PROFILES[c.niche] ? NICHE_PROFILES[c.niche].aggressionMul : 1;
         hurtCreature(prey, (4 + c.genome.size * 0.35 + c.genome.aggression * 5) * biteMul, deaths);
+        // Sentience (v13): a sentient child is not attacked for
+        // free. Its parent answers the bite at once.
+        if (prey.kind === "sentient" && prey.parentId) {
+          const par = creatures.find(o => o.id === prey.parentId && o.kind === "sentient");
+          if (par && creatures.includes(c) && !deaths.includes(c)) hurtCreature(c, 3 + par.genome.size * 0.4, deaths);
+        }
         // Winning a fight is The Apex's signature behavior.
         if (deaths.includes(prey) && typeof noteNicheBehavior === "function") noteNicheBehavior(c, "fightWin");
         if (prey.genome.aggression > 0.35 && creatures.includes(prey) && !deaths.includes(prey))
@@ -2802,6 +2845,8 @@ function stepCreatures(dt) {
   const deaths = [];
   for (const c of [...creatures]) {
     if (!creatures.includes(c)) continue;
+    // Sentients (v13) run on their own pass: stepSentients.
+    if (c.kind === "sentient") continue;
     const drain = c.burrowed ? 0.45 : 1;
     c.food = Math.max(0, c.food - 0.010 * dt * drain);
     c.water = Math.max(0, c.water - 0.016 * dt * drain);
@@ -2943,7 +2988,8 @@ function nicheAnchor(id) {
    its environmental requirement holds in the world as it stands.
    Returns the niche id on a claim, null otherwise. */
 function claimNiche(c, id) {
-  if (!c || c.niche || !creatures.includes(c)) return null;
+  // Sentients (v13) hold no Chain niche: they are above the Chain.
+  if (!c || c.kind === "sentient" || c.niche || !creatures.includes(c)) return null;
   const n = NICHE_BY_ID[id];
   if (!n || nicheHolder(id)) return null;
   if (!n.requires(nicheWorldState())) return null;
@@ -2976,7 +3022,7 @@ function stepNiches(dt) {
     if (nicheHold[n.id] >= CHAIN_RULES.claimHold) {
       const anchor = nicheAnchor(n.id);
       const cand = anchor ? nearestOf({ x: anchor.x, y: anchor.y },
-        creatures.filter(c => !c.niche && !c.burrowed), 1e9) : null;
+        creatures.filter(c => !c.niche && !c.burrowed && c.kind !== "sentient"), 1e9) : null;
       if (cand) { claimNiche(cand, n.id); nicheHold[n.id] = 0; }
     }
   }
@@ -3328,6 +3374,9 @@ function stepLife(dt) {
     if (lifeShelter) unlock("first-shelter");
   }
   stepCreatures(dt);
+  // Sentients (v13) step on their own pass, right after the
+  // creatures they live among.
+  stepSentients(dt);
   // Extinction is not the end: after a quiet spell a new randomly
   // generated creature wanders in from the edge of the world, and
   // the generation counter turns over. It may be the other species.
@@ -3346,6 +3395,559 @@ function stepLife(dt) {
   // The Fruits of Life pass runs last of all: the mutate latch,
   // the mutant plants' work, and the garden completion.
   stepPlants(dt);
+  // The sentience roll (v13) ticks with the living world: only a
+  // locked ecosphere can dawn, and only while its conditions hold.
+  stepSentience(dt);
+}
+
+/* ---------- Sentience (v13) ----------
+   The ecosphere lock-in and the dawn of a sentient species. A
+   planet's record can be locked in from Planetary view, forever:
+   its Macro surface becomes explore-only (the world runs itself;
+   the player watches), while Planetary painting of it stays open.
+   In a locked ecosphere whose living conditions all hold, a slow
+   roll runs, and when it fires a founding pair of sentients dawns
+   in that world's macro scene. Sentients are creature-kind
+   entities (kind "sentient") built from meat and sinew like the
+   others, but bipeded and upright, with their own think function:
+   a balance engine that weighs consumption against cultivation.
+   They hold no Chain niche; they are above the Chain. All state
+   is per planet and rides the macro scene payload. */
+const SENTIENCE_RULES = {
+  creatureNiches: 4, plantNiches: 3, climates: 3, weatherKinds: 2,
+  creatures: 6, matureTrees: 3,
+  cap: 10,                 // sentients per planet, for performance
+  rollEvery: 60,           // dt between dawn rolls (about a second)
+  rollChance: 0.001        // per roll: about 5.8% per real minute
+};
+const LOCKED_REASON = "Ecosphere locked: this world runs itself now. Explore, but do not touch.";
+function freshSentience() {
+  return { dawned: false, everDawned: false, extinct: false, dawnCount: 0,
+           planted: 0, tended: 0, consumed: 0, cultivated: 0,
+           bornSeen: false, rollT: 0 };
+}
+/* A planet's macro scene, wherever it currently lives: the live
+   globals when that world is on screen in Macro, the scene stash,
+   a sibling planet store, localStorage, or a fresh empty world. */
+function sceneForPlanet(id) {
+  if (id === currentMacroPlanetId) {
+    if (view === "macro") return { bodies, trees, creatures, weather, terrain, worldMult, sentience, live: true };
+    if (scenes.macro) { if (!scenes.macro.sentience) scenes.macro.sentience = freshSentience(); return scenes.macro; }
+  }
+  if (planetScenes[id]) { if (!planetScenes[id].sentience) planetScenes[id].sentience = freshSentience(); return planetScenes[id]; }
+  const loaded = loadPersistedMacroScene(id);
+  if (loaded) { if (!loaded.sentience) loaded.sentience = freshSentience(); planetScenes[id] = loaded; return loaded; }
+  const fresh = { bodies: [], flashes: [], trees: [], creatures: [], mutate: false, treeEaten: false,
+                  weather: freshWeather(), terrain: freshTerrain(), worldMult: null, sentience: freshSentience() };
+  planetScenes[id] = fresh;
+  return fresh;
+}
+function sentientCount(list) { return (list || creatures).filter(c => c.kind === "sentient").length; }
+function climateSetOf(scene) {
+  const cl = scene.terrain && Array.isArray(scene.terrain.climates) && scene.terrain.climates.length
+    ? scene.terrain.climates : deriveClimates(scene.bodies || [], 20, getSol());
+  return new Set(cl.filter(Boolean));
+}
+/* The dawn conditions, one list driving the panel checklist, the
+   Story card, and the roll gate, so all three always agree. */
+const SENTIENCE_CONDITIONS = [
+  { id: "creature-niches", label: "Creature niches filled", need: SENTIENCE_RULES.creatureNiches,
+    get: s => NICHES.filter(n => s.creatures.some(c => c.kind !== "sentient" && c.niche === n.id)).length },
+  { id: "plant-niches", label: "Plant niches filled", need: SENTIENCE_RULES.plantNiches,
+    get: s => PLANT_NICHES.filter(n => s.trees.some(t => t.kind === n.id)).length },
+  { id: "climates", label: "Distinct climates present", need: SENTIENCE_RULES.climates,
+    get: s => climateSetOf(s).size },
+  { id: "weather", label: "Weather phenomena witnessed", need: SENTIENCE_RULES.weatherKinds,
+    get: s => s.weather && s.weather.witnessed ? Object.keys(s.weather.witnessed).length : 0 },
+  { id: "creatures", label: "Living creatures", need: SENTIENCE_RULES.creatures,
+    get: s => s.creatures.length },
+  { id: "trees", label: "Mature trees", need: SENTIENCE_RULES.matureTrees,
+    get: s => s.trees.filter(t => t.stage >= 2).length },
+  { id: "fresh-pool", label: "A fresh pool present", need: 1,
+    get: s => nicheWorldState(s.bodies, s.trees, s.creatures).freshPools }
+];
+function sentienceConditions(scene) {
+  return SENTIENCE_CONDITIONS.map(c => { const have = c.get(scene); return { id: c.id, label: c.label, need: c.need, have, ok: have >= c.need }; });
+}
+function sentienceReady(scene) { return sentienceConditions(scene).every(c => c.ok); }
+/* The hierarchy stage of a planet's species, from its tallies. */
+function sentienceStage(state, pop) {
+  if (!state || !state.everDawned) return null;
+  if (pop >= 6 && state.consumed > 0 && state.cultivated >= state.consumed) return "Flourishing";
+  if (state.planted >= 5) return "Cultivators";
+  if (state.bornSeen) return "Settled";
+  return "Awakened";
+}
+
+/* ----- Ecosphere lock-in ----- */
+let lockConfirmId = null, lastLockToast = 0;
+function macroLockedNow() {
+  if (view !== "macro") return false;
+  const rec = findWorld(storyMode ? "home" : currentMacroPlanetId);
+  return !!(rec && rec.ecosphereLocked);
+}
+function macroLockReason() { return macroLockedNow() ? LOCKED_REASON : null; }
+function refuseLocked() {
+  const now = performance.now();
+  if (now - lastLockToast > 2500) { lastLockToast = now; showToast(LOCKED_REASON); }
+  return false;
+}
+/* Two-step and permanent: the first click only arms the confirm,
+   the second locks. There is no unlock. */
+function lockEcosphere(planetId) {
+  const rec = findWorld(planetId);
+  if (!rec) return null;
+  if (rec.ecosphereLocked) return "locked";
+  if (lockConfirmId !== planetId) { lockConfirmId = planetId; renderPlanetInfo(); return "armed"; }
+  lockConfirmId = null;
+  rec.ecosphereLocked = true;
+  persistPlanets();
+  if (storyMode && planetId === "home" && !story.sent.locked) { story.sent.locked = true; persistStory(); }
+  showToast(rec.name + ": ecosphere locked in. This world runs itself now.");
+  renderPlanetInfo();
+  renderSentiencePanel();
+  if (typeof updateStoryCard === "function") updateStoryCard();
+  return "locked";
+}
+
+/* ----- The dawn roll ----- */
+function stepSentienceRoll(dt, planetId, scene, state) {
+  if (!state || state.dawned) return false;
+  const rec = findWorld(planetId);
+  if (!rec || !rec.ecosphereLocked) return false;
+  if (!sentienceReady(scene)) { state.rollT = 0; return false; }
+  state.rollT = (state.rollT || 0) + dt;
+  if (state.rollT < SENTIENCE_RULES.rollEvery) return false;
+  state.rollT = 0;
+  return maybeDawn(planetId, undefined, scene, state);
+}
+/* The only road to a dawn: a locked ecosphere, every condition
+   holding, and the roll. Tests drive it with an injected roll. */
+function maybeDawn(planetId, roll, scene, state) {
+  const rec = findWorld(planetId);
+  if (!rec || !rec.ecosphereLocked) return false;
+  scene = scene || sceneForPlanet(planetId);
+  state = state || scene.sentience || (scene.sentience = freshSentience());
+  if (state.dawned) return false;
+  if (!sentienceReady(scene)) return false;
+  const r = roll === undefined ? Math.random() : roll;
+  if (r >= SENTIENCE_RULES.rollChance) return false;
+  return dawnSentience(planetId, scene, state);
+}
+function dawnSentience(planetId, scene, state) {
+  const rec = findWorld(planetId);
+  const w = Math.round(Math.max(W || 0, 320) * (scene.worldMult || 1));
+  const shelter = detectShelter(scene.bodies || []);
+  let baseX = shelter ? shelter.x : 0;
+  if (!baseX) { const mt = (scene.trees || []).find(t => t.stage >= 2); baseX = mt ? mt.x : Math.round(w / 2); }
+  const s1 = makeSentient(Math.max(20, baseX - 26), sentientGenome());
+  const s2 = makeSentient(Math.min(Math.max(40, w - 20), baseX + 26), sentientGenome());
+  scene.creatures.push(s1, s2);
+  state.dawned = true; state.everDawned = true; state.extinct = false;
+  state.dawnCount = (state.dawnCount || 0) + 1;
+  life.dawnCount++;
+  if (state.dawnCount >= 2) { life.flag_second_dawn = 1; unlock("second-dawn"); }
+  else { life.flag_dawn = 1; unlock("the-dawn"); }
+  if (Array.isArray(scene.flashes)) scene.flashes.push({ x: baseX, y: (H - 6) - 30, r: 16, life: 1 });
+  showToast("Something wakes in " + (rec ? rec.name : "the world") + ". A sentient species has dawned.");
+  if (storyMode && planetId === "home") {
+    story.sent.dawned = true; persistStory();
+    if (typeof updateStoryCard === "function") updateStoryCard();
+  }
+  const isLive = planetId === currentMacroPlanetId && view === "macro";
+  if (!isLive && typeof persistMacroScene === "function") persistMacroScene(planetId);
+  renderSentiencePanel();
+  if (typeof syncProgress === "function") syncProgress();
+  return true;
+}
+/* Live pass: the world on screen in Macro rolls for its planet. */
+function stepSentience(dt) {
+  const pid = storyMode ? "home" : currentMacroPlanetId;
+  if (!findWorld(pid)) return;
+  stepSentienceRoll(dt, pid, { bodies, trees, creatures, weather, terrain, worldMult, sentience }, sentience);
+}
+/* Planetary pass: the selected world can dawn while the player
+   watches from orbit, its stored scene and all. */
+function stepSentiencePlanetary(dt) {
+  const pid = selectedPlanetId;
+  const rec = findWorld(pid);
+  if (!rec || !rec.ecosphereLocked) return;
+  if (pid === currentMacroPlanetId && view === "macro") return;
+  const scene = sceneForPlanet(pid);
+  stepSentienceRoll(dt, pid, scene, scene.sentience);
+}
+
+/* ----- The sentient species ----- */
+function sentientGenome() {
+  const g = randomGenome("A");
+  g.diet = "plants";
+  g.stature = 0.9 + Math.random() * 0.4;        // how tall the line grows
+  g.cultivation = 0.5 + Math.random() * 0.5;    // the drive to tend the world
+  g.lifespan = 420 + Math.random() * 180;
+  return g;
+}
+function mixSentientGenomes(a, b) {
+  const m = mixGenomes(a, b);
+  m.stature = Math.max(0.7, Math.min(1.5, ((a.stature || 1) + (b.stature || 1)) / 2 + (Math.random() - 0.5) * 0.06));
+  m.cultivation = Math.max(0.2, Math.min(1, ((a.cultivation || 0.7) + (b.cultivation || 0.7)) / 2 + (Math.random() - 0.5) * 0.1));
+  return m;
+}
+/* The biped body plan: a head, a torso, two arms of two segments,
+   two legs of three, all meat and sinew like every living thing. */
+function buildSentientParts(g) {
+  return [
+    { part: "head", mat: "meat" }, { part: "torso", mat: "meat" },
+    { part: "arm", mat: "sinew" }, { part: "arm", mat: "meat" },
+    { part: "arm", mat: "sinew" }, { part: "arm", mat: "meat" },
+    { part: "leg", mat: "meat" }, { part: "leg", mat: "sinew" }, { part: "leg", mat: "meat" },
+    { part: "leg", mat: "meat" }, { part: "leg", mat: "sinew" }, { part: "leg", mat: "meat" }
+  ];
+}
+function makeSentient(x, genome) {
+  const g = genome || sentientGenome();
+  if (!g.lifespan) g.lifespan = 480;
+  const r = Math.round(g.size * 1.4);
+  return { id: creatureSeq++, kind: "sentient", species: "S", genome: g, parts: buildSentientParts(g),
+           x, y: (H - 6) - r, vx: 0, vy: 0, dir: Math.random() < 0.5 ? -1 : 1, r,
+           food: 75, water: 75, energy: 90, health: 100, ageSec: 0,
+           state: "wander", target: null, thinkT: Math.random() * 20, actT: 0,
+           sickT: 0, mateCool: 0, gut: 0, burrowed: false, soilId: 0,
+           niche: null, carrying: null, parentId: 0,
+           walk: Math.random() * 6.28, wanderX: x };
+}
+function spawnSentient(x, genome) {
+  if (sentientCount() >= SENTIENCE_RULES.cap) return null;
+  const c = makeSentient(x, genome);
+  creatures.push(c);
+  ecoHadCreatures = true;
+  return c;
+}
+function reproduceSentient(a, b) {
+  if (sentientCount() >= SENTIENCE_RULES.cap) return null;
+  const child = makeSentient((a.x + b.x) / 2, mixSentientGenomes(a.genome, b.genome));
+  child.parentId = a.id;
+  child.food = 60; child.water = 60;
+  creatures.push(child);
+  ecoHadCreatures = true;
+  a.food = Math.max(5, a.food - 20); b.food = Math.max(5, b.food - 20);
+  a.mateCool = 1800; b.mateCool = 1800;
+  a.state = "wander"; b.state = "wander";
+  life.sentientsBorn++;
+  sentience.bornSeen = true;
+  flashes.push({ x: child.x, y: child.y - 10, r: 8, life: 1 });
+  noteSentientBorn();
+  if (typeof syncProgress === "function") syncProgress();
+  return child;
+}
+/* Story Phase 8 hears of the first born child here; the phase's
+   own evaluator writes Checkpoint 9, and only there. */
+function noteSentientBorn() {
+  if (storyMode && story.phase === 8) evalSentGoal(0);
+  if (typeof updateStoryCard === "function") updateStoryCard();
+}
+function killSentient(c, cause) {
+  const i = creatures.indexOf(c);
+  if (i === -1) return null;
+  creatures.splice(i, 1);
+  const remains = collapseParts(c);
+  for (const r of remains) spawnBody(r.mat, r.x, r.y, r.vx, r.vy);
+  life.creaturesDied++;
+  flashes.push({ x: c.x, y: c.y, r: 9, life: 1 });
+  if (sentience.dawned && !creatures.some(o => o.kind === "sentient")) {
+    sentience.dawned = false;
+    sentience.extinct = true;
+    showToast("The sentient species has gone extinct. The world remembers them, and the dawn can come again.");
+    renderSentiencePanel();
+  }
+  if (creatures.length === 0) onExtinction();
+  return remains;
+}
+function bareSoilFor(c) {
+  return nearestOf(c, bodies.filter(b => b.mat === "soil" && !trees.some(t => t.soilId === b.id)), 2400);
+}
+/* The balance engine. A sentient reads the world and weighs what
+   it takes against what it gives back: it eats (fruit and berries
+   first) but stops at satiation, drinks, plants and tends when
+   the world runs short, stirs stagnant water clear, carries logs
+   home, raises its children close, and defends them hard. */
+function thinkSentient(c) {
+  const parent = c.parentId ? creatures.find(o => o.id === c.parentId && o.kind === "sentient") : null;
+  if (parent && c.ageSec < LIFE_RULES.adultAge && Math.abs(parent.x - c.x) > 130) {
+    c.state = "follow"; c.target = parent; return c.state;
+  }
+  const threat = creatures.find(o => o !== c && o.kind !== "sentient" && o.state === "attack" && o.target &&
+    (o.target === c || (o.target.kind === "sentient" && o.target.parentId === c.id)) &&
+    Math.hypot(o.x - c.x, o.y - c.y) < 220);
+  if (threat) { c.state = c.health > 35 ? "defend" : "flee"; c.target = threat; return c.state; }
+  if (c.water < 38) { c.state = "seekwater"; c.target = null; return c.state; }
+  if (c.food < 55) { c.state = "seekfood"; c.target = null; return c.state; }
+  const night = dayPhaseAt(weather.dayT || 0).id === "night";
+  if ((night && lifeShelter) || c.energy < 18) { c.state = "rest"; c.target = null; return c.state; }
+  if (c.ageSec >= LIFE_RULES.adultAge && c.mateCool <= 0 && c.food > 62 && c.water > 55 &&
+      sentientCount() < SENTIENCE_RULES.cap) {
+    const mate = creatures.find(o => o !== c && o.kind === "sentient" && o.ageSec >= LIFE_RULES.adultAge &&
+      o.mateCool <= 0 && o.food > 55 && Math.abs(o.x - c.x) < 260);
+    if (mate) { c.state = "seekmate"; c.target = mate; return c.state; }
+  }
+  if (c.carrying === "seed" && bareSoilFor(c)) { c.state = "plantseed"; c.target = null; return c.state; }
+  if (c.carrying === "log") { c.state = "placelog"; c.target = null; return c.state; }
+  if (!c.carrying) {
+    const wantTrees = 3 + sentientCount() * 2;
+    const seedBody = nearestOf(c, bodies.filter(b => b.mat === "seed"), 2400);
+    if (seedBody && (trees.length < wantTrees || bareSoilFor(c))) { c.state = "fetchseed"; c.target = seedBody; return c.state; }
+    if (bareSoilFor(c) && trees.some(t => t.stage >= 2)) { c.state = "gatherseed"; c.target = null; return c.state; }
+  }
+  const growing = trees.find(t => t.growth < 1);
+  if (growing && c.genome.cultivation > 0.35) { c.state = "tend"; c.target = growing; return c.state; }
+  const stag = nearestOf(c, bodies.filter(b => poolIsStagnant(b)), 2400);
+  if (stag) { c.state = "tendwater"; c.target = stag; return c.state; }
+  if (lifeShelter && !c.carrying) {
+    const log = bodies.find(b => b.mat === "log" && Math.abs(b.x - lifeShelter.x) > 90);
+    if (log) { c.state = "fetchlog"; c.target = log; return c.state; }
+  }
+  c.state = "wander";
+  if (Math.abs(c.x - c.wanderX) < 24 || Math.random() < 0.02) {
+    const anchor = lifeShelter ? lifeShelter.x : (trees.length ? trees[0].x : c.x);
+    c.wanderX = Math.max(20, Math.min(macroWorldW() - 20, anchor + (Math.random() - 0.5) * 260));
+  }
+  return c.state;
+}
+function actSentient(c, dt, deaths) {
+  const st = c.state;
+  if (st === "wander") { moveToward(c, c.wanderX, dt, 0.55); return; }
+  if (st === "follow") {
+    const p = c.target;
+    if (p && creatures.includes(p)) moveToward(c, p.x + (c.id % 2 ? 18 : -18), dt, 1.05);
+    else { c.state = "wander"; }
+    return;
+  }
+  if (st === "flee") {
+    const t = c.target;
+    if (t && creatures.includes(t)) {
+      const away = c.x <= t.x ? -1 : 1;
+      c.dir = away; c.x += away * c.genome.speed * 1.5 * dt; c.walk += dt * 0.5;
+    }
+    return;
+  }
+  if (st === "defend") {
+    const t = c.target;
+    if (!t || !creatures.includes(t)) { c.state = "wander"; c.thinkT = 0; return; }
+    if (moveToward(c, t.x, dt, 1.25) < c.r + t.r + 8) {
+      c.actT += dt;
+      // A stronger bite than any creature's: a parent defending
+      // its child does not hold back.
+      if (c.actT >= 26) { c.actT = 0; hurtCreature(t, 6 + c.genome.size * 0.5, deaths); flashes.push({ x: t.x, y: t.y, r: 6, life: 0.7 }); }
+    } else c.actT = 0;
+    return;
+  }
+  if (st === "seekwater") {
+    const w = findWater(c);
+    if (!w) { c.state = "wander"; return; }
+    if (Math.hypot(w.x - c.x, w.y - c.y) < w.r + c.r + 14) {
+      c.actT += dt;
+      if (c.actT >= 45) { c.actT = 0; drinkFromPool(c, w); c.state = "wander"; c.thinkT = 0; }
+    } else { c.actT = 0; moveToward(c, w.x, dt, 1); }
+    return;
+  }
+  if (st === "seekfood") {
+    // Satiation: a sentient stops eating when it is full. It never
+    // gorges the way a creature does.
+    if (c.food >= 92) { c.state = "wander"; return; }
+    const f = findFood(c);
+    if (!f) { c.state = "wander"; return; }
+    if (f.growth !== undefined) {
+      if (!trees.includes(f)) { c.state = "wander"; c.thinkT = 0; return; }
+      if (moveToward(c, f.x, dt, 1) < 32) {
+        c.actT += dt;
+        if (c.actT >= 40) { c.actT = 0; eatTreeTick(c, f); sentience.consumed++; if (c.food >= 92) { c.state = "wander"; c.thinkT = 0; } }
+      } else c.actT = 0;
+      return;
+    }
+    if (!bodies.includes(f)) { c.state = "wander"; c.thinkT = 0; return; }
+    if (moveToward(c, f.x, dt, 1) < f.r + c.r + 6) {
+      bodies = bodies.filter(b => b !== f);
+      c.food = Math.min(100, c.food + (f.mat === "fruit" ? 30 : f.mat === "berry" ? 24 : 16));
+      c.gut += 12;
+      sentience.consumed++;
+      c.state = "wander"; c.thinkT = 0;
+    }
+    return;
+  }
+  if (st === "seekmate") {
+    const m = c.target;
+    if (!m || !creatures.includes(m)) { c.state = "wander"; return; }
+    if (moveToward(c, m.x, dt, 1.1) < c.r + m.r + 10) reproduceSentient(c, m);
+    return;
+  }
+  if (st === "rest") {
+    // Sleep at the shelter when there is one; otherwise rest where
+    // it stands. Energy returns in stepSentients while resting.
+    const spot = lifeShelter ? lifeShelter.x : c.x;
+    if (Math.abs(c.x - spot) > 14) moveToward(c, spot, dt, 0.9);
+    return;
+  }
+  if (st === "fetchseed") {
+    const s = c.target;
+    if (!s || !bodies.includes(s)) { c.state = "wander"; c.thinkT = 0; return; }
+    if (moveToward(c, s.x, dt, 1.05) < s.r + c.r + 6) {
+      bodies = bodies.filter(b => b !== s);
+      c.carrying = "seed"; c.state = "plantseed"; c.thinkT = 0;
+    }
+    return;
+  }
+  if (st === "gatherseed") {
+    const t = nearestOf(c, trees.filter(tr => tr.stage >= 2), 2400);
+    if (!t) { c.state = "wander"; return; }
+    if (moveToward(c, t.x, dt, 1) < 34) {
+      c.actT += dt;
+      if (c.actT >= 55) { c.actT = 0; c.carrying = "seed"; c.state = "plantseed"; c.thinkT = 0; }
+    } else c.actT = 0;
+    return;
+  }
+  if (st === "plantseed") {
+    const soil = bareSoilFor(c);
+    if (!soil) { c.state = "wander"; return; }
+    if (moveToward(c, soil.x, dt, 1.05) < soil.r + c.r * 0.5) {
+      const sb = spawnBody("seed", soil.x, soil.y - soil.r, 0, 0);
+      c.carrying = null;
+      plantSeed(sb, soil);
+      sentience.planted++; sentience.cultivated++;
+      life.sentientsPlanted++;
+      if (typeof syncProgress === "function") syncProgress();
+      c.state = "wander"; c.thinkT = 0;
+    }
+    return;
+  }
+  if (st === "tend") {
+    const t = c.target;
+    if (!t || !trees.includes(t) || t.growth >= 1) { c.state = "wander"; c.thinkT = 0; return; }
+    if (moveToward(c, t.x, dt, 1) < 36) {
+      // Standing near a growing tree speeds it: the tending hand.
+      growTree(t, dt * 1.6, treeEnv(t, bodies));
+      c.actT += dt;
+      if (c.actT >= 50) { c.actT = 0; sentience.tended++; sentience.cultivated++; }
+    } else c.actT = 0;
+    return;
+  }
+  if (st === "tendwater") {
+    const p = c.target;
+    if (!p || !bodies.includes(p) || !poolIsStagnant(p)) { c.state = "wander"; c.thinkT = 0; return; }
+    if (moveToward(c, p.x, dt, 1) < p.r + c.r + 12) {
+      // Stirring a stagnant pool clears it, slowly. A sentient can
+      // keep water good; it cannot make water where there is none.
+      p.freshAge = Math.max(0, (p.freshAge || 0) - dt * 2.5);
+      c.actT += dt;
+      if (c.actT >= 100) { c.actT = 0; sentience.tended++; sentience.cultivated++; }
+    } else c.actT = 0;
+    return;
+  }
+  if (st === "fetchlog") {
+    const l = c.target;
+    if (!l || !bodies.includes(l)) { c.state = "wander"; c.thinkT = 0; return; }
+    if (moveToward(c, l.x, dt, 1) < l.r + c.r + 8) {
+      bodies = bodies.filter(b => b !== l);
+      c.carrying = "log"; c.state = "placelog"; c.thinkT = 0;
+    }
+    return;
+  }
+  if (st === "placelog") {
+    if (!lifeShelter) { c.carrying = null; c.state = "wander"; return; }
+    if (moveToward(c, lifeShelter.x, dt, 1) < 26) {
+      spawnBody("log", lifeShelter.x + (Math.random() - 0.5) * 30, (H - 6) - 30, 0, 0);
+      c.carrying = null; sentience.cultivated++;
+      c.state = "wander"; c.thinkT = 0;
+    }
+    return;
+  }
+}
+function stepSentients(dt) {
+  const deaths = [];
+  for (const c of [...creatures]) {
+    if (c.kind !== "sentient" || !creatures.includes(c)) continue;
+    const resting = c.state === "rest";
+    c.food = Math.max(0, c.food - 0.008 * dt);
+    c.water = Math.max(0, c.water - 0.014 * dt);
+    c.energy = resting ? Math.min(100, c.energy + 0.30 * dt) : Math.max(0, c.energy - 0.005 * dt);
+    c.ageSec += dt / 60;
+    if (c.mateCool > 0) c.mateCool -= dt;
+    if (c.sickT > 0) { c.sickT -= dt; c.health -= 0.045 * dt; }
+    if (c.food <= 0 || c.water <= 0) c.health -= 0.05 * dt;
+    else if (c.food > 50 && c.water > 50 && c.sickT <= 0) c.health = Math.min(100, c.health + 0.02 * dt);
+    if (c.health <= 0 || c.ageSec > (c.genome.lifespan || 480)) { deaths.push(c); continue; }
+    c.y = groundY(c.x) - c.r;
+    c.thinkT -= dt;
+    if (c.thinkT <= 0) { thinkSentient(c); c.thinkT = 16 + Math.random() * 10; }
+    actSentient(c, dt, deaths);
+    if (c.gut >= 24) {
+      c.gut -= 24;
+      spawnBody("fertilizer", c.x + (Math.random() - 0.5) * 12, groundY(c.x) - MATERIALS.fertilizer.r - 1, 0, 0);
+    }
+  }
+  for (const d of deaths) killSentient(d);
+  // Flourishing: a populous species whose cultivation has caught
+  // up with its consumption.
+  if (sentience.dawned && !life.flag_flourishing && sentientCount() >= 6 &&
+      sentience.consumed > 0 && sentience.cultivated >= sentience.consumed) {
+    life.flag_flourishing = 1;
+    unlock("flourishing-minds");
+    if (typeof syncProgress === "function") syncProgress();
+  }
+}
+
+/* ----- The Sentience panel ----- */
+function sentiencePanelHTML(planetId) {
+  const rec = findWorld(planetId);
+  if (!rec) return "";
+  if (!rec.ecosphereLocked)
+    return "<div class='ms'>Lock in this planet's ecosphere to begin watching for sentience.</div>";
+  const scene = sceneForPlanet(planetId);
+  const st = scene.sentience || freshSentience();
+  const pop = sentientCount(scene.creatures);
+  let h = "";
+  if (st.dawned) {
+    h += "<div class='ms'><b>Sentient Species</b> - " + pop + " alive - Stage: <b>" + (sentienceStage(st, pop) || "Awakened") + "</b></div>";
+    const stages = [["Awakened", st.everDawned], ["Settled", st.bornSeen], ["Cultivators", st.planted >= 5],
+      ["Flourishing", pop >= 6 && st.consumed > 0 && st.cultivated >= st.consumed]];
+    for (const [name, on] of stages) h += "<div class='ms'>" + (on ? "&#10003; " : "&#183; ") + name + "</div>";
+    h += "<div class='ms'>Planted " + st.planted + " - Tended " + st.tended + " - Cultivation " + st.cultivated + " vs consumption " + st.consumed + "</div>";
+    h += "<div class='ms'>Sentients hold no niche in the Chain of Life. They are above it.</div>";
+  } else {
+    if (st.extinct) h += "<div class='ms'>Dawned once. If the conditions are made right again, it can dawn again.</div>";
+    const conds = sentienceConditions(scene);
+    const ready = conds.every(c => c.ok);
+    h += "<div class='ms'><b>" + (ready ? "Dawning Possible" : "Gathering") + "</b> - the dawn roll runs only while every condition holds.</div>";
+    for (const c of conds) h += "<div class='ms'>" + (c.ok ? "&#10003; " : "&#183; ") + c.label + ": " + Math.min(c.have, c.need) + "/" + c.need + "</div>";
+    h += "<div class='ms'>Sentients hold no niche in the Chain of Life. They are above it.</div>";
+  }
+  return h;
+}
+function renderSentiencePanel() {
+  const a = document.getElementById("sentienceListInfo");
+  if (a) a.innerHTML = sentiencePanelHTML(selectedPlanetId);
+  const b = document.getElementById("sentiencePanel");
+  if (b) b.innerHTML = sentiencePanelHTML(selectedPlanetId);
+}
+
+/* ----- Story Phase 8: Sentience ----- */
+/* Objectives: lock Home in, meet the dawn conditions (the dawn
+   itself is the proof), witness the dawn, raise the species to
+   Settled. The evaluator syncs the witnessed flags from the world
+   and writes Checkpoint 9, and only there, when all four hold. */
+function evalSentGoal(dt) {
+  if (!storyMode || story.phase !== 8) return null;
+  const home = findWorld("home");
+  if (home && home.ecosphereLocked && !story.sent.locked) { story.sent.locked = true; persistStory(); }
+  const scene = sceneForPlanet("home");
+  const st = scene.sentience;
+  if (st && st.dawned && !story.sent.dawned) { story.sent.dawned = true; persistStory(); }
+  if (st && st.bornSeen && !story.sent.settled) { story.sent.settled = true; persistStory(); }
+  let done = null;
+  if (story.sent.locked && story.sent.dawned && story.sent.settled && story.checkpoints < 9) {
+    done = reachCheckpoint(9, "Sentience");
+    showStoryComplete();
+  }
+  if (typeof updateStoryCard === "function") updateStoryCard();
+  return done;
 }
 /* ---------- Sol + Weather Phenomena (v9) ----------
    THE SOL is the local star's intensity, one value for the whole
@@ -4275,6 +4877,7 @@ function resetEcoForTest() {
   ecoHadCreatures = false; reseedT = 0; shelterT = 0; lifeShelter = null;
   nicheHold = {}; chainFullLatch = false;
   mutateActive = false; ecoTreeEaten = false;
+  sentience = freshSentience();
   plantHoldReset();
   weather = freshWeather();
   terrain = freshTerrain();
@@ -4362,7 +4965,10 @@ function makePlanetRecord(id, name, hue) {
            // Orbital Mechanics (v12): how many Planet Seeds this
            // world is made of (its macro width follows), and its
            // orbit around the star, assigned by ensureOrbit.
-           seedCount: 3, orbit: null };
+           seedCount: 3, orbit: null,
+           // Sentience (v13): the permanent ecosphere lock-in. Set
+           // once, never cleared; restored records migrate to false.
+           ecosphereLocked: false };
 }
 function planetPropSummary(p) {
   const pct = k => Math.round(clamp01(p[k]) * 100) + "%";
@@ -4877,7 +5483,7 @@ function persistMacroScene(planetId) {
   // persist from inside the view (a terrain edit, a celebration)
   // writes the world as it stands.
   const s = planetId === currentMacroPlanetId && view === "macro"
-    ? { bodies, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult }
+    ? { bodies, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult, sentience }
     : (planetId === currentMacroPlanetId ? scenes.macro : planetScenes[planetId]);
   if (!s) return;
   try { localStorage.setItem(macroSceneKey(planetId), JSON.stringify({
@@ -4885,7 +5491,8 @@ function persistMacroScene(planetId) {
     mutate: !!s.mutate, treeEaten: !!s.treeEaten,
     weather: s.weather ? JSON.parse(JSON.stringify(s.weather)) : null,
     terrain: s.terrain ? JSON.parse(JSON.stringify(s.terrain)) : null,
-    worldMult: typeof s.worldMult === "number" ? s.worldMult : null
+    worldMult: typeof s.worldMult === "number" ? s.worldMult : null,
+    sentience: s.sentience ? JSON.parse(JSON.stringify(s.sentience)) : null
   })); } catch (e) {}
 }
 function loadPersistedMacroScene(planetId) {
@@ -4900,12 +5507,14 @@ function loadPersistedMacroScene(planetId) {
            mutate: !!data.mutate, treeEaten: !!data.treeEaten,
            weather: data.weather ? Object.assign(freshWeather(), data.weather) : null,
            terrain: data.terrain ? normalizeTerrain(data.terrain) : null,
-           worldMult: typeof data.worldMult === "number" && data.worldMult > 0 ? data.worldMult : null };
+           worldMult: typeof data.worldMult === "number" && data.worldMult > 0 ? data.worldMult : null,
+           sentience: data.sentience ? Object.assign(freshSentience(), data.sentience) : null };
 }
 function selectPlanet(id) {
   if (!findWorld(id)) return false;
   selectedPlanetId = id;
   starSelected = false;   // choosing a world puts the star down
+  lockConfirmId = null;   // a half-armed lock-in never follows the selection (v13)
   persistPlanets();
   renderPlanetInfo();
   return true;
@@ -4996,6 +5605,8 @@ function setMacroPlanet(id) {
 function goToView(v) {
   if (v === "macro" && view !== "macro") setMacroPlanet(selectedPlanetId);
   switchView(v);
+  // Entering a locked world (v13) announces its rule once.
+  if (v === "macro" && macroLockedNow()) showToast(LOCKED_REASON);
 }
 function stepZoom(dir) {
   const cur = zoomValueForView(view);
@@ -5033,12 +5644,15 @@ function renderPlanetInfo() {
   const text = document.getElementById("planetInfoText");
   if (!text) return;
   const btn = document.getElementById("removePlanetBtn");
+  const lockBtn = document.getElementById("lockEcoBtn");
   // The star, when selected, owns the info line: it reads the
   // star and its sol, or, just after a tool it does not answer
   // to, it says so. A star is never removed, so the button hides.
   if (starSelected) {
     text.textContent = starIgnoreT > 0 ? "The star ignores that." : "Local Star - Sol " + Math.round(solValue);
     if (btn) btn.style.display = "none";
+    if (lockBtn) lockBtn.style.display = "none";
+    renderSentiencePanel();
     return;
   }
   const p = currentPlanet();
@@ -5049,7 +5663,16 @@ function renderPlanetInfo() {
     const n = moonsOf(p.id).length;
     text.textContent = p.name + " - " + planetPropSummary(p) + (n ? " - Moons: " + n : "");
   }
+  // Ecosphere lock-in (v13): a locked world says so in its line,
+  // and the lock button only ever shows for an unlocked world,
+  // armed with its confirm wording after the first click.
+  if (p.ecosphereLocked) text.textContent += " - Ecosphere locked";
+  if (lockBtn) {
+    lockBtn.style.display = p.ecosphereLocked ? "none" : "";
+    lockBtn.textContent = lockConfirmId === p.id ? "Confirm lock-in: this cannot be undone" : "Lock In Ecosphere";
+  }
   if (btn) btn.style.display = p.id === "home" ? "none" : "";
+  renderSentiencePanel();
 }
 /* Keep the zoom bar, the slider, the dropdown, the planet info line,
    and the macro surface label in agreement with the current state.
@@ -5113,6 +5736,9 @@ function stepPlanetary(dt) {
   if (starIgnoreT > 0) { starIgnoreT -= dt; if (starIgnoreT <= 0) renderPlanetInfo(); }
   // The system itself moves (v12): orbits advance, seeds fly.
   stepOrbits(dt);
+  // A locked world can dawn from orbit (v13): its stored scene
+  // rolls while the player watches the system.
+  stepSentiencePlanetary(dt);
 }
 function drawPlanetary() {
   ctx.fillStyle = "#04060e"; ctx.fillRect(0, 0, W, H);
@@ -5561,9 +6187,21 @@ function drawMacro() {
     }
   }
   for (const tr of trees) drawTree(tr);
-  for (const c of creatures) drawCreature(c, floorY);
+  for (const c of creatures) { if (c.kind === "sentient") drawSentient(c); else drawCreature(c, floorY); }
   drawWeather(floorY);
   ctx.restore();
+  // A locked ecosphere (v13) says so, plainly, across the top of
+  // its surface: the world runs itself here.
+  if (macroLockedNow()) {
+    ctx.fillStyle = "rgba(8,14,24,0.82)";
+    const bw = Math.min(W - 24, 560);
+    ctx.fillRect((W - bw) / 2, 10, bw, 26);
+    ctx.strokeStyle = "rgba(127,227,255,0.5)"; ctx.lineWidth = 1;
+    ctx.strokeRect((W - bw) / 2, 10, bw, 26);
+    ctx.fillStyle = "#cfe9ff"; ctx.font = "12px Inter,sans-serif"; ctx.textAlign = "center";
+    ctx.fillText(LOCKED_REASON, W / 2, 27);
+    ctx.textAlign = "left";
+  }
 }
 /* Sol + Weather drawing (v9): vapor motes climbing off the water,
    clouds riding the sky band and darkening as they load, rain and
@@ -5784,6 +6422,64 @@ function drawCreature(c) {
     ctx.fillText(role + "Species " + c.species + " - " + c.state, c.x + r + 5, c.y - 4);
   }
 }
+/* The sentient render path (v13): upright and bipeded, where a
+   creature is horizontal. Legs walk in two segments, arms swing
+   against them, the torso stands tall by the genome's stature,
+   and the head carries eyes that face the way it walks. A child
+   renders small, like a creature's young. */
+function drawSentient(c) {
+  const gy = groundY(c.x);
+  const g = c.genome;
+  const scale = c.ageSec < LIFE_RULES.adultAge ? 0.55 + 0.45 * (c.ageSec / LIFE_RULES.adultAge) : 1;
+  const r = c.r * scale, stat = (g.stature || 1) * scale;
+  const legLen = r * 1.05 * stat, torsoLen = r * 1.15 * stat, headR = r * 0.52;
+  const hipY = gy - legLen, shoulderY = hipY - torsoLen, headY = shoulderY - headR * 0.95;
+  const dark = "hsl(" + g.hue + ",45%,32%)", mid = "hsl(" + g.hue + ",55%,55%)";
+  ctx.lineWidth = 2.4; ctx.lineCap = "round";
+  // Legs: two-segment chains, opposite walk phases.
+  ctx.strokeStyle = dark;
+  for (let i = 0; i < 2; i++) {
+    const ph = c.walk + i * Math.PI;
+    const swing = Math.sin(ph) * r * 0.5;
+    const lift = Math.max(0, Math.cos(ph)) * r * 0.22;
+    const hipX = c.x + (i === 0 ? -r * 0.28 : r * 0.28);
+    const kneeX = hipX + swing * 0.55, kneeY = hipY + legLen * 0.52;
+    const footX = hipX + swing, footY = gy - lift;
+    ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(kneeX, kneeY); ctx.lineTo(footX, footY); ctx.stroke();
+  }
+  // Arms: two segments each, swinging against the same-side leg.
+  for (let i = 0; i < 2; i++) {
+    const ph = c.walk + i * Math.PI;
+    const swing = -Math.sin(ph) * r * 0.42;
+    const shX = c.x + (i === 0 ? -r * 0.34 : r * 0.34);
+    const elX = shX + swing * 0.4, elY = shoulderY + torsoLen * 0.42;
+    const handX = shX + swing, handY = shoulderY + torsoLen * 0.8;
+    ctx.beginPath(); ctx.moveTo(shX, shoulderY); ctx.lineTo(elX, elY); ctx.lineTo(handX, handY); ctx.stroke();
+  }
+  // Torso: an upright rounded trunk.
+  ctx.fillStyle = mid;
+  ctx.beginPath(); ctx.ellipse(c.x, (hipY + shoulderY) / 2, r * 0.46, torsoLen * 0.55, 0, 0, 6.29); ctx.fill();
+  // What it carries rides in front of the torso.
+  if (c.carrying === "seed") { ctx.fillStyle = "#8a6b3a"; ctx.beginPath(); ctx.arc(c.x + c.dir * r * 0.4, hipY - torsoLen * 0.3, r * 0.2, 0, 6.29); ctx.fill(); }
+  if (c.carrying === "log") { ctx.fillStyle = "#6e4f2a"; ctx.fillRect(c.x - r * 0.7, shoulderY - r * 0.24, r * 1.4, r * 0.3); }
+  // Head, with eyes toward the facing direction.
+  ctx.fillStyle = mid;
+  ctx.beginPath(); ctx.arc(c.x, headY, headR, 0, 6.29); ctx.fill();
+  for (const [ex, ey] of [[0.34, -0.08], [0.72, -0.08]]) {
+    ctx.fillStyle = "#fff";
+    ctx.beginPath(); ctx.arc(c.x + c.dir * headR * ex - headR * 0.2, headY + headR * ey, headR * 0.2, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "#10151d";
+    ctx.beginPath(); ctx.arc(c.x + c.dir * headR * ex - headR * 0.2 + c.dir * headR * 0.07, headY + headR * ey, headR * 0.1, 0, 6.29); ctx.fill();
+  }
+  if (c.sickT > 0) {
+    ctx.fillStyle = "rgba(110,200,90,0.9)";
+    for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(c.x - r * 0.4 + k * r * 0.4, headY - headR - 5 - (k % 2) * 3, 2, 0, 6.29); ctx.fill(); }
+  }
+  if (ui.labels.checked) {
+    ctx.fillStyle = "#cfe9ff"; ctx.font = "10px Inter,sans-serif";
+    ctx.fillText("Sentient - " + c.state, c.x + r + 5, headY);
+  }
+}
 function loop(t) {
   const rawDt = Math.min((t - lastT) / 16.7, 3); lastT = t;
   fps = fps * 0.92 + (60 / Math.max(rawDt, 0.01)) * 0.08;
@@ -5801,6 +6497,7 @@ function loop(t) {
       if (storyMode && story.phase === 5) evalLifeGoal(Math.min(rawDt, 2));
       if (storyMode && story.phase === 6) evalChainGoal(Math.min(rawDt, 2));
       if (storyMode && story.phase === 7) evalGardenGoal(Math.min(rawDt, 2));
+      if (storyMode && story.phase === 8) evalSentGoal(Math.min(rawDt, 2));
     }
     else if (view === "planetary") stepPlanetary(Math.min(rawDt, 2));
     else stepQuantum(Math.min(rawDt, 2));
@@ -5844,6 +6541,7 @@ function updateTerrainReadout() {
 
 /* ---------- Tools ---------- */
 function eraseAt(p) {
+  if (view === "macro" && macroLockedNow()) return refuseLocked();
   const R = parseFloat(ui.brush.value) * 1.6 + 12;
   if (view === "quantum") {
     qparts = qparts.filter(q => Math.hypot(q.x - p.x, q.y - p.y) > R);
@@ -5869,6 +6567,7 @@ function breakBondsAt(p) {
   bonds = bonds.filter(b => Math.hypot((b.a.x + b.b.x) / 2 - p.x, (b.a.y + b.b.y) / 2 - p.y) > R);
 }
 function gustAt(p, dvx, dvy) {
+  if (view === "macro" && macroLockedNow()) return refuseLocked();
   const R = parseFloat(ui.brush.value) * 4 + 30;
   let freed = false;
   for (const b of bodies) {
@@ -5892,6 +6591,7 @@ function gustAt(p, dvx, dvy) {
 let drag = null;
 function pos(e) { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
 function spawnDragAt(p, item, vx, vy, force) {
+  if (view === "macro" && macroLockedNow()) return refuseLocked();
   const brushR = parseFloat(ui.brush.value);
   if (view === "quantum") {
     if (!force && drag && drag.lastSpawn && Math.hypot(p.x - drag.lastSpawn.x, p.y - drag.lastSpawn.y) < 13) return;
@@ -5923,6 +6623,9 @@ canvas.addEventListener("pointerdown", e => {
   // Macro lives in world coordinates (v12): the stage shows the
   // whole world scaled to fit, so a stage point maps back out.
   if (view === "macro" && W > 0) p.x = p.x * macroWorldW() / W;
+  // A locked ecosphere (v13) takes no touch at all on its surface:
+  // no spawning, no tools, no terrain edits. Watching still works.
+  if (view === "macro" && macroLockedNow()) { refuseLocked(); return; }
   if (view === "planetary") {
     // Space has no spawning: a click selects a planet, or paints the
     // selected one with the current cosmic tool. Dragging keeps
@@ -6138,6 +6841,12 @@ if (removePlanetBtnEl) removePlanetBtnEl.addEventListener("click", () => {
   const p = currentPlanet();
   if (removePlanet(p.id)) showToast(p.name + " removed. Its surface went with it.");
 });
+/* Ecosphere lock-in (v13): two clicks, the second confirming in
+   the button's own words. Permanent by design. */
+const lockEcoBtnEl = document.getElementById("lockEcoBtn");
+if (lockEcoBtnEl) lockEcoBtnEl.addEventListener("click", () => {
+  lockEcosphere(currentPlanet().id);
+});
 
 /* ---------- Controls ---------- */
 function syncLabels() {
@@ -6156,6 +6865,8 @@ if (ui.sol) ui.sol.addEventListener("input", () => {
 ui.preset.addEventListener("change", () => { const v = ui.preset.value; if (v) runPreset(v); });
 ui.pauseBtn.addEventListener("click", () => { paused = !paused; ui.pauseBtn.textContent = paused ? "Resume" : "Pause"; });
 ui.clearBtn.addEventListener("click", () => {
+  // A locked ecosphere (v13) cannot be cleared from the surface.
+  if (view === "macro" && macroLockedNow()) { refuseLocked(); return; }
   if (view === "quantum") { qparts = []; }
   else if (view === "particle") { particles = []; holes = []; resetQPTransient(); }
   else if (view === "molecular") { atoms = []; bonds = []; countedMol = new Set(); detectAndCount._found = []; ui.molHud.textContent = ""; }
@@ -6380,20 +7091,25 @@ function renderSaves() {
     html += "<p style='color:var(--muted);font-size:14px'>No story saves yet. Story saves happen at milestone checkpoints, so nothing is saved mid-phase.</p>";
   }
   html += storySaves.map(sv => {
-    const doneAll = sv.story && sv.story.checkpoints >= 8 && sv.complete;
+    const doneAll = sv.story && sv.story.checkpoints >= 9 && sv.complete;
+    const sentWaits = sv.complete && sv.story && sv.story.checkpoints === 8;
     const fruitsWaits = sv.complete && sv.story && sv.story.checkpoints === 7 && sv.story.epilogueDone;
     const chainWaits = sv.complete && sv.story && sv.story.checkpoints === 6;
     const lifeWaits = sv.complete && sv.story && sv.story.checkpoints < 6;
     const epiWaits = sv.story && sv.story.checkpoints === 7 && !sv.story.epilogueDone && !doneAll;
     const reached = doneAll ? "Story complete"
+      : sentWaits ? "The world learned to bloom. One last chapter waits: Sentience."
       : fruitsWaits ? "Your world is whole. One more chapter waits: Fruits of Life."
       : chainWaits ? "First Life is awake. The final chapter waits: Chain of Life."
       : epiWaits ? "The Chain is complete. The epilogue waits: zoom out and see your world whole."
       : lifeWaits ? "First World built. A new chapter waits: First Life."
       : ("Next: Phase " + sv.phase + " (" + (PHASE_NAMES[sv.phase] || "") + ")");
-    const btnLabel = fruitsWaits ? "Continue: Fruits of Life" : (chainWaits ? "Continue: Chain of Life" : (lifeWaits ? "Continue: First Life" : "Continue"));
+    const btnLabel = sentWaits ? "Continue: Sentience" : (fruitsWaits ? "Continue: Fruits of Life" : (chainWaits ? "Continue: Chain of Life" : (lifeWaits ? "Continue: First Life" : "Continue")));
+    // A story that skipped Fruits can still take the Sentience
+    // chapter straight from its whole world (v13).
+    const sentBtn = fruitsWaits ? "<button type='button' data-sentience='" + sv.id + "'>Continue: Sentience</button>" : "";
     return "<div class='save-row'><div><b>" + sv.checkpoint + "</b><div class='sm'>" + reached + " - " + new Date(sv.at).toLocaleString() + "</div></div>" +
-      "<div class='save-actions'><button type='button' data-continue='" + sv.id + "'>" + btnLabel + "</button><button type='button' data-delsave='" + sv.id + "'>Delete</button></div></div>";
+      "<div class='save-actions'><button type='button' data-continue='" + sv.id + "'>" + btnLabel + "</button>" + sentBtn + "<button type='button' data-delsave='" + sv.id + "'>Delete</button></div></div>";
   }).join("");
   box.innerHTML = html;
 }
@@ -6531,15 +7247,31 @@ function exitStory(toMenu) {
   if (typeof updateSolUI === "function") updateSolUI();
   if (toMenu) showMenuInstant();
 }
-function startStory(snapshot) {
+function startStory(snapshot, chapter) {
   if (snapshot) {
     story = Object.assign(freshStory(), JSON.parse(JSON.stringify(snapshot)),
       { built: Object.assign(freshStory().built, snapshot.built || {}),
-        life: Object.assign(freshLife5(), snapshot.life || {}) });
+        life: Object.assign(freshLife5(), snapshot.life || {}),
+        sent: Object.assign(freshStory().sent, snapshot.sent || {}) });
     persistStory();
   }
-  if (story.complete && story.checkpoints >= 8) {
-    story = freshStory();   // the whole arc, Fruits included, is done: a true replay
+  if (chapter === "sentience" && story.complete && story.checkpoints === 7 && story.epilogueDone) {
+    // The Sentience chapter (v13) can also be entered straight
+    // from the epilogue, for a story that skipped Fruits of Life:
+    // its world is whole and its star is open, which is all the
+    // chapter asks. The Planetary unlock stays exactly as it was.
+    story.complete = false;
+    story.phase = 8;
+    persistStory();
+  } else if (story.complete && story.checkpoints >= 9) {
+    story = freshStory();   // the whole arc, Sentience included, is done: a true replay
+  } else if (story.complete && story.checkpoints === 8) {
+    // A story that finished Fruits of Life continues into the
+    // post-completion chapter, Sentience. The Planetary unlock
+    // from Checkpoint 7 stays exactly as it was.
+    story.complete = false;
+    story.phase = 8;
+    persistStory();
   } else if (story.complete && story.checkpoints === 7 && story.epilogueDone) {
     // A story that saw its world whole does not restart either:
     // it continues into the final chapter, Fruits of Life. The
@@ -6572,12 +7304,13 @@ function startStory(snapshot) {
 function renderStoryScreen() {
   const st = el("storyStatus"), btn = el("storyStartBtn");
   if (!st || !btn) return;
-  if (!story.started) { st.textContent = "Not started yet. Seven phases: Quantum, Atomic, Molecular, Macro, First Life, Chain of Life, Fruits of Life."; btn.textContent = "Start Story"; }
-  else if (story.complete && story.checkpoints >= 8) { st.textContent = "Story complete. You built a universe from nothing, filled its Chain of Life, saw it whole, and taught it to bloom. Replay any time."; btn.textContent = "Replay Story"; }
+  if (!story.started) { st.textContent = "Not started yet. Eight phases: Quantum, Atomic, Molecular, Macro, First Life, Chain of Life, Fruits of Life, Sentience."; btn.textContent = "Start Story"; }
+  else if (story.complete && story.checkpoints >= 9) { st.textContent = "Story complete. You built a universe from nothing, filled its Chain of Life, saw it whole, taught it to bloom, and one day, someone looked back. Replay any time."; btn.textContent = "Replay Story"; }
+  else if (story.complete && story.checkpoints >= 8) { st.textContent = "The world learned to bloom. One last chapter waits beyond the garden: Sentience."; btn.textContent = "Continue: Sentience"; }
   else if (story.complete && story.checkpoints >= 7 && story.epilogueDone) { st.textContent = "Your world is a planet now. One more chapter waits in the garden: Fruits of Life."; btn.textContent = "Continue: Fruits of Life"; }
   else if (story.complete && story.checkpoints >= 6) { st.textContent = "First Life is awake and sustaining itself. The final chapter waits: Chain of Life."; btn.textContent = "Continue: Chain of Life"; }
   else if (story.complete) { st.textContent = "You built a first world. A new chapter waits: First Life."; btn.textContent = "Continue: First Life"; }
-  else { st.textContent = "In progress: Phase " + story.phase + " (" + (PHASE_NAMES[story.phase] || "") + "), " + story.checkpoints + " of 8 checkpoints reached."; btn.textContent = "Continue Story"; }
+  else { st.textContent = "In progress: Phase " + story.phase + " (" + (PHASE_NAMES[story.phase] || "") + "), " + story.checkpoints + " of 9 checkpoints reached."; btn.textContent = "Continue Story"; }
 }
 function updateStoryCard() {
   const card = el("storyCard");
@@ -6616,6 +7349,18 @@ function updateStoryCard() {
       (mutateActive ? "The mutate factor is awake in this world: seeds can change." : "The seeds have not changed yet. The mutate factor wakes when a second creature lives in this world.") + "<br>" + fruitListHTML() +
       "<br>A plant niche opens only when its factors exist in the world. Plant seeds where the factors gather, and germination decides what rises.";
   }
+  else if (story.phase === 8) {
+    const S = story.sent || {};
+    const condNow = sentienceReady(sceneForPlanet("home"));
+    const mark = x => x ? "&#10003;" : "&#183;";
+    g.innerHTML = "Sentience: the last chapter. Give the world back to itself, and wait.<br>" +
+      mark(S.locked) + " Lock in Home's ecosphere (Planetary view: select Home, then Lock In Ecosphere)<br>" +
+      mark(S.dawned || condNow) + " Meet every dawn condition in Home's world<br>" +
+      mark(S.dawned) + " Witness the dawn<br>" +
+      mark(S.settled) + " Raise the species to Settled: a first sentient child is born<br>" +
+      sentiencePanelHTML("home") +
+      "<br>From the surface, a locked world cannot be touched. From Planetary view it can still be painted, and its star still worked.";
+  }
   // The Fruits of Life runs live underneath the First Life and
   // Chain chapters too: the panel rides along so the player can
   // watch plant niches open and fill while the animals sort out
@@ -6646,9 +7391,12 @@ function showStoryComplete() {
   const title = el("completeTitle");
   if (title) title.textContent = "You built a universe from nothing.";
   const earned = MILESTONES.filter(m => ach[m[1]]).length;
-  // Fruits of Life (v8) is the last chapter: its completion closes
-  // the story with the garden's own line.
-  el("completeMsg").textContent = story.checkpoints >= 8
+  // Sentience (v13) is the last chapter now: its completion closes
+  // the story with its own line. Below it, Fruits of Life (v8)
+  // closes with the garden's line, as before.
+  el("completeMsg").textContent = story.checkpoints >= 9
+    ? "And then, one day, someone looked back. The story is complete, with " + earned + " of " + MILESTONES.length + " achievements earned. Replay stays available from the Story screen."
+    : story.checkpoints >= 8
     ? "And the world learned to bloom. The story is complete, with " + earned + " of " + MILESTONES.length + " achievements earned. Replay stays available from the Story screen."
     : "The current story arc is complete, with " + earned + " of " + MILESTONES.length + " achievements earned. Replay stays available from the Story screen.";
   ov.classList.add("open");
@@ -6693,7 +7441,7 @@ function showEpilogueComplete() {
 /* Menu + story bindings */
 el("menuGamemodes").addEventListener("click", () => showMenuPage("gamemodes"));
 el("menuSaves").addEventListener("click", () => showMenuPage("saves"));
-el("menuInfo").addEventListener("click", () => { renderChainPanel(); renderFruitPanel(); renderWeatherPanel(); renderQPPanel(); showMenuPage("info"); });
+el("menuInfo").addEventListener("click", () => { renderChainPanel(); renderFruitPanel(); renderWeatherPanel(); renderQPPanel(); renderSentiencePanel(); showMenuPage("info"); });
 el("menuJourney").addEventListener("click", () => { hideMenu(); renderJourney(); el("journeyPanel").classList.add("open"); el("profilePanel").classList.remove("open"); });
 el("menuProfile").addEventListener("click", () => { hideMenu(); el("profilePanel").classList.add("open"); el("journeyPanel").classList.remove("open"); });
 el("menuProgression").addEventListener("click", () => { treeReturn = "menu"; showMenuPage("tree"); });
@@ -6747,8 +7495,12 @@ el("completePlayBtn").addEventListener("click", () => { el("completeOverlay").cl
 el("completeMenuBtn").addEventListener("click", () => exitStory(true));
 el("savesList").addEventListener("click", e => {
   const cont = e.target.closest ? e.target.closest("[data-continue]") : null;
+  const sent = e.target.closest ? e.target.closest("[data-sentience]") : null;
   const del = e.target.closest ? e.target.closest("[data-delsave]") : null;
-  if (cont) {
+  if (sent) {
+    const sv = storySaves.find(x => String(x.id) === sent.dataset.sentience);
+    if (sv) startStory(sv.story, "sentience");
+  } else if (cont) {
     const sv = storySaves.find(x => String(x.id) === cont.dataset.continue);
     if (sv) startStory(sv.story);
   } else if (del) {
@@ -6838,7 +7590,12 @@ function serverCounters() {
     seedsPlanted: life.seedsPlanted, seedsBurned: life.seedsBurned,
     moonsFormed: life.moonsFormed, planetsFormed: life.planetsFormed,
     flag_moon: life.flag_moon, flag_world_forged: life.flag_world_forged,
-    flag_seed_burned: life.flag_seed_burned
+    flag_seed_burned: life.flag_seed_burned,
+    // Sentience v13 counters (additive keys, same whitelist pattern)
+    sentientsBorn: life.sentientsBorn, sentientsPlanted: life.sentientsPlanted,
+    dawnCount: life.dawnCount,
+    flag_dawn: life.flag_dawn, flag_second_dawn: life.flag_second_dawn,
+    flag_flourishing: life.flag_flourishing
   };
 }
 let syncTimer = null, syncBusy = false;
@@ -6991,7 +7748,7 @@ if (typeof module !== "undefined" && module.exports) {
     drinkFromPool, thinkCreature, stepCreatures, stepLife, runAnomaly, spawnAnomalyCreature,
     getTrees: () => trees, getCreatures: () => creatures, getLifeShelter: () => lifeShelter,
     resetEcoForTest,
-    getState: () => ({ atoms, bonds, bodies, life, trees, creatures }),
+    getState: () => ({ atoms, bonds, bodies, life, trees, creatures, sentience }),
     getQ: () => qparts,
     spawnParticle: spawn, getParticles: () => particles, clearParticles: () => { particles = []; holes = []; },
     countersShape: () => serverCounters(),
@@ -7045,7 +7802,18 @@ if (typeof module !== "undefined" && module.exports) {
     qpSuperpose, qpDecay, qpFluctuate, qpWormholePair, stepQuantumPhenomena,
     qpListHTML, renderQPPanel, resetQPForTest, resetQPTransient,
     getQPLinks: () => qpLinks, getQPGhosts: () => qpGhosts,
-    getQPWormhole: () => qpWormhole, getQPWitnessed: () => [...qpWitnessed] };
+    getQPWormhole: () => qpWormhole, getQPWitnessed: () => [...qpWitnessed],
+    // Sentience v13 exports
+    SENTIENCE_RULES, SENTIENCE_CONDITIONS, LOCKED_REASON, freshSentience,
+    getSentience: () => sentience, setSentienceForTest: s => { sentience = s; },
+    sceneForPlanet, sentientCount, climateSetOf, sentienceConditions, sentienceReady,
+    sentienceStage, lockEcosphere, getLockConfirmId: () => lockConfirmId,
+    macroLockedNow, macroLockReason, refuseLocked,
+    maybeDawn, dawnSentience, stepSentience, stepSentiencePlanetary, stepSentienceRoll,
+    sentientGenome, mixSentientGenomes, buildSentientParts, makeSentient, spawnSentient,
+    reproduceSentient, killSentient, thinkSentient, actSentient, stepSentients,
+    bareSoilFor, sentiencePanelHTML, renderSentiencePanel, evalSentGoal,
+    drawSentient, noteSentientBorn };
 }
 
 refreshViewOptions(); buildPresetOptions(); buildBankCats(); updateReadout();
