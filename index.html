@@ -175,6 +175,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <div class="grp"><label>Gravity <span id="gVal"></span></label><input type="range" id="gravity" min="0" max="2" step="0.05" value="0.6"></div>
     <div class="grp" id="electroGrp"><label>Electromagnetism <span id="eVal"></span></label><input type="range" id="electro" min="0" max="2" step="0.05" value="1"></div>
     <div class="grp"><label>Temperature <span id="tVal"></span></label><input type="range" id="temp" min="0" max="100" step="1" value="25"></div>
+    <div class="grp"><label>Sol <span id="solVal"></span></label><input type="range" id="sol" min="0" max="100" step="1" value="50"><div id="solLock" hidden style="color:var(--muted);font-size:11px;max-width:130px">The star is beyond your reach</div></div>
     <div class="grp"><label>Time scale <span id="tsVal"></span></label><input type="range" id="timescale" min="0.05" max="2" step="0.05" value="1"></div>
     <div class="grp"><label>Brush <span id="bVal"></span></label><input type="range" id="brush" min="4" max="40" step="1" value="14"></div>
     <div class="grp"><label>Trails</label><input type="checkbox" id="trails" checked></div>
@@ -278,7 +279,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>The View dropdown switches scale. Each view keeps its own scene.</li>
         <li>The zoom bar at the bottom does the same thing as a ladder: slide from Quantum out through Atomic, Molecular, and Macro to Planetary. The + and - keys step the zoom too.</li>
         <li>In Planetary view, paint the selected planet with cosmic tools from the bank (Cosmic Dust, Plasma, Nebula Gas, Ice Comet, Ocean Seed, Eraser), add planets with New Planet, and double-click a planet (or zoom back to Macro) to land on its surface. Every planet keeps its own macro surface.</li>
-        <li>Sliders set gravity, temperature, time, and brush size.</li>
+        <li>Sliders set gravity, temperature, time, and brush size. The Sol slider sets the local star's intensity in Freeplay; in Story it is locked, and the star can only be worked from Planetary view.</li>
+        <li>In Planetary view the local star hangs apart from the planets. Click it to select it, then paint it with cosmic tools to raise or lower the Sol for every world in the system.</li>
         <li>Esc closes the bank. In Story, follow the gold goal card.</li>
       </ul>
       <h3>Materials</h3>
@@ -297,6 +299,10 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <h3>The Fruits of Life</h3>
       <p>The Chain has a mirror in the green world. When a second creature first lives in a world, a mutate factor wakes in its seeds, and from then on a planted seed can germinate into something new: a berry bush where grazers feed by fresh water, a decomposer in the remains, reeds at a pool's edge that clean the water, a cactus hoarding drink against the dry heat, a vine wherever logs give it something to climb, and, rarest of all, a golden bloom where an Apex hunts over fertilizer and fresh water. One plant may hold each niche, and no niche can fill before its factors exist, the same law as the Chain. Berries are the best common food in the world; the Fruit of Life heals the creature that eats it and buys it years.</p>
       <div id="fruitListInfo"></div>
+      <h3>Sol and Weather</h3>
+      <p>The local star has an intensity: the Sol. It leans on everything in Macro view, melting ice faster, drying wet sand sooner, growing trees quicker, and aging still water. In Freeplay the Sol slider is yours. In Story the star is beyond your reach: the slider stays locked, and once Planetary view opens, the only way to move the Sol is to work the star itself with cosmic tools, Plasma feeds it, Cosmic Dust dims it, an Ice Comet strikes it cold, and the star ignores the rest. Push it too far at your own risk: a star held fierce can flare, and a star left cold brings a deep freeze.</p>
+      <p>Under a strong Sol, water that has gathered enough evaporates: vapor rises off the pools, gathers in the sky, and becomes clouds, the first of the Weather Phenomena. From clouds, all the rest can follow.</p>
+      <div id="weatherListInfo"></div>
       <button class="linkish" id="replayWelcome" type="button">Replay welcome</button><br>
       <button class="linkish" data-menuback type="button">Back</button>
     </section>
@@ -319,12 +325,12 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.7.0-fruits1",
+    version: "1.8.0-weather1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
   };
 </script>
-<script src="game.js?v=1.7.0-fruits1"></script>
+<script src="game.js?v=1.8.0-weather1"></script>
 </body>
 </html>

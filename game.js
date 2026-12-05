@@ -384,7 +384,7 @@ function resize() {
 window.addEventListener("resize", resize);
 
 const ui = {};
-["viewSel","preset","gravity","electro","temp","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","molHud","toast","gVal","eVal","tVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn"].forEach(id => ui[id] = document.getElementById(id));
+["viewSel","preset","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","molHud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock"].forEach(id => ui[id] = document.getElementById(id));
 
 /* ---------- State: one scene per view, restored on switch ---------- */
 let view = "particle";
@@ -406,7 +406,7 @@ function saveScene() {
   else if (view === "particle") scenes.particle = { particles, holes, flashes };
   else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol };
   else if (view === "planetary") { /* the space scene derives from planets state; nothing to stash */ }
-  else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten };
+  else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather };
   if (view === "macro" && typeof persistMacroScene === "function") persistMacroScene(currentMacroPlanetId);
 }
 function loadScene(v) {
@@ -416,7 +416,8 @@ function loadScene(v) {
   else if (v === "particle") { particles = s ? s.particles : []; holes = s ? s.holes : []; flashes = s ? s.flashes : []; }
   else if (v === "molecular") { atoms = s ? s.atoms : []; bonds = s ? s.bonds : []; flashes = s ? s.flashes : []; countedMol = s ? s.countedMol : new Set(); }
   else { bodies = s ? s.bodies : []; flashes = s ? s.flashes : []; trees = s ? (s.trees || []) : []; creatures = s ? (s.creatures || []) : [];
-         mutateActive = s ? !!s.mutate : false; ecoTreeEaten = s ? !!s.treeEaten : false; }
+         mutateActive = s ? !!s.mutate : false; ecoTreeEaten = s ? !!s.treeEaten : false;
+         weather = s && s.weather ? s.weather : freshWeather(); }
   return !!s;
 }
 let stats = freshStats();
@@ -430,7 +431,9 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
              plantsMutated: 0, fruitsEaten: 0,
-             flag_mutate: 0, flag_full_garden: 0, flag_fruit_bearer: 0, flag_fruit_of_life: 0 };
+             flag_mutate: 0, flag_full_garden: 0, flag_fruit_bearer: 0, flag_fruit_of_life: 0,
+             evaporations: 0, cloudsFormed: 0, weatherEvents: 0,
+             flag_first_cloud: 0, flag_first_rain: 0, flag_storm_witness: 0, flag_blizzard: 0 };
 function freshStats() {
   return { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, collisionTimes: [], burstStart: 0, burstCount: 0, slowTime: 0, maxTempSeen: false, orbitTime: 0 };
 }
@@ -502,7 +505,12 @@ const MILESTONES = [
   [3,"first-mutation","First Mutation","A seed mutates into a new kind of plant in Macro view",100],
   [4,"fruit-bearer","Fruit Bearer","A berry bush fills the first niche of the Fruits of Life",100],
   [5,"full-garden","Full Garden","Fill all six niches of the Fruits of Life at the same time",100],
-  [6,"fruit-of-life","Fruit of Life","Grow the luminous bloom that bears the Fruit of Life",100]
+  [6,"fruit-of-life","Fruit of Life","Grow the luminous bloom that bears the Fruit of Life",100],
+  // Sol + Weather Phenomena v9 additions (appended ids, client-side until the server catalog gains them)
+  [3,"first-cloud","First Cloud","Raise vapor off warm water into the first cloud in Macro view",100],
+  [4,"first-rain","First Rain","Feel the first rain fall in Macro view",100],
+  [5,"storm-witness","Storm Witness","Witness a thunderstorm, lightning storm, tornado, or hurricane in Macro view",100],
+  [6,"deep-freeze","Deep Freeze","Witness a blizzard scour the world in Macro view",100]
 ];
 const WORLDS = ["First Light","Forces at Play","Collision Course","Antimatter","Gravity Wells","Singularity"];
 let ach = {};
@@ -621,6 +629,7 @@ function reachCheckpoint(n, name) {
   if (achId) unlock(achId);
   if (typeof refreshViewOptions === "function") refreshViewOptions();
   if (typeof updateZoomUI === "function") updateZoomUI();
+  if (typeof updateSolUI === "function") updateSolUI();
   if (typeof syncProgress === "function") syncProgress();
   if (typeof showCheckpoint === "function") showCheckpoint(name, n);
   if (typeof updateStoryCard === "function") updateStoryCard();
@@ -1217,9 +1226,11 @@ function stepMacro(dt) {
   const floorY = H - 6, grav = G * 0.16;
   for (const b of bodies) { b.supported = false; if (b.clumpCool > 0) b.clumpCool -= dt; if (b.mergeCool > 0) b.mergeCool -= dt; }
   for (const b of [...bodies]) {
-    // Ice melts at high temperature and becomes a water drop.
+    // Ice melts at high temperature and becomes a water drop. The
+    // Sol leans on the melt: a dim star barely thaws, a fierce one
+    // melts at double pace (Sol + Weather, v9).
     if (b.mat === "ice" && temp > 55) {
-      b.melt += dt;
+      b.melt += dt * solFactor("melt", getSol());
       if (b.melt > 2.4) {
         b.melt = 0; b.r -= 1;
         if (b.r <= 5) {
@@ -1316,6 +1327,9 @@ function stepMacro(dt) {
   // First Life ecosystem pass: pool aging, seed planting, tree
   // growth, creature AI, extinction and reseeding (v6).
   stepLife(dt);
+  // Sol + Weather pass (v9): evaporation, vapor, clouds, and the
+  // Weather Phenomena engine run over the settled world.
+  stepWeather(dt);
 }
 
 /* ---------- Macro Combine: reaction pass ----------
@@ -1490,11 +1504,12 @@ function macroReactions(dt, temp, floorY) {
       else b.freezeT = 0;
     }
     if (b.form === "wet") {
-      if (temp > MACRO_RULES.dryTemp) { b.dryT += dt; if (b.dryT >= MACRO_RULES.dryTime) dryWetSand(b, floorY); }
+      // Drying runs on heat, and the Sol hurries it (v9).
+      if (temp > MACRO_RULES.dryTemp) { b.dryT += dt * solFactor("dry", getSol()); if (b.dryT >= MACRO_RULES.dryTime) dryWetSand(b, floorY); }
       else b.dryT = 0;
     }
     if (b.form === "mud") {
-      if (temp >= MACRO_RULES.mudDryTemp) { b.mudDryT += dt; if (b.mudDryT >= MACRO_RULES.mudDryTime) dryMud(b); }
+      if (temp >= MACRO_RULES.mudDryTemp) { b.mudDryT += dt * solFactor("dry", getSol()); if (b.mudDryT >= MACRO_RULES.mudDryTime) dryMud(b); }
       else b.mudDryT = 0;
     }
     if (b.mat === "sand" && b.form === null) {
@@ -1929,6 +1944,12 @@ function findWater(c) {
 function findSoil(c) { return nearestOf(c, bodies.filter(b => b.mat === "soil"), 2400); }
 function thinkCreature(c) {
   if (c.burrowed) { c.state = "burrow"; return c.state; }
+  // Weather danger (v9): while a blizzard, tornado, or hurricane
+  // works the world, shelter outranks every other need. A creature
+  // with soil to dive into heads for it before food, water, or war.
+  if (typeof weatherDanger === "function" && weatherDanger() && findSoil(c)) {
+    c.state = "seeksoil"; c.target = null; return c.state;
+  }
   // Chain of Life: the held niche (if any) bends every threshold
   // below through its profile. No niche, no change.
   const prof = c.niche ? NICHE_PROFILES[c.niche] : null;
@@ -1970,9 +1991,14 @@ function thinkCreature(c) {
   c.target = null;
   return c.state;
 }
+/* Pure: deep snow drags on every step a creature takes (v9). At
+   no snow cover the factor is exactly 1, the old pace. */
+function snowSpeedFactor(cover) {
+  return 1 - WEATHER_RULES.snowSlowMax * clamp01(typeof cover === "number" ? cover : 0);
+}
 function moveToward(c, tx, dt, speedMul) {
   const dx = tx - c.x;
-  const sp = c.genome.speed * (speedMul || 1);
+  const sp = c.genome.speed * (speedMul || 1) * snowSpeedFactor(weather ? weather.snowCover : 0);
   if (Math.abs(dx) > 4) {
     c.dir = dx > 0 ? 1 : -1;
     c.x += Math.sign(dx) * Math.min(Math.abs(dx), sp * dt);
@@ -2579,8 +2605,11 @@ function stepPlants(dt) {
 /* ----- The ecosystem pass, run at the end of every stepMacro ----- */
 function stepLife(dt) {
   const now = performance.now();
-  // Pools age where they sit; untouched water turns stagnant.
-  for (const b of bodies) if (b.mat === "water" && macroBodyVolume(b) >= 2) b.freshAge = (b.freshAge || 0) + dt;
+  // Pools age where they sit; untouched water turns stagnant. A
+  // fierce Sol ages still water a little faster (v9); at or below
+  // the default sol the pace is exactly the old one.
+  const ageF = solFactor("age", getSol());
+  for (const b of bodies) if (b.mat === "water" && macroBodyVolume(b) >= 2) b.freshAge = (b.freshAge || 0) + dt * ageF;
   // Seeds: resting on soil plants them; resting anywhere else, they
   // wait, dormant (the story card and a one-off hint say so).
   for (const s of [...bodies]) {
@@ -2606,7 +2635,10 @@ function stepLife(dt) {
     if (tr.growth < 1) {
       const env = treeEnv(tr, bodies);
       if (env.fert) env.fert.nutri = Math.max(0, (env.fert.nutri || 0) - dt * 0.0012);
-      growTree(tr, dt, env);
+      // The Sol feeds growth (v9), scaled here at the call site so
+      // growTree itself stays the pure v6 function. A deep freeze
+      // (the star gone cold, v9) halts growth outright.
+      growTree(tr, weather.deepFreeze ? 0 : dt * solFactor("growth", getSol()), env);
     }
   }
   bodies = bodies.filter(b => b.mat !== "fertilizer" || (b.nutri || 0) > 0);
@@ -2647,12 +2679,683 @@ function stepLife(dt) {
   // the mutant plants' work, and the garden completion.
   stepPlants(dt);
 }
+/* ---------- Sol + Weather Phenomena (v9) ----------
+   THE SOL is the local star's intensity, one value for the whole
+   system, shared by every planet's macro surface and kept on this
+   device. It does not replace any system: it leans on them through
+   solFactor, speeding ice melt, wet-sand and mud drying, and tree
+   growth, and aging still pool water a little faster when fierce.
+   In Freeplay the macro Sol slider drives it. In Story the slider
+   is locked for the whole run (the star is beyond the player's
+   reach); after the Chain of Life opens Planetary, sol changes
+   only by painting the star itself with cosmic tools (Part 3).
+
+   WEATHER grows out of the Sol. When enough water has gathered
+   and the sol runs hot, pools evaporate: vapor motes rise, gather
+   in the sky band, and coalesce into CLOUDS, the first Weather
+   Phenomenon. Loaded clouds open the rest of the panel: rain,
+   storms, hail, snow, blizzards, tornadoes, hurricanes. A
+   phenomenon, once witnessed, can return whenever its conditions
+   gather again. Weather state is per macro scene and rides the
+   same scene stores and per-planet persistence as the ecosystem. */
+const SOL_KEY = "hwgame_sol_v1";
+let solValue = 50;
+try { const s = parseFloat(localStorage.getItem(SOL_KEY)); if (isFinite(s)) solValue = Math.max(0, Math.min(100, s)); } catch (e) { solValue = 50; }
+function getSol() { return solValue; }
+function setSol(v) {
+  const n = Number(v);
+  if (!isFinite(n)) return solValue;
+  solValue = Math.max(0, Math.min(100, n));
+  try { localStorage.setItem(SOL_KEY, String(solValue)); } catch (e) {}
+  updateSolUI();
+  return solValue;
+}
+/* Story rule (Hayden): the player cannot touch the Sol in Story,
+   not before Planetary opens and not after. The slider renders
+   disabled with the lock note for the whole Story run; the star
+   itself, worked from Planetary view, is the only Story lever. */
+function solLocked() { return !!storyMode; }
+function updateSolUI() {
+  if (ui.sol) { ui.sol.value = String(Math.round(solValue)); ui.sol.disabled = solLocked(); }
+  if (ui.solVal) ui.solVal.textContent = String(Math.round(solValue));
+  if (ui.solLock) {
+    ui.solLock.hidden = !storyMode;
+    if (storyMode) ui.solLock.textContent = story.planetaryUnlocked
+      ? "The star is yours to work, from Planetary view"
+      : "The star is beyond your reach";
+  }
+}
+/* Pure: how a sol value scales the world's standing systems. The
+   melt curve is the spec's own: x0.4 at sol 0 rising to x2 at sol
+   100. Growth runs x0.6 to x1.5 across the same span. Drying runs
+   x0.5 to x2. Aging stays exactly 1 at or below the default sol of
+   50 and rises only slightly above it, to x1.5 at sol 100. */
+function solFactor(kind, sol) {
+  const s = Math.max(0, Math.min(100, typeof sol === "number" && isFinite(sol) ? sol : 50));
+  switch (kind) {
+    case "melt": return 0.4 + 1.6 * (s / 100);
+    case "growth": return 0.6 + 0.9 * (s / 100);
+    case "dry": return 0.5 + 1.5 * (s / 100);
+    case "age": return 1 + Math.max(0, s - 50) / 50 * 0.5;
+    case "evap": return s < WEATHER_RULES.evapSolMin ? 0 : (s - WEATHER_RULES.evapSolMin + 1) / (100 - WEATHER_RULES.evapSolMin + 1);
+  }
+  return 1;
+}
+
+const WEATHER_RULES = {
+  evapSolMin: 55,        // below this sol, no evaporation at all
+  evapPoolMinVol: 3,     // a pool must hold this much water to evaporate
+  evapLooseSolMin: 65,   // loose drops evaporate only under a hotter sol...
+  evapLooseMin: 6,       // ...and only when at least this many are loose
+  evapInterval: 55,      // dt of full-pace heat per point of water lost
+  vaporCap: 240,         // rising motes per scene, hard cap
+  vaporRise: 0.55,       // mote climb speed scale
+  skyBand: 0.18,         // the top 18 percent of the scene is sky
+  cloudVaporNeed: 18,    // sky motes that coalesce into one cloud
+  cloudMax: 4,
+  cloudMoisturePerMote: 0.02,
+  eventCheckEvery: 120,  // dt between weather rolls when calm
+  strikeRadius: 36,      // a lightning strike's ground reach
+  snowSlowMax: 0.45,     // deep snow takes this much of a creature's pace
+  flareSol: 90, flareSustain: 1800,   // a fierce star, held, can flare
+  freezeSol: 10, freezeSustain: 1200, // a cold star, held, deep-freezes
+  starPlasma: 4, starDust: -4, starComet: -10   // cosmic stamps on the star itself
+};
+function freshWeather() {
+  return { vapor: [], clouds: [], skyVapor: 0, lastVaporX: 0, fx: [],
+           event: null, tornado: null, witnessed: {},
+           snowCover: 0, wind: 0.3, rainAcc: 0, meltAcc: 0, looseT: 0,
+           checkT: 0, solHighT: 0, solLowT: 0, flareCool: 0,
+           deepFreeze: false, flashT: 0 };
+}
+let weather = freshWeather();
+function resetWeatherForTest() { weather = freshWeather(); }
+
+/* ----- Evaporation and vapor ----- */
+/* Pure: does this pool evaporate under this sol? It needs both the
+   heat (sol at or past the line) and the water (volume at or past
+   the line). Either one missing, nothing rises. */
+function evaporationApplies(pool, sol) {
+  return !!pool && pool.mat === "water" &&
+    (typeof sol === "number" ? sol : solValue) >= WEATHER_RULES.evapSolMin &&
+    macroBodyVolume(pool) >= WEATHER_RULES.evapPoolMinVol;
+}
+/* Pure: loose single drops evaporate as a crowd, at a higher sol
+   and only when enough of them are loose in the scene. */
+function looseEvaporationApplies(dropCount, sol) {
+  return (typeof sol === "number" ? sol : solValue) >= WEATHER_RULES.evapLooseSolMin &&
+    dropCount >= WEATHER_RULES.evapLooseMin;
+}
+function spawnVapor(x, y, n) {
+  for (let i = 0; i < (n || 1); i++) {
+    if (weather.vapor.length >= WEATHER_RULES.vaporCap) return;
+    weather.vapor.push({ x: x + (Math.random() - 0.5) * 16, y: y - Math.random() * 4,
+                         vx: (Math.random() - 0.5) * 0.25, vy: 0.75 + Math.random() * 0.55,
+                         seed: Math.random() * 6.28 });
+  }
+}
+/* One point of a pool's water leaves as vapor. Returns the volume
+   left (0 means the pool is gone from the world). */
+function evaporatePoolUnit(b) {
+  if (!bodies.includes(b)) return 0;
+  b.volume = macroBodyVolume(b) - 1;
+  life.evaporations++;
+  spawnVapor(b.x, b.y - b.r, 3);
+  if (b.volume <= 0) { bodies = bodies.filter(x => x !== b); return 0; }
+  if (b.volume < 2) { b.form = null; b.r = waterRadius(1); b.mass = MATERIALS.water.mass; }
+  else { b.r = waterRadius(b.volume); b.mass = MATERIALS.water.mass * b.volume; }
+  if (typeof syncProgress === "function") syncProgress();
+  return b.volume;
+}
+function stepEvaporation(dt, sol) {
+  if (sol >= WEATHER_RULES.evapSolMin) {
+    const pace = solFactor("evap", sol);
+    for (const b of [...bodies]) {
+      if (!evaporationApplies(b, sol)) { if (b) b.evapT = 0; continue; }
+      b.evapT = (b.evapT || 0) + dt * pace;
+      if (b.evapT >= WEATHER_RULES.evapInterval) { b.evapT = 0; evaporatePoolUnit(b); }
+    }
+  }
+  const loose = bodies.filter(b => b.mat === "water" && macroBodyVolume(b) < 2);
+  if (looseEvaporationApplies(loose.length, sol)) {
+    weather.looseT += dt * solFactor("evap", sol);
+    if (weather.looseT >= WEATHER_RULES.evapInterval) {
+      weather.looseT = 0;
+      const drop = loose[0];
+      bodies = bodies.filter(b => b !== drop);
+      life.evaporations++;
+      spawnVapor(drop.x, drop.y - 6, 2);
+    }
+  } else weather.looseT = 0;
+}
+/* Vapor rises; what reaches the sky band is gathered. Gathered
+   vapor feeds the clouds that exist, and when enough has gathered
+   with room in the sky, it coalesces into a new cloud. */
+function stepVapor(dt) {
+  const skyY = H * WEATHER_RULES.skyBand;
+  const keep = [];
+  for (const m of weather.vapor) {
+    m.y -= WEATHER_RULES.vaporRise * m.vy * dt * 2;
+    m.x += (m.vx + Math.sin(frame * 0.02 + m.seed) * 0.15) * dt;
+    if (m.y <= skyY) {
+      weather.skyVapor++;
+      weather.lastVaporX = m.x;
+      if (weather.clouds.length) {
+        const c = weather.clouds[0];
+        c.moisture = Math.min(1, c.moisture + WEATHER_RULES.cloudMoisturePerMote);
+      }
+    } else keep.push(m);
+  }
+  weather.vapor = keep;
+  if (weather.skyVapor >= WEATHER_RULES.cloudVaporNeed && weather.clouds.length < WEATHER_RULES.cloudMax) {
+    weather.skyVapor -= WEATHER_RULES.cloudVaporNeed;
+    formCloud(weather.lastVaporX || W / 2);
+  }
+}
+/* A cloud is born: the first Weather Phenomenon, witnessed the
+   moment it forms. */
+function formCloud(x) {
+  const c = { x: typeof x === "number" ? x : W / 2, y: H * 0.10,
+              w: 90 + Math.random() * 50, moisture: 0.22,
+              drift: (Math.random() - 0.5) * 0.1 };
+  weather.clouds.push(c);
+  life.cloudsFormed++;
+  witnessWeather("clouds");
+  if (typeof syncProgress === "function") syncProgress();
+  return c;
+}
+
+/* ----- The phenomena panel ----- */
+const PHENOMENA = [
+  { id: "clouds", name: "Clouds", needsText: "vapor rising off gathered water under a strong sol" },
+  { id: "rain", name: "Rain", needsText: "a cloud loaded past half its moisture" },
+  { id: "thunderstorm", name: "Thunderstorm", needsText: "a heavy cloud under a strong sol" },
+  { id: "lightningstorm", name: "Lightning Storm", needsText: "a fierce sol over a gathering cloud" },
+  { id: "hail", name: "Hail", needsText: "a loaded cloud in cold air" },
+  { id: "snow", name: "Snow", needsText: "a moist cloud in freezing air" },
+  { id: "blizzard", name: "Blizzard", needsText: "snow with a violent wind behind it" },
+  { id: "tornado", name: "Tornado", needsText: "a saturated cloud under a fierce sol: extreme instability" },
+  { id: "hurricane", name: "Hurricane", needsText: "a saturated cloud under the fiercest sol, sustained" }
+];
+const PHENOMENON_BY_ID = {};
+for (const p of PHENOMENA) PHENOMENON_BY_ID[p.id] = p;
+/* The conditions the weather engine reads, gathered in one place:
+   the wettest cloud's load, the air temperature, the sol, the
+   wind, and the sky's contents. Predicates read only this. */
+function currentConditions() {
+  let moisture = 0;
+  for (const c of weather.clouds) moisture = Math.max(moisture, c.moisture);
+  return { moisture, temp: parseFloat(ui.temp.value), sol: solValue,
+           wind: weather.wind, clouds: weather.clouds.length, skyVapor: weather.skyVapor };
+}
+/* Pure: can this phenomenon happen under these conditions? Every
+   threshold is the spec's: moisture, temperature, and sol. */
+function phenomenonReady(kind, cond) {
+  const c = cond || currentConditions();
+  switch (kind) {
+    case "clouds": return c.clouds > 0;
+    case "rain": return c.moisture >= 0.55;
+    case "thunderstorm": return c.moisture >= 0.8 && c.sol >= 60;
+    case "lightningstorm": return c.sol >= 75 && c.moisture >= 0.4;
+    case "hail": return c.moisture >= 0.6 && c.temp <= 25;
+    case "snow": return c.moisture >= 0.5 && c.temp <= 10;
+    case "blizzard": return c.moisture >= 0.5 && c.temp <= 10 && c.wind >= 0.6;
+    case "tornado": return c.moisture >= 0.85 && c.sol >= 80;
+    case "hurricane": return c.moisture >= 0.95 && c.sol >= 85;
+  }
+  return false;
+}
+/* locked (conditions absent) / possible (conditions gathering) /
+   witnessed (seen in this world, and able to return). */
+function weatherStateOf(id) {
+  if (weather.witnessed[id]) return "witnessed";
+  if (id === "clouds") return (weather.skyVapor > 0 || weather.vapor.length > 0) ? "possible" : "locked";
+  return phenomenonReady(id) ? "possible" : "locked";
+}
+function weatherListHTML() {
+  return PHENOMENA.map(p => {
+    const st = weatherStateOf(p.id);
+    const tag = st === "witnessed" ? "Witnessed" : (st === "possible" ? "Possible" : "Locked");
+    const right = st === "witnessed" ? "Seen in this world; it can return when its conditions gather"
+      : st === "possible" ? "The conditions are gathering now"
+      : "Needs: " + p.needsText;
+    return "<div class='ms " + (st === "witnessed" ? "done" : "") + "'><b>" + tag + "</b> " + p.name + " - " + right + "</div>";
+  }).join("");
+}
+function renderWeatherPanel() {
+  const box = document.getElementById("weatherListInfo");
+  if (box) box.innerHTML = weatherListHTML();
+}
+/* First sight of a phenomenon: the witness flags and achievements
+   land here, once per world. Storms share one witness flag: any
+   true storm proves the sky can turn. */
+function witnessWeather(kind) {
+  if (weather.witnessed[kind]) return false;
+  weather.witnessed[kind] = true;
+  if (kind === "clouds") { life.flag_first_cloud = 1; unlock("first-cloud"); }
+  else if (kind === "rain") { life.flag_first_rain = 1; unlock("first-rain"); }
+  else if (kind === "blizzard") { life.flag_blizzard = 1; unlock("deep-freeze"); }
+  if (kind === "thunderstorm" || kind === "lightningstorm" || kind === "tornado" || kind === "hurricane") {
+    life.flag_storm_witness = 1; unlock("storm-witness");
+  }
+  renderWeatherPanel();
+  if (typeof syncProgress === "function") syncProgress();
+  return true;
+}
+/* Is the weather dangerous right now? Creature AI reads this to
+   put shelter ahead of every other need. */
+function weatherDanger() {
+  return !!(weather.event && (weather.event.kind === "blizzard" || weather.event.kind === "tornado" || weather.event.kind === "hurricane"));
+}
+/* A creature counts as sheltered while it stands in the footprint
+   of a standing shelter (the throttled lifeShelter detection). */
+function creatureSheltered(c) {
+  return !!lifeShelter && Math.abs(c.x - lifeShelter.x) < 70;
+}
+
+/* ----- Events ----- */
+const WEATHER_EVENT_DUR = { rain: 600, thunderstorm: 540, lightningstorm: 540, hail: 420,
+                            snow: 720, blizzard: 540, tornado: 1500, hurricane: 3000 };
+const WEATHER_EVENT_CHANCE = { rain: 0.5, thunderstorm: 0.3, lightningstorm: 0.3, hail: 0.3,
+                               snow: 0.35, blizzard: 0.25, tornado: 0.12, hurricane: 0.08 };
+const WEATHER_EVENT_ORDER = ["hurricane", "tornado", "thunderstorm", "blizzard", "hail", "snow", "lightningstorm", "rain"];
+const WEATHER_EVENT_LINES = {
+  rain: "Rain. The clouds let go, and the pools drink deep.",
+  thunderstorm: "Thunderstorm. The sky breaks open, loud and bright.",
+  lightningstorm: "Lightning storm. The star's temper cracks the sky.",
+  hail: "Hail. Ice falls like thrown stones.",
+  snow: "Snow. The world goes quiet and white.",
+  blizzard: "Blizzard. Wind and whiteout: everything living needs shelter, now.",
+  tornado: "Tornado. The sky reaches down and takes hold of the ground.",
+  hurricane: "Hurricane. The storm of storms has come to stay a while."
+};
+/* Start an event, if the sky allows it. Tests may force one;
+   the engine itself never forces. Starting is what witnesses a
+   phenomenon (clouds are witnessed at formation instead). */
+function startWeatherEvent(kind, opts) {
+  opts = opts || {};
+  if (weather.event || !PHENOMENON_BY_ID[kind] || kind === "clouds") return null;
+  if (!opts.force && !phenomenonReady(kind)) return null;
+  weather.event = { kind, t: 0, dur: WEATHER_EVENT_DUR[kind] || 600,
+                    strikeT: 40, precipT: 0, hailT: 0, windDir: Math.random() < 0.5 ? -1 : 1 };
+  if (kind === "tornado") {
+    const fromLeft = Math.random() < 0.5;
+    weather.tornado = { x: fromLeft ? -40 : W + 40, dir: fromLeft ? 1 : -1,
+                        speed: (W + 120) / (WEATHER_EVENT_DUR.tornado || 1500) };
+  }
+  life.weatherEvents++;
+  witnessWeather(kind);
+  showToast(WEATHER_EVENT_LINES[kind] || ("Weather: " + kind));
+  if (typeof updateStoryCard === "function") updateStoryCard();
+  if (typeof syncProgress === "function") syncProgress();
+  return weather.event;
+}
+/* The calm-sky roll, rarest first: when conditions hold for a
+   phenomenon, it may begin. Witnessed phenomena return the same
+   way; witnessing only ever happens once. */
+function maybeStartWeather() {
+  const cond = currentConditions();
+  for (const kind of WEATHER_EVENT_ORDER) {
+    if (!phenomenonReady(kind, cond)) continue;
+    if (Math.random() < (WEATHER_EVENT_CHANCE[kind] || 0.2)) return startWeatherEvent(kind);
+  }
+  return null;
+}
+/* Rain gives the water back: pools grow toward their cap and wash
+   fresh again, and when no pool can hold more, the rain gathers a
+   new one on the ground. */
+function addRainWater() {
+  const pools = bodies.filter(b => b.mat === "water");
+  for (const p of pools) if (macroBodyVolume(p) >= 2) p.freshAge = Math.max(0, (p.freshAge || 0) - 500);
+  const growable = pools.filter(p => macroBodyVolume(p) < MACRO_RULES.waterMergeMaxVol);
+  if (growable.length) {
+    const p = growable[Math.floor(Math.random() * growable.length)];
+    p.volume = macroBodyVolume(p) + 1;
+    if (p.volume >= 2) p.form = "pool";
+    p.r = waterRadius(p.volume); p.mass = MATERIALS.water.mass * p.volume;
+    return p;
+  }
+  weather.rainAcc++;
+  if (weather.rainAcc >= 3) {
+    weather.rainAcc = 0;
+    const b = spawnBody("water", 60 + Math.random() * Math.max(60, W - 120), H - 40, 0, 0);
+    b.volume = 2; b.form = "pool"; b.r = waterRadius(2); b.mass = MATERIALS.water.mass * 2; b.freshAge = 0;
+    return b;
+  }
+  return null;
+}
+/* A lightning strike at a ground point: flash, and the world
+   takes the hit. A tree in reach is split into logs and leaves
+   (the uproot path), a creature in reach is struck down or near,
+   and fused rock in reach fractures the way an extreme impact
+   would fracture it. Returns what was hit, for the record. */
+function lightningStrike(x) {
+  const floorY = H - 6, R = WEATHER_RULES.strikeRadius;
+  flashes.push({ x, y: floorY - 70, r: 26, life: 1 });
+  weather.flashT = 6;
+  const out = { x, treeHit: false, creatureHit: false, rockHit: false };
+  for (const tr of [...trees]) {
+    if (Math.abs(tr.x - x) <= R) { uprootTree(tr, "impact"); out.treeHit = true; break; }
+  }
+  for (const c of [...creatures]) {
+    if (!c.burrowed && Math.abs(c.x - x) <= R) {
+      const deaths = [];
+      hurtCreature(c, 85, deaths);
+      if (deaths.length) killCreature(c, "lightning");
+      out.creatureHit = true;
+      break;
+    }
+  }
+  for (const b of [...bodies]) {
+    if (b.form === "fused" && Math.abs(b.x - x) <= R + 14) {
+      bodies = bodies.filter(q => q !== b).concat(fractureBodies(b));
+      life.rocksFractured++; life.combinedBreaks++; checkCombinedBreaks();
+      out.rockHit = true;
+      break;
+    }
+  }
+  return out;
+}
+/* One hailstone: a small ice body out of the sky. On its way it
+   strips leaves off any tree under the fall line and bruises a
+   creature standing in the open. The pellet lands as ice. */
+function spawnHail(x) {
+  const hx = typeof x === "number" ? x : 20 + Math.random() * Math.max(40, W - 40);
+  const b = spawnBody("ice", hx, 24, (Math.random() - 0.5) * 0.6, 2.5);
+  b.r = 4; b.mass = 0.3; b.hp = 3;
+  for (const tr of trees) {
+    if (Math.abs(tr.x - hx) < 30 && tr.leaves > 0.05) {
+      tr.leaves = Math.max(0, tr.leaves - 0.2);
+      spawnBody("leaf", tr.x + (Math.random() - 0.5) * 16, tr.y - 20, (Math.random() - 0.5) * 1.2, 0.4);
+      break;
+    }
+  }
+  for (const c of creatures) {
+    if (!c.burrowed && Math.abs(c.x - hx) < 20) {
+      const deaths = [];
+      hurtCreature(c, 2.5, deaths);
+      if (deaths.length) killCreature(c, "hail");
+      break;
+    }
+  }
+  return b;
+}
+/* The tornado's work on one step: everything light enough in its
+   reach is lifted and flung in the swirl, creatures are battered
+   and thrown, and trees standing in its path come up by the roots.
+   Shelter logs are bodies: the swirl scatters them like the rest. */
+function stepTornado(dt) {
+  const tor = weather.tornado;
+  if (!tor) return;
+  tor.x += tor.dir * tor.speed * dt;
+  const ty = (H - 6) - 46, R = 95;
+  for (const b of bodies) {
+    const dx = b.x - tor.x, dy = b.y - ty, d = Math.hypot(dx, dy);
+    if (d === 0 || d >= R) continue;
+    const fall = 1 - d / R;
+    b.vx += (-dy / d) * 3.0 * fall * dt * 0.35;
+    b.vy += (-2.8 * fall - (dx / d) * 0.3) * dt * 0.35;
+  }
+  const deaths = [];
+  for (const c of creatures) {
+    if (c.burrowed) continue;
+    const d = Math.abs(c.x - tor.x);
+    if (d >= 85) continue;
+    const fall = 1 - d / 85;
+    c.x += tor.dir * 1.6 * fall * dt + (Math.random() - 0.5) * 0.8 * dt;
+    hurtCreature(c, 0.05 * dt, deaths);
+  }
+  for (const d of deaths) killCreature(d, "tornado");
+  for (const tr of [...trees]) if (Math.abs(tr.x - tor.x) < 55) uprootTree(tr, "impact");
+}
+/* Run the active event one step. Each kind does its own work on
+   the world; when its time runs out, the sky calms. */
+function stepWeatherEvent(dt) {
+  const ev = weather.event;
+  if (!ev) return null;
+  ev.t += dt;
+  const kind = ev.kind;
+  if (kind === "rain" || kind === "thunderstorm" || kind === "hurricane") {
+    ev.precipT += dt;
+    const every = kind === "rain" ? 22 : (kind === "thunderstorm" ? 14 : 8);
+    if (ev.precipT >= every) { ev.precipT = 0; addRainWater(); }
+    const wet = weather.clouds[0];
+    if (wet) wet.moisture = Math.max(0.1, wet.moisture - dt * 0.0004);
+    pushFx("rain", dt * (kind === "hurricane" ? 3 : 2));
+  }
+  if (kind === "thunderstorm" || kind === "lightningstorm" || kind === "hurricane") {
+    ev.strikeT -= dt;
+    const every = kind === "lightningstorm" ? 50 : (kind === "thunderstorm" ? 100 : 170);
+    if (ev.strikeT <= 0) {
+      ev.strikeT = every;
+      const c = weather.clouds[0];
+      lightningStrike(c ? c.x + (Math.random() - 0.5) * 220 : Math.random() * W);
+    }
+    if (kind === "lightningstorm") pushFx("rain", dt * 0.4);
+  }
+  if (kind === "hail") {
+    ev.hailT += dt;
+    if (ev.hailT >= 14) { ev.hailT = 0; spawnHail(); }
+  }
+  if (kind === "snow" || kind === "blizzard") {
+    weather.snowCover = Math.min(1, weather.snowCover + dt * 0.0009);
+    pushFx("snow", dt * (kind === "blizzard" ? 3 : 1.6));
+    if (kind === "snow") {
+      // Snow gathers wind as it falls; given a violent wind, a
+      // snow event turns blizzard while it runs.
+      weather.wind = Math.min(1, weather.wind + 0.002 * dt);
+      if (weather.wind >= 0.6 && Math.random() < 0.01 * dt) {
+        weather.event = null;
+        return startWeatherEvent("blizzard", { force: true });
+      }
+    }
+  }
+  if (kind === "blizzard") {
+    weather.wind = Math.min(1, weather.wind + 0.004 * dt);
+    const deaths = [];
+    for (const c of creatures) {
+      if (c.burrowed || creatureSheltered(c)) continue;
+      hurtCreature(c, 0.055 * dt, deaths);
+    }
+    for (const d of deaths) killCreature(d, "blizzard");
+  }
+  if (kind === "hurricane" || kind === "blizzard") {
+    // Violent wind shoves everything light enough to move.
+    for (const b of bodies) if (b.mass <= 1 && b.form !== "dune") b.vx += ev.windDir * 0.03 * dt;
+  }
+  if (kind === "tornado") stepTornado(dt);
+  if (ev.t >= ev.dur) {
+    weather.event = null;
+    if (kind === "tornado") weather.tornado = null;
+    if (typeof updateStoryCard === "function") updateStoryCard();
+    return null;
+  }
+  return kind;
+}
+/* Rain and snow visuals: short-lived streaks and motes, spawned
+   while events run and stepped here so the drawing stays dumb. */
+function pushFx(kindFx, n) {
+  const whole = Math.floor(n), frac = n - whole;
+  const count = whole + (Math.random() < frac ? 1 : 0);
+  for (let i = 0; i < count; i++) {
+    if (weather.fx.length > 320) return;
+    weather.fx.push({ kind: kindFx, x: Math.random() * W, y: -6 - Math.random() * 30,
+                      vy: kindFx === "rain" ? 9 + Math.random() * 4 : 1.1 + Math.random() * 0.9,
+                      vx: kindFx === "rain" ? -1.2 : (Math.random() - 0.5) * 0.8 });
+  }
+}
+function stepFx(dt) {
+  const floorY = H - 6;
+  const keep = [];
+  for (const f of weather.fx) {
+    f.y += f.vy * dt * 1.6; f.x += f.vx * dt;
+    if (f.y < floorY - 1) keep.push(f);
+  }
+  weather.fx = keep;
+}
+
+/* ----- The star pushed too far: flare and deep freeze ----- */
+/* Pure: the sustained-extreme state of the sol, read off the
+   weather timers. A flare needs the fierce band held; a deep
+   freeze is the cold band held. Neither is an instant switch. */
+function solExtremeState() {
+  return { flareReady: weather.solHighT >= WEATHER_RULES.flareSustain,
+           deepFreeze: weather.deepFreeze,
+           highT: weather.solHighT, lowT: weather.solLowT };
+}
+/* A solar flare: the star lashes out. Water boils off every pool
+   at once, and creatures caught in the open, neither burrowed nor
+   sheltered, burn. Counted among the weather events. */
+function solarFlare() {
+  life.weatherEvents++;
+  for (const b of [...bodies]) {
+    if (b.mat !== "water" || macroBodyVolume(b) < 2) continue;
+    spawnVapor(b.x, b.y - b.r, 4);
+    b.volume = macroBodyVolume(b) - 1;
+    life.evaporations++;
+    if (b.volume < 2) { b.form = null; b.r = waterRadius(1); b.mass = MATERIALS.water.mass; }
+    else { b.r = waterRadius(b.volume); b.mass = MATERIALS.water.mass * b.volume; }
+  }
+  const deaths = [];
+  for (const c of creatures) if (!c.burrowed && !creatureSheltered(c)) hurtCreature(c, 15, deaths);
+  for (const d of deaths) killCreature(d, "flare");
+  flashes.push({ x: W / 2, y: 36, r: 30, life: 1 });
+  showToast("Solar flare. The star lashes the world: water boils off and the exposed burn.");
+  if (typeof updateStoryCard === "function") updateStoryCard();
+  if (typeof syncProgress === "function") syncProgress();
+  return true;
+}
+function stepSolExtremes(dt, sol) {
+  if (sol >= WEATHER_RULES.flareSol) { weather.solHighT += dt; weather.solLowT = 0; }
+  else if (sol <= WEATHER_RULES.freezeSol) { weather.solLowT += dt; weather.solHighT = 0; }
+  else { weather.solHighT = Math.max(0, weather.solHighT - dt); weather.solLowT = Math.max(0, weather.solLowT - dt); }
+  weather.flareCool = Math.max(0, (weather.flareCool || 0) - dt);
+  if (weather.solHighT >= WEATHER_RULES.flareSustain && weather.flareCool <= 0) {
+    solarFlare();
+    weather.flareCool = 2400;
+  }
+  const wasFreeze = weather.deepFreeze;
+  weather.deepFreeze = weather.solLowT >= WEATHER_RULES.freezeSustain;
+  if (weather.deepFreeze && !wasFreeze) {
+    life.weatherEvents++;
+    showToast("Deep freeze. The star has gone cold: pools freeze, growth halts, snow gathers.");
+    if (typeof updateStoryCard === "function") updateStoryCard();
+    if (typeof syncProgress === "function") syncProgress();
+  }
+  if (weather.deepFreeze) {
+    weather.snowCover = Math.min(1, weather.snowCover + dt * 0.0004);
+    for (const b of [...bodies]) {
+      if (b.mat !== "water") continue;
+      b.freezeT = (b.freezeT || 0) + dt * 2;
+      if (b.freezeT >= MACRO_RULES.freezeTime) freezeBody(b);
+    }
+  }
+}
+
+/* ----- The weather pass, at the end of every stepMacro ----- */
+function stepWeather(dt) {
+  const sol = solValue, temp = parseFloat(ui.temp.value);
+  // The wind wanders; storms gather it up.
+  weather.wind = Math.max(0, Math.min(1, weather.wind + (Math.random() - 0.48) * 0.004 * dt));
+  stepEvaporation(dt, sol);
+  stepVapor(dt);
+  for (const c of weather.clouds) {
+    c.x += c.drift * dt;
+    if (c.x < -c.w) c.x = W + 10;
+    if (c.x > W + c.w) c.x = -10;
+  }
+  if (weather.event) stepWeatherEvent(dt);
+  else {
+    weather.checkT += dt;
+    if (weather.checkT >= WEATHER_RULES.eventCheckEvery) { weather.checkT = 0; maybeStartWeather(); }
+  }
+  stepFx(dt);
+  // Snow melt: warmth or a strong sol takes the cover back, and
+  // the meltwater finds the pools.
+  if (weather.snowCover > 0 && (temp > 12 || sol > 60)) {
+    const melt = Math.min(weather.snowCover, dt * 0.0006 * (1 + sol / 100));
+    weather.snowCover -= melt;
+    weather.meltAcc += melt * 40;
+    if (weather.meltAcc >= 1) {
+      weather.meltAcc -= 1;
+      const pools = bodies.filter(b => b.mat === "water" && macroBodyVolume(b) < MACRO_RULES.waterMergeMaxVol);
+      if (pools.length) {
+        const p = pools[0];
+        p.volume = macroBodyVolume(p) + 1;
+        if (p.volume >= 2) p.form = "pool";
+        p.r = waterRadius(p.volume); p.mass = MATERIALS.water.mass * p.volume;
+      }
+    }
+  }
+  stepSolExtremes(dt, sol);
+  if (weather.flashT > 0) weather.flashT -= dt;
+  return weather.event ? weather.event.kind : null;
+}
+
+/* ----- Star manipulation (Planetary view) -----
+   The local star hangs in the Planetary view apart from the
+   planets, drawn at a size and glow set by the current sol.
+   Clicking it selects it; the info line then reads the star, and
+   cosmic tools painted on it move the SOL itself: Plasma feeds
+   the star, Cosmic Dust dims it, an Ice Comet strikes it cold.
+   Nebula Gas and Ocean Seed do nothing to a star, and neither
+   does the Eraser: the info line says so. Sol clamps 0..100, and
+   every macro surface in the system feels the change at once.
+   In Story this is the ONLY way sol moves, and Story cannot
+   reach Planetary at all before the Chain of Life unlock, so
+   the gate is structural; the guard below is a second lock. */
+let starSelected = false, starIgnoreT = 0;
+/* Pure: where the star hangs and how big it burns. */
+function starLayout(w, h, sol) {
+  const s = typeof sol === "number" && isFinite(sol) ? Math.max(0, Math.min(100, sol)) : solValue;
+  return { x: w * 0.11, y: h * 0.17, r: 18 + s * 0.22 };
+}
+/* Paint the star with a cosmic tool. Returns the new sol, null
+   when Story has not unlocked the star, or "ignored" when the
+   tool is one a star does not answer to. */
+function applyStarTool(tool) {
+  if (storyMode && !story.planetaryUnlocked) return null;
+  if (tool === "plasma") setSol(solValue + WEATHER_RULES.starPlasma);
+  else if (tool === "cosmicdust") setSol(solValue + WEATHER_RULES.starDust);
+  else if (tool === "icecomet") setSol(solValue + WEATHER_RULES.starComet);
+  else return "ignored";
+  renderPlanetInfo();
+  return solValue;
+}
+function drawStar() {
+  const st = starLayout(W, H);
+  const glowR = st.r * (2.1 + solValue / 55);
+  const glow = ctx.createRadialGradient(st.x, st.y, st.r * 0.4, st.x, st.y, glowR);
+  glow.addColorStop(0, "rgba(255,214,110,0.5)");
+  glow.addColorStop(1, "rgba(255,150,50,0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(st.x, st.y, glowR, 0, 6.29); ctx.fill();
+  const g = ctx.createRadialGradient(st.x - st.r * 0.3, st.y - st.r * 0.3, st.r * 0.2, st.x, st.y, st.r);
+  g.addColorStop(0, "#fff3b0");
+  g.addColorStop(1, solValue >= 75 ? "#ff9a3c" : (solValue <= 20 ? "#d8b25e" : "#f4c95d"));
+  ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, 6.29); ctx.fillStyle = g; ctx.fill();
+  if (starSelected) {
+    ctx.beginPath(); ctx.arc(st.x, st.y, st.r + 8, 0, 6.29);
+    ctx.strokeStyle = "#d7b36a"; ctx.lineWidth = 2; ctx.stroke();
+  }
+  if (starSelected || ui.labels.checked) {
+    ctx.fillStyle = starSelected ? "#f4f7fd" : "#9db0c6";
+    ctx.font = (starSelected ? "bold 13px" : "11px") + " Inter,sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Local Star", st.x, st.y + st.r + 18);
+    ctx.fillStyle = "#9db0c6"; ctx.font = "11px Inter,sans-serif";
+    ctx.fillText("Sol " + Math.round(solValue), st.x, st.y + st.r + 34);
+    ctx.textAlign = "left";
+  }
+}
+
 function resetEcoForTest() {
   trees = []; creatures = [];
   ecoHadCreatures = false; reseedT = 0; shelterT = 0; lifeShelter = null;
   nicheHold = {}; chainFullLatch = false;
   mutateActive = false; ecoTreeEaten = false;
   plantHoldReset();
+  weather = freshWeather();
 }
 
 
@@ -2872,7 +3575,8 @@ function persistMacroScene(planetId) {
   if (!s) return;
   try { localStorage.setItem(macroSceneKey(planetId), JSON.stringify({
     bodies: serializeMacroBodies(s.bodies), trees: serializeEco(s.trees), creatures: serializeEco(s.creatures),
-    mutate: !!s.mutate, treeEaten: !!s.treeEaten
+    mutate: !!s.mutate, treeEaten: !!s.treeEaten,
+    weather: s.weather ? JSON.parse(JSON.stringify(s.weather)) : null
   })); } catch (e) {}
 }
 function loadPersistedMacroScene(planetId) {
@@ -2884,11 +3588,13 @@ function loadPersistedMacroScene(planetId) {
   for (const tr of ecoTrees) if (tr.id >= treeSeq) treeSeq = tr.id + 1;
   for (const c of ecoCreatures) if (c.id >= creatureSeq) creatureSeq = c.id + 1;
   return { bodies: deserializeMacroBodies(data.bodies), flashes: [], trees: ecoTrees, creatures: ecoCreatures,
-           mutate: !!data.mutate, treeEaten: !!data.treeEaten };
+           mutate: !!data.mutate, treeEaten: !!data.treeEaten,
+           weather: data.weather ? Object.assign(freshWeather(), data.weather) : null };
 }
 function selectPlanet(id) {
   if (!planets.some(p => p.id === id)) return false;
   selectedPlanetId = id;
+  starSelected = false;   // choosing a planet puts the star down
   persistPlanets();
   renderPlanetInfo();
   return true;
@@ -2984,9 +3690,17 @@ function applyCosmicStamp(planet, tool) {
 function renderPlanetInfo() {
   const text = document.getElementById("planetInfoText");
   if (!text) return;
+  const btn = document.getElementById("removePlanetBtn");
+  // The star, when selected, owns the info line: it reads the
+  // star and its sol, or, just after a tool it does not answer
+  // to, it says so. A star is never removed, so the button hides.
+  if (starSelected) {
+    text.textContent = starIgnoreT > 0 ? "The star ignores that." : "Local Star - Sol " + Math.round(solValue);
+    if (btn) btn.style.display = "none";
+    return;
+  }
   const p = currentPlanet();
   text.textContent = p.name + " - " + planetPropSummary(p);
-  const btn = document.getElementById("removePlanetBtn");
   if (btn) btn.style.display = p.id === "home" ? "none" : "";
 }
 /* Keep the zoom bar, the slider, the dropdown, the planet info line,
@@ -3044,7 +3758,12 @@ if (scenes.macro) planetScenes.home = scenes.macro;
 /* ---------- Planetary view: drawing + painting ---------- */
 let planetSpin = 0;
 let planetStars = [], planetStarsKey = "";
-function stepPlanetary(dt) { planetSpin += dt * 0.06; }
+function stepPlanetary(dt) {
+  planetSpin += dt * 0.06;
+  // The star's brush-off message fades; when it does, the info
+  // line goes back to reading the star.
+  if (starIgnoreT > 0) { starIgnoreT -= dt; if (starIgnoreT <= 0) renderPlanetInfo(); }
+}
 function drawPlanetary() {
   ctx.fillStyle = "#04060e"; ctx.fillRect(0, 0, W, H);
   const key = W + "x" + H;
@@ -3061,6 +3780,7 @@ function drawPlanetary() {
     ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.29); ctx.fill();
   }
   ctx.globalAlpha = 1;
+  drawStar();
   const layout = planetLayout(planets, selectedPlanetId, W, H);
   const ordered = planets.filter(p => p.id !== selectedPlanetId).concat([currentPlanet()]);
   for (const p of ordered) drawPlanetDisc(p, layout[p.id], p.id === selectedPlanetId);
@@ -3131,6 +3851,23 @@ function drawPlanetDisc(p, pos, selected) {
    planet selects it; clicking the selected planet paints it with the
    current cosmic tool. Returns what happened, for tests. */
 function planetaryPointer(p, item) {
+  // The star first: it hangs apart from the planets, and a click
+  // on it selects it; a click on the already-selected star paints
+  // it with the current cosmic tool, moving the system sol.
+  const st = starLayout(W, H);
+  if (Math.hypot(p.x - st.x, p.y - st.y) <= st.r + 6) {
+    if (!starSelected) { starSelected = true; renderPlanetInfo(); return "star-selected"; }
+    const tool = item && item.tool ? item.tool : null;
+    if (!tool || tool === "newplanet") return "star-selected";
+    const r = applyStarTool(tool);
+    if (r === "ignored") { starIgnoreT = 150; renderPlanetInfo(); return "star-ignored"; }
+    if (typeof r === "number") {
+      flashes.push({ x: p.x, y: p.y, r: 7, life: 0.9 });
+      renderPlanetInfo();
+      return "star-painted";
+    }
+    return "star-selected";
+  }
   const layout = planetLayout(planets, selectedPlanetId, W, H);
   for (const pl of planets) {
     const pos = layout[pl.id];
@@ -3150,6 +3887,7 @@ function planetaryPointer(p, item) {
 function resetPlanetsForTest() {
   planets = [makePlanetRecord("home", "Home", PLANET_PALETTE[0])];
   selectedPlanetId = "home"; currentMacroPlanetId = "home"; planetSeq = 1;
+  starSelected = false; starIgnoreT = 0;
   planetScenes = {};
   scenes.macro = null;
   try { localStorage.removeItem(PLANETS_KEY); localStorage.removeItem(macroSceneKey("home")); } catch (e) {}
@@ -3375,6 +4113,64 @@ function drawMacro() {
   }
   for (const tr of trees) drawTree(tr);
   for (const c of creatures) drawCreature(c, floorY);
+  drawWeather(floorY);
+}
+/* Sol + Weather drawing (v9): vapor motes climbing off the water,
+   clouds riding the sky band and darkening as they load, rain and
+   snow streaks, the snow cover lying on the ground, a tornado's
+   funnel, and the white flash and whiteout of the violent kinds.
+   All state lives in the weather object; this only reads it. */
+function drawWeather(floorY) {
+  // Snow cover lies on the ground, deeper and brighter as it builds.
+  if (weather.snowCover > 0.01) {
+    ctx.fillStyle = "rgba(240,248,255," + (0.18 + weather.snowCover * 0.5).toFixed(3) + ")";
+    ctx.fillRect(0, floorY - weather.snowCover * 11, W, weather.snowCover * 11 + 2);
+  }
+  // Vapor motes: pale breath rising off the water.
+  ctx.fillStyle = "rgba(210,235,255,0.5)";
+  for (const m of weather.vapor) { ctx.beginPath(); ctx.arc(m.x, m.y, 2.1, 0, 6.29); ctx.fill(); }
+  // Rain and snow streaks.
+  for (const f of weather.fx) {
+    if (f.kind === "rain") {
+      ctx.strokeStyle = "rgba(160,205,255,0.55)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x - 2, f.y + 11); ctx.stroke();
+    } else {
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.beginPath(); ctx.arc(f.x, f.y, 1.7, 0, 6.29); ctx.fill();
+    }
+  }
+  // Clouds: soft banks in the sky, darkening with their load.
+  for (const c of weather.clouds) {
+    const shade = Math.round(232 - c.moisture * 105);
+    ctx.fillStyle = "rgba(" + shade + "," + shade + "," + Math.min(255, shade + 12) + ",0.92)";
+    for (const [ox, oy, orr] of [[0, 0, 1], [-0.55, 0.16, 0.72], [0.55, 0.14, 0.78], [0.1, -0.3, 0.66]]) {
+      ctx.beginPath(); ctx.ellipse(c.x + ox * c.w * 0.5, c.y + oy * 12, c.w * 0.34 * orr, 11 * orr + 3, 0, 0, 6.29); ctx.fill();
+    }
+    if (ui.labels.checked) {
+      ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("Cloud - moisture " + Math.round(c.moisture * 100) + "%", c.x, c.y - 18);
+      ctx.textAlign = "left";
+    }
+  }
+  // The tornado: a swaying funnel from cloud height to the ground.
+  if (weather.event && weather.event.kind === "tornado" && weather.tornado) {
+    const tx = weather.tornado.x, sway = Math.sin(frame * 0.11) * 9;
+    ctx.fillStyle = "rgba(150,160,175,0.5)";
+    ctx.beginPath();
+    ctx.moveTo(tx - 52 + sway, 30); ctx.lineTo(tx + 52 + sway, 30);
+    ctx.lineTo(tx + 7, floorY); ctx.lineTo(tx - 7, floorY);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "rgba(120,128,142,0.4)";
+    ctx.beginPath(); ctx.ellipse(tx, floorY - 2, 30 + Math.sin(frame * 0.3) * 5, 6, 0, 0, 6.29); ctx.fill();
+  }
+  // Blizzard whiteout and the lightning flash wash the whole sky.
+  if (weather.event && weather.event.kind === "blizzard") {
+    ctx.fillStyle = "rgba(245,250,255,0.30)"; ctx.fillRect(0, 0, W, H);
+  }
+  if (weather.flashT > 0) {
+    ctx.fillStyle = "rgba(255,255,240," + Math.min(0.5, weather.flashT * 0.07).toFixed(3) + ")";
+    ctx.fillRect(0, 0, W, H);
+  }
 }
 /* A tree: a tapered trunk and a leaf canopy, by growth stage
    (sprout, sapling, mature), swaying gently. The canopy shrinks as
@@ -3655,7 +4451,7 @@ canvas.addEventListener("pointerdown", e => {
     // selected one with the current cosmic tool. Dragging keeps
     // painting; the drag mode records which of the two happened.
     const hit = planetaryPointer(p, item);
-    drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: hit === "painted" ? "cosmic" : "planet", lastSpawn: null };
+    drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: (hit === "painted" || hit === "star-painted") ? "cosmic" : "planet", lastSpawn: null };
     canvas.setPointerCapture(e.pointerId);
     return;
   }
@@ -3835,15 +4631,23 @@ if (removePlanetBtnEl) removePlanetBtnEl.addEventListener("click", () => {
 function syncLabels() {
   ui.gVal.textContent = ui.gravity.value; ui.eVal.textContent = ui.electro.value;
   ui.tVal.textContent = ui.temp.value; ui.tsVal.textContent = ui.timescale.value + "x"; ui.bVal.textContent = ui.brush.value;
+  if (typeof updateSolUI === "function") updateSolUI();
 }
 ["gravity","electro","temp","timescale","brush"].forEach(id => ui[id].addEventListener("input", syncLabels));
+/* The Sol slider drives the star in Freeplay only. In Story it is
+   disabled (updateSolUI), and this handler refuses regardless:
+   the Story star moves only from Planetary view. */
+if (ui.sol) ui.sol.addEventListener("input", () => {
+  if (solLocked()) { updateSolUI(); return; }
+  setSol(parseFloat(ui.sol.value));
+});
 ui.preset.addEventListener("change", () => { const v = ui.preset.value; if (v) runPreset(v); });
 ui.pauseBtn.addEventListener("click", () => { paused = !paused; ui.pauseBtn.textContent = paused ? "Resume" : "Pause"; });
 ui.clearBtn.addEventListener("click", () => {
   if (view === "quantum") { qparts = []; }
   else if (view === "particle") { particles = []; holes = []; }
   else if (view === "molecular") { atoms = []; bonds = []; countedMol = new Set(); detectAndCount._found = []; ui.molHud.textContent = ""; }
-  else { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; }
+  else { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; weather = freshWeather(); }
   flashes = []; stats = freshStats(); showToast("Sandbox cleared");
 });
 ui.journeyBtn.addEventListener("click", () => { renderJourney(); document.getElementById("journeyPanel").classList.toggle("open"); document.getElementById("profilePanel").classList.remove("open"); });
@@ -4135,7 +4939,7 @@ function clearViewEntities(v) {
   if (v === "quantum") qparts = [];
   else if (v === "particle") { particles = []; holes = []; }
   else if (v === "molecular") { atoms = []; bonds = []; countedMol = new Set(); if (detectAndCount) detectAndCount._found = []; }
-  else if (v === "macro") { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; mutateActive = false; ecoTreeEaten = false; }
+  else if (v === "macro") { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; mutateActive = false; ecoTreeEaten = false; weather = freshWeather(); }
   else if (v === "planetary") { /* planets are removed one by one from the info line, never cleared */ }
   flashes = [];
 }
@@ -4147,6 +4951,7 @@ function enterStoryPhase() {
   if (!v) return;
   storyMode = true;
   refreshViewOptions();
+  if (typeof updateSolUI === "function") updateSolUI();
   if (!(v in storyStash)) storyStash[v] = scenes[v];
   scenes[v] = null;
   switchView(v, true);
@@ -4208,6 +5013,7 @@ function exitStory(toMenu) {
   loadScene(view);
   buildBankCats(); updateReadout();
   if (typeof updateZoomUI === "function") updateZoomUI();
+  if (typeof updateSolUI === "function") updateSolUI();
   if (toMenu) showMenuInstant();
 }
 function startStory(snapshot) {
@@ -4302,6 +5108,16 @@ function updateStoryCard() {
   if (story.phase === 5 || story.phase === 6) {
     g.innerHTML += "<br><br>Fruits of Life: " + (mutateActive ? "the seeds have changed. Mutations are live in this world." : "the seeds are unchanged, for now.") + "<br>" + fruitListHTML();
   }
+  // Weather Phenomena ride along in every macro phase: the sky
+  // works over every chapter, and the panel shows what it has
+  // done and what it is gathering toward. The Sol line names the
+  // Story rule where it applies: the star is beyond reach here,
+  // and its light still shapes the world.
+  if (story.phase >= 4) {
+    g.innerHTML += "<br><br>Weather Phenomena - Sol " + Math.round(getSol()) +
+      (storyMode ? " (the star is beyond your reach; work it from Planetary view once the ladder opens)" : "") +
+      "<br>" + weatherListHTML();
+  }
 }
 function showCheckpoint(name, n) {
   const ov = el("checkpointOverlay");
@@ -4362,7 +5178,7 @@ function showEpilogueComplete() {
 /* Menu + story bindings */
 el("menuGamemodes").addEventListener("click", () => showMenuPage("gamemodes"));
 el("menuSaves").addEventListener("click", () => showMenuPage("saves"));
-el("menuInfo").addEventListener("click", () => { renderChainPanel(); renderFruitPanel(); showMenuPage("info"); });
+el("menuInfo").addEventListener("click", () => { renderChainPanel(); renderFruitPanel(); renderWeatherPanel(); showMenuPage("info"); });
 el("menuJourney").addEventListener("click", () => { hideMenu(); renderJourney(); el("journeyPanel").classList.add("open"); el("profilePanel").classList.remove("open"); });
 el("menuProfile").addEventListener("click", () => { hideMenu(); el("profilePanel").classList.add("open"); el("journeyPanel").classList.remove("open"); });
 el("menuProgression").addEventListener("click", () => { treeReturn = "menu"; showMenuPage("tree"); });
@@ -4482,7 +5298,12 @@ function serverCounters() {
     // Fruits of Life v8 counters (additive keys, same whitelist pattern)
     plantsMutated: life.plantsMutated, fruitsEaten: life.fruitsEaten,
     flag_mutate: life.flag_mutate, flag_full_garden: life.flag_full_garden,
-    flag_fruit_bearer: life.flag_fruit_bearer, flag_fruit_of_life: life.flag_fruit_of_life
+    flag_fruit_bearer: life.flag_fruit_bearer, flag_fruit_of_life: life.flag_fruit_of_life,
+    // Sol + Weather Phenomena v9 counters (additive keys, same whitelist pattern)
+    evaporations: life.evaporations, cloudsFormed: life.cloudsFormed,
+    weatherEvents: life.weatherEvents,
+    flag_first_cloud: life.flag_first_cloud, flag_first_rain: life.flag_first_rain,
+    flag_storm_witness: life.flag_storm_witness, flag_blizzard: life.flag_blizzard
   };
 }
 let syncTimer = null, syncBusy = false;
@@ -4642,7 +5463,18 @@ if (typeof module !== "undefined" && module.exports) {
     persistPlanets, loadPlanets, persistMacroScene, loadPersistedMacroScene,
     getPlanets: () => planets, getSelectedPlanetId: () => selectedPlanetId,
     getCurrentMacroPlanetId: () => currentMacroPlanetId, currentPlanet, currentMacroPlanet,
-    getView: () => view, isStoryMode: () => storyMode, resetPlanetsForTest };
+    getView: () => view, isStoryMode: () => storyMode, resetPlanetsForTest,
+    SOL_KEY, getSol, setSol, solLocked, solFactor, updateSolUI,
+    WEATHER_RULES, PHENOMENA, PHENOMENON_BY_ID, WEATHER_EVENT_DUR,
+    freshWeather, getWeather: () => weather, resetWeatherForTest,
+    evaporationApplies, looseEvaporationApplies, spawnVapor, evaporatePoolUnit,
+    stepEvaporation, stepVapor, formCloud, currentConditions, phenomenonReady,
+    weatherStateOf, weatherListHTML, renderWeatherPanel, witnessWeather,
+    weatherDanger, creatureSheltered, startWeatherEvent, maybeStartWeather,
+    addRainWater, lightningStrike, spawnHail, stepWeather, stepWeatherEvent,
+    solExtremeState, solarFlare, snowSpeedFactor, moveToward,
+    starLayout, applyStarTool, getStarSelected: () => starSelected,
+    setStarSelectedForTest: v => { starSelected = !!v; } };
 }
 
 refreshViewOptions(); buildPresetOptions(); buildBankCats(); updateReadout();
