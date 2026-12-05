@@ -358,6 +358,8 @@ const BANK = {
     { id: "seed",    name: "Seed",        cat: "Life", glyph: "Se", color: "#c9a227", kind: "spawn", type: "seed" },
     { id: "log",     name: "Log",         cat: "Life", glyph: "Lg", color: "#8a5a30", kind: "spawn", type: "log" },
     { id: "creature", name: "Creature",   cat: "Life", glyph: "Cr", color: "#e08a5e", kind: "spawn", type: "creature" },
+    { id: "raiseland", name: "Raise Land", cat: "Terrain", glyph: "^^", color: "#c9a05e", kind: "tool", tool: "raiseland" },
+    { id: "lowerland", name: "Lower Land", cat: "Terrain", glyph: "vv", color: "#7a9cc4", kind: "tool", tool: "lowerland" },
     { id: "gust",    name: "Gust Push",   cat: "Tools", glyph: ">>", color: "#1fe2ff", kind: "tool", tool: "gust" },
     { id: "uproot",  name: "Uproot",      cat: "Tools", glyph: "Up", color: "#d7b36a", kind: "tool", tool: "uproot" },
     { id: "eraser",  name: "Eraser",      cat: "Tools", glyph: "X",  color: "#ff5252", kind: "tool", tool: "eraser" }
@@ -367,7 +369,7 @@ const BANK_CATS = {
   quantum: ["All", "Components", "Tools"],
   particle: ["All", "Matter", "Antimatter", "Exotic", "Tools"],
   molecular: ["All", "Atoms", "Tools"],
-  macro: ["All", "Materials", "Life", "Tools"]
+  macro: ["All", "Materials", "Life", "Terrain", "Tools"]
 };
 
 /* ---------- Canvas ---------- */
@@ -406,7 +408,7 @@ function saveScene() {
   else if (view === "particle") scenes.particle = { particles, holes, flashes };
   else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol };
   else if (view === "planetary") { /* the space scene derives from planets state; nothing to stash */ }
-  else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather };
+  else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain };
   if (view === "macro" && typeof persistMacroScene === "function") persistMacroScene(currentMacroPlanetId);
 }
 function loadScene(v) {
@@ -417,7 +419,8 @@ function loadScene(v) {
   else if (v === "molecular") { atoms = s ? s.atoms : []; bonds = s ? s.bonds : []; flashes = s ? s.flashes : []; countedMol = s ? s.countedMol : new Set(); }
   else { bodies = s ? s.bodies : []; flashes = s ? s.flashes : []; trees = s ? (s.trees || []) : []; creatures = s ? (s.creatures || []) : [];
          mutateActive = s ? !!s.mutate : false; ecoTreeEaten = s ? !!s.treeEaten : false;
-         weather = s && s.weather ? s.weather : freshWeather(); }
+         weather = s && s.weather ? s.weather : freshWeather();
+         terrain = s && s.terrain ? normalizeTerrain(s.terrain) : freshTerrain(); }
   return !!s;
 }
 let stats = freshStats();
@@ -433,7 +436,8 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              plantsMutated: 0, fruitsEaten: 0,
              flag_mutate: 0, flag_full_garden: 0, flag_fruit_bearer: 0, flag_fruit_of_life: 0,
              evaporations: 0, cloudsFormed: 0, weatherEvents: 0,
-             flag_first_cloud: 0, flag_first_rain: 0, flag_storm_witness: 0, flag_blizzard: 0 };
+             flag_first_cloud: 0, flag_first_rain: 0, flag_storm_witness: 0, flag_blizzard: 0,
+             terrainEdits: 0, altitudeReached: 0, flag_three_climates: 0, flag_celebration: 0 };
 function freshStats() {
   return { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, collisionTimes: [], burstStart: 0, burstCount: 0, slowTime: 0, maxTempSeen: false, orbitTime: 0 };
 }
@@ -510,7 +514,11 @@ const MILESTONES = [
   [3,"first-cloud","First Cloud","Raise vapor off warm water into the first cloud in Macro view",100],
   [4,"first-rain","First Rain","Feel the first rain fall in Macro view",100],
   [5,"storm-witness","Storm Witness","Witness a thunderstorm, lightning storm, tornado, or hurricane in Macro view",100],
-  [6,"deep-freeze","Deep Freeze","Witness a blizzard scour the world in Macro view",100]
+  [6,"deep-freeze","Deep Freeze","Witness a blizzard scour the world in Macro view",100],
+  // Terrain, Climate, Pattern Weather + Achievement Weather v10 additions (appended ids, client-side until the server catalog gains them)
+  [4,"high-ground","High Ground","Raise the land ten times, or stand something above 60 meters in Macro view",100],
+  [5,"three-climates","Three Climates","Hold three different climates in one Macro world at once",100],
+  [6,"world-marks-it","World Marks It","An achievement moves the sky: celebration weather breaks over Macro view",100]
 ];
 const WORLDS = ["First Light","Forces at Play","Collision Course","Antimatter","Gravity Wells","Singularity"];
 let ach = {};
@@ -526,6 +534,11 @@ function unlock(id) {
   if (m) showToast("Achievement: " + m[2] + " (+" + m[4] + " pts)");
   renderJourney();
   if (typeof syncProgress === "function") syncProgress();
+  // Achievement Weather (v10): the world marks the moment. Every
+  // genuinely new unlock, this one included, offers the sky a
+  // celebration; celebrate() itself decides whether it fires now
+  // or waits as the one pending celebration.
+  if (typeof celebrate === "function") celebrate();
 }
 function points() { return MILESTONES.filter(m => ach[m[1]]).length * 100; }
 function showToast(msg) {
@@ -1227,9 +1240,11 @@ function stepMacro(dt) {
   for (const b of bodies) { b.supported = false; if (b.clumpCool > 0) b.clumpCool -= dt; if (b.mergeCool > 0) b.mergeCool -= dt; }
   for (const b of [...bodies]) {
     // Ice melts at high temperature and becomes a water drop. The
-    // Sol leans on the melt: a dim star barely thaws, a fierce one
-    // melts at double pace (Sol + Weather, v9).
-    if (b.mat === "ice" && temp > 55) {
+    // temperature that matters is the LOCAL one (Terrain, v10):
+    // ice on a cold peak outlasts ice in a warm valley under the
+    // same sky. The Sol leans on the melt: a dim star barely
+    // thaws, a fierce one melts at double pace (Sol + Weather, v9).
+    if (b.mat === "ice" && localTempAt(b.x, temp) > 55) {
       b.melt += dt * solFactor("melt", getSol());
       if (b.melt > 2.4) {
         b.melt = 0; b.r -= 1;
@@ -1255,8 +1270,22 @@ function stepMacro(dt) {
     if (b.x < b.r) { b.x = b.r; b.vx = Math.abs(b.vx) * b.rest; }
     if (b.x > W - b.r) { b.x = W - b.r; b.vx = -Math.abs(b.vx) * b.rest; }
     if (b.y < b.r) { b.y = b.r; b.vy = Math.abs(b.vy) * b.rest; }
-    const impact = macroFloorHit(b, floorY);
-    if (b.y + b.r >= floorY - 0.5) b.supported = true;
+    const gy = groundY(b.x);
+    const impact = macroFloorHit(b, gy);
+    if (b.y + b.r >= gy - 0.5) b.supported = true;
+    // Slopes act (Terrain, v10): a resting body on ground steeper
+    // than the slide line creeps downhill, faster the steeper it
+    // is. Water is slipperier: a pool creeps on a much gentler
+    // slope and settles where the ground bottoms out (slope zero
+    // at a basin). Dune grains are locked piles and never creep.
+    if (b.supported && G > 0 && b.form !== "dune") {
+      const sl = groundSlope(b.x);
+      if (b.mat === "water") {
+        if (Math.abs(sl) > TERRAIN_RULES.poolCreepSlope) b.x += sl * 0.9 * dt;
+      } else if (Math.abs(sl) > TERRAIN_RULES.slideSlope) {
+        b.x += sl * Math.min(1.4, (Math.abs(sl) - TERRAIN_RULES.slideSlope) * 3 + 0.35) * dt;
+      }
+    }
     if (b.mat === "water" && impact > 1.5) b.wobbleAmp = Math.min(1.2, 0.3 + impact * 0.07);
     if (planSplash(b, impact)) b._splash = Math.max(b._splash, impact);
     if (planFracture(b, impact)) b._fracture = Math.max(b._fracture, impact);
@@ -1330,6 +1359,17 @@ function stepMacro(dt) {
   // Sol + Weather pass (v9): evaporation, vapor, clouds, and the
   // Weather Phenomena engine run over the settled world.
   stepWeather(dt);
+  // High ground watch (Terrain, v10): the greatest altitude any
+  // body or creature currently stands at is the world's record.
+  if ((frame % 20) === 0) {
+    let top = life.altitudeReached || 0;
+    for (const b of bodies) { const a = altitudeAt(b.x); if (a > top) top = a; }
+    for (const c of creatures) { const a = altitudeAt(c.x); if (a > top) top = a; }
+    if (top > (life.altitudeReached || 0)) {
+      life.altitudeReached = top;
+      if (top >= 60) unlock("high-ground");
+    }
+  }
 }
 
 /* ---------- Macro Combine: reaction pass ----------
@@ -1377,7 +1417,7 @@ function dryWetSand(b, floorY) {
   // The water leaves as a drop beside the grain (steam puff flash).
   flashes.push({ x: b.x, y: b.y - b.r - 2, r: 7, life: 0.8 });
   if (bodies.length < MAXB) {
-    bodies.push(makeMacroBody("water", b.x + b.r + MATERIALS.water.r + 4, Math.min(b.y, floorY - MATERIALS.water.r), 0.6, -0.5));
+    bodies.push(makeMacroBody("water", b.x + b.r + MATERIALS.water.r + 4, Math.min(b.y, groundY(b.x) - MATERIALS.water.r), 0.6, -0.5));
   }
 }
 function dryMud(b) {
@@ -1497,19 +1537,24 @@ function macroReactions(dt, temp, floorY) {
     }
     if (done) break;
   }
-  // 6. Per-body temperature timers and dune settling.
+  // 6. Per-body temperature timers and dune settling. Freezing and
+  //    drying read the LOCAL temperature (Terrain, v10): a pool on
+  //    a cold peak freezes while the valley pool below it stays
+  //    liquid under the same sky, and wet sand dries slower in the
+  //    thin cold air up high.
   for (const b of [...bodies]) {
+    const lt = localTempAt(b.x, temp);
     if (b.mat === "water") {
-      if (temp < MACRO_RULES.freezeTemp) { b.freezeT += dt; if (b.freezeT >= MACRO_RULES.freezeTime) freezeBody(b); }
+      if (lt < MACRO_RULES.freezeTemp) { b.freezeT += dt; if (b.freezeT >= MACRO_RULES.freezeTime) freezeBody(b); }
       else b.freezeT = 0;
     }
     if (b.form === "wet") {
       // Drying runs on heat, and the Sol hurries it (v9).
-      if (temp > MACRO_RULES.dryTemp) { b.dryT += dt * solFactor("dry", getSol()); if (b.dryT >= MACRO_RULES.dryTime) dryWetSand(b, floorY); }
+      if (lt > MACRO_RULES.dryTemp) { b.dryT += dt * solFactor("dry", getSol()); if (b.dryT >= MACRO_RULES.dryTime) dryWetSand(b, floorY); }
       else b.dryT = 0;
     }
     if (b.form === "mud") {
-      if (temp >= MACRO_RULES.mudDryTemp) { b.mudDryT += dt * solFactor("dry", getSol()); if (b.mudDryT >= MACRO_RULES.mudDryTime) dryMud(b); }
+      if (lt >= MACRO_RULES.mudDryTemp) { b.mudDryT += dt * solFactor("dry", getSol()); if (b.mudDryT >= MACRO_RULES.mudDryTime) dryMud(b); }
       else b.mudDryT = 0;
     }
     if (b.mat === "sand" && b.form === null) {
@@ -1527,7 +1572,7 @@ function updateDunes(floorY) {
   // perched steeply above a lower neighbour rolls down toward it.
   for (const b of dunes) {
     if (b.form !== "dune") continue;
-    let supported = b.y + b.r >= floorY - 2;
+    let supported = b.y + b.r >= groundY(b.x) - 2;
     if (!supported) {
       for (const o of bodies) {
         if (o === b) continue;
@@ -1564,6 +1609,191 @@ function updateDunes(floorY) {
       if (countedShare < cluster.length / 2) { life.dunesFormed++; cluster.forEach(g => countedDuneMembers.add(g.id)); }
     }
   }
+}
+
+/* ---------- Terrain: elevation + altitude (v10) ----------
+   The Macro ground is a HEIGHTFIELD, not a line: control points
+   every TERRAIN_RULES.step px, linearly interpolated, stored per
+   macro scene (it rides saveScene / loadScene and the per-planet
+   persistence exactly like the weather). The default profile is
+   gentle rolling hills, never flat. groundY(x) is the one reader
+   every grounding system uses: bodies rest on it, pools sit and
+   creep on it, soil and trees anchor through their soil bodies,
+   creatures walk it, snow lies on it.
+   Altitude is elevation above the old flat datum (the H - 6 line),
+   at 1 px = 1 m. Air cools with altitude (the lapse rate), and
+   that local temperature is what positioned systems read: pools
+   freeze and ice melts by the temperature where they sit, and
+   precipitation above the snow line falls as snow while the
+   valley below gets rain. */
+const TERRAIN_RULES = {
+  step: 80,             // px between heightfield control points
+  minOff: -110,         // highest a control point may rise (px above datum)
+  maxOff: 44,           // deepest a control point may sink (px below datum)
+  brushRadius: 130,     // the terrain tools' reach
+  slideSlope: 0.32,     // steeper than this (rise over run), resting bodies slide
+  poolCreepSlope: 0.05, // pools creep downhill past this gentler slope
+  lapse: 0.15,          // degrees C lost per meter of altitude
+  snowTemp: 10          // local temp at or under which precipitation is snow
+};
+function terrainPointDefault(i) {
+  return Math.round(13 * Math.sin(i * 1.35 + 0.6) + 8 * Math.sin(i * 0.55 + 2.1));
+}
+function freshTerrain() {
+  const n = Math.max(2, Math.ceil(Math.max(W, 960) / TERRAIN_RULES.step) + 1), pts = [];
+  for (let i = 0; i < n; i++) pts.push(terrainPointDefault(i));
+  return { pts, climates: [], climateT: -1 };
+}
+let terrain = freshTerrain();
+function normalizeTerrain(t) {
+  if (!t || !Array.isArray(t.pts) || !t.pts.length) return freshTerrain();
+  return { pts: t.pts.slice(),
+           climates: Array.isArray(t.climates) ? t.climates.slice() : [],
+           climateT: typeof t.climateT === "number" ? t.climateT : -1 };
+}
+/* The heightfield's offset from the datum at x (negative = higher
+   ground). Points are created lazily past the stored end, in the
+   default profile's own shape, so a wider canvas never runs off
+   the end of the world. */
+function groundOffsetAt(x) {
+  const pts = terrain.pts;
+  const fx = Math.max(0, x / TERRAIN_RULES.step);
+  while (pts.length < Math.ceil(fx) + 2) pts.push(terrainPointDefault(pts.length));
+  const i = Math.floor(fx), f = fx - i;
+  const a = pts[i], b = pts[Math.min(pts.length - 1, i + 1)];
+  return a + (b - a) * f;
+}
+function groundY(x) { return (H - 6) + groundOffsetAt(x); }
+/* Rise over run of the ground at x: positive when the ground
+   descends toward +x (so downhill is the +x direction). */
+function groundSlope(x) {
+  const d = 10;
+  return (groundY(x + d) - groundY(x - d)) / (2 * d);
+}
+/* Meters above the datum (the old flat floor line). Valleys sit
+   below it and read negative. */
+function altitudeAt(x) { return (H - 6) - groundY(x); }
+/* The air temperature where something actually stands: the global
+   temperature cooled by the altitude lapse. */
+function localTempAt(x, temp) {
+  const t = typeof temp === "number" ? temp : parseFloat(ui.temp.value);
+  return t - altitudeAt(x) * TERRAIN_RULES.lapse;
+}
+/* Pure: what falls out of the sky at x is snow when the LOCAL air
+   is cold enough, rain otherwise. The same storm snows on the
+   peaks and rains in the valley. */
+function precipKindAt(x, temp) {
+  return localTempAt(x, temp) <= TERRAIN_RULES.snowTemp ? "snow" : "rain";
+}
+/* Pure: tree growth thins with altitude, to half pace at the
+   highest ground a player can raise. */
+function altitudeGrowthFactor(x) {
+  return 1 - Math.min(0.5, Math.max(0, altitudeAt(x)) * 0.003);
+}
+/* The terrain tools' work: raise (dir +1) or lower (dir -1) the
+   control points around x under a smooth cosine falloff, clamped
+   to the heightfield's limits. Amount is px of lift at the brush
+   center for this stamp. Returns true when the land moved. */
+function editTerrain(x, dir, amount) {
+  const pts = terrain.pts;
+  groundOffsetAt(x + TERRAIN_RULES.brushRadius);   // make sure the points exist
+  let changed = false;
+  for (let i = 0; i < pts.length; i++) {
+    const d = Math.abs(i * TERRAIN_RULES.step - x);
+    if (d > TERRAIN_RULES.brushRadius) continue;
+    const fall = Math.cos((d / TERRAIN_RULES.brushRadius) * Math.PI / 2);
+    const before = pts[i];
+    pts[i] = Math.max(TERRAIN_RULES.minOff, Math.min(TERRAIN_RULES.maxOff, before - dir * (amount || 1) * fall));
+    if (pts[i] !== before) changed = true;
+  }
+  if (changed) {
+    life.terrainEdits++;
+    terrain.climateT = -1;   // the climates re-derive on the next weather pass
+    if (life.terrainEdits >= 10) unlock("high-ground");
+    if (typeof persistMacroScene === "function" && view === "macro") persistMacroScene(currentMacroPlanetId);
+  }
+  return changed;
+}
+
+/* ---------- Climate zones (v10) ----------
+   The scene divides into five vertical zones, and each zone's
+   climate is DERIVED from its own ground and water: average
+   altitude, the water standing in it, the temperature band, and
+   the sol. Climates are biases, not switches: they lean on cloud
+   moisture gain, evaporation pace, and tree growth through the
+   standing systems. The set re-derives every few seconds of
+   weather, and whenever the land itself is edited. */
+const CLIMATES = {
+  temperate: { name: "Temperate", moisture: 1,    evap: 1,    growth: 1 },
+  humid:     { name: "Humid",     moisture: 1.5,  evap: 0.7,  growth: 1.3 },
+  coastal:   { name: "Coastal",   moisture: 1.4,  evap: 0.8,  growth: 1.25 },
+  arid:      { name: "Arid",      moisture: 0.5,  evap: 1.5,  growth: 0.6 },
+  alpine:    { name: "Alpine",    moisture: 0.85, evap: 0.8,  growth: 0.7 }
+};
+const CLIMATE_ZONES = 5;
+function zoneIndexAt(x) {
+  return Math.max(0, Math.min(CLIMATE_ZONES - 1, Math.floor(x / (W / CLIMATE_ZONES))));
+}
+/* Pure: one zone's climate from its counted factors. Altitude
+   speaks first (high and cold is alpine), then the water: a big
+   pool on low ground makes a coast, gathered water makes humidity,
+   and hot dry emptiness is arid. Everything else is temperate. */
+function deriveZoneClimate(f) {
+  const effTemp = f.temp - f.avgAlt * TERRAIN_RULES.lapse + (f.sol - 50) * 0.1;
+  if (f.avgAlt >= 40 && effTemp <= 18) return "alpine";
+  if (f.maxPoolVol >= 5 && f.avgAlt <= 10) return "coastal";
+  if (f.waterVol >= 6) return "humid";
+  if (effTemp >= 34 && f.waterVol <= 1) return "arid";
+  return "temperate";
+}
+/* The counted factors of one zone, read off the live world. */
+function zoneFactors(z, list, temp, sol) {
+  const x0 = z * W / CLIMATE_ZONES, x1 = (z + 1) * W / CLIMATE_ZONES;
+  let altSum = 0, altN = 0;
+  for (let x = x0; x <= x1; x += 20) { altSum += altitudeAt(x); altN++; }
+  let waterVol = 0, maxPoolVol = 0;
+  for (const b of list || bodies) {
+    if (b.mat !== "water" || b.x < x0 || b.x >= x1) continue;
+    waterVol += macroBodyVolume(b);
+    if (macroBodyVolume(b) > maxPoolVol) maxPoolVol = macroBodyVolume(b);
+  }
+  return { avgAlt: altN ? altSum / altN : 0, waterVol, maxPoolVol,
+           temp: typeof temp === "number" ? temp : parseFloat(ui.temp.value),
+           sol: typeof sol === "number" ? sol : solValue };
+}
+function deriveClimates(list, temp, sol) {
+  const out = [];
+  for (let z = 0; z < CLIMATE_ZONES; z++) out.push(deriveZoneClimate(zoneFactors(z, list, temp, sol)));
+  return out;
+}
+function refreshClimates() {
+  terrain.climates = deriveClimates();
+  if (new Set(terrain.climates).size >= 3 && !life.flag_three_climates) {
+    life.flag_three_climates = 1;
+    unlock("three-climates");
+    if (typeof syncProgress === "function") syncProgress();
+  }
+  return terrain.climates;
+}
+function climateAt(x) {
+  if (!terrain.climates || terrain.climates.length !== CLIMATE_ZONES) refreshClimates();
+  return terrain.climates[zoneIndexAt(x)] || "temperate";
+}
+function climateFactorAt(kind, x) {
+  const c = CLIMATES[climateAt(x)] || CLIMATES.temperate;
+  return c[kind];
+}
+/* The whole scene's wetness, averaged over its zones: the pattern
+   engine reads this when it decides how eagerly clouds build. */
+function sceneWetness() {
+  if (!terrain.climates || terrain.climates.length !== CLIMATE_ZONES) refreshClimates();
+  let s = 0;
+  for (const id of terrain.climates) s += (CLIMATES[id] || CLIMATES.temperate).moisture;
+  return s / CLIMATE_ZONES;
+}
+function climateListHTML() {
+  const cs = terrain.climates && terrain.climates.length === CLIMATE_ZONES ? terrain.climates : deriveClimates();
+  return "<div class='ms'>Climate, west to east: " + cs.map(id => CLIMATES[id].name).join(" - ") + "</div>";
 }
 
 /* ---------- First Life: soil, seeds, trees, creatures (v6) ----------
@@ -2134,7 +2364,6 @@ function actCreature(c, dt, deaths) {
   }
 }
 function stepCreatures(dt) {
-  const floorY = H - 6;
   const deaths = [];
   for (const c of [...creatures]) {
     if (!creatures.includes(c)) continue;
@@ -2159,14 +2388,14 @@ function stepCreatures(dt) {
       if (c.energy >= 88) { c.burrowed = false; c.soilId = 0; c.state = "wander"; c.thinkT = 0; }
       continue;
     }
-    c.y = floorY - c.r;
+    c.y = groundY(c.x) - c.r;
     c.thinkT -= dt;
     if (c.thinkT <= 0) { thinkCreature(c); c.thinkT = 16 + Math.random() * 10; }
     actCreature(c, dt, deaths);
     // A full gut becomes fertilizer a little later: food in, food out.
     if (c.gut >= 24) {
       c.gut -= 24;
-      spawnBody("fertilizer", c.x + (Math.random() - 0.5) * 12, floorY - MATERIALS.fertilizer.r - 1, 0, 0);
+      spawnBody("fertilizer", c.x + (Math.random() - 0.5) * 12, groundY(c.x) - MATERIALS.fertilizer.r - 1, 0, 0);
       if (storyMode && story.phase === 5 && story.life.anomaly && !story.life.fert) {
         story.life.fert = true;
         persistStory();
@@ -2637,8 +2866,12 @@ function stepLife(dt) {
       if (env.fert) env.fert.nutri = Math.max(0, (env.fert.nutri || 0) - dt * 0.0012);
       // The Sol feeds growth (v9), scaled here at the call site so
       // growTree itself stays the pure v6 function. A deep freeze
-      // (the star gone cold, v9) halts growth outright.
-      growTree(tr, weather.deepFreeze ? 0 : dt * solFactor("growth", getSol()), env);
+      // (the star gone cold, v9) halts growth outright. The zone's
+      // climate and the tree's own altitude lean on growth too
+      // (Terrain + Climate, v10): humid lowlands grow lush, arid
+      // and alpine ground grows grudgingly.
+      growTree(tr, weather.deepFreeze ? 0 : dt * solFactor("growth", getSol()) *
+        climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x), env);
     }
   }
   bodies = bodies.filter(b => b.mat !== "fertilizer" || (b.nutri || 0) > 0);
@@ -2766,7 +2999,10 @@ function freshWeather() {
            event: null, tornado: null, witnessed: {},
            snowCover: 0, wind: 0.3, rainAcc: 0, meltAcc: 0, looseT: 0,
            checkT: 0, solHighT: 0, solLowT: 0, flareCool: 0,
-           deepFreeze: false, flashT: 0 };
+           deepFreeze: false, flashT: 0,
+           // Pattern weather (v10): the day clock and the pattern
+           // state machine ride the same per-scene weather state.
+           pattern: "fair", patternT: 0, dayT: 0 };
 }
 let weather = freshWeather();
 function resetWeatherForTest() { weather = freshWeather(); }
@@ -2812,7 +3048,9 @@ function stepEvaporation(dt, sol) {
     const pace = solFactor("evap", sol);
     for (const b of [...bodies]) {
       if (!evaporationApplies(b, sol)) { if (b) b.evapT = 0; continue; }
-      b.evapT = (b.evapT || 0) + dt * pace;
+      // The zone's climate leans on the pace (Climate, v10): arid
+      // air drinks faster, humid air holds its water.
+      b.evapT = (b.evapT || 0) + dt * pace * climateFactorAt("evap", b.x);
       if (b.evapT >= WEATHER_RULES.evapInterval) { b.evapT = 0; evaporatePoolUnit(b); }
     }
   }
@@ -2842,7 +3080,9 @@ function stepVapor(dt) {
       weather.lastVaporX = m.x;
       if (weather.clouds.length) {
         const c = weather.clouds[0];
-        c.moisture = Math.min(1, c.moisture + WEATHER_RULES.cloudMoisturePerMote);
+        // Humid and coastal skies load faster; arid skies shrug
+        // vapor off (Climate, v10).
+        c.moisture = Math.min(1, c.moisture + WEATHER_RULES.cloudMoisturePerMote * climateFactorAt("moisture", c.x));
       }
     } else keep.push(m);
   }
@@ -2855,7 +3095,9 @@ function stepVapor(dt) {
 /* A cloud is born: the first Weather Phenomenon, witnessed the
    moment it forms. */
 function formCloud(x) {
-  const c = { x: typeof x === "number" ? x : W / 2, y: H * 0.10,
+  // Clouds gather near the altitude band (Terrain, v10): over high
+  // ground the sky sits a little lower, closer to the peaks.
+  const c = { x: typeof x === "number" ? x : W / 2, y: Math.max(24, H * 0.10 - altitudeAt(typeof x === "number" ? x : W / 2) * 0.12),
               w: 90 + Math.random() * 50, moisture: 0.22,
               drift: (Math.random() - 0.5) * 0.1 };
   weather.clouds.push(c);
@@ -2879,27 +3121,130 @@ const PHENOMENA = [
 ];
 const PHENOMENON_BY_ID = {};
 for (const p of PHENOMENA) PHENOMENON_BY_ID[p.id] = p;
+/* ----- Normal weather patterns (v10) -----
+   Weather mostly follows a PATTERN now, not threshold dice. A day
+   of about 180 seconds turns through Dawn, Day, Dusk, and Night;
+   the phase leans on the pattern machine and on the effective
+   temperature (nights cool the air for phenomenon checks, midday
+   warms it). The pattern itself walks Fair -> Building ->
+   Overcast -> Precipitating -> Clearing -> Fair, driven by cloud
+   moisture, the day phase, and the scene's climate wetness.
+   Ordinary rain, snow, and hail fall out of the pattern machine.
+   The violent phenomena keep their v9 thresholds as an EXTREME
+   layer on top (maybeStartWeather, extremes only). */
+const WEATHER_DAY_LEN = 10800;   // dt: about 180 s at 60 steps a second
+const DAY_PHASES = [
+  { id: "dawn",  name: "Dawn",  until: 0.20, tempBias: -1 },
+  { id: "day",   name: "Day",   until: 0.55, tempBias: 2 },
+  { id: "dusk",  name: "Dusk",  until: 0.75, tempBias: 0 },
+  { id: "night", name: "Night", until: 1.01, tempBias: -4 }
+];
+/* Pure: the phase of the day at a day-clock reading. */
+function dayPhaseAt(dayT) {
+  const frac = (((dayT || 0) % WEATHER_DAY_LEN) + WEATHER_DAY_LEN) % WEATHER_DAY_LEN / WEATHER_DAY_LEN;
+  for (const p of DAY_PHASES) if (frac < p.until) return p;
+  return DAY_PHASES[DAY_PHASES.length - 1];
+}
+const PATTERN_NAMES = { fair: "Fair", building: "Building", overcast: "Overcast",
+                        precipitating: "Precipitating", clearing: "Clearing" };
+function wettestCloud() {
+  let best = null;
+  for (const c of weather.clouds) if (!best || c.moisture > best.moisture) best = c;
+  return best;
+}
+function setPattern(p) {
+  if (weather.pattern === p) return weather.pattern;
+  weather.pattern = p;
+  weather.patternT = 0;
+  return p;
+}
+/* The pattern's own precipitation: what falls is decided by the
+   LOCAL air over the wettest cloud (snow above the snow line,
+   hail out of a cold loaded sky, rain otherwise), and the pattern
+   machine is the authority, so the start is forced past the
+   global predicates the extreme layer still answers to. */
+function startPatternPrecipitation() {
+  const cloud = wettestCloud();
+  if (!cloud) { setPattern("building"); return null; }
+  let kind = precipKindAt(cloud.x);
+  if (kind === "rain" && parseFloat(ui.temp.value) <= 15 && cloud.moisture >= 0.6) kind = "hail";
+  const ev = startWeatherEvent(kind, { force: true });
+  if (ev) setPattern("precipitating");
+  return ev;
+}
+/* One pattern step, run while no event owns the sky. Clouds thin
+   at night and under fair or clearing skies; by day a building
+   sky gathers ambient moisture, faster over wet climates. */
+function stepPattern(dt) {
+  if (weather.pattern === undefined) { weather.pattern = "fair"; weather.patternT = 0; }
+  weather.patternT += dt;
+  const phase = dayPhaseAt(weather.dayT || 0);
+  for (const c of weather.clouds) {
+    if (phase.id === "night") c.moisture = Math.max(0, c.moisture - dt * 0.0006);
+    else if (weather.pattern === "fair" || weather.pattern === "clearing") c.moisture = Math.max(0, c.moisture - dt * 0.0003);
+    else if (weather.pattern === "building" && phase.id === "day")
+      c.moisture = Math.min(1, c.moisture + dt * 0.0002 * sceneWetness());
+  }
+  const cloud = wettestCloud();
+  const moist = cloud ? cloud.moisture : 0;
+  switch (weather.pattern) {
+    case "fair":
+      if (cloud && moist > 0.22) setPattern("building");
+      break;
+    case "building":
+      if (!cloud) setPattern("fair");
+      else if (moist >= 0.42) setPattern("overcast");
+      else if (weather.patternT > 3600 && moist < 0.3) setPattern("fair");
+      break;
+    case "overcast":
+      if (moist >= 0.55) startPatternPrecipitation();
+      else if (moist < 0.28) setPattern("clearing");
+      break;
+    case "precipitating":
+      setPattern("clearing");   // the event ended elsewhere; settle
+      break;
+    case "clearing":
+      if (moist >= 0.5) setPattern("overcast");
+      else if (moist < 0.2 || weather.patternT > 900) setPattern("fair");
+      break;
+  }
+  return weather.pattern;
+}
+function weatherPatternLine() {
+  const phase = dayPhaseAt(weather.dayT || 0);
+  return "<div class='ms'>Pattern: <b>" + (PATTERN_NAMES[weather.pattern] || "Fair") + "</b> - " +
+    phase.name + " of the day cycle</div>";
+}
+
 /* The conditions the weather engine reads, gathered in one place:
    the wettest cloud's load, the air temperature, the sol, the
-   wind, and the sky's contents. Predicates read only this. */
+   wind, and the sky's contents. Predicates read only this. tempEff
+   is the temperature the day phase makes of the raw one (Pattern
+   Weather, v10): nights run cold, midday runs warm. */
 function currentConditions() {
   let moisture = 0;
   for (const c of weather.clouds) moisture = Math.max(moisture, c.moisture);
-  return { moisture, temp: parseFloat(ui.temp.value), sol: solValue,
-           wind: weather.wind, clouds: weather.clouds.length, skyVapor: weather.skyVapor };
+  const temp = parseFloat(ui.temp.value);
+  const phase = dayPhaseAt(weather.dayT || 0);
+  return { moisture, temp, tempEff: temp + phase.tempBias, sol: solValue,
+           wind: weather.wind, clouds: weather.clouds.length, skyVapor: weather.skyVapor,
+           pattern: weather.pattern || "fair", phase: phase.id };
 }
 /* Pure: can this phenomenon happen under these conditions? Every
-   threshold is the spec's: moisture, temperature, and sol. */
+   threshold is the spec's: moisture, temperature, and sol. The
+   temperature read is the effective one when the conditions carry
+   it (the live day phase), the raw one otherwise. */
 function phenomenonReady(kind, cond) {
   const c = cond || currentConditions();
+  const t = c.tempEff !== undefined ? c.tempEff : c.temp;
   switch (kind) {
     case "clouds": return c.clouds > 0;
     case "rain": return c.moisture >= 0.55;
     case "thunderstorm": return c.moisture >= 0.8 && c.sol >= 60;
     case "lightningstorm": return c.sol >= 75 && c.moisture >= 0.4;
-    case "hail": return c.moisture >= 0.6 && c.temp <= 25;
-    case "snow": return c.moisture >= 0.5 && c.temp <= 10;
-    case "blizzard": return c.moisture >= 0.5 && c.temp <= 10 && c.wind >= 0.6;
+    case "hail": return c.moisture >= 0.6 && t <= 25;
+    case "snow": return c.moisture >= 0.5 && t <= 10;
+    case "blizzard": return c.moisture >= 0.5 && t <= 10 && c.wind >= 0.6;
     case "tornado": return c.moisture >= 0.85 && c.sol >= 80;
     case "hurricane": return c.moisture >= 0.95 && c.sol >= 85;
   }
@@ -2913,7 +3258,7 @@ function weatherStateOf(id) {
   return phenomenonReady(id) ? "possible" : "locked";
 }
 function weatherListHTML() {
-  return PHENOMENA.map(p => {
+  return weatherPatternLine() + climateListHTML() + PHENOMENA.map(p => {
     const st = weatherStateOf(p.id);
     const tag = st === "witnessed" ? "Witnessed" : (st === "possible" ? "Possible" : "Locked");
     const right = st === "witnessed" ? "Seen in this world; it can return when its conditions gather"
@@ -2990,12 +3335,18 @@ function startWeatherEvent(kind, opts) {
   if (typeof syncProgress === "function") syncProgress();
   return weather.event;
 }
-/* The calm-sky roll, rarest first: when conditions hold for a
-   phenomenon, it may begin. Witnessed phenomena return the same
-   way; witnessing only ever happens once. */
+/* The EXTREME layer (Pattern Weather, v10): ordinary rain, snow,
+   and hail belong to the pattern machine now. What still rolls
+   here, rarest first, is the violence: thunderstorms, lightning
+   storms, tornadoes, and hurricanes, each on its standing v9
+   thresholds, and only while the sky is building or overcast.
+   Witnessed phenomena return the same way; witnessing only ever
+   happens once. */
+const EXTREME_EVENT_ORDER = ["hurricane", "tornado", "thunderstorm", "lightningstorm"];
 function maybeStartWeather() {
+  if (weather.pattern !== "building" && weather.pattern !== "overcast") return null;
   const cond = currentConditions();
-  for (const kind of WEATHER_EVENT_ORDER) {
+  for (const kind of EXTREME_EVENT_ORDER) {
     if (!phenomenonReady(kind, cond)) continue;
     if (Math.random() < (WEATHER_EVENT_CHANCE[kind] || 0.2)) return startWeatherEvent(kind);
   }
@@ -3030,7 +3381,7 @@ function addRainWater() {
    and fused rock in reach fractures the way an extreme impact
    would fracture it. Returns what was hit, for the record. */
 function lightningStrike(x) {
-  const floorY = H - 6, R = WEATHER_RULES.strikeRadius;
+  const floorY = groundY(x), R = WEATHER_RULES.strikeRadius;
   flashes.push({ x, y: floorY - 70, r: 26, life: 1 });
   weather.flashT = 6;
   const out = { x, treeHit: false, creatureHit: false, rockHit: false };
@@ -3088,7 +3439,7 @@ function stepTornado(dt) {
   const tor = weather.tornado;
   if (!tor) return;
   tor.x += tor.dir * tor.speed * dt;
-  const ty = (H - 6) - 46, R = 95;
+  const ty = groundY(tor.x) - 46, R = 95;
   for (const b of bodies) {
     const dx = b.x - tor.x, dy = b.y - ty, d = Math.hypot(dx, dy);
     if (d === 0 || d >= R) continue;
@@ -3185,11 +3536,10 @@ function pushFx(kindFx, n) {
   }
 }
 function stepFx(dt) {
-  const floorY = H - 6;
   const keep = [];
   for (const f of weather.fx) {
     f.y += f.vy * dt * 1.6; f.x += f.vx * dt;
-    if (f.y < floorY - 1) keep.push(f);
+    if (f.y < groundY(f.x) - 1) keep.push(f);
   }
   weather.fx = keep;
 }
@@ -3255,19 +3605,40 @@ function stepSolExtremes(dt, sol) {
 /* ----- The weather pass, at the end of every stepMacro ----- */
 function stepWeather(dt) {
   const sol = solValue, temp = parseFloat(ui.temp.value);
+  // The day turns (Pattern Weather, v10): dawn, day, dusk, night.
+  weather.dayT = (weather.dayT || 0) + dt;
+  if (weather.pattern === undefined) { weather.pattern = "fair"; weather.patternT = 0; }
   // The wind wanders; storms gather it up.
   weather.wind = Math.max(0, Math.min(1, weather.wind + (Math.random() - 0.48) * 0.004 * dt));
   stepEvaporation(dt, sol);
   stepVapor(dt);
+  // The climates re-derive every few seconds of weather, and at
+  // once after the land itself changes (climateT is set to -1 by
+  // the terrain tools).
+  terrain.climateT = (terrain.climateT === undefined ? -1 : terrain.climateT) + dt;
+  if (terrain.climateT < 0 || terrain.climateT >= 240) { terrain.climateT = 0; refreshClimates(); }
   for (const c of weather.clouds) {
     c.x += c.drift * dt;
     if (c.x < -c.w) c.x = W + 10;
     if (c.x > W + c.w) c.x = -10;
   }
-  if (weather.event) stepWeatherEvent(dt);
-  else {
+  const hadEvent = !!weather.event;
+  if (weather.event) {
+    stepWeatherEvent(dt);
+    if (weather.event) weather.pattern = "precipitating";
+  } else {
+    // The pattern walks while the sky is unowned, and the extreme
+    // layer rolls on its own slower clock above it.
+    stepPattern(dt);
     weather.checkT += dt;
     if (weather.checkT >= WEATHER_RULES.eventCheckEvery) { weather.checkT = 0; maybeStartWeather(); }
+  }
+  if (hadEvent && !weather.event) setPattern("clearing");
+  // A queued celebration fires the moment the sky is calm
+  // (Achievement Weather, v10): one pending, never a chain.
+  if (!weather.event && celebrationPending) {
+    celebrationPending = false;
+    fireCelebration();
   }
   stepFx(dt);
   // Snow melt: warmth or a strong sol takes the cover back, and
@@ -3290,6 +3661,120 @@ function stepWeather(dt) {
   stepSolExtremes(dt, sol);
   if (weather.flashT > 0) weather.flashT -= dt;
   return weather.event ? weather.event.kind : null;
+}
+
+/* ----- Achievement Weather (v10) -----
+   When the player earns an achievement, the world marks it: a
+   random Weather Phenomenon breaks over the macro world, whatever
+   the conditions say. The pick is weighted (rain common, the
+   hurricane a one-in-a-hundred sky) and ignores every threshold:
+   the cosmos does it anyway. Snow only falls when some cold
+   exists in the world; without cold its weight folds into rain.
+   The celebration fires into the ACTIVE macro scene when Macro
+   is on screen; from any other view it fires into the home
+   planet's stored macro scene, so the weather is waiting when
+   the player next walks that surface. One celebration per
+   achievement: if the sky is already owned by an event, the
+   celebration waits as the single pending one and fires when the
+   sky calms; celebrations never chain (achievements earned BY a
+   celebration's weather queue the same way, one deep at most). */
+const CELEBRATION_WEIGHTS = [["rain", 30], ["cloudbloom", 20], ["snow", 15], ["thunderstorm", 15],
+                             ["hail", 10], ["lightningstorm", 5], ["blizzard", 3], ["tornado", 2], ["hurricane", 1]];
+let celebrationPending = false, celebrationBusy = false;
+/* Pure: can this celebration kind fall in this world right now?
+   Only snow asks anything of the world: some cold, somewhere. */
+function celebrationEligible(kind, temp) {
+  if (kind !== "snow") return true;
+  const t = typeof temp === "number" ? temp : parseFloat(ui.temp.value);
+  return t <= 15 || weather.snowCover > 0 || (terrain.climates || []).indexOf("alpine") !== -1;
+}
+/* Pure: the weighted pick. Ineligible kinds drop out and the rest
+   renormalize; snow's weight folds into rain when snow cannot
+   fall, so the total never changes. */
+function pickCelebrationKind(roll, temp) {
+  const r = typeof roll === "number" ? roll : Math.random();
+  const snowOk = celebrationEligible("snow", temp);
+  let total = 0;
+  const weights = [];
+  for (const [k, w] of CELEBRATION_WEIGHTS) {
+    if (k === "snow" && !snowOk) continue;
+    const ww = k === "rain" && !snowOk ? w + 15 : w;
+    weights.push([k, ww]); total += ww;
+  }
+  let acc = 0;
+  const target = r * total;
+  for (const [k, w] of weights) { acc += w; if (target < acc) return k; }
+  return weights[weights.length - 1][0];
+}
+/* The home planet's macro scene, wherever it currently lives: the
+   live stash, a sibling planet store, localStorage, or a fresh
+   world created for the purpose. Celebrations from other views
+   land here. */
+function homeMacroScene() {
+  if (scenes.macro && currentMacroPlanetId === "home") return scenes.macro;
+  if (planetScenes.home) return planetScenes.home;
+  const loaded = loadPersistedMacroScene("home");
+  if (loaded) { planetScenes.home = loaded; return loaded; }
+  const fresh = { bodies: [], flashes: [], trees: [], creatures: [], mutate: false, treeEaten: false,
+                  weather: freshWeather(), terrain: freshTerrain() };
+  planetScenes.home = fresh;
+  return fresh;
+}
+/* Fire one celebration of the given (or a picked) kind. Returns
+   the kind fired, or null when the sky could not take it. */
+function fireCelebration(kind) {
+  if (celebrationBusy) return null;
+  kind = kind || pickCelebrationKind();
+  const name = kind === "cloudbloom" ? "Cloud Bloom" : (PHENOMENON_BY_ID[kind] ? PHENOMENON_BY_ID[kind].name : kind);
+  celebrationBusy = true;
+  life.flag_celebration = 1;
+  unlock("world-marks-it");
+  celebrationBusy = false;
+  if (view === "macro") {
+    if (kind === "cloudbloom") {
+      // A cloud bloom is an event the weather counter should hear
+      // about; event kinds count themselves in startWeatherEvent.
+      life.weatherEvents++;
+      if (weather.clouds.length < WEATHER_RULES.cloudMax) { formCloud(W / 2 - 60); formCloud(W / 2 + 60); }
+      else if (weather.clouds.length) weather.clouds[0].moisture = Math.min(1, weather.clouds[0].moisture + 0.3);
+    } else {
+      const ev = startWeatherEvent(kind, { force: true });
+      if (ev) ev.celebration = true;
+    }
+    showToast("The world marks your achievement: " + name + "!");
+    if (typeof syncProgress === "function") syncProgress();
+    return kind;
+  }
+  // Any other view: the home surface takes the weather instead.
+  const home = homeMacroScene();
+  if (!home) return null;
+  const w = home.weather || (home.weather = freshWeather());
+  if (kind === "cloudbloom") {
+    life.weatherEvents++;
+    for (let i = 0; i < 2 && w.clouds.length < WEATHER_RULES.cloudMax; i++)
+      w.clouds.push({ x: W / 2 + (i ? 60 : -60), y: H * 0.10, w: 110, moisture: 0.3, drift: 0.05 });
+    w.witnessed.clouds = true;
+  } else {
+    life.weatherEvents++;
+    w.event = { kind, t: 0, dur: WEATHER_EVENT_DUR[kind] || 600,
+                strikeT: 40, precipT: 0, hailT: 0, windDir: Math.random() < 0.5 ? -1 : 1, celebration: true };
+    if (kind === "tornado") {
+      const fromLeft = Math.random() < 0.5;
+      w.tornado = { x: fromLeft ? -40 : W + 40, dir: fromLeft ? 1 : -1,
+                    speed: (W + 120) / (WEATHER_EVENT_DUR.tornado || 1500) };
+    }
+    w.witnessed[kind] = true;
+  }
+  persistMacroScene("home");
+  showToast("The world marks your achievement: " + name + "!");
+  return kind;
+}
+/* The unlock hook's other half: fire now, or wait as the one
+   pending celebration while an event owns the active sky. */
+function celebrate() {
+  if (celebrationBusy) return false;
+  if (view === "macro" && weather.event) { celebrationPending = true; return false; }
+  return !!fireCelebration();
 }
 
 /* ----- Star manipulation (Planetary view) -----
@@ -3356,6 +3841,8 @@ function resetEcoForTest() {
   mutateActive = false; ecoTreeEaten = false;
   plantHoldReset();
   weather = freshWeather();
+  terrain = freshTerrain();
+  celebrationPending = false;
 }
 
 
@@ -3571,12 +4058,19 @@ function deserializeMacroBodies(list) {
    so they ride the same per-planet persistence as the bodies. */
 function serializeEco(list) { return JSON.parse(JSON.stringify(list || [])); }
 function persistMacroScene(planetId) {
-  const s = planetId === currentMacroPlanetId ? scenes.macro : planetScenes[planetId];
+  // While Macro is on screen for this planet, the LIVE globals are
+  // the scene (the stash still holds the pre-entry copy), so a
+  // persist from inside the view (a terrain edit, a celebration)
+  // writes the world as it stands.
+  const s = planetId === currentMacroPlanetId && view === "macro"
+    ? { bodies, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain }
+    : (planetId === currentMacroPlanetId ? scenes.macro : planetScenes[planetId]);
   if (!s) return;
   try { localStorage.setItem(macroSceneKey(planetId), JSON.stringify({
     bodies: serializeMacroBodies(s.bodies), trees: serializeEco(s.trees), creatures: serializeEco(s.creatures),
     mutate: !!s.mutate, treeEaten: !!s.treeEaten,
-    weather: s.weather ? JSON.parse(JSON.stringify(s.weather)) : null
+    weather: s.weather ? JSON.parse(JSON.stringify(s.weather)) : null,
+    terrain: s.terrain ? JSON.parse(JSON.stringify(s.terrain)) : null
   })); } catch (e) {}
 }
 function loadPersistedMacroScene(planetId) {
@@ -3589,7 +4083,8 @@ function loadPersistedMacroScene(planetId) {
   for (const c of ecoCreatures) if (c.id >= creatureSeq) creatureSeq = c.id + 1;
   return { bodies: deserializeMacroBodies(data.bodies), flashes: [], trees: ecoTrees, creatures: ecoCreatures,
            mutate: !!data.mutate, treeEaten: !!data.treeEaten,
-           weather: data.weather ? Object.assign(freshWeather(), data.weather) : null };
+           weather: data.weather ? Object.assign(freshWeather(), data.weather) : null,
+           terrain: data.terrain ? normalizeTerrain(data.terrain) : null };
 }
 function selectPlanet(id) {
   if (!planets.some(p => p.id === id)) return false;
@@ -4016,11 +4511,27 @@ function drawMacro() {
   const floorY = H - 6;
   // The ground wears the current planet's colors (Zoom Ladder v5):
   // hue-tinted, water-blue on ocean worlds, white on ice worlds.
+  // It is a HEIGHTFIELD now (Terrain, v10): a filled landmass
+  // following groundY, not a flat line.
   const tint = planetGroundTint(currentMacroPlanet());
   ctx.fillStyle = tint.wash; ctx.globalAlpha = 0.10; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
-  ctx.fillStyle = tint.ground; ctx.globalAlpha = 0.5; ctx.fillRect(0, floorY, W, 6); ctx.globalAlpha = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, groundY(0));
+  for (let x = 8; x <= W; x += 8) ctx.lineTo(x, groundY(x));
+  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath();
+  ctx.fillStyle = tint.ground; ctx.globalAlpha = 0.5; ctx.fill(); ctx.globalAlpha = 1;
   ctx.strokeStyle = tint.ground; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(0, floorY); ctx.lineTo(W, floorY); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, groundY(0));
+  for (let x = 8; x <= W; x += 8) ctx.lineTo(x, groundY(x));
+  ctx.stroke();
+  // Climate tags at the top of each zone, with Labels on (v10).
+  if (ui.labels.checked && terrain.climates && terrain.climates.length === CLIMATE_ZONES) {
+    ctx.font = "10px Inter,sans-serif"; ctx.textAlign = "center";
+    ctx.fillStyle = "#9db0c6";
+    for (let z = 0; z < CLIMATE_ZONES; z++)
+      ctx.fillText(CLIMATES[terrain.climates[z]].name, (z + 0.5) * W / CLIMATE_ZONES, 14);
+    ctx.textAlign = "left";
+  }
   drawFlashes();
   for (const b of bodies) {
     ctx.save(); ctx.translate(b.x, b.y);
@@ -4121,10 +4632,15 @@ function drawMacro() {
    funnel, and the white flash and whiteout of the violent kinds.
    All state lives in the weather object; this only reads it. */
 function drawWeather(floorY) {
-  // Snow cover lies on the ground, deeper and brighter as it builds.
+  // Snow cover lies ON the heightfield (Terrain, v10), deeper and
+  // brighter as it builds.
   if (weather.snowCover > 0.01) {
+    const depth = weather.snowCover * 11;
     ctx.fillStyle = "rgba(240,248,255," + (0.18 + weather.snowCover * 0.5).toFixed(3) + ")";
-    ctx.fillRect(0, floorY - weather.snowCover * 11, W, weather.snowCover * 11 + 2);
+    ctx.beginPath();
+    ctx.moveTo(0, groundY(0) - depth);
+    for (let x = 8; x <= W; x += 8) ctx.lineTo(x, groundY(x) - depth);
+    ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
   }
   // Vapor motes: pale breath rising off the water.
   ctx.fillStyle = "rgba(210,235,255,0.5)";
@@ -4154,14 +4670,14 @@ function drawWeather(floorY) {
   }
   // The tornado: a swaying funnel from cloud height to the ground.
   if (weather.event && weather.event.kind === "tornado" && weather.tornado) {
-    const tx = weather.tornado.x, sway = Math.sin(frame * 0.11) * 9;
+    const tx = weather.tornado.x, sway = Math.sin(frame * 0.11) * 9, baseY = groundY(tx);
     ctx.fillStyle = "rgba(150,160,175,0.5)";
     ctx.beginPath();
     ctx.moveTo(tx - 52 + sway, 30); ctx.lineTo(tx + 52 + sway, 30);
-    ctx.lineTo(tx + 7, floorY); ctx.lineTo(tx - 7, floorY);
+    ctx.lineTo(tx + 7, baseY); ctx.lineTo(tx - 7, baseY);
     ctx.closePath(); ctx.fill();
     ctx.fillStyle = "rgba(120,128,142,0.4)";
-    ctx.beginPath(); ctx.ellipse(tx, floorY - 2, 30 + Math.sin(frame * 0.3) * 5, 6, 0, 0, 6.29); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(tx, baseY - 2, 30 + Math.sin(frame * 0.3) * 5, 6, 0, 0, 6.29); ctx.fill();
   }
   // Blizzard whiteout and the lightning flash wash the whole sky.
   if (weather.event && weather.event.kind === "blizzard") {
@@ -4279,12 +4795,13 @@ function drawTree(tr) {
    that swing as it walks, and eyes facing its direction. Children
    draw smaller until they are grown. Burrowed creatures are just a
    mound in the soil. */
-function drawCreature(c, floorY) {
+function drawCreature(c) {
+  const gy = groundY(c.x);
   if (c.burrowed) {
     ctx.fillStyle = "#5d4028";
-    ctx.beginPath(); ctx.ellipse(c.x, floorY - 2, c.r * 1.25, c.r * 0.5, 0, Math.PI, 6.29); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(c.x, gy - 2, c.r * 1.25, c.r * 0.5, 0, Math.PI, 6.29); ctx.fill();
     ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif";
-    if (ui.labels.checked) ctx.fillText("burrowed", c.x + c.r + 4, floorY - 8);
+    if (ui.labels.checked) ctx.fillText("burrowed", c.x + c.r + 4, gy - 8);
     return;
   }
   const g = c.genome;
@@ -4297,7 +4814,7 @@ function drawCreature(c, floorY) {
     const swing = Math.sin(c.walk + i * 2.1) * r * 0.42;
     const hipX = c.x + off, hipY = c.y + r * 0.35;
     const kneeX = hipX + swing * 0.5, kneeY = hipY + legLen * 0.55;
-    const footX = hipX + swing, footY = Math.min(floorY, hipY + legLen);
+    const footX = hipX + swing, footY = Math.min(gy, hipY + legLen);
     ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(kneeX, kneeY); ctx.lineTo(footX, footY); ctx.stroke();
   }
   // Body with a genome pattern: spots placed by a stable hash.
@@ -4364,8 +4881,22 @@ function loop(t) {
       currentPlanet().name + " selected - " + Math.round(fps) + " fps - " + points() + " pts";
     else ui.hud.textContent = qparts.length + " quantum pieces - " + life.quantumBuilt + " combined - " +
       Math.round(fps) + " fps - " + points() + " pts";
+    if (view === "macro") updateTerrainReadout();
   }
   requestAnimationFrame(loop);
+}
+/* The pointer's terrain readout (Terrain, v10): over the macro
+   scene, the small line under the stage names the altitude and
+   the local air temperature under the pointer, and the climate
+   of the zone it is in. */
+function updateTerrainReadout() {
+  const elx = document.getElementById("terrainReadout");
+  if (!elx) return;
+  if (view !== "macro" || !pointerPos) { elx.textContent = ""; return; }
+  const alt = altitudeAt(pointerPos.x);
+  const lt = localTempAt(pointerPos.x);
+  elx.textContent = "Altitude " + alt.toFixed(0) + " m - local temp " + lt.toFixed(1) + " C - " +
+    (CLIMATES[climateAt(pointerPos.x)] || CLIMATES.temperate).name + " zone";
 }
 
 /* ---------- Tools ---------- */
@@ -4466,9 +4997,14 @@ canvas.addEventListener("pointerdown", e => {
   if (drag.mode === "eraser") eraseAt(p);
   else if (drag.mode === "breakbonds") breakBondsAt(p);
   else if (drag.mode === "uproot") uprootAt(p);
+  else if (drag.mode === "raiseland") editTerrain(p.x, 1, 8);
+  else if (drag.mode === "lowerland") editTerrain(p.x, -1, 8);
   else if (drag.mode === "spawn") spawnDragAt(p, item, 0, 0, true);
 });
+let pointerPos = null;
 canvas.addEventListener("pointermove", e => {
+  pointerPos = pos(e);
+  updateTerrainReadout();
   if (!drag) return;
   const p = pos(e), now = performance.now(), dtm = Math.max(now - drag.t, 1);
   drag.vx = (p.x - drag.last.x) / dtm * 16; drag.vy = (p.y - drag.last.y) / dtm * 16;
@@ -4476,6 +5012,8 @@ canvas.addEventListener("pointermove", e => {
   else if (drag.mode === "eraser") eraseAt(p);
   else if (drag.mode === "breakbonds") breakBondsAt(p);
   else if (drag.mode === "uproot") uprootAt(p);
+  else if (drag.mode === "raiseland") editTerrain(p.x, 1, 2.5);
+  else if (drag.mode === "lowerland") editTerrain(p.x, -1, 2.5);
   else if (drag.mode === "gust") gustAt(p, drag.vx, drag.vy);
   else if (drag.mode === "cosmic" && Math.hypot(p.x - drag.last.x, p.y - drag.last.y) > 14) planetaryPointer(p, currentItem());
   drag.last = p; drag.t = now;
@@ -4647,7 +5185,7 @@ ui.clearBtn.addEventListener("click", () => {
   if (view === "quantum") { qparts = []; }
   else if (view === "particle") { particles = []; holes = []; }
   else if (view === "molecular") { atoms = []; bonds = []; countedMol = new Set(); detectAndCount._found = []; ui.molHud.textContent = ""; }
-  else { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; weather = freshWeather(); }
+  else { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; weather = freshWeather(); terrain = freshTerrain(); }
   flashes = []; stats = freshStats(); showToast("Sandbox cleared");
 });
 ui.journeyBtn.addEventListener("click", () => { renderJourney(); document.getElementById("journeyPanel").classList.toggle("open"); document.getElementById("profilePanel").classList.remove("open"); });
@@ -4939,7 +5477,7 @@ function clearViewEntities(v) {
   if (v === "quantum") qparts = [];
   else if (v === "particle") { particles = []; holes = []; }
   else if (v === "molecular") { atoms = []; bonds = []; countedMol = new Set(); if (detectAndCount) detectAndCount._found = []; }
-  else if (v === "macro") { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; mutateActive = false; ecoTreeEaten = false; weather = freshWeather(); }
+  else if (v === "macro") { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; mutateActive = false; ecoTreeEaten = false; weather = freshWeather(); terrain = freshTerrain(); }
   else if (v === "planetary") { /* planets are removed one by one from the info line, never cleared */ }
   flashes = [];
 }
@@ -5303,7 +5841,10 @@ function serverCounters() {
     evaporations: life.evaporations, cloudsFormed: life.cloudsFormed,
     weatherEvents: life.weatherEvents,
     flag_first_cloud: life.flag_first_cloud, flag_first_rain: life.flag_first_rain,
-    flag_storm_witness: life.flag_storm_witness, flag_blizzard: life.flag_blizzard
+    flag_storm_witness: life.flag_storm_witness, flag_blizzard: life.flag_blizzard,
+    // Terrain, Climate, Pattern Weather + Achievement Weather v10 counters (additive keys, same whitelist pattern)
+    terrainEdits: life.terrainEdits, altitudeReached: Math.round(life.altitudeReached || 0),
+    flag_three_climates: life.flag_three_climates, flag_celebration: life.flag_celebration
   };
 }
 let syncTimer = null, syncBusy = false;
@@ -5311,7 +5852,14 @@ function applyServerJourney(data) {
   if (!data || !Array.isArray(data.achievements)) return;
   let changed = false;
   for (const a of data.achievements) if (a.earned && !ach[a.id]) { ach[a.id] = a.earnedAt ? Date.parse(a.earnedAt) : Date.now(); changed = true; }
-  if (changed) { localStorage.setItem("hwgame_ach_v1", JSON.stringify(ach)); renderJourney(); }
+  if (changed) {
+    localStorage.setItem("hwgame_ach_v1", JSON.stringify(ach)); renderJourney();
+    // Achievement Weather (v10): a milestone the server confirms as
+    // newly earned is still an earning moment, so the world marks
+    // it too. Re-applying the same journey changes nothing and
+    // fires nothing.
+    if (typeof celebrate === "function") celebrate();
+  }
 }
 function syncProgress() {
   if (!session || syncBusy || !DEPLOY.live) return;
@@ -5474,7 +6022,20 @@ if (typeof module !== "undefined" && module.exports) {
     addRainWater, lightningStrike, spawnHail, stepWeather, stepWeatherEvent,
     solExtremeState, solarFlare, snowSpeedFactor, moveToward,
     starLayout, applyStarTool, getStarSelected: () => starSelected,
-    setStarSelectedForTest: v => { starSelected = !!v; } };
+    setStarSelectedForTest: v => { starSelected = !!v; },
+    // Terrain, Climate, Pattern Weather + Achievement Weather v10 exports
+    TERRAIN_RULES, CLIMATES, CLIMATE_ZONES, freshTerrain, normalizeTerrain,
+    getTerrain: () => terrain,
+    setTerrainForTest: t => { terrain = t ? normalizeTerrain(t) : freshTerrain(); },
+    groundY, groundOffsetAt, groundSlope, altitudeAt, localTempAt, editTerrain,
+    precipKindAt, altitudeGrowthFactor, zoneIndexAt, deriveZoneClimate,
+    zoneFactors, deriveClimates, refreshClimates, climateAt, climateFactorAt, sceneWetness,
+    WEATHER_DAY_LEN, DAY_PHASES, dayPhaseAt, PATTERN_NAMES,
+    getPattern: () => weather.pattern, stepPattern,
+    CELEBRATION_WEIGHTS, pickCelebrationKind, celebrationEligible,
+    fireCelebration, celebrate, getCelebrationPending: () => celebrationPending,
+    homeMacroScene, unlock, applyServerJourney,
+    getAch: () => ach, setSolValueForTest: v => { solValue = v; } };
 }
 
 refreshViewOptions(); buildPresetOptions(); buildBankCats(); updateReadout();
