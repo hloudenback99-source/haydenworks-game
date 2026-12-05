@@ -332,6 +332,111 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .ledger-row{max-width:216px}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .manual-section h3:first-child{margin-top:4px}
+/* ----- v36: mobile GUI -----
+   One base rule only: the Lens disclosure group is new
+   markup, and wide screens never render it (its toggle is
+   a narrow-screen instrument). Every other v36 rule lives
+   inside the media query below, so the desktop cascade is
+   untouched. */
+#grpLensMore{display:none}
+@media (max-width:720px){
+  /* The stage always lives: the column is a compact header,
+     a compact strip, the stage flexing with an enforceable
+     floor of 45dvh, and the console capped by the remainder.
+     The console is the shock absorber (flex shrink, zones
+     scrolling inside themselves), so no console mode and no
+     strip state can crush the stage below its floor. The
+     header is capped at two rows so the chrome budget the
+     v36 suite sums closes on paper, not just in practice. */
+  header{padding:6px 10px;gap:8px;max-height:112px;overflow:hidden}
+  header h1{font-size:15px}
+  header button{min-height:40px;padding:6px 10px}
+  .hud{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:36vw}
+  .stage-wrap{flex:1 1 auto;min-height:45dvh;margin:0 10px 8px}
+  #toolReadout{padding:0 10px 6px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #console{margin:0 10px 10px;flex:0 1 auto;min-height:0;max-height:45dvh;overflow:hidden}
+  /* Collapsed gets its own cap (the 1.35.1 correction):
+     the rail plus one command zone. At 19dvh the
+     collapsed console provably fits under the stage
+     floor inside an 844px phone viewport; the v36
+     suite sums the declared caps to prove it. */
+  #console.size-collapsed{max-height:19dvh}
+  #console.size-standard{max-height:30dvh}
+  #console.size-expanded{max-height:45dvh}
+  #consoleZones{overflow-y:auto}
+  #consoleRail{font-size:12px}
+  #railLeft{font-size:12px}
+  #consoleSizeSel{min-height:40px;padding:4px 6px}
+  .cmd-tile{min-height:48px}
+  /* The strip as rows, not a stack (the 1.35.1
+     correction): each group is ONE horizontal row, one
+     control tall at 44px, its controls at natural width
+     with flex none, swiped sideways for whatever runs
+     past the edge (the swipe law; a mouse drag on the
+     row does the same). Nothing inside a group wraps,
+     so the whole strip stands three rows tall: 3 x 44
+     plus 2 x 4 of gap plus 4 of padding, 144px in all.
+     Labels ride inline at 11px, buttons and selects
+     stand at least 40px tall, and range inputs carry
+     a 40px hit height. The group caps retire on narrow
+     screens; the groups name themselves by their
+     controls. The World and Lens settings disclosures
+     reveal their controls inside their own group's
+     row, one tap away, and the row scrolls to meet
+     them. */
+  .controls{flex-direction:column;flex-wrap:nowrap;gap:4px;padding:0 10px 4px}
+  .strip-group{display:flex;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;width:100%;height:44px;gap:10px;align-items:center;flex:none}
+  .strip-group>.grp{flex:none}
+  .strip-cap{display:none}
+  .controls .grp{flex-direction:row;align-items:center;gap:6px;min-height:40px}
+  .controls label{font-size:11px;margin:0;white-space:nowrap}
+  .controls button,.controls select{min-height:40px}
+  .controls select{padding:6px 8px;font-size:13px}
+  .controls button{padding:6px 10px}
+  .controls input[type=range]{min-height:40px}
+  .controls input[type=checkbox]{width:22px;height:22px}
+  /* The held item compresses to its glyph and a short name;
+     the Bank button keeps its full label. */
+  #curName{max-width:84px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .snd-row{flex-wrap:nowrap}
+  /* Lens: Density and Sound ride the row at natural
+     width, the Density note retired, the Sound group's
+     two rows (volume, music) standing side by side.
+     The least-used Lens controls (Quality, Trails,
+     Labels, Camera) ride behind the Lens settings
+     disclosure, one tap away, exactly the World
+     settings pattern in the group beside it. */
+  #densityGrp>div{display:none}
+  #grpSound{flex-direction:row;gap:10px}
+  #stripLens:not(.lens-open) #grpTrails,#stripLens:not(.lens-open) #grpLabels,#stripLens:not(.lens-open) #grpCamera,#stripLens:not(.lens-open) #grpQuality{display:none}
+  #grpLensMore{display:flex}
+  /* The SCALE ladder slims against the stage edge, and its
+     slider stretches so each of its six rungs stands more
+     than 40px from its neighbor. Sheets (z-index 12) always
+     ride above it, so it can never cover a primary action. */
+  #zoomBar{right:6px;padding:8px 5px;gap:5px}
+  #zoomSlider{width:26px;height:264px}
+  .zoom-labels{height:264px;font-size:11px}
+  /* Sheets and panels at phone width: full-width within
+     their vw caps, internal scroll, close controls at a
+     full 40px, and every sheet control tall enough to tap. */
+  .panel{top:54px;right:10px}
+  .panel .x,.bank-head .x,#menuCloseBtn{min-height:40px;min-width:40px}
+  .bank-panel{padding:14px}
+  .bank-controls select,.bank-controls button,.bank-controls input{min-height:40px}
+  .cell-row{flex-wrap:wrap}
+  .menu-panel{width:min(440px,97vw);padding:20px 16px 30px}
+  .menu-btn{min-height:48px}
+  .menu-panel button:not(.menu-btn){min-height:40px}
+  /* Touch play: the game owns these gestures outright, so a
+     drag on them never scrolls the page. The stage canvas
+     and the Cell Creator canvas already carry touch-action
+     in their own rules; the plane strip and the possession
+     controls join them here. */
+  #overviewCanvas{touch-action:none}
+  #possJoy{touch-action:none}
+  #possActionBtn{touch-action:none}
+}
 </style>
 <style id="hdFinish">
 /* HD finish (v26): the GUI pass's final tranche. Design
@@ -426,6 +531,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <div class="grp" id="grpQuality"><label for="qualitySel">Quality</label>
       <select id="qualitySel"><option value="auto">Auto</option><option value="hd">HD</option><option value="balanced">Balanced</option><option value="classic">Classic</option></select></div>
     <div class="grp" id="grpSound"><label>Sound <span id="soundVolVal">80%</span></label><div class="snd-row"><input type="range" id="soundVol" min="0" max="100" step="1" value="80"><button id="soundMute" type="button">Mute</button></div><div class="snd-row"><label>Music <span id="soundMusicVolVal">70%</span></label><input type="range" id="soundMusicVol" min="0" max="100" step="1" value="70"></div></div>
+    <div class="grp" id="grpLensMore"><label>Lens</label><button id="lensMoreBtn" type="button">Lens settings</button></div>
     </div>
   </div>
   <div id="toolReadout" aria-live="off"></div>
@@ -948,7 +1054,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.34.0-cell2",
+    version: "1.35.1-mobile2",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -962,6 +1068,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.34.0-cell2"></script>
+<script src="game.js?v=1.35.1-mobile2"></script>
 </body>
 </html>

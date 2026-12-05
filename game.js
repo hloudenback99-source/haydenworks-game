@@ -22990,8 +22990,34 @@ let cmdGridCurrent = [], cmdPage = 0, cmdPageKey = "";
    Collapsed hides the zones so the rail and the command
    summary carry the whole console. */
 const CONSOLE_SIZES = ["collapsed", "standard", "expanded"];
-let consoleSize = "standard";
-try { const cs = localStorage.getItem("hwgame_console_size"); if (CONSOLE_SIZES.includes(cs)) consoleSize = cs; } catch (e) { /* storage off: Standard stands */ }
+/* Per-form-factor console size (v36, mobile GUI): the wide
+   preference lives under hwgame_console_size, the narrow
+   one under hwgame_console_size_m. The resolver is pure:
+   a narrow viewport reads only the narrow preference and
+   defaults to Collapsed, so a desktop choice can never
+   crush a phone; a wide viewport reads only the wide
+   preference and defaults to Standard. Boot applies the
+   resolution and writes nothing back, so arriving on a
+   phone never overwrites the stored desktop choice; a
+   choice made on the phone files itself under the narrow
+   key, where it belongs. */
+const CONSOLE_NARROW_MAX = 720;
+function resolveConsoleSize(storedWide, storedNarrow, widthPx) {
+  if (typeof widthPx === "number" && widthPx <= CONSOLE_NARROW_MAX)
+    return CONSOLE_SIZES.includes(storedNarrow) ? storedNarrow : "collapsed";
+  return CONSOLE_SIZES.includes(storedWide) ? storedWide : "standard";
+}
+function consoleViewportWidth() {
+  return (typeof window !== "undefined" && window.innerWidth) || 1024;
+}
+function consoleIsNarrow() { return consoleViewportWidth() <= CONSOLE_NARROW_MAX; }
+function readConsoleSizePref(key) {
+  try { const v = localStorage.getItem(key); return CONSOLE_SIZES.includes(v) ? v : null; } catch (e) { return null; }
+}
+let consoleSize = resolveConsoleSize(
+  readConsoleSizePref("hwgame_console_size"),
+  readConsoleSizePref("hwgame_console_size_m"),
+  consoleViewportWidth());
 function applyConsoleSize() {
   const c = czEl("console");
   if (c && c.classList) {
@@ -23004,11 +23030,23 @@ function applyConsoleSize() {
 function setConsoleSize(v) {
   if (!CONSOLE_SIZES.includes(v)) return consoleSize;
   consoleSize = v;
-  try { localStorage.setItem("hwgame_console_size", v); } catch (e) { /* storage off: the choice lasts the session */ }
+  try { localStorage.setItem(consoleIsNarrow() ? "hwgame_console_size_m" : "hwgame_console_size", v); } catch (e) { /* storage off: the choice lasts the session */ }
   applyConsoleSize();
   return consoleSize;
 }
 function getConsoleSize() { return consoleSize; }
+/* Crossing the breakpoint (a rotation, a window dragged
+   between monitors) re-resolves from the stored pair: each
+   form factor gets its own preference back, and nothing is
+   written in the crossing. */
+function refreshConsoleSizeForViewport() {
+  const r = resolveConsoleSize(
+    readConsoleSizePref("hwgame_console_size"),
+    readConsoleSizePref("hwgame_console_size_m"),
+    consoleViewportWidth());
+  if (r !== consoleSize) { consoleSize = r; applyConsoleSize(); }
+  return consoleSize;
+}
 /* Change-gated zone writes (v31, audit 4.7): renderConsole runs
    every 8th frame; a zone whose generated HTML is identical to
    what it already shows is NOT rewritten, so scroll positions
@@ -23213,6 +23251,28 @@ function factoryCardHTML() {
   const csel = czEl("consoleSizeSel");
   if (csel) csel.addEventListener("change", () => setConsoleSize(csel.value));
   applyConsoleSize();
+  /* Console size follows the form factor (v36): crossing
+     the 720px line in either direction re-resolves the
+     size from the stored pair of preferences. */
+  let lastNarrow = consoleIsNarrow();
+  if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", () => {
+    const n = consoleIsNarrow();
+    if (n !== lastNarrow) { lastNarrow = n; refreshConsoleSizeForViewport(); }
+  });
+  /* Lens disclosure (v36): on narrow screens the Lens
+     group's least-used controls (Quality, Trails, Labels,
+     Camera) ride behind this toggle, the World settings
+     pattern carried into the group beside it. The button
+     renders only under the mobile media query and the
+     class it flips is read only there, so a wide screen
+     never sees a change. */
+  let lensMoreOpen = false;
+  const lensBtn = czEl("lensMoreBtn"), lensGrp = czEl("stripLens");
+  if (lensBtn && lensGrp) lensBtn.addEventListener("click", () => {
+    lensMoreOpen = !lensMoreOpen;
+    lensGrp.classList.toggle("lens-open", lensMoreOpen);
+    lensBtn.textContent = lensMoreOpen ? "Fewer lens settings" : "Lens settings";
+  });
   /* Ledger disclosures (v31): the overview zone carries its
      own accordion sections now, so it gets the same toggle
      the selection zone has. */
@@ -29399,6 +29459,7 @@ if (typeof module !== "undefined" && module.exports) {
   Object.assign(module.exports, {
     // A: console sizes, focus, gating
     CONSOLE_SIZES, setConsoleSize, getConsoleSize, applyConsoleSize,
+    CONSOLE_NARROW_MAX, resolveConsoleSize, consoleIsNarrow, refreshConsoleSizeForViewport,
     setPlanetCardFocus, getPlanetCardFocus,
     // B + O: tools, descriptions, possession
     toolDarkReason, toolDesc, PARTICLE_KIND_DESC, POSSESS_VIEWS, TOOL_DESC_BY_VIEW,
