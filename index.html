@@ -402,6 +402,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <select id="brushCatSel"><option value="particle">Particle</option><option value="atmos">Atmos</option></select></div>
     <div class="grp" id="grpAtmos" style="display:none"><label for="atmosSel">Atmos brush</label>
       <select id="atmosSel"></select></div>
+    <div class="grp" id="grpIsolate" style="display:none"><label>Isolate</label>
+      <div class="snd-row"><button id="isoToggleBtn" type="button">Isolate: Off</button><select id="isoShapeSel" aria-label="Isolation shape"><option value="circle">Circle</option><option value="square">Square</option><option value="triangle">Triangle</option><option value="octagon">Octagon</option></select><button id="isoAddBtn" type="button">Add</button><button id="isoBankBtn" type="button">Isolation Bank</button></div></div>
     <div class="grp" id="cellEditorGrp" style="display:none"><label>Evolution</label><button id="cellEditorBtn" type="button">Cell Creator</button></div>
     <div class="grp" id="grpClear"><label>Clear</label><button id="clearBtn" type="button">Clear view</button></div>
     </div>
@@ -624,6 +626,16 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       </div>
       <div id="discList"></div>
     </div>
+    <div class="panel" id="isoPanel">
+      <button class="x" data-close="isoPanel">Close</button>
+      <h2>Isolation Bank</h2>
+      <div class="bank-controls">
+        <div class="grp grow"><label for="isoBankShapeSel">Shape</label><select id="isoBankShapeSel"><option value="circle">Circle</option><option value="square">Square</option><option value="triangle">Triangle</option><option value="octagon">Octagon</option></select></div>
+        <div class="grp"><label>&nbsp;</label><button id="isoBankAddBtn" type="button">Add isolation</button></div>
+      </div>
+      <div id="isoList"></div>
+      <p class="bank-hint">Isolations live only while the Isolate toggle is on for this view. In the world: click a border to select it, drag its center handle to move it, drag its edge handle to resize it.</p>
+    </div>
     <div class="panel" id="profilePanel">
       <button class="x" data-close="profilePanel">Close</button>
       <h2>My Profile</h2>
@@ -749,6 +761,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <option value="controls">Controls</option>
         <option value="toolbank">The Tool Bank</option>
         <option value="atmos">Atmos Brushes</option>
+        <option value="isolate">Isolate</option>
         <option value="sound">Sound</option>
         <option value="views">The Views</option>
         <option value="materials">Materials and States</option>
@@ -795,6 +808,12 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <p>The <b>Brush kind</b> dropdown, beside the Tool dropdown, chooses what the Brush lays: <b>Particle</b> lays matter from the Particle Bank, as always; <b>Atmos</b> lays <i>condition</i>, never matter. Painting Atmos changes no particle count in any view; it writes into the field inside the ring, and the field's own rules carry it from there. The ring changes its dress for Atmos work: a soft field ring, wide and faint, because what you are painting is weather, not stuff. Each view keeps its own Atmos set, listed in the Atmos brush dropdown: Quantum works Field, Charge, Excitation, and Vacuum; Atomic works Heat, Cold, Ionization, and Pressure; Molecular works Catalysis, which widens the bonding window through the reaction rules, and Solvent Mist, which stirs atoms into mixing; Cellular works Warm and Cold Currents, Nutrient Bloom, and a Toxin Wash that clears poison over time; Macro works the weather itself, Warm Front, Cold Snap, Rain Seeding, Gust Front, a Pressure Dome that calms the sky it covers, and Ionized Air that calls the lightning down; Planetary works Solar Wind, a Magnetosphere Shield painted onto a world, and Atmosphere Work, which walks a world's atmosphere gently back toward its natural balance.</p>
       <p>Do not confuse Macro's <b>Gust Front</b> with the Tool Bank's <b>Gust</b> tool. The Gust tool moves matter directly: it shoves the bodies in the ring, now, with your drag's own force. A Gust Front moves no body at all; it lays a pressure pulse into the field, and the <i>wind</i> does the moving afterward, on the field's schedule, for as long as the pressure lasts. One is a hand, the other is weather.</p>
       <p>Conditions want to be seen: Macro's overlay set gains a Field overlay that tints the air by pressure and warmth, Cellular gains a Currents overlay that streaks the medium's drift, and a shielded world names its shield on its planet card for as long as the charge holds. In Story, Atmos brushes are simply part of each view, like every other feature; and note the one thing they can never do: Heat and Cold in Macro move the LOCAL field temperature only. The system Sol is the star's, and in Story the star answers to no brush.</p>
+      </div>
+      <div class="manual-section" data-manual="isolate" hidden>
+      <h3>Isolate</h3>
+      <p>Sometimes an experiment needs a wall. In the Quantum, Atomic, Molecular, and Cellular views, the <b>Isolate</b> toggle in the controls raises borders: closed shapes, a circle, a square, a triangle, or an octagon, dropped into the view from the Shape dropdown and the Add button. While the toggle is on, nothing crosses a border in either direction: particles inside bounce off the wall from within, particles outside bounce off it from without, and a body pressing the wall makes it glow where it presses. Toggle Isolate off and the borders vanish and everything flows as it did; toggle it back on and your borders stand exactly where you left them. Each view keeps its own set.</p>
+      <p>The <b>Isolation Bank</b> (its button stands beside the toggle) lists the current view's isolations: rename one in place, change its Atmos mode, jump to it with Locate, or delete it (the delete arms first, then confirms, the way the game always asks twice). In the world itself, click a border to select that isolation, drag its center handle to move it, and drag the handle on its edge to resize it. The bank and the world edit the same record, and the record rides the scene: leave the view and return, and the isolations are where you left them.</p>
+      <p>Each isolation carries an <b>Atmos mode</b>, a dropdown in its bank row. <b>Environment</b> means the condition field flows across the border as if the wall were not there; only matter is contained. <b>Calibrated</b> seals the field at the border: the moment you choose it, the isolation snapshots the field inside it as its calibration, and from then on the interior is held at that calibration while the world outside changes around it. Paint Atmos brushes inside a calibrated isolation and the calibration updates to what you painted, so calibrating is just painting inside the shape. Two pockets of different weather can sit side by side, each keeping its own sky.</p>
       </div>
       <div class="manual-section" data-manual="sound" hidden>
       <h3>Sound</h3>
@@ -921,7 +940,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.30.0-polish1",
+    version: "1.31.0-isolate1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -935,6 +954,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.30.0-polish1"></script>
+<script src="game.js?v=1.31.0-isolate1"></script>
 </body>
 </html>

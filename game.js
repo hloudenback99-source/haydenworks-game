@@ -1499,6 +1499,15 @@ let possession = null, selectedEntity = null;
 let cellMeta = freshCellMeta();
 let cellPointer = null, cellSeq = 1;
 let scenes = { quantum: null, particle: null, molecular: null, cellular: null, macro: null };
+/* Isolations (v32): per-view border records and toggle
+   state for the four stage views, declared with the scene
+   state because saveScene/loadScene carry them in the same
+   stash. The Isolate module itself lives near the end of
+   the file with the Atmos engine it walls. */
+const ISO_VIEWS = ["quantum", "particle", "molecular", "cellular"];
+let isoByView = { quantum: [], particle: [], molecular: [], cellular: [] };
+let isoOnByView = { quantum: false, particle: false, molecular: false, cellular: false };
+let isoSelId = null, isoSelView = null;
 /* The condition fields (v28): the active view's field, swapped
    with its scene, and the Planetary system field. Declared here,
    early, because the boot restores touch them; the field engine
@@ -1514,10 +1523,10 @@ function currentItem() {
 }
 function setBrushForTest(v, id) { brush[v] = id; }
 function saveScene() {
-  if (view === "quantum") scenes.quantum = { qparts, flashes, field: condField };
-  else if (view === "particle") scenes.particle = { particles, holes, flashes, field: condField };
-  else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol, field: condField };
-  else if (view === "cellular") scenes.cellular = { cells, cellFood, cellToxins, cellMeta, flashes, field: condField };
+  if (view === "quantum") scenes.quantum = { qparts, flashes, field: condField, iso: isoByView.quantum, isoOn: isoOnByView.quantum };
+  else if (view === "particle") scenes.particle = { particles, holes, flashes, field: condField, iso: isoByView.particle, isoOn: isoOnByView.particle };
+  else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol, field: condField, iso: isoByView.molecular, isoOn: isoOnByView.molecular };
+  else if (view === "cellular") scenes.cellular = { cells, cellFood, cellToxins, cellMeta, flashes, field: condField, iso: isoByView.cellular, isoOn: isoOnByView.cellular };
   else if (view === "planetary") { /* the space scene derives from planets state; nothing to stash */ }
   else if (view === "accelerator") { /* the ring keeps no scene (v17) */ }
   else if (view === "workshop") { /* the bench keeps its own session (v18) */ }
@@ -1528,6 +1537,14 @@ function loadScene(v) {
   if (v === "planetary") { condField = systemField; return true; }   // derived from planets state; never seeds an opening scene
   const s = scenes[v];
   condField = s && s.field ? s.field : null;
+  // Isolations (v32) ride the same stash: the four stage
+  // views restore their borders and toggle from the record;
+  // every other view simply has none to restore.
+  if (ISO_VIEWS.includes(v)) {
+    isoByView[v] = s && Array.isArray(s.iso) ? s.iso : [];
+    isoOnByView[v] = !!(s && s.isoOn);
+    if (isoSelView !== v) { isoSelId = null; isoSelView = v; }
+  }
   if (v === "quantum") { qparts = s ? s.qparts : []; flashes = s ? s.flashes : []; }
   else if (v === "particle") { particles = s ? s.particles : []; holes = s ? s.holes : []; flashes = s ? s.flashes : []; resetQPTransient(); }
   else if (v === "molecular") { atoms = s ? s.atoms : []; bonds = s ? s.bonds : []; flashes = s ? s.flashes : []; countedMol = s ? s.countedMol : new Set(); }
@@ -2413,9 +2430,11 @@ function stepParticle(dt) {
       const s = Math.hypot(p.vx, p.vy) || 1; p.vx = p.vx / s * 3.2; p.vy = p.vy / s * 3.2;
       if (Math.random() < 0.002) dead.add(i);
     }
+    const ppx = p.x, ppy = p.y;
     p.x += p.vx * dt * ts * 1.6; p.y += p.vy * dt * ts * 1.6;
     if (p.x < p.r) { p.x = p.r; p.vx = Math.abs(p.vx); } if (p.x > W - p.r) { p.x = W - p.r; p.vx = -Math.abs(p.vx); }
     if (p.y < p.r) { p.y = p.r; p.vy = Math.abs(p.vy); } if (p.y > H - p.r) { p.y = H - p.r; p.vy = -Math.abs(p.vy); }
+    isoContainBody(p, p.r, ppx, ppy);
     if (performance.now() - p.born > 60000) unlock("survivor");
   }
   if (dead.size) particles = particles.filter((_, i) => !dead.has(i));
@@ -2823,9 +2842,11 @@ function stepMolecular(dt) {
     const flw = fieldFlowAt(a.x, a.y);
     a.vx += flw.x * 0.003 * dt; a.vy += flw.y * 0.003 * dt;
     a.vx *= 0.996; a.vy *= 0.996;
+    const apx = a.x, apy = a.y;
     a.x += a.vx * dt * ts * 1.6; a.y += a.vy * dt * ts * 1.6;
     if (a.x < a.r) { a.x = a.r; a.vx = Math.abs(a.vx); } if (a.x > W - a.r) { a.x = W - a.r; a.vx = -Math.abs(a.vx); }
     if (a.y < a.r) { a.y = a.r; a.vy = Math.abs(a.vy); } if (a.y > H - a.r) { a.y = H - a.r; a.vy = -Math.abs(a.vy); }
+    isoContainBody(a, a.r, apx, apy);
   }
   if ((frame % 18) === 0) detectAndCount();
 }
@@ -10991,9 +11012,11 @@ function stepQuantum(dt) {
       const damp = e.kind === "product" ? 0.998 : 0.996;
       e.vx *= damp; e.vy *= damp;
     }
+    const qpx = e.x, qpy = e.y;
     e.x += e.vx * dt * ts * 1.6; e.y += e.vy * dt * ts * 1.6;
     if (e.x < e.r) { e.x = e.r; e.vx = Math.abs(e.vx); } if (e.x > W - e.r) { e.x = W - e.r; e.vx = -Math.abs(e.vx); }
     if (e.y < e.r) { e.y = e.r; e.vy = Math.abs(e.vy); } if (e.y > H - e.r) { e.y = H - e.r; e.vy = -Math.abs(e.vy); }
+    isoContainBody(e, e.r, qpx, qpy);
   }
   let guard = 0, plan = null;
   while (guard++ < 4 && (plan = findCombine(qparts))) {
@@ -11042,6 +11065,7 @@ function drawQuantum() {
     }
   }
   drawAtmosFX("quantum");
+  drawIsolations();
   drawOverlayPass("quantum");
   endCamera();
 }
@@ -11112,6 +11136,7 @@ function drawParticle() {
     }
   }
   drawAtmosFX("particle");
+  drawIsolations();
   drawOverlayPass("particle");
   endCamera();
 }
@@ -11157,6 +11182,7 @@ function drawMolecular() {
   }
   ctx.textAlign = "left";
   drawAtmosFX("molecular");
+  drawIsolations();
   drawOverlayPass("molecular");
   endCamera();
 }
@@ -12180,6 +12206,17 @@ canvas.addEventListener("pointerdown", e => {
   // plane loops, so its x wraps into the world.
   const p = screenToWorld(pos(e), view);
   if (view === "macro") p.x = wrapWorldX(p.x);
+  // Isolations (v32): with the Isolate toggle on, a press on
+  // an isolation's handles works the border before any tool
+  // sees the press: the center handle moves it, the edge
+  // handle resizes it, with any tool in hand (the handles
+  // are furniture, like the bank). A press on the border
+  // outline itself selects, and only under Navigate, so
+  // painting along a border never trips over selection.
+  if (typeof isoPointerDown === "function" && isoPointerDown(p, e)) {
+    canvas.setPointerCapture(e.pointerId);
+    return;
+  }
   // Console selection (v24, widening v22): with the Navigate
   // tool, a press that lands on an entity selects it in EVERY
   // view (pickConsoleAt covers the old possession kinds first,
@@ -12386,6 +12423,7 @@ canvas.addEventListener("pointermove", e => {
     if (Math.abs(p.x - drag.last.x) > ww / 2) p.x += drag.last.x > p.x ? ww : -ww;
   }
   drag.vx = (p.x - drag.last.x) / dtm * 16; drag.vy = (p.y - drag.last.y) / dtm * 16;
+  if (drag.mode === "iso-move" || drag.mode === "iso-resize") { isoDragMove(drag, p); drag.last = p; drag.t = now; return; }
   if (view === "cellular" && drag.mode !== "pan" && drag.mode !== "atmos") cellPointer = { x: p.x, y: p.y };
   // Drake (v14): in Planetary view every press-drag also works
   // the sky: it scrubs the anomalies it crosses, and a fast pass
@@ -12420,6 +12458,7 @@ canvas.addEventListener("pointerup", e => {
   if (drag.mode === "pan") { panFling(view, drag.vx, drag.vy); }
   if (drag.mode === "grab") grabFling(drag.last, drag.vx, drag.vy);
   if (drag.mode === "grab-seed") planetaryGrabRelease(drag);
+  if (drag.mode === "iso-move" || drag.mode === "iso-resize") renderIsoBank();
   if (view === "cellular") cellPointer = null;
   if (drag.mode === "seed" && drag.seedId && drag.seedStart) {
     const dx = drag.last.x - drag.seedStart.x, dy = drag.last.y - drag.seedStart.y;
@@ -12694,6 +12733,7 @@ function switchView(v, silent) {
   syncDensityUI();
   if (typeof syncToolUI === "function") syncToolUI();
   if (typeof syncCellUI === "function") syncCellUI();
+  if (typeof syncIsolateUI === "function") syncIsolateUI();
   buildBankCats(); updateReadout(); closeBank();
   if (!had) seedOpeningScene(v);
   if (v === "molecular") detectAndCount();
@@ -18483,11 +18523,14 @@ function stepCellular(dt) {
   for (const f of cellFood) {
     const fl = cellFlowAt(f.x, f.y);
     f.vx = f.vx * 0.96 + fl.x * 2.2; f.vy = f.vy * 0.96 + fl.y * 2.2;
+    const fpx = f.x, fpy = f.y;
     f.x += f.vx * dt; f.y += f.vy * dt;
     wrapCellPoint(f);
+    isoContainBody(f, f.r || 2, fpx, fpy);
   }
   for (const t of cellToxins) {
     const fl = cellFlowAt(t.x, t.y);
+    const tpx = t.x, tpy = t.y;
     t.x += fl.x * 1.4 * dt; t.y += fl.y * 1.4 * dt;
     t.age += dt;
     // Toxin Wash (v28): the field's working channel here is a
@@ -18495,6 +18538,7 @@ function stepCellular(dt) {
     const wash = fieldXAt(t.x, t.y);
     if (wash > 0.05) { t.strength -= wash * 0.006 * dt; t.r = Math.max(6, t.r - wash * 0.012 * dt); }
     wrapCellPoint(t);
+    isoContainBody(t, Math.max(4, (t.r || 10) * 0.5), tpx, tpy);
   }
   cellToxins = cellToxins.filter(t => t.age < 5400 && t.strength > 0.12);
   // Death is final for the cell (v23): nothing buds in its
@@ -18505,6 +18549,9 @@ function stepCellular(dt) {
   // tick's standing release-on-death).
   for (const c of [...cells]) stepOneCell(c, dt);
   stepCellPairs(dt);
+  // Isolations (v32): cells answer the borders as whole
+  // bodies, membrane and all, after the pair pass settles.
+  if (isoOnByView.cellular && isoByView.cellular.length) for (const c of cells) isoContainCell(c);
   for (const c of [...cells]) if (c.health <= 0 || c.mass < CELL_RULES.minMass) killCell(c);
 }
 /* Test and editor steering: hold a destination for the cell
@@ -19109,6 +19156,7 @@ function drawCellular() {
   for (const c of cells) drawCell(c);
   drawFlashes();
   drawAtmosFX("cellular");
+  drawIsolations();
   drawOverlayPass("cellular");
   endCamera();
 }
@@ -19349,6 +19397,7 @@ document.addEventListener("keyup", e => {
 });
 syncToolUI();
 syncCellUI();
+if (typeof syncIsolateUI === "function") syncIsolateUI();
 
 
 /* ============================================================
@@ -23301,27 +23350,95 @@ function texVariantAt(matId, wx, wy) {
    A coarse field over the view's draw space. Bright things
    deposit; the field decays (faster underground in Macro,
    where the ground drinks light); once per frame the field
-   is drawn back as soft warm cells under the camera. Bloom
-   is a quarter-resolution sprite pass composited additively
-   over the same space. Classic turns both off, and the
-   procedural glows in the draw code carry the look alone. */
-const LIGHT = { cell: 24, cols: 0, rows: 0, data: null, max: 0 };
+   is drawn back under the camera. Bloom is a
+   quarter-resolution sprite pass composited additively over
+   the same space. Classic turns both off, and the
+   procedural glows in the draw code carry the look alone.
+
+   DYNAMIC LIGHTING (v32): the field carries COLOR now, not
+   just intensity: every deposit records its tint, and the
+   per-cell accumulators keep the intensity-weighted hue of
+   everything that has shone there. The draw no longer fills
+   grid cells with one flat warm color (the "large colored
+   pixels" Hayden rejected): the field is written into a
+   small offscreen buffer at grid resolution and drawn back
+   scaled up with smoothing on, so light melts into gradients
+   with no visible blocks, and strong emitters add a radial
+   glow pass in their own color. The light also LIVES:
+   emitters pulse and flicker on a per-position phase
+   (plasma and photons shimmer fast, lightning swells and
+   decays smoothly through the field's own decay, the star
+   breathes slowly). The animation is presentation only: the
+   field values stay authoritative, and the render samples
+   them through the flicker, never the other way round.
+   Quality law: HD is full color with the glow pass;
+   Balanced is the same smooth melt in a single warm hue
+   with no glow pass; Classic is dark, as it always was.
+   The old block renderer survives behind LIGHT.legacyBlocks
+   for the suite's smoothness comparison, and for nothing
+   else. */
+const LIGHT = { cell: 24, cols: 0, rows: 0, data: null, r: null, g: null, b: null, max: 0,
+                emitters: new Map(), buf: null, pix: null, legacyBlocks: false };
+const LIGHT_WARM = "#ffc482";
 function lightWorldW() { return (view === "macro" && typeof macroWorldW === "function") ? Math.max(W, macroWorldW()) : W; }
 function lightEnsure() {
   const cell = effectiveQuality().lightCell;
   const cols = Math.ceil(lightWorldW() / cell) + 1, rows = Math.ceil(H / cell) + 1;
   if (!LIGHT.data || LIGHT.cols !== cols || LIGHT.rows !== rows || LIGHT.cell !== cell) {
     LIGHT.cell = cell; LIGHT.cols = cols; LIGHT.rows = rows;
-    LIGHT.data = new Float32Array(cols * rows); LIGHT.max = 0;
+    LIGHT.data = new Float32Array(cols * rows);
+    LIGHT.r = new Float32Array(cols * rows); LIGHT.g = new Float32Array(cols * rows); LIGHT.b = new Float32Array(cols * rows);
+    LIGHT.buf = new Uint8ClampedArray(cols * rows * 4);
+    LIGHT.max = 0;
   }
 }
-function lightDeposit(x, y, amt) {
+/* Deposit light of a color. The accumulators store
+   intensity-weighted color sums, so a cell's hue is the
+   average of what shone there, weighted by how hard. */
+function lightDeposit(x, y, amt, color) {
   if (!LIGHT.data) lightEnsure();
   const cx = Math.floor(x / LIGHT.cell), cy = Math.floor(y / LIGHT.cell);
   if (cx < 0 || cy < 0 || cx >= LIGHT.cols || cy >= LIGHT.rows) return;
   const i = cy * LIGHT.cols + cx;
+  const rgb = hexRgb(color || LIGHT_WARM);
   LIGHT.data[i] = Math.min(3, LIGHT.data[i] + amt);
+  LIGHT.r[i] += amt * rgb[0] / 255; LIGHT.g[i] += amt * rgb[1] / 255; LIGHT.b[i] += amt * rgb[2] / 255;
   if (LIGHT.data[i] > LIGHT.max) LIGHT.max = LIGHT.data[i];
+}
+/* The hue a cell has accumulated, normalized by its light. */
+function lightCellColorAt(x, y) {
+  if (!LIGHT.data) return { r: 0, g: 0, b: 0, v: 0 };
+  const cx = Math.floor(x / LIGHT.cell), cy = Math.floor(y / LIGHT.cell);
+  if (cx < 0 || cy < 0 || cx >= LIGHT.cols || cy >= LIGHT.rows) return { r: 0, g: 0, b: 0, v: 0 };
+  const i = cy * LIGHT.cols + cx, v = LIGHT.data[i];
+  if (v <= 0.001) return { r: 0, g: 0, b: 0, v: 0 };
+  return { r: LIGHT.r[i] / v, g: LIGHT.g[i] / v, b: LIGHT.b[i] / v, v };
+}
+/* The living part: a flicker multiplier for light rendered
+   at a world point at a moment. The phase comes from a
+   stable hash of the position, so an emitter shimmers in
+   place; the rate picks the family (fast shimmer for plasma
+   and photons, a slow breath for the star). Presentation
+   only: the field underneath never reads this. */
+function lightPhaseAt(x, y) { return hash01("flick:" + Math.round(x / 8) + ":" + Math.round(y / 8)); }
+function lightFlickerAt(x, y, tMs, slow) {
+  const ph = lightPhaseAt(x, y) * 39.0;
+  if (slow) return 0.90 + 0.10 * Math.sin(tMs * 0.00045 + ph);
+  return 0.84 + 0.10 * Math.sin(tMs * 0.011 + ph) + 0.06 * Math.sin(tMs * 0.031 + ph * 1.7);
+}
+/* Emitters: the strong, named sources the glow pass draws.
+   texGlow and the frame step register them; they decay with
+   the field and are capped, weakest first out. */
+function lightEmitterUpsert(x, y, r, color, strength, slow) {
+  const key = Math.round(x / 8) + ":" + Math.round(y / 8);
+  const cur = LIGHT.emitters.get(key);
+  if (cur) { cur.strength = Math.max(cur.strength * 0.6, strength); cur.r = Math.max(cur.r, r); cur.color = color; cur.slow = !!slow; }
+  else LIGHT.emitters.set(key, { x, y, r, color, strength, slow: !!slow, phase: lightPhaseAt(x, y) });
+  if (LIGHT.emitters.size > 220) {
+    let weakKey = null, weak = Infinity;
+    for (const [k, e] of LIGHT.emitters) if (e.strength < weak) { weak = e.strength; weakKey = k; }
+    if (weakKey !== null) LIGHT.emitters.delete(weakKey);
+  }
 }
 function lightAt(x, y) {
   if (!LIGHT.data) return 0;
@@ -23332,45 +23449,172 @@ function lightAt(x, y) {
 function lightStepFrame() {
   const q = effectiveQuality();
   lightEnsure();
-  if (q.light === 0) { LIGHT.data.fill(0); LIGHT.max = 0; return; }
+  if (q.light === 0) { LIGHT.data.fill(0); LIGHT.r.fill(0); LIGHT.g.fill(0); LIGHT.b.fill(0); LIGHT.max = 0; LIGHT.emitters.clear(); return; }
   const groundFn = (view === "macro" && typeof groundYAt === "function") ? groundYAt : null;
   let max = 0;
   for (let cy = 0; cy < LIGHT.rows; cy++) {
     for (let cx = 0; cx < LIGHT.cols; cx++) {
       const i = cy * LIGHT.cols + cx;
       let v = LIGHT.data[i];
-      if (v <= 0.002) { LIGHT.data[i] = 0; continue; }
+      if (v <= 0.002) { LIGHT.data[i] = 0; LIGHT.r[i] = 0; LIGHT.g[i] = 0; LIGHT.b[i] = 0; continue; }
       let d = 0.90;
       if (groundFn && cy * LIGHT.cell > groundFn(cx * LIGHT.cell)) d = 0.55;
       v *= d;
       LIGHT.data[i] = v;
+      LIGHT.r[i] *= d; LIGHT.g[i] *= d; LIGHT.b[i] *= d;
       if (v > max) max = v;
     }
   }
   LIGHT.max = max;
+  // Emitters fade with the field; a source that stops
+  // shining leaves the glow pass within a second or so.
+  for (const [k, e] of LIGHT.emitters) {
+    e.strength *= 0.94;
+    if (e.strength < 0.05) LIGHT.emitters.delete(k);
+  }
   if (view === "macro" && typeof bodies !== "undefined") {
-    for (const b of bodies) if (b.plasma) lightDeposit(b.x, b.y, 0.55);
+    for (const b of bodies) if (b.plasma) {
+      lightDeposit(b.x, b.y, 0.55, b.color);
+      lightEmitterUpsert(b.x, b.y, (b.r || 4) * 3, b.color || "#ffb36b", 0.55, false);
+    }
   }
   if ((view === "particle" || view === "quantum") && typeof particles !== "undefined") {
-    for (const p of particles) if (p.type === "photon" || p.type === "antimatter") lightDeposit(p.x, p.y, 0.30);
+    for (const p of particles) if (p.type === "photon" || p.type === "antimatter") {
+      lightDeposit(p.x, p.y, 0.30, p.color);
+      lightEmitterUpsert(p.x, p.y, (p.r || 3) * 3, p.color || "#ffe9a8", 0.4, false);
+    }
   }
-  if (view === "planetary") lightDeposit(W / 2, H / 2, 0.8);
+  if (view === "planetary") {
+    lightDeposit(W / 2, H / 2, 0.8, "#ffd9a0");
+    lightEmitterUpsert(W / 2, H / 2, 120, "#ffd9a0", 0.8, true);
+  }
   if (view === "macro" && typeof weather !== "undefined" && weather && weather.flashT > 0 && typeof weather.lastBoltX === "number") {
-    lightDeposit(weather.lastBoltX, 60, 1.1);
+    // Lightning (v32): the flash deposits hard and the
+    // field's own decay carries it down smoothly, frame by
+    // frame, instead of the old stepped cell shades.
+    lightDeposit(weather.lastBoltX, 60, 1.1, "#cfe8ff");
+    lightEmitterUpsert(weather.lastBoltX, 60, 90, "#cfe8ff", 1.0, false);
   }
+}
+/* The rendered light at a world point, as the two
+   renderers present it. lightSampleBlock is what the old
+   renderer showed: the raw cell value, flat across the
+   cell, stepping at every border. lightSampleSmooth is
+   what the new one shows: the same field bilinearly melted
+   between cell centers and read through the flicker, which
+   is what the smoothed drawImage draw produces on screen.
+   The suite measures both on the same deposit. */
+function lightSampleBlock(x, y) { return lightAt(x, y); }
+function lightSampleSmooth(x, y, tMs) {
+  const q = effectiveQuality();
+  if (q.light === 0 || !LIGHT.data) return 0;
+  const fx = x / LIGHT.cell - 0.5, fy = y / LIGHT.cell - 0.5;
+  const x0 = Math.floor(fx), y0 = Math.floor(fy);
+  const tx = fx - x0, ty = fy - y0;
+  const at = (cx, cy) => {
+    if (cx < 0 || cy < 0 || cx >= LIGHT.cols || cy >= LIGHT.rows) return 0;
+    return LIGHT.data[cy * LIGHT.cols + cx];
+  };
+  const v = (at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) +
+            (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty;
+  return v * lightFlickerAt(x, y, tMs == null ? performance.now() : tMs, false);
+}
+/* Fill the CPU pixel buffer from the field: per-cell hue
+   from the accumulators, alpha from the flickered value.
+   Balanced renders the same values in the one warm hue. */
+function lightFillBuffer(tMs) {
+  if (!LIGHT.buf) return LIGHT.buf;
+  const q = effectiveQuality();
+  const warm = q.light === 2 ? hexRgb(LIGHT_WARM) : null;
+  const now = tMs == null ? performance.now() : tMs;
+  for (let cy = 0; cy < LIGHT.rows; cy++) {
+    for (let cx = 0; cx < LIGHT.cols; cx++) {
+      const i = cy * LIGHT.cols + cx, o = i * 4, v0 = LIGHT.data[i];
+      if (v0 < 0.02) { LIGHT.buf[o + 3] = 0; continue; }
+      const wx = (cx + 0.5) * LIGHT.cell, wy = (cy + 0.5) * LIGHT.cell;
+      const v = v0 * lightFlickerAt(wx, wy, now, false);
+      let r, g, b;
+      if (warm) { r = warm[0]; g = warm[1]; b = warm[2]; }
+      else if (v0 > 0.001) { r = LIGHT.r[i] / v0 * 255; g = LIGHT.g[i] / v0 * 255; b = LIGHT.b[i] / v0 * 255; }
+      else { r = 255; g = 196; b = 130; }
+      LIGHT.buf[o] = r; LIGHT.buf[o + 1] = g; LIGHT.buf[o + 2] = b;
+      LIGHT.buf[o + 3] = Math.min(215, v * 118);
+    }
+  }
+  return LIGHT.buf;
+}
+/* One pixel of the rendered buffer at a world point, for
+   the suite: {r, g, b, a} as the last draw wrote them. */
+function lightBufAt(x, y) {
+  if (!LIGHT.buf) return { r: 0, g: 0, b: 0, a: 0 };
+  const cx = Math.floor(x / LIGHT.cell), cy = Math.floor(y / LIGHT.cell);
+  if (cx < 0 || cy < 0 || cx >= LIGHT.cols || cy >= LIGHT.rows) return { r: 0, g: 0, b: 0, a: 0 };
+  const o = (cy * LIGHT.cols + cx) * 4;
+  return { r: LIGHT.buf[o], g: LIGHT.buf[o + 1], b: LIGHT.buf[o + 2], a: LIGHT.buf[o + 3] };
 }
 function texDrawLightField() {
   const q = effectiveQuality();
-  if (q.light === 0 || !LIGHT.data || LIGHT.max < 0.04) return;
+  if (q.light === 0 || !LIGHT.data) { if (LIGHT.buf) LIGHT.buf.fill(0); return; }
+  const now = performance.now();
+  lightFillBuffer(now);
+  if (LIGHT.max < 0.04 && !LIGHT.emitters.size) return;
   beginCamera(view);
   ctx.save();
-  ctx.fillStyle = "#ffc482";
-  for (let cy = 0; cy < LIGHT.rows; cy++) {
-    for (let cx = 0; cx < LIGHT.cols; cx++) {
-      const v = LIGHT.data[cy * LIGHT.cols + cx];
-      if (v < 0.04) continue;
-      ctx.globalAlpha = Math.min(0.30, v * 0.18);
-      ctx.fillRect(cx * LIGHT.cell, cy * LIGHT.cell, LIGHT.cell, LIGHT.cell);
+  if (LIGHT.legacyBlocks) {
+    // The retired renderer, kept only so the suite can
+    // measure what the game no longer does.
+    ctx.fillStyle = "#ffc482";
+    for (let cy = 0; cy < LIGHT.rows; cy++) {
+      for (let cx = 0; cx < LIGHT.cols; cx++) {
+        const v = LIGHT.data[cy * LIGHT.cols + cx];
+        if (v < 0.04) continue;
+        ctx.globalAlpha = Math.min(0.30, v * 0.18);
+        ctx.fillRect(cx * LIGHT.cell, cy * LIGHT.cell, LIGHT.cell, LIGHT.cell);
+      }
+    }
+    ctx.restore();
+    endCamera();
+    return;
+  }
+  if (texCanvasOK()) {
+    // The melt: the grid-resolution buffer drawn back at
+    // full size with smoothing on, composited additively.
+    // Cell borders dissolve into gradients; nothing on
+    // screen is a flat block of light anymore.
+    try {
+      if (!LIGHT.pix || LIGHT.pix.canvas.width !== LIGHT.cols || LIGHT.pix.canvas.height !== LIGHT.rows) {
+        const cv = document.createElement("canvas");
+        cv.width = LIGHT.cols; cv.height = LIGHT.rows;
+        LIGHT.pix = { canvas: cv, ctx: cv.getContext("2d"), img: null };
+        LIGHT.pix.img = LIGHT.pix.ctx && typeof LIGHT.pix.ctx.createImageData === "function"
+          ? LIGHT.pix.ctx.createImageData(LIGHT.cols, LIGHT.rows) : null;
+      }
+      const px = LIGHT.pix;
+      if (px.ctx && px.img && typeof px.ctx.putImageData === "function") {
+        px.img.data.set(LIGHT.buf);
+        px.ctx.putImageData(px.img, 0, 0);
+        if ("imageSmoothingEnabled" in ctx) ctx.imageSmoothingEnabled = true;
+        ctx.globalCompositeOperation = "lighter";
+        ctx.drawImage(px.canvas, 0, 0, LIGHT.cols * LIGHT.cell, LIGHT.rows * LIGHT.cell);
+      }
+    } catch (e) { /* a failed light pass costs the glow, never the frame */ }
+  }
+  // The glow pass (HD only): strong emitters bloom in
+  // their own color, breathing on their own phase.
+  if (q.rung === "hd" && typeof ctx.createRadialGradient === "function") {
+    ctx.globalCompositeOperation = "lighter";
+    for (const e of LIGHT.emitters.values()) {
+      if (e.strength < 0.5) continue;
+      const fl = lightFlickerAt(e.x, e.y, now, e.slow);
+      const rad = e.r * (2.0 + 0.5 * fl) * Math.min(1.6, 0.7 + e.strength * 0.5);
+      if (!(rad > 2)) continue;
+      const gr = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, rad);
+      const rgb = hexRgb(e.color || LIGHT_WARM);
+      const a0 = Math.min(0.5, 0.16 * e.strength * fl + 0.08);
+      gr.addColorStop(0, "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + a0.toFixed(3) + ")");
+      gr.addColorStop(1, "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + ",0)");
+      ctx.fillStyle = gr;
+      ctx.beginPath(); ctx.arc(e.x, e.y, rad, 0, 6.29); ctx.fill();
     }
   }
   ctx.restore();
@@ -23411,13 +23655,16 @@ function texBloomFlush() {
   BLOOM.on = false;
 }
 /* One call for every bright thing in the world: deposit
-   into the light field and feed the bloom pass. Classic
-   quality makes it a no-op by design. */
+   into the light field IN ITS OWN COLOR (v32), register it
+   as an emitter for the glow pass, and feed the bloom pass.
+   Classic quality makes it a no-op by design. */
 function texGlow(x, y, r, color, strength) {
   const q = effectiveQuality();
   if (q.rung === "classic") return;
-  lightDeposit(x, y, strength || 0.4);
-  texBloomSprite(x, y, r, color, Math.min(0.5, 0.16 + (strength || 0.4) * 0.3));
+  const s = strength || 0.4;
+  lightDeposit(x, y, s, color);
+  lightEmitterUpsert(x, y, r || 10, color || LIGHT_WARM, s, false);
+  texBloomSprite(x, y, r, color, Math.min(0.5, 0.16 + s * 0.3));
 }
 
 /* ---------- Workstream C: the elevated orrery ----------
@@ -25571,6 +25818,16 @@ function stepField(f, dt) {
     vy[i] = f.wy[i] - (f.p[yp * w + gx] - f.p[ym * w + gx]) / ((yp === ym ? 1 : 2) * cell) * FIELD_RULES.flowK;
   }
   const src = { p: f.p.slice(), t: f.t.slice(), q: f.q.slice(), m: f.m.slice(), x: f.x.slice() };
+  /* Isolation walls (v32): when the field being stepped is
+     a stage scene's field with calibrated isolations up,
+     the Stam step treats the borders as walls: diffusion
+     does not exchange across them, advection does not carry
+     across them, and afterward each calibrated interior is
+     driven back toward its calibration snapshot. The hook
+     lives in the Isolate module; every other field (Macro,
+     the system field, any field with the toggle off) steps
+     exactly as it always has. */
+  const isoW = (typeof isoFieldWalls === "function") ? isoFieldWalls(f) : null;
   const sampleSrc = (arr, fx, fy) => {
     if (f.wrapX) fx = ((fx % w) + w) % w;
     fx = Math.max(0, Math.min(w - 1.001, fx)); fy = Math.max(0, Math.min(h - 1.001, fy));
@@ -25585,16 +25842,53 @@ function stepField(f, dt) {
       const i = gy * w + gx;
       // Advect: trace the cell center back along the velocity.
       let v = sampleSrc(sarr, gx - vx[i] * step / cell, gy - vy[i] * step / cell);
+      if (isoW) {
+        // No carriage across a wall: if the traced-back
+        // source sits on the other side of a calibrated
+        // border, the cell keeps its own value instead.
+        const bx = gx - vx[i] * step / cell, by = gy - vy[i] * step / cell;
+        const bcx = Math.max(0, Math.min(w - 1, Math.round(bx))), bcy = Math.max(0, Math.min(h - 1, Math.round(by)));
+        if (!!isoW.inside[i] !== !!isoW.inside[bcy * w + bcx]) v = sarr[i];
+      }
       // Diffuse: lean toward the neighbor mean.
       const xm = f.wrapX ? (gx - 1 + w) % w : Math.max(0, gx - 1), xp = f.wrapX ? (gx + 1) % w : Math.min(w - 1, gx + 1);
       const ym = Math.max(0, gy - 1), yp = Math.min(h - 1, gy + 1);
-      const mean = (sarr[gy * w + xm] + sarr[gy * w + xp] + sarr[ym * w + gx] + sarr[yp * w + gx]) * 0.25;
+      let mean;
+      if (isoW) {
+        // Walled pairs do not exchange: a neighbor across a
+        // calibrated border contributes this cell's own
+        // value to its mean, which is no exchange at all.
+        const inw = !!isoW.inside[i];
+        const n0 = sarr[gy * w + xm], n1 = sarr[gy * w + xp], n2 = sarr[ym * w + gx], n3 = sarr[yp * w + gx];
+        mean = ((!!isoW.inside[gy * w + xm] === inw ? n0 : sarr[i]) +
+                (!!isoW.inside[gy * w + xp] === inw ? n1 : sarr[i]) +
+                (!!isoW.inside[ym * w + gx] === inw ? n2 : sarr[i]) +
+                (!!isoW.inside[yp * w + gx] === inw ? n3 : sarr[i])) * 0.25;
+      } else {
+        mean = (sarr[gy * w + xm] + sarr[gy * w + xp] + sarr[ym * w + gx] + sarr[yp * w + gx]) * 0.25;
+      }
       v += (mean - v) * FIELD_RULES.diffuse;
       v *= dec;
       if (!isFinite(v)) v = 0;
       // Pressure, temperature, and charge are signed offsets
       // from ambient; moisture and the working channel floor at 0.
       arr[i] = Math.max((ch === "m" || ch === "x") ? 0 : -cl, Math.min(cl, v));
+    }
+  }
+  if (isoW) {
+    // Calibration drive: each calibrated interior leans
+    // back toward its snapshot, every step, wind included.
+    // Painting inside it rewrites the snapshot (the Isolate
+    // module's paint hook), so this holds a painted pocket
+    // at what was painted, not at what was there before.
+    for (const rec of isoW.list) {
+      const cal = rec.cal, cellsIn = rec.cells;
+      for (let k = 0; k < cellsIn.length; k++) {
+        const i = cellsIn[k];
+        for (const ch of FIELD_CHANNELS) f[ch][i] += (cal[ch] - f[ch][i]) * ISO_DRIVE;
+        f.wx[i] += (cal.wx - f.wx[i]) * ISO_DRIVE;
+        f.wy[i] += (cal.wy - f.wy[i]) * ISO_DRIVE;
+      }
     }
   }
   // The painted wind itself diffuses a little and decays faster:
@@ -25793,6 +26087,10 @@ function atmosPaintAt(p, dvx, dvy) {
     const dm = Math.hypot(dirx, diry) || 1;
     fieldPaintWindCh(f, p.x, p.y, R, dirx / dm, diry / dm, ATMOS_RULES.windPaint * ATMOS_RULES.paintScale);
   }
+  // Isolate (v32): painting inside a calibrated isolation
+  // rewrites that isolation's calibration to the painted
+  // result, so the pocket holds what you painted into it.
+  if (typeof isoOnAtmosPaint === "function") isoOnAtmosPaint(p);
   return out;
 }
 /* Lightning's target picker (v28): candidate ground around a
@@ -26024,6 +26322,564 @@ for (const v of ATMOS_VIEWS) for (const b of ATMOS_BRUSHES[v]) {
     "In the world: " + b.name + " paints the " + (b.planet ? "world" : "field") + " and drawAtmosFX renders the painted cells as a tint wash in the channel's color with flow-riding motes and its signature accent, alpha scaled by the live channel value, so the effect fades as the condition decays. The brush ring in " + b.color + " marks the stroke itself.",
     "Atmos brush " + b.name + " (" + v + ")");
 }
+
+/* ============================================================
+   v32 (1.31.0-isolate1) FEATURE 1: ISOLATE.
+   Shape borders that seal a pocket of a stage view off from
+   the rest of it: matter contained on both sides of the
+   wall, and (in Calibrated mode) the condition field sealed
+   and held at a snapshot with it. Quantum, Atomic,
+   Molecular, and Cellular only: the four views that carry
+   loose particles and a field of their own. Macro's world
+   is a place, not a stage, and Planetary's field is the
+   system field; neither takes a border.
+
+   The toggle law: isolations exist only while the view's
+   Isolate toggle is on. Off, the borders are neither drawn
+   nor enforced and matter and field flow exactly as they
+   always have; on, the scene's saved borders stand again,
+   in their saved places. Records ride the scene stash
+   (saveScene/loadScene carry iso and isoOn per view), so a
+   view's set survives leaving and returning, and Story's
+   stash swap keeps its own scenes' sets apart.
+
+   Geometry: every shape is a center, a size (the
+   circumradius), and a regular polygon (circle drawn and
+   collided as a true circle, square 4, triangle 3, octagon
+   8). Containment is decided per body per step from the
+   body's own previous position: the side it came from is
+   the side it stays on. A step that crosses the line is
+   put back on its own side at a radius's distance from the
+   wall, with the wall-normal velocity reflected; a step
+   that ends pressed into the wall band is pushed out of
+   the band the same way. Cells answer as whole bodies:
+   their centers are contained and the membrane follows by
+   translation, node velocities reflected with the body's.
+
+   Atmos modes: Environment lets the field flow across the
+   border as if it were not there (matter is still
+   contained). Calibrated walls the field in stepField (no
+   diffusion or advection across the border) and drives the
+   interior back to a calibration snapshot every step: the
+   per-channel mean of the interior at the moment the mode
+   was chosen, rewritten whenever Atmos is painted inside.
+   ============================================================ */
+const ISO_SHAPES = {
+  circle: { name: "Circle", sides: 0 },
+  square: { name: "Square", sides: 4 },
+  triangle: { name: "Triangle", sides: 3 },
+  octagon: { name: "Octagon", sides: 8 }
+};
+const ISO_RULES = { defaultSize: 92, minSize: 26, maxSize: 430, handleReach: 13, borderReach: 8 };
+const ISO_DRIVE = 0.22;
+const ISO_CAL_CHANNELS = ["p", "t", "q", "m", "x", "wx", "wy"];
+let isoSeq = 1, isoDeleteArm = null;
+
+function isoActiveHere(v) {
+  v = v || view;
+  return ISO_VIEWS.includes(v) && !!isoOnByView[v] && isoByView[v].length > 0;
+}
+function isoList(v) { return isoByView[v || view] || []; }
+function isoById(id, v) { return isoList(v).find(r => r.id === id) || null; }
+function isoSelected() { return isoSelId ? isoById(isoSelId) : null; }
+
+/* Vertices of a polygon shape, first vertex pointing up;
+   the circle has none (it is handled exactly). */
+function isoVerts(iso) {
+  const sides = ISO_SHAPES[iso.shape] ? ISO_SHAPES[iso.shape].sides : 0;
+  if (!sides) return null;
+  const out = [];
+  for (let k = 0; k < sides; k++) {
+    const a = -Math.PI / 2 + k * Math.PI * 2 / sides;
+    out.push({ x: iso.x + Math.cos(a) * iso.size, y: iso.y + Math.sin(a) * iso.size });
+  }
+  return out;
+}
+/* The boundary read of a shape at a point: which side the
+   point is on, how far it stands from the wall, the nearest
+   point on the wall, and the wall's outward normal there. */
+function isoBoundary(iso, x, y) {
+  if (iso.shape === "circle") {
+    const dx = x - iso.x, dy = y - iso.y, d = Math.hypot(dx, dy);
+    const ux = d > 0.001 ? dx / d : 1, uy = d > 0.001 ? dy / d : 0;
+    return { inside: d < iso.size, d: Math.abs(d - iso.size),
+             px: iso.x + ux * iso.size, py: iso.y + uy * iso.size, nx: ux, ny: uy };
+  }
+  const vs = isoVerts(iso);
+  // Point in polygon, ray cast to the right.
+  let inside = false;
+  for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+    const a = vs[i], b = vs[j];
+    if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  let best = null;
+  for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+    const a = vs[j], b = vs[i];
+    const abx = b.x - a.x, aby = b.y - a.y;
+    const tt = Math.max(0, Math.min(1, ((x - a.x) * abx + (y - a.y) * aby) / (abx * abx + aby * aby || 1)));
+    const px = a.x + abx * tt, py = a.y + aby * tt;
+    const dd = Math.hypot(x - px, y - py);
+    if (!best || dd < best.d) {
+      // The outward normal of the edge: perpendicular,
+      // pointed away from the centroid.
+      let nx = -aby, ny = abx;
+      const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+      const mx = (a.x + b.x) / 2 - iso.x, my = (a.y + b.y) / 2 - iso.y;
+      if (nx * mx + ny * my < 0) { nx = -nx; ny = -ny; }
+      best = { d: dd, px, py, nx, ny };
+    }
+  }
+  return { inside, d: best.d, px: best.px, py: best.py, nx: best.nx, ny: best.ny };
+}
+function isoContains(iso, x, y) { return isoBoundary(iso, x, y).inside; }
+/* Press segments: the circle wears 24, a polygon one per
+   edge. The press at a wall point feeds the glow. */
+function isoSegCount(iso) { return iso.shape === "circle" ? 24 : (ISO_SHAPES[iso.shape] ? ISO_SHAPES[iso.shape].sides : 8); }
+function isoSegAt(iso, px, py) {
+  const n = isoSegCount(iso);
+  if (iso.shape === "circle") {
+    let a = Math.atan2(py - iso.y, px - iso.x);
+    if (a < 0) a += Math.PI * 2;
+    return Math.min(n - 1, Math.floor(a / (Math.PI * 2) * n));
+  }
+  const vs = isoVerts(iso);
+  let best = 0, bd = Infinity;
+  for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+    const mx = (vs[i].x + vs[j].x) / 2, my = (vs[i].y + vs[j].y) / 2;
+    const dd = Math.hypot(px - mx, py - my);
+    if (dd < bd) { bd = dd; best = i; }
+  }
+  return best;
+}
+function isoPress(iso, px, py) {
+  if (!Array.isArray(iso.press) || iso.press.length !== isoSegCount(iso)) iso.press = new Array(isoSegCount(iso)).fill(0);
+  const s = isoSegAt(iso, px, py);
+  iso.press[s] = Math.min(1.6, (iso.press[s] || 0) + 0.9);
+}
+function isoReflect(b, nx, ny) {
+  if (typeof b.vx !== "number" || typeof b.vy !== "number") return;
+  const vn = b.vx * nx + b.vy * ny;
+  b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny;
+}
+/* The positional resolve shared by every contained body:
+   walk a point back onto its own side of one border, out
+   of the wall band. A single push along the nearest edge's
+   normal is not enough near a polygon's vertices (it can
+   leave the body outside the ADJACENT edge), so the push
+   iterates, and if iteration stalls, a radial walk along
+   the center line finishes the job: toward the center for
+   a body that belongs inside, away for one that belongs
+   out. Returns the final boundary read and whether the
+   wall had to answer at all. */
+function isoResolvePoint(iso, b, r, wantInside) {
+  let g = isoBoundary(iso, b.x, b.y);
+  let hit = false;
+  for (let att = 0; att < 3; att++) {
+    if (g.inside === wantInside && g.d >= r) break;
+    if (g.inside !== wantInside) {
+      const s = wantInside ? -1 : 1;
+      b.x = g.px + g.nx * (r + 0.5) * s;
+      b.y = g.py + g.ny * (r + 0.5) * s;
+    } else {
+      const s = g.inside ? -1 : 1, push = r - g.d;
+      b.x += g.nx * push * s; b.y += g.ny * push * s;
+    }
+    hit = true;
+    g = isoBoundary(iso, b.x, b.y);
+  }
+  if (g.inside !== wantInside || g.d < r) {
+    let dx = iso.x - b.x, dy = iso.y - b.y;
+    if (!wantInside) { dx = -dx; dy = -dy; }
+    const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
+    for (let k = 0; k < 400 && (g.inside !== wantInside || g.d < r); k++) {
+      b.x += dx * 1.5; b.y += dy * 1.5;
+      g = isoBoundary(iso, b.x, b.y);
+    }
+    hit = true;
+  }
+  return { hit, g };
+}
+/* Contain one point body (with x, y, and usually vx, vy)
+   against the current view's active borders. prevX/prevY
+   are where the body stood before this step's integration:
+   the side it came from is the side it keeps. Returns true
+   when a wall answered. */
+function isoContainBody(b, r, prevX, prevY) {
+  if (!isoOnByView[view]) return false;
+  const list = isoByView[view];
+  if (!list || !list.length) return false;
+  let hit = false;
+  for (const iso of list) {
+    const dc = Math.hypot(b.x - iso.x, b.y - iso.y);
+    const dp = Math.hypot(prevX - iso.x, prevY - iso.y);
+    if (dc > iso.size + r + 72 && dp > iso.size + r + 72) continue;
+    const gP = isoBoundary(iso, prevX, prevY), gN = isoBoundary(iso, b.x, b.y);
+    if (gP.inside === gN.inside && gN.d >= r) continue;
+    const res = isoResolvePoint(iso, b, r, gP.inside), g = res.g;
+    if (res.hit) {
+      // Any velocity still aimed at the wall from the
+      // body's own side turns around.
+      if (typeof b.vx === "number") {
+        const vn = b.vx * g.nx + b.vy * g.ny;
+        if ((g.inside && vn > 0) || (!g.inside && vn < 0)) isoReflect(b, g.nx, g.ny);
+      }
+      isoPress(iso, g.px, g.py);
+      hit = true;
+    }
+  }
+  return hit;
+}
+/* Cells answer as whole bodies: the center is contained by
+   the same resolve (a cell's center never crosses in one
+   step at cell speeds, so its own side is the side it is
+   found on), the membrane translates with it, and the node
+   velocities reflect with the body's. */
+function isoContainCell(c) {
+  const list = isoByView.cellular;
+  if (!list) return false;
+  let hit = false;
+  for (const iso of list) {
+    if (Math.hypot(c.x - iso.x, c.y - iso.y) > iso.size + c.r + 72) continue;
+    const g0 = isoBoundary(iso, c.x, c.y);
+    if (g0.d >= c.r) continue;
+    const proxy = { x: c.x, y: c.y };
+    const res = isoResolvePoint(iso, proxy, c.r, g0.inside), g = res.g;
+    if (!res.hit) continue;
+    translateCell(c, proxy.x - c.x, proxy.y - c.y);
+    const vn = c.vx * g.nx + c.vy * g.ny;
+    if ((g.inside && vn > 0) || (!g.inside && vn < 0)) {
+      const rvx = c.vx - 2 * vn * g.nx, rvy = c.vy - 2 * vn * g.ny;
+      for (const n of c.nodes) {
+        const nvx = n.x - n.px, nvy = n.y - n.py;
+        const dot = nvx * g.nx + nvy * g.ny;
+        n.px = n.x - (nvx - 2 * dot * g.nx); n.py = n.y - (nvy - 2 * dot * g.ny);
+      }
+      c.vx = rvx; c.vy = rvy;
+    }
+    isoPress(iso, g.px, g.py);
+    hit = true;
+  }
+  return hit;
+}
+
+/* ----- Calibration: the sealed field's memory ----- */
+/* The interior's per-channel mean: the calibration a
+   Calibrated isolation holds. Cells are counted by their
+   centers, the field's own granularity. */
+function isoInteriorCells(iso, f) {
+  const out = [];
+  for (let gy = 0; gy < f.h; gy++) for (let gx = 0; gx < f.w; gx++) {
+    const cxp = f.ox + (gx + 0.5) * f.cell, cyp = f.oy + (gy + 0.5) * f.cell;
+    if (isoContains(iso, cxp, cyp)) out.push(gy * f.w + gx);
+  }
+  return out;
+}
+function isoSnapshotCal(iso, v) {
+  const f = ensureField(v || view);
+  if (!f) return null;
+  const cellsIn = isoInteriorCells(iso, f);
+  const cal = { p: 0, t: 0, q: 0, m: 0, x: 0, wx: 0, wy: 0 };
+  if (!cellsIn.length) { iso.cal = cal; return cal; }
+  for (const i of cellsIn) for (const ch of ISO_CAL_CHANNELS) cal[ch] += f[ch][i];
+  for (const ch of ISO_CAL_CHANNELS) cal[ch] /= cellsIn.length;
+  iso.cal = cal;
+  return cal;
+}
+/* The wall data stepField consults: null unless the field
+   being stepped is the active stage scene's own, the
+   toggle is on, and a calibrated isolation stands in it. */
+function isoFieldWalls(f) {
+  if (!f || f !== condField || !ISO_VIEWS.includes(view) || !isoOnByView[view]) return null;
+  const list = isoByView[view].filter(r => r.mode === "calibrated" && r.cal);
+  if (!list.length) return null;
+  const inside = new Uint8Array(f.w * f.h);
+  const recs = [];
+  for (const iso of list) {
+    const cellsIn = isoInteriorCells(iso, f);
+    for (const i of cellsIn) inside[i] = 1;
+    recs.push({ iso, cells: cellsIn, cal: iso.cal });
+  }
+  return { inside, list: recs };
+}
+/* Painting Atmos inside a calibrated isolation rewrites
+   its calibration to the painted result (called from
+   atmosPaintAt after every stage-view application). */
+function isoOnAtmosPaint(p) {
+  if (!isoActiveHere()) return 0;
+  let n = 0;
+  for (const iso of isoByView[view]) {
+    if (iso.mode === "calibrated" && isoContains(iso, p.x, p.y)) { isoSnapshotCal(iso); n++; }
+  }
+  if (n) renderIsoBank();
+  return n;
+}
+
+/* ----- Records: add, move, resize, rename, mode, delete ----- */
+function isoAdd(shape, v, at) {
+  v = v || view;
+  if (!ISO_VIEWS.includes(v)) return null;
+  if (!ISO_SHAPES[shape]) shape = "circle";
+  const c = at || screenToWorld({ x: W / 2, y: H / 2 }, v);
+  const names = new Set(isoByView[v].map(r => r.name));
+  let n = isoByView[v].length + 1;
+  while (names.has("Isolation " + n)) n++;
+  const iso = { id: "iso" + (isoSeq++) + "-" + v, name: "Isolation " + n, shape,
+                x: c.x, y: c.y, size: ISO_RULES.defaultSize, mode: "environment", cal: null,
+                press: new Array(isoSegCount({ shape })).fill(0) };
+  isoByView[v].push(iso);
+  isoSelId = iso.id; isoSelView = v;
+  if (v === view) { syncIsolateUI(); renderIsoBank(); }
+  return iso;
+}
+function isoSelect(id) {
+  const iso = id ? isoById(id) : null;
+  isoSelId = iso ? iso.id : null;
+  if (iso) isoSelView = view;
+  renderIsoBank();
+  return iso;
+}
+function isoMove(iso, x, y) { if (iso) { iso.x = x; iso.y = y; } return iso; }
+function isoResize(iso, size) {
+  if (iso) iso.size = Math.max(ISO_RULES.minSize, Math.min(ISO_RULES.maxSize, size));
+  return iso;
+}
+function isoRename(iso, name) {
+  if (iso && typeof name === "string" && name.trim()) iso.name = name.trim().slice(0, 40);
+  return iso;
+}
+function isoSetMode(iso, mode, v) {
+  if (!iso) return null;
+  iso.mode = mode === "calibrated" ? "calibrated" : "environment";
+  if (iso.mode === "calibrated") isoSnapshotCal(iso, v);
+  renderIsoBank();
+  return iso;
+}
+function isoDelete(id) {
+  const list = isoByView[view];
+  const i = list.findIndex(r => r.id === id);
+  if (i === -1) return false;
+  list.splice(i, 1);
+  if (isoSelId === id) isoSelId = null;
+  if (isoDeleteArm === id) isoDeleteArm = null;
+  renderIsoBank();
+  return true;
+}
+function isoSetToggle(on, v) {
+  v = v || view;
+  if (!ISO_VIEWS.includes(v)) return false;
+  isoOnByView[v] = !!on;
+  if (!on && isoSelView === v) isoSelId = null;
+  if (v === view) syncIsolateUI();
+  return isoOnByView[v];
+}
+
+/* ----- Pointer work: handles first, border under Navigate ----- */
+function isoHandlePoint(iso, which) {
+  if (which === "move") return { x: iso.x, y: iso.y };
+  const a = -Math.PI / 4;
+  if (iso.shape === "circle") return { x: iso.x + Math.cos(a) * iso.size, y: iso.y + Math.sin(a) * iso.size };
+  // The polygon's resize handle sits on its rightmost
+  // vertex ray, at the boundary in that direction.
+  const vs = isoVerts(iso);
+  let best = vs[0], bd = -1;
+  for (const p of vs) { const d = (p.x - iso.x) * Math.cos(a) + (p.y - iso.y) * Math.sin(a); if (d > bd) { bd = d; best = p; } }
+  return best;
+}
+function isoPointerDown(p, e) {
+  if (!isoActiveHere()) return false;
+  // True pan gestures keep the hand: the middle button and
+  // a held Space pan no matter what they land on. (The
+  // Navigate tool itself is NOT a pan gesture here: under
+  // Navigate, borders are exactly what the hand works.)
+  if (e && e.button === 1) return false;
+  if (typeof spaceHeld !== "undefined" && spaceHeld) return false;
+  const list = isoByView[view];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const iso = list[i];
+    const hp = isoHandlePoint(iso, "resize");
+    if (Math.hypot(p.x - hp.x, p.y - hp.y) <= ISO_RULES.handleReach) {
+      isoSelect(iso.id);
+      drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "iso-resize", isoId: iso.id, lastSpawn: null };
+      return true;
+    }
+    const mp = isoHandlePoint(iso, "move");
+    if (Math.hypot(p.x - mp.x, p.y - mp.y) <= ISO_RULES.handleReach) {
+      isoSelect(iso.id);
+      drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "iso-move", isoId: iso.id,
+               grabDX: iso.x - p.x, grabDY: iso.y - p.y, lastSpawn: null };
+      return true;
+    }
+  }
+  if (activeTool(view) === "navigate") {
+    for (let i = list.length - 1; i >= 0; i--) {
+      const iso = list[i];
+      if (isoBoundary(iso, p.x, p.y).d <= ISO_RULES.borderReach) {
+        isoSelect(iso.id);
+        drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "iso-picked", lastSpawn: null };
+        return true;
+      }
+    }
+  }
+  return false;
+}
+function isoDragMove(d, p) {
+  const iso = d && d.isoId ? isoById(d.isoId) : null;
+  if (!iso) return;
+  if (d.mode === "iso-move") isoMove(iso, p.x + (d.grabDX || 0), p.y + (d.grabDY || 0));
+  else if (d.mode === "iso-resize") isoResize(iso, Math.hypot(p.x - iso.x, p.y - iso.y));
+}
+
+/* ----- Drawing: the border in the field's own dress ----- */
+function isoPath(g, iso) {
+  g.beginPath();
+  if (iso.shape === "circle") { g.arc(iso.x, iso.y, iso.size, 0, 6.2832); return; }
+  const vs = isoVerts(iso);
+  vs.forEach((p, i) => { if (i === 0) g.moveTo(p.x, p.y); else g.lineTo(p.x, p.y); });
+  g.closePath();
+}
+function drawIsolations() {
+  if (!isoActiveHere()) return 0;
+  const g = ctx;
+  let drawn = 0;
+  for (const iso of isoByView[view]) {
+    const cal = iso.mode === "calibrated";
+    const col = cal ? "#ffd76e" : "#7bf1ff";
+    // Press decay rides the draw: the glow is presentation,
+    // spent a little every frame it is shown.
+    if (Array.isArray(iso.press)) for (let s = 0; s < iso.press.length; s++) iso.press[s] *= 0.94;
+    g.save();
+    g.globalAlpha = 0.05;
+    g.fillStyle = col;
+    isoPath(g, iso); g.fill();
+    g.globalAlpha = 0.16;
+    g.strokeStyle = col; g.lineWidth = 7;
+    isoPath(g, iso); g.stroke();
+    g.globalAlpha = 0.9;
+    g.lineWidth = 1.8;
+    isoPath(g, iso); g.stroke();
+    // The press glow: each segment of the wall brightens
+    // where bodies are leaning on it.
+    const n = isoSegCount(iso);
+    for (let s = 0; s < n; s++) {
+      const pv = Array.isArray(iso.press) ? (iso.press[s] || 0) : 0;
+      if (pv < 0.03) continue;
+      g.globalAlpha = Math.min(0.95, 0.25 + pv * 0.55);
+      g.strokeStyle = "#ffffff"; g.lineWidth = 3;
+      g.beginPath();
+      if (iso.shape === "circle") {
+        const a0 = s / n * Math.PI * 2, a1 = (s + 1) / n * Math.PI * 2;
+        g.arc(iso.x, iso.y, iso.size, a0, a1);
+      } else {
+        const vs = isoVerts(iso), a = vs[s], b = vs[(s + 1) % vs.length];
+        g.moveTo(a.x, a.y); g.lineTo(b.x, b.y);
+      }
+      g.stroke();
+    }
+    g.restore();
+    if (isoSelId === iso.id) {
+      g.save();
+      g.strokeStyle = "#ffffff"; g.globalAlpha = 0.85; g.lineWidth = 1.2;
+      if (typeof g.setLineDash === "function") g.setLineDash([5, 4]);
+      g.beginPath(); g.arc(iso.x, iso.y, iso.size + 9, 0, 6.2832); g.stroke();
+      if (typeof g.setLineDash === "function") g.setLineDash([]);
+      const mp = isoHandlePoint(iso, "move"), rp = isoHandlePoint(iso, "resize");
+      g.globalAlpha = 1; g.fillStyle = col;
+      g.beginPath(); g.arc(mp.x, mp.y, 5, 0, 6.2832); g.fill();
+      g.strokeStyle = "#0b1220"; g.lineWidth = 1.4;
+      g.beginPath(); g.arc(mp.x, mp.y, 5, 0, 6.2832); g.stroke();
+      g.fillStyle = "#ffffff";
+      g.fillRect(rp.x - 4.5, rp.y - 4.5, 9, 9);
+      g.strokeStyle = "#0b1220"; g.lineWidth = 1.4;
+      g.beginPath();
+      g.moveTo(rp.x - 4.5, rp.y - 4.5); g.lineTo(rp.x + 4.5, rp.y - 4.5); g.lineTo(rp.x + 4.5, rp.y + 4.5);
+      g.lineTo(rp.x - 4.5, rp.y + 4.5); g.closePath(); g.stroke();
+      g.restore();
+    }
+    drawn++;
+  }
+  return drawn;
+}
+
+/* ----- Strip and bank ----- */
+function syncIsolateUI() {
+  const grp = document.getElementById("grpIsolate");
+  if (grp) grp.style.display = ISO_VIEWS.includes(view) ? "" : "none";
+  const btn = document.getElementById("isoToggleBtn");
+  if (btn) btn.textContent = "Isolate: " + (isoOnByView[view] ? "On" : "Off");
+}
+function openIsoBank() {
+  if (!ISO_VIEWS.includes(view)) return;
+  const p = czEl("isoPanel");
+  if (p) p.classList.add("open");
+  renderIsoBank();
+}
+function closeIsoBank() {
+  const p = czEl("isoPanel");
+  if (p) p.classList.remove("open");
+}
+function isoRowHTML(iso) {
+  const armed = isoDeleteArm === iso.id;
+  return "<div class='disc-row'><div class='dr-head'>" +
+    "<span class='dr-name'><input type='text' data-iso-name='" + iso.id + "' value='" + escHTML(iso.name) + "' size='14'></span>" +
+    "<span class='dr-state'>" + ISO_SHAPES[iso.shape].name + " - radius " + Math.round(iso.size) + "</span></div>" +
+    "<div class='bank-controls'><div class='grp grow'><label>Atmos mode</label>" +
+    "<select data-iso-mode='" + iso.id + "'><option value='environment'" + (iso.mode === "environment" ? " selected" : "") + ">Environment</option>" +
+    "<option value='calibrated'" + (iso.mode === "calibrated" ? " selected" : "") + ">Calibrated</option></select></div>" +
+    "<div class='grp'><label>&nbsp;</label><button type='button' data-iso-locate='" + iso.id + "'>Locate</button></div>" +
+    "<div class='grp'><label>&nbsp;</label><button type='button' data-iso-del='" + iso.id + "'>" + (armed ? "Delete for sure?" : "Delete") + "</button></div></div></div>";
+}
+function renderIsoBank() {
+  const list = czEl("isoList");
+  if (!list) return;
+  const rows = isoByView[view] || [];
+  if (!ISO_VIEWS.includes(view)) { list.innerHTML = "<div class='ms'>Isolations live in the Quantum, Atomic, Molecular, and Cellular views.</div>"; return; }
+  if (!rows.length) { list.innerHTML = "<div class='ms'>No isolations in this view yet. Turn Isolate on above, pick a shape, and press Add, or add one here.</div>"; return; }
+  list.innerHTML = rows.map(isoRowHTML).join("");
+}
+(function wireIsolate() {
+  const tgl = document.getElementById("isoToggleBtn"), add = document.getElementById("isoAddBtn"),
+        bank = document.getElementById("isoBankBtn"), shapeSel = document.getElementById("isoShapeSel"),
+        bAdd = document.getElementById("isoBankAddBtn"), bShape = document.getElementById("isoBankShapeSel"),
+        list = document.getElementById("isoList");
+  if (tgl) tgl.addEventListener("click", () => { isoSetToggle(!isoOnByView[view]); if (isoOnByView[view]) showToast("Isolate on: this view's borders stand."); });
+  if (add) add.addEventListener("click", () => {
+    if (!isoOnByView[view]) isoSetToggle(true);
+    const iso = isoAdd(shapeSel ? shapeSel.value : "circle");
+    if (iso) showToast(iso.name + " raised at the center of the view.");
+  });
+  if (bank) bank.addEventListener("click", openIsoBank);
+  if (bAdd) bAdd.addEventListener("click", () => {
+    if (!isoOnByView[view]) isoSetToggle(true);
+    isoAdd(bShape ? bShape.value : "circle");
+  });
+  if (list) {
+    list.addEventListener("change", e => {
+      const t = e.target;
+      if (!t || !t.dataset) return;
+      if (t.dataset.isoName) { const iso = isoById(t.dataset.isoName); if (iso) isoRename(iso, t.value); }
+      if (t.dataset.isoMode) { const iso = isoById(t.dataset.isoMode); if (iso) isoSetMode(iso, t.value); }
+    });
+    list.addEventListener("click", e => {
+      const t = e.target;
+      if (!t || !t.dataset) return;
+      if (t.dataset.isoLocate) {
+        const iso = isoById(t.dataset.isoLocate);
+        if (iso) { isoSelect(iso.id); closeIsoBank(); }
+        return;
+      }
+      if (t.dataset.isoDel) {
+        const id = t.dataset.isoDel;
+        if (isoDeleteArm !== id) { isoDeleteArm = id; renderIsoBank(); return; }
+        isoDeleteArm = null;
+        isoDelete(id);
+      }
+    });
+  }
+})();
+/* The borders join the registry (v27's law): a wall the
+   player can raise is a system, and it is not invisible. */
+visRegister("isolation:border", "a luminous field-style outline in cyan (Environment) or gold (Calibrated) with a soft inner glow and a faint interior tint, drawn over the stage in the four stage views while the Isolate toggle is on", "fx");
+visRegister("isolation:press-glow", "the border's segments brighten white where bodies press against the wall from either side, the press spent a little each frame so the glow is the contact itself, fading as the pressure leaves", "fx");
 
 /* ----- v27 exports ----- */
 if (typeof module !== "undefined" && module.exports) {
@@ -26918,5 +27774,23 @@ if (typeof module !== "undefined" && module.exports) {
     BANK_REMOVED_IDS,
     // N10 helper surface
     syncPlanetOpenSel
+  });
+}
+
+/* ----- v32 exports ----- */
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    // Feature 1: Isolate
+    ISO_VIEWS, ISO_SHAPES, ISO_RULES, ISO_DRIVE,
+    isoActiveHere, isoList, isoById, isoSelected,
+    isoVerts, isoBoundary, isoContains, isoContainBody, isoContainCell,
+    isoInteriorCells, isoSnapshotCal, isoFieldWalls, isoOnAtmosPaint,
+    isoAdd, isoSelect, isoMove, isoResize, isoRename, isoSetMode, isoDelete, isoSetToggle,
+    isoPointerDown, isoDragMove, isoHandlePoint, drawIsolations,
+    openIsoBank, closeIsoBank, renderIsoBank, syncIsolateUI,
+    getIsoByView: () => isoByView, getIsoOnByView: () => isoOnByView,
+    // Feature 2: dynamic lighting
+    LIGHT, lightDeposit, lightCellColorAt, lightPhaseAt, lightFlickerAt, lightEmitterUpsert,
+    lightSampleBlock, lightSampleSmooth, lightFillBuffer, lightBufAt, texDrawLightField
   });
 }
