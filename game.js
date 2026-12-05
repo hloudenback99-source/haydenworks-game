@@ -1323,10 +1323,19 @@ function makeWelcome(points, w, h) {
   const centers = [[0.30, 0.42], [0.42, 0.56], [0.50, 0.36], [0.58, 0.52], [0.67, 0.40], [0.38, 0.64], [0.62, 0.65]]
     .map(c => ({ x: c[0] * w, y: c[1] * h }));
   const pts = (points && points.length) ? points : [{ nx: 0.5, ny: 0.5 }];
-  const N = Math.max(60, Math.min(280, pts.length));
+  /* Density (1.2.2): every sampled text point gets its own speck, up to
+     WELCOME_MAX, so the formed word is solid enough to read. If there
+     are ever more points than the cap, specks stride evenly across the
+     point list (never a random subset), so coverage keeps no holes.
+     Specks past the first 280 are formOnly: during gather/atoms they
+     ride as a dim background starfield instead of crowding the atom
+     clusters, then converge for form/hold. The full count runs the
+     whole sequence; these are simple canvas arcs, so the frame cost
+     stays sane. */
+  const N = Math.max(60, Math.min(WELCOME_MAX, pts.length));
   const specks = [];
   for (let i = 0; i < N; i++) {
-    const tp = pts[Math.floor(i / N * pts.length)];
+    const tp = pts.length <= N ? pts[i % pts.length] : pts[Math.floor(i / N * pts.length)];
     const side = i % 4;
     specks.push({
       x: side === 0 ? -12 : side === 1 ? w + 12 : Math.random() * w,
@@ -1334,7 +1343,8 @@ function makeWelcome(points, w, h) {
       vx: 0, vy: 0, alpha: 1, r: 1 + Math.random() * 1.8,
       color: palette[i % palette.length], atom: i % centers.length, nucleus: i % 5 === 0,
       orbitR: 14 + (i % 4) * 9, orbitA: Math.random() * 6.28, orbitS: 1.4 + Math.random() * 1.4,
-      tx: tp.nx * w, ty: tp.ny * h, fell: false
+      tx: tp.nx * w, ty: tp.ny * h, fell: false,
+      formOnly: i >= 280, sx: Math.random() * w, sy: Math.random() * h
     });
   }
   const sim = {
@@ -1342,10 +1352,13 @@ function makeWelcome(points, w, h) {
     step(dt) {
       this.t += dt;
       const T = this.t;
-      this.phase = T < 1.6 ? "gather" : T < 3.4 ? "atoms" : T < 5.4 ? "form" : T < 6.4 ? "hold" : T < 7.4 ? "fall" : "done";
+      this.phase = T < 1.6 ? "gather" : T < 3.4 ? "atoms" : T < 5.4 ? "form" : T < 6.8 ? "hold" : T < 7.8 ? "fall" : "done";
       for (const sp of this.particles) {
         const c = centers[sp.atom];
-        if (this.phase === "gather") {
+        if (sp.formOnly && (this.phase === "gather" || this.phase === "atoms")) {
+          sp.x += (sp.sx - sp.x) * Math.min(1, dt * 1.5);
+          sp.y += (sp.sy - sp.y) * Math.min(1, dt * 1.5);
+        } else if (this.phase === "gather") {
           const a = sp.orbitA + T * 0.7;
           sp.x += (c.x + Math.cos(a) * sp.orbitR * 1.7 - sp.x) * Math.min(1, dt * 2.2);
           sp.y += (c.y + Math.sin(a) * sp.orbitR * 1.7 - sp.y) * Math.min(1, dt * 2.2);
@@ -1363,13 +1376,32 @@ function makeWelcome(points, w, h) {
           sp.vy += 560 * dt;
           sp.x += sp.vx * dt;
           sp.y += sp.vy * dt;
-          sp.alpha = Math.max(0, 1 - (T - 6.4));
+          sp.alpha = Math.max(0, 1 - (T - 6.8));
         }
       }
       return this.phase;
     }
   };
   return sim;
+}
+/* Cap on welcome specks, shared by the sampler and makeWelcome. */
+const WELCOME_MAX = 1600;
+/* Pure grid sampler over an alpha buffer (exported for tests). */
+function pointsFromAlpha(data, W, H, step) {
+  const pts = [];
+  for (let y = 0; y < H; y += step) for (let x = 0; x < W; x += step) {
+    if (data[(y * W + x) * 4 + 3] > 120) pts.push({ nx: x / W, ny: y / H });
+  }
+  return pts;
+}
+/* Sample on a tight 2px grid first, then coarsen the step (never drop
+   points at random) until the count fits WELCOME_MAX. Coverage stays a
+   complete even grid at whatever step wins, so the word has no holes. */
+function sampleFromAlpha(data, W, H) {
+  let step = 2;
+  let pts = pointsFromAlpha(data, W, H, step);
+  while (pts.length > WELCOME_MAX && step < 10) { step += 1; pts = pointsFromAlpha(data, W, H, step); }
+  return { pts, step };
 }
 /* Sample pixel points from rendering text to an offscreen canvas.
    Returns normalized points so any screen size can map them. */
@@ -1383,21 +1415,35 @@ function sampleTextPoints(text) {
   g.fillText(text, 500, 148);
   let data;
   try { data = g.getImageData(0, 0, 1000, 280).data; } catch (e) { return [{ nx: 0.5, ny: 0.5 }]; }
-  const pts = [];
-  for (let y = 0; y < 280; y += 5) for (let x = 0; x < 1000; x += 5) {
-    if (data[(y * 1000 + x) * 4 + 3] > 120) pts.push({ nx: x / 1000, ny: y / 280 });
-  }
+  const pts = sampleFromAlpha(data, 1000, 280).pts;
   return pts.length ? pts : [{ nx: 0.5, ny: 0.5 }];
 }
 let welcomeAnim = null;
 function drawWelcome(g, sim) {
   g.fillStyle = "#04070f"; g.fillRect(0, 0, window.innerWidth, window.innerHeight);
+  const formed = sim.phase === "form" || sim.phase === "hold";
   for (const sp of sim.particles) {
-    g.globalAlpha = Math.max(0, sp.alpha);
-    g.fillStyle = sp.color;
-    g.beginPath();
-    g.arc(sp.x, sp.y, sp.nucleus && (sim.phase === "atoms" || sim.phase === "form") ? sp.r * 2 : sp.r, 0, 6.29);
-    g.fill();
+    let a = Math.max(0, sp.alpha);
+    if (sp.formOnly && (sim.phase === "gather" || sim.phase === "atoms")) a *= 0.35;
+    if (formed) {
+      /* Readability (1.2.2): a wide translucent halo under a solid
+         2.5px core and a tiny bright center reads as a solid letter at
+         1,000+ specks, and costs far less than shadowBlur per speck. */
+      g.globalAlpha = a * 0.16;
+      g.fillStyle = sp.color;
+      g.beginPath(); g.arc(sp.x, sp.y, 6, 0, 6.29); g.fill();
+      g.globalAlpha = a;
+      g.beginPath(); g.arc(sp.x, sp.y, 2.5, 0, 6.29); g.fill();
+      g.globalAlpha = a * 0.55;
+      g.fillStyle = "#ffffff";
+      g.beginPath(); g.arc(sp.x, sp.y, 0.9, 0, 6.29); g.fill();
+    } else {
+      g.globalAlpha = a;
+      g.fillStyle = sp.color;
+      g.beginPath();
+      g.arc(sp.x, sp.y, sp.nucleus && sim.phase === "atoms" ? sp.r * 2 : sp.r, 0, 6.29);
+      g.fill();
+    }
   }
   g.globalAlpha = 1;
 }
@@ -1721,14 +1767,24 @@ function syncProgress() {
     .finally(() => { syncBusy = false; });
 }
 const loginView = document.getElementById("loginView"), gameView = document.getElementById("gameView");
-function enterGame(name, email) {
+/* Entry routing (1.2.2, Hayden's ruling): the welcome animation is a
+   signed-in-only greeting. Callers pass opts.welcome explicitly:
+   sign-in (loadProfileAndEnter, including a restored session) passes
+   welcome: true; the Play demo entry passes welcome: false and lands
+   straight on the main menu. The Replay welcome link on Info follows
+   the same rule: visible when signed in, hidden in demo. */
+function enterGame(name, email, opts) {
+  const signedIn = !!(session && session.access_token);
+  const welcome = opts && typeof opts.welcome === "boolean" ? opts.welcome : signedIn;
   loginView.style.display = "none"; gameView.style.display = "flex";
   document.getElementById("profName").textContent = name || "Hayden";
   document.getElementById("profEmail").textContent = email || "";
   document.getElementById("profAvatar").textContent = (name || "H").trim().split(/\s+/).map(x => x[0]).join("").slice(0, 2).toUpperCase();
   const inp = document.getElementById("profNameInput"); if (name && !name.includes("(demo)")) inp.value = name;
+  const rw = document.getElementById("replayWelcome");
+  if (rw) rw.style.display = signedIn ? "" : "none";
   resize(); runPreset("nebula", true);
-  startWelcomeThenMenu();
+  if (welcome) startWelcomeThenMenu(); else showMenu();
   if (session && DEPLOY.live) {
     apiFetch("/api/journey").then(res => { if (res.ok) applyServerJourney(res.body); }).catch(() => {});
     syncProgress();
@@ -1737,19 +1793,19 @@ function enterGame(name, email) {
 }
 function loadProfileAndEnter(sess) {
   apiFetch("/api/profile").then(res => {
-    if (res.ok) enterGame(res.body.displayName || (sess.user && sess.user.email) || "Hayden", res.body.email || (sess.user && sess.user.email) || "");
-    else if (res.status === 503) { enterGame((sess.user && sess.user.email) || "Hayden", sess.user && sess.user.email); showToast("Signed in. Server progress storage is still deploying, progress saves on this device for now."); }
-    else enterGame((sess.user && sess.user.email) || "Hayden", sess.user && sess.user.email);
-  }).catch(() => enterGame((sess.user && sess.user.email) || "Hayden", sess.user && sess.user.email));
+    if (res.ok) enterGame(res.body.displayName || (sess.user && sess.user.email) || "Hayden", res.body.email || (sess.user && sess.user.email) || "", { welcome: true });
+    else if (res.status === 503) { enterGame((sess.user && sess.user.email) || "Hayden", sess.user && sess.user.email, { welcome: true }); showToast("Signed in. Server progress storage is still deploying, progress saves on this device for now."); }
+    else enterGame((sess.user && sess.user.email) || "Hayden", sess.user && sess.user.email, { welcome: true });
+  }).catch(() => enterGame((sess.user && sess.user.email) || "Hayden", sess.user && sess.user.email, { welcome: true }));
 }
-/* Demo entry: the same welcome-then-menu flow as sign-in, by construction.
-   Sign-in enters through loadProfileAndEnter, demo through enterDemo, and
-   both converge on enterGame, which runs startWelcomeThenMenu (welcome
-   animation, then the main menu). Demo must never grow its own entry that
-   skips the welcome or the menu; the build-v3 smoke suite asserts the
-   demo handler references enterGame, the same entry the sign-in chain
-   lands on. Demo identity and offline behavior are unchanged. */
-function enterDemo() { saveSession(null); enterGame("Hayden (demo)", "Demo mode - progress saves on this device only"); }
+/* Demo entry: NO welcome, by Hayden's ruling (1.2.2). The welcome
+   animation greets signed-in entries only. Demo enters through
+   enterDemo, which passes welcome: false, so enterGame calls showMenu()
+   directly: no welcome overlay, no Skip. The build-v3 smoke suite
+   asserts enterDemo never references the welcome and carries
+   welcome: false, while the sign-in chain carries welcome: true.
+   Demo identity and offline behavior are unchanged. */
+function enterDemo() { saveSession(null); enterGame("Hayden (demo)", "Demo mode - progress saves on this device only", { welcome: false }); }
 document.getElementById("demoBtn").addEventListener("click", enterDemo);
 document.getElementById("loginForm").addEventListener("submit", e => {
   e.preventDefault();
@@ -1810,7 +1866,9 @@ if (typeof module !== "undefined" && module.exports) {
     spawnAtom, spawnBody, stepMolecular, stepMacro,
     QCOMPONENTS, QPRODUCTS, findCombine, applyCombine, makeQProduct,
     spawnQ, stepQuantum,
-    makeWelcome, sampleTextPoints,
+    makeWelcome, sampleTextPoints, pointsFromAlpha, sampleFromAlpha, WELCOME_MAX,
+    enterGame, loadProfileAndEnter, getWelcomeAnim: () => welcomeAnim,
+    setSessionForTest: x => { session = x; },
     TREE_NODES, treeStates, computeStackHeight,
     storyMarkBuilt, reachCheckpoint, evalAtomStability, evalWorldGoal, storyMoleculeBuilt,
     getStory: () => story, getStorySaves: () => storySaves,
