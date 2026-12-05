@@ -505,7 +505,14 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // sentients anywhere, the player's total dawn count across all
              // worlds, and the three achievement flags.
              sentientsBorn: 0, sentientsPlanted: 0, dawnCount: 0,
-             flag_dawn: 0, flag_second_dawn: 0, flag_flourishing: 0 };
+             flag_dawn: 0, flag_second_dawn: 0, flag_flourishing: 0,
+             // Drake's Equation counters (v14, additive): civilizations
+             // founded, colonies planted, ships and sky-losses, and the
+             // six achievement flags of the final questline.
+             civsFounded: 0, coloniesFounded: 0, shipsLost: 0,
+             cometsStopped: 0, anomaliesScrubbed: 0, revolutionsSurvived: 0,
+             flag_first_signals: 0, flag_first_colony: 0, flag_trade_web: 0,
+             flag_rogue: 0, flag_first_contact: 0, flag_long_watch: 0 };
 function freshStats() {
   return { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, collisionTimes: [], burstStart: 0, burstCount: 0, slowTime: 0, maxTempSeen: false, orbitTime: 0 };
 }
@@ -599,7 +606,14 @@ const MILESTONES = [
   // Sentience v13 additions (appended ids, client-side until the server catalog gains them)
   [5,"the-dawn","The Dawn","A sentient species dawns in a locked ecosphere",100],
   [6,"second-dawn","Second Dawn","After an extinction, sentience dawns again in the same locked world",100],
-  [6,"flourishing-minds","Flourishing Minds","A sentient species of six or more whose cultivation matches its consumption",100]
+  [6,"flourishing-minds","Flourishing Minds","A sentient species of six or more whose cultivation matches its consumption",100],
+  // Drake's Equation v14 additions (appended ids, client-side until the server catalog gains them)
+  [5,"first-signals","First Signals","A civilization's voice carries between worlds",100],
+  [5,"first-colony","First Colony","Raise a banner on another world",100],
+  [5,"trade-web","Trade Web","Sustain interplanetary trade for a full revolution",100],
+  [6,"rogue-world","Rogue World","A far colony breaks away and goes rogue",100],
+  [6,"first-contact","First Contact","Meet another sentient species among the stars",100],
+  [6,"the-long-watch","The Long Watch","Hold a civilization together through The Long Watch",100]
 ];
 const WORLDS = ["First Light","Forces at Play","Collision Course","Antimatter","Gravity Wells","Singularity"];
 let ach = {};
@@ -646,8 +660,8 @@ function renderJourney() {
    except to unlock the Quantum view in the view dropdown after
    Checkpoint 1, and never gates on the tree. */
 const STORY_KEY = "hwgame_story_v1", STORY_SAVES_KEY = "hwgame_story_saves_v1";
-const PHASE_NAMES = { 1: "Quantum", 2: "Atomic", 3: "Molecular", 4: "Macro", 5: "First Life", 6: "Chain of Life", 7: "Fruits of Life", 8: "Sentience" };
-const PHASE_VIEWS = { 1: "quantum", 2: "particle", 3: "molecular", 4: "macro", 5: "macro", 6: "macro", 7: "macro", 8: "macro" };
+const PHASE_NAMES = { 1: "Quantum", 2: "Atomic", 3: "Molecular", 4: "Macro", 5: "First Life", 6: "Chain of Life", 7: "Fruits of Life", 8: "Sentience", 9: "Drake's Equation" };
+const PHASE_VIEWS = { 1: "quantum", 2: "particle", 3: "molecular", 4: "macro", 5: "macro", 6: "macro", 7: "macro", 8: "macro", 9: "planetary" };
 const ELEMENT_NAMES = { 1: "Hydrogen", 2: "Helium", 3: "Lithium", 4: "Beryllium", 5: "Boron", 6: "Carbon", 7: "Nitrogen", 8: "Oxygen" };
 /* Phase 5 (First Life) objective progress, in spec order: soil,
    seeds, trees, uproot, shelter (Checkpoint 5), then the anomaly and
@@ -672,7 +686,12 @@ function freshStory() {
            // The lock itself lives on Home's planet record and the
            // species state lives in Home's macro scene; these flags
            // only record that Story saw each step happen.
-           sent: { locked: false, dawned: false, settled: false } };
+           sent: { locked: false, dawned: false, settled: false },
+           // Drake's Equation (v14): Phase 9 objectives witnessed
+           // by Story. The civilization itself lives in the civs
+           // store; these flags only record that Story saw each
+           // step happen.
+           drake: { founded: false, signals: false, colony: false, trade: false, watch: false } };
 }
 let story = freshStory();
 try {
@@ -680,7 +699,8 @@ try {
   if (savedStory && savedStory.built) story = Object.assign(freshStory(), savedStory,
     { built: Object.assign(freshStory().built, savedStory.built),
       life: Object.assign(freshLife5(), savedStory.life || {}),
-      sent: Object.assign(freshStory().sent, savedStory.sent || {}) });
+      sent: Object.assign(freshStory().sent, savedStory.sent || {}),
+      drake: Object.assign(freshStory().drake, savedStory.drake || {}) });
 } catch (e) { story = freshStory(); }
 let storySaves = [];
 try { storySaves = JSON.parse(localStorage.getItem(STORY_SAVES_KEY) || "[]"); if (!Array.isArray(storySaves)) storySaves = []; } catch (e) { storySaves = []; }
@@ -732,14 +752,18 @@ function reachCheckpoint(n, name) {
   // the final chapter, so it completes the story itself.
   // Checkpoint 9 (Sentience, v13) closes the post-completion
   // chapter the same way: it completes the story at Phase 8.
+  // Checkpoint 10 (Drake's Equation, v14) closes the final
+  // chapter the same way again, at Phase 9.
   if (n <= 3) story.phase = n + 1;
   else if (n === 4 || n === 5) story.phase = 5;
   else if (n === 6 || n === 7) story.phase = 6;
   else if (n === 8) story.phase = 7;
-  else if (n >= 9) story.phase = 8;
+  else if (n === 9) story.phase = 8;
+  else if (n >= 10) story.phase = 9;
   if (n === 7) story.planetaryUnlocked = true;
   if (n === 8) story.complete = true;
   if (n === 9) story.complete = true;
+  if (n === 10) story.complete = true;
   persistStory();
   writeStorySave(name);
   const achId = { 1: "first-matter", 2: "first-atom", 3: "first-molecules", 4: "first-world", 5: "first-shelter" }[n];
@@ -797,7 +821,10 @@ const TREE_NODES = [
   { id: "fullgarden", name: "The Full Garden", hint: "Fill all six niches of the Fruits of Life at the same time" },
   { id: "lockedworld", name: "The Locked World", hint: "Lock in Home's ecosphere, and let the world run itself" },
   { id: "thedawn", name: "The Dawn", hint: "Watch a locked world until someone wakes up in it" },
-  { id: "looksback", name: "Someone Looks Back", hint: "Raise the sentient species to its first born child" }
+  { id: "looksback", name: "Someone Looks Back", hint: "Raise the sentient species to its first born child" },
+  { id: "founding", name: "The Founding", hint: "Three revolutions after the dawn, a species becomes a civilization" },
+  { id: "firstcolony", name: "First Colony", hint: "Raise the banner on another world" },
+  { id: "longwatch", name: "The Long Watch", hint: "Hold the civilization together for five unbroken revolutions" }
 ];
 /* Pure: derive node states (locked / unlocked / built) from story state. */
 function treeStates(s) {
@@ -829,7 +856,10 @@ function treeStates(s) {
     fullgarden: s.checkpoints >= 8 ? "built" : (s.checkpoints >= 7 ? "unlocked" : "locked"),
     lockedworld: (s.sent && s.sent.locked) ? "built" : (s.checkpoints >= 7 ? "unlocked" : "locked"),
     thedawn: (s.sent && s.sent.dawned) ? "built" : ((s.sent && s.sent.locked) ? "unlocked" : "locked"),
-    looksback: s.checkpoints >= 9 ? "built" : ((s.sent && s.sent.dawned) ? "unlocked" : "locked")
+    looksback: s.checkpoints >= 9 ? "built" : ((s.sent && s.sent.dawned) ? "unlocked" : "locked"),
+    founding: (s.drake && s.drake.founded) ? "built" : (s.checkpoints >= 9 ? "unlocked" : "locked"),
+    firstcolony: (s.drake && s.drake.colony) ? "built" : ((s.drake && s.drake.founded) ? "unlocked" : "locked"),
+    longwatch: s.checkpoints >= 10 ? "built" : ((s.drake && s.drake.trade) ? "unlocked" : "locked")
   };
 }
 /* Pure: tallest support chain in a macro body list (floor counts as base). */
@@ -3545,6 +3575,7 @@ function dawnSentience(planetId, scene, state) {
   scene.creatures.push(s1, s2);
   state.dawned = true; state.everDawned = true; state.extinct = false;
   state.dawnCount = (state.dawnCount || 0) + 1;
+  state.dawnRevsAlive = 0;   // Drake (v14): the founding clock starts at the dawn
   life.dawnCount++;
   if (state.dawnCount >= 2) { life.flag_second_dawn = 1; unlock("second-dawn"); }
   else { life.flag_dawn = 1; unlock("the-dawn"); }
@@ -3656,6 +3687,7 @@ function killSentient(c, cause) {
   if (sentience.dawned && !creatures.some(o => o.kind === "sentient")) {
     sentience.dawned = false;
     sentience.extinct = true;
+    sentience.dawnRevsAlive = 0;   // Drake (v14): a dead species restarts the founding clock
     showToast("The sentient species has gone extinct. The world remembers them, and the dawn can come again.");
     renderSentiencePanel();
   }
@@ -3948,6 +3980,1423 @@ function evalSentGoal(dt) {
   }
   if (typeof updateStoryCard === "function") updateStoryCard();
   return done;
+}
+/* ---------- Drake's Equation (v14) ----------
+   The final questline. A dawned species that is still alive at
+   the end of three full revolutions of its world becomes a
+   PLANETARY CIVILIZATION: named, bannered, and traited by the
+   world that raised it, and from there the equation itself is
+   the road: First Signals (fc), First Orbit, Colonization, the
+   Trade Web, and The Long Watch (L). The civilization runs an
+   abstract economy the player never touches directly: total
+   population against working population, workers drafted into
+   security, compliance, fortitude, and resources read off the
+   living worlds. It balances itself; the player shapes worlds,
+   trade, and the sky. The sky, once any civilization reaches
+   First Orbit, fights back: electrostatic and magnetic
+   anomalies drift through the system to be scrubbed away by
+   hand, comets fall to be swatted or tapped down, and ships
+   fly real missions between real planets: scouts, colony
+   ships, trade haulers, patrols, and, once Weapons of War are
+   unlocked, conquest fleets. State is device-local: civs ride
+   hwgame_civs_v1; ships, anomalies, comets, and the event log
+   ride hwgame_drake_v1. */
+const CIVS_KEY = "hwgame_civs_v1";
+const DRAKE_KEY = "hwgame_drake_v1";
+const DRAKE_RULES = {
+  gateRevs: 3,             // revolutions a dawned species must survive to found a civ
+  signalsRevs: 2,          // stable revolutions that complete First Signals
+  launchEvery: 1500,       // dt between launch attempts at First Orbit (about 25 s)
+  launchBase: 0.30,        // first-attempt success chance at First Orbit
+  launchPerAttempt: 0.07,  // each wreck teaches: the chance climbs
+  shipEvery: 2100,         // dt between mission decisions at Colonization (about 35 s)
+  longWatchRevs: 5,        // unbroken revolutions that complete The Long Watch
+  anomalyEvery: [2400, 4200],  // dt between anomaly spawns (about 40 to 70 s)
+  cometEvery: [3000, 5400],    // dt between comet spawns (about 50 to 90 s)
+  anomalyMax: 3,
+  colonyShare: 0.08,       // of home population, a colony ship carries
+  rogueShare: 0.12,        // a colony under this trade share may go rogue
+  rejoinShare: 0.25,       // a rogue at this would-be share may be talked home
+  securityUnlock: 25,      // security percent that, sustained, unlocks Weapons of War
+  securityHold: 20,        // security percent that keeps war technology advancing
+  starveLine: 0.22         // a young colony on a poorer world than this starves
+};
+const DRAKE_STAGE_NAMES = { 1: "First Signals", 2: "First Orbit", 3: "Colonization", 4: "Trade Web", 5: "The Long Watch" };
+const WAR_TIERS = { 1: "Militia", 2: "Orbital Fleets", 3: "Interplanetary Strike", 4: "Starforge Arms" };
+let civs = [], civSeq = 0;
+let ships = [], shipSeq = 0;
+let anomalies = [], anomalySeq = 0;
+let comets = [], cometSeq = 0;
+let drakeEvents = [];
+let anomalyT = 1800, cometT = 2600;
+let drakeNow = 0;          // the planetary render clock, in frames
+/* Every gameplay roll in this system runs through drakeRng, so
+   tests can inject fate. Identity, names, traits, banners, and
+   ship designs run through the seeded generator instead: the
+   same world always raises the same civilization. */
+let drakeRng = Math.random;
+function setDrakeRng(fn) { drakeRng = typeof fn === "function" ? fn : Math.random; }
+function drakeSeededRng(seedStr) {
+  let h = 2166136261;
+  const s = String(seedStr);
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  let a = h >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function drakeClamp100(v) { return Math.max(0, Math.min(100, v)); }
+function worldName(id) { const w = findWorld(id); return w ? w.name : "a lost world"; }
+function currentRev(planetId) {
+  const p = findWorld(planetId);
+  return p && p.orbit ? Math.floor((p.orbit.total || 0) / (Math.PI * 2)) : 0;
+}
+function persistCivs() { try { localStorage.setItem(CIVS_KEY, JSON.stringify({ civs, seq: civSeq })); } catch (e) {} }
+function persistDrake() {
+  try { localStorage.setItem(DRAKE_KEY, JSON.stringify({ ships, anomalies, comets, events: drakeEvents, shipSeq, anomalySeq, cometSeq, anomalyT, cometT })); } catch (e) {}
+}
+function restoreCivs() {
+  try {
+    const d = JSON.parse(localStorage.getItem(CIVS_KEY) || "null");
+    if (d && Array.isArray(d.civs)) { civs = d.civs; civSeq = d.seq || civs.length; }
+  } catch (e) {}
+}
+function restoreDrake() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAKE_KEY) || "null");
+    if (d) {
+      ships = Array.isArray(d.ships) ? d.ships : [];
+      anomalies = Array.isArray(d.anomalies) ? d.anomalies : [];
+      comets = Array.isArray(d.comets) ? d.comets : [];
+      drakeEvents = Array.isArray(d.events) ? d.events : [];
+      shipSeq = d.shipSeq || ships.length; anomalySeq = d.anomalySeq || anomalies.length;
+      cometSeq = d.cometSeq || comets.length;
+      if (typeof d.anomalyT === "number") anomalyT = d.anomalyT;
+      if (typeof d.cometT === "number") cometT = d.cometT;
+    }
+  } catch (e) {}
+}
+restoreCivs();
+restoreDrake();
+/* The event log: newest first, capped, toasted when it matters.
+   The panel reads it back; the sky keeps the receipts. */
+function drakeEvent(msg, major) {
+  drakeEvents.unshift({ msg, at: Date.now() });
+  if (drakeEvents.length > 40) drakeEvents.length = 40;
+  if (major) showToast(msg.length > 110 ? msg.slice(0, 107) + "..." : msg);
+  persistDrake();
+  renderDrakePanel();
+}
+function drakeEventsHTML() {
+  if (!drakeEvents.length) return "";
+  return drakeEvents.slice(0, 6).map(e => "<div class='ms'>" + e.msg + "</div>").join("");
+}
+
+/* ----- Founding: a civilization unique to its species ----- */
+const CIV_SYLLABLES = ["ka", "ren", "tho", "mi", "sa", "vel", "or", "an", "tu", "esh", "il", "dra", "mo", "qui", "ze", "pha", "ru", "sen", "tal", "iv"];
+const CIV_SUFFIXES = ["Accord", "Reach", "Kindred", "Compact", "Voyage", "Hearth"];
+const CIV_DEFAULT_TRAITS = ["Keepers", "Wayfarers", "Tidebound", "Emberkin", "Stonewrought"];
+function hslHex(h, s, l) {
+  h = ((h % 360) + 360) % 360; s = Math.max(0, Math.min(100, s)) / 100; l = Math.max(0, Math.min(100, l)) / 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = l - c / 2;
+  let r = 0, g = 0, b = 0;
+  if (h < 60) { r = c; g = x; } else if (h < 120) { r = x; g = c; } else if (h < 180) { g = c; b = x; }
+  else if (h < 240) { g = x; b = c; } else if (h < 300) { r = x; b = c; } else { r = c; b = x; }
+  const to = v => Math.round((v + m) * 255).toString(16).padStart(2, "0");
+  return "#" + to(r) + to(g) + to(b);
+}
+/* Pure: the identity a world raises, from its seed alone. The
+   name is syllables and a suffix; the banner is the planet's hue
+   shifted toward the species' own color; the two traits are
+   drawn by rules from the home world as it stood at the dawn:
+   a hot world makes Star-Watchers, a burrower's world Delvers,
+   grazers under berry bushes Growers, the hardy's world
+   Endurers, an open sky-and-water world Brokers, and the
+   default pool fills whatever the rules leave open. */
+function generateCivIdentity(planetId, genomeRef, scene) {
+  const planet = findWorld(planetId);
+  const seed = planetId + ":" + ((genomeRef && genomeRef.hue) || 0) + ":" + ((genomeRef && genomeRef.size) || 0);
+  const rng = drakeSeededRng("civ:" + seed);
+  const nSyl = 2 + Math.floor(rng() * 2);
+  let stem = "";
+  for (let i = 0; i < nSyl; i++) stem += CIV_SYLLABLES[Math.floor(rng() * CIV_SYLLABLES.length)];
+  stem = stem.charAt(0).toUpperCase() + stem.slice(1);
+  const name = stem + " " + CIV_SUFFIXES[Math.floor(rng() * CIV_SUFFIXES.length)];
+  const gHue = genomeRef && isFinite(genomeRef.hue) ? genomeRef.hue : 40;
+  const bannerColor = hexLerp(planet ? planet.hue : "#7a6a53", hslHex(gHue, 62, 55), 0.45);
+  const creaturesHere = scene ? scene.creatures : [];
+  const treesHere = scene ? scene.trees : [];
+  const hasNiche = id => creaturesHere.some(c => c.kind !== "sentient" && c.niche === id);
+  const ruled = [];
+  if (planet && planet.heat >= 0.4) ruled.push("Star-Watchers");
+  if (hasNiche("burrower")) ruled.push("Delvers");
+  if (hasNiche("grazer") && treesHere.some(t => t.kind === "berry-bush")) ruled.push("Growers");
+  if (hasNiche("hardy")) ruled.push("Endurers");
+  if (planet && planet.atmosphere >= 0.55 && planet.water >= 0.4) ruled.push("Brokers");
+  const traits = ruled.slice(0, 2);
+  const pool = CIV_DEFAULT_TRAITS.slice();
+  while (traits.length < 2 && pool.length) {
+    const t = pool.splice(Math.floor(rng() * pool.length), 1)[0];
+    if (!traits.includes(t)) traits.push(t);
+  }
+  return { name, bannerColor, traits, seed };
+}
+function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
+  return { id, homePlanetId: planetId, name: identity.name, bannerColor: identity.bannerColor,
+           traits: identity.traits.slice(), seed: identity.seed,
+           genomeRef: genomeRef ? { hue: genomeRef.hue, size: genomeRef.size, diet: genomeRef.diet } : null,
+           foundedRev, stage: 1, extinct: false, absorbed: false, rogue: false, parentCivId: null,
+           pop: 0, workingPct: 62, securityPct: 0, compliance: 70,
+           fortitude: 50, resources: 0.5, production: 0, tradeIncome: 0,
+           tension: 0, threat: 0, recentDamage: 0,
+           stageRevs: 0, stableRevs: 0, settleCount: 0, lastTotal: 0, lastTrend: 0, lastGrowth: 0, negGrowthRevs: 0,
+           colonies: [], foreign: [], routePaid: {},
+           designs: null, refitQueue: [],
+           warTier: 0, securityHighRevs: 0, warTierRevs: 0,
+           attempts: 0, launchAttempts: 0, launchT: 0, shipT: 0,
+           scouted: [], drakeComplete: false, contactDone: false };
+}
+function civForHome(planetId) { return civs.find(c => !c.extinct && c.homePlanetId === planetId) || null; }
+function civForPlanet(planetId) {
+  const home = civForHome(planetId);
+  if (home) return home;
+  return civs.find(c => !c.extinct && c.colonies.some(col => col.planetId === planetId)) || null;
+}
+function totalPop(civ) { return Math.round(civ.pop + civ.colonies.reduce((s, c) => s + c.pop, 0)); }
+function securityPop(civ) { return totalPop(civ) * (civ.workingPct / 100) * (civ.securityPct / 100); }
+/* The founding itself. Only one civilization per species-home;
+   colonies extend it, and a later dawn on the same world, after
+   an extinction, founds a new one under a new seed. */
+function foundCivilization(planetId) {
+  if (civForHome(planetId)) return null;
+  const scene = sceneForPlanet(planetId);
+  const st = scene.sentience;
+  if (!st || !st.dawned) return null;
+  const first = scene.creatures.find(c => c.kind === "sentient");
+  const genomeRef = first ? first.genome : null;
+  const identity = generateCivIdentity(planetId, genomeRef, scene);
+  const planet = findWorld(planetId);
+  const civ = freshCiv("civ" + (++civSeq), planetId, identity, genomeRef, currentRev(planetId));
+  civ.pop = Math.max(600, sentientCount(scene.creatures) * 120);
+  civ.lastTotal = civ.pop;
+  civs.push(civ);
+  life.civsFounded++;
+  drakeEvent(identity.name + " is founded on " + (planet ? planet.name : "a world") + ". A civilization takes its place in the equation.", true);
+  persistCivs();
+  if (typeof syncProgress === "function") syncProgress();
+  renderDrakePanel();
+  return civ;
+}
+/* The revolution hook, driven from stepOrbits: the gate counts
+   here, and every living civilization whose home this is
+   settles its year here. */
+function onPlanetRevolution(planet) {
+  if (!planet) return;
+  const scene = sceneForPlanet(planet.id);
+  const st = scene && scene.sentience;
+  if (st) {
+    // The gate counts only revolutions the species ends ALIVE:
+    // a dawn whose sentients have died out from under the flag
+    // (a comet through a stored scene can do it) restarts the
+    // clock, exactly as a death in the living sim does.
+    const alive = st.dawned && scene.creatures && scene.creatures.some(c => c.kind === "sentient");
+    if (alive && !civForHome(planet.id)) {
+      st.dawnRevsAlive = (st.dawnRevsAlive || 0) + 1;
+      if (st.dawnRevsAlive >= DRAKE_RULES.gateRevs) foundCivilization(planet.id);
+    } else if (!alive) st.dawnRevsAlive = 0;
+  }
+  for (const civ of [...civs]) {
+    if (!civ.extinct && civ.homePlanetId === planet.id) settleCivRevolution(civ);
+  }
+  renderDrakePanel();
+}
+
+/* ----- Resources and habitability, read off living worlds ----- */
+/* Pure-ish: what a world can feed a civilization, 0..1. Where a
+   macro scene exists its pools and trees speak; where none has
+   been built yet, the planet record answers for it. */
+function planetResources(planetId) {
+  const p = findWorld(planetId);
+  if (!p) return 0;
+  const scene = sceneForPlanet(planetId);
+  let waterScore, foodScore;
+  if (scene && ((scene.bodies && scene.bodies.length) || (scene.trees && scene.trees.length))) {
+    const ws = nicheWorldState(scene.bodies, scene.trees, scene.creatures);
+    waterScore = clamp01(p.water * 0.5 + Math.min(1, ws.freshPools / 3) * 0.5);
+    const fruitPlants = (scene.trees || []).filter(t => t.kind && t.kind !== "tree").length;
+    foodScore = clamp01(Math.min(1, ws.matureTrees / 6) * 0.7 + Math.min(1, fruitPlants / 4) * 0.3);
+  } else {
+    waterScore = clamp01(p.water);
+    foodScore = clamp01(p.atmosphere * 0.6 + p.water * 0.4);
+  }
+  const sizeScore = clamp01(0.35 + (planetWorldMult(p.seedCount || 3) - 0.7) / 2.3 * 0.65);
+  return clamp01(0.35 * waterScore + 0.30 * foodScore + 0.20 * clamp01(p.atmosphere) + 0.15 * sizeScore);
+}
+function civResources(civ) {
+  const parts = [planetResources(civ.homePlanetId)];
+  for (const col of civ.colonies) parts.push(planetResources(col.planetId));
+  let r = parts.reduce((a, b) => a + b, 0) / parts.length;
+  if (civ.traits.includes("Growers")) r = clamp01(r + 0.08);
+  return r;
+}
+/* Pure-ish: how kindly a world would receive a colony, 0..1:
+   water in a sane band, air enough to breathe, heat and ice
+   held back, and a bonus where life already stands. */
+function habitability(planetId) {
+  const p = findWorld(planetId);
+  if (!p) return 0;
+  let score = 0;
+  score += p.water >= 0.15 && p.water <= 0.85 ? 0.30 : (p.water > 0.05 ? 0.12 : 0);
+  score += p.atmosphere >= 0.25 ? 0.25 * clamp01((p.atmosphere - 0.25) / 0.5 + 0.4) : 0.05;
+  score += p.heat <= 0.6 ? 0.20 : 0.05;
+  score += p.ice <= 0.6 ? 0.10 : 0.02;
+  const scene = sceneForPlanet(planetId);
+  if (scene && ((scene.creatures && scene.creatures.length) || (scene.trees && scene.trees.length))) score += 0.15;
+  return clamp01(score);
+}
+
+/* ----- Trade routes ----- */
+function routeKey(a, b) { return [a, b].sort().join("~"); }
+function routeDistance(aId, bId) {
+  const a = findWorld(aId), b = findWorld(bId);
+  if (!a || !b) return 999;
+  ensureOrbit(a, 0); ensureOrbit(b, 0);
+  return Math.abs(a.orbit.a - b.orbit.a);
+}
+/* A route's worth per revolution: the habitability of both ends
+   over the distance between their orbits. Near routes are rich;
+   far routes run thin. That thinness is what starves a far
+   colony's loyalty. */
+function routeValue(civ, aId, bId) {
+  const hab = (habitability(aId) + habitability(bId)) / 2;
+  const dist = routeDistance(aId, bId);
+  let v = 40 * (0.35 + hab) * (90 / (90 + dist));
+  if (civ.traits.includes("Brokers")) v *= 1.15;
+  return Math.round(v * 10) / 10;
+}
+function routesFor(civ) {
+  const out = [];
+  if (!civ || civ.stage < 4) return out;
+  const nodes = [civ.homePlanetId, ...civ.colonies.map(c => c.planetId)];
+  for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+    out.push({ key: routeKey(nodes[i], nodes[j]), a: nodes[i], b: nodes[j],
+               value: routeValue(civ, nodes[i], nodes[j]), partnerKey: civ.id, foreign: false });
+  }
+  for (const f of civ.foreign || []) {
+    out.push({ key: "x:" + routeKey(civ.homePlanetId, f.planetId) + ":" + f.civId, a: civ.homePlanetId, b: f.planetId,
+               value: routeValue(civ, civ.homePlanetId, f.planetId), partnerKey: f.civId, foreign: true });
+  }
+  return out;
+}
+/* A colony's share of its civilization's trade: the worth of
+   its own supply line home, against every route the civ runs. */
+function colonyTradeShare(civ, colony) {
+  const routes = routesFor(civ);
+  const total = routes.reduce((s, r) => s + r.value, 0);
+  if (total <= 0) return 0;
+  const mine = routes.find(r => r.key === routeKey(civ.homePlanetId, colony.planetId));
+  return mine ? mine.value / total : 0;
+}
+
+/* ----- The economy: one settlement per revolution ----- */
+/* The heart of the endgame. Each revolution the civilization
+   settles its year: production from its producers, trade from
+   the routes its haulers actually flew, compliance drifting
+   with abundance and fear, fortitude weighed from resources,
+   compliance, trend, security adequacy, and trade diversity,
+   and growth rolled against fortitude and compliance. Under
+   compliance 25 the workforce itself decays, and the panel
+   names the road that follows: the path to extinction. The
+   GOVERNOR then moves security toward the threat, on its own;
+   there are no allocation buttons, by the one-focus rule. The
+   player's hands are the world, the trade, and the sky. */
+function settleCivRevolution(civ) {
+  if (!civ || civ.extinct) return null;
+  if (!findWorld(civ.homePlanetId)) return null;
+  civ.settleCount++;
+  civ.resources = civResources(civ);
+  const producers = totalPop(civ) * (civ.workingPct / 100) * (1 - civ.securityPct / 100);
+  civ.production = Math.round(producers * civ.resources * (0.7 + civ.stage * 0.15));
+  const routes = routesFor(civ);
+  let income = 0, anyPaid = false;
+  for (const r of routes) {
+    if ((civ.routePaid[r.key] || 0) >= civ.settleCount) { income += r.value; anyPaid = true; }
+  }
+  // A rogue child raids the routes it was born on.
+  if (civs.some(c => c.rogue && !c.extinct && c.parentCivId === civ.id)) income = Math.round(income * 0.8);
+  civ.tradeIncome = Math.round(income);
+  const pop0 = totalPop(civ);
+  const perCapita = pop0 > 0 ? (civ.production + civ.tradeIncome * 10) / pop0 : 0;
+  let drift = perCapita > 1.2 ? 3 : perCapita > 0.6 ? 1 : -3;
+  if (civ.securityPct > 10) drift -= (civ.securityPct - 10) * 0.35;
+  drift -= Math.min(10, civ.recentDamage * 0.5);
+  if (civ.tradeIncome > 0) drift += 1.5;
+  civ.compliance = drakeClamp100(civ.compliance + drift);
+  const trend = civ.lastTotal > 0 ? (pop0 - civ.lastTotal) / civ.lastTotal : 0;
+  const threatLevel = clamp01(Math.max(civ.tension / 100, civ.recentDamage / 12));
+  const secAdequacy = threatLevel <= 0.02 ? 0.7 : clamp01((civ.securityPct / 100) / Math.max(0.08, threatLevel));
+  const diversity = clamp01(new Set(routes.map(r => r.partnerKey)).size / 3);
+  let fort = 100 * (0.30 * civ.resources + 0.25 * (civ.compliance / 100) +
+                    0.20 * clamp01(0.5 + trend * 4) + 0.15 * secAdequacy + 0.10 * diversity);
+  if (civ.traits.includes("Endurers")) fort += 8;
+  civ.fortitude = drakeClamp100(Math.round(fort));
+  let growth = (civ.fortitude - 45) * 0.06 + (civ.compliance - 50) * 0.03;
+  if (civ.compliance < 25) { civ.workingPct = Math.max(15, civ.workingPct - 3); growth -= 3; }
+  growth = Math.max(-6, Math.min(5, growth));
+  civ.lastGrowth = growth;
+  civ.pop = Math.max(0, Math.round(civ.pop * (1 + growth / 100)));
+  for (const col of civ.colonies) col.pop = Math.max(0, Math.round(col.pop * (1 + growth / 100)));
+  civ.lastTrend = pop0 > 0 ? (totalPop(civ) - pop0) / pop0 : 0;
+  civ.negGrowthRevs = growth < 0 ? (civ.negGrowthRevs || 0) + 1 : 0;
+  // A young colony on a world too poor to feed it starves out
+  // inside its first revolution.
+  for (const col of [...civ.colonies]) {
+    if (civ.settleCount - col.foundedSettle <= 1 && planetResources(col.planetId) < DRAKE_RULES.starveLine) {
+      col.pop = Math.floor(col.pop * 0.4);
+      if (col.pop < 10) {
+        civ.colonies = civ.colonies.filter(c => c !== col);
+        drakeEvent("The colony on " + worldName(col.planetId) + " starved out. The world could not feed them.", true);
+      }
+    }
+  }
+  checkWeapons(civ);
+  applyRefits(civ);
+  // The governor: threat is tension and fresh damage, decaying.
+  civ.threat = threatLevel;
+  const targetSec = Math.round(threatLevel * 45);
+  const floorSec = Math.max(5, targetSec);
+  if (civ.securityPct < targetSec) civ.securityPct = Math.min(targetSec, civ.securityPct + 6);
+  else if (civ.securityPct > floorSec) civ.securityPct = Math.max(floorSec, civ.securityPct - 3);
+  if (civ.compliance >= 25 && civ.workingPct < 62) civ.workingPct = Math.min(62, civ.workingPct + 3);
+  civ.tension = Math.max(0, civ.tension - 4);
+  civ.recentDamage = Math.max(0, civ.recentDamage - 3);
+  progressStage(civ, growth, anyPaid);
+  for (const col of [...civ.colonies]) maybeGoRogue(civ, col);
+  if (civ.rogue) maybeRejoin(civ);
+  maybeLaunchConquest(civ);
+  if (totalPop(civ) <= 0) { civExtinction(civ); return civ; }
+  civ.lastTotal = totalPop(civ);
+  life.revolutionsSurvived++;
+  persistCivs();
+  if (typeof syncProgress === "function") syncProgress();
+  return civ;
+}
+/* Extinction, by spiral or by conquest: the worlds fall silent,
+   and the home world's sentience state returns to Extinct, so
+   the dawn can come again there under the v13 rules. */
+function civExtinction(civ, cause) {
+  if (!civ || civ.extinct) return;
+  civ.extinct = true; civ.pop = 0; civ.colonies = [];
+  drakeEvent(civ.name + (cause === "conquest" ? " is destroyed by conquest. Its banner comes down." : " has gone extinct. Its worlds fall silent, and the equation forgets its name."), true);
+  const scene = sceneForPlanet(civ.homePlanetId);
+  if (scene && scene.sentience && scene.sentience.dawned) {
+    scene.sentience.dawned = false;
+    scene.sentience.extinct = true;
+    scene.sentience.dawnRevsAlive = 0;
+    for (let i = scene.creatures.length - 1; i >= 0; i--) {
+      if (scene.creatures[i].kind === "sentient") scene.creatures.splice(i, 1);
+    }
+  }
+  persistCivs();
+  renderDrakePanel();
+}
+
+/* ----- Stages of the equation ----- */
+function advanceStage(civ, n) {
+  if (!civ || civ.stage >= n) return false;
+  civ.stage = n; civ.stageRevs = 0; civ.stableRevs = 0;
+  // Every class already flying queues a refit at the new stage,
+  // completing over the next revolution.
+  if (civ.designs) for (const cls of Object.keys(civ.designs.classes)) {
+    if (civ.designs.classes[cls] && !civ.refitQueue.includes(cls)) civ.refitQueue.push(cls);
+  }
+  if (n === 2) {
+    life.flag_first_signals = 1; unlock("first-signals");
+    drakeEvent(civ.name + " completes First Signals. Their voices carry between worlds now.", true);
+  }
+  if (n === 3) {
+    if (!civ.designs) generateDesigns(civ);
+    drakeEvent(civ.name + " breaks orbit. Colonization, and the dangers of open space, begin.", true);
+  }
+  if (n === 4) {
+    rollClassDesign(civ, "hauler");
+    drakeEvent(civ.name + " weaves the first strands of a Trade Web.", true);
+  }
+  if (n === 5) {
+    life.flag_trade_web = 1; unlock("trade-web");
+    drakeEvent(civ.name + " begins The Long Watch.", true);
+  }
+  persistCivs();
+  if (typeof syncProgress === "function") syncProgress();
+  return true;
+}
+function progressStage(civ, growth, anyRoutePaid) {
+  civ.stageRevs++;
+  if (civ.stage === 1) {
+    if (growth >= 0) civ.stableRevs++; else civ.stableRevs = 0;
+    if (civ.stableRevs >= DRAKE_RULES.signalsRevs) advanceStage(civ, 2);
+  } else if (civ.stage === 4) {
+    if (anyRoutePaid) advanceStage(civ, 5);
+  } else if (civ.stage === 5 && !civ.drakeComplete) {
+    if (civ.stageRevs >= DRAKE_RULES.longWatchRevs) {
+      civ.drakeComplete = true;
+      life.flag_long_watch = 1; unlock("the-long-watch");
+      drakeEvent(civ.name + " completes The Long Watch. The equation balances. For now.", true);
+      if (typeof syncProgress === "function") syncProgress();
+      if (storyMode && story.phase === 9 && typeof evalDrakeGoal === "function") evalDrakeGoal(0);
+    }
+  }
+}
+/* One launch attempt at First Orbit. The wrecks come first;
+   every failure teaches, and the chance climbs until one
+   vessel holds the sky. */
+function attemptLaunch(civ, roll) {
+  if (!civ || civ.extinct || civ.stage !== 2) return null;
+  civ.launchAttempts++;
+  const r = roll === undefined ? drakeRng() : roll;
+  const chance = DRAKE_RULES.launchBase + civ.launchAttempts * DRAKE_RULES.launchPerAttempt;
+  if (r < chance) {
+    drakeEvent(civ.name + " puts its first vessel into orbit, and it stays there.", true);
+    advanceStage(civ, 3);
+    return "success";
+  }
+  drakeEvent("A launch of " + civ.name + " fails. The sky is not given; it is taken, one wreck at a time.", false);
+  persistCivs();
+  return "failure";
+}
+
+/* ----- Weapons of War ----- */
+/* A civilization that holds a quarter of its workers under arms
+   across two revolution settlements learns war, and keeps
+   learning while the force stands: Militia, Orbital Fleets,
+   Interplanetary Strike, Starforge Arms. With fleets come the
+   means to conquer as well as colonize. */
+function checkWeapons(civ) {
+  if (civ.securityPct >= DRAKE_RULES.securityUnlock) civ.securityHighRevs++;
+  else civ.securityHighRevs = 0;
+  if (civ.warTier === 0 && civ.securityHighRevs >= 2) {
+    civ.warTier = 1; civ.warTierRevs = 0;
+    rollClassDesign(civ, "warship");
+    drakeEvent(civ.name + " unlocks Weapons of War: Militia. Its people learn to aim at the sky.", true);
+  } else if (civ.warTier >= 1 && civ.warTier < 4) {
+    if (civ.securityPct >= DRAKE_RULES.securityHold) {
+      civ.warTierRevs++;
+      if (civ.warTierRevs >= 2) {
+        civ.warTier++; civ.warTierRevs = 0;
+        rollClassDesign(civ, "warship");
+        drakeEvent(civ.name + " advances its Weapons of War: " + WAR_TIERS[civ.warTier] + ".", true);
+      }
+    } else civ.warTierRevs = 0;
+  }
+}
+/* ----- Vehicle designs: a language per civilization ----- */
+/* At the moment colonization unlocks, a civilization's design
+   language is set for good: a hull style, a drive, a silhouette,
+   all from its seed. Each class of vehicle is then designed as
+   it unlocks (scout and colony ship at Colonization, the trade
+   hauler at the Trade Web, the warship at Weapons of War), with
+   durability and speed scaled to the Drake stage the
+   civilization stood at when the class was born. On every stage
+   gained, the existing classes queue a refit that completes
+   over one revolution at the new stage's numbers. */
+const HULL_STYLES = ["Needle", "Bulwark", "Crescent", "Spindle", "Ark", "Lattice"];
+const ENGINE_KINDS = ["Ion", "Solar Sail", "Chemical", "Torch", "Weave"];
+const CLASS_BASE_SPEED = { scout: 1.6, colony: 1.0, hauler: 1.2, warship: 1.4 };
+const CLASS_TITLES = {
+  scout: ["Pathfinder", "Far-Eye", "First Step", "Lookout"],
+  colony: ["Ark", "Seedship", "Long Cradle", "New Hearth"],
+  hauler: ["Burden", "Good Road", "Fair Weight", "Long Haul"],
+  warship: ["Aegis", "Long Spear", "Watchfire", "Iron Oath"]
+};
+function generateDesignLanguage(civ) {
+  const rng = drakeSeededRng("design:" + civ.seed);
+  return { hullStyle: HULL_STYLES[Math.floor(rng() * HULL_STYLES.length)],
+           engine: ENGINE_KINDS[Math.floor(rng() * ENGINE_KINDS.length)],
+           finSweep: Math.round(rng() * 40 - 20),
+           hullLen: Math.round(18 + rng() * 22), hullWid: Math.round(6 + rng() * 8) };
+}
+function rollClassDesign(civ, cls) {
+  if (!civ.designs) civ.designs = { language: generateDesignLanguage(civ), classes: {} };
+  const rng = drakeSeededRng("class:" + civ.seed + ":" + cls + ":" + civ.stage);
+  const titles = CLASS_TITLES[cls] || ["Vessel"];
+  const design = { cls,
+    name: titles[Math.floor(rng() * titles.length)] + " " + civ.designs.language.hullStyle,
+    durability: 25 + civ.stage * 16 + Math.floor(rng() * 11),
+    speed: +(CLASS_BASE_SPEED[cls] * (0.8 + civ.stage * 0.08)).toFixed(3),
+    stage: civ.stage };
+  civ.designs.classes[cls] = design;
+  return design;
+}
+function generateDesigns(civ) {
+  civ.designs = { language: generateDesignLanguage(civ), classes: {} };
+  rollClassDesign(civ, "scout");
+  rollClassDesign(civ, "colony");
+  return civ.designs;
+}
+function applyRefits(civ) {
+  if (!civ.refitQueue || !civ.refitQueue.length || !civ.designs) return;
+  for (const cls of civ.refitQueue) {
+    const d = rollClassDesign(civ, cls);
+    drakeEvent("The " + cls + " fleet of " + civ.name + " is refit to " + d.name + ".", false);
+  }
+  civ.refitQueue = [];
+  persistCivs();
+}
+
+/* ----- Ships: real entities on real routes ----- */
+function shipPos(ship) {
+  if (ship.mission === "patrol") {
+    const p = findWorld(ship.planetId || ship.fromId);
+    if (!p) return { ux: 0, uy: 0, x: W / 2, y: H / 2 };
+    const c = planetOrbitPos(p, W, H, false);
+    const ux = c.ux + Math.cos(ship.patrolA || 0) * 26, uy = c.uy + Math.sin(ship.patrolA || 0) * 26;
+    const sp = unitsToStage(ux, uy);
+    return { ux, uy, x: sp.x, y: sp.y };
+  }
+  const a = findWorld(ship.fromId), b = findWorld(ship.toId);
+  if (!a || !b) return { ux: 0, uy: 0, x: W / 2, y: H / 2 };
+  const pa = planetOrbitPos(a, W, H, false), pb = planetOrbitPos(b, W, H, false);
+  const t = Math.max(0, Math.min(1, ship.t));
+  let ux = pa.ux + (pb.ux - pa.ux) * t, uy = pa.uy + (pb.uy - pa.uy) * t;
+  const dx = pb.ux - pa.ux, dy = pb.uy - pa.uy;
+  const dist = Math.hypot(dx, dy) || 1;
+  const lift = Math.sin(t * Math.PI) * dist * 0.16;
+  ux += (-dy / dist) * lift; uy += (dx / dist) * lift;
+  const sp = unitsToStage(ux, uy);
+  return { ux, uy, x: sp.x, y: sp.y };
+}
+function makeShip(civ, cls, fromId, toId, mission) {
+  if (!civ || civ.extinct) return null;
+  const d = civ.designs && civ.designs.classes[cls];
+  const ship = { id: "ship" + (++shipSeq), civId: civ.id, cls, fromId, toId, t: 0,
+    speed: d ? d.speed : 1, durability: d ? d.durability : 30, durabilityNow: d ? d.durability : 30,
+    mission: mission || cls, routeKey: mission === "trade" ? routeKey(fromId, toId) : null,
+    planetId: null, patrolA: 0, ux: 0, uy: 0 };
+  const pos = shipPos(ship);
+  ship.ux = pos.ux; ship.uy = pos.uy;
+  ships.push(ship);
+  persistDrake();
+  return ship;
+}
+function removeShip(ship) { ships = ships.filter(s => s !== ship); }
+function destroyShip(ship, why) {
+  if (!ships.includes(ship)) return false;
+  removeShip(ship);
+  life.shipsLost++;
+  const civ = civs.find(c => c.id === ship.civId);
+  if (civ && (ship.mission === "colony" || ship.mission === "scout")) civ.attempts++;
+  drakeEvent("A " + ship.cls + " ship of " + (civ ? civ.name : "a lost fleet") + " is lost: " + why + ".", false);
+  persistDrake();
+  if (typeof syncProgress === "function") syncProgress();
+  return true;
+}
+function stepShips(dt) {
+  const ts = parseFloat(ui.timescale.value) || 1;
+  const step = dt * ts;
+  for (const ship of [...ships]) {
+    if (!ships.includes(ship)) continue;
+    const civ = civs.find(c => c.id === ship.civId);
+    if (ship.mission === "patrol") {
+      ship.patrolA = (ship.patrolA || 0) + step * 0.01 * ship.speed;
+      const pos = shipPos(ship); ship.ux = pos.ux; ship.uy = pos.uy;
+      continue;
+    }
+    ship.t += step * 0.0011 * ship.speed;
+    const pos = shipPos(ship); ship.ux = pos.ux; ship.uy = pos.uy;
+    // An anomaly in the path chews on any ship whose civilization
+    // has not yet learned to bend around them (Trade Web, stage 4).
+    if (civ && civ.stage < 4) {
+      let died = false;
+      for (const an of anomalies) {
+        if (an.integrity > 0 && Math.hypot(ship.ux - an.ux, ship.uy - an.uy) <= an.r) {
+          ship.durabilityNow -= an.strength * step * 0.10;
+          if (ship.durabilityNow <= 0) { destroyShip(ship, "an anomaly tore it apart"); died = true; }
+          break;
+        }
+      }
+      if (died) continue;
+    }
+    if (ship.t >= 1) arriveShip(ship);
+  }
+}
+function arriveShip(ship) {
+  const civ = civs.find(c => c.id === ship.civId);
+  if (ship.mission === "trade") {
+    if (civ) { civ.routePaid[ship.routeKey] = civ.settleCount + 1; persistCivs(); }
+    const f = ship.fromId; ship.fromId = ship.toId; ship.toId = f; ship.t = 0;
+    const pos = shipPos(ship); ship.ux = pos.ux; ship.uy = pos.uy;
+    persistDrake();
+    return "trade";
+  }
+  if (ship.mission === "scout") {
+    removeShip(ship);
+    if (civ && !civ.scouted.includes(ship.toId)) {
+      civ.scouted.push(ship.toId);
+      drakeEvent(civ.name + " has scouted " + worldName(ship.toId) + ". Its skies and shores are charted.", false);
+      persistCivs();
+    }
+    persistDrake();
+    return "scouted";
+  }
+  if (ship.mission === "colony") return resolveColonyArrival(ship);
+  if (ship.mission === "conquest") {
+    const targetId = ship.toId;
+    removeShip(ship);
+    persistDrake();
+    if (civ) return resolveConquest(civ, targetId);
+    return null;
+  }
+  removeShip(ship);
+  return null;
+}
+
+/* ----- Colonization and first contact ----- */
+/* The civilization chooses its own targets: the most habitable
+   world it does not already hold, with another civilization's
+   world discounted for the trouble it promises. The player's
+   work is upstream: paint a world worth landing on. */
+function bestColonyTarget(civ) {
+  let best = null, bestScore = -1;
+  for (const p of planets) {
+    if (p.id === civ.homePlanetId) continue;
+    if (civ.colonies.some(c => c.planetId === p.id)) continue;
+    const owner = civForPlanet(p.id);
+    const score = habitability(p.id) - (owner && owner.id !== civ.id ? 0.25 : 0);
+    if (score > bestScore) { bestScore = score; best = p; }
+  }
+  return best;
+}
+function launchScout(civ, targetId) {
+  if (!civ || civ.extinct || civ.stage < 3 || !findWorld(targetId)) return null;
+  if (!civ.designs || !civ.designs.classes.scout) rollClassDesign(civ, "scout");
+  return makeShip(civ, "scout", civ.homePlanetId, targetId, "scout");
+}
+function launchColonyShip(civ, targetId) {
+  if (!civ || civ.extinct || civ.stage < 3 || !findWorld(targetId)) return null;
+  if (!civ.designs || !civ.designs.classes.colony) rollClassDesign(civ, "colony");
+  return makeShip(civ, "colony", civ.homePlanetId, targetId, "colony");
+}
+function foundColonyHere(civ, targetId) {
+  const amount = Math.max(10, Math.round(civ.pop * DRAKE_RULES.colonyShare));
+  civ.pop = Math.max(0, civ.pop - amount);
+  const colony = { planetId: targetId, pop: amount, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount };
+  civ.colonies.push(colony);
+  life.coloniesFounded++;
+  if (!life.flag_first_colony) { life.flag_first_colony = 1; unlock("first-colony"); }
+  raiseBanner(findWorld(targetId), civ);
+  if (civ.stage === 3) advanceStage(civ, 4);
+  persistCivs();
+  if (typeof syncProgress === "function") syncProgress();
+  return colony;
+}
+function resolveColonyArrival(ship, roll) {
+  const civ = civs.find(c => c.id === ship.civId);
+  const targetId = ship.toId;
+  removeShip(ship);
+  persistDrake();
+  if (!civ || civ.extinct) return null;
+  if (civ.colonies.some(c => c.planetId === targetId)) return "already";
+  const owner = civForPlanet(targetId);
+  const scene = sceneForPlanet(targetId);
+  const foreignDawn = !owner && scene.sentience && scene.sentience.dawned;
+  if ((owner && owner.id !== civ.id) || foreignDawn) return resolveFirstContact(civ, targetId, owner, roll);
+  civ.attempts++;
+  const hab = habitability(targetId);
+  let chance = 0.25 + hab * 0.40 + Math.min(0.20, civ.attempts * 0.04);
+  if (civ.scouted.includes(targetId)) chance += 0.15;
+  chance = Math.min(0.95, chance);
+  const r = roll === undefined ? drakeRng() : roll;
+  if (r >= chance) {
+    life.shipsLost++;
+    drakeEvent("A colony ship of " + civ.name + (hab < 0.3
+      ? " crashed on approach to " + worldName(targetId) + ". The world refused them."
+      : " was lost in the dark between worlds, bound for " + worldName(targetId) + "."), true);
+    persistCivs();
+    if (typeof syncProgress === "function") syncProgress();
+    return "failed";
+  }
+  foundColonyHere(civ, targetId);
+  return "founded";
+}
+/* First contact. A colony ship that finds another sentient
+   species, dawned or already civilized, does not land on an
+   empty world: it is met. Diplomacy is the long shot, and trade
+   is what buys it: a Trade Web civilization, or born Brokers,
+   talk better. Otherwise the defenders fight, and usually win.
+   The contact flag lands either way: the meeting is the event. */
+function resolveFirstContact(civ, targetId, ownerCiv, roll) {
+  civ.contactDone = true;
+  if (!life.flag_first_contact) { life.flag_first_contact = 1; unlock("first-contact"); }
+  const chance = 0.15 + (civ.stage >= 4 ? 0.10 : 0) + (civ.traits.includes("Brokers") ? 0.10 : 0);
+  const r = roll === undefined ? drakeRng() : roll;
+  if (r < chance) {
+    foundColonyHere(civ, targetId);
+    civ.compliance = drakeClamp100(civ.compliance + 5);
+    if (ownerCiv) {
+      ownerCiv.compliance = drakeClamp100(ownerCiv.compliance + 5);
+      if (!civ.foreign.some(f => f.civId === ownerCiv.id)) civ.foreign.push({ civId: ownerCiv.id, planetId: targetId });
+      if (!ownerCiv.foreign.some(f => f.civId === civ.id)) ownerCiv.foreign.push({ civId: civ.id, planetId: civ.homePlanetId });
+    }
+    drakeEvent("First contact at " + worldName(targetId) + ": against the odds, " + civ.name + " and the people of that world choose diplomacy. The world is shared, and trade opens between them.", true);
+    persistCivs();
+    if (typeof syncProgress === "function") syncProgress();
+    return "diplomacy";
+  }
+  life.shipsLost++;
+  civ.pop = Math.max(0, Math.round(civ.pop * 0.98));
+  civ.compliance = drakeClamp100(civ.compliance - 6);
+  civ.tension = Math.min(100, civ.tension + 15);
+  if (ownerCiv) {
+    ownerCiv.pop = Math.max(0, Math.round(ownerCiv.pop * 0.99));
+    ownerCiv.tension = Math.min(100, ownerCiv.tension + 10);
+  } else {
+    const scene = sceneForPlanet(targetId);
+    if (scene && scene.creatures.length) scene.creatures.splice(0, Math.max(1, Math.floor(scene.creatures.length * 0.1)));
+  }
+  drakeEvent("First contact at " + worldName(targetId) + ": the defenders fight off the landing, and the ship of " + civ.name + " is lost. The sky between them stays armed.", true);
+  persistCivs();
+  if (typeof syncProgress === "function") syncProgress();
+  return "fight";
+}
+
+/* ----- Rogue worlds and the road home ----- */
+/* A far colony on a thin route is a rebellion waiting for a
+   reason. Its share of the civilization's trade is its loyalty;
+   when the share and the compliance both run low, the roll
+   comes up sooner or later. A rogue keeps its world and its
+   people, raids its parent's routes, and can still be talked
+   home if the player fattens its world until its would-be
+   share is worth having again. */
+function maybeGoRogue(civ, colony, roll) {
+  if (!civ || civ.extinct || civ.stage < 4) return false;
+  if (routeDistance(civ.homePlanetId, colony.planetId) < 90) return false;
+  const share = colonyTradeShare(civ, colony);
+  if (share >= DRAKE_RULES.rogueShare) return false;
+  const chance = (DRAKE_RULES.rogueShare - share) * 2.2 + Math.max(0, 50 - civ.compliance) * 0.004;
+  const r = roll === undefined ? drakeRng() : roll;
+  if (r >= chance) return false;
+  civ.colonies = civ.colonies.filter(c => c !== colony);
+  const rng = drakeSeededRng("rogue:" + civ.seed + ":" + colony.planetId);
+  const suffix = ["Free", "Unbound", "Secession"][Math.floor(rng() * 3)];
+  const rogue = freshCiv("civ" + (++civSeq), colony.planetId,
+    { name: civ.name + " " + suffix, bannerColor: hexLerp(civ.bannerColor, "#c23b2e", 0.35),
+      traits: civ.traits.concat(["Breakaway"]), seed: civ.seed + ":rogue:" + colony.planetId },
+    civ.genomeRef, currentRev(colony.planetId));
+  rogue.pop = colony.pop; rogue.lastTotal = colony.pop;
+  rogue.stage = Math.max(2, civ.stage - 1);
+  rogue.compliance = Math.max(20, civ.compliance - 15);
+  rogue.rogue = true; rogue.parentCivId = civ.id;
+  if (civ.designs) rogue.designs = JSON.parse(JSON.stringify(civ.designs));
+  civs.push(rogue);
+  civ.tension = Math.min(100, civ.tension + 30);
+  life.flag_rogue = 1; unlock("rogue-world");
+  raiseBanner(findWorld(colony.planetId), rogue, { silent: true });
+  drakeEvent(worldName(colony.planetId) + " goes rogue: " + rogue.name + " breaks from " + civ.name + ", keeps its people, and turns its ships to raiding the routes.", true);
+  persistCivs();
+  if (typeof syncProgress === "function") syncProgress();
+  return true;
+}
+function maybeRejoin(civ, roll) {
+  if (!civ || !civ.rogue || civ.extinct) return false;
+  const parent = civs.find(c => c.id === civ.parentCivId && !c.extinct);
+  if (!parent) return false;
+  const link = routeValue(parent, parent.homePlanetId, civ.homePlanetId);
+  const total = routesFor(parent).reduce((s, r) => s + r.value, 0) + link;
+  const share = total > 0 ? link / total : 0;
+  if (share < DRAKE_RULES.rejoinShare) return false;
+  const chance = 0.25 + share + (parent.traits.includes("Brokers") ? 0.10 : 0);
+  const r = roll === undefined ? drakeRng() : roll;
+  if (r >= chance) return false;
+  parent.colonies.push({ planetId: civ.homePlanetId, pop: civ.pop, foundedRev: currentRev(civ.homePlanetId), foundedSettle: parent.settleCount });
+  civ.pop = 0; civ.extinct = true; civ.absorbed = true;
+  raiseBanner(findWorld(civ.homePlanetId), parent, { silent: true });
+  drakeEvent(civ.name + " comes home. Trade made the argument no fleet could, and " + parent.name + " flies one banner again.", true);
+  persistCivs();
+  if (typeof syncProgress === "function") syncProgress();
+  return true;
+}
+
+/* ----- Conquest ----- */
+/* A civilization with Orbital Fleets or better, and tension
+   running high, may send its warships at a rogue world or a
+   rival's planet. The resolution is arithmetic and luck:
+   security strength times war tier times fortitude, the
+   defender holding the home advantage. The winner takes the
+   world and half its people; the loser, if the world was its
+   home and it holds nothing else, is destroyed. The player
+   commands none of it. The player only made the world where
+   it could happen. */
+function maybeLaunchConquest(civ) {
+  if (!civ || civ.extinct || civ.warTier < 2 || civ.tension < 50) return null;
+  if (ships.some(s => s.civId === civ.id && s.mission === "conquest")) return null;
+  let target = null;
+  const rogue = civs.find(c => c.rogue && !c.extinct && c.id !== civ.id);
+  if (rogue) target = rogue.homePlanetId;
+  else {
+    const other = civs.find(c => !c.extinct && c.id !== civ.id);
+    if (other) target = other.homePlanetId;
+  }
+  if (!target || target === civ.homePlanetId) return null;
+  if (!civ.designs || !civ.designs.classes.warship) rollClassDesign(civ, "warship");
+  drakeEvent(civ.name + " launches a conquest fleet toward " + worldName(target) + ".", true);
+  return makeShip(civ, "warship", civ.homePlanetId, target, "conquest");
+}
+function resolveConquest(civ, targetId, roll) {
+  if (!civ || civ.extinct) return null;
+  const defender = civForPlanet(targetId);
+  if (defender && defender.id === civ.id) return null;
+  const r = roll === undefined ? drakeRng() : roll;
+  const atk = securityPop(civ) * Math.max(1, civ.warTier) * (0.7 + civ.fortitude / 100) * (0.9 + r * 0.2);
+  let def = 0;
+  if (defender) def = securityPop(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2);
+  const planet = findWorld(targetId);
+  if (atk > def) {
+    if (defender && defender.homePlanetId === targetId) {
+      const takenPop = Math.round(defender.pop * 0.5);
+      civ.colonies.push({ planetId: targetId, pop: takenPop, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount });
+      if (defender.colonies.length) {
+        const big = defender.colonies.reduce((m, c) => (c.pop > m.pop ? c : m), defender.colonies[0]);
+        defender.colonies = defender.colonies.filter(c => c !== big);
+        defender.homePlanetId = big.planetId;
+        defender.pop = big.pop;
+        defender.lastTotal = totalPop(defender);
+        drakeEvent(defender.name + " loses its home world and falls back to " + worldName(big.planetId) + ".", false);
+      } else {
+        defender.pop = 0;
+        civExtinction(defender, "conquest");
+      }
+    } else if (defender) {
+      const col = defender.colonies.find(c => c.planetId === targetId);
+      if (col) {
+        const takenPop = Math.round(col.pop * 0.5);
+        defender.colonies = defender.colonies.filter(c => c !== col);
+        civ.colonies.push({ planetId: targetId, pop: takenPop, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount });
+      }
+    } else {
+      civ.colonies.push({ planetId: targetId, pop: Math.max(10, Math.round(civ.pop * 0.05)), foundedRev: currentRev(targetId), foundedSettle: civ.settleCount });
+    }
+    civ.compliance = drakeClamp100(civ.compliance - 12);
+    civ.tension = Math.min(100, civ.tension + 20);
+    if (defender && !defender.extinct) defender.tension = Math.min(100, defender.tension + 25);
+    raiseBanner(planet, civ, { silent: true });
+    drakeEvent(civ.name + " conquers " + worldName(targetId) + ". The banner changes; the people remain, and they remember.", true);
+    persistCivs();
+    if (typeof syncProgress === "function") syncProgress();
+    return "attacker";
+  }
+  civ.tension = Math.min(100, civ.tension + 10);
+  if (defender) defender.tension = Math.min(100, defender.tension + 15);
+  drakeEvent(worldName(targetId) + " holds against the fleet of " + civ.name + ". The conquest fails, and the failure is remembered on both sides.", true);
+  persistCivs();
+  return "defender";
+}
+
+/* ----- Interstellar phenomena ----- */
+/* Once any civilization reaches First Orbit, space itself
+   needs tending. Anomalies bloom and drift: electrostatic
+   fields unravel a civilization's work, magnetic fields throw
+   a world's weather into chaos. Comets fall on real courses.
+   The player's hands are the first defense: scrub an anomaly
+   with a press and drag, tap a comet to blow it apart, or
+   sweep fast past one to swat it off its course. But a
+   civilization that climbs the equation defends itself better
+   and better, until the player's hands are only the backup. */
+function phenomenaActive() { return civs.some(c => !c.extinct && c.stage >= 2); }
+/* How much of a phenomenon's bite lands on a civilization's
+   worlds, by the defending civilization's own stage. */
+function defenseEffectScale(civ) {
+  if (!civ) return 1;
+  if (civ.stage >= 5) return 0.15;
+  if (civ.stage >= 3) return 0.5;
+  return 1;
+}
+function spawnAnomaly() {
+  if (anomalies.length >= DRAKE_RULES.anomalyMax) return null;
+  const ang = drakeRng() * Math.PI * 2;
+  const rad = 80 + drakeRng() * (ORBIT_RULES.viewR * 0.85 - 80);
+  const an = { id: "an" + (++anomalySeq), kind: drakeRng() < 0.5 ? "electrostatic" : "magnetic",
+    ux: Math.cos(ang) * rad, uy: Math.sin(ang) * rad,
+    r: 34 + drakeRng() * 18, integrity: 100, strength: 0.6 + drakeRng() * 0.6, hit: {} };
+  anomalies.push(an);
+  persistDrake();
+  return an;
+}
+function spawnComet(targetId, roll) {
+  const targets = planets.filter(p => !p.moonOf);
+  if (!targets.length) return null;
+  const target = targetId ? findWorld(targetId) : targets[Math.floor(drakeRng() * targets.length)];
+  if (!target || target.moonOf) return null;
+  const owner = civForPlanet(target.id);
+  const stage = owner ? owner.stage : 0;
+  // The defending civilization's own sky-watch answers first:
+  // a shield burns some comets up, a fleet intercepts more, and
+  // The Long Watch stops most of what falls.
+  if (stage >= 3) {
+    const intercept = stage >= 5 ? 0.75 : stage >= 4 ? 0.40 : 0.25;
+    const r = roll === undefined ? drakeRng() : roll;
+    if (r < intercept) {
+      life.cometsStopped++;
+      drakeEvent(stage >= 4
+        ? "The defenses of " + owner.name + " intercept a comet bound for " + target.name + ", far out in the dark."
+        : "A comet burns up in the sky of " + target.name + ", stopped cold by the shield of " + owner.name + ".", false);
+      if (typeof syncProgress === "function") syncProgress();
+      return null;
+    }
+  }
+  const ang = drakeRng() * Math.PI * 2;
+  const R = ORBIT_RULES.viewR + 60;
+  const pos = planetOrbitPos(target, W, H, false);
+  const dx = pos.ux - Math.cos(ang) * R, dy = pos.uy - Math.sin(ang) * R;
+  const d = Math.hypot(dx, dy) || 1;
+  let speed = 0.55;
+  if (stage >= 2) speed *= 0.8;   // early warning: spotted sooner, tracked slower
+  if (owner && owner.traits.includes("Star-Watchers")) speed *= 0.85;
+  const comet = { id: "comet" + (++cometSeq), ux: Math.cos(ang) * R, uy: Math.sin(ang) * R,
+    vx: dx / d * speed, vy: dy / d * speed, targetId: target.id, deflected: false };
+  comets.push(comet);
+  drakeEvent("A comet is falling toward " + target.name + ".", false);
+  persistDrake();
+  return comet;
+}
+function applyAnomalyPassThrough(anomaly, planetId, scaleOverride) {
+  const owner = civForPlanet(planetId);
+  const scale = typeof scaleOverride === "number" ? scaleOverride : defenseEffectScale(owner);
+  const planet = findWorld(planetId);
+  if (!planet) return scale;
+  if (anomaly.kind === "electrostatic") {
+    if (owner) {
+      owner.compliance = drakeClamp100(owner.compliance - 6 * scale);
+      owner.recentDamage += 6 * scale;
+      if (owner.stage === 1) owner.stableRevs = 0;
+      if (owner.stage === 2) owner.launchT = 0;
+      drakeEvent(planet.name + " passes through an electrostatic anomaly. Instruments die across " + owner.name + ", and the work of a season unravels.", false);
+    } else {
+      drakeEvent(planet.name + " passes through an electrostatic anomaly. The sky crackles over an empty world.", false);
+    }
+  } else {
+    const scene = sceneForPlanet(planetId);
+    if (scene) {
+      if (scene.weather && !scene.weather.event) {
+        scene.weather.event = { kind: "thunderstorm", t: 0, dur: WEATHER_EVENT_DUR.thunderstorm || 540,
+                                strikeT: 40, precipT: 0, hailT: 0, windDir: 1, chaos: true };
+      }
+      let deaths = 0;
+      for (let i = scene.creatures.length - 1; i >= 0; i--) {
+        if (drakeRng() < 0.18 * scale) { scene.creatures.splice(i, 1); deaths++; }
+      }
+      if (owner) owner.recentDamage += 4 * scale;
+      drakeEvent(planet.name + " passes through a magnetic anomaly. Its weather goes mad" + (deaths ? ", and " + deaths + (deaths === 1 ? " creature dies" : " creatures die") + " in the strangeness" : "") + ".", false);
+      if (planetId === currentMacroPlanetId && view !== "macro") persistMacroScene(planetId);
+    }
+  }
+  persistCivs();
+  return scale;
+}
+function applyCometImpact(planetId, comet) {
+  const owner = civForPlanet(planetId);
+  let scale = defenseEffectScale(owner);
+  if (owner && owner.traits.includes("Delvers")) scale *= 0.5;   // a burrowing people rides out the fire underground
+  const planet = findWorld(planetId);
+  if (!planet) return scale;
+  const scene = sceneForPlanet(planetId);
+  let killedC = 0, killedT = 0;
+  if (scene) {
+    const cf = 0.25 * scale, tf = 0.20 * scale;
+    for (let i = scene.creatures.length - 1; i >= 0; i--) if (drakeRng() < cf) { scene.creatures.splice(i, 1); killedC++; }
+    for (let i = scene.trees.length - 1; i >= 0; i--) if (drakeRng() < tf) { scene.trees.splice(i, 1); killedT++; }
+    if (planetId === currentMacroPlanetId && view !== "macro") persistMacroScene(planetId);
+  }
+  if (owner) {
+    if (owner.homePlanetId === planetId) owner.pop = Math.max(0, Math.round(owner.pop * (1 - 0.05 * scale)));
+    else {
+      const col = owner.colonies.find(c => c.planetId === planetId);
+      if (col) col.pop = Math.max(0, Math.round(col.pop * (1 - 0.05 * scale)));
+    }
+    owner.compliance = drakeClamp100(owner.compliance - 8 * scale);
+    owner.recentDamage += 8 * scale;
+    owner.tension = Math.min(100, owner.tension + 8);
+  }
+  drakeEvent("A comet strikes " + planet.name + "." + (killedC || killedT
+    ? " The surface burns: " + killedC + (killedC === 1 ? " creature" : " creatures") + " and " + killedT + (killedT === 1 ? " tree are" : " trees are") + " lost."
+    : " The world shudders, and survives."), true);
+  persistCivs(); persistDrake();
+  if (typeof syncProgress === "function") syncProgress();
+  return scale;
+}
+function explodeComet(comet, how) {
+  if (!comet || !comets.includes(comet)) return false;
+  comets = comets.filter(c => c !== comet);
+  life.cometsStopped++;
+  drakeEvent("A comet bound for " + worldName(comet.targetId) + " is blown apart in the dark.", false);
+  persistDrake();
+  if (typeof syncProgress === "function") syncProgress();
+  return true;
+}
+function deflectComet(comet) {
+  if (!comet || !comets.includes(comet)) return false;
+  const away = Math.atan2(comet.uy, comet.ux);
+  const sp = Math.hypot(comet.vx, comet.vy) || 0.55;
+  comet.vx = Math.cos(away) * sp; comet.vy = Math.sin(away) * sp;
+  comet.deflected = true;
+  life.cometsStopped++;
+  drakeEvent("A comet is swatted off its course and tumbles away into the dark.", false);
+  persistDrake();
+  if (typeof syncProgress === "function") syncProgress();
+  return true;
+}
+/* Scrubbing: a press-drag across an anomaly unravels it, thread
+   by thread. The amount is the pointer's own travel, so a fast
+   hand scrubs faster. */
+function scrubAnomalyAt(p, amount) {
+  const u = stageToUnits(p.x, p.y);
+  for (const an of anomalies) {
+    if (an.integrity <= 0) continue;
+    if (Math.hypot(u.x - an.ux, u.y - an.uy) <= an.r + 6) {
+      an.integrity -= amount;
+      if (an.integrity <= 0) {
+        anomalies = anomalies.filter(a => a !== an);
+        life.anomaliesScrubbed++;
+        drakeEvent("An anomaly is scrubbed out of the sky, thread by thread, until the dark is clean again.", false);
+        persistDrake();
+        if (typeof syncProgress === "function") syncProgress();
+        return "dispersed";
+      }
+      return "scrubbing";
+    }
+  }
+  return null;
+}
+function stepPhenomena(dt) {
+  const ts = parseFloat(ui.timescale.value) || 1;
+  const step = dt * ts;
+  if (phenomenaActive()) {
+    anomalyT -= step;
+    if (anomalyT <= 0) { spawnAnomaly(); anomalyT = DRAKE_RULES.anomalyEvery[0] + drakeRng() * (DRAKE_RULES.anomalyEvery[1] - DRAKE_RULES.anomalyEvery[0]); }
+    cometT -= step;
+    if (cometT <= 0) { spawnComet(); cometT = DRAKE_RULES.cometEvery[0] + drakeRng() * (DRAKE_RULES.cometEvery[1] - DRAKE_RULES.cometEvery[0]); }
+  }
+  for (const an of anomalies) {
+    if (an.integrity <= 0) continue;
+    for (const p of planets) {
+      const pos = planetOrbitPos(p, W, H, false);
+      const inside = Math.hypot(pos.ux - an.ux, pos.uy - an.uy) <= an.r;
+      if (inside && !an.hit[p.id]) { an.hit[p.id] = 1; applyAnomalyPassThrough(an, p.id); }
+      else if (!inside && an.hit[p.id]) delete an.hit[p.id];
+    }
+  }
+  for (const comet of [...comets]) {
+    comet.ux += comet.vx * step; comet.uy += comet.vy * step;
+    const target = findWorld(comet.targetId);
+    if (target) {
+      const pos = planetOrbitPos(target, W, H, false);
+      const rr = planetDisplayR(target, false) / (orbitScale(W, H) || 1);
+      if (Math.hypot(pos.ux - comet.ux, pos.uy - comet.uy) <= Math.max(10, rr * 0.8)) {
+        comets = comets.filter(c => c !== comet);
+        applyCometImpact(comet.targetId, comet);
+        continue;
+      }
+    }
+    for (const ship of [...ships]) {
+      if (Math.hypot(ship.ux - comet.ux, ship.uy - comet.uy) <= 14) destroyShip(ship, "a comet crossed its path");
+    }
+    if (Math.hypot(comet.ux, comet.uy) > ORBIT_RULES.viewR + 160) comets = comets.filter(c => c !== comet);
+  }
+}
+/* The player's hands in space: a tap on a comet kills it before
+   any planet is selected or painted; every press-drag scrubs
+   what it crosses and can swat a comet aside. */
+function drakePointerDown(p) {
+  for (const comet of comets) {
+    const sp = unitsToStage(comet.ux, comet.uy);
+    if (Math.hypot(p.x - sp.x, p.y - sp.y) <= 16) { explodeComet(comet, "tap"); return true; }
+  }
+  return false;
+}
+function drakePointerDrag(p, moved) {
+  if (moved > 0) scrubAnomalyAt(p, moved * 0.55);
+  if (moved > 24) {
+    for (const comet of comets) {
+      const sp = unitsToStage(comet.ux, comet.uy);
+      if (Math.hypot(p.x - sp.x, p.y - sp.y) <= 26) { deflectComet(comet); break; }
+    }
+  }
+}
+
+/* ----- Banners: the flag on a taken world ----- */
+/* When a colony lands, the moment is marked the way peoples
+   have always marked it: a pole rises on the world's disc, and
+   a flag in the civilization's banner color, carrying its
+   seeded glyph, unfurls and waves for a few seconds. Afterward
+   the world keeps a small banner marker beside its disc, so
+   colonized worlds read at a glance. raiseBanner and
+   drawBannerGlyph are the reusable pair: a later build (the
+   Welcome animation) will draw banners with the same hand. */
+const BANNER_GLYPHS = ["star", "wave", "peak", "ring", "flame", "leaf"];
+function bannerGlyph(civ) {
+  const rng = drakeSeededRng("glyph:" + (civ ? civ.seed : "none"));
+  return BANNER_GLYPHS[Math.floor(rng() * BANNER_GLYPHS.length)];
+}
+function raiseBanner(planet, civ, opts) {
+  if (!planet || !civ) return null;
+  planet.bannerCivId = civ.id;
+  planet.bannerColor = civ.bannerColor;
+  planet.bannerGlyph = bannerGlyph(civ);
+  planet.flagRaiseT = drakeNow;
+  persistPlanets();
+  if (!opts || !opts.silent) drakeEvent(civ.name + " raises its banner on " + planet.name + ".", true);
+  return planet;
+}
+function bannerMarkerFor(planet) {
+  if (!planet || !planet.bannerCivId) return null;
+  return { civId: planet.bannerCivId, color: planet.bannerColor || "#d7b36a", glyph: planet.bannerGlyph || "star" };
+}
+function drawGlyphMark(x, y, s, glyph, color) {
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  if (glyph === "ring") { ctx.arc(x, y, s, 0, 6.29); ctx.stroke(); return; }
+  if (glyph === "star") {
+    for (let i = 0; i < 3; i++) {
+      const a = i * Math.PI / 3;
+      ctx.moveTo(x - Math.cos(a) * s, y - Math.sin(a) * s);
+      ctx.lineTo(x + Math.cos(a) * s, y + Math.sin(a) * s);
+    }
+    ctx.stroke(); return;
+  }
+  if (glyph === "peak") {
+    ctx.moveTo(x - s, y + s * 0.7); ctx.lineTo(x, y - s * 0.8); ctx.lineTo(x + s, y + s * 0.7);
+    ctx.stroke(); return;
+  }
+  if (glyph === "wave") {
+    ctx.moveTo(x - s, y);
+    ctx.quadraticCurveTo(x - s * 0.5, y - s, x, y);
+    ctx.quadraticCurveTo(x + s * 0.5, y + s, x + s, y);
+    ctx.stroke(); return;
+  }
+  if (glyph === "flame") {
+    ctx.moveTo(x, y - s);
+    ctx.quadraticCurveTo(x + s, y + s * 0.4, x, y + s);
+    ctx.quadraticCurveTo(x - s, y + s * 0.4, x, y - s);
+    ctx.fill(); return;
+  }
+  ctx.ellipse(x, y, s, s * 0.55, -0.6, 0, 6.29); ctx.fill();   // leaf
+}
+/* The reusable banner: a pole, a cloth in the banner color, and
+   the civilization's mark on it. Drawn small beside a colonized
+   world's disc, and available to any later ceremony. */
+function drawBannerGlyph(x, y, size, color, glyph) {
+  ctx.beginPath(); ctx.moveTo(x, y + size * 1.2); ctx.lineTo(x, y - size);
+  ctx.strokeStyle = "#cfd8e6"; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x, y - size); ctx.lineTo(x + size * 1.7, y - size * 0.72);
+  ctx.lineTo(x + size * 1.7, y + size * 0.15); ctx.lineTo(x, y - size * 0.1);
+  ctx.lineTo(x, y - size);
+  ctx.fillStyle = color; ctx.fill();
+  drawGlyphMark(x + size * 0.8, y - size * 0.3, size * 0.42, glyph, "rgba(6,10,18,0.85)");
+}
+/* The ceremony itself: the pole climbs, the cloth unfurls, and
+   the flag waves, all inside a few seconds of the landing. */
+function drawFlagRaise(x, y, r, bm, age) {
+  const rise = Math.min(1, Math.max(0, age / 45));
+  const unfurl = Math.min(1, Math.max(0, (age - 35) / 55));
+  const poleH = r * 1.15 * rise;
+  const baseY = y - r * 0.25;
+  ctx.beginPath(); ctx.moveTo(x, baseY); ctx.lineTo(x, baseY - poleH);
+  ctx.strokeStyle = "#cfd8e6"; ctx.lineWidth = 2; ctx.stroke();
+  if (unfurl > 0) {
+    const fw = r * 0.85 * unfurl, fh = r * 0.42;
+    const wave = Math.sin(age * 0.22) * 2 * unfurl;
+    ctx.beginPath();
+    ctx.moveTo(x, baseY - poleH);
+    ctx.quadraticCurveTo(x + fw * 0.5, baseY - poleH + wave, x + fw, baseY - poleH + wave * 0.4);
+    ctx.lineTo(x + fw, baseY - poleH + fh + wave * 0.4);
+    ctx.quadraticCurveTo(x + fw * 0.5, baseY - poleH + fh - wave, x, baseY - poleH + fh);
+    ctx.lineTo(x, baseY - poleH);
+    ctx.fillStyle = bm.color; ctx.fill();
+    if (unfurl > 0.6) drawGlyphMark(x + fw * 0.45, baseY - poleH + fh * 0.5, r * 0.13, bm.glyph, "rgba(6,10,18,0.85)");
+  }
+}
+/* Everything Drake draws in the Planetary view beyond the discs
+   themselves: trade threads, ships, anomalies, comets. */
+function drawDrakeSpace(layout) {
+  for (const civ of civs) {
+    if (civ.extinct || civ.stage < 4) continue;
+    ctx.strokeStyle = civ.bannerColor; ctx.globalAlpha = 0.35; ctx.lineWidth = 1.5;
+    for (const r of routesFor(civ)) {
+      const a = layout[r.a], b = layout[r.b];
+      if (!a || !b) continue;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+  for (const an of anomalies) {
+    const sp = unitsToStage(an.ux, an.uy);
+    const rr = an.r * (orbitScale(W, H) || 1);
+    const pulse = 0.75 + 0.25 * Math.sin(drakeNow * 0.08 + an.ux);
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, Math.max(2, rr * pulse), 0, 6.29);
+    ctx.fillStyle = an.kind === "electrostatic" ? "rgba(120,200,255,0.13)" : "rgba(200,120,255,0.13)"; ctx.fill();
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, Math.max(2, rr * pulse), -1.57, -1.57 + 6.29 * Math.max(0, an.integrity) / 100);
+    ctx.strokeStyle = an.kind === "electrostatic" ? "rgba(120,200,255,0.8)" : "rgba(200,120,255,0.8)"; ctx.lineWidth = 2; ctx.stroke();
+  }
+  for (const comet of comets) {
+    const sp = unitsToStage(comet.ux, comet.uy);
+    const target = findWorld(comet.targetId);
+    if (target) {
+      const tp = planetOrbitPos(target, W, H, false);
+      ctx.beginPath(); ctx.moveTo(sp.x, sp.y); ctx.lineTo(tp.x, tp.y);
+      ctx.strokeStyle = "rgba(255,120,90,0.25)"; ctx.lineWidth = 1; ctx.stroke();
+    }
+    const vlen = Math.hypot(comet.vx, comet.vy) || 1;
+    ctx.beginPath(); ctx.moveTo(sp.x, sp.y);
+    ctx.lineTo(sp.x - comet.vx / vlen * 16, sp.y - comet.vy / vlen * 16);
+    ctx.strokeStyle = "rgba(180,230,255,0.7)"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, 3.5, 0, 6.29); ctx.fillStyle = "#dff4ff"; ctx.fill();
+  }
+  for (const ship of ships) {
+    const civ = civs.find(c => c.id === ship.civId);
+    const pos = shipPos(ship);
+    ctx.beginPath();
+    ctx.moveTo(pos.x + 5, pos.y); ctx.lineTo(pos.x, pos.y - 3.5);
+    ctx.lineTo(pos.x - 5, pos.y); ctx.lineTo(pos.x, pos.y + 3.5);
+    ctx.lineTo(pos.x + 5, pos.y);
+    ctx.fillStyle = civ ? civ.bannerColor : "#cfe4ff"; ctx.fill();
+    ctx.beginPath(); ctx.arc(pos.x, pos.y, 1.4, 0, 6.29); ctx.fillStyle = "#ffffff"; ctx.fill();
+  }
+}
+
+/* ----- The continuous pass: missions, patrols, the sky ----- */
+function ensureHaulers(civ) {
+  if (!civ.designs || !civ.designs.classes.hauler) rollClassDesign(civ, "hauler");
+  for (const r of routesFor(civ)) {
+    if (r.foreign) continue;
+    if (!ships.some(s => s.civId === civ.id && s.mission === "trade" && s.routeKey === r.key)) {
+      makeShip(civ, "hauler", r.a, r.b, "trade");
+    }
+  }
+}
+function civMissionTick(civ) {
+  if (ships.some(s => s.civId === civ.id && (s.mission === "scout" || s.mission === "colony"))) return null;
+  const target = bestColonyTarget(civ);
+  if (!target) return null;
+  const owner = civForPlanet(target.id);
+  if (!owner && !civ.scouted.includes(target.id) && habitability(target.id) >= 0.3) return launchScout(civ, target.id);
+  return launchColonyShip(civ, target.id);
+}
+function stepDrake(dt) {
+  drakeNow += dt;
+  const ts = parseFloat(ui.timescale.value) || 1;
+  const step = dt * ts;
+  for (const civ of civs) {
+    if (civ.extinct) continue;
+    if (civ.stage === 2) {
+      civ.launchT += step;
+      if (civ.launchT >= DRAKE_RULES.launchEvery) { civ.launchT = 0; attemptLaunch(civ); }
+    }
+    if (civ.stage >= 3) {
+      civ.shipT += step;
+      if (civ.shipT >= DRAKE_RULES.shipEvery) { civ.shipT = 0; civMissionTick(civ); }
+    }
+    if (civ.stage >= 4) ensureHaulers(civ);
+    if (civ.warTier >= 1 && !ships.some(s => s.civId === civ.id && s.mission === "patrol")) {
+      const sh = makeShip(civ, "warship", civ.homePlanetId, civ.homePlanetId, "patrol");
+      if (sh) sh.planetId = civ.homePlanetId;
+    }
+  }
+  stepShips(dt);
+  stepPhenomena(dt);
+}
+
+/* ----- Panels: the civilization card ----- */
+function drakeFactorsHTML(civ) {
+  const facts = [
+    ["R*", true, "a star burns above them"],
+    ["fp", planets.length >= 2, "worlds within reach"],
+    ["ne", habitability(civ.homePlanetId) >= 0.35, "a habitable home"],
+    ["fl", true, "life arose"],
+    ["fi", true, "intelligence dawned"],
+    ["fc", civ.stage >= 2, civ.stage === 1 ? "first signals, in progress" : "they speak between worlds"],
+    ["L", civ.drakeComplete, civ.stage >= 5 ? "the long watch, in progress" : "how long they last"]
+  ];
+  return facts.map(([k, on, label]) => "<div class='ms'>" + (on ? "&#10003; " : "&#183; ") + "<b>" + k + "</b> - " + label + "</div>").join("");
+}
+function drakePanelHTML(planetId) {
+  const rec = findWorld(planetId);
+  if (!rec) return "";
+  const civ = civForPlanet(planetId);
+  if (!civ) {
+    const scene = sceneForPlanet(planetId);
+    const st = scene.sentience;
+    if (st && st.dawned) {
+      return "<div class='ms'><b>Drake's Equation</b> - a dawned species, not yet a civilization. Revolutions survived since the dawn: " +
+        Math.min(st.dawnRevsAlive || 0, DRAKE_RULES.gateRevs) + "/" + DRAKE_RULES.gateRevs + ". Keep them alive, and a civilization follows.</div>";
+    }
+    return "<div class='ms'><b>Drake's Equation</b> - no civilization here. Where sentience dawns and endures three revolutions, a civilization follows.</div>";
+  }
+  let h = "<div class='ms'><b style='color:" + civ.bannerColor + "'>&#9873;</b> <b>" + civ.name + "</b> - " +
+    (civ.rogue ? "rogue civilization, broken away" : "Planetary Civilization") +
+    " - Stage " + civ.stage + ": " + DRAKE_STAGE_NAMES[civ.stage] + (civ.drakeComplete ? " - the equation complete" : "") + "</div>";
+  h += "<div class='ms'>Traits: " + civ.traits.join(", ") + " - Banner glyph: " + bannerGlyph(civ) + "</div>";
+  h += drakeFactorsHTML(civ);
+  h += "<div class='ms'>Population " + totalPop(civ) + " - Working " + Math.round(civ.workingPct) + "% - Security " + Math.round(civ.securityPct) + "%</div>";
+  h += "<div class='ms'>Compliance " + Math.round(civ.compliance) + " - Fortitude " + Math.round(civ.fortitude) + " - Resources " + Math.round(civ.resources * 100) + "%</div>";
+  if (civ.compliance < 25 || civ.negGrowthRevs >= 2) {
+    h += "<div class='ms' style='color:#ff8f7a'>On the path to extinction: compliance is failing, the working population thins, and births slow. Feed their world, their trade, and their sky.</div>";
+  }
+  if (civ.warTier > 0) h += "<div class='ms'>Weapons of War: <b>" + WAR_TIERS[civ.warTier] + "</b> (tier " + civ.warTier + " of 4)</div>";
+  if (civ.colonies.length) h += "<div class='ms'>Colonies: " + civ.colonies.map(c => worldName(c.planetId) + " (" + c.pop + ")").join(", ") + "</div>";
+  if (civ.designs) {
+    const lang = civ.designs.language;
+    h += "<div class='ms'>Design language: " + lang.hullStyle + " hulls, " + lang.engine + " drive" +
+      Object.keys(civ.designs.classes).map(k => {
+        const d = civ.designs.classes[k];
+        return d ? " - " + k + ": " + d.name + " (durability " + d.durability + ", speed " + d.speed + ")" : "";
+      }).join("") + "</div>";
+  }
+  h += "<div class='ms'>The civilization balances itself: population, work, security, compliance, fortitude. There are no allocation buttons: your influence is indirect, through its world, its sky, and its trade; the rest is theirs.</div>";
+  return h;
+}
+function renderDrakePanel() {
+  const a = document.getElementById("drakeListInfo");
+  if (a) a.innerHTML = (civs.length
+    ? civs.map(c => drakePanelHTML(c.homePlanetId)).join("")
+    : "<div class='ms'>No civilizations yet. They begin where sentience endures.</div>") + drakeEventsHTML();
+  const b = document.getElementById("drakePanel");
+  if (b) b.innerHTML = drakePanelHTML(selectedPlanetId) + drakeEventsHTML();
+}
+
+/* ----- Story Phase 9: Drake's Equation ----- */
+/* Objectives: survive to the founding, complete First Signals,
+   raise the first colony, sustain the Trade Web, and hold The
+   Long Watch. The evaluator syncs the witnessed flags from the
+   civilization itself and writes Checkpoint 10, and only there,
+   when all five hold. */
+function evalDrakeGoal(dt) {
+  if (!storyMode || story.phase !== 9) return null;
+  const civ = civForHome("home");
+  const D = story.drake;
+  if (civ && !D.founded) { D.founded = true; persistStory(); }
+  if (civ && civ.stage >= 2 && !D.signals) { D.signals = true; persistStory(); }
+  if (civ && (civ.colonies.length > 0 || civ.stage >= 4) && !D.colony) { D.colony = true; persistStory(); }
+  if (civ && civ.stage >= 5 && !D.trade) { D.trade = true; persistStory(); }
+  if (civ && civ.drakeComplete && !D.watch) { D.watch = true; persistStory(); }
+  let done = null;
+  if (D.founded && D.signals && D.colony && D.trade && D.watch && story.checkpoints < 10) {
+    done = reachCheckpoint(10, "Drake's Equation");
+    showStoryComplete();
+  }
+  if (typeof updateStoryCard === "function") updateStoryCard();
+  return done;
+}
+function resetDrakeForTest() {
+  civs = []; civSeq = 0;
+  ships = []; shipSeq = 0;
+  anomalies = []; anomalySeq = 0;
+  comets = []; cometSeq = 0;
+  drakeEvents = [];
+  anomalyT = 1800; cometT = 2600; drakeNow = 0;
+  try { localStorage.removeItem(CIVS_KEY); localStorage.removeItem(DRAKE_KEY); } catch (e) {}
 }
 /* ---------- Sol + Weather Phenomena (v9) ----------
    THE SOL is the local star's intensity, one value for the whole
@@ -5307,6 +6756,11 @@ function stepOrbits(dt) {
     const rNow = o.a * (1 + o.ecc * Math.cos(o.angle - o.peri));
     const n = Math.sqrt(ORBIT_RULES.GM / Math.pow(o.a, 3)) * Math.pow(o.a / Math.max(1, rNow), 2);
     o.angle += n * step;
+    // Drake (v14): revolutions are the civilization clock. The
+    // accumulated angle counts them; each wrap settles a year.
+    o.total = (o.total || 0) + n * step;
+    const revs = Math.floor(o.total / (Math.PI * 2));
+    if (revs > (o.revs || 0)) { o.revs = revs; onPlanetRevolution(p); }
   });
   for (const m of moons) m.moonAngle = (m.moonAngle || 0) + step * 0.025;
   if (!seeds.length) return;
@@ -5653,6 +7107,7 @@ function renderPlanetInfo() {
     if (btn) btn.style.display = "none";
     if (lockBtn) lockBtn.style.display = "none";
     renderSentiencePanel();
+    renderDrakePanel();
     return;
   }
   const p = currentPlanet();
@@ -5673,6 +7128,7 @@ function renderPlanetInfo() {
   }
   if (btn) btn.style.display = p.id === "home" ? "none" : "";
   renderSentiencePanel();
+  renderDrakePanel();
 }
 /* Keep the zoom bar, the slider, the dropdown, the planet info line,
    and the macro surface label in agreement with the current state.
@@ -5739,6 +7195,9 @@ function stepPlanetary(dt) {
   // A locked world can dawn from orbit (v13): its stored scene
   // rolls while the player watches the system.
   stepSentiencePlanetary(dt);
+  // Drake (v14): civilizations fly, trade, fight, and endure,
+  // and the sky over them needs tending.
+  stepDrake(dt);
 }
 function drawPlanetary() {
   ctx.fillStyle = "#04060e"; ctx.fillRect(0, 0, W, H);
@@ -5791,6 +7250,9 @@ function drawPlanetary() {
       ctx.fillText(String(s.count), sp.x, sp.y + 2.8); ctx.textAlign = "left";
     }
   }
+  // Drake (v14): trade threads, ships, anomalies, and comets
+  // share the same sky as the worlds.
+  drawDrakeSpace(layout);
   drawFlashes();
 }
 function drawPlanetDisc(p, pos, selected) {
@@ -5843,6 +7305,16 @@ function drawPlanetDisc(p, pos, selected) {
   if (selected) {
     ctx.beginPath(); ctx.arc(x, y, r + 9, 0, 6.29);
     ctx.strokeStyle = "#d7b36a"; ctx.lineWidth = 2; ctx.stroke();
+  }
+  // Banner (v14): a colonized world carries its civilization's
+  // flag. Fresh from a landing, the ceremony plays on the disc;
+  // afterward the world keeps a small banner marker beside it,
+  // so taken worlds read at a glance.
+  const bm = bannerMarkerFor(p);
+  if (bm) {
+    const age = typeof p.flagRaiseT === "number" ? drakeNow - p.flagRaiseT : Infinity;
+    if (age < 260) drawFlagRaise(x, y, r, bm, Math.max(0, age));
+    else drawBannerGlyph(x + r + 9, y - r + 4, 5.5, bm.color, bm.glyph);
   }
   ctx.fillStyle = selected ? "#f4f7fd" : "#9db0c6";
   ctx.font = (selected ? "bold 14px" : "11px") + " Inter,sans-serif";
@@ -5922,6 +7394,7 @@ function resetPlanetsForTest() {
   seeds = []; seedSeq = 0;
   worldMult = 1;
   try { localStorage.removeItem(PLANETS_KEY); localStorage.removeItem(ORBITS_KEY); localStorage.removeItem(macroSceneKey("home")); } catch (e) {}
+  resetDrakeForTest();
   persistPlanets();
 }
 function stepQuantum(dt) {
@@ -6499,7 +7972,10 @@ function loop(t) {
       if (storyMode && story.phase === 7) evalGardenGoal(Math.min(rawDt, 2));
       if (storyMode && story.phase === 8) evalSentGoal(Math.min(rawDt, 2));
     }
-    else if (view === "planetary") stepPlanetary(Math.min(rawDt, 2));
+    else if (view === "planetary") {
+      stepPlanetary(Math.min(rawDt, 2));
+      if (storyMode && story.phase === 9) evalDrakeGoal(Math.min(rawDt, 2));
+    }
     else stepQuantum(Math.min(rawDt, 2));
   }
   if (view === "particle") drawParticle();
@@ -6627,6 +8103,13 @@ canvas.addEventListener("pointerdown", e => {
   // no spawning, no tools, no terrain edits. Watching still works.
   if (view === "macro" && macroLockedNow()) { refuseLocked(); return; }
   if (view === "planetary") {
+    // Drake (v14): a comet under the tap dies before anything
+    // else in space is touched.
+    if (drakePointerDown(p)) {
+      drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "drake", lastSpawn: null };
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
     // Space has no spawning: a click selects a planet, or paints the
     // selected one with the current cosmic tool. Dragging keeps
     // painting; the drag mode records which of the two happened.
@@ -6663,6 +8146,10 @@ canvas.addEventListener("pointermove", e => {
   const p = pos(e), now = performance.now(), dtm = Math.max(now - drag.t, 1);
   if (view === "macro" && W > 0) p.x = p.x * macroWorldW() / W;
   drag.vx = (p.x - drag.last.x) / dtm * 16; drag.vy = (p.y - drag.last.y) / dtm * 16;
+  // Drake (v14): in Planetary view every press-drag also works
+  // the sky: it scrubs the anomalies it crosses, and a fast pass
+  // near a comet swats it off its course.
+  if (view === "planetary") drakePointerDrag(p, Math.hypot(p.x - drag.last.x, p.y - drag.last.y));
   if (drag.mode === "spawn") spawnDragAt(p, currentItem(), drag.vx, drag.vy, false);
   else if (drag.mode === "eraser") eraseAt(p);
   else if (drag.mode === "breakbonds") breakBondsAt(p);
@@ -6765,13 +8252,10 @@ document.addEventListener("keydown", e => {
   if ((e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_") && (!storyMode || story.planetaryUnlocked) &&
       !/INPUT|TEXTAREA|SELECT/.test(tag) && document.getElementById("gameView").style.display === "flex") {
     const dir = (e.key === "+" || e.key === "=") ? 1 : -1;
-    // Atomic discovery gate (v11): the keys slide PAST a locked
-    // Atomic band rather than settling on it.
-    if (!storyMode && !atomicUnlocked()) {
-      const cur = zoomValueForView(view);
-      const tgtIdx = Math.max(0, Math.min(ZOOM_BANDS.length - 1, (cur < 0 ? 1 : cur) + dir));
-      if (ZOOM_BANDS[tgtIdx] === "particle") { showToast(ATOMIC_LOCK_MSG); stepZoom(dir * 2); return; }
-    }
+    // Freeplay has no walls (v14, Hayden's standing rule): the
+    // keys step one band, always. The v11 slide-past-a-locked-
+    // Atomic rule went with the Freeplay gate; the discovery gate
+    // binds Story only, and stepZoom guards Story's ladder itself.
     stepZoom(dir);
   }
 });
@@ -6806,14 +8290,9 @@ ui.viewSel.addEventListener("change", () => {
   // switchView so the story's own scenes are used, never goToView's
   // per-planet surface stores.
   if (storyMode) { if (story.planetaryUnlocked) switchView(ui.viewSel.value); return; }
-  // Atomic discovery gate (v11): selecting a locked Atomic is
-  // refused with the reason, and the dropdown returns to the
-  // current view.
-  if (ui.viewSel.value === "particle" && !atomicUnlocked()) {
-    showToast(ATOMIC_LOCK_MSG);
-    ui.viewSel.value = view;
-    return;
-  }
+  // Freeplay has no walls (v14): every view in the dropdown is
+  // simply open, Atomic included. The v11 discovery gate binds
+  // Story only, where the phases own the views (the branch above).
   if (typeof goToView === "function") goToView(ui.viewSel.value); else switchView(ui.viewSel.value);
 });
 /* Zoom bar wiring: the slider is the same ladder as the dropdown.
@@ -6831,9 +8310,8 @@ if (zoomSliderEl) zoomSliderEl.addEventListener("input", () => {
     if (v !== view) switchView(v);
     return;
   }
-  // Atomic discovery gate (v11): the bar cannot settle on the
-  // Atomic band while it is locked; it snaps back with the hint.
-  if (v === "particle" && !atomicUnlocked()) { showToast(ATOMIC_LOCK_MSG); syncZoomBar(); return; }
+  // Freeplay has no walls (v14): the bar settles on any band,
+  // Atomic included. The discovery gate binds Story only (above).
   if (v !== view) goToView(v);
 });
 const removePlanetBtnEl = document.getElementById("removePlanetBtn");
@@ -7153,9 +8631,12 @@ function storyBankItems(v) {
    in Story the dropdown is phase-locked anyway, and by Phase 2 the
    discoveries are what got the player there. */
 function refreshViewOptions() {
+  // Freeplay has no walls (v14): Quantum is always listed there
+  // too, and Atomic never carries a lock note. In Story the lock
+  // note is the discovery gate's face, exactly as built in v11.
   const showQ = storyMode || story.checkpoints >= 1 || story.complete;
-  let opts = [["particle", atomicUnlocked() ? "Atomic" : "Atomic - locked"], ["molecular", "Molecular"], ["macro", "Macro"]];
-  if (showQ) opts.unshift(["quantum", "Quantum"]);
+  let opts = [["particle", (storyMode && !atomicUnlocked()) ? "Atomic - locked" : "Atomic"], ["molecular", "Molecular"], ["macro", "Macro"]];
+  if (showQ || !storyMode) opts.unshift(["quantum", "Quantum"]);
   // Planetary joins the dropdown in Freeplay. Story keeps its locked
   // phase views until the Chain of Life completes: then the dropdown
   // gains Planetary too, and narrows to the epilogue's two doors
@@ -7252,7 +8733,8 @@ function startStory(snapshot, chapter) {
     story = Object.assign(freshStory(), JSON.parse(JSON.stringify(snapshot)),
       { built: Object.assign(freshStory().built, snapshot.built || {}),
         life: Object.assign(freshLife5(), snapshot.life || {}),
-        sent: Object.assign(freshStory().sent, snapshot.sent || {}) });
+        sent: Object.assign(freshStory().sent, snapshot.sent || {}),
+        drake: Object.assign(freshStory().drake, snapshot.drake || {}) });
     persistStory();
   }
   if (chapter === "sentience" && story.complete && story.checkpoints === 7 && story.epilogueDone) {
@@ -7263,8 +8745,15 @@ function startStory(snapshot, chapter) {
     story.complete = false;
     story.phase = 8;
     persistStory();
+  } else if (story.complete && story.checkpoints === 9) {
+    // Sentience is witnessed; the final chapter, Drake's
+    // Equation (v14), continues from the same world and the
+    // same species. The Planetary unlock stays as it was.
+    story.complete = false;
+    story.phase = 9;
+    persistStory();
   } else if (story.complete && story.checkpoints >= 9) {
-    story = freshStory();   // the whole arc, Sentience included, is done: a true replay
+    story = freshStory();   // the whole arc, Drake's Equation included, is done: a true replay
   } else if (story.complete && story.checkpoints === 8) {
     // A story that finished Fruits of Life continues into the
     // post-completion chapter, Sentience. The Planetary unlock
@@ -7304,13 +8793,15 @@ function startStory(snapshot, chapter) {
 function renderStoryScreen() {
   const st = el("storyStatus"), btn = el("storyStartBtn");
   if (!st || !btn) return;
-  if (!story.started) { st.textContent = "Not started yet. Eight phases: Quantum, Atomic, Molecular, Macro, First Life, Chain of Life, Fruits of Life, Sentience."; btn.textContent = "Start Story"; }
+  if (!story.started) { st.textContent = "Not started yet. Nine phases: Quantum, Atomic, Molecular, Macro, First Life, Chain of Life, Fruits of Life, Sentience, Drake's Equation."; btn.textContent = "Start Story"; }
+  else if (story.complete && story.checkpoints >= 10) { st.textContent = "Story complete. You built a universe from nothing, filled its Chain of Life, saw it whole, taught it to bloom, watched someone look back, and balanced the equation itself. For now. Replay any time."; btn.textContent = "Replay Story"; }
+  else if (story.complete && story.checkpoints === 9) { st.textContent = "Someone looked back. One last chapter waits among the stars: Drake's Equation. Keep them alive long enough, and the equation balances."; btn.textContent = "Continue: Drake's Equation"; }
   else if (story.complete && story.checkpoints >= 9) { st.textContent = "Story complete. You built a universe from nothing, filled its Chain of Life, saw it whole, taught it to bloom, and one day, someone looked back. Replay any time."; btn.textContent = "Replay Story"; }
   else if (story.complete && story.checkpoints >= 8) { st.textContent = "The world learned to bloom. One last chapter waits beyond the garden: Sentience."; btn.textContent = "Continue: Sentience"; }
   else if (story.complete && story.checkpoints >= 7 && story.epilogueDone) { st.textContent = "Your world is a planet now. One more chapter waits in the garden: Fruits of Life."; btn.textContent = "Continue: Fruits of Life"; }
   else if (story.complete && story.checkpoints >= 6) { st.textContent = "First Life is awake and sustaining itself. The final chapter waits: Chain of Life."; btn.textContent = "Continue: Chain of Life"; }
   else if (story.complete) { st.textContent = "You built a first world. A new chapter waits: First Life."; btn.textContent = "Continue: First Life"; }
-  else { st.textContent = "In progress: Phase " + story.phase + " (" + (PHASE_NAMES[story.phase] || "") + "), " + story.checkpoints + " of 9 checkpoints reached."; btn.textContent = "Continue Story"; }
+  else { st.textContent = "In progress: Phase " + story.phase + " (" + (PHASE_NAMES[story.phase] || "") + "), " + story.checkpoints + " of 10 checkpoints reached."; btn.textContent = "Continue Story"; }
 }
 function updateStoryCard() {
   const card = el("storyCard");
@@ -7361,6 +8852,18 @@ function updateStoryCard() {
       sentiencePanelHTML("home") +
       "<br>From the surface, a locked world cannot be touched. From Planetary view it can still be painted, and its star still worked.";
   }
+  else if (story.phase === 9) {
+    const D = story.drake || {};
+    const mark = x => x ? "&#10003;" : "&#183;";
+    g.innerHTML = "Drake's Equation: the last question. Keep them alive among the stars.<br>" +
+      mark(D.founded) + " Survive three revolutions after the dawn: a civilization is founded<br>" +
+      mark(D.signals) + " First Signals: hold two stable revolutions<br>" +
+      mark(D.colony) + " Raise a banner on another world: the first colony<br>" +
+      mark(D.trade) + " Weave the Trade Web, and sustain a route a full revolution<br>" +
+      mark(D.watch) + " The Long Watch: five revolutions, unbroken<br>" +
+      drakePanelHTML("home") +
+      "<br>Space itself turns hostile now: scrub anomalies out of the sky with a press and drag, and swat or tap comets down before they strike. As the civilization climbs the equation, it learns to defend itself.";
+  }
   // The Fruits of Life runs live underneath the First Life and
   // Chain chapters too: the panel rides along so the player can
   // watch plant niches open and fill while the animals sort out
@@ -7391,10 +8894,13 @@ function showStoryComplete() {
   const title = el("completeTitle");
   if (title) title.textContent = "You built a universe from nothing.";
   const earned = MILESTONES.filter(m => ach[m[1]]).length;
-  // Sentience (v13) is the last chapter now: its completion closes
-  // the story with its own line. Below it, Fruits of Life (v8)
-  // closes with the garden's line, as before.
-  el("completeMsg").textContent = story.checkpoints >= 9
+  // Drake's Equation (v14) is the last chapter now: its
+  // completion closes the story with the equation's own line.
+  // Below it, Sentience (v13) closes with its line, and Fruits
+  // of Life (v8) with the garden's, as before.
+  el("completeMsg").textContent = story.checkpoints >= 10
+    ? "The equation balances. For now. The story is complete, with " + earned + " of " + MILESTONES.length + " achievements earned. Replay stays available from the Story screen."
+    : story.checkpoints >= 9
     ? "And then, one day, someone looked back. The story is complete, with " + earned + " of " + MILESTONES.length + " achievements earned. Replay stays available from the Story screen."
     : story.checkpoints >= 8
     ? "And the world learned to bloom. The story is complete, with " + earned + " of " + MILESTONES.length + " achievements earned. Replay stays available from the Story screen."
@@ -7441,7 +8947,7 @@ function showEpilogueComplete() {
 /* Menu + story bindings */
 el("menuGamemodes").addEventListener("click", () => showMenuPage("gamemodes"));
 el("menuSaves").addEventListener("click", () => showMenuPage("saves"));
-el("menuInfo").addEventListener("click", () => { renderChainPanel(); renderFruitPanel(); renderWeatherPanel(); renderQPPanel(); renderSentiencePanel(); showMenuPage("info"); });
+el("menuInfo").addEventListener("click", () => { renderChainPanel(); renderFruitPanel(); renderWeatherPanel(); renderQPPanel(); renderSentiencePanel(); renderDrakePanel(); showMenuPage("info"); });
 el("menuJourney").addEventListener("click", () => { hideMenu(); renderJourney(); el("journeyPanel").classList.add("open"); el("profilePanel").classList.remove("open"); });
 el("menuProfile").addEventListener("click", () => { hideMenu(); el("profilePanel").classList.add("open"); el("journeyPanel").classList.remove("open"); });
 el("menuProgression").addEventListener("click", () => { treeReturn = "menu"; showMenuPage("tree"); });
@@ -7449,11 +8955,11 @@ document.querySelectorAll("[data-menuback]").forEach(b => b.addEventListener("cl
 el("gmFreeplay").addEventListener("click", () => {
   hideMenu();
   if (storyMode) exitStory(false);
-  // Atomic discovery gate (v11): entering Sandbox with Atomic
-  // still locked defaults to the Quantum view, the prelude where
-  // the discoveries are made, instead of the locked view itself.
-  if (!atomicUnlocked() && view === "particle") switchView("quantum", true);
-  showToast(atomicUnlocked() ? "Freeplay. Every view is open." : "Freeplay. Atomic is still undiscovered: it waits on Quantum view.");
+  // Freeplay has no walls (v14, Hayden's standing rule): entering
+  // Sandbox never bounces the player anywhere. Every view is open
+  // from the start; the Atomic discovery gate binds Story only,
+  // and discoveries still record when they happen.
+  showToast("Freeplay. Every view is open.");
 });
 el("gmStory").addEventListener("click", () => showMenuPage("story"));
 el("storyStartBtn").addEventListener("click", () => startStory());
@@ -7595,7 +9101,14 @@ function serverCounters() {
     sentientsBorn: life.sentientsBorn, sentientsPlanted: life.sentientsPlanted,
     dawnCount: life.dawnCount,
     flag_dawn: life.flag_dawn, flag_second_dawn: life.flag_second_dawn,
-    flag_flourishing: life.flag_flourishing
+    flag_flourishing: life.flag_flourishing,
+    // Drake's Equation v14 counters (additive keys, same whitelist pattern)
+    civsFounded: life.civsFounded, coloniesFounded: life.coloniesFounded,
+    shipsLost: life.shipsLost, cometsStopped: life.cometsStopped,
+    anomaliesScrubbed: life.anomaliesScrubbed, revolutionsSurvived: life.revolutionsSurvived,
+    flag_first_signals: life.flag_first_signals, flag_first_colony: life.flag_first_colony,
+    flag_trade_web: life.flag_trade_web, flag_rogue: life.flag_rogue,
+    flag_first_contact: life.flag_first_contact, flag_long_watch: life.flag_long_watch
   };
 }
 let syncTimer = null, syncBusy = false;
@@ -7813,7 +9326,28 @@ if (typeof module !== "undefined" && module.exports) {
     sentientGenome, mixSentientGenomes, buildSentientParts, makeSentient, spawnSentient,
     reproduceSentient, killSentient, thinkSentient, actSentient, stepSentients,
     bareSoilFor, sentiencePanelHTML, renderSentiencePanel, evalSentGoal,
-    drawSentient, noteSentientBorn };
+    drawSentient, noteSentientBorn,
+    // Drake's Equation v14 exports
+    DRAKE_RULES, DRAKE_STAGE_NAMES, WAR_TIERS, CIVS_KEY, DRAKE_KEY,
+    getCivs: () => civs, getShips: () => ships, getAnomalies: () => anomalies,
+    getComets: () => comets, getDrakeEvents: () => drakeEvents, getDrakeNow: () => drakeNow,
+    setDrakeRng, drakeSeededRng, drakeEvent, hslHex,
+    generateCivIdentity, freshCiv, foundCivilization, civForHome, civForPlanet,
+    onPlanetRevolution, currentRev, worldName,
+    planetResources, civResources, habitability, totalPop, securityPop,
+    settleCivRevolution, civExtinction, advanceStage, progressStage, attemptLaunch,
+    routesFor, routeValue, routeDistance, routeKey, colonyTradeShare,
+    generateDesignLanguage, rollClassDesign, generateDesigns, applyRefits,
+    makeShip, removeShip, destroyShip, stepShips, shipPos, arriveShip,
+    bestColonyTarget, launchScout, launchColonyShip, resolveColonyArrival,
+    foundColonyHere, resolveFirstContact, maybeGoRogue, maybeRejoin,
+    checkWeapons, maybeLaunchConquest, resolveConquest,
+    phenomenaActive, defenseEffectScale, spawnAnomaly, spawnComet, stepPhenomena,
+    scrubAnomalyAt, explodeComet, deflectComet, drakePointerDown, drakePointerDrag,
+    applyAnomalyPassThrough, applyCometImpact, ensureHaulers, civMissionTick, stepDrake,
+    raiseBanner, bannerGlyph, bannerMarkerFor, drawBannerGlyph, drawFlagRaise, drawDrakeSpace,
+    drakeFactorsHTML, drakePanelHTML, renderDrakePanel, evalDrakeGoal, resetDrakeForTest,
+    refreshViewOptions };
 }
 
 refreshViewOptions(); buildPresetOptions(); buildBankCats(); updateReadout();

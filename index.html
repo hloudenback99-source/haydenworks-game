@@ -231,6 +231,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <div class="zoom-labels" id="zoomLabels"><span>Quantum</span><span>Atomic</span><span>Molecular</span><span>Macro</span><span>Planetary</span></div>
     <div id="planetInfo" hidden><span id="planetInfoText"></span><button id="lockEcoBtn" type="button">Lock In Ecosphere</button><button id="removePlanetBtn" type="button">Remove planet</button></div>
     <div id="sentiencePanel" style="font-size:13px;color:var(--muted);margin-top:4px"></div>
+    <div id="drakePanel" style="font-size:13px;color:var(--muted);margin-top:4px"></div>
   </div>
 </div>
 
@@ -252,7 +253,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <h2>Gamemodes</h2>
       <div class="gm-card">
         <h3>Sandbox</h3>
-        <p>One sandbox, every scale. Freeplay is the open sandbox. Story mode walks you from quantum pieces to a first world, then to first life, to the Chain of Life and the planet it becomes, to the garden that blooms on it, and finally to the day someone in that world looks back.</p>
+        <p>One sandbox, every scale. Freeplay is the open sandbox, and it has no walls: every view and feature is open from the start. Story mode walks you from quantum pieces to a first world, then to first life, to the Chain of Life and the planet it becomes, to the garden that blooms on it, to the day someone in that world looks back, and finally out among the stars, to the equation itself.</p>
         <button class="menu-btn primary-menu" id="gmFreeplay" type="button">Freeplay</button>
         <button class="menu-btn" id="gmStory" type="button">Story</button>
       </div>
@@ -286,6 +287,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>Sliders set gravity, temperature, time, and brush size. The Sol slider sets the local star's intensity in Freeplay; in Story it is locked, and the star can only be worked from Planetary view.</li>
         <li>In Macro view, the Terrain tools Raise Land and Lower Land reshape the ground itself: click or drag to lift hills or carve basins. High ground is colder ground, and water always finds the low places.</li>
         <li>In Planetary view the local star sits at the center of the system, and the planets orbit it. Click it to select it, then paint it with cosmic tools to raise or lower the Sol for every world in the system. A stronger Sol also pushes the seeds' formation band outward.</li>
+        <li>In Planetary view, once a civilization reaches First Orbit, space itself needs tending: press and drag across an anomaly to scrub it out of the sky, tap a comet to blow it apart, or sweep fast past one to swat it off its course.</li>
         <li>Esc closes the bank. In Story, follow the gold goal card.</li>
       </ul>
       <h3>Materials</h3>
@@ -307,6 +309,10 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <h3>Sentience</h3>
       <p>Any planet can be locked in from Planetary view: select it, then Lock In Ecosphere, and confirm. The lock is permanent. A locked world's surface runs itself from then on: you can enter it and watch, but nothing on it can be spawned, moved, or cleared by hand. From above it stays yours: cosmic painting and the star still answer. In a locked world whose life is rich enough (niches filled in the Chain and the garden, climates side by side, weather witnessed, creatures and trees thriving, fresh water standing), a slow chance runs, and one day a founding pair of sentients may dawn: upright, bipeded, and awake. They eat but never gorge, drink, plant and tend, stir stagnant water clear, carry logs home, raise their children close, and defend them fiercely. They hold no niche in the Chain of Life. They are above it. If they all die, the world remembers, and under the same conditions the dawn can come again.</p>
       <div id="sentienceListInfo"></div>
+      <h3>Drake's Equation</h3>
+      <p>Where a dawned species endures, alive, through three full revolutions of its world around the star, it becomes a Planetary Civilization: named from its seed, bannered in its planet's colors, and traited by the world that raised it, Star-Watchers under a fierce sky, Delvers in a burrower's world, Growers, Endurers, Brokers. From there the equation itself is the road: First Signals, First Orbit, Colonization, the Trade Web, and The Long Watch. Their vehicles are theirs too: a design language set at the moment colonization unlocks, each class of ship, scout, colony ship, hauler, warship, designed at the stage the civilization stands at when the class is born, and refit as it climbs. When a colony lands, watch the planet's disc: a pole rises, and the banner unfurls.</p>
+      <p>Their economy is their own to balance, and it can kill them without a shot fired. Population stands against working population; workers drafted into security stop producing and stop trading, and compliance falls; fortitude, weighed from resources, compliance, trend, security, and trade, decides whether they grow into another revolution or thin toward extinction. A far colony starved of trade may go rogue and raid the routes; a colony ship that finds another sentient species will be fought off, usually, or, rarely, met with diplomacy, and the strength of the trade web decides which. Hold a large security force long enough and the civilization unlocks Weapons of War, tier on tier, and with them the right to conquer as well as colonize. And the sky turns hostile: electrostatic and magnetic anomalies drift through the system, and comets fall. Scrub, swat, and tap, and know that as a civilization climbs the equation it learns to defend itself, shield, intercept, near-immunity, until your hands are only the backup. Your levers stay godlike and indirect: prepare the worlds they will land on, keep their trade fat, and keep their sky clean.</p>
+      <div id="drakeListInfo"></div>
       <h3>Sol and Weather</h3>
       <p>The local star has an intensity: the Sol. It leans on everything in Macro view, melting ice faster, drying wet sand sooner, growing trees quicker, and aging still water. In Freeplay the Sol slider is yours. In Story the star is beyond your reach: the slider stays locked, and once Planetary view opens, the only way to move the Sol is to work the star itself with cosmic tools, Plasma feeds it, Cosmic Dust dims it, an Ice Comet strikes it cold, and the star ignores the rest. Push it too far at your own risk: a star held fierce can flare, and a star left cold brings a deep freeze.</p>
       <p>Under a strong Sol, water that has gathered enough evaporates: vapor rises off the pools, gathers in the sky, and becomes clouds, the first of the Weather Phenomena. From clouds, all the rest can follow.</p>
@@ -342,12 +348,12 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.12.0-sentience1",
+    version: "1.13.0-drake1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
   };
 </script>
-<script src="game.js?v=1.12.0-sentience1"></script>
+<script src="game.js?v=1.13.0-drake1"></script>
 </body>
 </html>
