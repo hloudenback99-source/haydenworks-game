@@ -385,9 +385,12 @@ function saveScene() {
   if (view === "quantum") scenes.quantum = { qparts, flashes };
   else if (view === "particle") scenes.particle = { particles, holes, flashes };
   else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol };
+  else if (view === "planetary") { /* the space scene derives from planets state; nothing to stash */ }
   else scenes.macro = { bodies, flashes };
+  if (view === "macro" && typeof persistMacroScene === "function") persistMacroScene(currentMacroPlanetId);
 }
 function loadScene(v) {
+  if (v === "planetary") return true;   // derived from planets state; never runs a preset
   const s = scenes[v];
   if (v === "quantum") { qparts = s ? s.qparts : []; flashes = s ? s.flashes : []; }
   else if (v === "particle") { particles = s ? s.particles : []; holes = s ? s.holes : []; flashes = s ? s.flashes : []; }
@@ -400,7 +403,8 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              moleculesBuilt: 0, waterBuilt: 0, bondsFormed: 0, bodiesBroken: 0, viewsVisited: 1,
              quantumBuilt: 0, atomsBuilt: 0, co2Built: 0,
              waterMerges: 0, splashes: 0, dunesFormed: 0, duneBreaks: 0,
-             wetSandMade: 0, wetSandDried: 0, rocksFused: 0, rocksFractured: 0, combinedBreaks: 0 };
+             wetSandMade: 0, wetSandDried: 0, rocksFused: 0, rocksFractured: 0, combinedBreaks: 0,
+             planetsCreated: 0, terraforms: 0, flag_system_five: 0 };
 function freshStats() {
   return { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, collisionTimes: [], burstStart: 0, burstCount: 0, slowTime: 0, maxTempSeen: false, orbitTime: 0 };
 }
@@ -452,7 +456,11 @@ const MILESTONES = [
   [4,"wet-sand","Wet Sand","Soak a sand grain into wet sand in Macro view",100],
   [5,"dune-builder","Dune Builder","Grow a sand dune of 10 or more grains in Macro view",100],
   [5,"rock-solid","Rock Solid","Fuse two rocks with a hard impact or strong heat in Macro view",100],
-  [6,"break-it-down","Break It Down","Break apart 10 combined things in Macro view: splashes, dune breaks, and fractures",100]
+  [6,"break-it-down","Break It Down","Break apart 10 combined things in Macro view: splashes, dune breaks, and fractures",100],
+  // Zoom Ladder + Planetary v5 additions (appended ids, client-side until the server catalog gains them)
+  [4,"world-builder","World Builder","Create a second planet in Planetary view",100],
+  [5,"terraform","Terraform","Push any planet property to 90 percent or more in Planetary view",100],
+  [6,"system-of-five","System of Five","Grow your system to five planets",100]
 ];
 const WORLDS = ["First Light","Forces at Play","Collision Course","Antimatter","Gravity Wells","Singularity"];
 let ach = {};
@@ -1407,6 +1415,431 @@ PRESETS.quantum = {
 };
 VIEW_PRESETS.quantum = [["void", "Empty Void"], ["dust", "Quantum Dust"], ["soup", "Quark Soup"]];
 VIEW_DEFAULT_PRESET.quantum = "dust";
+
+/* ---------- Sandbox Zoom Ladder + Planetary view (v5) ----------
+   A slider pinned at the bottom of the Sandbox screen is a view
+   zoom: band 0 Quantum, 1 Atomic (Particle), 2 Molecular, 3 Macro,
+   4 Planetary. Sliding it reuses switchView, so scenes persist
+   exactly as with the View dropdown, and the two stay in sync.
+   Freeplay only: Story keeps its locked phase views and hides the
+   bar. Planetary is a space scene of planet discs. The selected
+   planet is the large one; cosmic bank tools paint its record
+   (water, ice, atmosphere, heat, hue); every planet owns a macro
+   scene, and zooming from Planetary down to Macro lands on the
+   selected planet's surface. Planets persist on this device only
+   (localStorage); server sync of planets is out of scope. */
+const ZOOM_BANDS = ["quantum", "particle", "molecular", "macro", "planetary"];
+const ZOOM_LABELS = { quantum: "Quantum", particle: "Atomic", molecular: "Molecular", macro: "Macro", planetary: "Planetary" };
+/* Pure: slider value to band index, clamped to the ladder. Band
+   edges are inclusive: a value rounds to its nearest band. */
+function zoomBandForValue(v) {
+  const n = Math.round(Number(v) || 0);
+  return Math.max(0, Math.min(ZOOM_BANDS.length - 1, n));
+}
+function zoomViewForValue(v) { return ZOOM_BANDS[zoomBandForValue(v)]; }
+/* Pure: view name to slider value, or -1 for an unknown view. */
+function zoomValueForView(v) { return ZOOM_BANDS.indexOf(v); }
+
+const PLANETS_KEY = "hwgame_planets_v1";
+const PLANET_MAX = 6;
+const PLANET_PROPS = ["water", "ice", "atmosphere", "heat"];
+const PLANET_DEFAULTS = { water: 0.25, ice: 0.1, atmosphere: 0.4, heat: 0.2 };
+const PLANET_NAMES = ["Home", "Planet II", "Planet III", "Planet IV", "Planet V", "Planet VI"];
+const PLANET_PALETTE = ["#7a6a53", "#8a5a44", "#5f7a52", "#7a5a8c", "#4f6f7a", "#8c7a3a"];
+const COSMIC_STEP = 0.04;   // one stamp of a cosmic tool moves a property this much
+const COSMIC_DUST_TINT = "#c2a06b";
+function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+function hexRgb(hex) {
+  const n = parseInt(String(hex).slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function rgbHex(rgb) {
+  return "#" + rgb.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+}
+/* Pure: blend two hex colors, t from 0 (a) to 1 (b). */
+function hexLerp(a, b, t) {
+  const ca = hexRgb(a), cb = hexRgb(b), k = Math.max(0, Math.min(1, t));
+  return rgbHex(ca.map((v, i) => v + (cb[i] - v) * k));
+}
+/* A planet record: identity plus the 0..1 surface properties the
+   cosmic tools edit. baseHue is where the Eraser returns the hue. */
+function makePlanetRecord(id, name, hue) {
+  return { id, name, hue, baseHue: hue,
+           water: PLANET_DEFAULTS.water, ice: PLANET_DEFAULTS.ice,
+           atmosphere: PLANET_DEFAULTS.atmosphere, heat: PLANET_DEFAULTS.heat,
+           terraformed: false };
+}
+function planetPropSummary(p) {
+  const pct = k => Math.round(clamp01(p[k]) * 100) + "%";
+  return "Water " + pct("water") + " - Ice " + pct("ice") + " - Atmosphere " + pct("atmosphere") + " - Heat " + pct("heat");
+}
+/* Pure: the macro ground tint for a planet's surface. The ground
+   leans toward the planet hue, turns water-blue when the planet is
+   mostly ocean, and washes white when it is mostly ice. */
+function planetGroundTint(p) {
+  let g = hexLerp("#3a4658", (p && p.hue) || PLANET_PALETTE[0], 0.55);
+  if (p && p.water > 0.5) g = hexLerp(g, "#2b6cb0", (p.water - 0.5) * 1.2);
+  if (p && p.ice > 0.5) g = hexLerp(g, "#eaf6ff", (p.ice - 0.5) * 1.4);
+  return { ground: g, wash: g };
+}
+function isTerraform(p) { return !!p && PLANET_PROPS.some(k => clamp01(p[k]) >= 0.9); }
+/* Pure: one stamp of a cosmic tool on a planet record. Properties
+   move in COSMIC_STEP increments and clamp to 0..1. The Eraser walks
+   every property (and the hue) back toward the planet's defaults.
+   Returns the property that changed, or null for an unknown tool. */
+function applyCosmicTool(p, tool) {
+  if (!p) return null;
+  switch (tool) {
+    case "cosmicdust":
+      p.hue = hexLerp(p.hue, COSMIC_DUST_TINT, 0.25);
+      p.water = clamp01(p.water - COSMIC_STEP);
+      return "hue";
+    case "plasma": p.heat = clamp01(p.heat + COSMIC_STEP); return "heat";
+    case "nebulagas": p.atmosphere = clamp01(p.atmosphere + COSMIC_STEP); return "atmosphere";
+    case "icecomet":
+      p.ice = clamp01(p.ice + COSMIC_STEP);
+      p.water = clamp01(p.water + COSMIC_STEP / 2);
+      return "ice";
+    case "oceanseed": p.water = clamp01(p.water + COSMIC_STEP); return "water";
+    case "eraser": case "cosmiceraser": {
+      for (const k of PLANET_PROPS) {
+        const d = PLANET_DEFAULTS[k] - p[k];
+        p[k] = Math.abs(d) <= COSMIC_STEP ? PLANET_DEFAULTS[k] : p[k] + Math.sign(d) * COSMIC_STEP;
+      }
+      p.hue = hexLerp(p.hue, p.baseHue || p.hue, 0.35);
+      return "reset";
+    }
+  }
+  return null;
+}
+/* Pure: where each planet disc sits. The selected planet is the big
+   disc left of center; the rest line up smaller on the right. */
+function planetLayout(list, selId, w, h) {
+  const out = {};
+  const big = Math.min(w, h) * 0.30;
+  out[selId] = { x: w * 0.38, y: h * 0.52, r: big };
+  const others = list.filter(p => p.id !== selId);
+  others.forEach((p, i) => {
+    out[p.id] = { x: w * 0.86, y: h * (0.16 + 0.17 * i), r: Math.min(w, h) * 0.07 };
+  });
+  return out;
+}
+/* Deterministic 0..1 hash from a string, for stable star fields and
+   per-planet surface detail that does not jump between frames. */
+function hash01(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return ((h >>> 0) % 10000) / 10000;
+}
+
+/* Planets state: the array, the selection, and which planet the
+   macro view is currently standing on. The home planet's macro
+   scene is the existing scenes.macro store, untouched; other
+   planets stash theirs in planetScenes (and in localStorage). */
+let planets = [makePlanetRecord("home", "Home", PLANET_PALETTE[0])];
+let selectedPlanetId = "home";
+let currentMacroPlanetId = "home";
+let planetSeq = 1;
+let planetScenes = {};
+function currentPlanet() { return planets.find(p => p.id === selectedPlanetId) || planets[0]; }
+function currentMacroPlanet() { return planets.find(p => p.id === currentMacroPlanetId) || planets[0]; }
+function macroSceneKey(planetId) { return "hwgame_scene_macro_" + planetId; }
+function persistPlanets() {
+  try { localStorage.setItem(PLANETS_KEY, JSON.stringify({ planets, selectedId: selectedPlanetId, seq: planetSeq })); } catch (e) {}
+}
+function loadPlanets() {
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem(PLANETS_KEY) || "null"); } catch (e) { data = null; }
+  if (!data || !Array.isArray(data.planets) || !data.planets.length) return null;
+  return data;
+}
+function restorePlanets() {
+  const data = loadPlanets();
+  if (!data) { persistPlanets(); return; }
+  planets = data.planets.filter(p => p && p.id && p.name).map(p => Object.assign(makePlanetRecord(p.id, p.name, p.hue || PLANET_PALETTE[0]), p));
+  if (!planets.length) planets = [makePlanetRecord("home", "Home", PLANET_PALETTE[0])];
+  if (!planets.some(p => p.id === "home")) planets.unshift(makePlanetRecord("home", "Home", PLANET_PALETTE[0]));
+  selectedPlanetId = planets.some(p => p.id === data.selectedId) ? data.selectedId : "home";
+  planetSeq = typeof data.seq === "number" && data.seq >= 1 ? data.seq : planets.length;
+  currentMacroPlanetId = "home";
+}
+/* Macro scene persistence: bodies are plain data except hp, which is
+   Infinity for unbreakable materials; Infinity rides as null. */
+function serializeMacroBodies(list) {
+  return (list || []).map(b => Object.assign({}, b, { hp: b.hp === Infinity ? null : b.hp }));
+}
+function deserializeMacroBodies(list) {
+  return (list || []).map(b => {
+    const body = Object.assign({}, b, { hp: b.hp == null ? Infinity : b.hp });
+    if (typeof body.id === "number" && body.id >= bodySeq) bodySeq = body.id + 1;
+    return body;
+  });
+}
+function persistMacroScene(planetId) {
+  const s = planetId === currentMacroPlanetId ? scenes.macro : planetScenes[planetId];
+  if (!s) return;
+  try { localStorage.setItem(macroSceneKey(planetId), JSON.stringify({ bodies: serializeMacroBodies(s.bodies) })); } catch (e) {}
+}
+function loadPersistedMacroScene(planetId) {
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem(macroSceneKey(planetId)) || "null"); } catch (e) { data = null; }
+  if (!data || !Array.isArray(data.bodies)) return null;
+  return { bodies: deserializeMacroBodies(data.bodies), flashes: [] };
+}
+function selectPlanet(id) {
+  if (!planets.some(p => p.id === id)) return false;
+  selectedPlanetId = id;
+  persistPlanets();
+  renderPlanetInfo();
+  return true;
+}
+function createPlanet() {
+  if (planets.length >= PLANET_MAX) return null;
+  const idx = Math.min(planets.length, PLANET_NAMES.length - 1);
+  const rec = makePlanetRecord("planet" + (++planetSeq), PLANET_NAMES[idx], PLANET_PALETTE[idx % PLANET_PALETTE.length]);
+  planets.push(rec);
+  life.planetsCreated++;
+  if (planets.length >= 2) unlock("world-builder");
+  if (planets.length >= 5) { life.flag_system_five = 1; unlock("system-of-five"); }
+  persistPlanets();
+  selectPlanet(rec.id);
+  if (typeof syncProgress === "function") syncProgress();
+  return rec;
+}
+function removePlanet(id) {
+  if (id === "home") return false;   // the home planet can never be removed
+  const i = planets.findIndex(p => p.id === id);
+  if (i === -1) return false;
+  planets.splice(i, 1);
+  delete planetScenes[id];
+  try { localStorage.removeItem(macroSceneKey(id)); } catch (e) {}
+  if (currentMacroPlanetId === id) {
+    currentMacroPlanetId = "home";
+    scenes.macro = planetScenes.home || loadPersistedMacroScene("home");
+    if (scenes.macro) planetScenes.home = scenes.macro;
+    if (view === "macro") loadScene("macro");
+  }
+  if (selectedPlanetId === id) selectedPlanetId = "home";
+  persistPlanets();
+  renderPlanetInfo();
+  return true;
+}
+/* Point the macro view at a planet's own scene store. The outgoing
+   planet keeps its scene (in planetScenes and localStorage); the
+   incoming planet's scene becomes scenes.macro, which is what
+   loadScene("macro") reads. Home is the original store. */
+function setMacroPlanet(id) {
+  if (!planets.some(p => p.id === id)) return false;
+  selectPlanet(id);
+  if (id === currentMacroPlanetId) return true;
+  saveScene();
+  planetScenes[currentMacroPlanetId] = scenes.macro;
+  persistMacroScene(currentMacroPlanetId);
+  currentMacroPlanetId = id;
+  scenes.macro = planetScenes[id] || loadPersistedMacroScene(id);
+  if (scenes.macro) planetScenes[id] = scenes.macro;
+  persistPlanets();
+  if (view === "macro") { loadScene("macro"); updateZoomUI(); }
+  return true;
+}
+/* Zoom-aware view entry: entering Macro from anywhere lands on the
+   SELECTED planet's surface; every other view goes straight through
+   switchView. Story never calls this (it locks its phase views). */
+function goToView(v) {
+  if (v === "macro" && view !== "macro") setMacroPlanet(selectedPlanetId);
+  switchView(v);
+}
+function stepZoom(dir) {
+  const cur = zoomValueForView(view);
+  const next = Math.max(0, Math.min(ZOOM_BANDS.length - 1, (cur < 0 ? 1 : cur) + dir));
+  if (ZOOM_BANDS[next] !== view) goToView(ZOOM_BANDS[next]);
+}
+/* One applied stamp: tool effect, terraform bookkeeping, saving, and
+   the info line. The pointer handlers call this, nothing else. */
+function applyCosmicStamp(planet, tool) {
+  const changed = applyCosmicTool(planet, tool);
+  if (!changed) return null;
+  if (!planet.terraformed && isTerraform(planet)) {
+    planet.terraformed = true;
+    life.terraforms++;
+    unlock("terraform");
+  }
+  persistPlanets();
+  renderPlanetInfo();
+  if (typeof syncProgress === "function") syncProgress();
+  return changed;
+}
+function renderPlanetInfo() {
+  const text = document.getElementById("planetInfoText");
+  if (!text) return;
+  const p = currentPlanet();
+  text.textContent = p.name + " - " + planetPropSummary(p);
+  const btn = document.getElementById("removePlanetBtn");
+  if (btn) btn.style.display = p.id === "home" ? "none" : "";
+}
+/* Keep the zoom bar, the slider, the dropdown, the planet info line,
+   and the macro surface label in agreement with the current state.
+   The bar exists only in Freeplay Sandbox: Story hides it. */
+function syncZoomBar() {
+  const slider = document.getElementById("zoomSlider");
+  if (slider) slider.value = String(Math.max(0, zoomValueForView(view)));
+  const labels = document.getElementById("zoomLabels");
+  if (labels && labels.children) {
+    const band = zoomValueForView(view);
+    for (let i = 0; i < labels.children.length; i++) {
+      if (labels.children[i].classList) labels.children[i].classList.toggle("on", i === band);
+    }
+  }
+}
+function updateZoomUI() {
+  const bar = document.getElementById("zoomBar");
+  if (bar) bar.style.display = storyMode ? "none" : "";
+  const info = document.getElementById("planetInfo");
+  if (info) info.hidden = !(view === "planetary" && !storyMode);
+  const sl = document.getElementById("surfaceLabel");
+  if (sl) {
+    const show = view === "macro" && !storyMode;
+    sl.style.display = show ? "" : "none";
+    if (show) sl.textContent = "Surface: " + currentMacroPlanet().name;
+  }
+  syncZoomBar();
+  if (view === "planetary") renderPlanetInfo();
+}
+
+/* Planetary bank: the Cosmic category. New Planet is an action tile,
+   handled in the bank grid click, not a brush. */
+BANK.planetary = [
+  { id: "cosmicdust", name: "Cosmic Dust", cat: "Cosmic", glyph: "Du", color: "#c2a06b", kind: "tool", tool: "cosmicdust" },
+  { id: "plasma",     name: "Plasma",      cat: "Cosmic", glyph: "Pl", color: "#ff8c42", kind: "tool", tool: "plasma" },
+  { id: "nebulagas",  name: "Nebula Gas",  cat: "Cosmic", glyph: "Ng", color: "#b388ff", kind: "tool", tool: "nebulagas" },
+  { id: "icecomet",   name: "Ice Comet",   cat: "Cosmic", glyph: "Co", color: "#bfe9ff", kind: "tool", tool: "icecomet" },
+  { id: "oceanseed",  name: "Ocean Seed",  cat: "Cosmic", glyph: "Os", color: "#3fa7ff", kind: "tool", tool: "oceanseed" },
+  { id: "newplanet",  name: "New Planet",  cat: "Cosmic", glyph: "+",  color: "#3ddc84", kind: "tool", tool: "newplanet" },
+  { id: "eraser",     name: "Eraser",      cat: "Cosmic", glyph: "X",  color: "#ff5252", kind: "tool", tool: "cosmiceraser" }
+];
+BANK_CATS.planetary = ["All", "Cosmic"];
+VIEW_PRESETS.planetary = [];
+PRESETS.planetary = {};
+brush.planetary = "oceanseed";
+scenes.planetary = null;
+restorePlanets();
+scenes.macro = loadPersistedMacroScene("home") || scenes.macro;
+if (scenes.macro) planetScenes.home = scenes.macro;
+
+/* ---------- Planetary view: drawing + painting ---------- */
+let planetSpin = 0;
+let planetStars = [], planetStarsKey = "";
+function stepPlanetary(dt) { planetSpin += dt * 0.06; }
+function drawPlanetary() {
+  ctx.fillStyle = "#04060e"; ctx.fillRect(0, 0, W, H);
+  const key = W + "x" + H;
+  if (planetStarsKey !== key) {
+    planetStarsKey = key;
+    planetStars = [];
+    for (let i = 0; i < 130; i++) {
+      planetStars.push({ x: hash01("sx" + i) * W, y: hash01("sy" + i) * H, r: 0.6 + hash01("sr" + i) * 1.4, tw: hash01("st" + i) * 6.28 });
+    }
+  }
+  for (const s of planetStars) {
+    ctx.globalAlpha = 0.35 + 0.3 * Math.sin(planetSpin * 2 + s.tw);
+    ctx.fillStyle = "#cfe4ff";
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  const layout = planetLayout(planets, selectedPlanetId, W, H);
+  const ordered = planets.filter(p => p.id !== selectedPlanetId).concat([currentPlanet()]);
+  for (const p of ordered) drawPlanetDisc(p, layout[p.id], p.id === selectedPlanetId);
+  drawFlashes();
+}
+function drawPlanetDisc(p, pos, selected) {
+  if (!pos) return;
+  const { x, y, r } = pos;
+  // Atmosphere rim glow, scaled by the atmosphere property.
+  if (p.atmosphere > 0.02) {
+    ctx.beginPath(); ctx.arc(x, y, r + 3 + p.atmosphere * 7, 0, 6.29);
+    ctx.strokeStyle = "rgba(127,200,255," + (0.10 + p.atmosphere * 0.38).toFixed(3) + ")";
+    ctx.lineWidth = 2 + p.atmosphere * 6; ctx.stroke();
+  }
+  // Terrain body.
+  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.15, x, y, r);
+  g.addColorStop(0, hexLerp(p.hue, "#ffffff", 0.18));
+  g.addColorStop(1, hexLerp(p.hue, "#000000", 0.28));
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.29); ctx.fillStyle = g; ctx.fill();
+  // Ocean patches, scaled by water coverage.
+  if (p.water > 0.02) {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.29); ctx.clip();
+    ctx.fillStyle = "rgba(43,120,220,0.55)";
+    const blobs = 2 + Math.round(p.water * 6);
+    for (let i = 0; i < blobs; i++) {
+      const bx = x + (hash01(p.id + "wx" + i) - 0.5) * r * 1.5;
+      const by = y + (hash01(p.id + "wy" + i) - 0.5) * r * 1.5;
+      ctx.beginPath(); ctx.arc(bx, by, r * (0.14 + p.water * 0.22) * (0.6 + hash01(p.id + "wr" + i) * 0.7), 0, 6.29); ctx.fill();
+    }
+    // Ice caps, scaled by ice coverage.
+    if (p.ice > 0.02) {
+      ctx.fillStyle = "rgba(240,250,255,0.9)";
+      const cap = r * (0.25 + p.ice * 0.55);
+      ctx.beginPath(); ctx.arc(x, y - r * 0.92, cap, 0, 6.29); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y + r * 0.95, cap * 0.8, 0, 6.29); ctx.fill();
+    }
+    // Volcanic speckles, scaled by heat.
+    if (p.heat > 0.02) {
+      const dots = Math.round(p.heat * 16);
+      ctx.fillStyle = "rgba(255,120,40,0.85)";
+      for (let i = 0; i < dots; i++) {
+        ctx.beginPath();
+        ctx.arc(x + (hash01(p.id + "hx" + i) - 0.5) * r * 1.6, y + (hash01(p.id + "hy" + i) - 0.5) * r * 1.6, 1.6 + hash01(p.id + "hr" + i) * 2.2, 0, 6.29);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+  // Rotating highlight arc: a slow shimmer sweeping the limb.
+  ctx.beginPath(); ctx.arc(x, y, r * 0.86, planetSpin + hash01(p.id) * 6.28, planetSpin + hash01(p.id) * 6.28 + 0.9);
+  ctx.strokeStyle = "rgba(255,255,255,0.13)"; ctx.lineWidth = Math.max(2, r * 0.05); ctx.stroke();
+  if (selected) {
+    ctx.beginPath(); ctx.arc(x, y, r + 9, 0, 6.29);
+    ctx.strokeStyle = "#d7b36a"; ctx.lineWidth = 2; ctx.stroke();
+  }
+  ctx.fillStyle = selected ? "#f4f7fd" : "#9db0c6";
+  ctx.font = (selected ? "bold 14px" : "11px") + " Inter,sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(p.name, x, y + r + 20);
+  if (selected && ui.labels.checked) {
+    ctx.fillStyle = "#9db0c6"; ctx.font = "11px Inter,sans-serif";
+    ctx.fillText(planetPropSummary(p), x, y + r + 38);
+  }
+  ctx.textAlign = "left";
+}
+/* Hit test + one painting stamp at a canvas point. Clicking another
+   planet selects it; clicking the selected planet paints it with the
+   current cosmic tool. Returns what happened, for tests. */
+function planetaryPointer(p, item) {
+  const layout = planetLayout(planets, selectedPlanetId, W, H);
+  for (const pl of planets) {
+    const pos = layout[pl.id];
+    if (pos && Math.hypot(p.x - pos.x, p.y - pos.y) <= pos.r) {
+      if (pl.id !== selectedPlanetId) { selectPlanet(pl.id); return "selected"; }
+      const tool = item && item.tool ? item.tool : "oceanseed";
+      if (tool === "newplanet") return "selected";
+      if (applyCosmicStamp(pl, tool)) {
+        flashes.push({ x: p.x, y: p.y, r: 6, life: 0.9 });
+        return "painted";
+      }
+      return "selected";
+    }
+  }
+  return null;
+}
+function resetPlanetsForTest() {
+  planets = [makePlanetRecord("home", "Home", PLANET_PALETTE[0])];
+  selectedPlanetId = "home"; currentMacroPlanetId = "home"; planetSeq = 1;
+  planetScenes = {};
+  scenes.macro = null;
+  try { localStorage.removeItem(PLANETS_KEY); localStorage.removeItem(macroSceneKey("home")); } catch (e) {}
+  persistPlanets();
+}
 function stepQuantum(dt) {
   const temp = parseFloat(ui.temp.value), ts = parseFloat(ui.timescale.value);
   const cell = 30, grid = new Map();
@@ -1528,8 +1961,12 @@ function drawMolecular() {
 function drawMacro() {
   drawBackground();
   const floorY = H - 6;
-  ctx.fillStyle = "rgba(120,160,190,0.16)"; ctx.fillRect(0, floorY, W, 6);
-  ctx.strokeStyle = "rgba(120,160,190,0.5)"; ctx.lineWidth = 1;
+  // The ground wears the current planet's colors (Zoom Ladder v5):
+  // hue-tinted, water-blue on ocean worlds, white on ice worlds.
+  const tint = planetGroundTint(currentMacroPlanet());
+  ctx.fillStyle = tint.wash; ctx.globalAlpha = 0.10; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+  ctx.fillStyle = tint.ground; ctx.globalAlpha = 0.5; ctx.fillRect(0, floorY, W, 6); ctx.globalAlpha = 1;
+  ctx.strokeStyle = tint.ground; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(0, floorY); ctx.lineTo(W, floorY); ctx.stroke();
   drawFlashes();
   for (const b of bodies) {
@@ -1586,11 +2023,13 @@ function loop(t) {
       stepMacro(Math.min(rawDt, 2));
       if (storyMode && story.phase === 4) evalWorldGoal(Math.min(rawDt, 2));
     }
+    else if (view === "planetary") stepPlanetary(Math.min(rawDt, 2));
     else stepQuantum(Math.min(rawDt, 2));
   }
   if (view === "particle") drawParticle();
   else if (view === "molecular") drawMolecular();
   else if (view === "macro") drawMacro();
+  else if (view === "planetary") drawPlanetary();
   else drawQuantum();
   if ((frame++ & 7) === 0) {
     if (view === "particle") ui.hud.textContent = particles.length + " particles - " + Math.round(fps) + " fps - " +
@@ -1599,6 +2038,8 @@ function loop(t) {
       life.moleculesBuilt + " molecules built - " + Math.round(fps) + " fps - " + points() + " pts";
     else if (view === "macro") ui.hud.textContent = bodies.length + " bodies - " + life.bodiesBroken + " broken - " +
       Math.round(fps) + " fps - " + points() + " pts";
+    else if (view === "planetary") ui.hud.textContent = planets.length + (planets.length === 1 ? " planet" : " planets") + " - " +
+      currentPlanet().name + " selected - " + Math.round(fps) + " fps - " + points() + " pts";
     else ui.hud.textContent = qparts.length + " quantum pieces - " + life.quantumBuilt + " combined - " +
       Math.round(fps) + " fps - " + points() + " pts";
   }
@@ -1670,6 +2111,15 @@ function spawnDragAt(p, item, vx, vy, force) {
 }
 canvas.addEventListener("pointerdown", e => {
   const p = pos(e), item = currentItem();
+  if (view === "planetary") {
+    // Space has no spawning: a click selects a planet, or paints the
+    // selected one with the current cosmic tool. Dragging keeps
+    // painting; the drag mode records which of the two happened.
+    const hit = planetaryPointer(p, item);
+    drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: hit === "painted" ? "cosmic" : "planet", lastSpawn: null };
+    canvas.setPointerCapture(e.pointerId);
+    return;
+  }
   if (item.kind === "tool" && item.tool === "blackhole") {
     holes.push({ x: p.x, y: p.y, mass: 160, r: 13 }); life.holesCreated++;
     if (160 > life.maxHoleMass) life.maxHoleMass = 160;
@@ -1690,6 +2140,7 @@ canvas.addEventListener("pointermove", e => {
   else if (drag.mode === "eraser") eraseAt(p);
   else if (drag.mode === "breakbonds") breakBondsAt(p);
   else if (drag.mode === "gust") gustAt(p, drag.vx, drag.vy);
+  else if (drag.mode === "cosmic" && Math.hypot(p.x - drag.last.x, p.y - drag.last.y) > 14) planetaryPointer(p, currentItem());
   drag.last = p; drag.t = now;
 });
 canvas.addEventListener("pointerup", e => {
@@ -1698,6 +2149,23 @@ canvas.addEventListener("pointerup", e => {
     for (let i = 0; i < 6; i++) spawn(currentItem().type, drag.last.x, drag.last.y, drag.vx * (0.5 + Math.random() * 0.4), drag.vy * (0.5 + Math.random() * 0.4));
   }
   drag = null;
+});
+/* Double-click a planet to land on its surface: its own macro scene,
+   tinted by its record. Zooming back out returns to the system with
+   that planet still selected. */
+canvas.addEventListener("dblclick", e => {
+  if (view !== "planetary" || storyMode) return;
+  const p = pos(e);
+  const layout = planetLayout(planets, selectedPlanetId, W, H);
+  for (const pl of planets) {
+    const spot = layout[pl.id];
+    if (spot && Math.hypot(p.x - spot.x, p.y - spot.y) <= spot.r) {
+      selectPlanet(pl.id);
+      goToView("macro");
+      showToast("Surface: " + pl.name + ". Zoom back out to Planetary when you are done.");
+      return;
+    }
+  }
 });
 
 /* ---------- Particle Bank popup ---------- */
@@ -1719,9 +2187,14 @@ function buildBankCats() {
 function renderBank() {
   const cat = ui.bankCat.value || "All", q = (ui.bankSearch.value || "").trim().toLowerCase();
   const items = storyBankItems(view).filter(i => (cat === "All" || i.cat === cat) && (!q || i.name.toLowerCase().includes(q)));
-  ui.bankGrid.innerHTML = items.map(i =>
-    "<button type='button' class='tile" + (brush[view] === i.id ? " sel" : "") + "' data-item='" + i.id + "'>" +
-    "<span class='tg' style='color:" + i.color + "'>" + i.glyph + "</span><span class='tn'>" + i.name + "</span></button>").join("") ||
+  ui.bankGrid.innerHTML = items.map(i => {
+    // New Planet is an action, not a brush, and it caps at PLANET_MAX:
+    // at the cap the tile disables itself and its title says why.
+    const capped = i.id === "newplanet" && planets.length >= PLANET_MAX;
+    return "<button type='button' class='tile" + (brush[view] === i.id ? " sel" : "") + "' data-item='" + i.id + "'" +
+      (capped ? " disabled title='Planet limit reached: " + PLANET_MAX + " planets is the most one system holds'" : "") + ">" +
+      "<span class='tg' style='color:" + i.color + "'>" + i.glyph + "</span><span class='tn'>" + i.name + "</span></button>";
+  }).join("") ||
     "<p style='color:var(--muted);font-size:13px'>Nothing in the bank matches that search.</p>";
 }
 function openBank() { buildBankCats(); renderBank(); ui.bankOverlay.classList.add("open"); }
@@ -1732,6 +2205,15 @@ ui.bankCat.addEventListener("change", renderBank);
 ui.bankSearch.addEventListener("input", renderBank);
 ui.bankGrid.addEventListener("click", e => {
   const tile = e.target.closest("[data-item]"); if (!tile) return;
+  if (tile.dataset.item === "newplanet") {
+    // An action tile: it forms a planet (selected at once), it never
+    // becomes the brush. At the cap createPlanet returns null.
+    const rec = createPlanet();
+    closeBank();
+    if (rec) showToast(rec.name + " formed and selected. Paint it with cosmic tools, or zoom to Macro to walk its surface.");
+    else showToast("Planet limit reached: " + PLANET_MAX + " planets is the most one system holds.");
+    return;
+  }
   brush[view] = tile.dataset.item;
   updateReadout(); closeBank();
   const item = currentItem();
@@ -1743,6 +2225,11 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") { closeBank(); return; }
   if ((e.key === "b" || e.key === "B") && !/INPUT|TEXTAREA|SELECT/.test(tag)) {
     ui.bankOverlay.classList.contains("open") ? closeBank() : openBank();
+  }
+  // Zoom ladder keys: + and - step one band, Freeplay Sandbox only.
+  if ((e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_") && !storyMode &&
+      !/INPUT|TEXTAREA|SELECT/.test(tag) && document.getElementById("gameView").style.display === "flex") {
+    stepZoom(e.key === "+" || e.key === "=" ? 1 : -1);
   }
 });
 
@@ -1762,9 +2249,24 @@ function switchView(v, silent) {
   buildPresetOptions(); buildBankCats(); updateReadout(); closeBank();
   if (!had) runPreset(VIEW_DEFAULT_PRESET[v], true);
   if (v === "molecular") detectAndCount();
-  if (!silent) showToast("View: " + v[0].toUpperCase() + v.slice(1) + ". Your other scenes are saved and waiting.");
+  if (typeof updateZoomUI === "function") updateZoomUI();
+  if (!silent) showToast("View: " + (ZOOM_LABELS[v] || (v[0].toUpperCase() + v.slice(1))) + ". Your other scenes are saved and waiting.");
 }
-ui.viewSel.addEventListener("change", () => switchView(ui.viewSel.value));
+ui.viewSel.addEventListener("change", () => { if (typeof goToView === "function") goToView(ui.viewSel.value); else switchView(ui.viewSel.value); });
+/* Zoom bar wiring: the slider is the same ladder as the dropdown.
+   Sliding to Macro from Planetary lands on the selected planet's
+   surface (goToView handles the planet's scene swap). */
+const zoomSliderEl = document.getElementById("zoomSlider");
+if (zoomSliderEl) zoomSliderEl.addEventListener("input", () => {
+  if (storyMode) return;
+  const v = zoomViewForValue(parseFloat(zoomSliderEl.value));
+  if (v && v !== view) goToView(v);
+});
+const removePlanetBtnEl = document.getElementById("removePlanetBtn");
+if (removePlanetBtnEl) removePlanetBtnEl.addEventListener("click", () => {
+  const p = currentPlanet();
+  if (removePlanet(p.id)) showToast(p.name + " removed. Its surface went with it.");
+});
 
 /* ---------- Controls ---------- */
 function syncLabels() {
@@ -2045,6 +2547,9 @@ function refreshViewOptions() {
   const showQ = storyMode || story.checkpoints >= 1 || story.complete;
   const opts = [["particle", "Particle"], ["molecular", "Molecular"], ["macro", "Macro"]];
   if (showQ) opts.unshift(["quantum", "Quantum"]);
+  // Planetary joins the dropdown in Freeplay only; Story keeps its
+  // locked phase views and never offers the zoom ladder's top rung.
+  if (!storyMode) opts.push(["planetary", "Planetary"]);
   ui.viewSel.innerHTML = opts.map(([v, label]) => "<option value='" + v + "'>" + label + "</option>").join("");
   ui.viewSel.value = view;
 }
@@ -2053,6 +2558,7 @@ function clearViewEntities(v) {
   else if (v === "particle") { particles = []; holes = []; }
   else if (v === "molecular") { atoms = []; bonds = []; countedMol = new Set(); if (detectAndCount) detectAndCount._found = []; }
   else if (v === "macro") bodies = [];
+  else if (v === "planetary") { /* planets are removed one by one from the info line, never cleared */ }
   flashes = [];
 }
 /* Story phase entry: stash the freeplay scene for the phase view, start
@@ -2071,6 +2577,7 @@ function enterStoryPhase() {
   if (items.length) brush[v] = items[0].id;
   buildBankCats(); updateReadout();
   ui.viewSel.disabled = true;
+  if (typeof updateZoomUI === "function") updateZoomUI();
   el("presetGrp").style.display = "none";
   el("storyBar").classList.add("on");
   el("storyCard").classList.add("on");
@@ -2093,6 +2600,7 @@ function exitStory(toMenu) {
   refreshViewOptions();
   loadScene(view);
   buildBankCats(); updateReadout();
+  if (typeof updateZoomUI === "function") updateZoomUI();
   if (toMenu) showMenuInstant();
 }
 function startStory(snapshot) {
@@ -2227,6 +2735,9 @@ function serverCounters() {
     dunesFormed: life.dunesFormed, wetSandMade: life.wetSandMade,
     rocksFused: life.rocksFused, combinedBreaks: life.combinedBreaks,
     flag_dune_builder: ach["dune-builder"] ? 1 : 0,
+    // Zoom Ladder + Planetary v5 counters (additive keys, same whitelist pattern)
+    planetsCreated: life.planetsCreated, terraforms: life.terraforms,
+    flag_system_five: life.flag_system_five,
     // Story mode counters (additive keys, same whitelist pattern as v2)
     storyPhase: story.phase, storyCheckpoints: story.checkpoints,
     quantumBuilt: life.quantumBuilt, atomsBuilt: life.atomsBuilt
@@ -2361,7 +2872,18 @@ if (typeof module !== "undefined" && module.exports) {
     getState: () => ({ atoms, bonds, bodies, life }),
     getQ: () => qparts,
     spawnParticle: spawn, getParticles: () => particles, clearParticles: () => { particles = []; holes = []; },
-    countersShape: () => serverCounters() };
+    countersShape: () => serverCounters(),
+    ZOOM_BANDS, ZOOM_LABELS, zoomBandForValue, zoomViewForValue, zoomValueForView,
+    PLANET_MAX, PLANET_PROPS, PLANET_DEFAULTS, COSMIC_STEP, PLANETS_KEY,
+    makePlanetRecord, planetPropSummary, planetGroundTint, hexLerp, hexRgb, clamp01,
+    applyCosmicTool, applyCosmicStamp, isTerraform, planetLayout, hash01,
+    createPlanet, removePlanet, selectPlanet, setMacroPlanet, goToView, stepZoom,
+    switchView, updateZoomUI, syncZoomBar, planetaryPointer,
+    macroSceneKey, serializeMacroBodies, deserializeMacroBodies,
+    persistPlanets, loadPlanets, persistMacroScene, loadPersistedMacroScene,
+    getPlanets: () => planets, getSelectedPlanetId: () => selectedPlanetId,
+    getCurrentMacroPlanetId: () => currentMacroPlanetId, currentPlanet, currentMacroPlanet,
+    getView: () => view, isStoryMode: () => storyMode, resetPlanetsForTest };
 }
 
 refreshViewOptions(); buildPresetOptions(); buildBankCats(); updateReadout();
