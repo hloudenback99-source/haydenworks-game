@@ -462,7 +462,7 @@ function saveScene() {
   else if (view === "particle") scenes.particle = { particles, holes, flashes };
   else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol };
   else if (view === "planetary") { /* the space scene derives from planets state; nothing to stash */ }
-  else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain };
+  else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult };
   if (view === "macro" && typeof persistMacroScene === "function") persistMacroScene(currentMacroPlanetId);
 }
 function loadScene(v) {
@@ -474,7 +474,12 @@ function loadScene(v) {
   else { bodies = s ? s.bodies : []; flashes = s ? s.flashes : []; trees = s ? (s.trees || []) : []; creatures = s ? (s.creatures || []) : [];
          mutateActive = s ? !!s.mutate : false; ecoTreeEaten = s ? !!s.treeEaten : false;
          weather = s && s.weather ? s.weather : freshWeather();
-         terrain = s && s.terrain ? normalizeTerrain(s.terrain) : freshTerrain(); }
+         terrain = s && s.terrain ? normalizeTerrain(s.terrain) : freshTerrain();
+         // The scene's world width (v12): a stamped scene keeps its
+         // width; Story always runs at the standard width; a fresh
+         // scene keeps whatever setMacroPlanet just chose.
+         if (storyMode) worldMult = 1;
+         else if (s && s.worldMult) worldMult = s.worldMult; }
   return !!s;
 }
 let stats = freshStats();
@@ -492,7 +497,9 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              evaporations: 0, cloudsFormed: 0, weatherEvents: 0,
              flag_first_cloud: 0, flag_first_rain: 0, flag_storm_witness: 0, flag_blizzard: 0,
              terrainEdits: 0, altitudeReached: 0, flag_three_climates: 0, flag_celebration: 0,
-             quantumEvents: 0, flag_tunnel: 0, flag_entangled: 0, flag_vacuum_witness: 0 };
+             quantumEvents: 0, flag_tunnel: 0, flag_entangled: 0, flag_vacuum_witness: 0,
+             seedsPlanted: 0, seedsBurned: 0, moonsFormed: 0, planetsFormed: 0,
+             flag_moon: 0, flag_world_forged: 0, flag_seed_burned: 0 };
 function freshStats() {
   return { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, collisionTimes: [], burstStart: 0, burstCount: 0, slowTime: 0, maxTempSeen: false, orbitTime: 0 };
 }
@@ -577,7 +584,12 @@ const MILESTONES = [
   // Quantum Phenomena v11 additions (appended ids, client-side until the server catalog gains them)
   [4,"tunnel-runner","Tunnel Runner","Witness a particle tunnel through what should have stopped it in Atomic view",100],
   [5,"entangled","Entangled","Feel two particles answer each other across the field in Atomic view",100],
-  [6,"vacuum-witness","Vacuum Witness","Witness three different quantum phenomena in Atomic view",100]
+  [6,"vacuum-witness","Vacuum Witness","Witness three different quantum phenomena in Atomic view",100],
+  // Orbital Mechanics + Planet Seeds v12 additions (appended ids, client-side until the server catalog gains them)
+  [3,"seed-planter","Seed Planter","Drop a Planet Seed into orbit in Planetary view",100],
+  [5,"moon-maker","Moon Maker","Capture a seed as a moon around a planet in Planetary view",100],
+  [5,"world-forged","World Forged","Form a planet from five or more Planet Seeds in Planetary view",100],
+  [6,"casualty-of-the-star","Casualty of the Star","Lose a Planet Seed to the star's glare in Planetary view",100]
 ];
 const WORLDS = ["First Light","Forces at Play","Collision Course","Antimatter","Gravity Wells","Singularity"];
 let ach = {};
@@ -1054,13 +1066,13 @@ const PRESETS = {
     emptyYard() { bodies = []; },
     rain() {
       bodies = [];
-      for (let i = 0; i < 70; i++) spawnBody("water", Math.random() * W, Math.random() * H * 0.5, 0, 1 + Math.random() * 2);
-      for (let i = 0; i < 22; i++) spawnBody("ice", Math.random() * W, Math.random() * H * 0.4, 0, 1 + Math.random());
-      for (let i = 0; i < 10; i++) spawnBody("rubber", Math.random() * W, Math.random() * H * 0.3, (Math.random() - 0.5) * 2, 0);
+      for (let i = 0; i < 70; i++) spawnBody("water", Math.random() * macroWorldW(), Math.random() * H * 0.5, 0, 1 + Math.random() * 2);
+      for (let i = 0; i < 22; i++) spawnBody("ice", Math.random() * macroWorldW(), Math.random() * H * 0.4, 0, 1 + Math.random());
+      for (let i = 0; i < 10; i++) spawnBody("rubber", Math.random() * macroWorldW(), Math.random() * H * 0.3, (Math.random() - 0.5) * 2, 0);
     },
     demolition() {
       bodies = [];
-      const cx = W / 2, floorY = H - 6;
+      const cx = macroWorldW() / 2, floorY = H - 6;
       for (let row = 0; row < 4; row++) for (let colI = -2; colI <= 2; colI++) {
         const mat = (row + colI) % 2 ? "wood" : "ice";
         const t = MATERIALS[mat];
@@ -1072,15 +1084,15 @@ const PRESETS = {
     },
     beach() {
       bodies = [];
-      for (let i = 0; i < 170; i++) spawnBody("sand", W * 0.15 + Math.random() * W * 0.5, H * 0.35 + Math.random() * H * 0.5, 0, 0.5);
-      for (let i = 0; i < 45; i++) spawnBody("water", W * 0.62 + Math.random() * W * 0.3, H * 0.5 + Math.random() * H * 0.4, 0, 0.5);
-      spawnBody("rubber", W * 0.8, H * 0.25, -1, 0);
+      for (let i = 0; i < 170; i++) spawnBody("sand", macroWorldW() * 0.15 + Math.random() * macroWorldW() * 0.5, H * 0.35 + Math.random() * H * 0.5, 0, 0.5);
+      for (let i = 0; i < 45; i++) spawnBody("water", macroWorldW() * 0.62 + Math.random() * macroWorldW() * 0.3, H * 0.5 + Math.random() * H * 0.4, 0, 0.5);
+      spawnBody("rubber", macroWorldW() * 0.8, H * 0.25, -1, 0);
     },
     zerog() {
       bodies = [];
       ui.gravity.value = 0; syncLabels();
       const mats = ["rubber", "metal", "rubber", "ice", "wood", "rubber", "metal", "boulder"];
-      mats.forEach((m, i) => spawnBody(m, W * (0.15 + 0.1 * i), H * (0.25 + 0.35 * Math.random()), (Math.random() - 0.5) * 3.4, (Math.random() - 0.5) * 3.4));
+      mats.forEach((m, i) => spawnBody(m, macroWorldW() * (0.15 + 0.1 * i), H * (0.25 + 0.35 * Math.random()), (Math.random() - 0.5) * 3.4, (Math.random() - 0.5) * 3.4));
       showToast("Zero-G Playground. Gravity is off, everything drifts and bounces.");
     }
   }
@@ -1670,7 +1682,7 @@ function stepMacro(dt) {
     b.wobble += dt * (0.12 + b.wobbleAmp * 0.3);
     if (b.wobbleAmp > 0.15) b.wobbleAmp = Math.max(0.15, b.wobbleAmp - dt * 0.02);
     if (b.x < b.r) { b.x = b.r; b.vx = Math.abs(b.vx) * b.rest; }
-    if (b.x > W - b.r) { b.x = W - b.r; b.vx = -Math.abs(b.vx) * b.rest; }
+    if (b.x > macroWorldW() - b.r) { b.x = macroWorldW() - b.r; b.vx = -Math.abs(b.vx) * b.rest; }
     if (b.y < b.r) { b.y = b.r; b.vy = Math.abs(b.vy) * b.rest; }
     const gy = groundY(b.x);
     const impact = macroFloorHit(b, gy);
@@ -2013,6 +2025,27 @@ function updateDunes(floorY) {
   }
 }
 
+/* ---------- Macro world width (Orbital Mechanics, v12) ----------
+   A planet's macro world is as wide as the seeds that formed it:
+   width multiplier = 0.7 + 0.3 * seedCount, capped at 3x (a
+   standard 3-seed world is 1.6x). The width lives in WORLD
+   coordinates: physics, weather, creatures, and the heightfield
+   all span macroWorldW() px, and the stage renders the full
+   width scaled to fit (drawMacro squeezes world x by
+   W / macroWorldW()). worldMult belongs to the macro SCENE: it
+   rides saveScene / loadScene and the per-planet persistence
+   like the terrain itself, so each planet's surface keeps its
+   own width, and scenes from before v12 (no stamp) read as 1. */
+let worldMult = 1;
+/* Pure: the width multiplier of a world built from n seeds. */
+function planetWorldMult(seedCount) {
+  const n = typeof seedCount === "number" && isFinite(seedCount) && seedCount > 0 ? seedCount : 3;
+  return Math.min(3, 0.7 + 0.3 * n);
+}
+/* The current macro world's width in world px. At multiplier 1
+   this is exactly the stage width, the pre-v12 behavior. */
+function macroWorldW() { return Math.round(Math.max(W || 0, 320) * worldMult); }
+
 /* ---------- Terrain: elevation + altitude (v10) ----------
    The Macro ground is a HEIGHTFIELD, not a line: control points
    every TERRAIN_RULES.step px, linearly interpolated, stored per
@@ -2042,7 +2075,7 @@ function terrainPointDefault(i) {
   return Math.round(13 * Math.sin(i * 1.35 + 0.6) + 8 * Math.sin(i * 0.55 + 2.1));
 }
 function freshTerrain() {
-  const n = Math.max(2, Math.ceil(Math.max(W, 960) / TERRAIN_RULES.step) + 1), pts = [];
+  const n = Math.max(2, Math.ceil(Math.max(macroWorldW(), W, 960) / TERRAIN_RULES.step) + 1), pts = [];
   for (let i = 0; i < n; i++) pts.push(terrainPointDefault(i));
   return { pts, climates: [], climateT: -1 };
 }
@@ -2134,7 +2167,7 @@ const CLIMATES = {
 };
 const CLIMATE_ZONES = 5;
 function zoneIndexAt(x) {
-  return Math.max(0, Math.min(CLIMATE_ZONES - 1, Math.floor(x / (W / CLIMATE_ZONES))));
+  return Math.max(0, Math.min(CLIMATE_ZONES - 1, Math.floor(x / (macroWorldW() / CLIMATE_ZONES))));
 }
 /* Pure: one zone's climate from its counted factors. Altitude
    speaks first (high and cold is alpine), then the water: a big
@@ -2150,7 +2183,7 @@ function deriveZoneClimate(f) {
 }
 /* The counted factors of one zone, read off the live world. */
 function zoneFactors(z, list, temp, sol) {
-  const x0 = z * W / CLIMATE_ZONES, x1 = (z + 1) * W / CLIMATE_ZONES;
+  const x0 = z * macroWorldW() / CLIMATE_ZONES, x1 = (z + 1) * macroWorldW() / CLIMATE_ZONES;
   let altSum = 0, altN = 0;
   for (let x = x0; x <= x1; x += 20) { altSum += altitudeAt(x); altN++; }
   let waterVol = 0, maxPoolVol = 0;
@@ -2617,8 +2650,8 @@ function thinkCreature(c) {
   if (Math.random() < 0.4 || Math.abs(c.wanderX - c.x) < 12) {
     // The Drinker stays near fresh water when there is any.
     const home = prof && prof.homeWater ? findWater(c) : null;
-    c.wanderX = home ? Math.max(24, Math.min(W - 24, home.x + (Math.random() - 0.5) * 90))
-                     : 40 + Math.random() * Math.max(60, W - 80);
+    c.wanderX = home ? Math.max(24, Math.min(macroWorldW() - 24, home.x + (Math.random() - 0.5) * 90))
+                     : 40 + Math.random() * Math.max(60, macroWorldW() - 80);
   }
   c.target = null;
   return c.state;
@@ -2804,7 +2837,7 @@ function stepCreatures(dt) {
         if (typeof updateStoryCard === "function") updateStoryCard();
       }
     }
-    c.x = Math.max(c.r, Math.min(W - c.r, c.x));
+    c.x = Math.max(c.r, Math.min(macroWorldW() - c.r, c.x));
   }
   for (const d of deaths) killCreature(d, "gone");
 }
@@ -3301,7 +3334,7 @@ function stepLife(dt) {
   if (creatures.length === 0 && ecoHadCreatures) {
     reseedT -= dt;
     if (reseedT <= 0) {
-      const c = spawnCreature(Math.random() < 0.5 ? 36 : Math.max(40, W - 36), Math.random() < 0.45 ? "B" : "A");
+      const c = spawnCreature(Math.random() < 0.5 ? 36 : Math.max(40, macroWorldW() - 36), Math.random() < 0.45 ? "B" : "A");
       if (c) {
         life.generations++;
         showToast("A new creature wanders in from the wilds.");
@@ -3491,7 +3524,7 @@ function stepVapor(dt) {
   weather.vapor = keep;
   if (weather.skyVapor >= WEATHER_RULES.cloudVaporNeed && weather.clouds.length < WEATHER_RULES.cloudMax) {
     weather.skyVapor -= WEATHER_RULES.cloudVaporNeed;
-    formCloud(weather.lastVaporX || W / 2);
+    formCloud(weather.lastVaporX || macroWorldW() / 2);
   }
 }
 /* A cloud is born: the first Weather Phenomenon, witnessed the
@@ -3499,7 +3532,7 @@ function stepVapor(dt) {
 function formCloud(x) {
   // Clouds gather near the altitude band (Terrain, v10): over high
   // ground the sky sits a little lower, closer to the peaks.
-  const c = { x: typeof x === "number" ? x : W / 2, y: Math.max(24, H * 0.10 - altitudeAt(typeof x === "number" ? x : W / 2) * 0.12),
+  const c = { x: typeof x === "number" ? x : macroWorldW() / 2, y: Math.max(24, H * 0.10 - altitudeAt(typeof x === "number" ? x : macroWorldW() / 2) * 0.12),
               w: 90 + Math.random() * 50, moisture: 0.22,
               drift: (Math.random() - 0.5) * 0.1 };
   weather.clouds.push(c);
@@ -3727,7 +3760,7 @@ function startWeatherEvent(kind, opts) {
                     strikeT: 40, precipT: 0, hailT: 0, windDir: Math.random() < 0.5 ? -1 : 1 };
   if (kind === "tornado") {
     const fromLeft = Math.random() < 0.5;
-    weather.tornado = { x: fromLeft ? -40 : W + 40, dir: fromLeft ? 1 : -1,
+    weather.tornado = { x: fromLeft ? -40 : macroWorldW() + 40, dir: fromLeft ? 1 : -1,
                         speed: (W + 120) / (WEATHER_EVENT_DUR.tornado || 1500) };
   }
   life.weatherEvents++;
@@ -3771,7 +3804,7 @@ function addRainWater() {
   weather.rainAcc++;
   if (weather.rainAcc >= 3) {
     weather.rainAcc = 0;
-    const b = spawnBody("water", 60 + Math.random() * Math.max(60, W - 120), H - 40, 0, 0);
+    const b = spawnBody("water", 60 + Math.random() * Math.max(60, macroWorldW() - 120), H - 40, 0, 0);
     b.volume = 2; b.form = "pool"; b.r = waterRadius(2); b.mass = MATERIALS.water.mass * 2; b.freshAge = 0;
     return b;
   }
@@ -3813,7 +3846,7 @@ function lightningStrike(x) {
    strips leaves off any tree under the fall line and bruises a
    creature standing in the open. The pellet lands as ice. */
 function spawnHail(x) {
-  const hx = typeof x === "number" ? x : 20 + Math.random() * Math.max(40, W - 40);
+  const hx = typeof x === "number" ? x : 20 + Math.random() * Math.max(40, macroWorldW() - 40);
   const b = spawnBody("ice", hx, 24, (Math.random() - 0.5) * 0.6, 2.5);
   b.r = 4; b.mass = 0.3; b.hp = 3;
   for (const tr of trees) {
@@ -3882,7 +3915,7 @@ function stepWeatherEvent(dt) {
     if (ev.strikeT <= 0) {
       ev.strikeT = every;
       const c = weather.clouds[0];
-      lightningStrike(c ? c.x + (Math.random() - 0.5) * 220 : Math.random() * W);
+      lightningStrike(c ? c.x + (Math.random() - 0.5) * 220 : Math.random() * macroWorldW());
     }
     if (kind === "lightningstorm") pushFx("rain", dt * 0.4);
   }
@@ -3932,7 +3965,7 @@ function pushFx(kindFx, n) {
   const count = whole + (Math.random() < frac ? 1 : 0);
   for (let i = 0; i < count; i++) {
     if (weather.fx.length > 320) return;
-    weather.fx.push({ kind: kindFx, x: Math.random() * W, y: -6 - Math.random() * 30,
+    weather.fx.push({ kind: kindFx, x: Math.random() * macroWorldW(), y: -6 - Math.random() * 30,
                       vy: kindFx === "rain" ? 9 + Math.random() * 4 : 1.1 + Math.random() * 0.9,
                       vx: kindFx === "rain" ? -1.2 : (Math.random() - 0.5) * 0.8 });
   }
@@ -3971,7 +4004,7 @@ function solarFlare() {
   const deaths = [];
   for (const c of creatures) if (!c.burrowed && !creatureSheltered(c)) hurtCreature(c, 15, deaths);
   for (const d of deaths) killCreature(d, "flare");
-  flashes.push({ x: W / 2, y: 36, r: 30, life: 1 });
+  flashes.push({ x: macroWorldW() / 2, y: 36, r: 30, life: 1 });
   showToast("Solar flare. The star lashes the world: water boils off and the exposed burn.");
   if (typeof updateStoryCard === "function") updateStoryCard();
   if (typeof syncProgress === "function") syncProgress();
@@ -4021,8 +4054,8 @@ function stepWeather(dt) {
   if (terrain.climateT < 0 || terrain.climateT >= 240) { terrain.climateT = 0; refreshClimates(); }
   for (const c of weather.clouds) {
     c.x += c.drift * dt;
-    if (c.x < -c.w) c.x = W + 10;
-    if (c.x > W + c.w) c.x = -10;
+    if (c.x < -c.w) c.x = macroWorldW() + 10;
+    if (c.x > macroWorldW() + c.w) c.x = -10;
   }
   const hadEvent = !!weather.event;
   if (weather.event) {
@@ -4137,7 +4170,7 @@ function fireCelebration(kind) {
       // A cloud bloom is an event the weather counter should hear
       // about; event kinds count themselves in startWeatherEvent.
       life.weatherEvents++;
-      if (weather.clouds.length < WEATHER_RULES.cloudMax) { formCloud(W / 2 - 60); formCloud(W / 2 + 60); }
+      if (weather.clouds.length < WEATHER_RULES.cloudMax) { formCloud(macroWorldW() / 2 - 60); formCloud(macroWorldW() / 2 + 60); }
       else if (weather.clouds.length) weather.clouds[0].moisture = Math.min(1, weather.clouds[0].moisture + 0.3);
     } else {
       const ev = startWeatherEvent(kind, { force: true });
@@ -4154,7 +4187,7 @@ function fireCelebration(kind) {
   if (kind === "cloudbloom") {
     life.weatherEvents++;
     for (let i = 0; i < 2 && w.clouds.length < WEATHER_RULES.cloudMax; i++)
-      w.clouds.push({ x: W / 2 + (i ? 60 : -60), y: H * 0.10, w: 110, moisture: 0.3, drift: 0.05 });
+      w.clouds.push({ x: macroWorldW() / 2 + (i ? 60 : -60), y: H * 0.10, w: 110, moisture: 0.3, drift: 0.05 });
     w.witnessed.clouds = true;
   } else {
     life.weatherEvents++;
@@ -4162,7 +4195,7 @@ function fireCelebration(kind) {
                 strikeT: 40, precipT: 0, hailT: 0, windDir: Math.random() < 0.5 ? -1 : 1, celebration: true };
     if (kind === "tornado") {
       const fromLeft = Math.random() < 0.5;
-      w.tornado = { x: fromLeft ? -40 : W + 40, dir: fromLeft ? 1 : -1,
+      w.tornado = { x: fromLeft ? -40 : macroWorldW() + 40, dir: fromLeft ? 1 : -1,
                     speed: (W + 120) / (WEATHER_EVENT_DUR.tornado || 1500) };
     }
     w.witnessed[kind] = true;
@@ -4180,22 +4213,23 @@ function celebrate() {
 }
 
 /* ----- Star manipulation (Planetary view) -----
-   The local star hangs in the Planetary view apart from the
-   planets, drawn at a size and glow set by the current sol.
-   Clicking it selects it; the info line then reads the star, and
-   cosmic tools painted on it move the SOL itself: Plasma feeds
-   the star, Cosmic Dust dims it, an Ice Comet strikes it cold.
-   Nebula Gas and Ocean Seed do nothing to a star, and neither
-   does the Eraser: the info line says so. Sol clamps 0..100, and
-   every macro surface in the system feels the change at once.
-   In Story this is the ONLY way sol moves, and Story cannot
-   reach Planetary at all before the Chain of Life unlock, so
-   the gate is structural; the guard below is a second lock. */
+   The local star sits at the CENTER of the Planetary system
+   (Orbital Mechanics, v12): the planets orbit it. It is drawn at
+   a size and glow set by the current sol. Clicking it selects
+   it; the info line then reads the star, and cosmic tools
+   painted on it move the SOL itself: Plasma feeds the star,
+   Cosmic Dust dims it, an Ice Comet strikes it cold. Nebula Gas
+   and Ocean Seed do nothing to a star, and neither does the
+   Eraser: the info line says so. Sol clamps 0..100, and every
+   macro surface in the system feels the change at once. In
+   Story this is the ONLY way sol moves, and Story cannot reach
+   Planetary at all before the Chain of Life unlock, so the gate
+   is structural; the guard below is a second lock. */
 let starSelected = false, starIgnoreT = 0;
-/* Pure: where the star hangs and how big it burns. */
+/* Pure: where the star sits (the system center) and how big it burns. */
 function starLayout(w, h, sol) {
   const s = typeof sol === "number" && isFinite(sol) ? Math.max(0, Math.min(100, sol)) : solValue;
-  return { x: w * 0.11, y: h * 0.17, r: 18 + s * 0.22 };
+  return { x: w / 2, y: h / 2, r: 18 + s * 0.22 };
 }
 /* Paint the star with a cosmic tool. Returns the new sol, null
    when Story has not unlocked the star, or "ignored" when the
@@ -4324,7 +4358,11 @@ function makePlanetRecord(id, name, hue) {
   return { id, name, hue, baseHue: hue,
            water: PLANET_DEFAULTS.water, ice: PLANET_DEFAULTS.ice,
            atmosphere: PLANET_DEFAULTS.atmosphere, heat: PLANET_DEFAULTS.heat,
-           terraformed: false };
+           terraformed: false,
+           // Orbital Mechanics (v12): how many Planet Seeds this
+           // world is made of (its macro width follows), and its
+           // orbit around the star, assigned by ensureOrbit.
+           seedCount: 3, orbit: null };
 }
 function planetPropSummary(p) {
   const pct = k => Math.round(clamp01(p[k]) * 100) + "%";
@@ -4393,16 +4431,86 @@ function applyCosmicTool(p, tool) {
   }
   return null;
 }
-/* Pure: where each planet disc sits. The selected planet is the big
-   disc left of center; the rest line up smaller on the right. */
+/* ---------- Orbital mechanics (v12) ----------
+   The Planetary view is an orrery now: the star sits at the
+   center and every planet rides an orbit around it. Planet
+   orbits are PARAMETRIC: each record carries { a, angle, ecc,
+   peri }, and the angle advances at the Kepler mean motion for
+   its radius, quickened near perihelion, so a planet's orbit is
+   stable forever by construction. Planet Seeds, below, are the
+   true Newtonian bodies: they integrate the star's gravity
+   (velocity Verlet) and live or die by it. The gravity constant
+   is shared: the circular speed at radius r is sqrt(GM / r),
+   and a mid-system orbit takes the better part of a minute. */
+const ORBIT_RULES = {
+  GM: 110,              // the star's gravitational parameter, units^3 / frame^2
+  viewR: 470,           // system units mapped onto the stage's half-extent
+  mergeRadius: 15,      // units: seed centers this close combine
+  formSeeds: 3,         // a cluster of this many seeds collapses into a planet
+  captureRadius: 44,    // units from a planet's center: the encounter zone
+  captureSpeed: 1.15,   // relative speed (units/frame) below which an encounter captures
+  maxMoons: 3,          // satellites a single planet can hold
+  burnTime: 240,        // frames inside the inner band before a seed burns (about 4 s)
+  freezeTime: 360,      // frames beyond the outer band before a seed freezes (about 6 s)
+  ejectTime: 900,       // further frames frozen before it drifts out of the system
+  planetMu: 55          // a planet's gravitational pull, per seed it is made of
+};
+/* Stage px per system unit at this stage size. */
+function orbitScale(w, h) { return (Math.min(w, h) / 2) / ORBIT_RULES.viewR; }
+/* Pure: the circular-orbit speed at radius r (system units). */
+function orbitCircularSpeed(r) { return Math.sqrt(ORBIT_RULES.GM / Math.max(1, r)); }
+/* Pure: the formation band around the star, in system units. A
+   stronger sol pushes both edges out: the glare widens and the
+   warmth reaches further. */
+function formationBand(sol) {
+  const s = typeof sol === "number" && isFinite(sol) ? Math.max(0, Math.min(100, sol)) : solValue;
+  return { inner: 90 + s * 1.1, outer: 300 + s * 1.6 };
+}
+/* Give a planet record an orbit if it lacks one: radii spread
+   outward by system order, angles scattered deterministically
+   by id, so a migrated system never stacks its worlds. */
+function ensureOrbit(p, idx) {
+  const o = p.orbit;
+  if (o && isFinite(o.a) && isFinite(o.angle)) return o;
+  const i = typeof idx === "number" ? idx : 0;
+  p.orbit = { a: 165 + i * 58,
+              angle: i * 2.4 + hash01(p.id) * 1.3,
+              ecc: 0.04 + hash01(p.id + ":e") * 0.14,
+              peri: hash01(p.id + ":p") * 6.283 };
+  return p.orbit;
+}
+/* How large a planet's disc is drawn: bigger worlds are bigger
+   discs, and the selected world swells a little. */
+function planetDisplayR(p, selected) {
+  const base = 11 + (p.seedCount || 3) * 2.2;
+  return selected ? base * 1.45 : base;
+}
+/* A planet's current place: screen position for drawing and hit
+   tests, plus its position in system units for the seed sim. */
+function planetOrbitPos(p, w, h, selected) {
+  const o = ensureOrbit(p, 0);
+  const sc = orbitScale(w, h);
+  const rNow = o.a * (1 + o.ecc * Math.cos(o.angle - o.peri));
+  const ux = Math.cos(o.angle) * rNow, uy = Math.sin(o.angle) * rNow;
+  return { x: w / 2 + ux * sc, y: h / 2 + uy * sc, r: planetDisplayR(p, !!selected), orbitR: rNow, ux, uy };
+}
+/* A planet's velocity in system units, from its parametric
+   orbit: tangential at the Kepler rate, plus the radial drift
+   its eccentricity gives it. Seed encounters judge themselves
+   against this. */
+function planetVelocityUnits(p) {
+  const o = ensureOrbit(p, 0);
+  const rNow = o.a * (1 + o.ecc * Math.cos(o.angle - o.peri));
+  const n = Math.sqrt(ORBIT_RULES.GM / Math.pow(o.a, 3)) * Math.pow(o.a / Math.max(1, rNow), 2);
+  const tx = -Math.sin(o.angle), ty = Math.cos(o.angle);
+  const dr = -o.a * o.ecc * Math.sin(o.angle - o.peri) * n;
+  return { vx: tx * n * rNow + Math.cos(o.angle) * dr, vy: ty * n * rNow + Math.sin(o.angle) * dr };
+}
+/* Where each planet disc sits: its place on its orbit, right
+   now. The selected planet is drawn larger, as before. */
 function planetLayout(list, selId, w, h) {
   const out = {};
-  const big = Math.min(w, h) * 0.30;
-  out[selId] = { x: w * 0.38, y: h * 0.52, r: big };
-  const others = list.filter(p => p.id !== selId);
-  others.forEach((p, i) => {
-    out[p.id] = { x: w * 0.86, y: h * (0.16 + 0.17 * i), r: Math.min(w, h) * 0.07 };
-  });
+  (list || []).forEach((p, i) => { ensureOrbit(p, i); out[p.id] = planetOrbitPos(p, w, h, p.id === selId); });
   return out;
 }
 /* Deterministic 0..1 hash from a string, for stable star fields and
@@ -4422,11 +4530,307 @@ let selectedPlanetId = "home";
 let currentMacroPlanetId = "home";
 let planetSeq = 1;
 let planetScenes = {};
-function currentPlanet() { return planets.find(p => p.id === selectedPlanetId) || planets[0]; }
-function currentMacroPlanet() { return planets.find(p => p.id === currentMacroPlanetId) || planets[0]; }
+/* Moons (v12): small worlds captured out of seeds, recorded like
+   planets but with a moonOf parent. They orbit their planet in
+   the system view and own a macro surface like any world. */
+let moons = [];
+let moonSeq = 0;
+/* Any world the player can stand on: a planet, or one of its moons. */
+function findWorld(id) {
+  return planets.find(p => p.id === id) || moons.find(m => m.id === id) || null;
+}
+function moonsOf(planetId) { return moons.filter(m => m.moonOf === planetId); }
+function currentPlanet() { return findWorld(selectedPlanetId) || planets[0]; }
+function currentMacroPlanet() { return findWorld(currentMacroPlanetId) || planets[0]; }
 function macroSceneKey(planetId) { return "hwgame_scene_macro_" + planetId; }
+
+/* ---------- Planet Seeds: the Newtonian bodies (v12) ----------
+   A Planet Seed dropped into the system takes the circular
+   velocity for its distance and then lives under real gravity:
+   the star's pull, bent by any planet it strays near. Seeds that
+   meet combine; a cluster of three or more collapses into a
+   planet whose macro world is as wide as its seed count. The
+   star is not kind to the careless: inside the formation band a
+   seed burns, beyond it a seed freezes and drifts away, and a
+   seed that meets a planet slowly becomes its moon, or, coming
+   in hot, crashes in and makes the planet grow. */
+let seeds = [];
+let seedSeq = 0;
+const ORBITS_KEY = "hwgame_orbits_v1";
+/* The acceleration on a body at (x, y) in system units: the
+   star's gravity, plus the pull of any planet it is close to. */
+function orbitAccel(x, y, withPlanets) {
+  const d2 = x * x + y * y, d = Math.sqrt(d2) || 0.001;
+  let ax = -ORBIT_RULES.GM * x / (d2 * d), ay = -ORBIT_RULES.GM * y / (d2 * d);
+  if (withPlanets) {
+    for (const p of planets) {
+      const o = ensureOrbit(p, 0);
+      const rNow = o.a * (1 + o.ecc * Math.cos(o.angle - o.peri));
+      const dx = Math.cos(o.angle) * rNow - x, dy = Math.sin(o.angle) * rNow - y;
+      const dd2 = dx * dx + dy * dy, dd = Math.sqrt(dd2) || 0.001;
+      if (dd < 140) {
+        const mu = ORBIT_RULES.planetMu * (p.seedCount || 3);
+        ax += mu * dx / (dd2 * dd); ay += mu * dy / (dd2 * dd);
+      }
+    }
+  }
+  return { ax, ay };
+}
+/* Velocity Verlet under the star (and, when asked, the planets):
+   the integrator the seeds fly on, stable over long hauls. */
+function orbitStepBody(b, dt, withPlanets) {
+  const n = Math.max(1, Math.ceil(dt / 0.5)), h = dt / n;
+  for (let i = 0; i < n; i++) {
+    let a = orbitAccel(b.x, b.y, withPlanets);
+    b.vx += a.ax * h / 2; b.vy += a.ay * h / 2;
+    b.x += b.vx * h; b.y += b.vy * h;
+    a = orbitAccel(b.x, b.y, withPlanets);
+    b.vx += a.ax * h / 2; b.vy += a.ay * h / 2;
+  }
+  return b;
+}
+/* Convert a stage point to system units (star at the origin). */
+function stageToUnits(sx, sy) {
+  const sc = orbitScale(W, H) || 1;
+  return { x: (sx - W / 2) / sc, y: (sy - H / 2) / sc };
+}
+function unitsToStage(ux, uy) {
+  const sc = orbitScale(W, H) || 1;
+  return { x: W / 2 + ux * sc, y: H / 2 + uy * sc };
+}
+/* Drop a Planet Seed at a stage point. It takes the circular
+   velocity for its distance, in the system's direction; a flick
+   (the player's drag, in stage px) bends that velocity, and a
+   test may hand it an exact velocity in units instead. */
+function dropSeed(sx, sy, opts) {
+  opts = opts || {};
+  const u = stageToUnits(sx, sy);
+  const r = Math.hypot(u.x, u.y) || 0.001;
+  let vx, vy;
+  if (typeof opts.vx === "number" && typeof opts.vy === "number") { vx = opts.vx; vy = opts.vy; }
+  else {
+    const sp = orbitCircularSpeed(r);
+    vx = -u.y / r * sp; vy = u.x / r * sp;
+    if (opts.flick) { vx += opts.flick.dx * 0.004; vy += opts.flick.dy * 0.004; }
+  }
+  const s = { id: "seed" + (++seedSeq), x: u.x, y: u.y, vx, vy, count: 1,
+              frozen: false, burnT: 0, freezeT: 0, ejectT: 0, capNoted: false };
+  seeds.push(s);
+  life.seedsPlanted++;
+  unlock("seed-planter");
+  persistOrbits();
+  if (typeof syncProgress === "function") syncProgress();
+  return s;
+}
+/* A seed cluster of three or more becomes a world. The planet
+   inherits the cluster's orbit and its seed count, and the
+   count is what its macro surface will be sized by. */
+function formPlanetFromCluster(seed) {
+  const idx = Math.min(planets.length, PLANET_NAMES.length - 1);
+  const rec = makePlanetRecord("planet" + (++planetSeq), PLANET_NAMES[idx], PLANET_PALETTE[idx % PLANET_PALETTE.length]);
+  rec.seedCount = seed.count;
+  const r = Math.hypot(seed.x, seed.y) || 1;
+  const vCirc = orbitCircularSpeed(r);
+  const radial = (seed.vx * seed.x + seed.vy * seed.y) / r;
+  rec.orbit = { a: Math.max(60, r), angle: Math.atan2(seed.y, seed.x),
+                ecc: Math.max(0, Math.min(0.3, Math.abs(radial) / Math.max(0.01, vCirc))),
+                peri: Math.atan2(seed.y, seed.x) };
+  planets.push(rec);
+  life.planetsCreated++;
+  life.planetsFormed++;
+  if (planets.length >= 2) unlock("world-builder");
+  if (planets.length >= 5) { life.flag_system_five = 1; unlock("system-of-five"); }
+  if (seed.count >= 5) { life.flag_world_forged = 1; unlock("world-forged"); }
+  persistPlanets();
+  selectPlanet(rec.id);
+  showToast(rec.name + " formed from " + seed.count + " seeds, on an orbit of its own.");
+  if (typeof syncProgress === "function") syncProgress();
+  return rec;
+}
+/* A slow seed meeting a planet is captured: it becomes a moon,
+   a small world of its own circling the planet. */
+function captureMoon(seed, planet) {
+  const n = moonsOf(planet.id).length;
+  const rec = makePlanetRecord("moon" + (++moonSeq), planet.name + " Moon" + (n > 0 ? " " + (n + 1) : ""), hexLerp(planet.hue, "#c9d4e3", 0.45));
+  rec.moonOf = planet.id;
+  rec.seedCount = seed.count;
+  rec.moonAngle = hash01(rec.id) * 6.283;
+  moons.push(rec);
+  life.moonsFormed++;
+  life.flag_moon = 1;
+  unlock("moon-maker");
+  persistPlanets();
+  showToast("A seed settled into orbit around " + planet.name + ": " + rec.name + ".");
+  if (typeof syncProgress === "function") syncProgress();
+  return rec;
+}
+/* A fast seed meeting a planet crashes in: the planet absorbs
+   its seeds and its world grows. The surface is never reset:
+   the scene keeps its bodies and its terrain, and the heightfield
+   simply has further to run in the wider world. */
+function absorbSeed(seed, planet) {
+  planet.seedCount = (planet.seedCount || 3) + seed.count;
+  const st = planetScenes[planet.id] || (planet.id === currentMacroPlanetId ? scenes.macro : null);
+  if (st) st.worldMult = planetWorldMult(planet.seedCount);
+  persistMacroScene(planet.id);
+  persistPlanets();
+  const sp = unitsToStage(seed.x, seed.y);
+  flashes.push({ x: sp.x, y: sp.y, r: 10, life: 1 });
+  showToast(planet.name + " absorbed " + (seed.count > 1 ? "a cluster of " + seed.count + " seeds" : "a seed") +
+            " and grew. Its world is wider now.");
+  if (typeof syncProgress === "function") syncProgress();
+}
+/* A moon's place on the stage: circling its planet's disc. */
+function moonScreenPos(moon, layout) {
+  const parent = layout && layout[moon.moonOf];
+  if (!parent) return null;
+  const sibs = moonsOf(moon.moonOf);
+  const idx = Math.max(0, sibs.findIndex(m => m.id === moon.id));
+  const dist = parent.r + 13 + idx * 9;
+  return { x: parent.x + Math.cos(moon.moonAngle || 0) * dist,
+           y: parent.y + Math.sin(moon.moonAngle || 0) * dist,
+           r: 6 + (moon.seedCount || 1) * 1.6 };
+}
+/* One tick of the whole system: planets ride their parametric
+   orbits, moons circle, and the seeds fly, meet, and are judged. */
+function stepOrbits(dt) {
+  const ts = parseFloat(ui.timescale.value) || 1;
+  const step = dt * ts;
+  planets.forEach((p, i) => {
+    const o = ensureOrbit(p, i);
+    const rNow = o.a * (1 + o.ecc * Math.cos(o.angle - o.peri));
+    const n = Math.sqrt(ORBIT_RULES.GM / Math.pow(o.a, 3)) * Math.pow(o.a / Math.max(1, rNow), 2);
+    o.angle += n * step;
+  });
+  for (const m of moons) m.moonAngle = (m.moonAngle || 0) + step * 0.025;
+  if (!seeds.length) return;
+  const band = formationBand(solValue);
+  const starR = (starLayout(W, H).r || 29) / (orbitScale(W, H) || 1);
+  const dead = new Set();
+  for (const s of seeds) orbitStepBody(s, step, true);
+  // Encounters with planets: capture, crash, or a crowded pass.
+  for (const s of seeds) {
+    if (s.frozen || dead.has(s)) continue;
+    for (const p of planets) {
+      const pos = planetOrbitPos(p, W, H, false);
+      const d = Math.hypot(s.x - pos.ux, s.y - pos.uy);
+      if (d > ORBIT_RULES.captureRadius + (p.seedCount || 3) * 1.5) continue;
+      const pv = planetVelocityUnits(p);
+      const rel = Math.hypot(s.vx - pv.vx, s.vy - pv.vy);
+      if (rel < ORBIT_RULES.captureSpeed) {
+        if (moonsOf(p.id).length < ORBIT_RULES.maxMoons) { captureMoon(s, p); dead.add(s); }
+        // A planet whose moons are full refuses the capture: the
+        // seed sails on, neither moon nor meal.
+      } else { absorbSeed(s, p); dead.add(s); }
+      break;
+    }
+  }
+  if (dead.size) { seeds = seeds.filter(s => !dead.has(s)); persistOrbits(); }
+  // Seeds that meet, combine: counts sum, motion averages by mass.
+  for (let i = 0; i < seeds.length; i++) {
+    const a = seeds[i];
+    if (a.frozen) continue;
+    for (let j = seeds.length - 1; j > i; j--) {
+      const b = seeds[j];
+      if (b.frozen) continue;
+      if (Math.hypot(a.x - b.x, a.y - b.y) > ORBIT_RULES.mergeRadius + 2 * Math.max(a.count, b.count)) continue;
+      const m = a.count + b.count;
+      a.x = (a.x * a.count + b.x * b.count) / m; a.y = (a.y * a.count + b.y * b.count) / m;
+      a.vx = (a.vx * a.count + b.vx * b.count) / m; a.vy = (a.vy * a.count + b.vy * b.count) / m;
+      a.count = m;
+      seeds.splice(j, 1);
+      const sp = unitsToStage(a.x, a.y);
+      flashes.push({ x: sp.x, y: sp.y, r: 6, life: 0.8 });
+    }
+  }
+  // Formation: a cluster of three or more collapses into a world,
+  // unless the system already holds all the planets it can.
+  for (let i = seeds.length - 1; i >= 0; i--) {
+    const s = seeds[i];
+    if (s.frozen || s.count < ORBIT_RULES.formSeeds) continue;
+    if (planets.length >= PLANET_MAX) {
+      if (!s.capNoted) {
+        s.capNoted = true;
+        showToast("Planet limit reached: " + PLANET_MAX + " planets is the most one system holds. The cluster drifts on, unformed.");
+      }
+      continue;
+    }
+    seeds.splice(i, 1);
+    formPlanetFromCluster(s);
+    persistOrbits();
+  }
+  // The band judges what is left: burn, freeze, thaw, eject.
+  let changed = false;
+  for (let i = seeds.length - 1; i >= 0; i--) {
+    const s = seeds[i];
+    const r = Math.hypot(s.x, s.y);
+    const sp = unitsToStage(s.x, s.y);
+    if (r < starR + 4) {
+      seeds.splice(i, 1); changed = true;
+      life.seedsBurned++; life.flag_seed_burned = 1; unlock("casualty-of-the-star");
+      flashes.push({ x: sp.x, y: sp.y, r: 14, life: 1 });
+      showToast("A seed fell into the star and burned.");
+      continue;
+    }
+    if (s.frozen) {
+      if (r <= band.outer) {
+        s.frozen = false; s.freezeT = 0; s.ejectT = 0; changed = true;
+        showToast("A frozen seed thawed in the star's warmth.");
+      } else {
+        s.ejectT += step;
+        if (s.ejectT > ORBIT_RULES.ejectTime) {
+          seeds.splice(i, 1); changed = true;
+          showToast("A frozen seed drifted out of the system.");
+        }
+      }
+      continue;
+    }
+    if (r < band.inner) {
+      s.burnT += step;
+      if (s.burnT > ORBIT_RULES.burnTime) {
+        seeds.splice(i, 1); changed = true;
+        life.seedsBurned++; life.flag_seed_burned = 1; unlock("casualty-of-the-star");
+        flashes.push({ x: sp.x, y: sp.y, r: 12, life: 1 });
+        showToast("A seed burned in the star's glare.");
+      }
+    } else s.burnT = Math.max(0, s.burnT - step);
+    if (r > band.outer) {
+      s.freezeT += step;
+      if (s.freezeT > ORBIT_RULES.freezeTime) {
+        s.frozen = true; s.ejectT = 0; changed = true;
+        flashes.push({ x: sp.x, y: sp.y, r: 8, life: 0.8 });
+        showToast("A seed froze in the dark beyond the band.");
+      }
+    } else s.freezeT = Math.max(0, s.freezeT - step);
+  }
+  if (changed) { persistOrbits(); if (typeof syncProgress === "function") syncProgress(); }
+}
 function persistPlanets() {
   try { localStorage.setItem(PLANETS_KEY, JSON.stringify({ planets, selectedId: selectedPlanetId, seq: planetSeq })); } catch (e) {}
+  persistOrbits();
+}
+/* Seeds, clusters, and moons ride their own payload (v12): the
+   planets key keeps its shape, the orbits key carries the rest
+   of the system. */
+function persistOrbits() {
+  try { localStorage.setItem(ORBITS_KEY, JSON.stringify({ seeds, moons, seedSeq, moonSeq })); } catch (e) {}
+}
+function loadOrbits() {
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem(ORBITS_KEY) || "null"); } catch (e) { data = null; }
+  return data && Array.isArray(data.seeds) && Array.isArray(data.moons) ? data : null;
+}
+function restoreOrbits() {
+  const data = loadOrbits();
+  seeds = []; moons = [];
+  if (!data) return;
+  seeds = data.seeds.filter(s => s && isFinite(s.x) && isFinite(s.y) && isFinite(s.vx) && isFinite(s.vy))
+    .map(s => Object.assign({ count: 1, frozen: false, burnT: 0, freezeT: 0, ejectT: 0, capNoted: false }, s));
+  moons = data.moons.filter(m => m && m.id && m.moonOf && planets.some(p => p.id === m.moonOf))
+    .map(m => Object.assign(makePlanetRecord(m.id, m.name || "Moon", m.hue || PLANET_PALETTE[0]), m));
+  seedSeq = typeof data.seedSeq === "number" ? data.seedSeq : seeds.length;
+  moonSeq = typeof data.moonSeq === "number" ? data.moonSeq : moons.length;
+  if (selectedPlanetId && !findWorld(selectedPlanetId)) selectedPlanetId = "home";
 }
 function loadPlanets() {
   let data = null;
@@ -4440,9 +4844,17 @@ function restorePlanets() {
   planets = data.planets.filter(p => p && p.id && p.name).map(p => Object.assign(makePlanetRecord(p.id, p.name, p.hue || PLANET_PALETTE[0]), p));
   if (!planets.length) planets = [makePlanetRecord("home", "Home", PLANET_PALETTE[0])];
   if (!planets.some(p => p.id === "home")) planets.unshift(makePlanetRecord("home", "Home", PLANET_PALETTE[0]));
+  // Migration (v12): worlds from before orbits gain a seed count
+  // (a standard world is three seeds) and an orbit of their own,
+  // spread by their place in the system.
+  planets.forEach((p, i) => {
+    if (!(typeof p.seedCount === "number" && p.seedCount > 0)) p.seedCount = 3;
+    ensureOrbit(p, i);
+  });
   selectedPlanetId = planets.some(p => p.id === data.selectedId) ? data.selectedId : "home";
   planetSeq = typeof data.seq === "number" && data.seq >= 1 ? data.seq : planets.length;
   currentMacroPlanetId = "home";
+  restoreOrbits();
 }
 /* Macro scene persistence: bodies are plain data except hp, which is
    Infinity for unbreakable materials; Infinity rides as null. */
@@ -4465,14 +4877,15 @@ function persistMacroScene(planetId) {
   // persist from inside the view (a terrain edit, a celebration)
   // writes the world as it stands.
   const s = planetId === currentMacroPlanetId && view === "macro"
-    ? { bodies, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain }
+    ? { bodies, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult }
     : (planetId === currentMacroPlanetId ? scenes.macro : planetScenes[planetId]);
   if (!s) return;
   try { localStorage.setItem(macroSceneKey(planetId), JSON.stringify({
     bodies: serializeMacroBodies(s.bodies), trees: serializeEco(s.trees), creatures: serializeEco(s.creatures),
     mutate: !!s.mutate, treeEaten: !!s.treeEaten,
     weather: s.weather ? JSON.parse(JSON.stringify(s.weather)) : null,
-    terrain: s.terrain ? JSON.parse(JSON.stringify(s.terrain)) : null
+    terrain: s.terrain ? JSON.parse(JSON.stringify(s.terrain)) : null,
+    worldMult: typeof s.worldMult === "number" ? s.worldMult : null
   })); } catch (e) {}
 }
 function loadPersistedMacroScene(planetId) {
@@ -4486,12 +4899,13 @@ function loadPersistedMacroScene(planetId) {
   return { bodies: deserializeMacroBodies(data.bodies), flashes: [], trees: ecoTrees, creatures: ecoCreatures,
            mutate: !!data.mutate, treeEaten: !!data.treeEaten,
            weather: data.weather ? Object.assign(freshWeather(), data.weather) : null,
-           terrain: data.terrain ? normalizeTerrain(data.terrain) : null };
+           terrain: data.terrain ? normalizeTerrain(data.terrain) : null,
+           worldMult: typeof data.worldMult === "number" && data.worldMult > 0 ? data.worldMult : null };
 }
 function selectPlanet(id) {
-  if (!planets.some(p => p.id === id)) return false;
+  if (!findWorld(id)) return false;
   selectedPlanetId = id;
-  starSelected = false;   // choosing a planet puts the star down
+  starSelected = false;   // choosing a world puts the star down
   persistPlanets();
   renderPlanetInfo();
   return true;
@@ -4501,6 +4915,7 @@ function createPlanet() {
   const idx = Math.min(planets.length, PLANET_NAMES.length - 1);
   const rec = makePlanetRecord("planet" + (++planetSeq), PLANET_NAMES[idx], PLANET_PALETTE[idx % PLANET_PALETTE.length]);
   planets.push(rec);
+  ensureOrbit(rec, planets.length - 1);
   life.planetsCreated++;
   if (planets.length >= 2) unlock("world-builder");
   if (planets.length >= 5) { life.flag_system_five = 1; unlock("system-of-five"); }
@@ -4511,9 +4926,34 @@ function createPlanet() {
 }
 function removePlanet(id) {
   if (id === "home") return false;   // the home planet can never be removed
+  const mi = moons.findIndex(m => m.id === id);
+  if (mi !== -1) {
+    // A moon is removed on its own; its parent keeps its other moons.
+    moons.splice(mi, 1);
+    delete planetScenes[id];
+    try { localStorage.removeItem(macroSceneKey(id)); } catch (e) {}
+    if (currentMacroPlanetId === id) {
+      currentMacroPlanetId = "home";
+      scenes.macro = planetScenes.home || loadPersistedMacroScene("home");
+      if (scenes.macro) planetScenes.home = scenes.macro;
+      if (view === "macro") loadScene("macro");
+    }
+    if (selectedPlanetId === id) selectedPlanetId = "home";
+    persistPlanets();
+    renderPlanetInfo();
+    return true;
+  }
   const i = planets.findIndex(p => p.id === id);
   if (i === -1) return false;
   planets.splice(i, 1);
+  // A planet's moons go with it: their worlds end with their parent.
+  for (const m of moonsOf(id)) {
+    delete planetScenes[m.id];
+    try { localStorage.removeItem(macroSceneKey(m.id)); } catch (e) {}
+    if (currentMacroPlanetId === m.id) currentMacroPlanetId = "home";
+    if (selectedPlanetId === m.id) selectedPlanetId = "home";
+  }
+  moons = moons.filter(m => m.moonOf !== id);
   delete planetScenes[id];
   try { localStorage.removeItem(macroSceneKey(id)); } catch (e) {}
   if (currentMacroPlanetId === id) {
@@ -4532,7 +4972,8 @@ function removePlanet(id) {
    incoming planet's scene becomes scenes.macro, which is what
    loadScene("macro") reads. Home is the original store. */
 function setMacroPlanet(id) {
-  if (!planets.some(p => p.id === id)) return false;
+  const rec = findWorld(id);
+  if (!rec) return false;
   selectPlanet(id);
   if (id === currentMacroPlanetId) return true;
   saveScene();
@@ -4541,6 +4982,10 @@ function setMacroPlanet(id) {
   currentMacroPlanetId = id;
   scenes.macro = planetScenes[id] || loadPersistedMacroScene(id);
   if (scenes.macro) planetScenes[id] = scenes.macro;
+  // The incoming world's width (v12): a scene with its own stamp
+  // keeps it (loadScene applies it); a world never visited takes
+  // the width its seed count gives it.
+  worldMult = planetWorldMult(rec.seedCount);
   persistPlanets();
   if (view === "macro") { loadScene("macro"); updateZoomUI(); }
   return true;
@@ -4597,7 +5042,13 @@ function renderPlanetInfo() {
     return;
   }
   const p = currentPlanet();
-  text.textContent = p.name + " - " + planetPropSummary(p);
+  if (p.moonOf) {
+    const parent = planets.find(x => x.id === p.moonOf);
+    text.textContent = p.name + " - Moon of " + (parent ? parent.name : "a lost world") + " - " + planetPropSummary(p);
+  } else {
+    const n = moonsOf(p.id).length;
+    text.textContent = p.name + " - " + planetPropSummary(p) + (n ? " - Moons: " + n : "");
+  }
   if (btn) btn.style.display = p.id === "home" ? "none" : "";
 }
 /* Keep the zoom bar, the slider, the dropdown, the planet info line,
@@ -4632,15 +5083,15 @@ function updateZoomUI() {
   if (view === "planetary") renderPlanetInfo();
 }
 
-/* Planetary bank: the Cosmic category. New Planet is an action tile,
-   handled in the bank grid click, not a brush. */
+/* Planetary bank: the Cosmic category. The Planet Seed is a brush:
+   clicking open space with it lets a seed go into orbit (v12). */
 BANK.planetary = [
   { id: "cosmicdust", name: "Cosmic Dust", cat: "Cosmic", glyph: "Du", color: "#c2a06b", kind: "tool", tool: "cosmicdust" },
   { id: "plasma",     name: "Plasma",      cat: "Cosmic", glyph: "Pl", color: "#ff8c42", kind: "tool", tool: "plasma" },
   { id: "nebulagas",  name: "Nebula Gas",  cat: "Cosmic", glyph: "Ng", color: "#b388ff", kind: "tool", tool: "nebulagas" },
   { id: "icecomet",   name: "Ice Comet",   cat: "Cosmic", glyph: "Co", color: "#bfe9ff", kind: "tool", tool: "icecomet" },
   { id: "oceanseed",  name: "Ocean Seed",  cat: "Cosmic", glyph: "Os", color: "#3fa7ff", kind: "tool", tool: "oceanseed" },
-  { id: "newplanet",  name: "New Planet",  cat: "Cosmic", glyph: "+",  color: "#3ddc84", kind: "tool", tool: "newplanet" },
+  { id: "planetseed", name: "Planet Seed", cat: "Cosmic", glyph: "Sd", color: "#a8e063", kind: "tool", tool: "planetseed" },
   { id: "eraser",     name: "Eraser",      cat: "Cosmic", glyph: "X",  color: "#ff5252", kind: "tool", tool: "cosmiceraser" }
 ];
 BANK_CATS.planetary = ["All", "Cosmic"];
@@ -4660,6 +5111,8 @@ function stepPlanetary(dt) {
   // The star's brush-off message fades; when it does, the info
   // line goes back to reading the star.
   if (starIgnoreT > 0) { starIgnoreT -= dt; if (starIgnoreT <= 0) renderPlanetInfo(); }
+  // The system itself moves (v12): orbits advance, seeds fly.
+  stepOrbits(dt);
 }
 function drawPlanetary() {
   ctx.fillStyle = "#04060e"; ctx.fillRect(0, 0, W, H);
@@ -4677,10 +5130,41 @@ function drawPlanetary() {
     ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.29); ctx.fill();
   }
   ctx.globalAlpha = 1;
+  // The formation band (v12): a faint green annulus around the
+  // star, as wide as the sol makes it. Seeds live inside it or
+  // suffer outside it.
+  const band = formationBand(solValue), sc = orbitScale(W, H);
+  ctx.beginPath(); ctx.arc(W / 2, H / 2, (band.inner + band.outer) / 2 * sc, 0, 6.29);
+  ctx.strokeStyle = "rgba(90,220,140,0.08)"; ctx.lineWidth = Math.max(2, (band.outer - band.inner) * sc); ctx.stroke();
   drawStar();
   const layout = planetLayout(planets, selectedPlanetId, W, H);
-  const ordered = planets.filter(p => p.id !== selectedPlanetId).concat([currentPlanet()]);
+  // Orbit rings, drawn faintly under the worlds that ride them.
+  ctx.strokeStyle = "rgba(157,176,198,0.16)"; ctx.lineWidth = 1;
+  for (const p of planets) {
+    ctx.beginPath(); ctx.arc(W / 2, H / 2, ensureOrbit(p, 0).a * sc, 0, 6.29); ctx.stroke();
+  }
+  const ordered = planets.filter(p => p.id !== selectedPlanetId);
+  if (planets.some(p => p.id === selectedPlanetId)) ordered.push(currentPlanet());
   for (const p of ordered) drawPlanetDisc(p, layout[p.id], p.id === selectedPlanetId);
+  // Moons circle their planets, small discs of their own.
+  for (const m of moons) {
+    const pos = moonScreenPos(m, layout);
+    if (pos) drawPlanetDisc(m, pos, m.id === selectedPlanetId);
+  }
+  // Seeds in flight: bright motes, bigger as they cluster, pale
+  // when frozen, ember-flecked when the band is burning them.
+  for (const s of seeds) {
+    const sp = unitsToStage(s.x, s.y);
+    const sr = 2.5 + s.count * 1.3;
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, sr + 3.5, 0, 6.29);
+    ctx.fillStyle = s.frozen ? "rgba(160,210,255,0.18)" : "rgba(168,224,99,0.16)"; ctx.fill();
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, sr, 0, 6.29);
+    ctx.fillStyle = s.frozen ? "#bcd8f2" : (s.burnT > 0 ? "#ffb35e" : "#a8e063"); ctx.fill();
+    if (s.count > 1) {
+      ctx.fillStyle = "#0c1410"; ctx.font = "bold 8px Inter,sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(String(s.count), sp.x, sp.y + 2.8); ctx.textAlign = "left";
+    }
+  }
   drawFlashes();
 }
 function drawPlanetDisc(p, pos, selected) {
@@ -4755,7 +5239,7 @@ function planetaryPointer(p, item) {
   if (Math.hypot(p.x - st.x, p.y - st.y) <= st.r + 6) {
     if (!starSelected) { starSelected = true; renderPlanetInfo(); return "star-selected"; }
     const tool = item && item.tool ? item.tool : null;
-    if (!tool || tool === "newplanet") return "star-selected";
+    if (!tool || tool === "planetseed") return "star-selected";
     const r = applyStarTool(tool);
     if (r === "ignored") { starIgnoreT = 150; renderPlanetInfo(); return "star-ignored"; }
     if (typeof r === "number") {
@@ -4766,12 +5250,26 @@ function planetaryPointer(p, item) {
     return "star-selected";
   }
   const layout = planetLayout(planets, selectedPlanetId, W, H);
+  // Moons ride close around their planets; they are hit first.
+  for (const m of moons) {
+    const pos = moonScreenPos(m, layout);
+    if (pos && Math.hypot(p.x - pos.x, p.y - pos.y) <= pos.r + 3) {
+      if (m.id !== selectedPlanetId) { selectPlanet(m.id); return "selected"; }
+      const mtool = item && item.tool ? item.tool : "oceanseed";
+      if (mtool === "planetseed") return "selected";
+      if (applyCosmicStamp(m, mtool)) {
+        flashes.push({ x: p.x, y: p.y, r: 6, life: 0.9 });
+        return "painted";
+      }
+      return "selected";
+    }
+  }
   for (const pl of planets) {
     const pos = layout[pl.id];
     if (pos && Math.hypot(p.x - pos.x, p.y - pos.y) <= pos.r) {
       if (pl.id !== selectedPlanetId) { selectPlanet(pl.id); return "selected"; }
       const tool = item && item.tool ? item.tool : "oceanseed";
-      if (tool === "newplanet") return "selected";
+      if (tool === "planetseed") return "selected";
       if (applyCosmicStamp(pl, tool)) {
         flashes.push({ x: p.x, y: p.y, r: 6, life: 0.9 });
         return "painted";
@@ -4779,15 +5277,25 @@ function planetaryPointer(p, item) {
       return "selected";
     }
   }
+  // Open space: with the Planet Seed in hand, a click lets one go.
+  const tool = item && item.tool ? item.tool : null;
+  if (tool === "planetseed") {
+    dropSeed(p.x, p.y, null);
+    return "seed-dropped";
+  }
   return null;
 }
 function resetPlanetsForTest() {
   planets = [makePlanetRecord("home", "Home", PLANET_PALETTE[0])];
+  ensureOrbit(planets[0], 0);
   selectedPlanetId = "home"; currentMacroPlanetId = "home"; planetSeq = 1;
   starSelected = false; starIgnoreT = 0;
   planetScenes = {};
   scenes.macro = null;
-  try { localStorage.removeItem(PLANETS_KEY); localStorage.removeItem(macroSceneKey("home")); } catch (e) {}
+  moons = []; moonSeq = 0;
+  seeds = []; seedSeq = 0;
+  worldMult = 1;
+  try { localStorage.removeItem(PLANETS_KEY); localStorage.removeItem(ORBITS_KEY); localStorage.removeItem(macroSceneKey("home")); } catch (e) {}
   persistPlanets();
 }
 function stepQuantum(dt) {
@@ -4938,21 +5446,28 @@ function drawMacro() {
   // following groundY, not a flat line.
   const tint = planetGroundTint(currentMacroPlanet());
   ctx.fillStyle = tint.wash; ctx.globalAlpha = 0.10; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+  // World space (Orbital Mechanics, v12): everything below is
+  // drawn in world coordinates, with the stage showing the
+  // world's full width scaled to fit. A standard world is 1.6x
+  // the stage; the squeeze is the price of seeing it whole.
+  const ww = macroWorldW();
+  ctx.save();
+  ctx.scale(W / ww, 1);
   ctx.beginPath();
   ctx.moveTo(0, groundY(0));
-  for (let x = 8; x <= W; x += 8) ctx.lineTo(x, groundY(x));
-  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath();
+  for (let x = 8; x <= ww; x += 8) ctx.lineTo(x, groundY(x));
+  ctx.lineTo(ww, H); ctx.lineTo(0, H); ctx.closePath();
   ctx.fillStyle = tint.ground; ctx.globalAlpha = 0.5; ctx.fill(); ctx.globalAlpha = 1;
   ctx.strokeStyle = tint.ground; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(0, groundY(0));
-  for (let x = 8; x <= W; x += 8) ctx.lineTo(x, groundY(x));
+  for (let x = 8; x <= ww; x += 8) ctx.lineTo(x, groundY(x));
   ctx.stroke();
   // Climate tags at the top of each zone, with Labels on (v10).
   if (ui.labels.checked && terrain.climates && terrain.climates.length === CLIMATE_ZONES) {
     ctx.font = "10px Inter,sans-serif"; ctx.textAlign = "center";
     ctx.fillStyle = "#9db0c6";
     for (let z = 0; z < CLIMATE_ZONES; z++)
-      ctx.fillText(CLIMATES[terrain.climates[z]].name, (z + 0.5) * W / CLIMATE_ZONES, 14);
+      ctx.fillText(CLIMATES[terrain.climates[z]].name, (z + 0.5) * ww / CLIMATE_ZONES, 14);
     ctx.textAlign = "left";
   }
   drawFlashes();
@@ -5048,6 +5563,7 @@ function drawMacro() {
   for (const tr of trees) drawTree(tr);
   for (const c of creatures) drawCreature(c, floorY);
   drawWeather(floorY);
+  ctx.restore();
 }
 /* Sol + Weather drawing (v9): vapor motes climbing off the water,
    clouds riding the sky band and darkening as they load, rain and
@@ -5062,8 +5578,8 @@ function drawWeather(floorY) {
     ctx.fillStyle = "rgba(240,248,255," + (0.18 + weather.snowCover * 0.5).toFixed(3) + ")";
     ctx.beginPath();
     ctx.moveTo(0, groundY(0) - depth);
-    for (let x = 8; x <= W; x += 8) ctx.lineTo(x, groundY(x) - depth);
-    ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
+    for (let x = 8; x <= macroWorldW(); x += 8) ctx.lineTo(x, groundY(x) - depth);
+    ctx.lineTo(macroWorldW(), H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
   }
   // Vapor motes: pale breath rising off the water.
   ctx.fillStyle = "rgba(210,235,255,0.5)";
@@ -5301,8 +5817,10 @@ function loop(t) {
       life.moleculesBuilt + " molecules built - " + Math.round(fps) + " fps - " + points() + " pts";
     else if (view === "macro") ui.hud.textContent = bodies.length + " bodies - " + trees.length + " trees - " + creatures.length + " creatures - " +
       life.bodiesBroken + " broken - " + Math.round(fps) + " fps - " + points() + " pts";
-    else if (view === "planetary") ui.hud.textContent = planets.length + (planets.length === 1 ? " planet" : " planets") + " - " +
-      currentPlanet().name + " selected - " + Math.round(fps) + " fps - " + points() + " pts";
+    else if (view === "planetary") ui.hud.textContent = planets.length + (planets.length === 1 ? " planet" : " planets") +
+      (moons.length ? " - " + moons.length + (moons.length === 1 ? " moon" : " moons") : "") +
+      (seeds.length ? " - " + seeds.length + (seeds.length === 1 ? " seed" : " seeds") + " flying" : "") +
+      " - " + currentPlanet().name + " selected - " + Math.round(fps) + " fps - " + points() + " pts";
     else ui.hud.textContent = qparts.length + " quantum pieces - " + life.quantumBuilt + " combined - " +
       Math.round(fps) + " fps - " + points() + " pts";
     if (view === "macro") updateTerrainReadout();
@@ -5317,10 +5835,11 @@ function updateTerrainReadout() {
   const elx = document.getElementById("terrainReadout");
   if (!elx) return;
   if (view !== "macro" || !pointerPos) { elx.textContent = ""; return; }
-  const alt = altitudeAt(pointerPos.x);
-  const lt = localTempAt(pointerPos.x);
+  const wx = W > 0 ? pointerPos.x * macroWorldW() / W : pointerPos.x;
+  const alt = altitudeAt(wx);
+  const lt = localTempAt(wx);
   elx.textContent = "Altitude " + alt.toFixed(0) + " m - local temp " + lt.toFixed(1) + " C - " +
-    (CLIMATES[climateAt(pointerPos.x)] || CLIMATES.temperate).name + " zone";
+    (CLIMATES[climateAt(wx)] || CLIMATES.temperate).name + " zone";
 }
 
 /* ---------- Tools ---------- */
@@ -5401,12 +5920,20 @@ function spawnDragAt(p, item, vx, vy, force) {
 }
 canvas.addEventListener("pointerdown", e => {
   const p = pos(e), item = currentItem();
+  // Macro lives in world coordinates (v12): the stage shows the
+  // whole world scaled to fit, so a stage point maps back out.
+  if (view === "macro" && W > 0) p.x = p.x * macroWorldW() / W;
   if (view === "planetary") {
     // Space has no spawning: a click selects a planet, or paints the
     // selected one with the current cosmic tool. Dragging keeps
     // painting; the drag mode records which of the two happened.
     const hit = planetaryPointer(p, item);
-    drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: (hit === "painted" || hit === "star-painted") ? "cosmic" : "planet", lastSpawn: null };
+    drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: (hit === "painted" || hit === "star-painted") ? "cosmic" : (hit === "seed-dropped" ? "seed" : "planet"), lastSpawn: null };
+    if (hit === "seed-dropped") {
+      // A flick of the drag bends the new seed's velocity on release.
+      drag.seedId = seeds.length ? seeds[seeds.length - 1].id : null;
+      drag.seedStart = p;
+    }
     canvas.setPointerCapture(e.pointerId);
     return;
   }
@@ -5431,6 +5958,7 @@ canvas.addEventListener("pointermove", e => {
   updateTerrainReadout();
   if (!drag) return;
   const p = pos(e), now = performance.now(), dtm = Math.max(now - drag.t, 1);
+  if (view === "macro" && W > 0) p.x = p.x * macroWorldW() / W;
   drag.vx = (p.x - drag.last.x) / dtm * 16; drag.vy = (p.y - drag.last.y) / dtm * 16;
   if (drag.mode === "spawn") spawnDragAt(p, currentItem(), drag.vx, drag.vy, false);
   else if (drag.mode === "eraser") eraseAt(p);
@@ -5444,6 +5972,13 @@ canvas.addEventListener("pointermove", e => {
 });
 canvas.addEventListener("pointerup", e => {
   if (!drag) return;
+  if (drag.mode === "seed" && drag.seedId && drag.seedStart) {
+    const dx = drag.last.x - drag.seedStart.x, dy = drag.last.y - drag.seedStart.y;
+    if (Math.hypot(dx, dy) > 20) {
+      const s = seeds.find(x => x.id === drag.seedId);
+      if (s) { s.vx += dx * 0.004; s.vy += dy * 0.004; persistOrbits(); }
+    }
+  }
   if (drag.mode === "spawn" && view === "particle") {
     for (let i = 0; i < 6; i++) spawn(currentItem().type, drag.last.x, drag.last.y, drag.vx * (0.5 + Math.random() * 0.4), drag.vy * (0.5 + Math.random() * 0.4));
   }
@@ -5456,6 +5991,15 @@ canvas.addEventListener("dblclick", e => {
   if (view !== "planetary" || storyMode) return;
   const p = pos(e);
   const layout = planetLayout(planets, selectedPlanetId, W, H);
+  for (const m of moons) {
+    const spot = moonScreenPos(m, layout);
+    if (spot && Math.hypot(p.x - spot.x, p.y - spot.y) <= spot.r + 3) {
+      selectPlanet(m.id);
+      goToView("macro");
+      showToast("Surface: " + m.name + ". Zoom back out to Planetary when you are done.");
+      return;
+    }
+  }
   for (const pl of planets) {
     const spot = layout[pl.id];
     if (spot && Math.hypot(p.x - spot.x, p.y - spot.y) <= spot.r) {
@@ -5487,11 +6031,7 @@ function renderBank() {
   const cat = ui.bankCat.value || "All", q = (ui.bankSearch.value || "").trim().toLowerCase();
   const items = storyBankItems(view).filter(i => (cat === "All" || i.cat === cat) && (!q || i.name.toLowerCase().includes(q)));
   ui.bankGrid.innerHTML = items.map(i => {
-    // New Planet is an action, not a brush, and it caps at PLANET_MAX:
-    // at the cap the tile disables itself and its title says why.
-    const capped = i.id === "newplanet" && planets.length >= PLANET_MAX;
-    return "<button type='button' class='tile" + (brush[view] === i.id ? " sel" : "") + "' data-item='" + i.id + "'" +
-      (capped ? " disabled title='Planet limit reached: " + PLANET_MAX + " planets is the most one system holds'" : "") + ">" +
+    return "<button type='button' class='tile" + (brush[view] === i.id ? " sel" : "") + "' data-item='" + i.id + "'>" +
       "<span class='tg' style='color:" + i.color + "'>" + i.glyph + "</span><span class='tn'>" + i.name + "</span></button>";
   }).join("") ||
     "<p style='color:var(--muted);font-size:13px'>Nothing in the bank matches that search.</p>";
@@ -5504,15 +6044,6 @@ ui.bankCat.addEventListener("change", renderBank);
 ui.bankSearch.addEventListener("input", renderBank);
 ui.bankGrid.addEventListener("click", e => {
   const tile = e.target.closest("[data-item]"); if (!tile) return;
-  if (tile.dataset.item === "newplanet") {
-    // An action tile: it forms a planet (selected at once), it never
-    // becomes the brush. At the cap createPlanet returns null.
-    const rec = createPlanet();
-    closeBank();
-    if (rec) showToast(rec.name + " formed and selected. Paint it with cosmic tools, or zoom to Macro to walk its surface.");
-    else showToast("Planet limit reached: " + PLANET_MAX + " planets is the most one system holds.");
-    return;
-  }
   brush[view] = tile.dataset.item;
   updateReadout(); closeBank();
   const item = currentItem();
@@ -6302,7 +6833,12 @@ function serverCounters() {
     // Quantum Phenomena v11 counters (additive keys, same whitelist pattern)
     quantumEvents: life.quantumEvents,
     flag_tunnel: life.flag_tunnel, flag_entangled: life.flag_entangled,
-    flag_vacuum_witness: life.flag_vacuum_witness
+    flag_vacuum_witness: life.flag_vacuum_witness,
+    // Orbital Mechanics + Planet Seeds v12 counters (additive keys, same whitelist pattern)
+    seedsPlanted: life.seedsPlanted, seedsBurned: life.seedsBurned,
+    moonsFormed: life.moonsFormed, planetsFormed: life.planetsFormed,
+    flag_moon: life.flag_moon, flag_world_forged: life.flag_world_forged,
+    flag_seed_burned: life.flag_seed_burned
   };
 }
 let syncTimer = null, syncBusy = false;
@@ -6469,6 +7005,14 @@ if (typeof module !== "undefined" && module.exports) {
     persistPlanets, loadPlanets, persistMacroScene, loadPersistedMacroScene,
     getPlanets: () => planets, getSelectedPlanetId: () => selectedPlanetId,
     getCurrentMacroPlanetId: () => currentMacroPlanetId, currentPlanet, currentMacroPlanet,
+    // Orbital Mechanics + Planet Seeds v12 exports
+    ORBIT_RULES, ORBITS_KEY, orbitScale, orbitCircularSpeed, formationBand,
+    ensureOrbit, planetOrbitPos, planetVelocityUnits, planetDisplayR, orbitAccel, orbitStepBody,
+    dropSeed, getSeeds: () => seeds, stepOrbits, formPlanetFromCluster,
+    getMoons: () => moons, moonsOf, moonScreenPos, findWorld,
+    persistOrbits, loadOrbits, restoreOrbits, restorePlanets,
+    planetWorldMult, macroWorldW, getWorldMult: () => worldMult,
+    setWorldMultForTest: v => { worldMult = v; },
     getView: () => view, isStoryMode: () => storyMode, resetPlanetsForTest,
     SOL_KEY, getSol, setSol, solLocked, solFactor, updateSolUI,
     WEATHER_RULES, PHENOMENA, PHENOMENON_BY_ID, WEATHER_EVENT_DUR,
