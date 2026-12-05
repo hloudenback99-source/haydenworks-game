@@ -44,6 +44,26 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .ms.done{color:var(--ink)}.ms b{color:var(--cyan);font-weight:600}.ms.done b{color:#3ddc84}.ms i{color:var(--gold);font-style:normal}
 .avatar{width:52px;height:52px;border-radius:50%;background:var(--btn2);border:1px solid var(--cyan);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:19px;color:var(--cyan)}
 .prof-head{display:flex;gap:12px;align-items:center;margin-bottom:14px}
+.mode-tag{color:var(--gold);font-size:12px;font-weight:600;letter-spacing:.04em}
+.current-item{display:flex;align-items:center;gap:8px;min-height:38px}
+.current-item .cg{font-size:19px;font-weight:700;min-width:22px;text-align:center}
+#molHud{display:none;color:var(--cyan);font-size:13px}
+/* Particle Bank overlay (Minecraft creative inventory style) */
+.bank-overlay{position:absolute;inset:0;background:rgba(4,8,16,.74);display:none;align-items:center;justify-content:center;z-index:8}
+.bank-overlay.open{display:flex}
+.bank-panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;width:min(580px,94%);max-height:86%;overflow:auto}
+.bank-panel h2{margin:0;font-size:18px}
+.bank-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.bank-controls{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.bank-controls .grp{display:flex;flex-direction:column}
+.bank-controls .grow{flex:1;min-width:160px}
+.bank-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:10px}
+.tile{background:var(--btn);border:1px solid var(--line);border-radius:12px;padding:12px 4px 9px;display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;transition:transform .08s,border-color .08s}
+.tile:hover{transform:translateY(-2px);border-color:var(--cyan)}
+.tile.sel{border-color:var(--cyan);box-shadow:0 0 0 1px var(--cyan),0 0 14px rgba(31,226,255,.35)}
+.tile .tg{font-size:24px;font-weight:700;line-height:1.1}
+.tile .tn{font-size:11px;color:var(--muted);text-align:center}
+.bank-hint{color:var(--muted);font-size:12px;margin:12px 0 0}
 </style>
 </head>
 <body>
@@ -66,31 +86,29 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 
 <div id="gameView">
   <header>
-    <h1>HWGame</h1>
+    <h1>HWGame</h1><span class="mode-tag">SANDBOX GAME MODE</span>
     <button id="pauseBtn">Pause</button>
-    <button id="bhBtn">Black hole mode</button>
     <button id="clearBtn">Clear</button>
     <button id="journeyBtn">Journey</button>
     <button id="profileBtn">My Profile</button>
     <div class="hud" id="hud">0 particles</div>
+    <div id="molHud"></div>
   </header>
   <div class="controls">
-    <div class="grp"><label for="particleType">Particle</label>
-      <select id="particleType">
-        <option value="proton">Proton</option><option value="neutron">Neutron</option>
-        <option value="electron">Electron</option><option value="photon">Photon</option>
-        <option value="antiproton">Anti-proton</option><option value="antielectron">Anti-electron</option>
-        <option value="strange">Strange</option>
+    <div class="grp"><label for="viewSel">View</label>
+      <select id="viewSel">
+        <option value="particle">Particle</option>
+        <option value="molecular">Molecular</option>
+        <option value="macro">Macro</option>
       </select></div>
+    <div class="grp"><label>Selected item</label>
+      <div class="current-item"><span class="cg" id="curGlyph">p+</span><span id="curName">Proton</span><button id="bankBtn" type="button">Particle Bank</button></div></div>
     <div class="grp"><label for="preset">Scene preset</label>
       <select id="preset">
-        <option value="">Choose a preset</option><option value="empty">Empty Space</option>
-        <option value="nebula">Nebula</option><option value="orbit">Orbit</option>
-        <option value="collider">Collider</option><option value="antimatter">Antimatter Rain</option>
-        <option value="feast">Black Hole Feast</option>
+        <option value="">Choose a preset</option>
       </select></div>
     <div class="grp"><label>Gravity <span id="gVal"></span></label><input type="range" id="gravity" min="0" max="2" step="0.05" value="0.6"></div>
-    <div class="grp"><label>Electromagnetism <span id="eVal"></span></label><input type="range" id="electro" min="0" max="2" step="0.05" value="1"></div>
+    <div class="grp" id="electroGrp"><label>Electromagnetism <span id="eVal"></span></label><input type="range" id="electro" min="0" max="2" step="0.05" value="1"></div>
     <div class="grp"><label>Temperature <span id="tVal"></span></label><input type="range" id="temp" min="0" max="100" step="1" value="25"></div>
     <div class="grp"><label>Time scale <span id="tsVal"></span></label><input type="range" id="timescale" min="0.05" max="2" step="0.05" value="1"></div>
     <div class="grp"><label>Brush <span id="bVal"></span></label><input type="range" id="brush" min="4" max="40" step="1" value="14"></div>
@@ -100,6 +118,17 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   <div class="stage-wrap">
     <canvas id="stage"></canvas>
     <div id="toast"></div>
+    <div class="bank-overlay" id="bankOverlay">
+      <div class="bank-panel">
+        <div class="bank-head"><h2>Particle Bank</h2><button class="x" id="bankClose" type="button">Close</button></div>
+        <div class="bank-controls">
+          <div class="grp"><label for="bankCat">Category</label><select id="bankCat"></select></div>
+          <div class="grp grow"><label for="bankSearch">Search</label><input type="text" id="bankSearch" placeholder="Search items"></div>
+        </div>
+        <div class="bank-grid" id="bankGrid"></div>
+        <p class="bank-hint">Click an item to make it your brush and get back to playing. Press B any time to open or close the bank.</p>
+      </div>
+    </div>
     <div class="panel" id="journeyPanel">
       <button class="x" data-close="journeyPanel">Close</button>
       <h2>Journey</h2><div id="pointsLine" style="color:var(--gold)"></div>
@@ -122,12 +151,12 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.0.0-ship1",
+    version: "1.1.0-sandbox2",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
   };
 </script>
-<script src="game.js?v=1.0.0-ship1"></script>
+<script src="game.js?v=1.1.0-sandbox2"></script>
 </body>
 </html>
