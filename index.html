@@ -149,8 +149,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 /* The feature sheets share ONE geometry and ONE panel class
    (GUI pass 4.9): a sheet anchored bottom-center of the stage,
    learned once and used by every feature surface. */
-#accelOverlay,#workshopOverlay,#cellOverlay,#studioOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
-#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#studioOverlay.open{display:block}
+#accelOverlay,#workshopOverlay,#cellOverlay,#studioOverlay,#factoryOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
+#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#studioOverlay.open,#factoryOverlay.open{display:block}
 #possessionChip,#possSelectChip{position:absolute;left:50%;transform:translateX(-50%);bottom:64px;z-index:8;background:rgba(6,12,20,.92);border:1px solid var(--gold);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--ink);display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:94%}
 #possessionChip[hidden],#possSelectChip[hidden],#possTouch[hidden]{display:none}
 #possName{font-weight:700;color:var(--gold)}
@@ -253,10 +253,11 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <div class="current-item"><span class="cg" id="curGlyph">p+</span><span id="curName">Proton</span><button id="bankBtn" type="button">Particle Bank</button></div></div>
     <div class="grp" id="grpTool"><label for="toolSel">Tool</label>
       <select id="toolSel"><option value="brush">Brush</option></select></div>
-    <div class="grp" id="cellEditorGrp" style="display:none"><label>Evolution</label><button id="cellEditorBtn" type="button">Cell Editor</button></div>
+    <div class="grp" id="cellEditorGrp" style="display:none"><label>Evolution</label><button id="cellEditorBtn" type="button">Cell Creator</button></div>
     <div class="grp" id="grpClear"><label>Clear</label><button id="clearBtn" type="button">Clear view</button></div>
     </div>
     <div class="strip-group" id="stripWorld"><span class="strip-cap">WORLD</span>
+    <div class="grp" id="grpPlanet" style="display:none"><label for="macroPlanetSel">Planet</label><select id="macroPlanetSel"></select></div>
     <div class="grp" id="grpGravity"><label>Gravity <span id="gVal"></span></label><input type="range" id="gravity" min="0" max="2" step="0.05" value="0.6"></div>
     <div class="grp" id="electroGrp"><label>Electromagnetism <span id="eVal"></span></label><input type="range" id="electro" min="0" max="2" step="0.05" value="1"></div>
     <div class="grp" id="grpTemp"><label>Temperature <span id="tVal"></span></label><input type="range" id="temp" min="0" max="100" step="1" value="25"></div>
@@ -338,15 +339,81 @@ canvas{display:block;touch-action:none;cursor:crosshair}
           <button id="wsClear" type="button">Sweep the bench</button>
         </div>
         <div id="wsMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:10px"></div>
-        <p class="bank-hint">Pick stock, click the bench to place it, drag pieces to arrange them. Pieces that touch, bind: vine and wire bind hardest. Test judges function, never a template. Banked builds live in the Cov'Tech Bank; pull one back to upgrade it, and a worse test never lowers its banked best.</p>
+        <div class="bank-controls">
+          <div class="grp"><label for="wsTagFilter">Bank tag</label><select id="wsTagFilter"><option value="all">All tags</option><option value="analog">analog</option><option value="engine">engine</option><option value="electric">electric</option><option value="hull">hull</option><option value="structure">structure</option><option value="storage">storage</option><option value="weapon">weapon</option><option value="device">device</option></select></div>
+          <div class="grp grow"><label for="wsImportSel">Import a banked component</label><select id="wsImportSel"></select></div>
+          <div class="grp"><label>&nbsp;</label><button id="wsImportBtn" type="button">Import as component</button></div>
+        </div>
+        <div id="wsBankList" style="margin-top:6px"></div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="wsCustomName">Custom tech name</label><input type="text" id="wsCustomName" placeholder="Name your design"></div>
+          <div class="grp"><label for="wsCustomTag">Tag</label><select id="wsCustomTag"><option value="analog">analog</option><option value="engine">engine</option><option value="electric">electric</option><option value="hull">hull</option><option value="structure">structure</option><option value="storage">storage</option><option value="weapon">weapon</option><option value="device">device</option></select></div>
+          <div class="grp grow"><label for="wsCustomLoadSel">Pull back a custom design</label><select id="wsCustomLoadSel"></select></div>
+        </div>
+        <div class="ws-btns">
+          <button id="wsTestCustom" type="button">Test as custom tech</button>
+          <button id="wsCustomBank" type="button">Bank as custom tech</button>
+        </div>
+        <p class="bank-hint">Pick stock, click the bench to place it, drag pieces to arrange them. Pieces that touch, bind: vine and wire bind hardest. Test judges function, never a template. Banked builds live in the Cov'Tech Bank; pull one back to upgrade it, and a worse test never lowers its banked best. Every artifact carries one tag. Import a banked build to stand on the bench as a locked component; bank your own designs as custom tech under a name and a tag, and the bank counts each design once, the best per tag toward the Tech Score.</p>
       </div>
     </div>
     <div id="cellOverlay">
       <div class="accel-panel sheet-panel">
-        <div class="bank-head"><h2>Cell Editor</h2><button class="x" id="cellExit" type="button">Back to the water</button></div>
+        <div class="bank-head"><h2>Cell Creator</h2><button class="x" id="cellExit" type="button">Back to the water</button></div>
         <p id="cellInfo" style="color:var(--muted);font-size:13px;margin:0 0 8px"></p>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="cellPartSel">Organelle</label><select id="cellPartSel"></select></div>
+          <div class="grp grow"><label for="cellName">Lineage name</label><input type="text" id="cellName" placeholder="Name the lineage"></div>
+        </div>
+        <canvas id="cellCanvas" width="280" height="280" style="display:block;margin:6px auto;background:rgba(4,20,13,0.6);border-radius:8px;touch-action:none"></canvas>
+        <div class="bank-controls">
+          <div class="grp"><label for="cellPaintSel">Body color</label><select id="cellPaintSel"></select></div>
+          <div class="grp"><label for="cellPatternSel">Pattern</label><select id="cellPatternSel"></select></div>
+          <div class="grp"><label>Bench</label><span><button id="cellRemovePartBtn" type="button">Remove part</button> <button id="cellClearBtn" type="button">Clear</button></span></div>
+        </div>
         <div id="cellOrgans"></div>
-        <p class="bank-hint">Evolution points are earned by eating: every stretch of mass your cell gains banks a point. Spend them on organelles and the cell changes on the spot, faster, hungrier, harder to kill. Removing an organelle is free, but the points it cost are spent for good. Your diet is not chosen; it emerges from the build.</p>
+        <div class="bank-controls">
+          <button id="cellTestBtn" type="button">Test in the tank</button>
+          <button id="cellReleaseBtn" type="button" disabled>Release into the water</button>
+          <button id="cellTemplateBtn" type="button">Use marked cell as template</button>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="cellLibSel">Design library</label><select id="cellLibSel"></select></div>
+          <button id="cellSaveBtn" type="button">Save design</button>
+          <button id="cellLoadBtn" type="button">Load</button>
+          <button id="cellDeleteBtn" type="button">Delete</button>
+        </div>
+        <p class="bank-hint">Placement is the design: flagella thrust at full strength from the rear arc (0.6 on the sides, 0.35 at the front), the jaw bites at full strength from the front arc (0.6 sides, 0.3 rear), spikes defend at full strength on the rim (0.5 mid-body, 0.2 buried). Cilia, chloroplasts, mitochondria, vacuoles, and tough membrane work anywhere. The pool caps the bench; the spend lands at release. Paint is looks only. A released design files itself in the library, and its daughters inherit the build.</p>
+      </div>
+    </div>
+    <div id="factoryOverlay">
+      <div class="accel-panel sheet-panel">
+        <div class="bank-head"><h2 id="facTitle">The Factory</h2><button class="x" id="facExit" type="button">Return to the system</button></div>
+        <p id="facInfo" style="color:var(--muted);font-size:13px;margin:0 0 10px"></p>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="facKindSel">Ship kind</label><select id="facKindSel"></select></div>
+          <div class="grp grow"><label for="facName">Ship name</label><input type="text" id="facName" placeholder="Name her"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="facHullSel">Hull (frame)</label><select id="facHullSel"></select></div>
+          <div class="grp grow"><label for="facEngineSel">Engine (propulsion)</label><select id="facEngineSel"></select></div>
+          <div class="grp grow"><label for="facElectricSel">Electric (power)</label><select id="facElectricSel"></select></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="facStorageSel">Storage (trade kinds)</label><select id="facStorageSel"></select></div>
+          <div class="grp grow"><label for="facWeaponSel">Weapon (security kinds)</label><select id="facWeaponSel"></select></div>
+          <div class="grp grow"><label for="facStructureSel">Structure (optional)</label><select id="facStructureSel"></select></div>
+          <div class="grp grow"><label for="facAnalogSel">Analog (optional)</label><select id="facAnalogSel"></select></div>
+          <div class="grp grow"><label for="facDeviceSel">Device (optional)</label><select id="facDeviceSel"></select></div>
+        </div>
+        <canvas id="facCanvas" width="280" height="120" style="display:block;margin:10px auto;background:#05080f;border:1px solid var(--line)"></canvas>
+        <div id="facStats" style="color:var(--muted);font-size:13px;min-height:18px"></div>
+        <div class="ws-btns">
+          <button class="primary" id="facBuildBtn" type="button">Build her</button>
+        </div>
+        <div id="facMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:10px"></div>
+        <div id="facRoster" style="margin-top:6px"></div>
+        <p class="bank-hint">The Workshop invents; the Factory multiplies. A ship is drawn from her fitted components: the hull artifact frames her, the engine drives her, the electric heart powers her, and every fitting shows on her bake. Planetary flies the simplified bake of the same design. One weapon hardpoint per hull. A combination that does not balance does not fly.</p>
       </div>
     </div>
     <div class="panel" id="journeyPanel">
@@ -429,7 +496,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <button id="enterSurfaceBtn" type="button" style="display:none">Enter Surface</button>
         <span><label for="planetOpenSel" style="display:inline;margin:0 6px 0 0">Open</label><select id="planetOpenSel"><option value="">Choose a surface...</option></select></span>
         <button id="contactBtn" class="feat-btn" type="button">Signal a World</button>
-        <span id="openFarm" hidden><button id="accelBtn" class="feat-btn" type="button">Particle Accelerator</button><button id="shipyardBtn" class="feat-btn" type="button">Orbital Shipyard</button><button id="xenoBtn" class="feat-btn" type="button">Xenolinguistics Array</button><button id="laserBtn" class="feat-btn" type="button">Orbital Laser</button><button id="workshopBtn" class="feat-btn" type="button">Workshop</button><button id="studioBtn" class="feat-btn" type="button">Design Studio</button></span>
+        <span id="openFarm" hidden><button id="accelBtn" class="feat-btn" type="button">Particle Accelerator</button><button id="shipyardBtn" class="feat-btn" type="button">Orbital Shipyard</button><button id="xenoBtn" class="feat-btn" type="button">Xenolinguistics Array</button><button id="laserBtn" class="feat-btn" type="button">Orbital Laser</button><button id="workshopBtn" class="feat-btn" type="button">Workshop</button><button id="studioBtn" class="feat-btn" type="button">Design Studio</button><button id="factoryBtn" class="feat-btn" type="button">Factory</button></span>
       </div>
       <div id="ecoCard"></div>
       <div class="pc-foot"><button id="removePlanetBtn" type="button">Remove planet</button></div>
@@ -527,14 +594,14 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       </div>
       <div class="manual-section" data-manual="toolbank" hidden>
       <h3>The Tool Bank</h3>
-      <p>The Particle Bank chooses WHAT your brush lays down; the Tool dropdown, beside it in the controls, chooses HOW your hand works. The tools follow you from view to view, and each view keeps the tool you last used in it. <b>Brush</b> is the classic hand: it lays the selected item, paints, and works every specialist item in the bank exactly as it always has. <b>Grab</b> takes hold of what is under the ring: press and drag and the particles, bodies, and cells inside it are pulled along with your hand, and letting go mid-motion flings them with your drag's own velocity. In Macro it hauls clusters and creatures too, though a body past a honest mass is too heavy to lift. In Planetary, Grab takes hold of planet seeds and comets: drag a seed to a new orbit and release to throw it onto its new course. <b>Gust</b> is a directional shove: drag and everything in the ring is pushed along your drag, in every view; in Macro it is the old gust, wind and all. <b>Remove</b> erases what the ring touches, and it has a conscience: it refuses your own cell in Cellular view, refuses sentient beings on a Macro surface, and refuses any world a civilization calls home. Macro keeps its specialists in the same dropdown, Raise Land, Lower Land, and Uproot, and Planetary keeps Cosmic Paint (the Brush) and Anomaly Scrub. The ring at your cursor changes with the tool: inward ticks for Grab, chevrons that lean with your drag for Gust, the dashed red ring for Remove. Press G to cycle the tools of the current view.</p>
+      <p>The Particle Bank chooses WHAT your brush lays down; the Tool dropdown, beside it in the controls, chooses HOW your hand works. The tools follow you from view to view, and each view keeps the tool you last used in it. <b>Brush</b> is the classic hand: it lays the selected item, paints, and works every specialist item in the bank exactly as it always has. <b>Grab</b> takes hold of what is under the ring: press and drag and the particles, bodies, and cells inside it are pulled along with your hand, and letting go mid-motion flings them with your drag's own velocity. In Macro it hauls clusters and creatures too, though a body past a honest mass is too heavy to lift. In Planetary, Grab takes hold of planet seeds and comets: drag a seed to a new orbit and release to throw it onto its new course. <b>Gust</b> is a directional shove: drag and everything in the ring is pushed along your drag, in every view; in Macro it is the old gust, wind and all. <b>Remove</b> erases what the ring touches, and it has a conscience: it refuses the cell you are riding in Cellular view, refuses sentient beings on a Macro surface, and refuses any world a civilization calls home. Macro keeps its specialists in the same dropdown, Raise Land, Lower Land, and Uproot, and Planetary keeps Cosmic Paint (the Brush) and Anomaly Scrub. The ring at your cursor changes with the tool: inward ticks for Grab, chevrons that lean with your drag for Gust, the dashed red ring for Remove. Press G to cycle the tools of the current view.</p>
       <p><b>Navigate</b> is the hand itself, in every view: with it selected, dragging pans across the view instead of applying a tool, the brush ring hides, and the cursor becomes a hand. You do not have to switch tools to borrow it: hold <b>Space</b>, drag with the <b>middle mouse button</b>, or drag with <b>two fingers</b> on touch, and any press becomes a pan while your tool stays selected; a two-finger drag pans as the fingers travel together and zooms as they spread. In Quantum, Atomic, Molecular, and Cellular the pan moves the camera, and tools keep landing exactly where the cursor points afterward. In Macro, panning slides the plane itself, and the plane slider at the bottom follows both ways, with a little vertical give besides. In Planetary, the pan carries you across the orrery, out to orbits that start off the stage. Let go mid-motion and the view keeps a little of your speed and settles. The pan is generous but not endless: it softens at the world's edges, and a double-click brings pan and zoom home together.</p>
       </div>
       <div class="manual-section" data-manual="views" hidden>
       <h3>Cellular</h3>
-      <p>Between Molecular and Macro there is a living scale: the Cellular view, a viscous medium full of drifting plant matter and protein, slow currents, toxin clouds, and cells. You have one cell of your own, ringed in gold: press and hold on the water and it swims toward your pointer. It eats what it touches and can swallow, grows as it eats, and divides when it is heavy enough and fed enough. Bigger cells bite chunks out of smaller ones; a cell at least a third again your mass is a danger, and toxins burn any cell that lingers in them. Cells with chloroplasts drink the Sol itself. When a cell starves, sickens, or is eaten down, it bursts back into the food it was made of. Your cell, if it dies, returns as a fresh cell in the same water, and your evolution points are kept.</p>
-      <p>The Cell Editor (the button appears in Cellular view) is where evolution happens. Eating banks evolution points; spend them on organelles, and each one is real: flagella swim faster, cilia steer and pull food in on a feeding current, chloroplasts photosynthesize, mitochondria convert food better and burn slower, spikes wound whatever crowds you, a jaw bites prey even larger than you, vacuoles store against famine, and a tough membrane shrugs off damage. No menu asks your diet: build teeth and you are a carnivore, build leaves and you are a herbivore, and the water can tell the difference.</p>
-      <p>In Story, the Cellular chapter waits between the molecules and the world: wake as a single cell in the primordial pool of your home world, grow, evolve at least two organelles, and divide until your daughters stay bound as one colony. When the colony specializes, the organism emerges, and Macro view, and everything after, begins with what your cell was: a carnivore's legacy leans the first creatures toward the hunt, a herbivore's toward the graze and the drink, and a photosynthesizer's legacy enriches the garden that follows.</p>
+      <p>Between Molecular and Macro there is a living scale: the Cellular view, a viscous medium full of drifting plant matter and protein, slow currents, toxin clouds, and cells. No cell in the water is yours: the medium is an ecosystem, like every other view. Cells eat what they touch and can swallow, grow as they eat, and divide when they are heavy enough and fed enough. Bigger cells bite chunks out of smaller ones; a cell at least a third again another's mass is a danger to it, and toxins burn any cell that lingers in them. Cells with chloroplasts drink the Sol itself. When a cell starves, sickens, or is eaten down, it bursts back into the food it was made of, and nothing replaces it but its own daughters. Click a cell to mark it (it wears the gold ring while your attention is on it), and possess it to swim it yourself; a ridden cell is hunted by the same rules as any other.</p>
+      <p>The Cell Creator (the button appears in Cellular view) is where evolution is designed. Every cell's eating banks evolution points into one pool for the medium, and the pool is the creator's budget: on the bench, a top-down membrane disc, you place organelles positionally, and placement is real: flagella thrust from the rear arc, the jaw bites from the front, spikes defend on the rim, and cilia, chloroplasts, mitochondria, vacuoles, and membrane work anywhere. Each organelle is real in the water too: flagella swim faster, cilia steer and pull food in on a feeding current, chloroplasts photosynthesize, mitochondria convert food better and burn slower, spikes wound whatever crowds the cell, a jaw bites prey even larger than the biter, vacuoles store against famine, and a tough membrane shrugs off damage. Test the build in the tank, paint it, name the lineage, and release it: the spend lands at release, the design files itself in the library for reuse, and the cell lives and divides by the same rules as every wild cell, its daughters inheriting the build. Any living cell can be taken as a template. No menu asks a diet: build teeth and the cell is a carnivore, build leaves and it is a herbivore, and the water can tell the difference.</p>
+      <p>In Story, the Cellular chapter waits between the molecules and the world: the primordial pool of your home world, where some cell, any cell, grows, evolves at least two organelles, and divides until its daughters stay bound as one colony. When the colony specializes, the organism emerges, and Macro view, and everything after, begins with what that winning cell was: a carnivore's legacy leans the first creatures toward the hunt, a herbivore's toward the graze and the drink, and a photosynthesizer's legacy enriches the garden that follows.</p>
       </div>
       <div class="manual-section" data-manual="materials" hidden>
       <h3>Materials</h3>
@@ -642,7 +709,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.21.0-gen1",
+    version: "1.22.0-factory1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -653,6 +720,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/simplex-noise.js"></script>
 <script>window.SimplexNoiseLib = exports; exports = undefined;</script>
 <script src="vendor/lindenmayer.js"></script>
-<script src="game.js?v=1.21.0-gen1"></script>
+<script src="game.js?v=1.22.0-factory1"></script>
 </body>
 </html>

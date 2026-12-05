@@ -1024,7 +1024,7 @@ function resize() {
 window.addEventListener("resize", resize);
 
 const ui = {};
-["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","molHud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal","modeTag","toolReadout","worldMoreBtn","qualitySel","manualSel","captionMirror","srViewSummary","battlePanel","battleTitle","battleInfluence","battlePressBtn","battleWithdrawBtn","battleStatus","enterSurfaceBtn","planetOpenSel","ecoScoreLine","ecoWarnFlag","ecoWarnings","ecoCard","grpView","grpItem","grpTool","grpClear","grpGravity","grpTemp","grpSol","grpTimescale","grpBrush","grpWorldMore","grpTrails","grpLabels","grpCamera","grpQuality","stripWorld","openFarm"].forEach(id => ui[id] = document.getElementById(id));
+["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","molHud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal","modeTag","toolReadout","worldMoreBtn","qualitySel","manualSel","captionMirror","srViewSummary","battlePanel","battleTitle","battleInfluence","battlePressBtn","battleWithdrawBtn","battleStatus","enterSurfaceBtn","planetOpenSel","ecoScoreLine","ecoWarnFlag","ecoWarnings","ecoCard","grpView","grpItem","grpTool","grpClear","grpGravity","grpTemp","grpSol","grpTimescale","grpBrush","grpWorldMore","grpTrails","grpLabels","grpCamera","grpQuality","stripWorld","openFarm","grpPlanet","macroPlanetSel"].forEach(id => ui[id] = document.getElementById(id));
 
 /* ---------- True camera + the Macro Plane (v15) ----------
    The zoom ladder switches SCALE (which view you are in); the
@@ -1270,7 +1270,7 @@ let atoms = [], bonds = [], countedMol = new Set();
 let bodies = [];
 /* Cellular view state (v20): the living medium's cells, its
    drifting food and toxins, and the scene's meta record (the
-   player's evolution points and the medium's own seed). */
+   medium's pooled evolution points and its own seed). */
 let cells = [], cellFood = [], cellToxins = [];
 /* Possession (v22): declared early because the cell and creature
    steppers consult it mid-file. The system itself lives in the
@@ -5183,6 +5183,10 @@ function normalizeCiv(civ) {
   if (typeof civ.lastContactSettle !== "number") civ.lastContactSettle = -99;
   // Tech Levels (v18): older records wake with an empty bank.
   if (!civ.tech) civ.tech = freshTech();
+  ensureTechShape(civ.tech);
+  // The Factory (v23): older records wake with an empty roster.
+  if (!civ.factory || !Array.isArray(civ.factory.designs)) civ.factory = { designs: [], seq: 0 };
+  if (typeof civ.factory.seq !== "number") civ.factory.seq = civ.factory.designs.length;
   if (typeof civ.techBaseline !== "number") civ.techBaseline = techScoreOf(civ.tech);
   if (!("techBlock" in civ)) civ.techBlock = null;
   // The Dyson Accord, Chaos & Order, the rogue lifecycle (v19):
@@ -5738,7 +5742,11 @@ function settleCivRevolution(civ) {
   if (civs.some(c => c.rogue && !c.extinct && c.parentCivId === civ.id)) income = Math.round(income * 0.8);
   // A Guide civilization trades richer (v19): its routes pay a
   // fifth again. Govern and the unchosen trade at par.
-  civ.tradeIncome = Math.round(income * orderTradeMult(civ));
+  // A player-built hauler in the Factory pays a quality
+  // factor on the same routes (v23): cargo and endurance,
+  // read off the design the player fitted. No player design,
+  // no factor: the rolled fleet trades at par.
+  civ.tradeIncome = Math.round(income * orderTradeMult(civ) * tradeQualityFactor(civ));
   // Energy settles after income and before compliance and
   // fortitude (v16): a deficit revolution produces at 60
   // percent, and the bank absorbs the balance either way.
@@ -5849,6 +5857,10 @@ function settleCivRevolution(civ) {
   // The tech bank settles with the year (v18): a civ set to
   // auto-manage works its own bank here, one step or upgrade.
   autoManageTech(civ);
+  // The Factory settles with the bank (v23): a civ set to
+  // auto-manage designs ships for the kinds whose need has
+  // arrived, from its best banked components.
+  autoManageFactory(civ);
   // A breakaway's own year closes the rogue lifecycle (v19):
   // steadied, joined, or decayed, read after everything else
   // in its settlement has landed.
@@ -6083,9 +6095,20 @@ function makeShip(civ, cls, fromId, toId, mission) {
   // damage home; new hulls of that class launch worn until
   // the wear is repaired away by refits over time (wear
   // itself never blocks a launch, it only thins the hull).
-  const effDur = d ? Math.max(5, Math.round(d.durability * (1 - (d.wear || 0)))) : 30;
+  let effDur = d ? Math.max(5, Math.round(d.durability * (1 - (d.wear || 0)))) : 30;
+  let effSpeed = d ? d.speed : 1;
+  // The Factory (v23): when the civ holds a design for the
+  // kind this mission flies, the Factory design is what
+  // launches: its fitted components set the hull and the
+  // speed, under the same wear rule as any rolled design.
+  const fd = factoryDesignForMission(civ, mission || cls, fromId, toId);
+  if (fd) {
+    effDur = Math.max(5, Math.round(fd.stats.durability * (1 - (fd.wear || 0))));
+    effSpeed = fd.stats.speed;
+  }
   const ship = { id: "ship" + (++shipSeq), civId: civ.id, cls, fromId, toId, t: 0,
-    speed: d ? d.speed : 1, durability: effDur, durabilityNow: effDur,
+    speed: effSpeed, durability: effDur, durabilityNow: effDur,
+    factoryDesignId: fd ? fd.id : null, factoryKind: fd ? fd.kind : null,
     mission: mission || cls, routeKey: mission === "trade" ? routeKey(fromId, toId) : null,
     planetId: null, patrolA: 0, ux: 0, uy: 0 };
   const pos = shipPos(ship);
@@ -6163,6 +6186,24 @@ function arriveShip(ship) {
     if (civ && !civ.scouted.includes(ship.toId)) {
       civ.scouted.push(ship.toId);
       drakeEvent(civ.name + " has scouted " + worldName(ship.toId) + ". Its skies and shores are charted.", false);
+      // A device-fitted scout sees further than the world it
+      // touches (v23): every uncharted world whose orbit lies
+      // within the design's detection reach is charted too.
+      const fd = ship.factoryDesignId ? factoryDesignById(civ, ship.factoryDesignId) : null;
+      const reach = deviceDetectionReach(fd);
+      if (reach > 0) {
+        const target = findWorld(ship.toId);
+        const tA = target && target.orbit ? target.orbit.a : null;
+        if (tA !== null) {
+          for (const w of planets.concat(moons)) {
+            if (!w.orbit || w.id === ship.toId || civ.scouted.includes(w.id)) continue;
+            if (Math.abs(w.orbit.a - tA) <= reach) {
+              civ.scouted.push(w.id);
+              drakeEvent(civ.name + "'s instruments chart " + worldName(w.id) + " from the neighboring lane.", false);
+            }
+          }
+        }
+      }
       persistCivs();
     }
     persistDrake();
@@ -6272,6 +6313,14 @@ function resolveColonyArrival(ship, roll) {
   const hab = habitability(targetId);
   let chance = 0.25 + hab * 0.40 + Math.min(0.20, civ.attempts * 0.04);
   if (civ.scouted.includes(targetId)) chance += 0.15;
+  // A player-built colony ship lands better (v23): its fitted
+  // hull and drive read into the same formula, a documented
+  // bonus capped at twelve points. Rolled and auto-managed
+  // designs fly the formula as it has always stood.
+  if (ship.factoryDesignId) {
+    const fd = factoryDesignById(civ, ship.factoryDesignId);
+    if (fd && fd.manual) chance += factoryColonyBonus(fd);
+  }
   chance = Math.min(0.95, chance);
   const r = roll === undefined ? drakeRng() : roll;
   if (r >= chance) {
@@ -6469,9 +6518,14 @@ function maybeLaunchConquest(civ) {
 function conquestStrengths(civ, targetId, roll) {
   const defender = civForPlanet(targetId);
   const r = roll === undefined ? 0.5 : roll;
-  const atk = securityPop(civ) * orderSecMult(civ) * Math.max(1, civ.warTier) * (0.7 + civ.fortitude / 100) * (0.9 + r * 0.2);
+  // Banked weapon tech and a player-built warship sharpen a
+  // side's strength (v23): each factor is exactly 1 until the
+  // bank or the Factory gives it something to read.
+  const atk = securityPop(civ) * orderSecMult(civ) * Math.max(1, civ.warTier) * (0.7 + civ.fortitude / 100) * (0.9 + r * 0.2)
+    * weaponDamageFactor(civ) * factoryWarFactor(civ) * deviceTargetingFactor(civ);
   let def = 0;
-  if (defender) def = securityPop(defender) * orderSecMult(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2);
+  if (defender) def = securityPop(defender) * orderSecMult(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2)
+    * weaponDamageFactor(defender) * factoryWarFactor(defender) * deviceTargetingFactor(defender);
   const recapture = !!(defender && defender.breakaway && !defender.sovereign && defender.parentCivId === civ.id);
   if (recapture) def *= BREAKAWAY_RULES.recaptureDefMult;
   return { atk, def, defender, recapture };
@@ -6928,8 +6982,10 @@ function drawDrakeSpace(layout) {
     const pos = shipPos(ship);
     // The LOD bake (v22): a designed class flies as its baked
     // sprite, silhouette, two-tone, and glow. Undesigned hulls
-    // keep the plain diamond.
-    const bake = civ ? bakeForDesign(civ, ship.cls, "lod") : null;
+    // keep the plain diamond. A Factory ship flies its own
+    // simplified bake (v23): the same design, baked small.
+    const fdShip = (civ && ship.factoryDesignId) ? factoryDesignById(civ, ship.factoryDesignId) : null;
+    const bake = civ ? (fdShip ? bakeFactoryShip(civ, fdShip, false) : bakeForDesign(civ, ship.cls, "lod")) : null;
     if (bake) { drawBakeGrid(ctx, bake, pos.x, pos.y, 1.15); continue; }
     ctx.beginPath();
     ctx.moveTo(pos.x + 5, pos.y); ctx.lineTo(pos.x, pos.y - 3.5);
@@ -7050,6 +7106,10 @@ function drakePanelHTML(planetId) {
   h += techLineHTML(planetId);
   h += "<div class='ms'>Auto-manage Tech Bank: <b>" + (techAutoEnabled(civ) ? "On" : "Off") + "</b> " +
     "<button type='button' class='feat-btn' data-autotech='" + civ.id + "'>" + (techAutoEnabled(civ) ? "Turn off" : "Turn on") + "</button></div>";
+  h += weaponSlotsHTML(civ);
+  const facAv = factoryAvailability(civ);
+  h += "<div class='ms'><button type='button' class='feat-btn' data-factory='" + planetId + "'>Open the Factory</button>" +
+    (facAv.open ? "" : " " + facAv.reason + ".") + "</div>";
   h += drakeFactorsHTML(civ);
   h += "<div class='ms'>Population " + totalPop(civ) + " - Working " + Math.round(civ.workingPct) + "% - Security " + Math.round(civ.securityPct) + "%</div>";
   h += "<div class='ms'>Compliance " + Math.round(civ.compliance) + " - Fortitude " + Math.round(civ.fortitude) + " - Resources " + Math.round(civ.resources * 100) + "%</div>";
@@ -7723,7 +7783,7 @@ function syncPlanetOpenSel(entries) {
   sel.value = "";
 }
 function renderFeatureButtons(p) {
-  const ids = ["accelBtn", "shipyardBtn", "xenoBtn", "contactBtn", "laserBtn", "workshopBtn"];
+  const ids = ["accelBtn", "shipyardBtn", "xenoBtn", "contactBtn", "laserBtn", "workshopBtn", "factoryBtn"];
   const els = {};
   for (const id of ids) { els[id] = document.getElementById(id); if (els[id]) els[id].style.display = "none"; }
   if (!p) { syncPlanetOpenSel([]); return; }
@@ -7749,6 +7809,11 @@ function renderFeatureButtons(p) {
   show("laserBtn", ((civ.laserTier || 1) >= 2 ? "Planetary Laser" : "Orbital Laser") +
     (laserArm === p.id ? ": Targeting" : "") + (lz.overheated ? " (overheated)" : "") + (lz.ok ? "" : " (needs: " + lz.reason + ")"));
   show("studioBtn", "Design Studio");
+  // The Factory (v23) stands beside the Workshop for the
+  // selected planet's civilization: open at the second world,
+  // open always in Freeplay, and named with its lock otherwise.
+  const fac = factoryAvailability(civ);
+  show("factoryBtn", "Factory" + (fac.open ? "" : " (needs: " + fac.reason + ")"));
   syncPlanetOpenSel(entries);
 }
 
@@ -9678,6 +9743,7 @@ function setMacroPlanet(id) {
   worldMult = planetWorldMult(rec.seedCount);
   persistPlanets();
   if (view === "macro") { loadScene("macro"); updateZoomUI(); }
+  if (typeof syncMacroPlanetSel === "function") syncMacroPlanetSel();
   return true;
 }
 /* Zoom-aware view entry: entering Macro from anywhere lands on the
@@ -10375,15 +10441,46 @@ function drawMacro() {
     if (shift + ww <= viewL || shift >= viewR) continue;
     ctx.save();
     ctx.translate(shift, 0);
+  // The ground mass (v23 bedrock restoration): soil skin over
+  // a BEDROCK stratum. The regression: the heightfield datum
+  // sits at H - 6 while the default profile's offsets run
+  // positive across most of the world (up to +21, and +14 at
+  // the opening view), so the physical surface line sits
+  // BELOW the stage's bottom edge across long stretches, and
+  // the only fill was a 50 percent tint wash over the sky:
+  // the floor read as nothing at all. Physics still reads
+  // groundY exactly as before; only the DRAWN surface is
+  // capped, in camera space, so at least 34 screen px of
+  // ground always shows: a 10 px soil skin in the planet's
+  // tint, then opaque bedrock with strata banding to the
+  // bottom of the world, capped by a pale caprock line.
+  const camS = camOf("macro").scale;
+  const wyMax = H / 2 - macroPanY + (H / 2) / camS;
+  const capY = wyMax - 34 / camS;
+  const bottomY = Math.max(H, wyMax) + 60;
+  const surfY = x => Math.min(groundY(x), capY);
+  const bedrockCol = hexLerp(tint.ground, "#0c0a09", 0.7);
   ctx.beginPath();
-  ctx.moveTo(0, groundY(0));
-  for (let x = 8; x <= ww; x += 8) ctx.lineTo(x, groundY(x));
-  ctx.lineTo(ww, H); ctx.lineTo(0, H); ctx.closePath();
+  ctx.moveTo(0, surfY(0));
+  for (let x = 8; x <= ww; x += 8) ctx.lineTo(x, surfY(x));
+  ctx.lineTo(ww, bottomY); ctx.lineTo(0, bottomY); ctx.closePath();
   ctx.fillStyle = tint.ground; ctx.globalAlpha = 0.5; ctx.fill(); ctx.globalAlpha = 1;
-  ctx.strokeStyle = tint.ground; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(0, groundY(0));
-  for (let x = 8; x <= ww; x += 8) ctx.lineTo(x, groundY(x));
+  ctx.beginPath();
+  ctx.moveTo(0, surfY(0) + 10);
+  for (let x = 8; x <= ww; x += 8) ctx.lineTo(x, surfY(x) + 10);
+  ctx.lineTo(ww, bottomY); ctx.lineTo(0, bottomY); ctx.closePath();
+  ctx.fillStyle = bedrockCol; ctx.fill();
+  for (const [off, style, lw] of [[19, "rgba(0,0,0,0.4)", 3], [26, "rgba(255,255,255,0.07)", 2], [31, "rgba(0,0,0,0.3)", 2]]) {
+    ctx.strokeStyle = style; ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.moveTo(0, surfY(0) + off);
+    for (let x = 8; x <= ww; x += 8) ctx.lineTo(x, surfY(x) + off);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = hexLerp(tint.ground, "#e8e2d6", 0.2); ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(0, surfY(0));
+  for (let x = 8; x <= ww; x += 8) ctx.lineTo(x, surfY(x));
   ctx.stroke();
+  ctx.lineWidth = 1;
   // Climate tags at the top of each zone, with Labels on (v10).
   if (ui.labels.checked && terrain.climates && terrain.climates.length === CLIMATE_ZONES) {
     ctx.font = "10px Inter,sans-serif"; ctx.textAlign = "center";
@@ -10955,9 +11052,8 @@ function loop(t) {
       stats.collisions + " collisions - " + stats.annihilations + " annihilations";
     else if (view === "molecular") ui.hud.textContent = atoms.length + " atoms - " + bonds.length + " bonds - " +
       life.moleculesBuilt + " molecules built - " + Math.round(fps) + " fps";
-    else if (view === "cellular") { const pc = playerCell(); ui.hud.textContent = cells.length + " cells - " + cellFood.length + " food - " +
-      (pc ? "your cell: mass " + Math.round(pc.mass) + ", " + cellMeta.evo + " evolution pts - " : "") +
-      Math.round(fps) + " fps"; }
+    else if (view === "cellular") { ui.hud.textContent = cells.length + " cells - " + cellFood.length + " food - " +
+      cellMeta.evo + " evolution pts in the pool - " + Math.round(fps) + " fps"; }
     else if (view === "macro") ui.hud.textContent = bodies.length + " bodies - " + trees.length + " trees - " + creatures.length + " creatures - " +
       "wind " + (windSpeedOf(weather) < 0.08 ? "calm" : (windDirXOf(weather) >= 0 ? "→" : "←")) + " " + windStrengthWord(weather).toLowerCase() + " - " +
       life.bodiesBroken + " broken - " + Math.round(fps) + " fps";
@@ -11695,6 +11791,37 @@ function applyStripMatrix() {
   // where Clear used to fall through and clear Macro's world.
   if (ui.grpClear) ui.grpClear.style.display = STRIP_CLEAR_VIEWS.includes(view) ? "" : "none";
   if (ui.worldMoreBtn) ui.worldMoreBtn.textContent = worldMoreOpen ? "Fewer world settings" : "World settings";
+  syncMacroPlanetSel();
+}
+/* The Macro planet selector (v23): when the system holds more
+   than one world, Macro's World row offers a Planet dropdown:
+   every planet by name, moons as their own entries under their
+   planet ("moon of X"). Choosing one swaps the Macro scene to
+   that world's own surface through setMacroPlanet, so each
+   scene is preserved exactly as left, and the Ecosphere card
+   and Lock-In follow (they read the current macro planet).
+   With exactly one world there is nothing to choose and the
+   dropdown does not render. Arriving in Macro from Planetary
+   already lands on the selected planet (goToView), and this
+   sync keeps the dropdown honest about where you are. */
+function macroPlanetOptions() {
+  const out = [];
+  for (const p of planets) {
+    out.push({ id: p.id, label: p.name });
+    for (const m of moonsOf(p.id)) out.push({ id: m.id, label: m.name + " (moon of " + p.name + ")" });
+  }
+  return out;
+}
+function syncMacroPlanetSel() {
+  const grp = ui.grpPlanet, sel = ui.macroPlanetSel;
+  if (!grp || !sel) return;
+  const opts = macroPlanetOptions();
+  const show = view === "macro" && opts.length > 1;
+  grp.style.display = show ? "" : "none";
+  if (show) {
+    sel.innerHTML = opts.map(o => "<option value='" + o.id + "'>" + o.label + "</option>").join("");
+    sel.value = currentMacroPlanetId;
+  }
 }
 /* The header's mode tag: the mode and, in Story, the phase
    you are in. Points never ride the header; they live in
@@ -11727,7 +11854,7 @@ function updateToolReadout() {
     line = "Gust: reach " + r + ". Click to push the air; the wind takes light bodies and leaves heavy ones.";
   } else if (tool === "remove") {
     line = view === "planetary" ? "Remove: refuses civilization home worlds."
-      : view === "cellular" ? "Remove: refuses your own cell."
+      : view === "cellular" ? "Remove: refuses the cell you are riding."
       : view === "macro" ? "Remove: reach " + r + ". Refuses sentient beings."
       : "Remove: reach " + r + ". Click a body to take it out of the world.";
   } else if (tool === "raiseland") {
@@ -11773,6 +11900,9 @@ ui.viewSel.addEventListener("change", () => {
   // simply open, Atomic included. The v11 discovery gate binds
   // Story only, where the phases own the views (the branch above).
   if (typeof goToView === "function") goToView(ui.viewSel.value); else switchView(ui.viewSel.value);
+});
+if (ui.macroPlanetSel) ui.macroPlanetSel.addEventListener("change", () => {
+  if (ui.macroPlanetSel.value) setMacroPlanet(ui.macroPlanetSel.value);
 });
 /* Zoom bar wiring: the slider is the same ladder as the dropdown.
    Sliding to Macro from Planetary lands on the selected planet's
@@ -12649,13 +12779,13 @@ function updateStoryCard() {
   else if (story.phase === 2) g.innerHTML = "Build a stable atom: a nucleus of protons and neutrons, with 2 or more electrons in orbit range.<br>Stability: " + Math.min(storyAtomTimer, 3).toFixed(1) + "s / 3s" + (story.atomName ? "<br>First atom held: " + story.atomName : "");
   else if (story.phase === 3) g.innerHTML = "Build: H2O (" + f(b.water) + "/1), then CO2 (" + f(b.co2) + "/1)." + (b.water ? "<br>Nitrogen is unlocked in the bank." : "");
   else if (story.phase === 4 && !(story.cellular && story.cellular.complete)) {
-    const pc = typeof playerCell === "function" ? playerCell() : null;
-    const evolved = pc ? cellOrgTotal(pc) - 1 : 0;
-    g.innerHTML = "Cellular: before the world, the cell. Wake, eat, grow, become many.<br>" +
-      "Mass: " + (pc ? Math.round(pc.mass) : 0) + " - Organelles evolved: " + Math.min(Math.max(0, evolved), 2) + "/2 - Daughters bound: " +
-      (pc ? (pc.colony || 0) : 0) + "/" + CELL_RULES.colonyNeed +
-      ".<br>Press and hold on the water to swim. Eat plant matter and protein to grow; every stretch of growth banks evolution points, and the Cell Editor (in the controls) spends them. Divide at mass " + CELL_RULES.divideMass +
-      " and your daughters stay bound: at " + CELL_RULES.colonyNeed + " bound, the colony specializes, and the organism emerges onto the land.";
+    const best = cells.reduce((m, c) => ((c.colony || 0) > (m ? (m.colony || 0) : -1) ? c : m), null);
+    const evolved = best ? cellOrgTotal(best) : 0;
+    g.innerHTML = "Cellular: before the world, the cell. The water wakes, eats, grows, becomes many.<br>" +
+      "Strongest colony: mass " + (best ? Math.round(best.mass) : 0) + " - Organelles evolved: " + Math.min(evolved, 2) + "/2 - Daughters bound: " +
+      (best ? (best.colony || 0) : 0) + "/" + CELL_RULES.colonyNeed +
+      ".<br>Click a cell to mark it; possess it to swim it yourself. Cells eat plant matter and protein to grow; every stretch of growth, by any cell, banks evolution points in the shared pool, and the Cell Creator (in the controls) spends them when a designed build is released into the water. Divide at mass " + CELL_RULES.divideMass +
+      " and the daughters stay bound: at " + CELL_RULES.colonyNeed + " bound, the colony specializes, and the organism emerges onto the land.";
   }
   else if (story.phase === 4) g.innerHTML = "Shape a world: bodies " + Math.min(storyWorldInfo.bodies, 25) + "/25, tallest standing stack " + Math.min(storyWorldInfo.stack, 4) + "/4, held " + Math.min(storyWorldTimer, 3).toFixed(1) + "s / 3s.";
   else if (story.phase === 5) {
@@ -13150,7 +13280,23 @@ const WORKSHOP_ITEMS = {
   circuit:     { name: "Circuit",       tier: { stage: 4 }, r: 9,  mass: 0.5, color: "#5ad6c2", dur: 35 },
   servo:       { name: "Servo",         tier: { stage: 4 }, r: 10, mass: 1.3, color: "#d68ab0", dur: 65 },
   starmetal:   { name: "Starmetal",     tier: { stage: 5 }, r: 10, mass: 2.4, color: "#f2e6b8", dur: 120, base: 130 },
-  conduit:     { name: "Plasma Conduit", tier: { stage: 5 }, r: 9, mass: 0.9, color: "#b06ae8", dur: 60 }
+  conduit:     { name: "Plasma Conduit", tier: { stage: 5 }, r: 9, mass: 0.9, color: "#b06ae8", dur: 60 },
+  // Weapon stock (v23): enters the toolbox only for a founded
+  // civilization at Weapons of War tier 1 or better. dmg is a
+  // part's volley damage at the range; pierce is its weight
+  // against the range drone's plating.
+  wproj:       { name: "Projectile Mount", tier: { war: 1 }, r: 10, mass: 1.6, color: "#e86a5a", dur: 60, dmg: 14 },
+  wbeam:       { name: "Beam Emitter",     tier: { war: 1 }, r: 9,  mass: 1.1, color: "#7fe7ff", dur: 45, dmg: 11 },
+  wtip:        { name: "Piercing Tip",     tier: { war: 1 }, r: 8,  mass: 1.9, color: "#ffd166", dur: 80, dmg: 9, pierce: 2 },
+  // Device stock (v23): functional apparatus, not mechanism
+  // and not power source. Enters the toolbox once the civ has
+  // banked Power (electric literacy, TL4): a device without
+  // power is a sculpture. aperture is the Sensor Eye's
+  // detection strength; gain and lattice feed the function
+  // test's amplification and noise rejection.
+  sensor:      { name: "Sensor Eye",   tier: { device: true }, r: 9,  mass: 0.8, color: "#8affc1", dur: 40, aperture: 1 },
+  sigcoil:     { name: "Signal Coil",  tier: { device: true }, r: 10, mass: 1.0, color: "#ffb35a", dur: 45, gain: 0.5 },
+  lattice:     { name: "Logic Lattice", tier: { device: true }, r: 10, mass: 1.2, color: "#b8a2ff", dur: 55, lattice: 0.4 }
 };
 const TECH_RULES = {
   linkReach: 16,           // parts bind when their edges come this close
@@ -13171,7 +13317,7 @@ const TECH_RULES = {
 const WS_FLOOR = 470, WS_W = 900;
 
 function freshTech() {
-  return { level: 0, badges: {}, bank: {}, autoManage: null, autoMark: -1 };
+  return { level: 0, badges: {}, bank: {}, custom: [], customSeq: 0, autoManage: null, autoMark: -1 };
 }
 function techOf(state) {
   if (!state) return null;
@@ -13188,8 +13334,19 @@ function techForPlanet(planetId) {
 }
 function techScoreOf(tech) {
   if (!tech || !tech.bank) return 0;
+  ensureTechShape(tech);
   let s = 0;
   for (const id of Object.keys(tech.bank)) s += tech.bank[id].score || 0;
+  // Custom tech (v23): only the single best custom artifact per
+  // tag counts, at its novelty-counted score. Banking ten
+  // variants of one gadget buys the best one's worth, once.
+  const bestByTag = {};
+  for (const art of tech.custom) {
+    const tag = artifactTag(art);
+    const counted = art.countedScore || 0;
+    if (bestByTag[tag] === undefined || counted > bestByTag[tag]) bestByTag[tag] = counted;
+  }
+  for (const tag of Object.keys(bestByTag)) s += bestByTag[tag];
   return Math.round(s);
 }
 function techStepBanked(tech, stepId) { return !!(tech && tech.bank && tech.bank[stepId]); }
@@ -13266,11 +13423,13 @@ function bankIntoTech(tech, planetId, stepId, result, opts) {
     builtRev: rev, manual: !!opts.manual };
   const lineage = prev ? prev.lineage.concat([entry]) : [entry];
   const isBest = !prev || entry.score > prev.score;
-  const art = { stepId, name: def.name,
+  const art = { stepId, name: def.name, tag: QUESTLINE_TAGS[stepId] || "structure",
     score: isBest ? entry.score : prev.score,
     durability: isBest ? entry.durability : prev.durability,
     materials: isBest ? entry.materials : prev.materials,
     assembly: isBest ? (result.assembly || null) : prev.assembly,
+    components: isBest ? ((result.assembly && result.assembly.components) || [])
+                       : (prev.components || []),
     version: entry.version, lineage,
     builtRev: isBest ? rev : prev.builtRev,
     manual: isBest ? !!opts.manual : prev.manual,
@@ -13708,6 +13867,17 @@ function autoBankStep(target, stepId) {
 }
 /* Once per settlement, a civ set to auto-manage works its own
    bank: the next unbanked step, or one honest upgrade. */
+/* The auto yard's standard listener (v23): the fixed device
+   assembly an auto-managed civ banks once it flies a colony
+   and knows war, under the same fingerprint and per-tag-best
+   rules as any player custom. Sensor Eyes at the corners, a
+   Signal Coil and a Logic Lattice amidships, a linked cell
+   feeding the whole apparatus. */
+const AUTO_DEVICE_ASM = { parts: [
+  { item: "sensor", x: -26, y: -26 }, { item: "sensor", x: 26, y: -26 },
+  { item: "sigcoil", x: 0, y: 0 }, { item: "lattice", x: 0, y: 24 },
+  { item: "cell", x: -24, y: 22 }, { item: "stone", x: 26, y: 26 }, { item: "stone", x: -26, y: 0 }
+], links: [] };
 function autoManageTech(civ) {
   if (!civ || civ.extinct || !civ.tech) return null;
   if (!techAutoEnabled(civ)) return null;
@@ -13734,6 +13904,15 @@ function autoManageTech(civ) {
       { manual: false });
     if (art) { tech.autoMark = civ.settleCount || 0; persistCivs(); }
     return art;
+  }
+  // Devices (v23): an expeditionary auto-managed civ (a
+  // colony flying, Weapons of War tier 1) banks the standard
+  // listener under the same fingerprint and per-tag-best
+  // rules as any custom. The gate keeps quiet civs' tech
+  // lines exactly as they were before devices existed.
+  if (tech.bank && tech.bank.power && (civ.colonies || []).length >= 1 && (civ.warTier || 0) >= 1) {
+    const out = bankCustomTech(civ.homePlanetId, "Standard Listener", "device", AUTO_DEVICE_ASM, { auto: true });
+    if (out && out.ok) { tech.autoMark = civ.settleCount || 0; persistCivs(); return out.artifact; }
   }
   return null;
 }
@@ -13786,7 +13965,11 @@ function workshopToolbox(planetId) {
   const stage = civ ? civ.stage : 0;
   return Object.keys(WORKSHOP_ITEMS).filter(id => {
     const t = WORKSHOP_ITEMS[id].tier;
-    return t.level ? tech.level >= t.level : stage >= t.stage;
+    if (t.level) return tech.level >= t.level;
+    if (t.stage) return stage >= t.stage;
+    if (t.war) return !!civ && (civ.warTier || 0) >= t.war;
+    if (t.device) return !!(tech.bank && tech.bank.power);
+    return false;
   });
 }
 function nextWorkshopStep(planetId) {
@@ -13800,7 +13983,12 @@ function enterWorkshop(planetId) {
   const tech = techForPlanet(planetId);
   if (!tech || tech.level < 1) { showToast("The Workshop opens when the species turns Curious: one revolution survived."); return; }
   wsSession = { planetId, parts: [], selected: null, drag: -1, stepId: nextWorkshopStep(planetId),
-    result: null, testT: 0, message: "Choose stock from the toolbox, click the bench to place it, drag pieces to arrange them. Pieces that touch, bind." };
+    result: null, testT: 0, message: "Choose stock from the toolbox, click the bench to place it, drag pieces to arrange them. Pieces that touch, bind.",
+    // Import and custom tech (v23): imported sub-assemblies
+    // ride as locked groups on the bench; the custom test
+    // judges the bench by a chosen tag, not a questline step.
+    groups: [], dragGrp: -1, dragLX: 0, dragLY: 0, restoredComponents: [],
+    customTag: "engine", customResult: null, customId: null };
   view = "workshop";
   const ov = document.getElementById("workshopOverlay");
   if (ov) ov.classList.add("open");
@@ -13815,12 +14003,25 @@ function exitWorkshop() {
 }
 function wsSnapshot() {
   if (!wsSession) return { parts: [] };
-  return { parts: wsSession.parts.map(p => ({ item: p.item, x: Math.round(p.x), y: Math.round(p.y) })) };
+  const snap = { parts: wsSession.parts.map(p => ({ item: p.item, x: Math.round(p.x), y: Math.round(p.y) })) };
+  // Imported components (v23): the snapshot records which
+  // banked artifacts stand on the bench as sub-assemblies, so
+  // a banked build remembers what it is made of.
+  const comps = [];
+  for (const g of wsSession.groups || []) {
+    if (g.idxs.some(i => wsSession.parts[i]) && !comps.includes(g.key)) comps.push(g.key);
+  }
+  // A build pulled back from the bank keeps the components it
+  // was banked with, even though they return as loose parts.
+  for (const k of wsSession.restoredComponents || []) if (!comps.includes(k)) comps.push(k);
+  if (comps.length) snap.components = comps;
+  return snap;
 }
 function runWorkshopTest() {
   if (!wsSession) return null;
   const res = evalTechStep(wsSession.stepId, wsSnapshot());
   wsSession.result = res;
+  wsSession.customResult = null;
   wsSession.testT = 2.5;
   if (wsSession.stepId === "wheel" && res.pass) for (const p of wsSession.parts) p.vx = 95;
   if (wsSession.stepId === "engine") wsSession.testT = 2.5;
@@ -13850,6 +14051,8 @@ function loadBankedIntoWorkshop() {
   if (!art || !art.assembly) { wsSession.message = "Nothing banked for this step yet."; renderWorkshopPanel(); return; }
   wsSession.parts = art.assembly.parts.map(p => ({ item: p.item, x: p.x, y: p.y, vx: 0, vy: 0 }));
   wsSession.result = null;
+  wsSession.groups = []; wsSession.customId = null; wsSession.customResult = null;
+  wsSession.restoredComponents = (art.components || []).slice();
   wsSession.message = art.name + " version " + art.version + " is back on the bench. Upgrade it, test it, bank it: a worse test never lowers the banked best.";
   renderWorkshopPanel();
 }
@@ -13911,24 +14114,47 @@ function workshopPointerDown(p) {
     const d = Math.hypot(part.x - p.x, part.y - p.y);
     if (d <= WORKSHOP_ITEMS[part.item].r + 8 && d < bd) { bd = d; best = i; }
   });
-  if (best >= 0) { wsSession.drag = best; return; }
+  if (best >= 0) {
+    wsSession.drag = best;
+    // An imported sub-assembly (v23) drags as one locked
+    // piece: the hand takes the whole component with it.
+    const gp = wsSession.parts[best].grp;
+    wsSession.dragGrp = (typeof gp === "number" && gp >= 0) ? gp : -1;
+    wsSession.dragLX = p.x; wsSession.dragLY = p.y;
+    return;
+  }
   if (wsSession.selected) {
     const it = WORKSHOP_ITEMS[wsSession.selected];
     wsSession.parts.push({ item: wsSession.selected, x: Math.min(Math.max(p.x, it.r), WS_W - it.r),
       y: Math.min(Math.max(p.y, it.r), WS_FLOOR - it.r), vx: 0, vy: 0 });
     wsSession.result = null;
+    wsSession.customResult = null;
   }
 }
 function workshopPointerMove(p) {
   if (!wsSession || wsSession.drag < 0) return;
   const part = wsSession.parts[wsSession.drag];
   if (!part) return;
+  if (wsSession.dragGrp >= 0) {
+    // Locked sub-assembly (v23): every part of the group moves
+    // by the hand's delta, keeping the shape it was banked in.
+    const dx = p.x - wsSession.dragLX, dy = p.y - wsSession.dragLY;
+    wsSession.dragLX = p.x; wsSession.dragLY = p.y;
+    for (const q of wsSession.parts) {
+      if (q.grp !== wsSession.dragGrp) continue;
+      const it = WORKSHOP_ITEMS[q.item];
+      q.x = Math.min(Math.max(q.x + dx, it.r), WS_W - it.r);
+      q.y = Math.min(Math.max(q.y + dy, it.r), WS_FLOOR - it.r);
+      q.vx = 0; q.vy = 0;
+    }
+    return;
+  }
   const it = WORKSHOP_ITEMS[part.item];
   part.x = Math.min(Math.max(p.x, it.r), WS_W - it.r);
   part.y = Math.min(Math.max(p.y, it.r), WS_FLOOR - it.r);
   part.vx = 0; part.vy = 0;
 }
-function workshopPointerUp() { if (wsSession) wsSession.drag = -1; }
+function workshopPointerUp() { if (wsSession) { wsSession.drag = -1; wsSession.dragGrp = -1; } }
 function renderWorkshopPanel() {
   const ov = document.getElementById("workshopOverlay");
   if (!ov || !wsSession) return;
@@ -13943,7 +14169,7 @@ function renderWorkshopPanel() {
     "<br>Cov'Tech Bank: " + (TECH_STEPS.filter(s => techStepBanked(tech, s.id)).map(s => s.name + " (" + tech.bank[s.id].score + ")").join(" - ") || "empty") +
     "<br>Life Support is judged as a scored checklist: enclosure, green life, water, and the air they make. Everything else is judged by simulation on this bench.";
   const sel = document.getElementById("wsStep");
-  if (sel) {
+  if (sel && sel.appendChild) {
     const cur = wsSession.stepId;
     sel.innerHTML = "";
     for (const s of TECH_STEPS) {
@@ -13961,7 +14187,7 @@ function renderWorkshopPanel() {
     if (blurb && def) blurb.textContent = def.blurb;
   }
   const grid = document.getElementById("wsToolbox");
-  if (grid) {
+  if (grid && grid.appendChild) {
     grid.innerHTML = "";
     for (const id of workshopToolbox(wsSession.planetId)) {
       const it = WORKSHOP_ITEMS[id];
@@ -13977,6 +14203,9 @@ function renderWorkshopPanel() {
   if (msg) msg.textContent = wsSession.message || "";
   const bankBtn = document.getElementById("wsBank");
   if (bankBtn) bankBtn.disabled = !(wsSession.result && wsSession.result.pass && wsSession.result.stepId === wsSession.stepId);
+  const cBankBtn = document.getElementById("wsCustomBank");
+  if (cBankBtn) cBankBtn.disabled = !(wsSession.customResult && wsSession.customResult.pass);
+  renderBankBlock();
 }
 /* Workshop wiring: the planet-info button, the overlay's own
    controls, and delegated clicks from the panels. */
@@ -13988,6 +14217,8 @@ wireFeatureButton("wsLoad", () => loadBankedIntoWorkshop());
 wireFeatureButton("wsClear", () => {
   if (!wsSession) return;
   wsSession.parts = []; wsSession.result = null;
+  wsSession.groups = []; wsSession.customId = null; wsSession.customResult = null;
+  wsSession.restoredComponents = [];
   wsSession.message = "The bench is swept clean.";
   renderWorkshopPanel();
 });
@@ -14014,6 +14245,1122 @@ document.addEventListener("click", e => {
       renderDrakePanel();
     }
   }
+});
+
+/* ================= Tags, Custom Tech, Weapon Tech, and the Factory (v23) =================
+   The Cov'Tech Bank grows from a questline shelf into a
+   working portfolio, and the Workshop grows a sibling.
+
+   TAGS. Every artifact in the bank carries ONE primary tag
+   from Hayden's set: analog, engine, electric, hull,
+   structure, storage, weapon. The questline arrives
+   pre-tagged (the Wheel is analog, the Engine is engine,
+   Power is electric, the Pressure Hull is hull, and Life
+   Support is analog: its plant, water, and checklist
+   assembly is a mechanism, not a circuit). The bank panel
+   groups and filters by tag, and the Factory reads the bank
+   by tag: a ship is fitted from tagged artifacts or it is
+   not fitted at all.
+
+   CUSTOM TECH. A player can bank a non-questline build under
+   a name of their choosing and a tag of their choosing, and
+   the tag's evaluator scores it: the fan test for engine,
+   the charge test for electric, the pressure ring for hull,
+   a wheel-family rotation-under-load test for analog, a span
+   load test for structure, a sealed-capacity test for
+   storage, and the range for weapon. Three safeguards keep
+   the bank honest. A structural FINGERPRINT (parts multiset,
+   link topology, placed shape) means a copy, or a near-copy
+   within the documented tolerance of the same parts bound
+   the same way, banks at zero with the reason captioned.
+   PER-TAG BEST means only the strongest custom in each tag
+   counts toward Tech Score. NOVELTY ACCOUNTING means an
+   integrated build, one containing imported components,
+   counts only its measured excess over half the combined
+   counted worth of those components: integration is rewarded
+   exactly where it is real.
+
+   WEAPON TECH. At Weapons of War tier 1 the weapon tag
+   unlocks: weapon stock enters the toolbox, a test range
+   scores weapon builds, and the best banked weapon feeds
+   the civilization's war strength by a documented factor.
+   The bank shows one weapon slot per war tier.
+
+   THE FACTORY. At a civilization's second world (in
+   Freeplay, for any founded civilization, per the no-walls
+   rule) the Factory opens beside the Workshop. There the
+   banked tech becomes ships: ten kinds across civilian,
+   trade, and security families, each gated in Story by the
+   need that calls for it, each assembled from tagged
+   components and validated before it flies: power budget,
+   thrust against hull mass, one weapon hardpoint. A valid
+   ship joins the design roster beside the rolled classes,
+   and the civilization's systems prefer the player's design
+   for its kind: colony ships land better, player haulers
+   pay a quality factor on their routes, player warships
+   sharpen the strength helpers and stand in the battle
+   line. Auto-managed civilizations design their own ships
+   from their best components at a documented discount, and
+   only when a kind's need has genuinely arrived. */
+
+const TECH_TAGS = ["analog", "engine", "electric", "hull", "structure", "storage", "weapon", "device"];
+const QUESTLINE_TAGS = { wheel: "analog", engine: "engine", power: "electric", hull: "hull", "life-support": "analog" };
+/* Novelty accounting (v23): an integrated build counts its
+   measured score minus this fraction of the combined counted
+   worth of the components it imports. Half: proven work is
+   worth something standing inside a new build, and only the
+   excess above it is new. */
+const NOVELTY_FACTOR = 0.5;
+
+/* Migration and shape: banks saved before tags wake with
+   their questline defaults; a legacy custom with no tag
+   reads as structure, the plainest thing a build can be. */
+function ensureTechShape(tech) {
+  if (!tech) return tech;
+  if (!tech.bank) tech.bank = {};
+  if (!Array.isArray(tech.custom)) tech.custom = [];
+  if (typeof tech.customSeq !== "number") tech.customSeq = tech.custom.length;
+  for (const id of Object.keys(tech.bank)) {
+    const art = tech.bank[id];
+    if (art && !art.tag) art.tag = QUESTLINE_TAGS[id] || "structure";
+  }
+  for (const art of tech.custom) if (art && !art.tag) art.tag = "structure";
+  return tech;
+}
+function artifactTag(art) {
+  if (!art) return "structure";
+  return art.tag || (art.stepId ? (QUESTLINE_TAGS[art.stepId] || "structure") : "structure");
+}
+/* What an artifact contributes where scores are counted: a
+   questline artifact counts its banked score; a custom
+   counts its novelty-counted score. */
+function artifactCountedScore(art) {
+  if (!art) return 0;
+  return art.custom ? (art.countedScore || 0) : (art.score || 0);
+}
+/* The whole bank as one list: questline entries keyed by
+   step, customs keyed by their own ids. Import, the Factory,
+   and the safeguards all read the bank through here. */
+function bankEntries(tech) {
+  if (!tech) return [];
+  ensureTechShape(tech);
+  const out = [];
+  for (const id of Object.keys(tech.bank)) out.push({ key: id, art: tech.bank[id], questline: true });
+  for (const art of tech.custom) out.push({ key: art.id, art, questline: false });
+  return out;
+}
+function findBankEntry(tech, key) {
+  if (!tech || !key) return null;
+  return bankEntries(tech).find(e => e.key === key) || null;
+}
+function findBankArtifact(tech, key) {
+  const e = findBankEntry(tech, key);
+  return e ? e.art : null;
+}
+
+/* ---------- Fingerprints ---------- */
+/* A design's substance, in three readings: the exact placed
+   fingerprint (parts on an 8-unit grid around their own
+   centroid), the parts multiset, and the link topology read
+   as a multiset of bound item pairs. Two designs match in
+   substance when their fingerprints are equal, or, the
+   documented near-match tolerance, when the parts multiset
+   and the link multiset are both identical: the same parts,
+   bound the same way, placed a little differently is the
+   same design wearing a new coat. */
+function assemblySignature(asm) {
+  const parts = (asm && asm.parts) || [];
+  const counts = {};
+  for (const p of parts) counts[p.item] = (counts[p.item] || 0) + 1;
+  const partsKey = Object.keys(counts).sort().map(k => k + "x" + counts[k]).join("+");
+  const links = wsLinks(parts);
+  const pairCounts = {};
+  for (const l of links) {
+    const a = parts[l.a].item, b = parts[l.b].item;
+    const key = a < b ? a + "|" + b : b + "|" + a;
+    pairCounts[key] = (pairCounts[key] || 0) + 1;
+  }
+  const linksKey = Object.keys(pairCounts).sort().map(k => k + "x" + pairCounts[k]).join("+");
+  let cx = 0, cy = 0;
+  for (const p of parts) { cx += p.x; cy += p.y; }
+  cx = parts.length ? cx / parts.length : 0;
+  cy = parts.length ? cy / parts.length : 0;
+  const placed = parts.map(p => p.item + "@" + Math.round((p.x - cx) / 8) + "," + Math.round((p.y - cy) / 8)).sort().join("+");
+  return { fp: placed, partsKey, linksKey };
+}
+function signatureMatches(a, b) {
+  if (!a || !b || !a.partsKey) return false;
+  if (a.fp === b.fp) return true;
+  return a.partsKey === b.partsKey && a.linksKey === b.linksKey;
+}
+
+/* ---------- The custom evaluators ----------
+   One judge per tag. The questline judges are reused where
+   the tag IS the questline's trade (engine, electric, hull);
+   the rest are new rigs in the same spirit: function checked
+   by simulation, never shape-matching against a template. */
+
+/* Analog: a mechanism in the wheel family. Mixed materials
+   are welcome here (a mechanism is not a wheel), but it must
+   turn: round enough, bound as one piece, and proven by a
+   roll across the bench under load. */
+function evalAnalogAssembly(asm) {
+  const parts = (asm && asm.parts) || [];
+  const fail = (reason, extra) => Object.assign({ pass: false, stepId: "custom:analog", score: 0, reason }, extra || {});
+  if (parts.length < 5) return fail("A mechanism wants at least five pieces bound as one.");
+  const links = wsLinks(parts);
+  const comps = wsComponents(parts, links).sort((a, b) => b.length - a.length);
+  const ring = comps[0];
+  if (!ring || ring.length < 5) return fail("The pieces do not hold together as one piece. Build closer, or bind with vine.");
+  const c = wsCentroid(parts, ring);
+  let hub = ring[0], hd = Infinity;
+  for (const i of ring) { const d = Math.hypot(parts[i].x - c.x, parts[i].y - c.y); if (d < hd) { hd = d; hub = i; } }
+  const rim = ring.filter(i => i !== hub);
+  if (rim.length < 4) return fail("A hub and at least four pieces around it make a mechanism.");
+  const radii = rim.map(i => Math.hypot(parts[i].x - c.x, parts[i].y - c.y));
+  const mean = radii.reduce((s, v) => s + v, 0) / radii.length;
+  if (mean < 16) return fail("Too small to turn anywhere worth going.");
+  const sd = Math.sqrt(radii.reduce((s, v) => s + (v - mean) * (v - mean), 0) / radii.length);
+  const roundness = Math.max(0, 1 - sd / mean);
+  if (roundness < 0.45)
+    return fail("It would wobble, not turn: roundness " + roundness.toFixed(2) + " against the 0.45 line.", { roundness });
+  const sim = parts.map(p => ({ item: p.item, x: p.x, y: p.y, vx: 0, vy: 0 }));
+  const simLinks = wsLinks(sim);
+  let lowest = 0;
+  for (const i of ring) lowest = Math.max(lowest, sim[i].y + WORKSHOP_ITEMS[sim[i].item].r);
+  const dy = (WS_FLOOR - 1) - lowest;
+  let minX = Infinity;
+  for (const i of ring) minX = Math.min(minX, sim[i].x);
+  const dx = 130 - minX;
+  for (const i of ring) { sim[i].x += dx; sim[i].y += dy; sim[i].vx = 120; }
+  const startC = wsCentroid(sim, ring);
+  // The load: a steady extra weight pressing the ring down as
+  // it turns, on top of the bench's own gravity.
+  for (let s = 0; s < 120; s++) {
+    for (const i of ring) sim[i].vy += 5;
+    wsStepParts(sim, simLinks, 1 / 30);
+  }
+  const endC = wsCentroid(sim, ring);
+  const distance = Math.max(0, endC.x - startC.x);
+  const ringLinks = simLinks.filter(l => ring.includes(l.a) && ring.includes(l.b));
+  const retention = wsLinkRetention(sim, ringLinks);
+  if (distance < 80 || retention < 0.5)
+    return fail("Under load it stalls or sheds pieces " + Math.round(distance) + " units in. Bind it tighter.", { roundness, distance, retention });
+  const score = Math.round(35 + roundness * 45 + retention * 30);
+  return { pass: true, stepId: "custom:analog", score, roundness, distance, retention,
+    durability: assemblyDurability(ring.map(i => parts[i])), materials: assemblyMaterials(parts),
+    reason: "It turns under load for " + Math.round(distance) + " units and holds its shape. The mechanism scores " + score + "." };
+}
+
+/* Structure: a span under weight. The bench settles the
+   build, stones are laid across its top, and the rig reads
+   how far the frame sags and how many of its bonds hold. */
+function evalStructureAssembly(asm) {
+  const parts = (asm && asm.parts) || [];
+  const fail = (reason, extra) => Object.assign({ pass: false, stepId: "custom:structure", score: 0, reason }, extra || {});
+  if (parts.length < 4) return fail("A structure wants at least four pieces bound as one.");
+  const links = wsLinks(parts);
+  const comps = wsComponents(parts, links).sort((a, b) => b.length - a.length);
+  const comp = comps[0];
+  if (!comp || comp.length < 4) return fail("The pieces do not hold together as one piece.");
+  const sim = parts.map(p => ({ item: p.item, x: p.x, y: p.y, vx: 0, vy: 0 }));
+  const simLinks = wsLinks(sim);
+  for (let s = 0; s < 45; s++) wsStepParts(sim, simLinks, 1 / 30);
+  const cy0 = wsCentroid(sim, comp).y;
+  let topY = Infinity, minX = Infinity, maxX = -Infinity;
+  for (const i of comp) {
+    topY = Math.min(topY, sim[i].y - WORKSHOP_ITEMS[sim[i].item].r);
+    minX = Math.min(minX, sim[i].x); maxX = Math.max(maxX, sim[i].x);
+  }
+  const nLoad = Math.max(2, Math.round(comp.length / 3));
+  const loads = [];
+  for (let k = 0; k < nLoad; k++) {
+    const lx = nLoad === 1 ? (minX + maxX) / 2 : minX + (maxX - minX) * (k / (nLoad - 1));
+    loads.push({ item: "stone", x: Math.round(lx), y: Math.round(topY - 26 - k * 4), vx: 0, vy: 0 });
+  }
+  const all = sim.concat(loads);
+  const allLinks = wsLinks(all);
+  for (let s = 0; s < 90; s++) wsStepParts(all, allLinks, 1 / 30);
+  const cy1 = wsCentroid(all, comp).y;
+  const deflection = Math.max(0, cy1 - cy0);
+  const compLinks = allLinks.filter(l => comp.includes(l.a) && comp.includes(l.b));
+  const hold = wsLinkRetention(all, compLinks);
+  if (hold < 0.55 || deflection > 70)
+    return fail("Under the load it sags " + Math.round(deflection) + " units and keeps " + Math.round(hold * 100) + " percent of its bonds. The rig wants a sag under 70 and bonds above 55 percent.", { deflection, hold });
+  const score = Math.round(hold * 60 + Math.max(0, 1 - deflection / 70) * 45);
+  return { pass: true, stepId: "custom:structure", score, deflection, hold,
+    durability: assemblyDurability(comp.map(i => parts[i])), materials: assemblyMaterials(parts),
+    reason: "Under " + nLoad + " stones it sags " + Math.round(deflection) + " units and keeps " + Math.round(hold * 100) + " percent of its bonds. The structure scores " + score + "." };
+}
+
+/* Storage: a sealed volume, held. Any solid stock can wall a
+   store (binders and fuels cannot); the rig reads the ring's
+   closure and the area it pens, then shakes it like the hull
+   rig, gentler, and asks whether the walls still stand. */
+function evalStorageAssembly(asm) {
+  const parts = (asm && asm.parts) || [];
+  const fail = (reason, extra) => Object.assign({ pass: false, stepId: "custom:storage", score: 0, reason }, extra || {});
+  const wallIds = [...new Set(parts.map(p => p.item))].filter(id => {
+    const it = WORKSHOP_ITEMS[id];
+    return it && !it.binder && !it.power;
+  });
+  const enc = enclosureOf(parts, wallIds);
+  if (!enc || enc.plates.length < 6)
+    return fail("A store is a walled ring: at least six wall pieces in a closed shape. Binders and fuels cannot wall one.");
+  if (enc.closure < 0.7)
+    return fail("The walls gape: closure " + enc.closure.toFixed(2) + " against the 0.70 line.", { closure: enc.closure });
+  const sim = parts.map(p => ({ item: p.item, x: p.x, y: p.y, vx: 0, vy: 0 }));
+  const simLinks = wsLinks(sim);
+  const rng = drakeSeededRng("storage:" + parts.length + ":" + Math.round(enc.cx) + ":" + Math.round(enc.cy));
+  for (let s = 0; s < 45; s++) {
+    if (s % 15 === 0) for (const i of enc.plates) { sim[i].vx += (rng() - 0.5) * 120; sim[i].vy += (rng() - 0.5) * 90; }
+    wsStepParts(sim, simLinks, 1 / 30);
+  }
+  const wallLinks = simLinks.filter(l => enc.plates.includes(l.a) && enc.plates.includes(l.b));
+  const retention = wsLinkRetention(sim, wallLinks);
+  if (retention < 0.8)
+    return fail("Shaken, the store spills: " + Math.round(retention * 100) + " percent of its walls hold, under the 80 line.", { closure: enc.closure, retention });
+  const units = Math.PI * enc.meanR * enc.meanR / 100;
+  const score = Math.round(enc.closure * 35 + Math.min(55, units * 1.2) + retention * 15);
+  return { pass: true, stepId: "custom:storage", score, closure: enc.closure, retention, capacity: Math.round(units),
+    durability: assemblyDurability(enc.plates.map(i => parts[i])), materials: assemblyMaterials(parts),
+    reason: "Sealed and shaken, the store holds " + Math.round(units) + " units of cargo room. It scores " + score + "." };
+}
+
+/* Weapon: the range. A target drone hangs at range behind a
+   standard plating; the rig reads the volley the mounted
+   weapons throw (beams whole at range, projectiles nearly,
+   tips poorly, they are close work), the penetration the
+   build carries against the plating, and the refire its
+   mount count buys. One composite score, deterministic. */
+const WEAPON_RULES = { droneRange: 220, dronePlating: 12, passScore: 25,
+  falloff: { wproj: 0.8, wbeam: 1, wtip: 0.5 }, factorCap: 0.75, factorDivisor: 160 };
+function evalWeaponAssembly(asm) {
+  const parts = (asm && asm.parts) || [];
+  const fail = (reason, extra) => Object.assign({ pass: false, stepId: "custom:weapon", score: 0, reason }, extra || {});
+  const weapons = [];
+  parts.forEach((p, i) => { if (WORKSHOP_ITEMS[p.item] && WORKSHOP_ITEMS[p.item].dmg) weapons.push(i); });
+  if (!weapons.length) return fail("Nothing here shoots. The range judges Projectile Mounts, Beam Emitters, and Piercing Tips.");
+  const links = wsLinks(parts);
+  const comps = wsComponents(parts, links).filter(c => c.some(i => weapons.includes(i))).sort((a, b) => b.length - a.length);
+  const comp = comps[0];
+  const mounted = comp ? weapons.filter(i => comp.includes(i)) : [];
+  if (!comp || comp.length < 3 || !mounted.length)
+    return fail("A weapon must be mounted: bind it into one assembly of at least three pieces, or it tears free at the first shot.");
+  let volley = 0, pen = 0, mounts = 0;
+  for (const i of mounted) {
+    const it = WORKSHOP_ITEMS[parts[i].item];
+    volley += it.dmg * (WEAPON_RULES.falloff[parts[i].item] || 0.6);
+    pen += it.pierce || 0.5;
+    if (parts[i].item !== "wtip") mounts++;
+  }
+  const penFactor = Math.min(1.5, pen / 6);
+  const refire = 1 + 0.25 * Math.max(0, mounts - 1);
+  const score = Math.min(150, Math.round(volley * (0.7 + 0.5 * penFactor) * refire * 1.35));
+  if (score < WEAPON_RULES.passScore)
+    return fail("The drone shrugs it off: the range scores " + score + " against the " + WEAPON_RULES.passScore + " line. More mounts throw more volley; tips carry it through the plating.", { score, volley, pen, refire });
+  return { pass: true, stepId: "custom:weapon", score, volley: Math.round(volley * 10) / 10, penetration: pen, refire,
+    durability: assemblyDurability(parts), materials: assemblyMaterials(parts),
+    reason: "On the range: a volley of " + (Math.round(volley * 10) / 10) + " at " + WEAPON_RULES.droneRange + ", penetration " + pen + " against plating " + WEAPON_RULES.dronePlating + ", refire x" + refire + ". The weapon scores " + score + "." };
+}
+/* The device function test (v23): the build is fed a seeded
+   test waveform, a fixed train of six pulses at widening
+   ranges against fixed noise floors, and scored on detection
+   fidelity and effective range in one composite. A Sensor
+   Eye is the aperture; Signal Coils amplify what it catches;
+   Logic Lattices reject noise. And the apparatus must draw
+   power: a power part (cell, coil, or magnet) linked to a
+   device part, or the build is a sculpture and the test
+   refuses it. Signal at range R reads aperture x gain x 100
+   / (1 + R / 60); a pulse is detected when the processed
+   signal beats its noise floor. */
+const DEVICE_PULSES = [
+  { range: 60, noise: 22 }, { range: 120, noise: 30 }, { range: 160, noise: 26 },
+  { range: 200, noise: 38 }, { range: 240, noise: 42 }, { range: 300, noise: 46 }
+];
+function evalDeviceAssembly(asm) {
+  const fail = reason => ({ pass: false, stepId: "custom:device", score: 0, durability: 0, reason });
+  asm = asm || { parts: [], links: [] };
+  const parts = asm.parts || [];
+  const counts = {};
+  for (const p of parts) counts[p.item] = (counts[p.item] || 0) + 1;
+  if (!counts.sensor) return fail("Nothing here senses. The function test judges Sensor Eyes, Signal Coils, and Logic Lattices, fed by a linked power part.");
+  const deviceIdx = new Set(), powerIdx = new Set();
+  parts.forEach((p, i) => {
+    if (p.item === "sensor" || p.item === "sigcoil" || p.item === "lattice") deviceIdx.add(i);
+    if (p.item === "cell" || p.item === "coil" || p.item === "magnet") powerIdx.add(i);
+  });
+  const powered = wsLinks(parts).some(l =>
+    (deviceIdx.has(l.a) && powerIdx.has(l.b)) || (deviceIdx.has(l.b) && powerIdx.has(l.a)));
+  if (!powered) return fail("Unpowered: no power part is linked to the apparatus. A device without power is a sculpture.");
+  let aperture = 0, gain = 1, processing = 1;
+  for (const p of parts) {
+    const it = WORKSHOP_ITEMS[p.item];
+    if (!it) continue;
+    if (it.aperture) aperture += it.aperture;
+    if (it.gain) gain += it.gain;
+    if (it.lattice) processing += it.lattice;
+  }
+  let detected = 0, farthest = 0;
+  for (const pulse of DEVICE_PULSES) {
+    const signal = aperture * gain * 100 / (1 + pulse.range / 60);
+    if (signal * processing > pulse.noise) { detected++; farthest = Math.max(farthest, pulse.range); }
+  }
+  const fidelity = detected / DEVICE_PULSES.length;
+  const score = Math.round(fidelity * 90 + farthest / 6);
+  if (score < 25) return fail("Too deaf to file: the apparatus caught " + detected + " of " + DEVICE_PULSES.length +
+    " pulses, reaching " + farthest + ". Add aperture, gain, or lattice work.");
+  return { pass: true, stepId: "custom:device", score, durability: Math.max(10, Math.min(95, Math.round(score * 0.55))),
+    reason: "The function test caught " + detected + " of " + DEVICE_PULSES.length + " pulses, effective range " + farthest + ".",
+    detail: { detected, farthest, fidelity } };
+}
+function evalCustomByTag(tag, asm) {
+  let res = null;
+  if (tag === "engine") res = evalEngineAssembly(asm);
+  else if (tag === "electric") res = evalPowerAssembly(asm);
+  else if (tag === "hull") res = evalHullAssembly(asm);
+  else if (tag === "analog") res = evalAnalogAssembly(asm);
+  else if (tag === "structure") res = evalStructureAssembly(asm);
+  else if (tag === "storage") res = evalStorageAssembly(asm);
+  else if (tag === "weapon") res = evalWeaponAssembly(asm);
+  else if (tag === "device") res = evalDeviceAssembly(asm);
+  else return { pass: false, stepId: "custom:" + tag, score: 0, reason: "No such tag." };
+  return Object.assign({}, res, { stepId: "custom:" + tag, tag });
+}
+
+/* ---------- Banking custom tech ---------- */
+/* The three safeguards live here: fingerprint first (a copy
+   banks at zero, captioned), novelty accounting second (an
+   integrated build counts only its excess), and per-tag
+   best in techScoreOf, which reads countedScore and takes
+   one winner per tag. */
+function bankCustomTech(planetId, name, tag, asm, opts) {
+  opts = opts || {};
+  const tech = techForPlanet(planetId);
+  if (!tech) return { ok: false, reason: "No tech line lives on this world yet." };
+  ensureTechShape(tech);
+  name = (name || "").trim();
+  if (!name) return { ok: false, reason: "Custom tech needs a name: the bank files by what its makers called it." };
+  if (!TECH_TAGS.includes(tag)) return { ok: false, reason: "No such tag: " + tag + "." };
+  if (tag === "weapon") {
+    const civ = civForHome(planetId);
+    if (!civ || (civ.warTier || 0) < 1)
+      return { ok: false, reason: "The weapon tag is locked: it opens at Weapons of War tier 1 (Militia), and only for a founded civilization." };
+  }
+  if (tag === "device" && !(tech.bank && tech.bank.power))
+    return { ok: false, reason: "The device tag is locked: devices unlock once Power is banked (electric literacy, TL4). A device without power is a sculpture." };
+  const res = evalCustomByTag(tag, asm);
+  if (!res.pass) return { ok: false, reason: res.reason, result: res };
+  const sig = assemblySignature(asm);
+  for (const e of bankEntries(tech)) {
+    if (opts.customId && e.key === opts.customId) continue;
+    if (e.art.assembly && signatureMatches(sig, assemblySignature(e.art.assembly)))
+      return { ok: false, duplicate: true, score: 0, countedScore: 0,
+        caption: "Already banked in substance: score unchanged",
+        reason: name + " matches " + e.art.name + " in substance: the same parts, bound the same way. The bank counts a design once, however many copies are carried to it." };
+  }
+  const compKeys = ((asm && asm.components) || []).filter(k => findBankEntry(tech, k));
+  let baseline = 0;
+  for (const k of compKeys) baseline += artifactCountedScore(findBankEntry(tech, k).art);
+  const measured = Math.round(res.score);
+  const counted = compKeys.length ? Math.max(0, Math.round(measured - baseline * NOVELTY_FACTOR)) : measured;
+  const caption = compKeys.length
+    ? name + " banked (" + tag + "): measured " + measured + ", components baseline " + baseline + " x " + NOVELTY_FACTOR + " = " + Math.round(baseline * NOVELTY_FACTOR) + ", counted " + counted + "."
+    : name + " banked (" + tag + "): measured " + measured + ", counted " + counted + " (no imported components).";
+  const rev = Math.max(0, currentRev(planetId) || 0);
+  let art = opts.customId ? tech.custom.find(a => a.id === opts.customId) : null;
+  if (art) {
+    art.version++;
+    art.lineage = (art.lineage || []).concat([{ version: art.version, score: measured, countedScore: counted, builtRev: rev }]);
+    if (counted > (art.countedScore || 0)) {
+      art.score = measured; art.countedScore = counted;
+      art.durability = Math.round(res.durability || 0);
+      art.materials = res.materials || {}; art.assembly = asm; art.fingerprint = sig.fp;
+      art.components = compKeys; art.builtRev = rev;
+    }
+    if (opts.manual) art.manual = true;
+  } else {
+    art = { id: "cust" + (++tech.customSeq), custom: true, name, tag,
+      score: measured, countedScore: counted, durability: Math.round(res.durability || 0),
+      materials: res.materials || {}, assembly: asm, fingerprint: sig.fp,
+      components: compKeys, version: 1,
+      lineage: [{ version: 1, score: measured, countedScore: counted, builtRev: rev }],
+      builtRev: rev, manual: !!opts.manual };
+    tech.custom.push(art);
+  }
+  techEvent(planetId, caption);
+  persistTech(planetId);
+  renderDrakePanel(); renderSentiencePanel();
+  if (storyMode) updateStoryCard();
+  return { ok: true, art, caption, measured, countedScore: counted, baseline };
+}
+/* The best banked weapon, by measured score: the range is
+   what a warship carries, so the range's number is what the
+   strength helpers read. */
+function bestWeaponArtifact(tech) {
+  if (!tech) return null;
+  let best = null;
+  for (const e of bankEntries(tech)) {
+    if (artifactTag(e.art) !== "weapon") continue;
+    if (!best || (e.art.score || 0) > (best.score || 0)) best = e.art;
+  }
+  return best;
+}
+function bestWeaponScore(tech) {
+  const bw = bestWeaponArtifact(tech);
+  return bw ? (bw.score || 0) : 0;
+}
+/* Weapon tech in the war math (v23): the best banked weapon
+   sharpens every strength the civ throws, up to three
+   quarters again at the range's ceiling. Exactly 1 with no
+   weapon banked, so unarmed wars resolve as they always have. */
+function weaponDamageFactor(civ) {
+  if (!civ || !civ.tech) return 1;
+  const bw = bestWeaponScore(civ.tech);
+  return bw > 0 ? 1 + Math.min(WEAPON_RULES.factorCap, bw / WEAPON_RULES.factorDivisor) : 1;
+}
+/* One highlighted slot per war tier, each showing the best
+   banked weapon: the slots are the civ's mounting capacity,
+   and the best weapon is what fills them. */
+function weaponSlotsHTML(civ) {
+  if (!civ || (civ.warTier || 0) < 1) return "";
+  const bw = bestWeaponArtifact(civ.tech);
+  const parts = [];
+  for (let tier = 1; tier <= 4; tier++) {
+    const lit = tier <= (civ.warTier || 0);
+    parts.push("[" + WAR_TIERS[tier] + ": " + (lit ? (bw ? bw.name + " (" + bw.score + ")" : "empty") : "locked") + "]");
+  }
+  return "<div class='ms'>Weapon slots: " + parts.join(" ") + "</div>";
+}
+
+/* ---------- The bench: import, custom test, custom bank ---------- */
+/* Import: a banked artifact's assembly drops onto the bench
+   as a locked sub-assembly, translated so its own centroid
+   lands at the drop point, its parts tagged with the group
+   so a drag moves the whole component at once. Duplication
+   is unlimited and free: importing never touches the bank. */
+function importIntoBench(key) {
+  if (!wsSession) return null;
+  const tech = techForPlanet(wsSession.planetId);
+  const e = tech ? findBankEntry(tech, key) : null;
+  if (!e || !e.art.assembly || !e.art.assembly.parts || !e.art.assembly.parts.length) {
+    wsSession.message = "Nothing to import: that bank entry holds no assembly.";
+    renderWorkshopPanel();
+    return null;
+  }
+  const srcParts = e.art.assembly.parts;
+  let cx = 0, cy = 0;
+  for (const p of srcParts) { cx += p.x; cy += p.y; }
+  cx /= srcParts.length; cy /= srcParts.length;
+  const dropX = 450, dropY = 140 + wsSession.groups.length * 24;
+  const gi = wsSession.groups.length;
+  const idxs = [];
+  for (const p of srcParts) {
+    const it = WORKSHOP_ITEMS[p.item];
+    if (!it) continue;
+    wsSession.parts.push({ item: p.item,
+      x: Math.min(Math.max(p.x - cx + dropX, it.r), WS_W - it.r),
+      y: Math.min(Math.max(p.y - cy + dropY, it.r), WS_FLOOR - it.r),
+      vx: 0, vy: 0, grp: gi });
+    idxs.push(wsSession.parts.length - 1);
+  }
+  wsSession.groups.push({ key, name: e.art.name, idxs });
+  wsSession.result = null; wsSession.customResult = null;
+  wsSession.message = e.art.name + " stands on the bench as a locked component. Drag it as one piece; build around it, and the finished build remembers what it contains.";
+  renderWorkshopPanel();
+  return wsSession.groups[gi];
+}
+/* Pull a custom design back to the bench to upgrade it: the
+   re-bank runs under its own id, so its fingerprint is
+   checked against every OTHER design, never against itself. */
+function loadCustomIntoWorkshop(customId) {
+  if (!wsSession) return;
+  const tech = techForPlanet(wsSession.planetId);
+  const art = tech ? tech.custom.find(a => a.id === customId) : null;
+  if (!art || !art.assembly) { wsSession.message = "That custom design holds no assembly."; renderWorkshopPanel(); return; }
+  wsSession.parts = art.assembly.parts.map(p => ({ item: p.item, x: p.x, y: p.y, vx: 0, vy: 0 }));
+  wsSession.groups = [];
+  wsSession.restoredComponents = (art.components || []).slice();
+  wsSession.result = null; wsSession.customResult = null;
+  wsSession.customId = art.id; wsSession.customTag = art.tag;
+  const tagSel = document.getElementById("wsCustomTag");
+  if (tagSel) tagSel.value = art.tag;
+  const nameEl = document.getElementById("wsCustomName");
+  if (nameEl) nameEl.value = art.name;
+  wsSession.message = art.name + " is back on the bench. Upgrade it, test it by its tag, bank it: a worse test never lowers its counted best.";
+  renderWorkshopPanel();
+}
+function testCustomBuild() {
+  if (!wsSession) return null;
+  const tagSel = document.getElementById("wsCustomTag");
+  if (tagSel && tagSel.value) wsSession.customTag = tagSel.value;
+  const res = evalCustomByTag(wsSession.customTag, wsSnapshot());
+  wsSession.customResult = res;
+  wsSession.result = null;
+  wsSession.testT = 2.5;
+  wsSession.message = res.reason;
+  renderWorkshopPanel();
+  return res;
+}
+function bankCustomBuild() {
+  if (!wsSession || !wsSession.customResult || !wsSession.customResult.pass) return null;
+  const nameEl = document.getElementById("wsCustomName");
+  const out = bankCustomTech(wsSession.planetId, nameEl && nameEl.value ? nameEl.value : "",
+    wsSession.customTag, wsSnapshot(), { manual: true, customId: wsSession.customId });
+  wsSession.message = out.ok ? out.caption : out.reason;
+  if (out.ok) { wsSession.customResult = null; wsSession.customId = out.art.id; }
+  renderWorkshopPanel();
+  return out;
+}
+/* The bank block under the bench: every artifact grouped by
+   tag, a tag filter dropdown, the weapon slots for a civ at
+   war, and the import and pull-back dropdowns the bench
+   reads. */
+function renderBankBlock() {
+  const list = document.getElementById("wsBankList");
+  if (!list || !wsSession) return;
+  const tech = techForPlanet(wsSession.planetId);
+  if (!tech) { list.innerHTML = ""; return; }
+  ensureTechShape(tech);
+  const filterEl = document.getElementById("wsTagFilter");
+  const filter = filterEl && filterEl.value ? filterEl.value : "all";
+  const civ = civForHome(wsSession.planetId);
+  let h = "";
+  for (const tag of TECH_TAGS) {
+    if (filter !== "all" && filter !== tag) continue;
+    const es = bankEntries(tech).filter(e => artifactTag(e.art) === tag);
+    h += "<div class='ms'><b>" + tag + "</b>: " + (es.length
+      ? es.map(e => e.art.name + " (" + artifactCountedScore(e.art) + (e.art.custom ? ", custom" : "") + ")").join(", ")
+      : "nothing banked") + "</div>";
+  }
+  if (civ) h += weaponSlotsHTML(civ);
+  list.innerHTML = h;
+  const sel = document.getElementById("wsImportSel");
+  if (sel) {
+    const cur = sel.value;
+    sel.innerHTML = bankEntries(tech)
+      .filter(e => e.art.assembly && e.art.assembly.parts && e.art.assembly.parts.length)
+      .map(e => "<option value='" + e.key + "'>" + e.art.name + " (" + artifactTag(e.art) + ", " + artifactCountedScore(e.art) + ")</option>").join("");
+    if (cur) sel.value = cur;
+  }
+  const loadSel = document.getElementById("wsCustomLoadSel");
+  if (loadSel) {
+    const cur2 = loadSel.value;
+    loadSel.innerHTML = "<option value=''>Pull a custom design back...</option>" + tech.custom.map(a =>
+      "<option value='" + a.id + "'>" + a.name + " (" + a.tag + ", " + (a.countedScore || 0) + ")</option>").join("");
+    if (cur2) loadSel.value = cur2;
+  }
+}
+wireFeatureButton("wsImportBtn", () => {
+  const sel = document.getElementById("wsImportSel");
+  if (sel && sel.value) importIntoBench(sel.value);
+});
+wireFeatureButton("wsTestCustom", () => testCustomBuild());
+wireFeatureButton("wsCustomBank", () => bankCustomBuild());
+(function () {
+  const f = document.getElementById("wsTagFilter");
+  if (f) f.addEventListener("change", () => renderWorkshopPanel());
+  const t = document.getElementById("wsCustomTag");
+  if (t) t.addEventListener("change", () => {
+    if (!wsSession) return;
+    wsSession.customTag = t.value;
+    wsSession.customResult = null;
+    renderWorkshopPanel();
+  });
+  const l = document.getElementById("wsCustomLoadSel");
+  if (l) l.addEventListener("change", () => { if (l.value) loadCustomIntoWorkshop(l.value); });
+})();
+
+/* ---------- The Factory ---------- */
+const FACTORY_SLOTS = ["hull", "engine", "electric", "storage", "weapon", "structure", "analog", "device"];
+const FACTORY_RULES = {
+  courierRange: 260,       // a route longer than this wants speed over capacity
+  thinRouteValue: 12,      // a route paying less than this is too thin for haulers
+  engineDrawFactor: 0.8,   // the engine's draw, as a fraction of its banked score: a racing engine wants a serious heart
+  storageDraw: 5, weaponDraw: 22, structureDraw: 6, analogDraw: 4,
+  deviceDraw: 8,           // a fitted device's draw on the power budget
+  deviceTradeCap: 0.15, deviceTradeDivisor: 600,   // a fitted device's route-efficiency factor on trade kinds
+  deviceSurveyCap: 0.10, deviceSurveyDivisor: 1000, // a fitted device's survey bonus on colony landings
+  deviceTargetCap: 0.20, deviceTargetDivisor: 500,  // a fitted device's targeting factor on security kinds
+  deviceReachFactor: 0.8,  // detection reach per point of device score, in orbit units (adjacent orbits sit 58 apart)
+  thrustPerMass: 3,        // engine score a hull demands per unit of its mass
+  autoFactor: 0.92,        // an auto-managed yard flies at this share of a hand-fitted build
+  tradeQualityCap: 0.45, tradeQualityDivisor: 400,
+  warFactorCap: 0.5, warFactorDivisor: 200,
+  colonyBonusCap: 0.12
+};
+/* Ten kinds, three families. needs lists the extra tag a
+   family demands beyond the universal three (hull, engine,
+   electric): trade carries, so it stores; security fights,
+   so it mounts a weapon. Structure and analog are optional
+   fittings on any kind. One weapon hardpoint per hull in
+   this build: the weapon slot is the cap, stated plainly. */
+const SHIP_KINDS = {
+  scout:      { name: "Scout",        cls: "scout",   family: "civilian", needs: [] },
+  colony:     { name: "Colony Ship",  cls: "colony",  family: "civilian", needs: [] },
+  hauler:     { name: "Bulk Hauler",  cls: "hauler",  family: "trade",    needs: ["storage"] },
+  tanker:     { name: "Tanker",       cls: "hauler",  family: "trade",    needs: ["storage"] },
+  courier:    { name: "Courier",      cls: "hauler",  family: "trade",    needs: ["storage"] },
+  freetrader: { name: "Free Trader",  cls: "hauler",  family: "trade",    needs: ["storage"] },
+  warship:    { name: "Warship",      cls: "warship", family: "security", needs: ["weapon"] },
+  escort:     { name: "Escort",       cls: "warship", family: "security", needs: ["weapon"] },
+  strike:     { name: "Strike Craft", cls: "warship", family: "security", needs: ["weapon"] },
+  guard:      { name: "Orbital Guard", cls: "warship", family: "security", needs: ["weapon"] }
+};
+/* The Factory itself: open at the second world in Story and
+   simulation contexts; open for any founded civilization in
+   Freeplay, where there are no walls. */
+function factoryAvailability(civ) {
+  if (!civ || civ.extinct) return { open: false, reason: "No civilization here" };
+  if (!storyMode) return { open: true, reason: "" };
+  if ((civ.colonies || []).length >= 1) return { open: true, reason: "" };
+  return { open: false, reason: "The Factory opens when this civ holds a second world" };
+}
+/* A kind's NEED, read the same way in every mode: this is
+   what a civilization's own yard waits for, and what Story
+   gates on. Each unmet need names itself. */
+function factoryKindNeed(civ, kindId) {
+  const no = reason => ({ met: false, reason });
+  const yes = { met: true, reason: "" };
+  if (!civ) return no("No civilization here.");
+  switch (kindId) {
+    case "scout": case "colony":
+      return civ.stage >= 3 ? yes : no("unlocks at Colonization (Drake stage 3)");
+    case "hauler":
+      return routesFor(civ).length > 0 ? yes : no("unlocks when this civ opens its first trade route");
+    case "tanker": {
+      if ((dyson.shares[civ.id] || 0) > 0) return yes;
+      const short = (civ.colonies || []).some(c => planetEnergy(c.planetId, civ).balance < 0);
+      return short ? yes : no("unlocks when energy itself starts moving: a Dyson share, or a colony running short of energy");
+    }
+    case "courier": {
+      const far = routesFor(civ).some(r => routeDistance(r.a, r.b) > FACTORY_RULES.courierRange);
+      return far ? yes : no("unlocks when a route runs longer than " + FACTORY_RULES.courierRange + ", where speed beats capacity");
+    }
+    case "freetrader": {
+      if (civs.some(c => c.breakaway && !c.extinct)) return yes;
+      const thin = routesFor(civ).some(r => r.value < FACTORY_RULES.thinRouteValue);
+      return thin ? yes : no("unlocks when a breakaway needs courting, or a route runs too thin for haulers");
+    }
+    case "warship":
+      return (civ.warTier || 0) >= 1 ? yes : no("unlocks at Weapons of War tier 1 (Militia)");
+    case "escort": {
+      const war = ships.some(s => s.mission === "conquest");
+      const threatened = (civ.recentDamage || 0) > 0 || war || (civ.contactDone && (civ.tension || 0) >= 30);
+      return threatened ? yes : no("unlocks when something this civ values is threatened: a raid suffered, a war in flight, a hostile contact");
+    }
+    case "strike":
+      return (civ.warTier || 0) >= 3 ? yes : no("unlocks at Weapons of War tier 3 (Interplanetary Strike)");
+    case "guard":
+      return ((civ.warTier || 0) >= 2 && (civ.colonies || []).length >= 1) ? yes
+        : no("unlocks at Weapons of War tier 2 (Orbital Fleets), with a second world to stand over");
+  }
+  return no("No such kind.");
+}
+/* In Freeplay every kind stands open (no walls); elsewhere a
+   kind opens exactly when its need is met. */
+function factoryKindState(civ, kindId) {
+  if (!SHIP_KINDS[kindId]) return { open: false, reason: "No such kind." };
+  if (!storyMode) return { open: true, reason: "" };
+  const need = factoryKindNeed(civ, kindId);
+  return { open: need.met, reason: need.reason };
+}
+/* Ship stats read off the fitted components: the hull's
+   durability (stiffened by structure, steadied by analog
+   fittings), the engine's pace against its class's base
+   speed, endurance from the electric heart plus half the
+   store's worth, firepower and cargo straight from their
+   artifacts' banked scores. */
+function factoryStatsFor(def, arts) {
+  return {
+    durability: Math.round((arts.hull.durability || 0) * (1 + (arts.structure ? 0.25 : 0) + (arts.analog ? 0.05 : 0))),
+    speed: +(CLASS_BASE_SPEED[def.cls] * (0.7 + (arts.engine.score || 0) / 150)).toFixed(3),
+    endurance: Math.round((arts.electric.score || 0) + (arts.storage ? (arts.storage.score || 0) * 0.5 : 0)),
+    firepower: arts.weapon ? (arts.weapon.score || 0) : 0,
+    cargo: arts.storage ? (arts.storage.score || 0) : 0,
+    device: arts.device ? (arts.device.score || 0) : 0
+  };
+}
+/* Properly combined, or refused with the imbalance named:
+   every required slot filled by an artifact of its own tag,
+   the electric heart covering the build's draw, the engine
+   strong enough to lift the hull's mass. There is no
+   fly-it-anyway. */
+function validateFactoryBuild(civ, kindId, comps) {
+  const def = SHIP_KINDS[kindId];
+  if (!civ || !def) return { ok: false, reason: "No such ship kind." };
+  comps = comps || {};
+  const required = ["hull", "engine", "electric"].concat(def.needs);
+  const arts = {};
+  for (const slot of FACTORY_SLOTS) {
+    const key = comps[slot] || null;
+    if (!key) {
+      if (required.includes(slot))
+        return { ok: false, reason: "No " + slot + " fitted: every " + def.name + " needs a " + slot + "-tagged artifact from the bank." };
+      arts[slot] = null;
+      continue;
+    }
+    const e = findBankEntry(civ.tech, key);
+    if (!e) return { ok: false, reason: "The bank holds no artifact under the key " + key + "." };
+    if (artifactTag(e.art) !== slot)
+      return { ok: false, reason: "The " + slot + " slot takes only " + slot + "-tagged artifacts: " + e.art.name + " is tagged " + artifactTag(e.art) + "." };
+    arts[slot] = e.art;
+  }
+  if (def.family === "security" && (civ.warTier || 0) < 1)
+    return { ok: false, reason: "Security hulls need Weapons of War tier 1 (Militia): this civ has not learned war." };
+  const drawEngine = Math.round((arts.engine.score || 0) * FACTORY_RULES.engineDrawFactor);
+  const draw = drawEngine + (arts.weapon ? FACTORY_RULES.weaponDraw : 0) + (arts.storage ? FACTORY_RULES.storageDraw : 0)
+    + (arts.structure ? FACTORY_RULES.structureDraw : 0) + (arts.analog ? FACTORY_RULES.analogDraw : 0)
+    + (arts.device ? FACTORY_RULES.deviceDraw : 0);
+  const output = arts.electric.score || 0;
+  if (output < draw)
+    return { ok: false, reason: "Underpowered: " + arts.electric.name + " makes " + output + ", but this build draws " + draw +
+      " (engine " + drawEngine + (arts.weapon ? ", weapon " + FACTORY_RULES.weaponDraw : "") + "). Fit a stronger electric artifact, or a thriftier engine.", draw, output };
+  let hullMass = 0;
+  for (const id of Object.keys(arts.hull.materials || {})) {
+    const it = WORKSHOP_ITEMS[id];
+    if (it) hullMass += it.mass * arts.hull.materials[id];
+  }
+  const lift = Math.round(hullMass * FACTORY_RULES.thrustPerMass);
+  if ((arts.engine.score || 0) < lift)
+    return { ok: false, reason: "Too heavy to fly: the hull masses " + hullMass.toFixed(1) + ", and " + arts.engine.name +
+      " lifts " + arts.engine.score + " against the " + lift + " this frame needs.", hullMass, lift };
+  return { ok: true, stats: factoryStatsFor(def, arts), arts, draw, output, hullMass };
+}
+function factoryShipName(civ, kindId) {
+  const def = SHIP_KINDS[kindId];
+  const titles = CLASS_TITLES[def.cls] || ["Vessel"];
+  const rng = drakeSeededRng("facname:" + civ.seed + ":" + kindId + ":" + ((civ.factory && civ.factory.seq) || 0));
+  const lang = civ.designs && civ.designs.language ? civ.designs.language.hullStyle : "Hull";
+  return titles[Math.floor(rng() * titles.length)] + " " + lang;
+}
+/* Build and roster a ship. The roster holds rolled classes
+   and Factory designs side by side (the designs live here,
+   the classes in civ.designs), and the preference rule the
+   systems read is: the latest PLAYER design for a kind,
+   before any auto-managed one. */
+function buildFactoryShip(planetId, kindId, comps, name, opts) {
+  opts = opts || {};
+  const civ = civForPlanet(planetId);
+  if (!civ) return { ok: false, reason: "No civilization manages this world." };
+  if (!civ.factory || !Array.isArray(civ.factory.designs)) civ.factory = { designs: [], seq: 0 };
+  const av = factoryAvailability(civ);
+  if (!av.open) return { ok: false, reason: av.reason + "." };
+  const ks = factoryKindState(civ, kindId);
+  if (!ks.open) return { ok: false, reason: SHIP_KINDS[kindId].name + ": " + ks.reason + "." };
+  const v = validateFactoryBuild(civ, kindId, comps);
+  if (!v.ok) return v;
+  let stats = v.stats;
+  if (opts.auto) {
+    // The documented margin: an auto-managed yard fits the
+    // same components competently, at 92 percent of what a
+    // hand fitting of those exact components would fly.
+    stats = { durability: Math.round(stats.durability * FACTORY_RULES.autoFactor),
+      speed: +(stats.speed * 0.96).toFixed(3),
+      endurance: Math.round(stats.endurance * FACTORY_RULES.autoFactor),
+      firepower: Math.round(stats.firepower * FACTORY_RULES.autoFactor),
+      cargo: Math.round(stats.cargo * FACTORY_RULES.autoFactor) };
+  }
+  const design = { id: "ship" + (++civ.factory.seq), name: (name || "").trim() || factoryShipName(civ, kindId),
+    kind: kindId, cls: SHIP_KINDS[kindId].cls, civId: civ.id,
+    components: { hull: comps.hull, engine: comps.engine, electric: comps.electric,
+      storage: comps.storage || null, weapon: comps.weapon || null,
+      structure: comps.structure || null, analog: comps.analog || null },
+    stats, wear: 0, manual: !opts.auto, auto: !!opts.auto,
+    builtRev: Math.max(0, currentRev(civ.homePlanetId) || 0) };
+  civ.factory.designs.push(design);
+  drakeEvent(civ.name + " launches the " + SHIP_KINDS[kindId].name + " " + design.name + " from its Factory: durability " + stats.durability +
+    ", speed " + stats.speed + (stats.firepower ? ", firepower " + stats.firepower : "") + (stats.cargo ? ", cargo " + stats.cargo : "") + ".", false);
+  persistCivs();
+  return { ok: true, design };
+}
+function factoryDesignById(civ, id) {
+  if (!civ || !civ.factory || !Array.isArray(civ.factory.designs)) return null;
+  return civ.factory.designs.find(d => d.id === id) || null;
+}
+function preferredFactoryDesign(civ, kindId) {
+  if (!civ || !civ.factory || !Array.isArray(civ.factory.designs)) return null;
+  const of = civ.factory.designs.filter(d => d.kind === kindId);
+  if (!of.length) return null;
+  const manual = of.filter(d => d.manual);
+  return manual.length ? manual[manual.length - 1] : of[of.length - 1];
+}
+/* Which Factory design a mission flies, if any: each mission
+   reads its kind, and trade reads the route: a long route
+   wants the Courier, moving energy wants the Tanker, a thin
+   route wants the Free Trader, and the Bulk Hauler carries
+   everything else. */
+function factoryDesignForMission(civ, mission, fromId, toId) {
+  if (!civ || !civ.factory) return null;
+  if (mission === "scout") return preferredFactoryDesign(civ, "scout");
+  if (mission === "colony") return preferredFactoryDesign(civ, "colony");
+  if (mission === "conquest") return preferredFactoryDesign(civ, "warship");
+  if (mission === "patrol")
+    return preferredFactoryDesign(civ, "guard") || preferredFactoryDesign(civ, "escort") || preferredFactoryDesign(civ, "warship");
+  if (mission === "trade") {
+    if (routeDistance(fromId, toId) > FACTORY_RULES.courierRange) {
+      const c = preferredFactoryDesign(civ, "courier");
+      if (c) return c;
+    }
+    if ((dyson.shares[civ.id] || 0) > 0) {
+      const t = preferredFactoryDesign(civ, "tanker");
+      if (t) return t;
+    }
+    if (routeValue(civ, fromId, toId) < FACTORY_RULES.thinRouteValue) {
+      const f = preferredFactoryDesign(civ, "freetrader");
+      if (f) return f;
+    }
+    return preferredFactoryDesign(civ, "hauler") || preferredFactoryDesign(civ, "tanker") ||
+           preferredFactoryDesign(civ, "courier") || preferredFactoryDesign(civ, "freetrader");
+  }
+  return null;
+}
+/* Trade quality (v23): routes flown by a player hauler pay
+   more, by the cargo and endurance the player fitted, up to
+   45 percent again. Auto-managed and rolled fleets pay par. */
+function tradeQualityFactor(civ) {
+  if (!civ || !civ.factory) return 1;
+  let best = 0, deviceBest = 0;
+  for (const kind of ["hauler", "tanker", "courier", "freetrader"]) {
+    const d = preferredFactoryDesign(civ, kind);
+    if (d && d.manual) {
+      best = Math.max(best, (d.stats.cargo || 0) + (d.stats.endurance || 0));
+      deviceBest = Math.max(deviceBest, d.stats.device || 0);
+    }
+  }
+  let f = best > 0 ? 1 + Math.min(FACTORY_RULES.tradeQualityCap, best / FACTORY_RULES.tradeQualityDivisor) : 1;
+  // A fitted device flies the route smarter: a small
+  // route-efficiency factor on top of the hull's own quality.
+  if (deviceBest > 0) f += Math.min(FACTORY_RULES.deviceTradeCap, deviceBest / FACTORY_RULES.deviceTradeDivisor);
+  return f;
+}
+/* A player warship in the strength helpers (v23): its fitted
+   firepower sharpens its civ's hand, up to half again. */
+function factoryWarFactor(civ) {
+  const d = civ ? preferredFactoryDesign(civ, "warship") : null;
+  if (!d || !d.manual) return 1;
+  return 1 + Math.min(FACTORY_RULES.warFactorCap, (d.stats.firepower || 0) / FACTORY_RULES.warFactorDivisor);
+}
+/* A player colony ship's landing bonus (v23): hull and drive
+   beyond the rolled fleet's ordinary marks, capped at
+   twelve points of landing chance. */
+function factoryColonyBonus(fd) {
+  if (!fd) return 0;
+  // A fitted device surveys the landing: its bonus rides the
+  // same experience-and-scout term as the hull's own marks,
+  // under the same twelve-point cap.
+  return Math.min(FACTORY_RULES.colonyBonusCap,
+    Math.max(0, (fd.stats.durability - 50) / 500) + Math.max(0, (fd.stats.speed - 1) * 0.06) +
+    Math.min(FACTORY_RULES.deviceSurveyCap, (fd.stats.device || 0) / FACTORY_RULES.deviceSurveyDivisor));
+}
+/* A fitted device's targeting factor (v23): the preferred
+   player warship or escort reads its device as fire control,
+   worth up to a fifth again through the strength helpers. */
+function deviceTargetingFactor(civ) {
+  if (!civ) return 1;
+  let best = 0;
+  for (const kind of ["warship", "escort", "strike"]) {
+    const d = preferredFactoryDesign(civ, kind);
+    if (d && d.manual) best = Math.max(best, d.stats.device || 0);
+  }
+  return best > 0 ? 1 + Math.min(FACTORY_RULES.deviceTargetCap, best / FACTORY_RULES.deviceTargetDivisor) : 1;
+}
+/* Detection reach (v23): a scout or strike craft fitted with
+   a device charts more than the world it touches. The reach,
+   in orbit units, is the design's device score scaled;
+   adjacent orbits sit 58 units apart, so a strong device
+   reaches the neighboring lane. Any Factory design counts
+   here: the fitting is physical, not a formula bonus. */
+function deviceDetectionReach(design) {
+  if (!design || !design.stats) return 0;
+  return (design.stats.device || 0) * FACTORY_RULES.deviceReachFactor;
+}
+/* The bake (v23): a Factory design bakes through the same
+   adapted pipeline as any class, from a transient class
+   record seeded by its components. The detailed bake shows
+   the fittings; the Planetary bake is the simplified LOD of
+   the same design, the same source hash family. The class
+   record is struck again the moment the bake is banked, so
+   the roster of rolled classes is never polluted. */
+function bakeFactoryShip(civ, design, detail) {
+  if (!civ || !design) return null;
+  if (!civ.designs) generateDesigns(civ);
+  const key = "fac:" + design.id;
+  civ.designs.classes[key] = { cls: key, name: design.name, durability: design.stats.durability,
+    speed: design.stats.speed, stage: civ.stage, factory: design.id,
+    components: Object.assign({}, design.components) };
+  const bake = bakeShipSprite(civ, key, detail);
+  delete civ.designs.classes[key];
+  return bake;
+}
+/* Auto-manage at the yard (v23): when a kind's need has
+   genuinely arrived and the civ holds no design for it, the
+   yard fits its best banked components by tag and validates
+   like any player build: never invalid, and never better
+   than the hand fitting of the same components (the 0.92
+   margin in buildFactoryShip). */
+function autoManageFactory(civ) {
+  if (!civ || civ.extinct || !civ.tech) return null;
+  if (!techAutoEnabled(civ)) return null;
+  if (!factoryAvailability(civ).open) return null;
+  ensureTechShape(civ.tech);
+  let made = null;
+  for (const kindId of Object.keys(SHIP_KINDS)) {
+    if (preferredFactoryDesign(civ, kindId)) continue;
+    if (!factoryKindNeed(civ, kindId).met) continue;
+    const def = SHIP_KINDS[kindId];
+    const pick = tag => {
+      let bestE = null;
+      for (const e of bankEntries(civ.tech)) {
+        if (artifactTag(e.art) !== tag) continue;
+        if (!bestE || artifactCountedScore(e.art) > artifactCountedScore(bestE.art)) bestE = e;
+      }
+      return bestE ? bestE.key : null;
+    };
+    const comps = { hull: pick("hull"), engine: pick("engine"), electric: pick("electric"),
+      storage: def.needs.includes("storage") ? pick("storage") : null,
+      weapon: def.needs.includes("weapon") ? pick("weapon") : null,
+      structure: pick("structure"), analog: pick("analog"), device: pick("device") };
+    if (!comps.hull || !comps.engine || !comps.electric) continue;
+    if (def.needs.includes("storage") && !comps.storage) continue;
+    if (def.needs.includes("weapon") && !comps.weapon) continue;
+    const out = buildFactoryShip(civ.homePlanetId, kindId, comps, null, { auto: true });
+    if (out && out.ok) made = out.design;
+  }
+  return made;
+}
+
+/* ---------- The Factory panel ---------- */
+let facSession = null;
+function enterFactory(planetId) {
+  const civ = civForPlanet(planetId);
+  if (!civ) { showToast("No civilization manages this world: the Factory belongs to a founded civ."); return; }
+  facSession = { planetId, civId: civ.id, kind: "scout", message: "" };
+  const ov = document.getElementById("factoryOverlay");
+  if (ov) ov.classList.add("open");
+  renderFactoryPanel();
+}
+function exitFactory() {
+  facSession = null;
+  const ov = document.getElementById("factoryOverlay");
+  if (ov) ov.classList.remove("open");
+  renderPlanetInfo();
+}
+function facComponentsFromPanel() {
+  const get = id => { const e = document.getElementById(id); return e && e.value ? e.value : null; };
+  return { hull: get("facHullSel"), engine: get("facEngineSel"), electric: get("facElectricSel"),
+    storage: get("facStorageSel"), weapon: get("facWeaponSel"), structure: get("facStructureSel"), analog: get("facAnalogSel"),
+    device: get("facDeviceSel") };
+}
+function renderFactoryPanel() {
+  const ov = document.getElementById("factoryOverlay");
+  if (!ov || !facSession) return;
+  const civ = civs.find(c => c.id === facSession.civId);
+  const title = document.getElementById("facTitle");
+  if (!civ) { if (title) title.textContent = "The Factory"; return; }
+  if (title) title.textContent = "The Factory - " + civ.name;
+  const av = factoryAvailability(civ);
+  const info = document.getElementById("facInfo");
+  if (info) info.textContent = av.open
+    ? "Ships are fitted from the Cov'Tech Bank by tag: a hull to frame her, an engine to drive her, an electric heart to power her. Trade hulls add storage; security hulls add a weapon. The yard refuses a build that does not balance."
+    : av.reason + ". In Freeplay the yard stands open to any founded civilization, every kind at once.";
+  const kindSel = document.getElementById("facKindSel");
+  if (kindSel) {
+    kindSel.innerHTML = Object.keys(SHIP_KINDS).map(k => {
+      const st = factoryKindState(civ, k);
+      return "<option value='" + k + "'" + (st.open ? "" : " disabled") + ">" + SHIP_KINDS[k].name +
+        (st.open ? "" : " (locked: " + st.reason + ")") + "</option>";
+    }).join("");
+    if (SHIP_KINDS[facSession.kind] && factoryKindState(civ, facSession.kind).open) kindSel.value = facSession.kind;
+    else {
+      const firstOpen = Object.keys(SHIP_KINDS).find(k => factoryKindState(civ, k).open);
+      if (firstOpen) { facSession.kind = firstOpen; kindSel.value = firstOpen; }
+      else kindSel.value = facSession.kind;
+    }
+  }
+  const fillSlot = (id, tag, required) => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const cur = sel.value;
+    const es = bankEntries(civ.tech).filter(e => artifactTag(e.art) === tag);
+    sel.innerHTML = (required ? "" : "<option value=''>None fitted</option>") + es.map(e =>
+      "<option value='" + e.key + "'>" + e.art.name + " (" + artifactCountedScore(e.art) + ")</option>").join("");
+    if (cur && es.some(e => e.key === cur)) sel.value = cur;
+  };
+  fillSlot("facHullSel", "hull", true);
+  fillSlot("facEngineSel", "engine", true);
+  fillSlot("facElectricSel", "electric", true);
+  fillSlot("facStorageSel", "storage", false);
+  fillSlot("facWeaponSel", "weapon", false);
+  fillSlot("facStructureSel", "structure", false);
+  fillSlot("facAnalogSel", "analog", false);
+  fillSlot("facDeviceSel", "device", false);
+  const comps = facComponentsFromPanel();
+  const v = av.open ? validateFactoryBuild(civ, facSession.kind, comps) : { ok: false, reason: av.reason };
+  const statsEl = document.getElementById("facStats");
+  if (statsEl) statsEl.textContent = v.ok
+    ? "Balanced: durability " + v.stats.durability + ", speed " + v.stats.speed + ", endurance " + v.stats.endurance +
+      ", firepower " + v.stats.firepower + ", cargo " + v.stats.cargo + ". Power draw " + v.draw + " of " + v.output + " made."
+    : v.reason;
+  const buildBtn = document.getElementById("facBuildBtn");
+  if (buildBtn) buildBtn.disabled = !v.ok;
+  const nameEl = document.getElementById("facName");
+  if (nameEl && !nameEl.value) nameEl.value = factoryShipName(civ, facSession.kind);
+  const cv = document.getElementById("facCanvas");
+  if (cv && v.ok) {
+    const g = cv.getContext && cv.getContext("2d");
+    if (g) {
+      g.clearRect(0, 0, cv.width, cv.height);
+      const pseudo = { id: "preview", name: "preview", kind: facSession.kind, cls: SHIP_KINDS[facSession.kind].cls,
+        civId: civ.id, components: comps, stats: v.stats, wear: 0, manual: true, auto: false, builtRev: 0 };
+      civ.factory.designs.push(pseudo);
+      const bake = bakeFactoryShip(civ, pseudo, true);
+      civ.factory.designs.splice(civ.factory.designs.indexOf(pseudo), 1);
+      if (bake) drawBakeGrid(g, bake, cv.width / 2, cv.height / 2, 4);
+    }
+  }
+  const roster = document.getElementById("facRoster");
+  if (roster) {
+    roster.innerHTML = civ.factory.designs.length
+      ? civ.factory.designs.map(d => "<div class='ms'>" + SHIP_KINDS[d.kind].name + " <b>" + d.name + "</b> - durability " + d.stats.durability +
+          ", speed " + d.stats.speed + ", endurance " + d.stats.endurance + ", firepower " + d.stats.firepower + ", cargo " + d.stats.cargo +
+          (d.auto ? " (auto-managed)" : "") + (preferredFactoryDesign(civ, d.kind) === d ? " - <b>preferred</b>" : "") + "</div>").join("")
+      : "<div class='ms'>No Factory designs yet. The rolled classes fly alone.</div>";
+  }
+  const msg = document.getElementById("facMsg");
+  if (msg) msg.textContent = facSession.message || "";
+}
+function buildFromFactoryPanel() {
+  if (!facSession) return null;
+  const civ = civs.find(c => c.id === facSession.civId);
+  if (!civ) return null;
+  const nameEl = document.getElementById("facName");
+  const out = buildFactoryShip(civ.homePlanetId, facSession.kind, facComponentsFromPanel(),
+    nameEl ? nameEl.value : "", { manual: true });
+  facSession.message = out.ok
+    ? out.design.name + " joins the roster: " + SHIP_KINDS[out.design.kind].name + ", durability " + out.design.stats.durability +
+      ", speed " + out.design.stats.speed + ". The civ's systems prefer her for her kind."
+    : out.reason;
+  if (out.ok && nameEl) nameEl.value = "";
+  renderFactoryPanel();
+  return out;
+}
+wireFeatureButton("factoryBtn", () => enterFactory(selectedPlanetId));
+wireFeatureButton("facExit", () => exitFactory());
+wireFeatureButton("facBuildBtn", () => buildFromFactoryPanel());
+(function () {
+  for (const id of ["facKindSel", "facHullSel", "facEngineSel", "facElectricSel", "facStorageSel", "facWeaponSel", "facStructureSel", "facAnalogSel", "facDeviceSel"]) {
+    const e = document.getElementById(id);
+    if (e) e.addEventListener("change", () => {
+      if (!facSession) return;
+      if (id === "facKindSel") facSession.kind = e.value;
+      renderFactoryPanel();
+    });
+  }
+})();
+document.addEventListener("click", e => {
+  const f = e.target && e.target.closest ? e.target.closest("[data-factory]") : null;
+  if (f) enterFactory(f.getAttribute("data-factory"));
 });
 
 /* ---------- The Dyson Accord, Chaos & Order, and the
@@ -14340,6 +15687,15 @@ function activeBattle() { return battle; }
    design when it has one, a plain display fallback when it
    does not (never written back into the civ's designs). */
 function battleDesignFor(civ, cls) {
+  // A player-built warship fights as itself (v23): the
+  // Factory design's fitted durability and firepower stand
+  // in the line where the rolled class would have stood,
+  // under the same wear rule.
+  if (civ && cls === "warship") {
+    const fd = preferredFactoryDesign(civ, "warship");
+    if (fd && fd.manual) return { design: { cls, name: fd.name, durability: fd.stats.durability,
+      speed: fd.stats.speed, stage: civ.stage, wear: fd.wear || 0, factory: fd.id }, real: true };
+  }
   const d = civ && civ.designs && civ.designs.classes ? civ.designs.classes[cls] : null;
   if (d) return { design: d, real: true };
   return { design: { cls, name: cls, durability: 40, speed: 1, stage: 1 }, real: false };
@@ -14390,7 +15746,7 @@ function battleFleetFor(civ, side) {
     const worn = Math.max(5, Math.round((d.durability || 40) * (1 - (d.wear || 0))));
     const hp = Math.max(5, Math.round(worn * mult));
     const slot = formationSlot(civ, cls, idx);
-    ships.push({ side, cls, real: got.real, hp, hpMax: hp, alive: true, vent: 0,
+    ships.push({ side, cls, real: got.real, factoryDesignId: d.factory || null, hp, hpMax: hp, alive: true, vent: 0,
       slotX: anchorX + facing * slot.x, slotY: slot.y,
       ox: anchorX + facing * (slot.x - 170), oy: slot.y * 1.6, wob: (idx * 1.7 + slot.y) % 6.28 });
   }
@@ -14760,7 +16116,10 @@ function drawBattle(g) {
       }
       // The detailed bake (v22) flies in the Spectacle when the
       // craft's class has one; the drawn craft is the fallback.
-      const bk = pair[1] ? bakeForDesign(pair[1], s.cls, "detail") : null;
+      // A Factory hull in the line flies its detailed bake
+      // (v23): fitted components and all.
+      const fdB = (pair[1] && s.factoryDesignId) ? factoryDesignById(pair[1], s.factoryDesignId) : null;
+      const bk = pair[1] ? (fdB ? bakeFactoryShip(pair[1], fdB, true) : bakeForDesign(pair[1], s.cls, "detail")) : null;
       if (bk) drawBakeGrid(g, bk, cf.x, cf.y, Math.max(1, Math.round(cf.hullLen / bk.w)));
       else drawWelcomeCraft(g, cf);
       if (s.vent > 0.15 || s.hp < s.hpMax * 0.55) {
@@ -14897,8 +16256,10 @@ function dysonStarLine() {
    staging reason as conquestStrengths above. */
 function swarmStrengths(attacker, defender, roll) {
   const r = roll === undefined ? 0.5 : roll;
-  return { atk: securityPop(attacker) * orderSecMult(attacker) * Math.max(1, attacker.warTier) * (0.7 + attacker.fortitude / 100) * (0.9 + r * 0.2),
-           def: securityPop(defender) * orderSecMult(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2) };
+  return { atk: securityPop(attacker) * orderSecMult(attacker) * Math.max(1, attacker.warTier) * (0.7 + attacker.fortitude / 100) * (0.9 + r * 0.2)
+             * weaponDamageFactor(attacker) * factoryWarFactor(attacker) * deviceTargetingFactor(attacker),
+           def: securityPop(defender) * orderSecMult(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2)
+             * weaponDamageFactor(defender) * factoryWarFactor(defender) * deviceTargetingFactor(defender) };
 }
 /* opts: the same Battle Spectacle lever contract as
    resolveConquest (v21). */
@@ -15350,18 +16711,19 @@ function grabFling(p, vx, vy) {
 
 /* Remove: the eraser, grown into a tool with a conscience. It
    clears what it touches, but three things are never deleted by
-   hand: the player's own cell, a sentient being, and a world a
-   civilization lives on. Those refusals are said out loud. */
+   hand: the cell the player is currently riding, a sentient
+   being, and a world a civilization lives on. Those refusals
+   are said out loud. */
 function removeToolAt(p) {
   const R = eraseRadius();
   if (view === "cellular") {
-    const pc = playerCell();
-    if (pc && Math.hypot(pc.x - p.x, pc.y - p.y) <= R + pc.r) {
-      showToast("Your cell cannot be removed. It is the one doing the living here.");
+    const pc = possession && possession.kind === "cell" ? possession.ref : null;
+    if (pc && cells.includes(pc) && Math.hypot(pc.x - p.x, pc.y - p.y) <= R + pc.r) {
+      showToast("You are riding that cell. Release it before the water takes it back.");
       return { refused: "player" };
     }
     const before = cells.length + cellFood.length + cellToxins.length;
-    cells = cells.filter(c => c.player || Math.hypot(c.x - p.x, c.y - p.y) > R + c.r);
+    cells = cells.filter(c => isPossessed(c) || Math.hypot(c.x - p.x, c.y - p.y) > R + c.r);
     cellFood = cellFood.filter(f => Math.hypot(f.x - p.x, f.y - p.y) > R);
     cellToxins = cellToxins.filter(t => Math.hypot(t.x - p.x, t.y - p.y) > R + t.r * 0.4);
     return { removed: before - (cells.length + cellFood.length + cellToxins.length) };
@@ -15483,7 +16845,7 @@ function cellFlowAt(x, y) {
   };
 }
 
-/* Organelles: bought with evolution points in the Cell Editor,
+/* Organelles: priced in evolution points in the Cell Creator,
    worn on the body, and read by every system the cell touches.
    Diet is not chosen; it EMERGES from the build. */
 const ORGANELLES = [
@@ -15549,7 +16911,9 @@ function makeCell(x, y, opts) {
     x, y, vx: 0, vy: 0, mass, r,
     energy: opts.energy != null ? opts.energy : 70, health: 100,
     org: opts.org || freshOrg(), hue: opts.hue != null ? opts.hue : 90 + cellRand() * 120,
-    player: !!opts.player, bound: !!opts.bound, colony: 0, parentId: null, slot: 0,
+    pattern: opts.pattern || "plain", lineage: opts.lineage || null,
+    placements: opts.placements ? opts.placements.map(p => ({ id: p.id, ang: p.ang, rad: p.rad })) : null,
+    bound: !!opts.bound, colony: 0, parentId: null, slot: 0,
     seed: cellRand() * 6.28, heading: cellRand() * 6.28, wanderT: 0,
     divideCool: 120, biteCool: 0, age: 0, nodes };
 }
@@ -15559,7 +16923,17 @@ function spawnCell(x, y, opts) {
   cells.push(c);
   return c;
 }
-function playerCell() { return cells.find(c => c.player) || null; }
+/* The cell the player's attention is on: the possessed cell
+   while a possession is live, else the selected cell, else
+   nothing. No cell in the medium belongs to the player (v23,
+   Hayden's correction): the pond is an ecosystem like every
+   other view, and this helper only reports where the player
+   is currently riding or looking. */
+function playerCell() {
+  if (possession && possession.kind === "cell" && cells.includes(possession.ref)) return possession.ref;
+  if (selectedEntity && selectedEntity.kind === "cell" && cells.includes(selectedEntity.ref)) return selectedEntity.ref;
+  return null;
+}
 function rollCellOrg(archetype) {
   const org = freshOrg();
   const kind = archetype || (cellRand() < 0.4 ? "herbivore" : cellRand() < 0.62 ? "carnivore" : "omnivore");
@@ -15584,17 +16958,16 @@ function spawnCellToxin(x, y) {
   cellToxins.push(t);
   return t;
 }
-/* A pond, seeded: your cell at the heart of it, an AI ecosystem
-   around it, food on the currents, a little poison at the
-   edges. The Story pool is the same pond, quieter, and flavored
-   by Home's own water and heat. */
+/* A pond, seeded: a pure ecosystem, no cell of it the
+   player's (v23), food on the currents, a little poison at
+   the edges. The Story pool is the same pond, quieter, and
+   flavored by Home's own water and heat. */
 function seedCellPond(storyPool) {
   cells = []; cellFood = []; cellToxins = [];
   cellMeta = freshCellMeta(cellMeta.flowSeed);
   cellMeta.seeded = true;
   const cx = W / 2, cy = H / 2;
-  const pc = spawnCell(cx, cy, { player: true, org: Object.assign(freshOrg(), { cilia: 1 }) });
-  const aiN = storyPool ? 6 : 9;
+  const aiN = storyPool ? 7 : 10;
   for (let i = 0; i < aiN; i++) {
     const a = (i / aiN) * 6.28 + cellRand();
     const d = 90 + cellRand() * Math.min(W, H) * 0.32;
@@ -15603,13 +16976,13 @@ function seedCellPond(storyPool) {
   for (let i = 0; i < 90; i++) spawnCellFood(cellRand() < 0.62 ? "plant" : "protein", cellRand() * W, cellRand() * H);
   const toxN = storyPool ? 3 : 6;
   for (let i = 0; i < toxN; i++) spawnCellToxin(cellRand() * W, cellRand() * H);
-  return pc;
+  return cells[0] || null;
 }
 function seedStoryPool() {
   const home = (typeof planets !== "undefined" && planets.length) ? planets[0] : null;
   const pc = seedCellPond(true);
   cellMeta.flavor = home ? { water: home.water, heat: home.heat, hue: home.hue } : null;
-  showToast("You are a single cell in the primordial pool of " + (home ? home.name : "Home") + ". Eat. Grow. Become many.");
+  showToast("The primordial pool of " + (home ? home.name : "Home") + " teems with single cells. One of them, someday, becomes many.");
   return pc;
 }
 function resetCellForTest(seed) {
@@ -15689,17 +17062,17 @@ function translateCell(c, dx, dy) {
   c.x += dx; c.y += dy;
 }
 
-/* Eating is where mass comes from, and for the player's cell
-   it is also where evolution points come from: every evoStep
-   of mass gained banks a point. */
+/* Eating is where mass comes from, and where the medium's
+   evolution points come from: the pool is the player's, held
+   for the whole medium (v23), and EVERY cell's eating feeds
+   it, at the standing rate of one point per evoStep of mass
+   gained, counted across all cells alike. */
 function gainCellMass(c, amt) {
   if (!(amt > 0)) return;
   c.mass += amt;
   c.r = cellRadius(c.mass);
-  if (c.player) {
-    cellMeta.evoProgress += amt;
-    while (cellMeta.evoProgress >= CELL_RULES.evoStep) { cellMeta.evoProgress -= CELL_RULES.evoStep; cellMeta.evo++; }
-  }
+  cellMeta.evoProgress += amt;
+  while (cellMeta.evoProgress >= CELL_RULES.evoStep) { cellMeta.evoProgress -= CELL_RULES.evoStep; cellMeta.evo++; }
 }
 function cellConsumeFood(c, f) {
   const st = cellStats(c);
@@ -15708,9 +17081,9 @@ function cellConsumeFood(c, f) {
 }
 /* The AI mind, such as it is: flee what can eat you and what
    can poison you; otherwise hunt or graze by the diet your
-   build gave you; otherwise wander the currents. One mercy of
-   the medium: nothing here hunts the player's cell on purpose,
-   though teeth still answer teeth on contact. */
+   build gave you; otherwise wander the currents. No mercy and
+   no exemption (v23): a cell the player rides is hunted, or
+   not, by exactly these rules, like every other cell. */
 function thinkCell(c, dt) {
   const st = cellStats(c);
   const accel = st.speed * 0.0019;
@@ -15731,7 +17104,7 @@ function thinkCell(c, dt) {
   let target = null, bestD = CELL_RULES.senseR;
   if (st.diet !== "herbivore") {
     for (const o of cells) {
-      if (o === c || o.bound || o.player) continue;
+      if (o === c || o.bound) continue;
       const d = Math.hypot(o.x - c.x, o.y - c.y);
       if (d < bestD && (c.mass >= o.mass * CELL_RULES.biteRatio || (st.bite > 2.2 && c.mass >= o.mass / CELL_RULES.jawRatio))) { target = o; bestD = d; }
     }
@@ -15770,6 +17143,22 @@ function cellBite(att, def) {
   if (dst.spike > 0) att.health -= dst.spike * chunk * 0.35 * (1 - st.resist);
   return chunk;
 }
+/* Placements follow the counts each daughter receives: the
+   parent's layout, dealt out part by part until each
+   daughter's share of that organelle is placed. */
+function splitPlacements(parts, orgA, orgB) {
+  if (!parts || !parts.length) return { a: [], b: [] };
+  const needA = {}, needB = {}, a = [], b = [];
+  for (const o of ORGANELLES) {
+    needA[o.id] = Math.round(orgA[o.id] || 0);
+    needB[o.id] = Math.round(orgB[o.id] || 0);
+  }
+  for (const p of parts) {
+    if (needA[p.id] > 0) { a.push({ id: p.id, ang: p.ang, rad: p.rad }); needA[p.id]--; }
+    else if (needB[p.id] > 0) { b.push({ id: p.id, ang: p.ang, rad: p.rad }); needB[p.id]--; }
+  }
+  return { a, b };
+}
 function divideCell(c) {
   if (cells.length >= CELL_RULES.maxCells) return null;
   const half = c.mass * 0.47;
@@ -15777,10 +17166,13 @@ function divideCell(c) {
   c.energy *= 0.85;
   const orgA = freshOrg(), orgB = freshOrg();
   for (const o of ORGANELLES) { const n = (c.org && c.org[o.id]) || 0; orgB[o.id] = Math.floor(n / 2); orgA[o.id] = n - orgB[o.id]; }
+  const split = splitPlacements(c.placements, orgA, orgB);
   c.org = orgA;
+  if (c.placements) c.placements = split.a;
   const a = cellRand() * 6.28;
   const d = makeCell(c.x + Math.cos(a) * c.r * 1.5, c.y + Math.sin(a) * c.r * 1.5,
-    { mass: half, org: orgB, hue: c.hue, energy: c.energy * 0.8 });
+    { mass: half, org: orgB, hue: c.hue, energy: c.energy * 0.8,
+      pattern: c.pattern, lineage: c.lineage, placements: split.b });
   d.divideCool = 240;
   c.divideCool = 240;
   cells.push(d);
@@ -15816,10 +17208,6 @@ function killCell(c) {
   }
   flashes.push({ x: c.x, y: c.y, r: c.r + 4, life: 0.9 });
   for (const o of cells) if (o.bound && o.parentId === c.id) { o.bound = false; o.parentId = null; }
-  if (c.player) {
-    cellMeta.respawnT = 150;
-    showToast("Your cell bursts. The water keeps your points; a new cell is already budding.");
-  }
 }
 function stepOneCell(c, dt) {
   const st = cellStats(c);
@@ -15837,11 +17225,12 @@ function stepOneCell(c, dt) {
     }
   } else if (isPossessed(c)) {
     // Possession (v22): the player swims this cell; metabolism,
-    // feeding, and division below all still run.
+    // feeding, and division below all still run. Keys drive;
+    // a held pointer (steerPlayerCell's hand) steers when no
+    // key speaks.
     const iv = possInputVec();
-    ax = iv.x * st.speed * 0.0019; ay = iv.y * st.speed * 0.0019;
-  } else if (c.player) {
-    if (cellPointer) {
+    if (iv.x || iv.y) { ax = iv.x * st.speed * 0.0019; ay = iv.y * st.speed * 0.0019; }
+    else if (cellPointer) {
       const dx = cellPointer.x - c.x, dy = cellPointer.y - c.y;
       const d = Math.hypot(dx, dy);
       if (d > 6) { const s = st.speed * 0.0019; ax = dx / d * s; ay = dy / d * s; }
@@ -15882,7 +17271,7 @@ function stepOneCell(c, dt) {
   // Division, free or bound by the story being told. In the
   // Story's Cellular chapter ANY cell binds its daughters into
   // a colony (v22 correction): the threshold is a property of
-  // the water, not of the player's cell.
+  // the water, not of any one cell in it.
   if (c.mass >= CELL_RULES.divideMass && c.energy >= CELL_RULES.divideEnergy && c.divideCool <= 0) {
     if (storyMode && story.phase === 4 && !(story.cellular && story.cellular.complete) && c.mass >= CELL_RULES.multiMass) bindDaughters(c);
     else divideCell(c);
@@ -15939,23 +17328,21 @@ function stepCellular(dt) {
     wrapCellPoint(t);
   }
   cellToxins = cellToxins.filter(t => t.age < 5400);
-  // Death is a pause here, never an ending: the water buds a
-  // fresh cell for the player, points and all.
-  if (!playerCell() && cellMeta.seeded) {
-    if (cellMeta.respawnT > 0) cellMeta.respawnT -= dt;
-    if (cellMeta.respawnT <= 0) {
-      spawnCell(W / 2 + (cellRand() - 0.5) * 160, H / 2 + (cellRand() - 0.5) * 160,
-        { player: true, org: Object.assign(freshOrg(), { cilia: 1 }) });
-    }
-  }
+  // Death is final for the cell (v23): nothing buds in its
+  // place for the player, because no cell was ever the
+  // player's. The medium reseeds itself only by division, the
+  // way it always did for every other cell. If the dead cell
+  // was possessed, the possession ends with it (the possession
+  // tick's standing release-on-death).
   for (const c of [...cells]) stepOneCell(c, dt);
   stepCellPairs(dt);
   for (const c of [...cells]) if (c.health <= 0 || c.mass < CELL_RULES.minMass) killCell(c);
 }
-/* Test and editor steering: hold a destination for your cell. */
+/* Test and editor steering: hold a destination for the cell
+   the player is riding. There is no other cell it could mean. */
 function steerPlayerCell(p, dt) {
-  const pc = playerCell();
-  if (!pc) return null;
+  const pc = possession && possession.kind === "cell" ? possession.ref : null;
+  if (!pc || !cells.includes(pc)) return null;
   cellPointer = { x: p.x, y: p.y };
   stepOneCell(pc, dt || 1);
   return pc;
@@ -15977,11 +17364,22 @@ function gustCellular(p, dvx, dvy) {
   return { gustX: cellMeta.gustX, gustY: cellMeta.gustY };
 }
 
-/* ---------- The Cell Editor ----------
-   An overlay of one's own, like the Workshop and the
-   Accelerator: the player's cell, taken apart on the page, and
-   evolution points spent on the parts. Removal is free and
-   unrefunded; what was evolved stays evolved on the record. */
+/* ---------- The Cell Creator (v23 redesign) ----------
+   The old Cell Editor, which spent points to mutate one
+   designated cell in place, is RETIRED: there is no
+   designated cell anymore. In its place, a CREATOR in the
+   Spore cell-stage mold, run like the Civ Workshop: design a
+   cell BUILD on a bench, test it in the tank, then RELEASE it
+   into the water as a new lineage. The bench is a top-down
+   membrane disc; organelles are placed positionally on it,
+   and placement matters by simple rules (below). Evolution
+   points are the build budget: the medium's shared pool caps
+   what the bench may hold, and the spend lands at release.
+   Designs file into a per-save library (list, load,
+   re-release, delete), and any living cell can be taken as a
+   template. Released cells live, eat, divide, and die by the
+   normal sim; daughters inherit the build as they always
+   have, counts split between them. */
 function syncCellUI() {
   const grp = document.getElementById("cellEditorGrp");
   if (grp) grp.style.display = view === "cellular" ? "" : "none";
@@ -15997,41 +17395,252 @@ function closeCellEditor() {
   const ov = document.getElementById("cellOverlay");
   if (ov) ov.classList.remove("open");
 }
-function addOrganelle(id) {
-  const pc = playerCell();
-  const def = ORGANELLE_BY_ID[id];
-  if (!pc || !def) return { ok: false, reason: "No living cell to evolve." };
-  if ((pc.org[id] || 0) >= ORG_CAP) return { ok: false, reason: def.name + " is at its most." };
-  if (cellMeta.evo < def.cost) return { ok: false, reason: "Not enough evolution points. Eat, grow, and the points come." };
-  cellMeta.evo -= def.cost;
-  pc.org[id] = (pc.org[id] || 0) + 1;
-  cellMeta.evolved++;
-  renderCellEditor();
-  return { ok: true, count: pc.org[id] };
+/* Paint: a small palette of body colors and a pattern set,
+   cosmetic only. The hue is the same hue every cell wears;
+   the pattern draws as markings in the cell body. */
+const CELL_PAINTS = [
+  { name: "Moss", hue: 110 }, { name: "Algae", hue: 150 }, { name: "Reed", hue: 78 },
+  { name: "Ember", hue: 24 }, { name: "Violet", hue: 266 }, { name: "Frost", hue: 202 }
+];
+const CELL_PATTERNS = ["plain", "speckled", "banded", "rings"];
+const CELL_LIB_KEY = "hwgame_cell_designs_v1";
+const CELL_TEST_PASS = 25;   // composite at or above this, the tank calls the build viable
+let cellBench = freshCellBench();
+function freshCellBench() {
+  return { parts: [], paintHue: 150, pattern: "plain", name: "", result: null, sel: -1, drag: -1, designId: null };
 }
-function removeOrganelle(id) {
-  const pc = playerCell();
+/* A placed part: {id, ang, rad}. ang is radians on the disc,
+   0 at the FRONT (the top of the disc, the way the cell
+   faces), growing clockwise; rad is the distance from the
+   center as a fraction of the membrane radius. */
+function cellBenchCost(parts) {
+  return (parts || cellBench.parts).reduce((s, p) => s + (ORGANELLE_BY_ID[p.id] ? ORGANELLE_BY_ID[p.id].cost : 0), 0);
+}
+/* The placement rules, plainly: a flagellum on the rear arc
+   (within 60 degrees of straight back) thrusts at full
+   strength, on the side at 0.6, at the front at 0.35. A jaw
+   on the front arc bites at full strength, on the side at
+   0.6, at the rear at 0.3. A spike on the rim (rad 0.7 or
+   more) defends at full strength, mid-body at 0.5, buried
+   (under 0.4) at 0.2. Cilia, chloroplasts, mitochondria,
+   vacuoles, and tough membrane work the same anywhere: the
+   current, the light, the burn, the store, and the skin do
+   not care where on the disc they sit. */
+function cellPartWeight(p) {
+  const deg = ((p.ang * 180 / Math.PI) % 360 + 360) % 360;
+  const front = Math.min(deg, 360 - deg);
+  const rear = Math.abs(deg - 180);
+  if (p.id === "flagellum") return rear <= 60 ? 1 : front <= 60 ? 0.35 : 0.6;
+  if (p.id === "jaw") return front <= 60 ? 1 : rear <= 60 ? 0.3 : 0.6;
+  if (p.id === "spike") return p.rad >= 0.7 ? 1 : p.rad >= 0.4 ? 0.5 : 0.2;
+  return 1;
+}
+/* What a bench build amounts to in the sim's own terms: the
+   organelle counts, weighted by placement. This effective
+   build is what the test tank judges and what a released
+   cell swims with. */
+function effectiveCellOrg(parts) {
+  const org = freshOrg();
+  for (const p of (parts || [])) if (ORGANELLE_BY_ID[p.id]) org[p.id] = Math.min(ORG_CAP, (org[p.id] || 0) + cellPartWeight(p));
+  for (const o of ORGANELLES) org[o.id] = Math.round((org[o.id] || 0) * 100) / 100;
+  return org;
+}
+function placeCellPart(id, ang, rad) {
   const def = ORGANELLE_BY_ID[id];
-  if (!pc || !def || !(pc.org[id] > 0)) return { ok: false };
-  pc.org[id]--;
+  if (!def) return { ok: false, reason: "No such organelle." };
+  const count = cellBench.parts.filter(p => p.id === id).length;
+  if (count >= ORG_CAP) return { ok: false, reason: def.name + " is at its most (" + ORG_CAP + ")." };
+  if (cellBenchCost() + def.cost > cellMeta.evo)
+    return { ok: false, reason: "The pool cannot pay for that: " + def.name + " costs " + def.cost +
+      ", and the bench already holds " + cellBenchCost() + " of the pool's " + cellMeta.evo + " points." };
+  cellBench.parts.push({ id, ang, rad: Math.max(0.05, Math.min(1, rad)) });
+  cellBench.result = null;
   renderCellEditor();
-  return { ok: true, count: pc.org[id] };
+  return { ok: true, count: count + 1 };
+}
+function removeCellPart(index) {
+  if (index < 0 || index >= cellBench.parts.length) return { ok: false };
+  cellBench.parts.splice(index, 1);
+  cellBench.sel = -1;
+  cellBench.result = null;
+  renderCellEditor();
+  return { ok: true };
+}
+function clearCellBench() {
+  cellBench = freshCellBench();
+  renderCellEditor();
+  return { ok: true };
+}
+function setCellPaint(hue, pattern) {
+  if (typeof hue === "number" && isFinite(hue)) cellBench.paintHue = Math.max(0, Math.min(360, Math.round(hue)));
+  if (pattern && CELL_PATTERNS.includes(pattern)) cellBench.pattern = pattern;
+  renderCellEditor();
+  return { ok: true, paintHue: cellBench.paintHue, pattern: cellBench.pattern };
+}
+/* The test tank: a short trial in the Workshop's spirit. The
+   phantom build is read by the sim's own stat sheet, and the
+   four trial scores are read off it: mobility from swim
+   speed, feeding from reach and bite, defense from spike and
+   resistance, energy from conversion, photosynthesis, and
+   storage against the upkeep of carrying parts. The
+   composite is their mean; a build is viable at composite
+   CELL_TEST_PASS or better, with at least one part placed
+   and the whole build inside the pool. */
+function testCellBuild(parts) {
+  parts = parts || cellBench.parts;
+  const org = effectiveCellOrg(parts);
+  const phantom = { org, mass: CELL_RULES.startMass, hue: cellBench.paintHue, seed: 1.7 };
+  const st = cellStats(phantom);
+  const mobility = Math.round(st.speed);
+  const feeding = Math.round(st.feedR + st.bite * 4);
+  const defense = Math.round(st.spike * 10 + st.resist * 100);
+  const energy = Math.round(40 + (st.eff - 1) * 120 + st.photo * 18 + st.storage / 10 - parts.length * 3);
+  const composite = Math.round((mobility + feeding + defense + energy) / 4);
+  const cost = cellBenchCost(parts);
+  let reason = "";
+  if (!parts.length) reason = "The bench is empty: place an organelle first.";
+  else if (cost > cellMeta.evo) reason = "The build costs " + cost + " and the pool holds " + cellMeta.evo + ": over budget.";
+  else if (composite < CELL_TEST_PASS) reason = "The tank shakes its head: composite " + composite + " of " + CELL_TEST_PASS + " needed. Place for the arcs: thrust at the rear, teeth at the front, spikes on the rim.";
+  return { pass: !reason, mobility, feeding, defense, energy, composite, org, stats: st, cost, reason };
+}
+function runCellTest() {
+  cellBench.result = testCellBuild();
+  renderCellEditor();
+  return cellBench.result;
+}
+/* A seeded suggestion for a lineage name, from the build's
+   own shape: its strongest organelle and its paint. */
+function cellLineageName(parts, hue) {
+  parts = parts || cellBench.parts;
+  const org = effectiveCellOrg(parts);
+  let best = "cilia", bv = -1;
+  for (const o of ORGANELLES) if ((org[o.id] || 0) > bv) { bv = org[o.id]; best = o.id; }
+  const kinds = { flagellum: "Runners", cilia: "Sifters", chloroplast: "Garden", mitochondria: "Emberline",
+                  spike: "Thornward", jaw: "Teeth", vacuole: "Deepstore", membrane: "Stoneskin" };
+  const paints = ["Pale", "Low", "Bright", "Quiet", "Amber", "Glass"];
+  const pi = Math.abs(Math.floor((hue != null ? hue : cellBench.paintHue) / 60)) % paints.length;
+  return paints[pi] + " " + (kinds[best] || "Sifters");
+}
+/* Release: the build enters the current medium as a living
+   cell of a new lineage, and the design files itself in the
+   library. The pool pays the build's cost here, and only
+   here. */
+function releaseCellBuild(name) {
+  const res = cellBench.result && cellBench.result.pass ? cellBench.result : testCellBuild();
+  if (!res.pass) return { ok: false, reason: res.reason };
+  const cost = cellBenchCost();
+  if (cost > cellMeta.evo) return { ok: false, reason: "The pool cannot pay for this build." };
+  const nm = (name != null ? String(name) : cellBench.name || "").trim() || cellLineageName();
+  let sx = W / 2, sy = H / 2;
+  for (let k = 0; k < 8; k++) {
+    const a = cellRand() * 6.28, d = 30 + cellRand() * 90;
+    sx = W / 2 + Math.cos(a) * d; sy = H / 2 + Math.sin(a) * d;
+    if (cells.every(c => Math.hypot(c.x - sx, c.y - sy) > c.r + 16)) break;
+  }
+  cellMeta.evo -= cost;
+  const c = spawnCell(sx, sy, { org: res.org, hue: cellBench.paintHue, pattern: cellBench.pattern,
+    lineage: nm, placements: cellBench.parts.map(p => ({ id: p.id, ang: p.ang, rad: p.rad })) });
+  if (!c) { cellMeta.evo += cost; return { ok: false, reason: "The water is full: no room for another cell." }; }
+  cellMeta.evolved++;
+  saveCellDesign(nm, true);
+  showToast(nm + " enters the water.");
+  renderCellEditor();
+  return { ok: true, cell: c, cost, name: nm };
+}
+/* The design library: per-save, in the device's store like
+   every other HWGame record. A design is its parts, its
+   paint, and its name; loading one rebuilds the bench
+   exactly, so a good build is reusable across mediums. */
+function cellDesignLibrary() {
+  try { const l = JSON.parse(localStorage.getItem(CELL_LIB_KEY)); return Array.isArray(l) ? l : []; }
+  catch (e) { return []; }
+}
+function writeCellLibrary(list) { try { localStorage.setItem(CELL_LIB_KEY, JSON.stringify(list)); } catch (e) {} }
+function saveCellDesign(name, silent) {
+  if (!cellBench.parts.length) return { ok: false, reason: "The bench is empty: there is no design to save." };
+  const nm = (name != null ? String(name) : cellBench.name || "").trim() || cellLineageName();
+  const list = cellDesignLibrary();
+  const rec = { id: "cd" + Date.now().toString(36) + Math.floor(cellRand() * 999), name: nm,
+    parts: cellBench.parts.map(p => ({ id: p.id, ang: Math.round(p.ang * 1000) / 1000, rad: Math.round(p.rad * 100) / 100 })),
+    paintHue: cellBench.paintHue, pattern: cellBench.pattern, cost: cellBenchCost() };
+  list.push(rec);
+  writeCellLibrary(list);
+  cellBench.designId = rec.id;
+  cellBench.name = nm;
+  if (!silent) renderCellEditor();
+  return { ok: true, design: rec };
+}
+function loadCellDesign(id) {
+  const rec = cellDesignLibrary().find(d => d.id === id);
+  if (!rec) return { ok: false, reason: "No such design in the library." };
+  cellBench.parts = rec.parts.map(p => ({ id: p.id, ang: p.ang, rad: p.rad }));
+  cellBench.paintHue = rec.paintHue;
+  cellBench.pattern = rec.pattern;
+  cellBench.name = rec.name;
+  cellBench.designId = rec.id;
+  cellBench.result = null;
+  cellBench.sel = -1;
+  renderCellEditor();
+  return { ok: true, design: rec };
+}
+function deleteCellDesign(id) {
+  const list = cellDesignLibrary();
+  const next = list.filter(d => d.id !== id);
+  if (next.length === list.length) return { ok: false };
+  writeCellLibrary(next);
+  if (cellBench.designId === id) cellBench.designId = null;
+  renderCellEditor();
+  return { ok: true };
+}
+/* Template: the marked cell's build and paint become the
+   bench's starting point. Its counts are laid out on the
+   canonical arcs (thrust at the rear, teeth at the front,
+   spikes on the rim, the rest mid-body), because a living
+   cell's record keeps its counts, not where a creator would
+   have placed them. */
+function cellTemplateFromMarked() {
+  const c = playerCell();
+  if (!c) return { ok: false, reason: "No cell is marked. Click a cell in the water first." };
+  const parts = [];
+  const put = (id, angDeg, rad) => parts.push({ id, ang: angDeg * Math.PI / 180, rad });
+  for (const o of ORGANELLES) {
+    const n = Math.round((c.org && c.org[o.id]) || 0);
+    for (let k = 0; k < n; k++) {
+      if (o.id === "flagellum") put(o.id, 180 + (k - (n - 1) / 2) * 26, 0.82);
+      else if (o.id === "jaw") put(o.id, (k - (n - 1) / 2) * 26, 0.8);
+      else if (o.id === "spike") put(o.id, 30 + k * (300 / Math.max(1, n)), 0.88);
+      else put(o.id, 30 + k * 47 + (o.id.length * 13) % 60, 0.45);
+    }
+  }
+  cellBench.parts = parts;
+  cellBench.paintHue = Math.round(c.hue);
+  cellBench.pattern = c.pattern || "plain";
+  cellBench.name = c.lineage ? c.lineage + " Variant" : "";
+  cellBench.designId = null;
+  cellBench.result = null;
+  cellBench.sel = -1;
+  renderCellEditor();
+  return { ok: true, parts: parts.length, cell: c };
 }
 function cellEditorHTML() {
-  const pc = playerCell();
-  if (!pc) return "<p style='color:var(--muted);font-size:13px'>No living cell right now. The water will bud another; your points are kept.</p>";
-  const st = cellStats(pc);
-  let h = "<p style='color:var(--muted);font-size:13px;margin:0 0 6px'>Evolution points: <b style='color:var(--gold)'>" + cellMeta.evo +
-    "</b> - Mass " + Math.round(pc.mass) + " - Diet: " + st.diet + " - Swim " + Math.round(st.speed) + "</p>";
-  // The build's stat strip (v22, GUI pass 4.9): the diet is an
-  // emergent property, and the strip says so, with the numbers
-  // the current build actually produces.
-  h += "<p style='color:var(--cyan);font-size:12px;margin:0 0 8px'>Your build: feed reach " + Math.round(st.feedR) +
+  let h = "<p style='color:var(--muted);font-size:13px;margin:0 0 6px'>The medium's pool: <b style='color:var(--gold)'>" + cellMeta.evo +
+    "</b> points - Bench cost: " + cellBenchCost() + " - Parts placed: " + cellBench.parts.length + "</p>";
+  if (!cellBench.parts.length) {
+    h += "<p style='color:var(--muted);font-size:13px'>The bench is empty. Choose an organelle and click the membrane disc to place it: " +
+      "flagella thrust from the rear arc, the jaw bites from the front, spikes defend on the rim; cilia, chloroplasts, mitochondria, vacuoles, and membrane work anywhere.</p>";
+    return h;
+  }
+  const org = effectiveCellOrg(cellBench.parts);
+  const phantom = { org, mass: CELL_RULES.startMass, hue: cellBench.paintHue, seed: 1.7 };
+  const st = cellStats(phantom);
+  // The build's stat strip (the v22 stat cards, carried over
+  // as the creator's readout): the diet is an emergent
+  // property, and the strip says so, with the numbers the
+  // current build actually produces.
+  h += "<p style='color:var(--cyan);font-size:12px;margin:0 0 8px'>This build: feed reach " + Math.round(st.feedR) +
     ", bite " + st.bite.toFixed(1) + ", spike " + st.spike.toFixed(1) + ", storage " + Math.round(st.storage) +
     ", toxin resistance " + Math.round(st.resist * 100) + "%, burn x" + st.drain.toFixed(2) +
     ". Diet emerges from the build: <b>" + st.diet + "</b>.</p>";
-  // Stat cards (v22, GUI pass 4.9): each organelle is a card
-  // carrying its blurb AND the stat effect it has right now.
   const fx = {
     flagellum: "swim speed " + Math.round(st.speed),
     cilia: "feeding reach " + Math.round(st.feedR) + ", pull " + st.feedPull.toFixed(0),
@@ -16043,21 +17652,77 @@ function cellEditorHTML() {
     membrane: "toxin resistance " + Math.round(st.resist * 100) + "%"
   };
   for (const o of ORGANELLES) {
-    const n = pc.org[o.id] || 0;
+    const n = cellBench.parts.filter(p => p.id === o.id).length;
     h += "<div class='cell-row cell-card'><span class='cr-name'>" + o.name + "</span><span class='cr-blurb'>" + o.blurb + "</span>" +
       "<span class='cr-stats'>" + (fx[o.id] || "") + "</span>" +
-      "<span class='cr-count'>x" + n + " - " + o.cost + " pt</span>" +
-      "<button type='button' data-org-add='" + o.id + "'>+</button><button type='button' data-org-remove='" + o.id + "'>-</button></div>";
+      "<span class='cr-count'>x" + n + " placed (effective " + (org[o.id] || 0) + ") - " + o.cost + " pt each</span></div>";
+  }
+  const res = cellBench.result;
+  if (res) {
+    h += "<p style='font-size:13px;margin:8px 0 0;color:" + (res.pass ? "var(--gold)" : "#ff9d9d") + "'>Test tank: mobility " + res.mobility +
+      ", feeding " + res.feeding + ", defense " + res.defense + ", energy " + res.energy + " - composite " + res.composite +
+      (res.pass ? " - viable. Release puts it in the water." : " - not viable. " + res.reason) + "</p>";
   }
   return h;
+}
+/* The bench disc: a top-down membrane, front at the top,
+   wearing the bench's paint; placed parts ride at their
+   angle and depth, the selected one ringed. */
+function drawCellBench() {
+  const cv = document.getElementById("cellCanvas");
+  if (!cv || !cv.getContext) return;
+  const g = cv.getContext("2d");
+  const cx = cv.width / 2, cy = cv.height / 2, R = Math.min(cx, cy) - 16;
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.beginPath(); g.arc(cx, cy, R, 0, 6.29);
+  g.fillStyle = "hsl(" + cellBench.paintHue + ",45%,30%)"; g.fill();
+  g.strokeStyle = "hsl(" + cellBench.paintHue + ",65%,62%)"; g.lineWidth = 2; g.stroke();
+  g.beginPath(); g.arc(cx, cy, R * 0.34, 0, 6.29);
+  g.fillStyle = "rgba(10,20,16,0.55)"; g.fill();
+  g.fillStyle = "#eafff2"; g.font = "10px system-ui"; g.textAlign = "center";
+  g.fillText("FRONT", cx, cy - R - 5);
+  g.fillText("REAR", cx, cy + R + 13);
+  const glyphs = { flagellum: "Fl", cilia: "Ci", chloroplast: "Ch", mitochondria: "Mi", spike: "Sp", jaw: "Ja", vacuole: "Va", membrane: "Me" };
+  cellBench.parts.forEach((p, i) => {
+    const x = cx + Math.sin(p.ang) * p.rad * R, y = cy - Math.cos(p.ang) * p.rad * R;
+    g.beginPath(); g.arc(x, y, 11, 0, 6.29);
+    g.fillStyle = i === cellBench.sel ? "#ffd166" : "rgba(234,255,242,0.92)"; g.fill();
+    g.fillStyle = "#0a1410"; g.font = "bold 9px system-ui";
+    g.fillText(glyphs[p.id] || "?", x, y + 3);
+  });
 }
 function renderCellEditor() {
   const box = document.getElementById("cellOrgans");
   if (box) box.innerHTML = cellEditorHTML();
   const info = document.getElementById("cellInfo");
-  if (info) info.textContent = playerCell()
-    ? "Your cell, taken apart on the page. What you bolt on, it becomes. Removal is free; the points are not refunded."
-    : "No living cell right now.";
+  if (info) info.textContent = "Design a cell, test it in the tank, and release it into the water as a new lineage. " +
+    "The medium's pool is the budget; the spend lands at release. Mark any living cell and take it as a template to start from its build.";
+  const rel = document.getElementById("cellReleaseBtn");
+  if (rel) rel.disabled = !(cellBench.result && cellBench.result.pass);
+  const lib = document.getElementById("cellLibSel");
+  if (lib) {
+    const list = cellDesignLibrary();
+    lib.innerHTML = list.length
+      ? list.map(d => "<option value='" + d.id + "'>" + d.name + " (" + d.cost + " pt)</option>").join("")
+      : "<option value=''>No saved designs yet</option>";
+    if (cellBench.designId) lib.value = cellBench.designId;
+  }
+  const partSel = document.getElementById("cellPartSel");
+  if (partSel && !partSel.innerHTML) partSel.innerHTML = ORGANELLES.map(o =>
+    "<option value='" + o.id + "'>" + o.name + " (" + o.cost + " pt)</option>").join("");
+  const paintSel = document.getElementById("cellPaintSel");
+  if (paintSel && !paintSel.innerHTML) {
+    paintSel.innerHTML = CELL_PAINTS.map(p => "<option value='" + p.hue + "'>" + p.name + "</option>").join("");
+    paintSel.value = String(cellBench.paintHue);
+  }
+  const patSel = document.getElementById("cellPatternSel");
+  if (patSel && !patSel.innerHTML) {
+    patSel.innerHTML = CELL_PATTERNS.map(p => "<option value='" + p + "'>" + p[0].toUpperCase() + p.slice(1) + "</option>").join("");
+    patSel.value = cellBench.pattern;
+  }
+  const nameEl = document.getElementById("cellName");
+  if (nameEl && document.activeElement !== nameEl && nameEl.value !== cellBench.name) nameEl.value = cellBench.name;
+  drawCellBench();
 }
 
 /* ---------- The Cellular chapter's end, and its legacy ----------
@@ -16069,15 +17734,14 @@ function renderCellEditor() {
    plants. */
 function evalCellularGoal(dt) {
   if (!storyMode || story.phase !== 4 || (story.cellular && story.cellular.complete)) return null;
-  // Hayden's correction (v22): emergence is not the player's
-  // cell alone. ANY cell in the water that binds a colony of
-  // the required size completes the chapter, and the legacy
-  // reads the winning cell's build. The player's cell is one
-  // cell among many.
+  // Hayden's correction (v22, completed v23): emergence was
+  // never one designated cell's alone, and now no cell in the
+  // water is designated at all. ANY cell that binds a colony
+  // of the required size completes the chapter, and the legacy
+  // reads the winning cell's build.
   for (const c of cells) {
     if ((c.colony || 0) < CELL_RULES.colonyNeed) continue;
-    const total = cellOrgTotal(c);
-    const evolved = c.player ? total - 1 : total;   // the starter cilium is a birthright, not an evolution
+    const evolved = cellOrgTotal(c);   // the full build counts (v23): no cell starts with a discount
     if (evolved >= 2) return completeCellularPhase(c);
   }
   return null;
@@ -16087,9 +17751,9 @@ function completeCellularPhase(winner) {
   const C = story.cellular;
   C.complete = true; C.emerged = true;
   C.diet = pc ? cellDiet(pc) : "omnivore";
-  C.organelles = pc ? Math.max(0, pc.player ? cellOrgTotal(pc) - 1 : cellOrgTotal(pc)) : 0;
+  C.organelles = pc ? cellOrgTotal(pc) : 0;
   C.photosynthesis = pc ? (pc.org.chloroplast || 0) > 0 : false;
-  C.winnerWasPlayer = !!(pc && pc.player);
+  C.winnerWasPlayer = !!(pc && possession && possession.ref === pc);
   persistStory();
   showToast("Emergence. What was one cell is now a creature of many, and it crawls toward the light.");
   updateStoryCard();
@@ -16192,9 +17856,9 @@ function drawCellOrgans(c) {
   }
 }
 function drawCell(c) {
-  const wash = c.player ? { ghosted: false, alpha: 1, color: null } : densityWash(c, "cellular");
+  const wash = densityWash(c, "cellular");
   ctx.save();
-  const base = c.player ? "#ffd166" : "hsl(" + Math.round(c.hue) + ",55%,62%)";
+  const base = "hsl(" + Math.round(c.hue) + ",55%,62%)";
   const fill = wash.ghosted && wash.color ? wash.color : base;
   const N = c.nodes;
   ctx.beginPath();
@@ -16211,14 +17875,33 @@ function drawCell(c) {
   ctx.beginPath(); ctx.arc(c.x, c.y, c.r * 0.34, 0, 6.29);
   ctx.fillStyle = "rgba(10,20,16,0.55)"; ctx.fill();
   ctx.strokeStyle = fill; ctx.lineWidth = 1; ctx.stroke();
+  // The creator's paint (v23): pattern markings in the body,
+  // cosmetic only, seeded from the cell's own id so they hold
+  // still on the body.
+  if (c.pattern === "speckled") {
+    ctx.fillStyle = "rgba(255,255,255,0.28)";
+    for (let k = 0; k < 7; k++) {
+      const pa = hash01(c.id + ":sp" + k) * 6.28, pr = hash01(c.id + ":sr" + k) * c.r * 0.68;
+      ctx.beginPath(); ctx.arc(c.x + Math.cos(pa) * pr, c.y + Math.sin(pa) * pr, 1.6, 0, 6.29); ctx.fill();
+    }
+  } else if (c.pattern === "banded") {
+    ctx.strokeStyle = "rgba(0,0,0,0.20)"; ctx.lineWidth = 2;
+    for (const f of [0.55, 0.8]) { ctx.beginPath(); ctx.arc(c.x, c.y, c.r * f, 0, 6.29); ctx.stroke(); }
+  } else if (c.pattern === "rings") {
+    ctx.strokeStyle = "rgba(255,255,255,0.32)"; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(c.x, c.y, c.r * 0.62, 0, 6.29); ctx.stroke();
+  }
   drawCellOrgans(c);
-  if (c.player) {
+  // The gold ring is a mark of attention, not of ownership
+  // (v23): it rides whichever cell the player possesses or has
+  // selected, and no cell wears it by default.
+  if (isPossessed(c) || (selectedEntity && selectedEntity.kind === "cell" && selectedEntity.ref === c)) {
     ctx.beginPath(); ctx.arc(c.x, c.y, c.r + 5 + Math.sin(frame * 0.08) * 1.4, 0, 6.29);
     ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 1.6; ctx.stroke();
   }
   if (ui.labels.checked) {
     ctx.fillStyle = "#eafff2"; ctx.font = "10px system-ui"; ctx.textAlign = "center";
-    ctx.fillText(c.player ? "Your cell" : cellDiet(c), c.x, c.y - c.r - 7);
+    ctx.fillText(cellDiet(c), c.x, c.y - c.r - 7);
   }
   ctx.restore();
 }
@@ -16259,12 +17942,13 @@ BANK.cellular = [
   { id: "celltoxin", name: "Toxin", cat: "Hazards", glyph: "Tx", color: "#b388ff", type: "celltoxin", desc: "A poison cloud. Membranes burn in it; tough ones burn slower." },
   { id: "cellspawn", name: "Cell", cat: "Life", glyph: "Ce", color: "#1fe2ff", type: "cellspawn", desc: "A wild cell, dropped into the medium with a build of its own." },
   { id: "gust", name: "Gust", cat: "Tools", glyph: "Gu", color: "#7bf1ff", kind: "tool", tool: "gust", desc: "Drag to stir the medium: a current that pushes cells and food alike." },
-  { id: "eraser", name: "Eraser", cat: "Tools", glyph: "Er", color: "#ff9d9d", kind: "tool", tool: "eraser", desc: "Removes what it touches. Your own cell refuses, politely but firmly." }
+  { id: "eraser", name: "Eraser", cat: "Tools", glyph: "Er", color: "#ff9d9d", kind: "tool", tool: "eraser", desc: "Removes what it touches. A cell you are riding refuses, politely but firmly." }
 ];
 BANK_CATS.cellular = ["All", "Food", "Hazards", "Life", "Tools"];
 
-/* Wiring for the new controls (v20): the Tool dropdown, the
-   Cell Editor's buttons, and the G key that cycles the hand. */
+/* Wiring for the new controls (v20): the Tool dropdown and
+   the G key that cycles the hand. (The cell controls were
+   rewired wholesale by the v23 Creator; see its own wiring.) */
 const toolSelEl = document.getElementById("toolSel");
 if (toolSelEl) toolSelEl.addEventListener("change", () => {
   const t = setTool(view, toolSelEl.value);
@@ -16274,13 +17958,79 @@ const cellEditorBtnEl = document.getElementById("cellEditorBtn");
 if (cellEditorBtnEl) cellEditorBtnEl.addEventListener("click", openCellEditor);
 const cellExitEl = document.getElementById("cellExit");
 if (cellExitEl) cellExitEl.addEventListener("click", closeCellEditor);
-const cellOrgansEl = document.getElementById("cellOrgans");
-if (cellOrgansEl) cellOrgansEl.addEventListener("click", e => {
-  const add = e.target && e.target.dataset ? e.target.dataset.orgAdd : null;
-  const rem = e.target && e.target.dataset ? e.target.dataset.orgRemove : null;
-  if (add) { const r = addOrganelle(add); if (!r.ok && r.reason) showToast(r.reason); }
-  else if (rem) removeOrganelle(rem);
+/* Cell Creator wiring (v23): the bench canvas takes taps to
+   place and drags to move; the buttons run the tank, the
+   release, the template, and the library. */
+function cellBenchPoint(e) {
+  const cv = document.getElementById("cellCanvas");
+  if (!cv) return null;
+  const r = cv.getBoundingClientRect();
+  const px = (e.clientX - r.left) * (cv.width / Math.max(1, r.width));
+  const py = (e.clientY - r.top) * (cv.height / Math.max(1, r.height));
+  const cx = cv.width / 2, cy = cv.height / 2, R = Math.min(cx, cy) - 16;
+  const dx = px - cx, dy = py - cy;
+  return { ang: Math.atan2(dx, -dy), rad: Math.hypot(dx, dy) / R, x: px, y: py, cx, cy, R };
+}
+const cellCanvasEl = document.getElementById("cellCanvas");
+if (cellCanvasEl) {
+  cellCanvasEl.addEventListener("pointerdown", e => {
+    const p = cellBenchPoint(e);
+    if (!p) return;
+    let hit = -1;
+    cellBench.parts.forEach((part, i) => {
+      const x = p.cx + Math.sin(part.ang) * part.rad * p.R, y = p.cy - Math.cos(part.ang) * part.rad * p.R;
+      if (Math.hypot(x - p.x, y - p.y) < 13) hit = i;
+    });
+    if (hit >= 0) { cellBench.sel = hit; cellBench.drag = hit; renderCellEditor(); return; }
+    if (p.rad <= 1.05) {
+      const sel = document.getElementById("cellPartSel");
+      const r = placeCellPart(sel ? sel.value : "cilia", p.ang, Math.min(1, p.rad));
+      if (!r.ok && r.reason) showToast(r.reason);
+      else cellBench.sel = cellBench.parts.length - 1;
+      renderCellEditor();
+    }
+  });
+  cellCanvasEl.addEventListener("pointermove", e => {
+    if (cellBench.drag < 0) return;
+    const p = cellBenchPoint(e);
+    if (!p) return;
+    const part = cellBench.parts[cellBench.drag];
+    if (part) { part.ang = p.ang; part.rad = Math.max(0.05, Math.min(1, p.rad)); cellBench.result = null; drawCellBench(); }
+  });
+  const endDrag = () => { if (cellBench.drag >= 0) { cellBench.drag = -1; renderCellEditor(); } };
+  cellCanvasEl.addEventListener("pointerup", endDrag);
+  cellCanvasEl.addEventListener("pointerleave", endDrag);
+}
+const onCellBtn = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("click", fn); };
+onCellBtn("cellTestBtn", () => { const r = runCellTest(); if (!r.pass) showToast(r.reason); });
+onCellBtn("cellReleaseBtn", () => {
+  const nameEl = document.getElementById("cellName");
+  const r = releaseCellBuild(nameEl ? nameEl.value : "");
+  if (!r.ok && r.reason) showToast(r.reason);
 });
+onCellBtn("cellTemplateBtn", () => { const r = cellTemplateFromMarked(); if (!r.ok && r.reason) showToast(r.reason); });
+onCellBtn("cellSaveBtn", () => {
+  const nameEl = document.getElementById("cellName");
+  const r = saveCellDesign(nameEl ? nameEl.value : "");
+  if (!r.ok && r.reason) showToast(r.reason); else showToast("Design saved: " + r.design.name);
+});
+onCellBtn("cellLoadBtn", () => {
+  const lib = document.getElementById("cellLibSel");
+  const r = loadCellDesign(lib ? lib.value : "");
+  if (!r.ok && r.reason) showToast(r.reason);
+});
+onCellBtn("cellDeleteBtn", () => {
+  const lib = document.getElementById("cellLibSel");
+  if (lib && lib.value) { deleteCellDesign(lib.value); showToast("Design deleted."); }
+});
+onCellBtn("cellRemovePartBtn", () => { if (cellBench.sel >= 0) removeCellPart(cellBench.sel); });
+onCellBtn("cellClearBtn", () => clearCellBench());
+const cellPaintSelEl = document.getElementById("cellPaintSel");
+if (cellPaintSelEl) cellPaintSelEl.addEventListener("change", () => setCellPaint(parseFloat(cellPaintSelEl.value), cellBench.pattern));
+const cellPatternSelEl = document.getElementById("cellPatternSel");
+if (cellPatternSelEl) cellPatternSelEl.addEventListener("change", () => setCellPaint(cellBench.paintHue, cellPatternSelEl.value));
+const cellNameEl = document.getElementById("cellName");
+if (cellNameEl) cellNameEl.addEventListener("input", () => { cellBench.name = cellNameEl.value; });
 document.addEventListener("keydown", e => {
   const tag = (e.target && e.target.tagName) || "";
   if ((e.key === "g" || e.key === "G") && !/INPUT|TEXTAREA|SELECT/.test(tag)) {
@@ -16979,9 +18729,18 @@ function civPaint(civ) {
 }
 function bakeSeedFor(civ, cls) {
   const lang = civ.designs.language, d = civ.designs.classes[cls], p = civPaint(civ);
-  return "bake:" + civ.seed + ":" + cls + ":" + (d ? d.stage : civ.stage) + ":" +
+  let seed = "bake:" + civ.seed + ":" + cls + ":" + (d ? d.stage : civ.stage) + ":" +
          (p.style === "inherited" ? lang.hullStyle : p.style) + ":" + lang.engine + ":" +
          p.scheme + ":" + p.surface + ":" + p.material;
+  // A Factory design (v23) bakes from its fitted components:
+  // the same component set always seeds the same sprite, at
+  // either LOD, so a ship looks like what it is made of.
+  if (d && d.factory) {
+    const fd = factoryDesignById(civ, d.factory);
+    if (fd) seed += ":fac:" + fd.id + ":" + FACTORY_SLOTS.map(s => fd.components[s] || "-").join("+") +
+      ":" + fd.stats.durability + ":" + fd.stats.firepower + ":" + fd.stats.cargo + ":" + fd.stats.endurance;
+  }
+  return seed;
 }
 function bakeShipSprite(civ, cls, detail) {
   if (!civ || !civ.designs || !civ.designs.classes[cls]) return null;
@@ -17022,6 +18781,30 @@ function bakeShipSprite(civ, cls, detail) {
   const bowX = Wd - 2;
   if (cells[Math.floor(Hd / 2) * Wd + bowX] > 0) cells[Math.floor(Hd / 2) * Wd + bowX] = 6;
   for (let x = 3; x < Wd - 3; x++) if (cells[Math.floor(Hd / 2) * Wd + x] === 2) cells[Math.floor(Hd / 2) * Wd + x] = 4;
+  // Factory fittings (v23): a design built in the Factory
+  // wears its components on the bake. Storage pods ride the
+  // belly in proportion to cargo, a fitted weapon shows as a
+  // ring-hard mount ahead of the spine, and endurance cells
+  // trim the flanks. Rolled classes never enter this branch.
+  const classRec = civ.designs.classes[cls];
+  if (classRec && classRec.factory) {
+    const fd = factoryDesignById(civ, classRec.factory);
+    if (fd) {
+      const pods = Math.max(0, Math.min(4, Math.floor((fd.stats.cargo || 0) / 30)));
+      for (let k = 0; k < pods; k++) {
+        const px = 4 + k * 2, py = Hd - 3;
+        if (px < Wd - 2 && cells[py * Wd + px] === 0) cells[py * Wd + px] = 4;
+      }
+      if ((fd.stats.firepower || 0) > 0) {
+        const wx = bowX - 3, wy = Math.floor(Hd / 2);
+        if (wx > 2 && cells[wy * Wd + wx] > 0) cells[wy * Wd + wx] = 6;
+      }
+      if ((fd.stats.endurance || 0) >= 90) {
+        const ey = 2;
+        for (let x = 4; x < Wd - 4; x += 3) if (cells[ey * Wd + x] === 0) cells[ey * Wd + x] = 4;
+      }
+    }
+  }
   // Stage 3, shading: light falls along the hull; surface and
   // material bend it. 1 dark paint, 2 paint, 3 lit paint.
   const contrast = p.surface === "polished" ? 1.3 : p.surface === "stealth" ? 0.45 : p.surface === "weathered" ? 0.8 : 1;
@@ -17819,7 +19602,11 @@ if (typeof module !== "undefined" && module.exports) {
     gainCellMass, cellConsumeFood, cellBite, divideCell, bindDaughters, killCell, gustCellular,
     getCells: () => cells, getCellFood: () => cellFood, getCellToxins: () => cellToxins,
     getCellMeta: () => cellMeta, getCellPointer: () => cellPointer,
-    openCellEditor, closeCellEditor, addOrganelle, removeOrganelle, cellEditorHTML, renderCellEditor, syncCellUI,
+    openCellEditor, closeCellEditor, cellEditorHTML, renderCellEditor, syncCellUI,
+    get cellBench() { return cellBench; }, CELL_PAINTS, CELL_PATTERNS, CELL_TEST_PASS,
+    placeCellPart, removeCellPart, clearCellBench, setCellPaint, cellBenchCost, cellPartWeight,
+    effectiveCellOrg, testCellBuild, runCellTest, releaseCellBuild, cellLineageName,
+    cellDesignLibrary, saveCellDesign, loadCellDesign, deleteCellDesign, cellTemplateFromMarked, drawCellBench,
     evalCellularGoal, completeCellularPhase, cellularLegacy, cellularLegacyPhoto, nicheBiasFor, storyPhaseView,
     TOOL_DEFS, toolsForView, activeTool, setTool, cycleTool, syncToolUI, getToolByView: () => toolByView,
     grabRadius, grabPull, grabFling, removeToolAt, GRAB_BODY_MASS, gustToolAt,
@@ -17954,6 +19741,7 @@ if (typeof module !== "undefined" && module.exports) {
     setBattleInfluence, setBattlePresentation, battleFleetFor, formationSlot, battleProjected, battleOpts,
     conquestStrengths, swarmStrengths, getSpaceDebris: () => spaceDebris, stepSpaceDebris,
     ecosphereReport, ecosphereCardHTML, STRIP_MATRIX, applyStripMatrix, updateModeTag, updateToolReadout,
+    macroPlanetOptions, syncMacroPlanetSel,
     showManualSection, renderBattlePanel, syncPlanetOpenSel,
     WELCOME_STAGES, WELCOME_MACRO_COLORS, welcomeLAnchor, drawWelcomeCraft,
     // Drake's Equation v14 exports
@@ -17986,7 +19774,7 @@ if (typeof module !== "undefined" && module.exports) {
     HIDDEN_PARTICLES, HIDDEN_BY_ID, ACCEL_PARTICLES, hiddenForPair, revealHidden,
     unitsToStage, stageToUnits, storyBankItems,
     hiddenBankItems, enterAccelerator, exitAccelerator, acceleratorFire,
-    stepAccelerator, drawAccelerator, backgroundSpec, paintBackground,
+    stepAccelerator, drawAccelerator, drawMacro, drawCellular, backgroundSpec, paintBackground,
     badgeRowHTML, featureLinesHTML, renderFeatureButtons, seedOpeningScene, OPENING_SCENES,
     // Tech Levels, the Workshop, and the Cov'Tech Bank (v18)
     TECH_LEVEL_NAMES, TECH_BADGES, TECH_STEPS, WORKSHOP_ITEMS, TECH_RULES,
@@ -17997,7 +19785,8 @@ if (typeof module !== "undefined" && module.exports) {
     evalWheelAssembly, evalEngineAssembly, evalPowerAssembly, evalHullAssembly,
     evalLifeSupportAssembly, evalTechStep, autoAssemble, autoBankStep, autoManageTech,
     workshopToolbox, techLineHTML, evalTechGoal,
-    enterWorkshop, exitWorkshop, runWorkshopTest, bankWorkshopBuild,
+    enterWorkshop, exitWorkshop, runWorkshopTest, bankWorkshopBuild, wsSnapshot,
+    workshopPointerDown, workshopPointerMove, workshopPointerUp,
     // The Dyson Accord, Chaos & Order, the rogue lifecycle,
     // and the Density wash (v19)
     ENERGY_TIERS, DYSON_RULES, ORDER_RULES, BREAKAWAY_RULES, DYSON_KEY,
@@ -18041,6 +19830,19 @@ if (typeof module !== "undefined" && module.exports) {
     renderPossessionChip, entityDisplayName, defaultFeaturesFor,
     get possession() { return possession; },
     get selectedEntity() { return selectedEntity; },
+    // Tags, Custom Tech, Weapon Tech, and the Factory (v23)
+    TECH_TAGS, QUESTLINE_TAGS, NOVELTY_FACTOR, WEAPON_RULES, FACTORY_RULES, FACTORY_SLOTS, SHIP_KINDS,
+    ensureTechShape, artifactTag, artifactCountedScore, bankEntries, findBankEntry, findBankArtifact,
+    assemblySignature, signatureMatches,
+    evalAnalogAssembly, evalStructureAssembly, evalStorageAssembly, evalWeaponAssembly, evalCustomByTag,
+    evalDeviceAssembly, DEVICE_PULSES, deviceTargetingFactor, deviceDetectionReach, AUTO_DEVICE_ASM,
+    bankCustomTech, bestWeaponArtifact, bestWeaponScore, weaponDamageFactor, weaponSlotsHTML,
+    importIntoBench, loadCustomIntoWorkshop, testCustomBuild, bankCustomBuild, renderBankBlock,
+    factoryAvailability, factoryKindNeed, factoryKindState, factoryStatsFor, validateFactoryBuild,
+    factoryShipName, buildFactoryShip, factoryDesignById, preferredFactoryDesign, factoryDesignForMission,
+    tradeQualityFactor, factoryWarFactor, factoryColonyBonus, bakeFactoryShip, autoManageFactory,
+    enterFactory, exitFactory, renderFactoryPanel, buildFromFactoryPanel, facComponentsFromPanel,
+    get facSession() { return facSession; },
     refreshViewOptions };
 }
 
