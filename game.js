@@ -1272,6 +1272,10 @@ let bodies = [];
    drifting food and toxins, and the scene's meta record (the
    player's evolution points and the medium's own seed). */
 let cells = [], cellFood = [], cellToxins = [];
+/* Possession (v22): declared early because the cell and creature
+   steppers consult it mid-file. The system itself lives in the
+   v22 block at the end of this file. */
+let possession = null, selectedEntity = null;
 let cellMeta = freshCellMeta();
 let cellPointer = null, cellSeq = 1;
 let scenes = { quantum: null, particle: null, molecular: null, cellular: null, macro: null };
@@ -1451,12 +1455,18 @@ const MILESTONES = [
 const WORLDS = ["First Light","Forces at Play","Collision Course","Antimatter","Gravity Wells","Singularity"];
 let ach = {};
 try { ach = JSON.parse(localStorage.getItem("hwgame_ach_v1") || "{}"); } catch (e) { ach = {}; }
+/* The last server journey snapshot (v22): the Achievement
+   Explorer's profile layer reads the account record from here. */
+let serverJourneySeen = null;
 let presetsRun = new Set(JSON.parse(localStorage.getItem("hwgame_presets_v1") || "[]"));
 let visitedViews = new Set(JSON.parse(localStorage.getItem("hwgame_views_v2") || "[\"particle\"]"));
 life.viewsVisited = visitedViews.size;
 function unlock(id) {
   if (ach[id]) return;
   ach[id] = Date.now();
+  // The Achievement Explorer's instance layer (v22): an unlock
+  // is earned inside THIS save, and the save remembers it.
+  if (typeof noteInstanceEarn === "function") noteInstanceEarn(id);
   localStorage.setItem("hwgame_ach_v1", JSON.stringify(ach));
   const m = MILESTONES.find(x => x[1] === id);
   if (m) showToast("Achievement: " + m[2] + " (+" + m[4] + " pts)");
@@ -3441,6 +3451,11 @@ function plantSeed(seed, soil) {
       }
     }
   }
+  // The vegetation generator (v22): the seed becomes a species
+  // individual. Germination checks the seedling's own traits
+  // against where it landed; an unfit seed fails quietly and
+  // never enters the world.
+  if (!assignPlantSpecies(tree, seed)) return tree;
   trees.push(tree);
   flashes.push({ x: tree.x, y: tree.y - 6, r: 6, life: 0.9 });
   if (storyMode && story.phase === 5) {
@@ -3558,7 +3573,7 @@ function randomGenome(species) {
    small mutation jitter on each. */
 function mixGenomes(a, b) {
   const jit = (v, amt) => v + (Math.random() * 2 - 1) * amt;
-  return {
+  const out = {
     size: Math.max(7, Math.min(15, jit((a.size + b.size) / 2, 0.8))),
     hue: (jit((a.hue + b.hue) / 2, 9) + 360) % 360,
     limbs: Math.max(2, Math.min(6, Math.round((a.limbs + b.limbs) / 2) + (Math.random() < 0.3 ? (Math.random() < 0.5 ? -1 : 1) : 0))),
@@ -3568,6 +3583,14 @@ function mixGenomes(a, b) {
     diet: a.diet,
     lifespan: Math.max(200, jit((a.lifespan || 360) + (b.lifespan || 360)) / 2, 30)
   };
+  // The generator's inheritance (v22): when both parents carry a
+  // generated genome, the child crosses those genomes too, with
+  // a small seeded mutation. Legacy-only parents skip this. The
+  // cross runs on its own alea stream, never the global one, so
+  // reproduction cannot shift any other system's dice.
+  if (a.gen && b.gen) out.gen = inheritGen2(a.gen, b.gen,
+    genAlea("inherit:" + (++inheritSeq) + ":" + a.gen.speciesId + ":" + b.gen.speciesId));
+  return out;
 }
 /* Pure: the registered meat-particle cluster a creature IS: one core
    plus, per limb, a chain of 2 to 3 parts alternating meat and
@@ -3594,6 +3617,7 @@ function makeCreature(x, species, genome) {
 function spawnCreature(x, species, genome) {
   if (creatures.length >= LIFE_RULES.creatureMax) return null;
   const c = makeCreature(x, species, genome);
+  ensureCreatureGen(c, !genome);
   c.y = (H - 6) - c.r;
   creatures.push(c);
   ecoHadCreatures = true;
@@ -3940,6 +3964,10 @@ function stepCreatures(dt) {
       if (c.energy >= 88) { c.burrowed = false; c.soilId = 0; c.state = "wander"; c.thinkT = 0; }
       continue;
     }
+    // Possession (v22): the player drives this creature in
+    // possessionTick; the AI yields here, but every drain above
+    // still ran, so a possessed creature still hungers.
+    if (isPossessed(c)) { c.y = groundY(c.x) - c.r; c.x = wrapWorldX(c.x); continue; }
     c.y = groundY(c.x) - c.r;
     c.thinkT -= dt;
     if (c.thinkT <= 0) { thinkCreature(c); c.thinkT = 16 + Math.random() * 10; }
@@ -4071,6 +4099,10 @@ function claimNiche(c, id) {
   if (!c || c.kind === "sentient" || c.niche || !creatures.includes(c)) return null;
   const n = NICHE_BY_ID[id];
   if (!n || nicheHolder(id)) return null;
+  // The generator's gate (v22): a species rolled by the generator
+  // may only claim a niche its build qualifies for. Hand-built
+  // and legacy genomes are not generated, and are not gated.
+  if (c.genome && c.genome.gen && c.genome.gen.generated && !nicheQualifies(c.genome, id)) return null;
   if (!n.requires(nicheWorldState())) return null;
   c.niche = id;
   life.nichesFilled++;
@@ -4439,8 +4471,11 @@ function stepLife(dt) {
       // climate and the tree's own altitude lean on growth too
       // (Terrain + Climate, v10): humid lowlands grow lush, arid
       // and alpine ground grows grudgingly.
+      // A generated species grows at its own rate (v22): the
+      // trait scales the step here, at the call site, so the
+      // pure growTree keeps its long-standing timing.
       growTree(tr, weather.deepFreeze ? 0 : dt * solFactor("growth", getSol()) *
-        climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x), env);
+        climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x) * (tr.traits ? tr.traits.growthRate : 1), env);
     }
   }
   bodies = bodies.filter(b => b.mat !== "fertilizer" || (b.nutri || 0) > 0);
@@ -4715,6 +4750,7 @@ function makeSentient(x, genome) {
 function spawnSentient(x, genome) {
   if (sentientCount() >= SENTIENCE_RULES.cap) return null;
   const c = makeSentient(x, genome);
+  ensureSentientGen(c);
   creatures.push(c);
   ecoHadCreatures = true;
   return c;
@@ -4973,6 +5009,9 @@ function stepSentients(dt) {
     else if (c.food > 50 && c.water > 50 && c.sickT <= 0) c.health = Math.min(100, c.health + 0.02 * dt);
     if (c.health <= 0 || c.ageSec > (c.genome.lifespan || 480)) { deaths.push(c); continue; }
     c.y = groundY(c.x) - c.r;
+    // Possession (v22): a possessed sentient is driven by the
+    // player; its needs drained above still tick.
+    if (isPossessed(c)) { c.x = wrapWorldX(c.x); continue; }
     c.thinkT -= dt;
     if (c.thinkT <= 0) { thinkSentient(c); c.thinkT = 16 + Math.random() * 10; }
     actSentient(c, dt, deaths);
@@ -6014,6 +6053,9 @@ function applyRefits(civ) {
 
 /* ----- Ships: real entities on real routes ----- */
 function shipPos(ship) {
+  // Possession (v22): a possessed ship is where the player put
+  // it; the route resumes from the manual position on release.
+  if (ship && ship.manualPos) return ship.manualPos;
   if (ship.mission === "patrol") {
     const p = findWorld(ship.planetId || ship.fromId);
     if (!p) return { ux: 0, uy: 0, x: W / 2, y: H / 2 };
@@ -6072,6 +6114,9 @@ function stepShips(dt) {
   const step = dt * ts;
   for (const ship of [...ships]) {
     if (!ships.includes(ship)) continue;
+    // Possession (v22): the player flies this ship; its route
+    // clock pauses while held and resumes on release.
+    if (isPossessed(ship)) continue;
     const civ = civs.find(c => c.id === ship.civId);
     if (ship.mission === "patrol") {
       ship.patrolA = (ship.patrolA || 0) + step * 0.01 * ship.speed;
@@ -6881,6 +6926,11 @@ function drawDrakeSpace(layout) {
   for (const ship of ships) {
     const civ = civs.find(c => c.id === ship.civId);
     const pos = shipPos(ship);
+    // The LOD bake (v22): a designed class flies as its baked
+    // sprite, silhouette, two-tone, and glow. Undesigned hulls
+    // keep the plain diamond.
+    const bake = civ ? bakeForDesign(civ, ship.cls, "lod") : null;
+    if (bake) { drawBakeGrid(ctx, bake, pos.x, pos.y, 1.15); continue; }
     ctx.beginPath();
     ctx.moveTo(pos.x + 5, pos.y); ctx.lineTo(pos.x, pos.y - 3.5);
     ctx.lineTo(pos.x - 5, pos.y); ctx.lineTo(pos.x, pos.y + 3.5);
@@ -6967,7 +7017,10 @@ function drakeFactorsHTML(civ) {
     ["fc", civ.stage >= 2, civ.stage === 1 ? "first signals, in progress" : "they speak between worlds"],
     ["L", civ.drakeComplete, civ.stage >= 5 ? "the long watch, in progress" : "how long they last"]
   ];
-  return facts.map(([k, on, label]) => "<div class='ms'>" + (on ? "&#10003; " : "&#183; ") + "<b>" + k + "</b> - " + label + "</div>").join("");
+  const bio = biodiversityFactor(civ.homePlanetId);
+  return facts.map(([k, on, label]) => "<div class='ms'>" + (on ? "&#10003; " : "&#183; ") + "<b>" + k + "</b> - " + label + "</div>").join("") +
+    "<div class='ms'>&#183; <b>Biodiversity</b> - " + bio.creatureSpecies + " creature species, " + bio.plantSpecies +
+    " plant species on the home world (fl x" + bio.fl.toFixed(2) + ", fi x" + bio.fi.toFixed(2) + ")</div>";
 }
 function drakePanelHTML(planetId) {
   const rec = findWorld(planetId);
@@ -7695,6 +7748,7 @@ function renderFeatureButtons(p) {
   const lz = featureState(civ, p.id, "laser");
   show("laserBtn", ((civ.laserTier || 1) >= 2 ? "Planetary Laser" : "Orbital Laser") +
     (laserArm === p.id ? ": Targeting" : "") + (lz.overheated ? " (overheated)" : "") + (lz.ok ? "" : " (needs: " + lz.reason + ")"));
+  show("studioBtn", "Design Studio");
   syncPlanetOpenSel(entries);
 }
 
@@ -10674,7 +10728,7 @@ function drawPlant(tr) {
 }
 function drawTree(tr) {
   if (tr.kind && tr.kind !== "tree") { drawPlant(tr); return; }
-  const hgt = 12 + tr.growth * 42;
+  const hgt = (12 + tr.growth * 42) * (tr.hScale || 1);
   // Trees sway in the wind (v16): the idle sway plus a lean
   // downwind that grows with the gale.
   const swayX = Math.sin(frame * 0.03 + tr.sway) * (1 + tr.stage * 0.8) +
@@ -10682,8 +10736,30 @@ function drawTree(tr) {
   const topX = tr.x + swayX, topY = tr.y - hgt;
   ctx.strokeStyle = "#7a4e26"; ctx.lineWidth = 2.5 + tr.stage * 1.6;
   ctx.beginPath(); ctx.moveTo(tr.x, tr.y + 2); ctx.quadraticCurveTo(tr.x + swayX * 0.4, tr.y - hgt * 0.55, topX, topY); ctx.stroke();
-  const cr = (4 + tr.stage * 6.5) * (0.3 + 0.7 * Math.max(0, tr.leaves));
-  if (cr > 1.2) {
+  const cr = (4 + tr.stage * 6.5) * (0.3 + 0.7 * Math.max(0, tr.leaves)) * (tr.canopyScale || 1);
+  // A generated species grows its L-system form (v22): branch
+  // segments for the wood, canopy anchors for the leaves, both
+  // scaled to this individual's height and revealed by growth.
+  if (tr.genForm && tr.genForm.segs.length) {
+    const fs = hgt / 64, sway = swayX * 0.4;
+    ctx.strokeStyle = "#7a4e26"; ctx.lineWidth = Math.max(1, 1.4 + tr.stage);
+    ctx.beginPath();
+    for (const sg of tr.genForm.segs) {
+      ctx.moveTo(tr.x + sg[0] * fs + sway * (-sg[1] / 64), tr.y + 2 + sg[1] * fs * (0.25 + 0.75 * tr.growth));
+      ctx.lineTo(tr.x + sg[2] * fs + sway * (-sg[3] / 64), tr.y + 2 + sg[3] * fs * (0.25 + 0.75 * tr.growth));
+    }
+    ctx.stroke();
+    if (cr > 1.2) {
+      ctx.fillStyle = "hsl(" + tr.hue + ",52%,42%)";
+      for (const cn of tr.genForm.canopy) {
+        ctx.beginPath(); ctx.arc(tr.x + cn.x * fs + sway, tr.y + 2 + cn.y * fs * (0.25 + 0.75 * tr.growth), Math.max(1.2, cn.r * fs * (tr.canopyScale || 1)), 0, 6.29); ctx.fill();
+      }
+      if (tr.traits && tr.traits.glow > 0.4) {
+        ctx.fillStyle = "hsla(52,95%,72%,0.85)";
+        for (const cn of tr.genForm.canopy.slice(0, 4)) { ctx.beginPath(); ctx.arc(tr.x + cn.x * fs + sway, tr.y + 2 + cn.y * fs, 1.8, 0, 6.29); ctx.fill(); }
+      }
+    }
+  } else if (cr > 1.2) {
     ctx.fillStyle = "hsl(" + tr.hue + ",52%,42%)";
     for (const [ox, oy, orr] of [[0, 0, 1], [-0.8, 0.25, 0.72], [0.8, 0.22, 0.72], [0.1, -0.55, 0.66]]) {
       ctx.beginPath(); ctx.arc(topX + ox * cr, topY + oy * cr, cr * orr, 0, 6.29); ctx.fill();
@@ -10721,12 +10797,31 @@ function drawCreature(c) {
     ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(kneeX, kneeY); ctx.lineTo(footX, footY); ctx.stroke();
   }
   // Body with a genome pattern: spots placed by a stable hash.
+  // A generated genome (v22) wears its own skin and pattern:
+  // stripes and bands draw as bands, rings as rings, and a
+  // glowing species carries its light on its back.
+  const g2 = g.gen;
   ctx.fillStyle = "hsl(" + g.hue + ",55%,55%)";
   ctx.beginPath(); ctx.ellipse(c.x, c.y, r, r * 0.72, 0, 0, 6.29); ctx.fill();
   ctx.fillStyle = "hsl(" + g.hue + ",50%,38%)";
-  for (let k = 0; k < 3; k++) {
-    const sx = (hash01(c.id + ":spot" + k) - 0.5) * r * 1.1, sy = (hash01(c.id + ":spy" + k) - 0.5) * r * 0.6;
-    ctx.beginPath(); ctx.arc(c.x + sx, c.y + sy, r * (0.16 + hash01(c.id + ":spr" + k) * 0.12), 0, 6.29); ctx.fill();
+  if (g2 && (g2.pattern === "stripes" || g2.pattern === "bands")) {
+    for (let k = -1; k <= 1; k++) ctx.fillRect(c.x + k * r * 0.5 - r * 0.09, c.y - r * 0.68, r * 0.18, r * 1.36);
+  } else if (g2 && g2.pattern === "rings") {
+    ctx.strokeStyle = "hsl(" + g.hue + ",50%,38%)"; ctx.lineWidth = 1.6;
+    for (const rr of [0.45, 0.75]) { ctx.beginPath(); ctx.ellipse(c.x, c.y, r * rr, r * 0.72 * rr, 0, 0, 6.29); ctx.stroke(); }
+  } else if (!g2 || g2.pattern === "spots" || g2.pattern === "mottled") {
+    for (let k = 0; k < 3; k++) {
+      const sx = (hash01(c.id + ":spot" + k) - 0.5) * r * 1.1, sy = (hash01(c.id + ":spy" + k) - 0.5) * r * 0.6;
+      ctx.beginPath(); ctx.arc(c.x + sx, c.y + sy, r * (0.16 + hash01(c.id + ":spr" + k) * 0.12), 0, 6.29); ctx.fill();
+    }
+  }
+  if (g2 && g2.glow) {
+    ctx.fillStyle = "hsla(" + ((g.hue + 40) % 360) + ",90%,72%,0.85)";
+    for (let k = 0; k < (g2.segments || 3); k++) { ctx.beginPath(); ctx.arc(c.x - r * 0.5 + k * r * 0.5, c.y - r * 0.55, r * 0.13, 0, 6.29); ctx.fill(); }
+  }
+  if (g2 && g2.shell) {
+    ctx.strokeStyle = "hsl(" + g.hue + ",35%,30%)"; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.ellipse(c.x, c.y - r * 0.08, r * 0.92, r * 0.6, 0, Math.PI, 6.29); ctx.stroke();
   }
   ctx.fillStyle = "hsla(" + g.hue + ",60%,78%,0.8)";
   ctx.beginPath(); ctx.ellipse(c.x - c.dir * r * 0.1, c.y + r * 0.3, r * 0.55, r * 0.3, 0, 0, 6.29); ctx.fill();
@@ -10817,6 +10912,7 @@ function loop(t) {
   if (!paused) {
     checkAmbient(Math.min(rawDt, 2));
     stepNavInertia(Math.min(rawDt, 2));
+    possessionTick(Math.min(rawDt, 2));
     if (view === "particle") {
       stepParticle(Math.min(rawDt, 2));
       stepQuantumPhenomena(Math.min(rawDt, 2));
@@ -11168,6 +11264,13 @@ canvas.addEventListener("pointerdown", e => {
   // plane loops, so its x wraps into the world.
   const p = screenToWorld(pos(e), view);
   if (view === "macro") p.x = wrapWorldX(p.x);
+  // Possession selection (v22): with the Navigate tool, a press
+  // that lands on an entity selects it for possession instead
+  // of panning; a press on empty ground still pans.
+  if (activeTool(view) === "navigate" && (view === "cellular" || view === "macro" || view === "planetary")) {
+    const hit = pickEntityAt(p.x, p.y);
+    if (hit) { selectEntity(hit.kind, hit.ref); canvas.setPointerCapture(e.pointerId); return; }
+  }
   // Drag navigation (v20): the Navigate tool, a held Space, or
   // the middle button makes this press a pan and nothing else.
   // No tool fires, nothing is painted; the camera follows the
@@ -12873,6 +12976,7 @@ function serverCounters() {
 let syncTimer = null, syncBusy = false;
 function applyServerJourney(data) {
   if (!data || !Array.isArray(data.achievements)) return;
+  serverJourneySeen = data;
   let changed = false;
   for (const a of data.achievements) if (a.earned && !ach[a.id]) { ach[a.id] = a.earnedAt ? Date.parse(a.earnedAt) : Date.now(); changed = true; }
   if (changed) {
@@ -14654,7 +14758,11 @@ function drawBattle(g) {
         g.beginPath(); g.moveTo(cf.x - (s.side === "attacker" ? 46 : -46), cf.y); g.lineTo(cf.x, cf.y); g.stroke();
         g.restore();
       }
-      drawWelcomeCraft(g, cf);
+      // The detailed bake (v22) flies in the Spectacle when the
+      // craft's class has one; the drawn craft is the fallback.
+      const bk = pair[1] ? bakeForDesign(pair[1], s.cls, "detail") : null;
+      if (bk) drawBakeGrid(g, bk, cf.x, cf.y, Math.max(1, Math.round(cf.hullLen / bk.w)));
+      else drawWelcomeCraft(g, cf);
       if (s.vent > 0.15 || s.hp < s.hpMax * 0.55) {
         g.save();
         g.globalAlpha = 0.5 * Math.max(s.vent, 0.3);
@@ -15405,15 +15513,23 @@ function cellDiet(c) {
    tuning choice the tests measure. */
 function cellStats(c) {
   const o = c.org || freshOrg();
+  // Possession features (v22): a possessed cell's cilia current
+  // and spike readiness are the player's toggles, and the stats
+  // honor them, so switching cilia off really stops the pull.
+  let ciN = o.cilia || 0, spN = o.spike || 0;
+  if (possession && possession.kind === "cell" && possession.ref === c && possession.features) {
+    if (possession.features.cilia === false) ciN = 0;
+    if (possession.features.spikeReady === false) spN = 0;
+  }
   return {
     speed: 26 * (1 + 0.4 * (o.flagellum || 0)),          // swim acceleration scale
-    feedR: 26 + (o.cilia || 0) * 9,                      // feeding current reach past the membrane
-    feedPull: (o.cilia || 0) * 14,                       // feeding current strength
+    feedR: 26 + ciN * 9,                                // feeding current reach past the membrane
+    feedPull: ciN * 14,                                  // feeding current strength
     photo: o.chloroplast || 0,                           // photosynthesis rate scale
     eff: 1 + 0.3 * (o.mitochondria || 0),                // food and energy conversion
     drain: Math.max(0.45, 1 - 0.16 * (o.mitochondria || 0)),  // metabolic burn multiplier
     bite: 2.2 + (o.jaw || 0) * 2.6,                      // mass per bite
-    spike: (o.spike || 0) * 1.6,                         // contact damage scale
+    spike: spN * 1.6,                                    // contact damage scale
     storage: 30 + (o.vacuole || 0) * 25,                 // energy debt buffer before health burns
     resist: Math.min(0.75, (o.membrane || 0) * 0.22),    // fraction of damage shrugged off
     diet: cellDiet(c)
@@ -15719,6 +15835,11 @@ function stepOneCell(c, dt) {
       ax = (parent.x + Math.cos(slot) * (parent.r + c.r * 0.7) - c.x) * 0.004;
       ay = (parent.y + Math.sin(slot) * (parent.r + c.r * 0.7) - c.y) * 0.004;
     }
+  } else if (isPossessed(c)) {
+    // Possession (v22): the player swims this cell; metabolism,
+    // feeding, and division below all still run.
+    const iv = possInputVec();
+    ax = iv.x * st.speed * 0.0019; ay = iv.y * st.speed * 0.0019;
   } else if (c.player) {
     if (cellPointer) {
       const dx = cellPointer.x - c.x, dy = cellPointer.y - c.y;
@@ -15758,9 +15879,12 @@ function stepOneCell(c, dt) {
     const reach = t.r + c.r * 0.5;
     if (d < reach) c.health -= CELL_RULES.toxinDps * t.strength * (1 - d / reach) * (1 - st.resist) * 0.055 * dt;
   }
-  // Division, free or bound by the story being told.
+  // Division, free or bound by the story being told. In the
+  // Story's Cellular chapter ANY cell binds its daughters into
+  // a colony (v22 correction): the threshold is a property of
+  // the water, not of the player's cell.
   if (c.mass >= CELL_RULES.divideMass && c.energy >= CELL_RULES.divideEnergy && c.divideCool <= 0) {
-    if (c.player && storyMode && story.phase === 4 && !(story.cellular && story.cellular.complete)) bindDaughters(c);
+    if (storyMode && story.phase === 4 && !(story.cellular && story.cellular.complete) && c.mass >= CELL_RULES.multiMass) bindDaughters(c);
     else divideCell(c);
   }
 }
@@ -15899,9 +16023,29 @@ function cellEditorHTML() {
   const st = cellStats(pc);
   let h = "<p style='color:var(--muted);font-size:13px;margin:0 0 6px'>Evolution points: <b style='color:var(--gold)'>" + cellMeta.evo +
     "</b> - Mass " + Math.round(pc.mass) + " - Diet: " + st.diet + " - Swim " + Math.round(st.speed) + "</p>";
+  // The build's stat strip (v22, GUI pass 4.9): the diet is an
+  // emergent property, and the strip says so, with the numbers
+  // the current build actually produces.
+  h += "<p style='color:var(--cyan);font-size:12px;margin:0 0 8px'>Your build: feed reach " + Math.round(st.feedR) +
+    ", bite " + st.bite.toFixed(1) + ", spike " + st.spike.toFixed(1) + ", storage " + Math.round(st.storage) +
+    ", toxin resistance " + Math.round(st.resist * 100) + "%, burn x" + st.drain.toFixed(2) +
+    ". Diet emerges from the build: <b>" + st.diet + "</b>.</p>";
+  // Stat cards (v22, GUI pass 4.9): each organelle is a card
+  // carrying its blurb AND the stat effect it has right now.
+  const fx = {
+    flagellum: "swim speed " + Math.round(st.speed),
+    cilia: "feeding reach " + Math.round(st.feedR) + ", pull " + st.feedPull.toFixed(0),
+    chloroplast: "photosynthesis x" + st.photo.toFixed(1),
+    mitochondria: "conversion x" + st.eff.toFixed(1) + ", burn x" + st.drain.toFixed(2),
+    spike: "contact damage " + st.spike.toFixed(1),
+    jaw: "bite " + st.bite.toFixed(1),
+    vacuole: "energy storage " + Math.round(st.storage),
+    membrane: "toxin resistance " + Math.round(st.resist * 100) + "%"
+  };
   for (const o of ORGANELLES) {
     const n = pc.org[o.id] || 0;
-    h += "<div class='cell-row'><span class='cr-name'>" + o.name + "</span><span class='cr-blurb'>" + o.blurb + "</span>" +
+    h += "<div class='cell-row cell-card'><span class='cr-name'>" + o.name + "</span><span class='cr-blurb'>" + o.blurb + "</span>" +
+      "<span class='cr-stats'>" + (fx[o.id] || "") + "</span>" +
       "<span class='cr-count'>x" + n + " - " + o.cost + " pt</span>" +
       "<button type='button' data-org-add='" + o.id + "'>+</button><button type='button' data-org-remove='" + o.id + "'>-</button></div>";
   }
@@ -15925,19 +16069,27 @@ function renderCellEditor() {
    plants. */
 function evalCellularGoal(dt) {
   if (!storyMode || story.phase !== 4 || (story.cellular && story.cellular.complete)) return null;
-  const pc = playerCell();
-  if (!pc) return null;
-  const evolved = cellOrgTotal(pc) - 1;   // the starter cilium is a birthright, not an evolution
-  if (evolved >= 2 && (pc.colony || 0) >= CELL_RULES.colonyNeed) return completeCellularPhase();
+  // Hayden's correction (v22): emergence is not the player's
+  // cell alone. ANY cell in the water that binds a colony of
+  // the required size completes the chapter, and the legacy
+  // reads the winning cell's build. The player's cell is one
+  // cell among many.
+  for (const c of cells) {
+    if ((c.colony || 0) < CELL_RULES.colonyNeed) continue;
+    const total = cellOrgTotal(c);
+    const evolved = c.player ? total - 1 : total;   // the starter cilium is a birthright, not an evolution
+    if (evolved >= 2) return completeCellularPhase(c);
+  }
   return null;
 }
-function completeCellularPhase() {
-  const pc = playerCell();
+function completeCellularPhase(winner) {
+  const pc = winner || playerCell();
   const C = story.cellular;
   C.complete = true; C.emerged = true;
   C.diet = pc ? cellDiet(pc) : "omnivore";
-  C.organelles = pc ? Math.max(0, cellOrgTotal(pc) - 1) : 0;
+  C.organelles = pc ? Math.max(0, pc.player ? cellOrgTotal(pc) - 1 : cellOrgTotal(pc)) : 0;
   C.photosynthesis = pc ? (pc.org.chloroplast || 0) > 0 : false;
+  C.winnerWasPlayer = !!(pc && pc.player);
   persistStory();
   showToast("Emergence. What was one cell is now a creature of many, and it crawls toward the light.");
   updateStoryCard();
@@ -16249,6 +16401,1414 @@ document.addEventListener("keyup", e => {
 syncToolUI();
 syncCellUI();
 
+
+/* ============================================================
+   v22 (1.21.0-gen1): The Generator Build.
+   Species are generated, not hand-placed: creature genomes and
+   plant trait vectors roll from a seeded foundation (vendored
+   alea + simplex-noise), vegetation grows by a vendored
+   L-system (lindenmayer), civ hulls bake through an adapted
+   pixelship pipeline, and the player can take possession of a
+   cell, a creature, a sentient, or a ship and drive it in
+   Resume, Mission, or Free Play mode. Also here: the Field
+   Guide, the two-layer Achievement Explorer, the Design
+   Studio's four-channel paint mode, Cell Editor stat cards
+   (in cellEditorHTML above), and the Cellular correction:
+   ANY cell that binds the colony completes the chapter (the
+   evalCellularGoal rewrite above).
+   ============================================================ */
+
+/* ---------- Workstream A: the seeded foundation ----------
+   Adapters over the vendored files in vendor/ (see
+   vendor/VENDOR.md). New generator code seeds from here;
+   existing systems keep their own streams (the Drake mulberry,
+   the cell FNV stream) so their suites stay stable. */
+function genAlea(seedStr) {
+  // The vendored UMD publishes the factory as `Alea` in the
+  // browser and as module.exports in Node.
+  const lib = typeof alea !== "undefined" ? alea
+    : typeof Alea !== "undefined" ? Alea
+    : (typeof module !== "undefined" && module.exports ? (() => { try { return require("../vendor/alea.js"); } catch (e) { return null; } })() : null);
+  if (lib) return lib(String(seedStr));
+  // Fallback (should never run): the game's own FNV stream.
+  return drakeSeededRng("gen:" + seedStr);
+}
+function genNoise2D(seedStr) {
+  let lib = null;
+  if (typeof SimplexNoiseLib !== "undefined") lib = SimplexNoiseLib;
+  else if (typeof module !== "undefined" && module.exports) { try { lib = require("../vendor/simplex-noise.js"); } catch (e) { lib = null; } }
+  if (lib && lib.createNoise2D) return lib.createNoise2D(genAlea("noise:" + seedStr));
+  const rng = genAlea("noise:" + seedStr);
+  return (x, y) => Math.sin(x * 12.9898 + y * 78.233 + rng() * 0.0001) * 0.5;
+}
+/* The L-system adapter: productions are arrays of alternative
+   strings. The vendored engine does not roll dice among
+   alternatives (a list yields its first valid entry), so the
+   adapter hands it FUNCTION productions that choose among the
+   alternatives on our alea stream: the threading is real, and
+   a growth string is a pure function of its seed. */
+function genLSystemRun(seedStr, axiom, productions, iterations) {
+  const rng = genAlea(seedStr);
+  const LS = typeof LSystem !== "undefined" ? LSystem
+    : (typeof module !== "undefined" && module.exports ? (() => { try { return require("../vendor/lindenmayer.js"); } catch (e) { return null; } })() : null);
+  if (!LS) { // deterministic hand roll, same contract
+    let s = axiom;
+    for (let i = 0; i < iterations; i++) {
+      let out = "";
+      for (const ch of s) {
+        const alts = productions[ch];
+        out += alts ? alts[Math.floor(rng() * alts.length)] : ch;
+      }
+      s = out;
+    }
+    return s;
+  }
+  const fnProds = {};
+  for (const sym of Object.keys(productions)) {
+    const alts = productions[sym];
+    fnProds[sym] = () => alts[Math.floor(rng() * alts.length)];
+  }
+  const sys = new LS({ axiom, productions: fnProds, finals: {} });
+  return sys.iterate(iterations);
+}
+function genPick(rng, pairs) { // [[value, weight], ...]
+  let total = 0;
+  for (const p of pairs) total += Math.max(0, p[1]);
+  if (total <= 0) return pairs[0][0];
+  let r = rng() * total;
+  for (const p of pairs) { r -= Math.max(0, p[1]); if (r <= 0) return p[0]; }
+  return pairs[pairs.length - 1][0];
+}
+function genHashStr(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36); }
+
+/* ---------- Procedural names ---------- */
+const GENUS_A = ["Vel", "Kor", "Tha", "Mir", "Ost", "Bel", "Nar", "Quil", "Sar", "Tol", "Ur", "Xan", "Pel", "Dor", "Ash", "Fen"];
+const GENUS_B = ["andra", "okis", "uther", "issa", "orn", "ekta", "umis", "arion", "oth", "ira", "ess", "uka"];
+const EPITHETS = ["velox", "profunda", "luminis", "arida", "pelagica", "rupis", "umbra", "prata", "silens", "ferox", "mitis", "vaga", "alta", "brevis", "longa", "noctis"];
+const PLANT_GENUS_A = ["Lum", "Verd", "Spin", "Flor", "Rad", "Cort", "Vell", "Ost", "Mir", "Thal", "Bry", "Sel"];
+const PLANT_GENUS_B = ["aria", "essa", "orn", "isca", "ula", "anth", "eris", "ovia"];
+const PLANT_EPITHETS = ["ardens", "humilis", "aquila", "sicca", "umbra", "pratensis", "rupestris", "lucens", "spina", "velox", "pluvia", "solis"];
+function speciesNameFor(seedStr, plant) {
+  const rng = genAlea("name:" + seedStr);
+  const A = plant ? PLANT_GENUS_A : GENUS_A, B = plant ? PLANT_GENUS_B : GENUS_B, E = plant ? PLANT_EPITHETS : EPITHETS;
+  return { genus: A[Math.floor(rng() * A.length)] + B[Math.floor(rng() * B.length)],
+           epithet: E[Math.floor(rng() * E.length)] };
+}
+
+/* ---------- The species registry (Field Guide state) ----------
+   One entry per discovered species, creature or plant, keyed by
+   species id. Persisted locally; the guide renders from here. */
+let speciesRegistry = {};
+try { speciesRegistry = JSON.parse(localStorage.getItem("hwgame_species_v22") || "{}"); } catch (e) { speciesRegistry = {}; }
+function persistSpeciesRegistry() { try { localStorage.setItem("hwgame_species_v22", JSON.stringify(speciesRegistry)); } catch (e) {} }
+function registerSpecies(entry) {
+  if (!entry || !entry.id || speciesRegistry[entry.id]) return speciesRegistry[entry.id];
+  entry.firstSeen = entry.firstSeen || Date.now();
+  speciesRegistry[entry.id] = entry;
+  persistSpeciesRegistry();
+  return entry;
+}
+
+/* ---------- Workstream B: the creature generator ----------
+   A genome is assembled from the research bank's part set and
+   its stats are READ OFF the build. Generation is seeded per
+   planet from its conditions, on the vendored foundation. */
+const GEN_SKINS = ["scales", "hide", "plates", "fur", "chitin", "membrane"];
+const GEN_PATTERNS = ["plain", "spots", "stripes", "bands", "mottled", "rings"];
+const GEN_LOCO = ["legs", "wings", "fins", "burrow", "none"];
+const GEN_MOUTHS = ["grazer", "jaw", "beak", "filter"];
+function planetConditions() {
+  const p = currentMacroPlanet();
+  return { water: p ? p.water : 0.4, arid: p ? 1 - p.water : 0.6, heat: p ? p.heat : 0.4,
+           ice: p ? p.ice : 0.1, sol: getSol() / 100 };
+}
+function generateGen2(seedStr, cond, opts) {
+  opts = opts || {};
+  const rng = genAlea("creature:" + seedStr);
+  const noise = genNoise2D("creature:" + seedStr);
+  cond = cond || planetConditions();
+  const legacy = (typeof cellularLegacy === "function") ? cellularLegacy() : null;
+  const biped = !!opts.biped;
+  const loco = biped ? "legs" : genPick(rng, [
+    ["legs", 3.0], ["wings", 0.7 + cond.heat * 0.5], ["fins", 0.3 + cond.water * 4.0],
+    ["burrow", 0.5 + cond.arid * 2.2], ["none", 0.5]]);
+  const mouth = genPick(rng, [
+    ["grazer", 3.0 + (legacy && legacy.diet === "herbivore" ? 1.5 : 0)],
+    ["jaw", 1.2 + (legacy && legacy.diet === "carnivore" ? 2.0 : 0)],
+    ["beak", 1.4], ["filter", 0.3 + cond.water * 3.0]]);
+  const g = {
+    generated: true, biped,
+    segments: biped ? 3 : 2 + Math.floor(rng() * 4),
+    symmetry: biped ? "bilateral" : genPick(rng, [["bilateral", 5], ["radial", 1]]),
+    size: 0.25 + rng() * 0.75,
+    locomotion: loco,
+    limbLen: 0.6 + rng() * 1.0,
+    mouth,
+    eyes: 1 + Math.floor(rng() * 3),
+    antennae: rng() < 0.4,
+    skin: genPick(rng, [["scales", 2], ["hide", 2.4], ["plates", 0.6 + cond.sol * 1.8 + cond.arid * 0.8],
+                        ["fur", 1.2 + cond.ice * 1.6], ["chitin", 1.2], ["membrane", 0.7]]),
+    pattern: GEN_PATTERNS[Math.floor(rng() * GEN_PATTERNS.length)],
+    skinHue: Math.floor(rng() * 360),
+    claws: rng() < 0.45 ? 1 + Math.floor(rng() * 2) : 0,
+    shell: rng() < (0.22 + cond.arid * 0.15) ? 1 : 0,
+    spikes: rng() < 0.3 ? 1 + Math.floor(rng() * 2) : 0,
+    glow: rng() < (0.10 + cond.sol * 0.25 + (legacy && legacy.photosynthesis ? 0.15 : 0)) ? 1 : 0,
+    storage: Math.floor(rng() * 3) * (cond.arid > 0.6 ? 1 : 0.4),
+    noiseSeed: Math.floor(noise(1.7, 0.3) * 1000)
+  };
+  g.speciesId = "sp-" + genHashStr(genCanonical(g));
+  const nm = speciesNameFor(g.speciesId, false);
+  g.genus = nm.genus; g.epithet = nm.epithet;
+  return g;
+}
+function genCanonical(g) {
+  return [g.segments, g.symmetry, Math.round(g.size * 20), g.locomotion, Math.round(g.limbLen * 10),
+          g.mouth, g.eyes, g.antennae ? 1 : 0, g.skin, g.pattern, Math.round(g.skinHue / 30),
+          g.claws, g.shell, g.spikes, g.glow, g.storage].join("|");
+}
+/* Pure: the stats a build earns. Speed comes from locomotion,
+   diet and niche eligibility from the mouth, defense from shell
+   and spikes, swim and flight from fins and wings. */
+function statsFromGen2(g) {
+  const locoBase = { legs: 1.0, wings: 1.25, fins: 0.85, burrow: 0.55, none: 0.3 }[g.locomotion] || 0.6;
+  return {
+    speed: locoBase * (0.75 + 0.35 * (g.limbLen / 1.6)) * (g.biped ? 0.95 : 1),
+    swim: g.locomotion === "fins" ? 1 : g.locomotion === "wings" ? 0.3 : 0.2,
+    fly: g.locomotion === "wings" ? 1 : 0,
+    defense: (g.shell ? 3 : 0) + (g.spikes || 0) * 1.5 + (g.skin === "plates" ? 1.5 : 0) + (g.skin === "chitin" ? 0.8 : 0),
+    offense: (g.claws || 0) * 1.6 + (g.mouth === "jaw" ? 1.6 : 0) + (g.spikes || 0) * 0.5,
+    diet: g.mouth === "jaw" ? "meat" : "plants",
+    sense: (g.eyes || 1) + (g.antennae ? 1.5 : 0)
+  };
+}
+/* Pure: does this generated build qualify for a Chain niche? */
+function nicheQualifies(genome, nicheId) {
+  const g = genome && genome.gen;
+  if (!g) return true;
+  const st = statsFromGen2(g);
+  switch (nicheId) {
+    case "drinker": return g.locomotion !== "none" && st.speed >= 0.3;
+    case "grazer": return g.mouth === "grazer" || g.mouth === "beak";
+    case "burrower": return g.locomotion === "burrow" || (g.claws || 0) > 0;
+    case "scavenger": return (g.mouth === "jaw" || g.mouth === "beak") && st.sense >= 2;
+    case "hardy": return st.defense >= 2 || (g.storage || 0) >= 1 || g.skin === "plates" || g.skin === "scales";
+    case "apex": return st.offense >= 3 && g.mouth === "jaw";
+    default: return true;
+  }
+}
+/* The legacy genome a generated build wears in the existing
+   life systems: derived, never the other way around. */
+function legacyFromGen2(g, rng) {
+  const st = statsFromGen2(g);
+  const limbs = g.locomotion === "legs" ? (g.biped ? 2 : 4)
+    : g.locomotion === "burrow" ? 4 : g.locomotion === "fins" ? 2 : g.locomotion === "wings" ? 2 : 2;
+  return { size: 7 + g.size * 8, hue: g.skinHue, limbs, limbLen: g.limbLen,
+           aggression: Math.min(1, st.offense / 5), speed: Math.max(0.4, Math.min(1.8, st.speed * 1.1)),
+           diet: st.diet, lifespan: 300 + Math.floor(rng() * 200),
+           stature: g.biped ? 1 + g.size * 0.35 : undefined, gen: g };
+}
+/* Attach a generated (or honestly derived) genome to a freshly
+   spawned creature and register its species for the guide. */
+function ensureCreatureGen(c, natural) {
+  if (!c || !c.genome) return c;
+  if (!c.genome.gen) {
+    if (natural) {
+      const cond = planetConditions();
+      const g = generateGen2("c" + c.id + ":" + c.species + ":" + (currentMacroPlanet() ? currentMacroPlanet().id : "wild"), cond);
+      const legacy = legacyFromGen2(g, genAlea("legacy:" + g.speciesId));
+      legacy.gen = g;
+      Object.assign(c.genome, legacy);
+    } else {
+      // A hand-built genome (tests, story spawns): derive the
+      // part record from what it already is, flagged as not
+      // generated, so the niche gate never applies to it.
+      c.genome.gen = { generated: false, biped: false, segments: 3, symmetry: "bilateral",
+        size: (c.genome.size - 7) / 8, locomotion: "legs", limbLen: c.genome.limbLen || 1,
+        mouth: c.genome.diet === "meat" ? "jaw" : "grazer", eyes: 2, antennae: false,
+        skin: "hide", pattern: "spots", skinHue: c.genome.hue || 120, claws: 1, shell: 0,
+        spikes: 0, glow: 0, storage: 0 };
+      c.genome.gen.speciesId = "sp-derived-" + c.species;
+      const nm = speciesNameFor(c.genome.gen.speciesId, false);
+      c.genome.gen.genus = nm.genus; c.genome.gen.epithet = nm.epithet;
+    }
+  }
+  c.genome.speciesId = c.genome.gen.speciesId;
+  registerSpecies({ id: c.genome.gen.speciesId, kind: "creature",
+    name: c.genome.gen.genus + " " + c.genome.gen.epithet,
+    homePlanetId: currentMacroPlanetId, niche: null,
+    summary: genSummary(c.genome.gen) });
+  return c;
+}
+function ensureSentientGen(c) {
+  if (!c || !c.genome) return c;
+  if (!c.genome.gen) {
+    const g = generateGen2("sentient:" + c.id + ":" + (currentMacroPlanet() ? currentMacroPlanet().id : "home"),
+                           planetConditions(), { biped: true });
+    c.genome.gen = g;
+    c.genome.hue = g.skinHue;
+    if (!c.genome.stature) c.genome.stature = 1 + g.size * 0.35;
+  }
+  c.genome.speciesId = c.genome.gen.speciesId;
+  registerSpecies({ id: c.genome.gen.speciesId, kind: "creature",
+    name: c.genome.gen.genus + " " + c.genome.gen.epithet + " (the dawn kind)",
+    homePlanetId: currentMacroPlanetId, niche: null, summary: genSummary(c.genome.gen) });
+  return c;
+}
+function genSummary(g) {
+  return g.locomotion + " / " + g.mouth + " mouth / " + g.skin + " " + g.pattern +
+    (g.shell ? " / shell" : "") + (g.spikes ? " / spikes" : "") + (g.glow ? " / glow" : "") +
+    (g.biped ? " / biped" : "");
+}
+let inheritSeq = 0;
+/* Genome distance: how far apart two builds are, 0 to about 1.
+   Categorical swaps weigh most; numerics drift gently. */
+function genDistance(a, b) {
+  let d = 0;
+  for (const k of ["locomotion", "mouth", "skin", "pattern", "symmetry"]) if (a[k] !== b[k]) d += 0.18;
+  d += Math.abs(a.size - b.size) * 0.25 + Math.abs(a.limbLen - b.limbLen) * 0.12;
+  d += Math.abs((a.claws || 0) - (b.claws || 0)) * 0.05 + Math.abs((a.spikes || 0) - (b.spikes || 0)) * 0.05;
+  d += Math.abs((a.shell || 0) - (b.shell || 0)) * 0.08 + Math.abs((a.glow || 0) - (b.glow || 0)) * 0.08;
+  d += Math.abs(a.segments - b.segments) * 0.04 + Math.abs(a.eyes - b.eyes) * 0.03;
+  return Math.min(1, d);
+}
+/* Inheritance: a child crosses its parents gene by gene, with a
+   small seeded mutation: a part swap, a size shift, a pattern
+   change. Bounded by construction, and the suite measures it. */
+function inheritGen2(a, b, rand) {
+  const rng = typeof rand === "function" ? rand : Math.random;
+  const pick = (x, y) => (rng() < 0.5 ? x : y);
+  const jit = (v, amt) => v + (rng() * 2 - 1) * amt;
+  const child = {
+    generated: true, biped: !!(a.biped && b.biped),
+    segments: Math.max(2, Math.min(6, Math.round((a.segments + b.segments) / 2))),
+    symmetry: pick(a.symmetry, b.symmetry),
+    size: Math.max(0.1, Math.min(1.2, jit((a.size + b.size) / 2, 0.05))),
+    locomotion: pick(a.locomotion, b.locomotion),
+    limbLen: Math.max(0.6, Math.min(1.6, jit((a.limbLen + b.limbLen) / 2, 0.06))),
+    mouth: pick(a.mouth, b.mouth),
+    eyes: Math.max(1, Math.min(4, Math.round((a.eyes + b.eyes) / 2))),
+    antennae: rng() < 0.5 ? a.antennae : b.antennae,
+    skin: pick(a.skin, b.skin), pattern: pick(a.pattern, b.pattern),
+    skinHue: Math.round((jit((a.skinHue + b.skinHue) / 2, 12) + 360) % 360),
+    claws: Math.max(0, Math.min(3, Math.round((a.claws + b.claws) / 2))),
+    shell: pick(a.shell, b.shell), spikes: Math.max(0, Math.min(3, Math.round((a.spikes + b.spikes) / 2))),
+    glow: pick(a.glow, b.glow), storage: Math.max(0, Math.min(3, Math.round((a.storage + b.storage) / 2)))
+  };
+  if (rng() < 0.16) { // the mutation: one part swaps outright
+    const part = ["locomotion", "mouth", "skin", "pattern"][Math.floor(rng() * 4)];
+    if (part === "locomotion") child.locomotion = GEN_LOCO[Math.floor(rng() * GEN_LOCO.length)];
+    if (part === "mouth") child.mouth = GEN_MOUTHS[Math.floor(rng() * GEN_MOUTHS.length)];
+    if (part === "skin") child.skin = GEN_SKINS[Math.floor(rng() * GEN_SKINS.length)];
+    if (part === "pattern") child.pattern = GEN_PATTERNS[Math.floor(rng() * GEN_PATTERNS.length)];
+    child.mutated = true;
+  }
+  const dA = genDistance(child, a), dB = genDistance(child, b);
+  if (Math.min(dA, dB) <= 0.34) {
+    child.speciesId = dA <= dB ? a.speciesId : b.speciesId;
+    child.genus = dA <= dB ? a.genus : b.genus;
+    child.epithet = dA <= dB ? a.epithet : b.epithet;
+  } else {
+    child.speciesId = "sp-" + genHashStr(genCanonical(child) + ":" + Math.floor(rng() * 1e6));
+    const nm = speciesNameFor(child.speciesId, false);
+    child.genus = nm.genus; child.epithet = nm.epithet;
+    child.variantOf = dA <= dB ? a.speciesId : b.speciesId;
+  }
+  registerSpecies({ id: child.speciesId, kind: "creature", name: child.genus + " " + child.epithet,
+    homePlanetId: currentMacroPlanetId, niche: null, summary: genSummary(child) });
+  return child;
+}
+
+/* ---------- Workstream C: the vegetation generator ----------
+   A plant species is a hereditary trait vector in Hayden's
+   schema. Growth is particle-built in the matter sim (wood and
+   leaf bodies are the tree system itself); the growth FORM
+   comes from the vendored L-system, parameterized by the
+   species' rule record. Reproduction is by seed only. Mutation
+   happens only in seeds: a standing plant's traits never
+   change across its life. */
+const PLANT_NUMERIC = ["seedRatio", "growthRate", "height", "clusterDensity", "sprawl", "vineMix",
+  "foliage", "waterNeed", "glow", "spore", "solMin", "solMax", "waterReq", "precipReq"];
+const PLANT_NICHES_ALL = ["drinker", "grazer", "burrower", "scavenger", "hardy", "apex"];
+function basePlantTraits(seedStr, cond) {
+  const rng = genAlea("plant:" + seedStr);
+  cond = cond || planetConditions();
+  const t = {
+    seedRatio: 0.25 + rng() * 0.75,
+    growthRate: 0.6 + rng() * 0.9,
+    height: 0.5 + rng() * 1.5,
+    clusterDensity: rng(),
+    sprawl: rng(),
+    vineMix: rng(),
+    hueA: 80 + Math.floor(rng() * 70), hueB: 60 + Math.floor(rng() * 90),
+    foliage: 0.3 + rng() * 0.7,
+    waterNeed: Math.max(0.05, Math.min(1, 0.55 - cond.water * 0.35 + rng() * 0.5)),
+    glow: Math.max(0, Math.min(1, rng() * 0.5 + cond.sol * 0.45 - 0.18)),
+    spore: rng() * 0.8,
+    edibility: {}, habitat: {},
+    substrate: { soil: true, rock: rng() < 0.4, sand: rng() < 0.35 + cond.arid * 0.3, water: rng() < 0.15 + cond.water * 0.3 },
+    solMin: Math.floor(rng() * 35), solMax: 0, waterReq: rng() * 0.8, precipReq: rng() * 0.7
+  };
+  t.solMax = Math.min(100, t.solMin + 30 + Math.floor(rng() * 45));
+  for (const n of PLANT_NICHES_ALL) { t.edibility[n] = +rng().toFixed(2); t.habitat[n] = +rng().toFixed(2); }
+  return t;
+}
+/* The L-system rule record for a trait vector: branching angle
+   from sprawl, internode from height, canopy from foliage. */
+function plantRuleRecord(t) {
+  return { axiom: "X",
+    productions: { X: ["F[+X]F[-X]X", "F[+X]X", "FF[+X][-X]FX", "F[+X]F[+X]X"],
+                   F: ["FF", "F"] },
+    angle: 14 + t.sprawl * 26, internode: 3 + t.height * 4.5,
+    iterations: 3, canopyR: 3 + t.foliage * 7 };
+}
+/* Interpret a growth string into branch segments and canopy
+   anchors, in tree-local coordinates (origin at the root, up
+   negative). Deterministic in the species seed. */
+function plantFormFor(speciesId, t) {
+  const rule = plantRuleRecord(t);
+  const s = genLSystemRun("plantform:" + speciesId, rule.axiom, rule.productions, rule.iterations);
+  const segs = [], canopy = [];
+  let x = 0, y = 0, ang = -Math.PI / 2, stack = [];
+  const stepA = rule.angle * Math.PI / 180;
+  for (const ch of s) {
+    if (ch === "F") { const nx = x + Math.cos(ang) * rule.internode, ny = y + Math.sin(ang) * rule.internode; segs.push([x, y, nx, ny]); x = nx; y = ny; }
+    else if (ch === "+") ang += stepA;
+    else if (ch === "-") ang -= stepA;
+    else if (ch === "[") stack.push([x, y, ang]);
+    else if (ch === "]") { const st = stack.pop(); if (st) { canopy.push({ x, y, r: rule.canopyR }); x = st[0]; y = st[1]; ang = st[2]; } }
+    else if (ch === "X") canopy.push({ x, y, r: rule.canopyR * 0.7 });
+  }
+  if (segs.length > 260) segs.length = 260;
+  if (canopy.length > 60) canopy.length = 60;
+  return { segs, canopy };
+}
+function plantDistance(a, b) {
+  let d = 0;
+  for (const k of PLANT_NUMERIC) {
+    const range = k === "solMin" || k === "solMax" ? 100 : k === "hueA" || k === "hueB" ? 90 : 1.6;
+    d += Math.min(1, Math.abs((a[k] || 0) - (b[k] || 0)) / range);
+  }
+  d += Math.abs((a.hueA || 0) - (b.hueA || 0)) / 90 + Math.abs((a.hueB || 0) - (b.hueB || 0)) / 90;
+  for (const n of PLANT_NICHES_ALL) d += Math.abs((a.edibility[n] || 0) - (b.edibility[n] || 0)) * 0.3 + Math.abs((a.habitat[n] || 0) - (b.habitat[n] || 0)) * 0.3;
+  for (const s of ["soil", "rock", "sand", "water"]) if (!!a.substrate[s] !== !!b.substrate[s]) d += 0.22;
+  return d / 10;
+}
+/* Seed inheritance: the parent's vector, drifted a little.
+   Mutation lives here and ONLY here: odds rise with the boost
+   (radiation, anomaly exposure, the mutate factor). */
+function inheritPlantTraits(parent, rng, mutBoost) {
+  const boost = Math.max(0, mutBoost || 0);
+  const out = JSON.parse(JSON.stringify(parent));
+  const driftAmt = 0.045 + boost * 0.09;
+  for (const k of PLANT_NUMERIC) {
+    const span = k === "solMin" || k === "solMax" ? 6 : 0.09;
+    out[k] = (out[k] || 0) + (rng() * 2 - 1) * span * (0.5 + driftAmt * 5);
+  }
+  out.solMin = Math.max(0, Math.min(80, out.solMin));
+  out.solMax = Math.max(out.solMin + 12, Math.min(100, out.solMax));
+  out.hueA = Math.max(20, Math.min(200, out.hueA + (rng() * 2 - 1) * 7));
+  out.hueB = Math.max(20, Math.min(200, out.hueB + (rng() * 2 - 1) * 7));
+  for (const k of ["seedRatio", "growthRate", "foliage", "waterNeed", "glow", "spore", "waterReq", "precipReq", "clusterDensity", "sprawl", "vineMix"])
+    out[k] = Math.max(0, Math.min(1.6, out[k]));
+  out.height = Math.max(0.25, Math.min(2.6, out.height));
+  out.growthRate = Math.max(0.25, Math.min(2.2, out.growthRate));
+  for (const n of PLANT_NICHES_ALL) {
+    out.edibility[n] = Math.max(0, Math.min(1, (out.edibility[n] || 0) + (rng() * 2 - 1) * 0.07));
+    out.habitat[n] = Math.max(0, Math.min(1, (out.habitat[n] || 0) + (rng() * 2 - 1) * 0.07));
+  }
+  let mutated = false;
+  for (const s of ["soil", "rock", "sand", "water"])
+    if (rng() < 0.03 + boost * 0.08) { out.substrate[s] = !out.substrate[s]; mutated = true; }
+  if (rng() < 0.05 + boost * 0.30) { // the mutation event: one trait jumps
+    const k = PLANT_NUMERIC[Math.floor(rng() * PLANT_NUMERIC.length)];
+    if (k !== "solMin" && k !== "solMax") out[k] = Math.max(0, Math.min(1.6, out[k] + (rng() < 0.5 ? -1 : 1) * (0.3 + rng() * 0.4)));
+    mutated = true;
+  }
+  return { traits: out, mutated, distance: plantDistance(parent, out) };
+}
+/* Pure: does this species' build qualify for a Fruits niche? */
+function plantNicheQualifies(t, nicheId) {
+  switch (nicheId) {
+    case "berry-bush": return (t.edibility.grazer || 0) >= 0.5 && t.vineMix < 0.6;
+    case "sporecap": return t.spore >= 0.5 && t.waterNeed <= 0.6;
+    case "water-reed": return !!t.substrate.water && t.waterReq >= 0.55;
+    case "cactus": return !!t.substrate.sand && t.waterNeed <= 0.32 && t.solMin >= 25;
+    case "vine": return t.vineMix >= 0.65;
+    case "glowbloom": return t.glow >= 0.5;
+    default: return false;
+  }
+}
+/* Germination: the seedling's own requirements against where it
+   landed. Unfit seeds fail quietly (false). */
+function germinationFit(t, tree) {
+  const soilBody = bodies.find(b => b.id === tree.soilId);
+  const sub = soilBody ? soilBody.mat : "soil";
+  if (!t.substrate[sub]) return false;
+  const sol = getSol();
+  if (sol < t.solMin || sol > t.solMax) return false;
+  if (t.waterReq > 0.55 || t.precipReq > 0.6) {
+    const ctx = plantContextAt(tree.x, tree.y);
+    if (t.waterReq > 0.55 && !ctx.nearPool) return false;
+    if (t.precipReq > 0.6 && !ctx.nearFreshPool) return false;
+  }
+  return true;
+}
+/* The plantSeed hook: a germinating seed becomes a species
+   individual. Returns false when the seed is unfit where it
+   landed, and the seed simply never enters the world. */
+function assignPlantSpecies(tree, seedBody) {
+  let traits, parentSpeciesId = null, generation = 0, mutated = false;
+  if (seedBody && seedBody.plantTraits) {
+    traits = seedBody.plantTraits;
+    parentSpeciesId = seedBody.plantSpeciesId || null;
+    mutated = !!seedBody.plantMutated;
+    const parentEntry = parentSpeciesId ? speciesRegistry[parentSpeciesId] : null;
+    generation = parentEntry ? (parentEntry.generation || 0) + 1 : 0;
+  } else {
+    traits = basePlantTraits("wild:" + tree.id + ":" + (currentMacroPlanet() ? currentMacroPlanet().id : "wild"), planetConditions());
+    // A wild founder is locally adapted by construction: it is
+    // whatever survived here. Its sol band covers this sky and
+    // its thirst fits this ground, so a wild seed sprouts where
+    // it lands. Carried species seeds face the full gate below.
+    const solNow = getSol();
+    traits.solMin = Math.min(traits.solMin, Math.max(0, solNow - 5));
+    traits.solMax = Math.max(traits.solMax, Math.min(100, solNow + 5));
+    const ctx0 = plantContextAt(tree.x, tree.y);
+    if (!ctx0.nearPool) traits.waterReq = Math.min(traits.waterReq, 0.5);
+    if (!ctx0.nearFreshPool) traits.precipReq = Math.min(traits.precipReq, 0.55);
+  }
+  if (!germinationFit(traits, tree)) return false;
+  let speciesId;
+  const parentEntry = parentSpeciesId ? speciesRegistry[parentSpeciesId] : null;
+  if (parentEntry && plantDistance(traits, parentEntry.traits) <= 0.30) {
+    speciesId = parentSpeciesId;
+  } else {
+    speciesId = "pl-" + genHashStr(JSON.stringify(traits).slice(0, 120) + ":" + tree.id);
+    const nm = speciesNameFor(speciesId, true);
+    registerSpecies({ id: speciesId, kind: "plant", name: nm.genus + " " + nm.epithet,
+      homePlanetId: currentMacroPlanetId, niche: null, traits,
+      parentSpeciesId, generation,
+      summary: "height x" + traits.height.toFixed(1) + ", foliage " + Math.round(traits.foliage * 100) +
+               "%, water need " + Math.round(traits.waterNeed * 100) + "%" });
+  }
+  tree.traits = traits;
+  tree.speciesId = speciesId;
+  tree.hScale = traits.height;
+  tree.canopyScale = 0.6 + traits.foliage * 0.8;
+  tree.hue = traits.hueA;
+  tree.genForm = plantFormFor(speciesId, traits);
+  // The Fruits niches consume generated species whose traits
+  // qualify, when the seed itself carried a mutation (the
+  // generator's channel; the v8 latch keeps its own). A seed
+  // without a mutation grows as an ordinary tree.
+  if (tree.kind === "tree" && mutated) {
+    for (const pid of PLANT_EVAL_ORDER) {
+      if (!plantHolder(pid) && plantNicheQualifies(traits, pid)) {
+        tree.kind = pid;
+        const e = speciesRegistry[speciesId]; if (e) { e.niche = pid; persistSpeciesRegistry(); }
+        onPlantMutated(tree);
+        break;
+      }
+    }
+  }
+  return true;
+}
+/* Seed rain: a mature species tree sheds seeds on the wind.
+   The seed body carries the inherited vector; where it lands
+   decides the rest. Runs on the generator clock, throttled. */
+let genSeedClock = 0;
+function genSeedTick(dt) {
+  genSeedClock -= dt;
+  if (genSeedClock > 0) return;
+  genSeedClock = 110;
+  if (view !== "macro" || bodies.length > 4200) return;
+  for (const tr of trees) {
+    if (!tr.traits || tr.growth < 1) continue;
+    const rng = genAlea("seedrain:" + tr.id + ":" + Math.floor(frame / 110));
+    if (rng() > tr.traits.seedRatio * 0.5) continue;
+    const boost = (mutateActive ? 0.5 : 0) + ((typeof story !== "undefined" && story.life && story.life.anomaly) ? 0.2 : 0);
+    const inh = inheritPlantTraits(tr.traits, genAlea("seed:" + tr.id + ":" + frame), boost);
+    const sb = spawnBody("seed", tr.x + (rng() * 30 - 15), tr.y - 26, (rng() - 0.5) * 1.6, -0.4);
+    if (sb) { sb.plantTraits = inh.traits; sb.plantSpeciesId = tr.speciesId; sb.plantMutated = inh.mutated; }
+  }
+}
+
+/* ---------- Biodiversity feeds the Drake factors ----------
+   fl scales with the distinct living creature species on the
+   home world; fi with creatures and plants together. The
+   factors are multipliers on the base 1.0 the panel has always
+   shown, capped so a rich world helps without deciding. */
+function biodiversityFactor(planetId) {
+  const scene = (typeof sceneForPlanet === "function") ? sceneForPlanet(planetId) : null;
+  const crs = scene && scene.creatures ? scene.creatures : (planetId === currentMacroPlanetId ? creatures : []);
+  const trs = scene && scene.trees ? scene.trees : (planetId === currentMacroPlanetId ? trees : []);
+  const cs = new Set(), ps = new Set();
+  for (const c of crs) { const id = c.genome && (c.genome.speciesId || (c.genome.gen && c.genome.gen.speciesId)); if (id) cs.add(id); }
+  for (const t of trs) if (t.speciesId) ps.add(t.speciesId);
+  return { creatureSpecies: cs.size, plantSpecies: ps.size,
+           fl: 1 + Math.min(0.5, cs.size * 0.05),
+           fi: 1 + Math.min(0.5, (cs.size + ps.size) * 0.03) };
+}
+
+/* ---------- Workstream D: civ design baking ----------
+   The pixelship lab pipeline, adapted behind this adapter:
+   shape, mounts, shading, palette, bank. A design roll produces
+   a mask; the pipeline smooths it, mounts features, shades it,
+   and palettes it in the civ's four channels (paint, trim,
+   glow, icon ring). The baker is presentation only: design
+   ROLLS stay byte-identical, and a bake is a pure function of
+   the roll plus the civ's paint, so the same seed always bakes
+   the same sprite. */
+const BAKE_STAGES = ["shape", "mounts", "shading", "palette", "bank"];
+const PAINT_STYLES = [["inherited", "Inherited hull language"], ["spindle", "Spindle"], ["dart", "Dart"], ["bulwark", "Bulwark"], ["sail", "Sail"]];
+const PAINT_SURFACES = [["standard", "Standard"], ["polished", "Polished"], ["weathered", "Weathered"], ["stealth", "Stealth"]];
+const PAINT_MATERIALS = [["alloy", "Alloy"], ["ceramic", "Ceramic"], ["organic", "Organic"], ["crystal", "Crystal"]];
+const PAINT_SCHEMES = {
+  house:   c => ({ paint: c.bannerColor || "#7fb2ff", trim: "#dfe9f5", glow: "#9adcff", ring: c.bannerColor || "#7fb2ff" }),
+  solar:   () => ({ paint: "#e8a33d", trim: "#fff3d6", glow: "#ffd166", ring: "#b97a1e" }),
+  void:    () => ({ paint: "#4a5db0", trim: "#aab6ff", glow: "#c09aff", ring: "#2c3566" }),
+  verdant: () => ({ paint: "#3f9e63", trim: "#d8ffd9", glow: "#a7ffcb", ring: "#1f5c38" }),
+  crimson: () => ({ paint: "#b03a3a", trim: "#ffd9d9", glow: "#ff9a7a", ring: "#5c1f1f" }),
+  mono:    () => ({ paint: "#8b98a8", trim: "#e8eef4", glow: "#ffffff", ring: "#4a5560" })
+};
+function defaultPaint() { return { style: "inherited", scheme: "house", surface: "standard", material: "alloy" }; }
+function civPaint(civ) {
+  const p = Object.assign(defaultPaint(), civ.paint || {});
+  return p;
+}
+function bakeSeedFor(civ, cls) {
+  const lang = civ.designs.language, d = civ.designs.classes[cls], p = civPaint(civ);
+  return "bake:" + civ.seed + ":" + cls + ":" + (d ? d.stage : civ.stage) + ":" +
+         (p.style === "inherited" ? lang.hullStyle : p.style) + ":" + lang.engine + ":" +
+         p.scheme + ":" + p.surface + ":" + p.material;
+}
+function bakeShipSprite(civ, cls, detail) {
+  if (!civ || !civ.designs || !civ.designs.classes[cls]) return null;
+  const lang = civ.designs.language, p = civPaint(civ);
+  const key = cls + ":" + (detail ? "detail" : "lod") + ":" + bakeSeedFor(civ, cls);
+  civ.designs.bakes = civ.designs.bakes || {};
+  if (civ.designs.bakes[key]) return civ.designs.bakes[key];
+  const rng = genAlea(bakeSeedFor(civ, cls));
+  const noise = genNoise2D(bakeSeedFor(civ, cls));
+  const Wd = detail ? 28 : 14, Hd = detail ? 16 : 9;
+  const cells = new Array(Wd * Hd).fill(0);
+  const styleName = p.style === "inherited" ? lang.hullStyle : p.style;
+  // Stage 1, shape: the hull mask from the design language.
+  const lenF = Math.max(0.45, Math.min(1, lang.hullLen / 40)), widF = Math.max(0.4, Math.min(1, lang.hullWid / 14));
+  for (let y = 0; y < Hd; y++) for (let x = 0; x < Wd; x++) {
+    const u = x / (Wd - 1), v = (y - (Hd - 1) / 2) / (Hd / 2);
+    let halfW = Math.sin(Math.min(1, u * 1.15) * Math.PI) * 0.85 + 0.12;
+    if (styleName === "Dart") halfW *= (1.1 - u * 0.55);
+    if (styleName === "Bulwark") halfW *= 1.12;
+    if (styleName === "Sail") halfW *= (0.7 + 0.5 * Math.sin(u * 5.5));
+    if (styleName === "Spindle") halfW *= (0.75 + 0.25 * Math.cos((u - 0.5) * 3));
+    const reach = halfW * widF * (0.55 + lenF * 0.45);
+    if (Math.abs(v) <= reach && u <= 0.06 + lenF * 0.94) cells[y * Wd + x] = 2;
+  }
+  // Stage 2, mounts: engine glow at the stern, fins swept by
+  // the language, a ring cell at the bow, trim along the spine.
+  const glowCells = p.material === "crystal" ? 5 : p.material === "organic" ? 3 : 4;
+  for (let i = 0; i < glowCells; i++) {
+    const y = Math.floor(Hd / 2) + (i - Math.floor(glowCells / 2));
+    if (y >= 0 && y < Hd) cells[y * Wd + 1] = 5;
+  }
+  const sweep = Math.max(-1, Math.min(1, (lang.finSweep || 0) / 20));
+  for (let k = 0; k < 3; k++) {
+    const fx = 3 + k, fyT = 1 + Math.round(k * sweep), fyB = Hd - 2 - Math.round(k * sweep);
+    if (cells[fyT * Wd + fx] === 0) cells[fyT * Wd + fx] = 4;
+    if (cells[fyB * Wd + fx] === 0) cells[fyB * Wd + fx] = 4;
+  }
+  const bowX = Wd - 2;
+  if (cells[Math.floor(Hd / 2) * Wd + bowX] > 0) cells[Math.floor(Hd / 2) * Wd + bowX] = 6;
+  for (let x = 3; x < Wd - 3; x++) if (cells[Math.floor(Hd / 2) * Wd + x] === 2) cells[Math.floor(Hd / 2) * Wd + x] = 4;
+  // Stage 3, shading: light falls along the hull; surface and
+  // material bend it. 1 dark paint, 2 paint, 3 lit paint.
+  const contrast = p.surface === "polished" ? 1.3 : p.surface === "stealth" ? 0.45 : p.surface === "weathered" ? 0.8 : 1;
+  for (let y = 0; y < Hd; y++) for (let x = 0; x < Wd; x++) {
+    const i = y * Wd + x;
+    if (cells[i] !== 2) continue;
+    const n = noise(x * 0.35, y * 0.35) * (p.surface === "weathered" ? 0.5 : 0.16);
+    const light = (1 - Math.abs(y - (Hd - 1) / 2) / (Hd / 2)) * contrast + n;
+    cells[i] = light > 0.78 ? 3 : light < 0.34 ? 1 : 2;
+  }
+  // Stage 4, palette: channel ids resolve through the scheme.
+  const schemeFn = PAINT_SCHEMES[p.scheme] || PAINT_SCHEMES.house;
+  const palette = schemeFn(civ);
+  const bake = { w: Wd, h: Hd, cells, palette, detail: !!detail, cls, stages: BAKE_STAGES.slice() };
+  bake.hash = bakeHash(bake);
+  // Stage 5, bank: the bake is cached on the design record.
+  civ.designs.bakes[key] = bake;
+  return bake;
+}
+function bakeHash(bake) {
+  let h = 0x811c9dc5;
+  const s = bake.cells.join(",") + "|" + bake.palette.paint + "|" + bake.palette.trim + "|" + bake.palette.glow + "|" + bake.palette.ring;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16);
+}
+function bakeForDesign(civ, cls, kind) {
+  if (!civ || !civ.designs || !civ.designs.classes[cls]) return null;
+  return bakeShipSprite(civ, cls, kind === "detail");
+}
+function bakeCellColor(bake, v) {
+  const p = bake.palette;
+  return v === 1 ? shadeHex(p.paint, 0.62) : v === 2 ? p.paint : v === 3 ? shadeHex(p.paint, 1.3)
+    : v === 4 ? p.trim : v === 5 ? p.glow : v === 6 ? p.ring : null;
+}
+function shadeHex(hex, f) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const ch = v => Math.max(0, Math.min(255, Math.round(v * f)));
+  return "rgb(" + ch(n >> 16) + "," + ch((n >> 8) & 255) + "," + ch(n & 255) + ")";
+}
+function drawBakeGrid(g, bake, cx, cy, cell) {
+  if (!bake) return;
+  for (let y = 0; y < bake.h; y++) for (let x = 0; x < bake.w; x++) {
+    const v = bake.cells[y * bake.w + x];
+    if (!v) continue;
+    g.fillStyle = bakeCellColor(bake, v);
+    g.fillRect(cx + (x - bake.w / 2) * cell, cy + (y - bake.h / 2) * cell, Math.max(1, cell), Math.max(1, cell));
+  }
+}
+/* The Design Studio: four channels, four dropdowns. Style sets
+   the hull language, the scheme sets all four channels at once,
+   Surface and Material finish the bake. */
+let studioCivId = null;
+function openStudio() {
+  const ov = document.getElementById("studioOverlay");
+  if (!ov) return;
+  const civSel = document.getElementById("studioCivSel");
+  const civsWithDesigns = civs.filter(c => c.designs && !c.extinct);
+  if (!civsWithDesigns.length) { showToast("No civilization has designs to paint yet."); return; }
+  civSel.innerHTML = civsWithDesigns.map(c => "<option value='" + c.id + "'>" + c.name + "</option>").join("");
+  if (!studioCivId || !civsWithDesigns.some(c => c.id === studioCivId)) studioCivId = civsWithDesigns[0].id;
+  civSel.value = studioCivId;
+  const fill = (id, defs, val) => { const s = document.getElementById(id); s.innerHTML = defs.map(d => "<option value='" + d[0] + "'>" + d[1] + "</option>").join(""); s.value = val; };
+  const civ = civsWithDesigns.find(c => c.id === studioCivId), p = civPaint(civ);
+  fill("studioStyleSel", PAINT_STYLES, p.style);
+  fill("studioSurfaceSel", PAINT_SURFACES, p.surface);
+  fill("studioMaterialSel", PAINT_MATERIALS, p.material);
+  const schemeSel = document.getElementById("studioSchemeSel");
+  schemeSel.innerHTML = Object.keys(PAINT_SCHEMES).map(k => "<option value='" + k + "'>" + k[0].toUpperCase() + k.slice(1) + "</option>").join("");
+  schemeSel.value = p.scheme;
+  ov.classList.add("open");
+  renderStudioPreview();
+}
+function renderStudioPreview() {
+  const civ = civs.find(c => c.id === studioCivId);
+  const info = document.getElementById("studioInfo"), msg = document.getElementById("studioMsg");
+  const cv = document.getElementById("studioCanvas");
+  if (!civ || !cv) return;
+  info.textContent = civ.name + ": the " + civ.designs.language.hullStyle + " language, " + civ.designs.language.engine + " engines.";
+  const g = cv.getContext && cv.getContext("2d");
+  if (!g) return;
+  g.clearRect(0, 0, cv.width, cv.height);
+  let y = 42;
+  for (const cls of Object.keys(civ.designs.classes)) {
+    const bake = bakeShipSprite(civ, cls, true);
+    if (bake) { drawBakeGrid(g, bake, cv.width / 2, y, 4); y += 52; }
+    if (y > cv.height - 20) break;
+  }
+  if (msg) msg.textContent = "";
+}
+function applyStudioPaint() {
+  const civ = civs.find(c => c.id === studioCivId);
+  if (!civ) return null;
+  civ.paint = { style: document.getElementById("studioStyleSel").value,
+                scheme: document.getElementById("studioSchemeSel").value,
+                surface: document.getElementById("studioSurfaceSel").value,
+                material: document.getElementById("studioMaterialSel").value };
+  civ.designs.bakes = {};
+  persistCivs();
+  renderStudioPreview();
+  const msg = document.getElementById("studioMsg");
+  if (msg) msg.textContent = civ.name + " repainted: " + civ.paint.style + ", " + civ.paint.scheme + ", " + civ.paint.surface + ", " + civ.paint.material + ". The fleet re-bakes in the new colors.";
+  return civ.paint;
+}
+
+/* ---------- Workstream E: the Field Guide ----------
+   The manual's live lists get their permanent home: a codex of
+   discovered species, per planet, with undiscovered niche slots
+   shown as silhouettes without detail. */
+let guideDetailId = null;
+function guideEntries(kingdom, worldSel) {
+  const kind = kingdom === "plants" ? "plant" : "creature";
+  return Object.values(speciesRegistry).filter(e => e.kind === kind &&
+    (worldSel === "all" || e.homePlanetId === worldSel));
+}
+function guideHTML() {
+  const kingdom = (document.getElementById("guideKingdomSel") || {}).value || "creatures";
+  const worldSel = (document.getElementById("guideWorldSel") || {}).value || "all";
+  const entries = guideEntries(kingdom, worldSel);
+  let h = "";
+  if (!entries.length) h += "<p style='color:var(--muted);font-size:13px'>Nothing discovered here yet. Life writes this book as it is found.</p>";
+  for (const e of entries) {
+    h += "<div class='guide-card' data-guide-id='" + e.id + "'><b>" + e.name + "</b>" +
+      "<div style='color:var(--muted);font-size:12px'>" + (e.kind === "plant" ? "Plant" : "Creature") +
+      " - home: " + worldName(e.homePlanetId) + (e.niche ? " - niche: " + e.niche : "") + "</div>";
+    if (guideDetailId === e.id) {
+      h += "<div style='font-size:12px;margin-top:6px'>" + guideDetailHTML(e) + "</div>";
+    }
+    h += "</div>";
+  }
+  // Undiscovered slots: silhouettes, no detail. One per niche
+  // the selected world has not yielded yet.
+  const filled = new Set(entries.map(e => e.niche).filter(Boolean));
+  const slots = kingdom === "creatures"
+    ? Object.values(NICHE_BY_ID).map(n => n.id) : Object.values(PLANT_NICHE_BY_ID || {}).map(n => n.id);
+  for (const id of slots) {
+    if (filled.has(id)) continue;
+    h += "<div class='guide-card guide-sil'><b>Undiscovered</b><div style='font-size:12px'>A shape in the field, not yet known.</div></div>";
+  }
+  return h;
+}
+function guideDetailHTML(e) {
+  let h = "<div>" + (e.summary || "") + "</div>";
+  h += "<div>First seen: " + new Date(e.firstSeen || Date.now()).toLocaleDateString() + "</div>";
+  if (e.kind === "plant" && e.traits) {
+    const t = e.traits;
+    h += "<div>Genealogy: " + (e.parentSpeciesId ? "descended from " + ((speciesRegistry[e.parentSpeciesId] || {}).name || e.parentSpeciesId) : "a founding species") +
+      ", generation " + (e.generation || 0) + "</div>";
+    h += "<div>Seed ratio " + t.seedRatio.toFixed(2) + " - growth x" + t.growthRate.toFixed(2) +
+      " - height x" + t.height.toFixed(2) + " - sprawl " + t.sprawl.toFixed(2) +
+      " - vine/bush " + t.vineMix.toFixed(2) + " - foliage " + Math.round(t.foliage * 100) + "%</div>";
+    h += "<div>Water need " + Math.round(t.waterNeed * 100) + "% - sol " + Math.round(t.solMin) + " to " + Math.round(t.solMax) +
+      " - substrates: " + Object.keys(t.substrate).filter(k => t.substrate[k]).join(", ") + "</div>";
+    h += "<div>Edibility (grazer " + (t.edibility.grazer || 0).toFixed(1) + ", apex " + (t.edibility.apex || 0).toFixed(1) +
+      ") - habitat (grazer " + (t.habitat.grazer || 0).toFixed(1) + ", burrower " + (t.habitat.burrower || 0).toFixed(1) + ")</div>";
+  }
+  return h;
+}
+function renderGuide() {
+  const box = document.getElementById("guideList");
+  if (!box) return;
+  const wsel = document.getElementById("guideWorldSel");
+  if (wsel) {
+    const cur = wsel.value || "all";
+    wsel.innerHTML = "<option value='all'>All worlds</option>" + planets.map(p => "<option value='" + p.id + "'>" + p.name + "</option>").join("");
+    wsel.value = [...wsel.options].some(o => o.value === cur) ? cur : "all";
+  }
+  box.innerHTML = guideHTML();
+  box.querySelectorAll("[data-guide-id]").forEach(card => card.addEventListener("click", () => {
+    guideDetailId = guideDetailId === card.getAttribute("data-guide-id") ? null : card.getAttribute("data-guide-id");
+    renderGuide();
+  }));
+}
+
+/* ---------- Workstream E: the Achievement Explorer ----------
+   TWO LAYERS, per Hayden's ruling.
+   PROFILE layer: every Story achievement ever accomplished on
+   the account, from the server journey data (applyServerJourney
+   keeps the last snapshot in serverJourneySeen; offline, the
+   local achievement record stands in).
+   INSTANCE layer: achievements earned inside THIS save, kept
+   in the save's own state (story.earnedAch for a Story run,
+   the freeplay instance log for Sandbox), organized by world.
+   Locked STORY achievements in the instance layer are blacked
+   out entirely: a solid black tile with no name, description,
+   or hint anywhere in its text.
+   The story flag mapping: an achievement is a STORY achievement
+   when it is earned by a Story phase or checkpoint. The mapping
+   below ties each to its phase; the predicate reads the run's
+   own story record. */
+const STORY_ACH = {
+  "awakening":     { phase: 1, test: s => !!s.started },
+  "first-matter":  { phase: 2, test: s => !!(s.built.proton && s.built.neutron && s.built.hydrogen) },
+  "first-atom":    { phase: 3, test: s => s.checkpoints >= 2 || s.phase >= 4 },
+  "first-molecules": { phase: 4, test: s => !!(s.built.water && s.built.co2) },
+  "first-world":   { phase: 5, test: s => s.checkpoints >= 4 || s.phase >= 5 },
+  "anomaly":       { phase: 5, test: s => !!(s.life && s.life.anomaly) },
+  "world-whole":   { phase: 6, test: s => !!s.epilogueDone },
+  "fruit-of-life": { phase: 7, test: s => s.checkpoints >= 7 || s.phase >= 8 },
+  "the-dawn":      { phase: 8, test: s => !!(s.sent && s.sent.dawned) }
+};
+function isStoryAch(id) { return Object.prototype.hasOwnProperty.call(STORY_ACH, id); }
+const INSTANCE_ACH_KEY = "hwgame_instance_ach_v22";
+let freeplayEarnLog = [];
+try { freeplayEarnLog = JSON.parse(localStorage.getItem(INSTANCE_ACH_KEY) || "[]"); } catch (e) { freeplayEarnLog = []; }
+function persistFreeplayEarnLog() { try { localStorage.setItem(INSTANCE_ACH_KEY, JSON.stringify(freeplayEarnLog)); } catch (e) {} }
+function instanceEarnedSet() {
+  // The instance layer reads the CURRENT save's own record: a
+  // Story run reads its story.earnedAch; a Sandbox instance
+  // reads the freeplay earn log. The two never mix.
+  if (storyMode) return new Set(Array.isArray(story.earnedAch) ? story.earnedAch : []);
+  return new Set(freeplayEarnLog);
+}
+function noteInstanceEarn(id) {
+  if (storyMode) {
+    if (!Array.isArray(story.earnedAch)) story.earnedAch = [];
+    if (!story.earnedAch.includes(id)) { story.earnedAch.push(id); persistStory(); }
+  } else if (!freeplayEarnLog.includes(id)) {
+    freeplayEarnLog.push(id); persistFreeplayEarnLog();
+  }
+}
+/* Rebuild a Story run's instance record from its own state:
+   the phase predicates above, so a run resumed in a later
+   session still knows what it earned. */
+function instanceAchTick() {
+  if (!storyMode) return;
+  if (!Array.isArray(story.earnedAch)) story.earnedAch = [];
+  let changed = false;
+  for (const id of Object.keys(STORY_ACH)) {
+    if (!story.earnedAch.includes(id) && STORY_ACH[id].test(story)) { story.earnedAch.push(id); changed = true; }
+  }
+  if (changed) persistStory();
+}
+function profileEarnedSet() {
+  const set = new Set();
+  if (typeof serverJourneySeen !== "undefined" && serverJourneySeen && Array.isArray(serverJourneySeen.achievements)) {
+    for (const a of serverJourneySeen.achievements) if (a.earned) set.add(a.id);
+  } else {
+    for (const id of Object.keys(ach)) if (ach[id]) set.add(id);
+  }
+  return set;
+}
+function explorerCounts(layer) {
+  const earned = layer === "profile" ? profileEarnedSet() : instanceEarnedSet();
+  const counts = {};
+  for (const m of MILESTONES) {
+    if (layer === "profile" && !isStoryAch(m[1])) continue;
+    const w = m[0];
+    counts[w] = counts[w] || { earned: 0, total: 0 };
+    counts[w].total++;
+    if (earned.has(m[1])) counts[w].earned++;
+  }
+  return counts;
+}
+function explorerHTML(layer, filter) {
+  filter = filter || "all";
+  const earned = layer === "profile" ? profileEarnedSet() : instanceEarnedSet();
+  const counts = explorerCounts(layer);
+  let h = layer === "profile"
+    ? "<p style='color:var(--muted);font-size:12px'>The permanent record: Story achievements this account has ever accomplished.</p>"
+    : "<p style='color:var(--muted);font-size:12px'>This save only: what this run, and no other, has earned.</p>";
+  for (let w = 1; w <= 6; w++) {
+    const ms = MILESTONES.filter(m => m[0] === w && (layer !== "profile" || isStoryAch(m[1])));
+    if (!ms.length) continue;
+    const c = counts[w] || { earned: 0, total: ms.length };
+    h += "<h3 style='margin:12px 0 4px'>" + WORLDS[w - 1] + " <span style='color:var(--muted);font-size:12px'>" + c.earned + " of " + c.total + " earned</span></h3>";
+    for (const m of ms) {
+      const isEarned = earned.has(m[1]);
+      if (filter === "unlocked" && !isEarned) continue;
+      if (filter === "locked" && isEarned) continue;
+      if (!isEarned && layer === "instance" && isStoryAch(m[1])) {
+        // Blacked out entirely: no name, no description, no hint.
+        h += "<div class='ach-tile blacked'></div>";
+        continue;
+      }
+      h += "<div class='ach-tile" + (isEarned ? "" : " locked") + "'><b>" + m[2] + "</b>" +
+        "<div style='color:var(--muted);font-size:12px'>" + (isEarned ? "Earned." : m[3]) + "</div></div>";
+    }
+  }
+  return h;
+}
+function renderExplorer() {
+  const box = document.getElementById("explorerList");
+  if (!box) return;
+  const layer = (document.getElementById("explorerLayerSel") || {}).value || "instance";
+  const filter = (document.getElementById("explorerFilterSel") || {}).value || "all";
+  box.innerHTML = explorerHTML(layer, filter);
+}
+
+/* ---------- Workstream F: possession ----------
+   Take possession of a cell, a creature, a sentient being, or
+   a ship and drive it. Modes (SimCity's U-Drive-It, by way of
+   Hayden): Resume keeps the entity's task context live while
+   the player drives; Mission is a guided activity with an
+   objective and a modest reward; Free Play is just inhabiting.
+   Mission state lives on the possession session only: it is
+   never written into saves or civ state, releasing mid-mission
+   abandons it with no penalty beyond the lost reward, and the
+   entity returns to its AI. Simulation invariants hold: a
+   possessed creature still hungers, a possessed cell still
+   metabolizes, a possessed ship still burns its class rules. */
+function isPossessed(ref) { return !!(possession && possession.ref === ref); }
+const possKeys = new Set();
+let possJoyVec = { x: 0, y: 0 };
+function possInputVec() {
+  let x = 0, y = 0;
+  if (possKeys.has("a") || possKeys.has("arrowleft")) x -= 1;
+  if (possKeys.has("d") || possKeys.has("arrowright")) x += 1;
+  if (possKeys.has("w") || possKeys.has("arrowup")) y -= 1;
+  if (possKeys.has("s") || possKeys.has("arrowdown")) y += 1;
+  if (x === 0 && y === 0 && (possJoyVec.x || possJoyVec.y)) return { x: possJoyVec.x, y: possJoyVec.y };
+  const d = Math.hypot(x, y);
+  return d > 0 ? { x: x / d, y: y / d } : { x: 0, y: 0 };
+}
+function entityDisplayName(kind, ref) {
+  if (kind === "cell") return "a cell (" + cellDiet(ref) + ")";
+  if (kind === "ship") return "the " + ref.cls + " ship (" + ref.mission + ")";
+  const g = ref.genome && ref.genome.gen;
+  const nm = g && g.genus ? g.genus + " " + g.epithet : "Creature " + ref.species;
+  return kind === "sentient" ? nm + ", a sentient being" : nm;
+}
+function pickEntityAt(x, y) {
+  if (view === "cellular") {
+    let best = null, bd = 1e9;
+    for (const c of cells) { const d = Math.hypot(c.x - x, c.y - y); if (d < c.r + 10 && d < bd) { bd = d; best = c; } }
+    return best ? { kind: "cell", ref: best } : null;
+  }
+  if (view === "macro") {
+    let best = null, bd = 1e9;
+    for (const c of creatures) { const d = Math.hypot(c.x - x, c.y - y); if (d < c.r + 12 && d < bd) { bd = d; best = c; } }
+    if (!best) return null;
+    return { kind: (best.sentient || best.kind === "sentient") ? "sentient" : "creature", ref: best };
+  }
+  if (view === "planetary") {
+    let best = null, bd = 1e9;
+    for (const s of ships) { const p = shipPos(s); const d = Math.hypot(p.x - x, p.y - y); if (d < 18 && d < bd) { bd = d; best = s; } }
+    return best ? { kind: "ship", ref: best } : null;
+  }
+  return null;
+}
+function selectEntity(kind, ref) {
+  selectedEntity = { kind, ref };
+  const chip = document.getElementById("possSelectChip");
+  if (chip) {
+    document.getElementById("possSelectName").textContent = "Selected: " + entityDisplayName(kind, ref);
+    chip.hidden = false;
+  }
+}
+function defaultFeaturesFor(kind) {
+  if (kind === "cell") return { cilia: true, spikeReady: true };
+  if (kind === "creature") return { burrow: false, stance: "calm" };
+  if (kind === "sentient") return { task: "tend" };
+  if (kind === "ship") return { engineMode: "cruise", freeFire: false, routeHold: false };
+  return {};
+}
+function takePossession(kind, ref) {
+  if (!kind && selectedEntity) { kind = selectedEntity.kind; ref = selectedEntity.ref; }
+  if (!kind || !ref) return null;
+  if (possession) releasePossession();
+  possession = { kind, ref, mode: "resume", features: defaultFeaturesFor(kind), mission: null, startedAt: frame };
+  if (kind === "ship") {
+    const p = shipPos(ref);
+    ref.manualPos = null; ref.possOffset = { x: 0, y: 0 };
+    possession.shipHome = { ux: p.ux, uy: p.uy };
+  }
+  const chip = document.getElementById("possessionChip");
+  if (chip) chip.hidden = false;
+  const sel = document.getElementById("possSelectChip");
+  if (sel) sel.hidden = true;
+  const touch = document.getElementById("possTouch");
+  if (touch && ("ontouchstart" in window || navigator.maxTouchPoints > 0)) touch.hidden = false;
+  renderPossessionChip();
+  showToast("You are " + entityDisplayName(kind, ref) + ". WASD or arrows to move, P or Esc to release.");
+  return possession;
+}
+function releasePossession() {
+  if (!possession) return;
+  const { kind, ref } = possession;
+  if (kind === "ship" && ref) {
+    // Re-plot the route from where the player left the ship.
+    if (ref.manualPos && ref.fromId && ref.toId) {
+      const a = planetOrbitPos(findWorld(ref.fromId), W, H, false), b = planetOrbitPos(findWorld(ref.toId), W, H, false);
+      const dx = b.ux - a.ux, dy = b.uy - a.uy, d2 = dx * dx + dy * dy || 1;
+      ref.t = Math.max(0, Math.min(0.98, ((ref.manualPos.ux - a.ux) * dx + (ref.manualPos.uy - a.uy) * dy) / d2));
+    }
+    ref.manualPos = null; ref.possOffset = null;
+  }
+  possession = null;
+  possKeys.clear();
+  const chip = document.getElementById("possessionChip");
+  if (chip) chip.hidden = true;
+  const touch = document.getElementById("possTouch");
+  if (touch) touch.hidden = true;
+}
+function setPossessionMode(mode) {
+  if (!possession) return null;
+  possession.mode = mode;
+  possession.mission = null;
+  if (mode === "mission") {
+    const ms = availableMissions(possession.kind, possession.ref);
+    if (!ms.length) {
+      showToast("No mission offers itself to this one right now.");
+      possession.mode = "resume";
+      const sel = document.getElementById("possModeSel");
+      if (sel) sel.value = "resume";
+      renderPossessionChip();
+      return possession;
+    }
+    startMission(ms[0]);
+  }
+  renderPossessionChip();
+  return possession;
+}
+/* Mission templates: at least two per class, offered only when
+   their preconditions honestly exist. Rewards are modest and
+   paid to the right ledger: evolution points for cells,
+   satiety and standing for creatures, the shelter's tallies
+   for sentients, compliance for a ship's civilization. */
+function availableMissions(kind, ref) {
+  const out = [];
+  if (kind === "cell") {
+    if (cellFood.length >= 3) out.push({ id: "cell-bloom", title: "Reach the nutrient bloom before it dissipates" });
+    const pred = cells.find(c => c !== ref && (c.org && (c.org.jaw || 0) >= 1) && c.mass >= ref.mass * 0.7);
+    if (pred) out.push({ id: "cell-outswim", title: "Outswim the marked predator until it gives up" });
+  }
+  if (kind === "creature") {
+    if (creatures.some(c => c !== ref && !c.sentient)) out.push({ id: "creature-hunt", title: "Hunt the marked prey" });
+    const hostile = creatures.some(c => c !== ref && (c.niche === "apex" || (c.genome && c.genome.aggression > 0.55)));
+    if (hostile && bodies.some(b => b.mat === "water")) out.push({ id: "creature-riskrun", title: "Reach water and drink while a predator is near" });
+  }
+  if (kind === "sentient") {
+    if (lifeShelter) out.push({ id: "sentient-carry", title: "Carry food back to the shelter stores" });
+    if (creatures.some(c => c !== ref && !c.sentient && (c.niche === "apex" || (c.genome && c.genome.aggression > 0.5))))
+      out.push({ id: "sentient-driveoff", title: "Drive off the marked hostile creature" });
+  }
+  if (kind === "ship") {
+    if (ref.mission === "trade" && ref.routeKey) out.push({ id: "ship-cargo", title: "Fly this cargo leg against the deadline" });
+    if (anomalies.some(a => a.integrity > 0)) out.push({ id: "ship-scrub", title: "Scrub the anomaly threatening the lane" });
+    if (comets.length) out.push({ id: "ship-comet", title: "Intercept the comet" });
+  }
+  return out;
+}
+function startMission(tpl) {
+  const ref = possession.ref, kind = possession.kind;
+  const m = { id: tpl.id, title: tpl.title, tLeft: 0, done: false };
+  if (tpl.id === "cell-bloom") {
+    const near = [...cellFood].sort((a, b) => Math.hypot(a.x - ref.x, a.y - ref.y) - Math.hypot(b.x - ref.x, b.y - ref.y)).slice(0, 3);
+    m.target = { x: near.reduce((s, f) => s + f.x, 0) / near.length, y: near.reduce((s, f) => s + f.y, 0) / near.length };
+    m.tLeft = 45 * 60;
+  }
+  if (tpl.id === "cell-outswim") {
+    m.predator = cells.filter(c => c !== ref && (c.org && (c.org.jaw || 0) >= 1)).sort((a, b) => Math.hypot(a.x - ref.x, a.y - ref.y) - Math.hypot(b.x - ref.x, b.y - ref.y))[0];
+    m.tLeft = 25 * 60;
+  }
+  if (tpl.id === "creature-hunt") {
+    m.prey = creatures.filter(c => c !== ref && !c.sentient).sort((a, b) => Math.hypot(a.x - ref.x, a.y - ref.y) - Math.hypot(b.x - ref.x, b.y - ref.y))[0];
+    m.lastDist = 1e9;
+  }
+  if (tpl.id === "creature-riskrun") {
+    const w = bodies.filter(b => b.mat === "water").sort((a, b) => Math.hypot(a.x - ref.x, a.y - ref.y) - Math.hypot(b.x - ref.x, b.y - ref.y))[0];
+    m.target = { x: w.x, y: w.y };
+  }
+  if (tpl.id === "sentient-carry") { ref.carrying = "food"; m.target = { x: lifeShelter.x, y: ref.y }; }
+  if (tpl.id === "sentient-driveoff") {
+    m.hostile = creatures.filter(c => c !== ref && !c.sentient && (c.niche === "apex" || (c.genome && c.genome.aggression > 0.5)))
+      .sort((a, b) => Math.hypot(a.x - ref.x, a.y - ref.y) - Math.hypot(b.x - ref.x, b.y - ref.y))[0];
+  }
+  if (tpl.id === "ship-cargo") {
+    m.startFrom = ref.fromId;
+    const ts = parseFloat(ui.timescale.value) || 1;
+    m.tLeft = Math.ceil(((1 - ref.t) / (0.0011 * ref.speed * ts)) * 1.6);
+    possession.features.routeHold = false;
+  }
+  if (tpl.id === "ship-scrub") {
+    m.anomaly = anomalies.filter(a => a.integrity > 0).sort((a, b) => Math.hypot(a.ux - ref.ux, a.uy - ref.uy) - Math.hypot(b.ux - ref.ux, b.uy - ref.uy))[0];
+    possession.features.routeHold = true;
+  }
+  if (tpl.id === "ship-comet") {
+    m.comet = comets[0];
+    possession.features.routeHold = true;
+  }
+  possession.mission = m;
+  showToast("Mission: " + m.title);
+  return m;
+}
+function completeMission() {
+  const m = possession.mission, ref = possession.ref, kind = possession.kind;
+  if (!m) return;
+  possession.mission = null;
+  if (m.id === "cell-bloom" || m.id === "cell-outswim") {
+    cellMeta.evo += m.id === "cell-bloom" ? 15 : 20;
+    showToast("Mission complete. +" + (m.id === "cell-bloom" ? 15 : 20) + " evolution points.");
+  } else if (m.id === "creature-hunt") {
+    ref.food = 100; ref.energy = Math.min(100, ref.energy + 40);
+    const pup = spawnCreature(ref.x + 24, ref.species, mixGenomes(ref.genome, ref.genome));
+    if (pup) pup.ageSec = 0;
+    showToast("Mission complete. The hunt feeds you, and the pack grows.");
+  } else if (m.id === "creature-riskrun") {
+    ref.water = 100; ref.food = Math.min(100, ref.food + 25);
+    showToast("Mission complete. You drank, with death watching.");
+  } else if (m.id === "sentient-carry") {
+    ref.carrying = null; ref.food = 100; sentience.cultivated++; sentience.tended++;
+    showToast("Mission complete. The shelter stores grow.");
+  } else if (m.id === "sentient-driveoff") {
+    sentience.tended++;
+    showToast("Mission complete. The hostile is driven off.");
+  } else if (m.id === "ship-cargo" || m.id === "ship-scrub" || m.id === "ship-comet") {
+    const civ = civs.find(c => c.id === ref.civId);
+    if (civ) { civ.compliance = Math.min(100, (civ.compliance || 0) + (m.id === "ship-cargo" ? 3 : 2)); persistCivs(); }
+    showToast("Mission complete. " + (civ ? civ.name + " notes the good work." : ""));
+  }
+  renderPossessionChip();
+}
+function failMission(why) {
+  if (!possession || !possession.mission) return;
+  possession.mission = null;
+  showToast("Mission abandoned: " + why + ". No penalty; the sea forgets.");
+  renderPossessionChip();
+}
+function missionTick(dt) {
+  const m = possession.mission, ref = possession.ref;
+  if (!m) return;
+  if (m.tLeft > 0) { m.tLeft -= dt; if (m.tLeft <= 0) {
+    if (m.id === "cell-outswim") return completeMission();
+    return failMission("the moment passed");
+  } }
+  if (m.id === "cell-bloom") {
+    if (Math.hypot(ref.x - m.target.x, ref.y - m.target.y) < 36) completeMission();
+  } else if (m.id === "cell-outswim") {
+    if (!cells.includes(m.predator)) completeMission();
+    else if (Math.hypot(ref.x - m.predator.x, ref.y - m.predator.y) > 520) completeMission();
+  } else if (m.id === "creature-hunt") {
+    if (!creatures.includes(m.prey)) { if (m.lastDist < 220) completeMission(); else failMission("the prey was lost to another fate"); }
+    else {
+      m.lastDist = Math.hypot(ref.x - m.prey.x, ref.y - m.prey.y);
+      if (m.lastDist < ref.r + m.prey.r + 6) {
+        const off = ref.genome && ref.genome.gen ? statsFromGen2(ref.genome.gen).offense : 2;
+        m.prey.health -= Math.max(0.4, off) * dt * 0.5;
+      }
+    }
+  } else if (m.id === "creature-riskrun") {
+    if (Math.hypot(ref.x - m.target.x, ref.y - m.target.y) < 36) completeMission();
+  } else if (m.id === "sentient-carry") {
+    if (Math.abs(ref.x - m.target.x) < 30) completeMission();
+  } else if (m.id === "sentient-driveoff") {
+    if (!creatures.includes(m.hostile)) completeMission();
+    else {
+      const d = Math.hypot(ref.x - m.hostile.x, ref.y - m.hostile.y);
+      if (d > 300) completeMission();
+      else if (d < ref.r + m.hostile.r + 6) m.hostile.health -= 1.2 * dt;
+    }
+  } else if (m.id === "ship-cargo") {
+    if (ref.fromId !== m.startFrom) completeMission();
+  } else if (m.id === "ship-scrub") {
+    if (!anomalies.includes(m.anomaly)) completeMission();
+    else {
+      const p = shipPos(ref);
+      if (Math.hypot(p.ux - m.anomaly.ux, p.uy - m.anomaly.uy) < m.anomaly.r + 6) {
+        m.anomaly.integrity -= dt * 2.2;
+        if (m.anomaly.integrity <= 0) { anomalies.splice(anomalies.indexOf(m.anomaly), 1); life.anomaliesScrubbed++; persistDrake(); completeMission(); }
+      }
+    }
+  } else if (m.id === "ship-comet") {
+    if (!comets.includes(m.comet)) completeMission();
+    else {
+      const p = shipPos(ref);
+      if (Math.hypot(p.ux - m.comet.ux, p.uy - m.comet.uy) < 14) {
+        comets.splice(comets.indexOf(m.comet), 1); life.cometsStopped++; persistDrake(); completeMission();
+      }
+    }
+  }
+}
+function possAction() {
+  if (!possession) return;
+  const { kind, ref } = possession;
+  if (kind === "cell") {
+    if (ref.mass >= CELL_RULES.divideMass && ref.energy >= CELL_RULES.divideEnergy && ref.divideCool <= 0) {
+      if (storyMode && story.phase === 4 && !(story.cellular && story.cellular.complete) && ref.mass >= CELL_RULES.multiMass) bindDaughters(ref);
+      else divideCell(ref);
+    }
+  } else if (kind === "creature") {
+    ref.mateCool = 0;
+    for (const o of creatures) if (o !== ref && o.species === ref.species && !o.sentient) { o.state = "seekmate"; o.target = ref; o.thinkT = 30; }
+    showToast("You call. Somewhere, your kind answers.");
+  } else if (kind === "sentient") {
+    const order = ["tend", "build", "defend", "rest"];
+    possession.features.task = order[(order.indexOf(possession.features.task) + 1) % order.length];
+    renderPossessionChip();
+  } else if (kind === "ship") {
+    possession.features.engineMode = possession.features.engineMode === "full" ? "cruise" : "full";
+    renderPossessionChip();
+  }
+}
+let possAchClock = 0;
+function possessionTick(dt) {
+  genSeedTick(dt);
+  possAchClock -= dt;
+  if (possAchClock <= 0) { possAchClock = 60; instanceAchTick(); }
+  if (!possession) return;
+  const { kind, ref } = possession;
+  const alive = kind === "cell" ? cells.includes(ref) : kind === "ship" ? ships.includes(ref) : creatures.includes(ref);
+  if (!alive) { releasePossession(); return; }
+  const iv = possInputVec();
+  if (kind === "creature" || kind === "sentient") {
+    if (!ref.burrowed && (iv.x || iv.y)) {
+      const spd = kind === "sentient" ? 1.5 : Math.max(0.5, (ref.genome.speed || 1)) * 1.5;
+      ref.x += iv.x * spd * dt;
+      if (iv.x) ref.dir = iv.x < 0 ? -1 : 1;
+      ref.walk = (ref.walk || 0) + Math.abs(iv.x) * 0.35 * dt + Math.abs(iv.y) * 0.1 * dt;
+    }
+    if (kind === "creature" && possession.features.stance === "attack") {
+      const off = ref.genome && ref.genome.gen ? statsFromGen2(ref.genome.gen).offense : (ref.genome.aggression || 0.3) * 3;
+      for (const o of creatures) if (o !== ref && Math.hypot(o.x - ref.x, o.y - ref.y) < ref.r + o.r + 8) o.health -= Math.max(0.3, off) * dt * 0.4;
+    }
+    if (kind === "sentient" && possession.features.task === "rest") ref.energy = Math.min(100, ref.energy + 0.3 * dt);
+    // Soft camera follow on the plane.
+    const cam = camOf("macro"), s = cam.scale || 1;
+    const target = ref.x - (W / 2) / s;
+    macroScrollX += (target - macroScrollX) * 0.08;
+    clampMacroScroll();
+  }
+  if (kind === "cell") {
+    const cam = camOf("cellular");
+    cam.fx = cam.fx === null || cam.fx === undefined ? ref.x : cam.fx + (ref.x - cam.fx) * 0.1;
+    cam.fy = cam.fy === null || cam.fy === undefined ? ref.y : cam.fy + (ref.y - cam.fy) * 0.1;
+  }
+  if (kind === "ship") {
+    const f = possession.features;
+    const engineMul = f.engineMode === "full" ? 1.8 : 1;
+    if (f.routeHold) {
+      if (!ref.manualPos) { const p = shipPos(ref); ref.manualPos = { ux: p.ux, uy: p.uy, x: p.x, y: p.y }; }
+      if (iv.x || iv.y) {
+        const spd = 2.4 * engineMul;
+        const nx = ref.manualPos.x + iv.x * spd * dt, ny = ref.manualPos.y + iv.y * spd * dt;
+        const u = stageToUnits(nx, ny);
+        ref.manualPos = { ux: u.x, uy: u.y, x: nx, y: ny };
+        ref.ux = u.x; ref.uy = u.y;
+      }
+    } else if (ref.mission !== "patrol" && ref.fromId && ref.toId) {
+      const ts = parseFloat(ui.timescale.value) || 1;
+      ref.t += dt * ts * 0.0011 * ref.speed * engineMul;
+      delete ref.manualPos;
+      const base = shipPos(ref);
+      ref.possOffset = ref.possOffset || { x: 0, y: 0 };
+      if (iv.x || iv.y) { ref.possOffset.x += iv.x * 1.6 * dt; ref.possOffset.y += iv.y * 1.6 * dt; }
+      ref.possOffset.x *= 0.995; ref.possOffset.y *= 0.995;
+      ref.manualPos = { ux: base.ux, uy: base.uy, x: base.x + ref.possOffset.x, y: base.y + ref.possOffset.y };
+      ref.ux = ref.manualPos.ux; ref.uy = ref.manualPos.uy;
+      if (ref.t >= 1) { arriveShip(ref); ref.manualPos = null; ref.possOffset = { x: 0, y: 0 }; }
+    }
+    const cam = camOf("planetary");
+    const p = shipPos(ref);
+    cam.fx = cam.fx === null || cam.fx === undefined ? p.x : cam.fx + (p.x - cam.fx) * 0.1;
+    cam.fy = cam.fy === null || cam.fy === undefined ? p.y : cam.fy + (p.y - cam.fy) * 0.1;
+  }
+  if (possession.mode === "mission") missionTick(dt);
+  if ((frame & 7) === 0) renderPossessionChip();
+}
+function renderPossessionChip() {
+  if (!possession) return;
+  const name = document.getElementById("possName");
+  if (name) name.textContent = "You are " + entityDisplayName(possession.kind, possession.ref);
+  const modeSel = document.getElementById("possModeSel");
+  if (modeSel && modeSel.value !== possession.mode) modeSel.value = possession.mode;
+  const feat = document.getElementById("possFeatures");
+  if (feat) {
+    const f = possession.features, k = possession.kind;
+    let h = "";
+    if (k === "cell") {
+      h = "<label><input type='checkbox' id='pfCilia' " + (f.cilia ? "checked" : "") + "> cilia current</label>" +
+          "<label><input type='checkbox' id='pfSpike' " + (f.spikeReady ? "checked" : "") + "> spikes ready</label>" +
+          "<button type='button' id='pfDivide'>Divide</button>";
+    } else if (k === "creature") {
+      h = "<label><input type='checkbox' id='pfBurrow' " + (f.burrow ? "checked" : "") + "> burrow</label>" +
+          "<label>Stance <select id='pfStance'><option value='calm'>Calm</option><option value='flee'>Flee</option><option value='attack'>Attack</option></select></label>" +
+          "<button type='button' id='pfMate'>Mate call</button>";
+    } else if (k === "sentient") {
+      h = "<label>Task <select id='pfTask'><option value='tend'>Tend</option><option value='build'>Build</option><option value='defend'>Defend</option><option value='rest'>Rest</option></select></label>";
+    } else if (k === "ship") {
+      h = "<label>Engine <select id='pfEngine'><option value='cruise'>Cruise</option><option value='full'>Full thrust</option></select></label>" +
+          "<label><input type='checkbox' id='pfFire' " + (f.freeFire ? "checked" : "") + "> weapons free</label>" +
+          "<label><input type='checkbox' id='pfHold' " + (f.routeHold ? "checked" : "") + "> route held</label>";
+    }
+    feat.innerHTML = h;
+    const wire = (id, ev, fn) => { const e = document.getElementById(id); if (e) e.addEventListener(ev, fn); };
+    wire("pfCilia", "change", e => { possession.features.cilia = e.target.checked; });
+    wire("pfSpike", "change", e => { possession.features.spikeReady = e.target.checked; });
+    wire("pfDivide", "click", () => possAction());
+    wire("pfBurrow", "change", e => { possession.features.burrow = e.target.checked; possession.ref.burrowed = e.target.checked; });
+    wire("pfStance", "change", e => { possession.features.stance = e.target.value; });
+    wire("pfMate", "click", () => possAction());
+    wire("pfTask", "change", e => { possession.features.task = e.target.value; possession.ref.possTask = e.target.value; });
+    wire("pfEngine", "change", e => { possession.features.engineMode = e.target.value; });
+    wire("pfFire", "change", e => { possession.features.freeFire = e.target.checked; });
+    wire("pfHold", "change", e => { possession.features.routeHold = e.target.checked; if (!e.target.checked) possession.ref.manualPos = null; });
+    const st = document.getElementById("pfStance"); if (st) st.value = f.stance || "calm";
+    const tk = document.getElementById("pfTask"); if (tk) tk.value = f.task || "tend";
+    const en = document.getElementById("pfEngine"); if (en) en.value = f.engineMode || "cruise";
+  }
+  const line = document.getElementById("possMissionLine");
+  if (line) {
+    if (possession.mode === "mission" && possession.mission) {
+      const m = possession.mission;
+      line.textContent = "Mission: " + m.title + (m.tLeft > 0 ? " (" + Math.ceil(m.tLeft / 60) + "s)" : "");
+    } else if (possession.mode === "mission") line.textContent = "Mission complete. Release, or pick a mode.";
+    else if (possession.mode === "free") line.textContent = "Free play. Stay as long as you like.";
+    else line.textContent = "Resume: its task stays live while you drive.";
+  }
+}
+
+/* ---------- v22 wiring ---------- */
+(function wireV22() {
+  const on = (id, ev, fn) => { const e = document.getElementById(id); if (e) e.addEventListener(ev, fn); };
+  on("possTakeBtn", "click", () => takePossession());
+  on("possReleaseBtn", "click", () => releasePossession());
+  on("possModeSel", "change", e => setPossessionMode(e.target.value));
+  on("possActionBtn", "click", () => possAction());
+  on("menuGuide", "click", () => {
+    for (const p of ["journeyPanel", "profilePanel", "explorerPanel"]) document.getElementById(p).classList.remove("open");
+    renderGuide();
+    document.getElementById("guidePanel").classList.toggle("open");
+  });
+  on("menuExplorer", "click", () => {
+    for (const p of ["journeyPanel", "profilePanel", "guidePanel"]) document.getElementById(p).classList.remove("open");
+    instanceAchTick();
+    renderExplorer();
+    document.getElementById("explorerPanel").classList.toggle("open");
+  });
+  on("guideKingdomSel", "change", () => renderGuide());
+  on("guideWorldSel", "change", () => renderGuide());
+  on("explorerLayerSel", "change", () => renderExplorer());
+  on("explorerFilterSel", "change", () => renderExplorer());
+  on("studioBtn", "click", () => openStudio());
+  on("studioExit", "click", () => document.getElementById("studioOverlay").classList.remove("open"));
+  on("studioApplyBtn", "click", () => applyStudioPaint());
+  on("studioCivSel", "change", e => {
+    studioCivId = e.target.value;
+    const civ = civs.find(c => c.id === studioCivId);
+    if (civ) {
+      const p = civPaint(civ);
+      document.getElementById("studioStyleSel").value = p.style;
+      document.getElementById("studioSchemeSel").value = p.scheme;
+      document.getElementById("studioSurfaceSel").value = p.surface;
+      document.getElementById("studioMaterialSel").value = p.material;
+    }
+    renderStudioPreview();
+  });
+  // Possession keys: WASD and arrows steer, P takes or releases,
+  // Esc releases, F is the context action.
+  document.addEventListener("keydown", e => {
+    const tag = (e.target && e.target.tagName) || "";
+    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+    const k = e.key.toLowerCase();
+    if (possession && ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+      possKeys.add(k);
+      if (k.startsWith("arrow")) e.preventDefault();
+    }
+    if (k === "p") {
+      if (possession) releasePossession();
+      else if (selectedEntity) takePossession();
+    }
+    if (k === "escape") {
+      if (possession) releasePossession();
+      else if (selectedEntity) { selectedEntity = null; const c = document.getElementById("possSelectChip"); if (c) c.hidden = true; }
+    }
+    if (k === "f" && possession) possAction();
+  });
+  document.addEventListener("keyup", e => { possKeys.delete(e.key.toLowerCase()); });
+  // The touch joystick: drag inside the ring to steer.
+  const joy = document.getElementById("possJoy");
+  if (joy) {
+    const setFromEvent = e => {
+      const r = joy.getBoundingClientRect();
+      const t = e.touches ? e.touches[0] : e;
+      const dx = (t.clientX - (r.left + r.width / 2)) / (r.width / 2), dy = (t.clientY - (r.top + r.height / 2)) / (r.height / 2);
+      const d = Math.hypot(dx, dy);
+      possJoyVec = d > 1 ? { x: dx / d, y: dy / d } : { x: dx, y: dy };
+    };
+    joy.addEventListener("touchstart", setFromEvent, { passive: true });
+    joy.addEventListener("touchmove", setFromEvent, { passive: true });
+    joy.addEventListener("touchend", () => { possJoyVec = { x: 0, y: 0 }; });
+    joy.addEventListener("pointerdown", setFromEvent);
+    joy.addEventListener("pointerup", () => { possJoyVec = { x: 0, y: 0 }; });
+  }
+})();
+
 /* Node smoke-test exports (no effect in the browser). */
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { TYPES, ATOMS, MATERIALS, BANK, BANK_CATS, MILESTONES, WORLDS,
@@ -16457,6 +18017,30 @@ if (typeof module !== "undefined" && module.exports) {
     get accelSession() { return accelSession; },
     get laserArm() { return laserArm; },
     get laserBeams() { return laserBeams; },
+    // The Generator Build (v22): seeded foundation, creature and
+    // vegetation generators, ship baking and the Design Studio,
+    // the Field Guide, the Achievement Explorer, possession.
+    genAlea, genNoise2D, genLSystemRun, genPick, genHashStr, speciesNameFor,
+    registerSpecies, get speciesRegistry() { return speciesRegistry; },
+    generateGen2, statsFromGen2, nicheQualifies, legacyFromGen2, genCanonical, genDistance,
+    ensureCreatureGen, ensureSentientGen, inheritGen2, genSummary,
+    basePlantTraits, plantRuleRecord, plantFormFor, plantDistance, inheritPlantTraits,
+    plantNicheQualifies, germinationFit, assignPlantSpecies, genSeedTick,
+    biodiversityFactor,
+    BAKE_STAGES, PAINT_STYLES, PAINT_SURFACES, PAINT_MATERIALS, PAINT_SCHEMES,
+    defaultPaint, civPaint, bakeSeedFor, bakeShipSprite, bakeHash, bakeForDesign,
+    bakeCellColor, shadeHex, drawBakeGrid, openStudio, renderStudioPreview, applyStudioPaint,
+    get studioCivId() { return studioCivId; },
+    guideEntries, guideHTML, guideDetailHTML, renderGuide,
+    STORY_ACH, isStoryAch, instanceEarnedSet, profileEarnedSet, noteInstanceEarn,
+    instanceAchTick, explorerCounts, explorerHTML, renderExplorer,
+    get serverJourneySeen() { return serverJourneySeen; },
+    isPossessed, possInputVec, possKeys, pickEntityAt, selectEntity, takePossession,
+    releasePossession, setPossessionMode, availableMissions, startMission,
+    completeMission, failMission, missionTick, possAction, possessionTick,
+    renderPossessionChip, entityDisplayName, defaultFeaturesFor,
+    get possession() { return possession; },
+    get selectedEntity() { return selectedEntity; },
     refreshViewOptions };
 }
 

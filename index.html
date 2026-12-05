@@ -149,8 +149,23 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 /* The feature sheets share ONE geometry and ONE panel class
    (GUI pass 4.9): a sheet anchored bottom-center of the stage,
    learned once and used by every feature surface. */
-#accelOverlay,#workshopOverlay,#cellOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
-#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open{display:block}
+#accelOverlay,#workshopOverlay,#cellOverlay,#studioOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
+#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#studioOverlay.open{display:block}
+#possessionChip,#possSelectChip{position:absolute;left:50%;transform:translateX(-50%);bottom:64px;z-index:8;background:rgba(6,12,20,.92);border:1px solid var(--gold);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--ink);display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:94%}
+#possessionChip[hidden],#possSelectChip[hidden],#possTouch[hidden]{display:none}
+#possName{font-weight:700;color:var(--gold)}
+#possMissionLine{color:var(--muted)}
+#possTouch{position:absolute;left:0;right:0;bottom:120px;z-index:8;display:flex;justify-content:space-between;padding:0 18px;pointer-events:none}
+#possJoy{width:96px;height:96px;border-radius:50%;border:2px solid rgba(215,179,106,.6);background:rgba(10,18,28,.35);pointer-events:auto}
+#possActionBtn{width:72px;height:72px;border-radius:50%;pointer-events:auto}
+.guide-card{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0;cursor:pointer;background:rgba(255,255,255,.03)}
+.guide-card:hover{border-color:var(--cyan)}
+.guide-sil{opacity:.45}
+.ach-tile{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0;background:rgba(255,255,255,.03)}
+.ach-tile.locked{opacity:.55}
+.ach-tile.blacked{background:#000;border-color:#000;min-height:44px}
+.cell-card{border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin:6px 0}
+.cell-card .cr-stats{color:var(--cyan);font-size:12px}
 .sheet-panel{background:var(--card);border:1px solid var(--gold);border-radius:14px;padding:14px 16px;box-shadow:0 12px 34px rgba(0,0,0,.5)}
 .sheet-panel h2{margin:0;font-size:17px}
 .cell-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(120,160,190,.12);font-size:13px}
@@ -340,6 +355,43 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <button id="journeyTreeBtn" type="button" style="margin:6px 0 4px">Progression tree</button>
       <div id="journeyList"></div>
     </div>
+    <div id="studioOverlay">
+      <div class="accel-panel sheet-panel">
+        <div class="bank-head"><h2>Design Studio</h2><button class="x" id="studioExit" type="button">Return to the system</button></div>
+        <p id="studioInfo" style="color:var(--muted);font-size:13px;margin:0 0 10px"></p>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="studioCivSel">Civilization</label><select id="studioCivSel"></select></div>
+          <div class="grp grow"><label for="studioStyleSel">Style</label><select id="studioStyleSel"></select></div>
+          <div class="grp grow"><label for="studioSchemeSel">Color scheme</label><select id="studioSchemeSel"></select></div>
+          <div class="grp grow"><label for="studioSurfaceSel">Surface</label><select id="studioSurfaceSel"></select></div>
+          <div class="grp grow"><label for="studioMaterialSel">Material</label><select id="studioMaterialSel"></select></div>
+        </div>
+        <canvas id="studioCanvas" width="280" height="200" style="display:block;margin:10px auto;background:#05080f;border:1px solid var(--line)"></canvas>
+        <div class="ws-btns">
+          <button class="primary" id="studioApplyBtn" type="button">Repaint and re-bake</button>
+        </div>
+        <div id="studioMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:10px"></div>
+        <p class="bank-hint">Paint mode: four channels, four dropdowns. Style sets the hull language, the scheme sets paint, trim, glow, and ring together, and Surface and Material finish the bake. Designs themselves never change: a repaint re-bakes the same rolls in new colors.</p>
+      </div>
+    </div>
+    <div class="panel" id="guidePanel">
+      <button class="x" data-close="guidePanel">Close</button>
+      <h2>Field Guide</h2>
+      <div class="bank-controls">
+        <div class="grp grow"><label for="guideKingdomSel">Kingdom</label><select id="guideKingdomSel"><option value="creatures">Creatures</option><option value="plants">Plants</option></select></div>
+        <div class="grp grow"><label for="guideWorldSel">World</label><select id="guideWorldSel"><option value="all">All worlds</option></select></div>
+      </div>
+      <div id="guideList"></div>
+    </div>
+    <div class="panel" id="explorerPanel">
+      <button class="x" data-close="explorerPanel">Close</button>
+      <h2>Achievement Explorer</h2>
+      <div class="bank-controls">
+        <div class="grp grow"><label for="explorerLayerSel">Layer</label><select id="explorerLayerSel"><option value="instance">This save</option><option value="profile">Profile: Story record</option></select></div>
+        <div class="grp grow"><label for="explorerFilterSel">Show</label><select id="explorerFilterSel"><option value="all">All</option><option value="unlocked">Unlocked</option><option value="locked">Locked</option></select></div>
+      </div>
+      <div id="explorerList"></div>
+    </div>
     <div class="panel" id="profilePanel">
       <button class="x" data-close="profilePanel">Close</button>
       <h2>My Profile</h2>
@@ -352,6 +404,21 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     </div>
   </div>
   <div id="planeBar"><span class="zoom-cap">SURFACE</span><input type="range" id="planeSlider" min="0" max="0" step="1" value="0" aria-label="Scroll the macro plane"><span id="planePos"></span></div>
+  <div id="possessionChip" hidden>
+    <span id="possName"></span>
+    <span><label for="possModeSel" style="display:inline;margin:0 6px 0 0">Mode</label><select id="possModeSel"><option value="resume">Resume</option><option value="mission">Mission</option><option value="free">Free Play</option></select></span>
+    <span id="possFeatures"></span>
+    <span id="possMissionLine"></span>
+    <button id="possReleaseBtn" type="button">Release</button>
+  </div>
+  <div id="possSelectChip" hidden>
+    <span id="possSelectName"></span>
+    <button id="possTakeBtn" type="button">Take Possession</button>
+  </div>
+  <div id="possTouch" hidden>
+    <div id="possJoy"></div>
+    <button id="possActionBtn" type="button">Act</button>
+  </div>
   <div id="infoBar">
     <div id="planetInfo" class="planet-card" hidden>
       <div class="pc-head"><span id="planetInfoText"></span></div>
@@ -362,7 +429,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <button id="enterSurfaceBtn" type="button" style="display:none">Enter Surface</button>
         <span><label for="planetOpenSel" style="display:inline;margin:0 6px 0 0">Open</label><select id="planetOpenSel"><option value="">Choose a surface...</option></select></span>
         <button id="contactBtn" class="feat-btn" type="button">Signal a World</button>
-        <span id="openFarm" hidden><button id="accelBtn" class="feat-btn" type="button">Particle Accelerator</button><button id="shipyardBtn" class="feat-btn" type="button">Orbital Shipyard</button><button id="xenoBtn" class="feat-btn" type="button">Xenolinguistics Array</button><button id="laserBtn" class="feat-btn" type="button">Orbital Laser</button><button id="workshopBtn" class="feat-btn" type="button">Workshop</button></span>
+        <span id="openFarm" hidden><button id="accelBtn" class="feat-btn" type="button">Particle Accelerator</button><button id="shipyardBtn" class="feat-btn" type="button">Orbital Shipyard</button><button id="xenoBtn" class="feat-btn" type="button">Xenolinguistics Array</button><button id="laserBtn" class="feat-btn" type="button">Orbital Laser</button><button id="workshopBtn" class="feat-btn" type="button">Workshop</button><button id="studioBtn" class="feat-btn" type="button">Design Studio</button></span>
       </div>
       <div id="ecoCard"></div>
       <div class="pc-foot"><button id="removePlanetBtn" type="button">Remove planet</button></div>
@@ -392,6 +459,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <button class="linkish" id="menuJourney" type="button">Journey</button>
         <button class="linkish" id="menuProgression" type="button">Progression</button>
         <button class="linkish" id="menuProfile" type="button">My Profile</button>
+        <button class="linkish" id="menuGuide" type="button">Field Guide</button>
+        <button class="linkish" id="menuExplorer" type="button">Achievement Explorer</button>
       </div>
     </section>
     <section class="menu-screen" id="screenGamemodes" hidden>
@@ -545,8 +614,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <li>alea, a seeded random number generator (MIT License).</li>
         <li>simplex-noise, simplex noise for procedural generation (MIT License).</li>
         <li>Fuse.js, light-weight fuzzy search, adopted for the Particle Bank search (Apache License 2.0).</li>
-        <li>pixelship, a seeded spaceship sprite baker (MIT License).</li>
-        <li>verlet-js, a verlet physics engine (MIT License).</li>
+        <li>pixelship, a seeded spaceship sprite baker, whose lab pipeline (shape, mounts, shading, palette, bank) this game's ship baker adapts behind its own interface (MIT License).</li>
         <li>lindenmayer, an L-system engine (MIT License).</li>
       </ul>
       <p>The game's design owes debts it cannot repay in license text: to The Powder Toy, Powder Game, Noita, Terraria, Spore, No Man's Sky, Galactic Civilizations IV, and Hades' Star, whose systems taught this one how to be a universe. Their art and code are theirs; what was taken was understanding.</p>
@@ -574,12 +642,17 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.20.0-battle1",
+    version: "1.21.0-gen1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
   };
 </script>
-<script src="game.js?v=1.20.0-battle1"></script>
+<script src="vendor/alea.js"></script>
+<script>var exports = {};</script>
+<script src="vendor/simplex-noise.js"></script>
+<script>window.SimplexNoiseLib = exports; exports = undefined;</script>
+<script src="vendor/lindenmayer.js"></script>
+<script src="game.js?v=1.21.0-gen1"></script>
 </body>
 </html>
