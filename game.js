@@ -1,6 +1,6 @@
 "use strict";
 /* HWGame - secret particle physics sandbox. Sandbox Game Mode v2.
-   Three views in one sandbox: Particle, Molecular, Macro. Each view
+   Three views in one sandbox: Atomic, Molecular, Macro. Each view
    keeps its own scene (particles/atoms/bodies are stored per view and
    restored on switch back, so flipping views never loses your work).
    Auth: shared Supabase project fafowzslfscgtahqokpu (same HaydenWorks
@@ -8,7 +8,7 @@
    and profile persist server-side through the Edge Function `game`
    when signed in; signed-out demo play keeps progress on this device. */
 
-/* ---------- Particle view data ---------- */
+/* ---------- Atomic view data (internal view id "particle") ---------- */
 const TYPES = {
   proton:      { label: "Proton",       charge:  1, mass: 1.67, r: 5,   color: "#ff6b5e", anti: "antiproton" },
   neutron:     { label: "Neutron",      charge:  0, mass: 1.67, r: 5,   color: "#c9d4e3", anti: null },
@@ -46,7 +46,12 @@ function qRecipe(counts) {
    low relative speed combine into a proton or neutron; a free electron
    close and slow next to a proton is captured into hydrogen. A gluon
    nearby widens the combine radius and the allowed speed (stickiness).
-   Returns {consumed: [ids], product, x, y, vx, vy} or null. */
+   The plan carries a gluon flag: whether a gluon sat inside the
+   binding radius of this combine. Binding itself does not require the
+   gluon, but a DISCOVERY (Atomic gate, v11) counts only for a
+   gluon-bound proton or neutron: the proper particles under the
+   proper quantum force.
+   Returns {consumed: [ids], product, x, y, vx, vy, gluon} or null. */
 function findCombine(list) {
   const comps = list.filter(e => e.kind === "comp");
   const gluonNear = (x, y) => list.some(e => e.kind === "comp" && e.type === "gluon" && Math.hypot(e.x - x, e.y - y) < 95);
@@ -62,7 +67,7 @@ function findCombine(list) {
       if (!prod) continue;
       const vx = (trio[0].vx + trio[1].vx + trio[2].vx) / 3, vy = (trio[0].vy + trio[1].vy + trio[2].vy) / 3;
       if (trio.some(e => Math.hypot(e.vx - vx, e.vy - vy) >= lim)) continue;
-      return { consumed: trio.map(e => e.id), product: prod,
+      return { consumed: trio.map(e => e.id), product: prod, gluon: boost,
                x: (trio[0].x + trio[1].x + trio[2].x) / 3, y: (trio[0].y + trio[1].y + trio[2].y) / 3, vx, vy };
     }
   }
@@ -72,7 +77,7 @@ function findCombine(list) {
     for (const e of comps) {
       if (e.type !== "qelectron") continue;
       if (Math.hypot(e.x - pr.x, e.y - pr.y) <= R && Math.hypot(e.vx - pr.vx, e.vy - pr.vy) < lim) {
-        return { consumed: [pr.id, e.id], product: "hydrogen",
+        return { consumed: [pr.id, e.id], product: "hydrogen", gluon: boost,
                  x: (pr.x + e.x) / 2, y: (pr.y + e.y) / 2, vx: (pr.vx + e.vx) / 2, vy: (pr.vy + e.vy) / 2 };
       }
     }
@@ -88,6 +93,55 @@ function applyCombine(list, plan) {
   const rest = list.filter(e => plan.consumed.indexOf(e.id) === -1);
   rest.push(makeQProduct(plan.product, plan.x, plan.y, plan.vx, plan.vy));
   return rest;
+}
+
+/* ---------- Atomic discovery gate (v11) ----------
+   The Atomic view (internal id "particle") is PRELUDED by the
+   Quantum view: it starts locked in Sandbox, Story and Freeplay
+   alike, and opens only when the player has DISCOVERED the first
+   basic atomic particles in Quantum view: a Proton and a Neutron,
+   each combined under the strong force (a gluon inside the binding
+   radius, tracked on the combine plan), and Hydrogen, a proton
+   capturing an electron. Discoveries persist on this device under
+   hwgame_discoveries_v1, shared across Freeplay and Story (signed-in
+   server sync is not required). The gate itself lives at the
+   player-input layer: the View dropdown, the zoom slider, the zoom
+   keys, and Sandbox entry. switchView and stepZoom stay ungated
+   machinery on purpose: the Story phase system drives them too,
+   and Story gates Atomic behind Checkpoint 1 itself, which IS the
+   same three discoveries (onQuantumProduct feeds both). A veteran
+   is never locked out: loading a story at Checkpoint 1 or beyond
+   (or a save from there) grandfathers the discoveries, below. */
+const DISCOVERIES_KEY = "hwgame_discoveries_v1";
+const DISCOVERY_NAMES = { proton: "Proton", neutron: "Neutron", hydrogen: "Hydrogen" };
+const ATOMIC_LOCK_MSG = "Atomic is undiscovered. Combine quantum particles in Quantum view.";
+let discoveries = { proton: false, neutron: false, hydrogen: false };
+try {
+  const savedDisc = JSON.parse(localStorage.getItem(DISCOVERIES_KEY) || "null");
+  if (savedDisc) discoveries = { proton: !!savedDisc.proton, neutron: !!savedDisc.neutron, hydrogen: !!savedDisc.hydrogen };
+} catch (e) { discoveries = { proton: false, neutron: false, hydrogen: false }; }
+function persistDiscoveries() { try { localStorage.setItem(DISCOVERIES_KEY, JSON.stringify(discoveries)); } catch (e) {} }
+function atomicUnlocked() { return !!(discoveries.proton && discoveries.neutron && discoveries.hydrogen); }
+/* Record one discovery. Idempotent: only the first qualifying
+   combine celebrates, with a toast (the combine flash in the
+   Quantum view is the visual half of the moment). When the third
+   lands, the toast says the door is open and the dropdown label
+   drops its lock note. Returns true when newly discovered. */
+function noteDiscovery(type) {
+  if (!Object.prototype.hasOwnProperty.call(discoveries, type) || discoveries[type]) return false;
+  discoveries[type] = true;
+  persistDiscoveries();
+  if (atomicUnlocked()) {
+    showToast("Discovered: " + DISCOVERY_NAMES[type] + ". The Atomic view is open.");
+    if (typeof refreshViewOptions === "function") refreshViewOptions();
+  } else {
+    showToast("Discovered: " + DISCOVERY_NAMES[type]);
+  }
+  return true;
+}
+function resetDiscoveriesForTest() {
+  discoveries = { proton: false, neutron: false, hydrogen: false };
+  persistDiscoveries();
 }
 
 /* ---------- Molecular view data (CPK-ish colors, valence caps) ---------- */
@@ -415,7 +469,7 @@ function loadScene(v) {
   if (v === "planetary") return true;   // derived from planets state; never runs a preset
   const s = scenes[v];
   if (v === "quantum") { qparts = s ? s.qparts : []; flashes = s ? s.flashes : []; }
-  else if (v === "particle") { particles = s ? s.particles : []; holes = s ? s.holes : []; flashes = s ? s.flashes : []; }
+  else if (v === "particle") { particles = s ? s.particles : []; holes = s ? s.holes : []; flashes = s ? s.flashes : []; resetQPTransient(); }
   else if (v === "molecular") { atoms = s ? s.atoms : []; bonds = s ? s.bonds : []; flashes = s ? s.flashes : []; countedMol = s ? s.countedMol : new Set(); }
   else { bodies = s ? s.bodies : []; flashes = s ? s.flashes : []; trees = s ? (s.trees || []) : []; creatures = s ? (s.creatures || []) : [];
          mutateActive = s ? !!s.mutate : false; ecoTreeEaten = s ? !!s.treeEaten : false;
@@ -437,7 +491,8 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              flag_mutate: 0, flag_full_garden: 0, flag_fruit_bearer: 0, flag_fruit_of_life: 0,
              evaporations: 0, cloudsFormed: 0, weatherEvents: 0,
              flag_first_cloud: 0, flag_first_rain: 0, flag_storm_witness: 0, flag_blizzard: 0,
-             terrainEdits: 0, altitudeReached: 0, flag_three_climates: 0, flag_celebration: 0 };
+             terrainEdits: 0, altitudeReached: 0, flag_three_climates: 0, flag_celebration: 0,
+             quantumEvents: 0, flag_tunnel: 0, flag_entangled: 0, flag_vacuum_witness: 0 };
 function freshStats() {
   return { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, collisionTimes: [], burstStart: 0, burstCount: 0, slowTime: 0, maxTempSeen: false, orbitTime: 0 };
 }
@@ -477,7 +532,7 @@ const MILESTONES = [
   [4,"water-maker","Water Maker","Build a water molecule (H2O) in Molecular view",100],
   [5,"demolition","Demolition","Break 10 ice or wood bodies in Macro view",100],
   [6,"architect","Architect","Build 10 molecules in Molecular view",100],
-  [6,"triple-threat","Triple Threat","Play in all three views: Particle, Molecular, and Macro",100],
+  [6,"triple-threat","Triple Threat","Play in all three views: Atomic, Molecular, and Macro",100],
   // Story mode additions (appended ids, client-side until the server catalog gains them)
   [1,"awakening","Awakening","Begin Story mode in the void",100],
   [2,"first-matter","First Matter","Story: build a Proton, a Neutron, and Hydrogen",100],
@@ -518,7 +573,11 @@ const MILESTONES = [
   // Terrain, Climate, Pattern Weather + Achievement Weather v10 additions (appended ids, client-side until the server catalog gains them)
   [4,"high-ground","High Ground","Raise the land ten times, or stand something above 60 meters in Macro view",100],
   [5,"three-climates","Three Climates","Hold three different climates in one Macro world at once",100],
-  [6,"world-marks-it","World Marks It","An achievement moves the sky: celebration weather breaks over Macro view",100]
+  [6,"world-marks-it","World Marks It","An achievement moves the sky: celebration weather breaks over Macro view",100],
+  // Quantum Phenomena v11 additions (appended ids, client-side until the server catalog gains them)
+  [4,"tunnel-runner","Tunnel Runner","Witness a particle tunnel through what should have stopped it in Atomic view",100],
+  [5,"entangled","Entangled","Feel two particles answer each other across the field in Atomic view",100],
+  [6,"vacuum-witness","Vacuum Witness","Witness three different quantum phenomena in Atomic view",100]
 ];
 const WORLDS = ["First Light","Forces at Play","Collision Course","Antimatter","Gravity Wells","Singularity"];
 let ach = {};
@@ -597,6 +656,19 @@ try {
 } catch (e) { story = freshStory(); }
 let storySaves = [];
 try { storySaves = JSON.parse(localStorage.getItem(STORY_SAVES_KEY) || "[]"); if (!Array.isArray(storySaves)) storySaves = []; } catch (e) { storySaves = []; }
+/* Atomic discovery gate (v11): grandfathering. Anyone whose story
+   already reached Checkpoint 1 (First Matter) discovered the
+   proton, the neutron, and hydrogen to get there, so a story in
+   progress at that point, a completed story, or any save written
+   from there (saves carry the phase AFTER the checkpoint, so
+   phase 2 or beyond is the same proof) marks all three discoveries
+   on load. A veteran is never locked out of Atomic. */
+if (!atomicUnlocked() &&
+    (story.checkpoints >= 1 || story.complete ||
+     storySaves.some(s => s && ((s.story && (s.story.checkpoints >= 1 || s.story.complete)) || s.phase >= 2)))) {
+  discoveries.proton = discoveries.neutron = discoveries.hydrogen = true;
+  persistDiscoveries();
+}
 let storyMode = false, storyAtomTimer = 0, storyWorldTimer = 0;
 let storyWorldInfo = { bodies: 0, stack: 0 };
 function persistStory() { try { localStorage.setItem(STORY_KEY, JSON.stringify(story)); } catch (e) {} }
@@ -654,9 +726,18 @@ function storyMoleculeBuilt(formula) {
   else if (formula === "CO2") storyMarkBuilt("co2");
   if (typeof updateStoryCard === "function") updateStoryCard();
 }
-function onQuantumProduct(type) {
+function onQuantumProduct(type, gluonBound) {
   life.quantumBuilt++;
-  if (storyMode && story.phase === 1 && (type === "proton" || type === "neutron" || type === "hydrogen")) storyMarkBuilt(type);
+  if (type !== "proton" && type !== "neutron" && type !== "hydrogen") return;
+  // Discovery (Atomic gate, v11): a combine counts as a discovery
+  // only under the proper quantum force. A Proton or a Neutron must
+  // be gluon-bound (the plan's gluon flag); Hydrogen's capture is
+  // its own condition, the electron taken close and slow. Story
+  // Phase 1 reads the same qualifying combines, so finishing
+  // Phase 1 IS the unlock and the two systems cannot disagree.
+  if (type !== "hydrogen" && !gluonBound) return;
+  noteDiscovery(type);
+  if (storyMode && story.phase === 1) storyMarkBuilt(type);
 }
 /* Progression tree nodes, in order. Locked nodes show what builds them. */
 const TREE_NODES = [
@@ -836,7 +917,7 @@ function resetStoryForTest() {
   persistStory(); persistStorySaves();
 }
 
-/* ---------- Spawning: Particle view ---------- */
+/* ---------- Spawning: Atomic view ---------- */
 function spawn(type, x, y, vx, vy) {
   if (particles.length >= MAXP) particles.splice(0, particles.length - MAXP + 1);
   const t = TYPES[type];
@@ -1049,7 +1130,7 @@ function checkAmbient(dt) {
   if (temp <= 0.1) { stats._cold = (stats._cold || 0) + dt; if (stats._cold > (life.coldSeconds || 0)) life.coldSeconds = stats._cold; if (stats._cold > 5) unlock("absolute-zero"); } else stats._cold = 0;
 }
 
-/* ---------- Physics: Particle view (v1 engine) ---------- */
+/* ---------- Physics: Atomic view (v1 engine) ---------- */
 function stepParticle(dt) {
   const G = parseFloat(ui.gravity.value), E = parseFloat(ui.electro.value);
   const temp = parseFloat(ui.temp.value), ts = parseFloat(ui.timescale.value);
@@ -1132,6 +1213,327 @@ function stepParticle(dt) {
   if (particles.length > life.maxOnScreen) life.maxOnScreen = particles.length;
   if (photonsNow > life.maxPhotons) life.maxPhotons = photonsNow;
   if (photonsNow >= 50) unlock("photon-flood");
+}
+
+/* ---------- Quantum Phenomena (v11) ----------
+   The Atomic view has weather of its own: rare quantum phenomena
+   that break the classical rules the v1 engine otherwise keeps.
+   A scheduler watches the field's energy (particle count and mean
+   speed): calm fields stay quiet, violent ones shimmer. When the
+   accumulated energy-time crosses the threshold, one eligible
+   phenomenon fires, is announced by toast, and is counted in
+   life.quantumEvents. First sightings land in a witnessed set
+   persisted on this device (hwgame_qphenom_v1) and shown on the
+   Info screen; three distinct phenomena earn Vacuum Witness.
+   The transient state (entanglement links, superposition ghosts,
+   wormhole mouths, virtual pairs riding the particle list) is NOT
+   saved with the scene: it dissolves on a view switch, the way a
+   measurement collapses what it touches. */
+const QP_DEFS = [
+  { id: "tunneling",    name: "Quantum Tunneling",  desc: "A particle slips through a black hole's rim or a dense cluster and out the far side, velocity intact" },
+  { id: "virtualpair",  name: "Virtual Pair Birth", desc: "A particle and its antiparticle spark out of empty space, drift apart, and annihilate back into light" },
+  { id: "entanglement", name: "Entanglement",       desc: "Two particles link; excite one and the other answers instantly, until they drift too far apart" },
+  { id: "superposition", name: "Superposition",     desc: "A particle splits into two translucent ghosts, then collapses back into one of them" },
+  { id: "decay",        name: "Decay Event",        desc: "A neutron falls apart into a proton, an electron, and light; a strange particle cascades into lighter pieces" },
+  { id: "fluctuation",  name: "Quantum Fluctuation", desc: "The vacuum shivers: a small pocket of the field takes a sudden kick of energy" },
+  { id: "wormhole",     name: "Wormhole Pair",      desc: "Two linked mouths open for a few seconds; anything entering one leaves by the other" }
+];
+const QP_LINES = {
+  tunneling: "Quantum tunneling. It should have been stopped. It was not.",
+  virtualpair: "Virtual pair birth. The vacuum lends out a pair, and calls the loan in.",
+  entanglement: "Entanglement. Two particles, one answer, no signal between them.",
+  superposition: "Superposition. One particle, two ghosts, one outcome.",
+  decay: "Decay event. What was whole is now pieces and light.",
+  fluctuation: "Quantum fluctuation. The vacuum sneezes.",
+  wormhole: "A wormhole pair opens. Mind the far side."
+};
+const QP_KEY = "hwgame_qphenom_v1";
+const QP_EVENT_EVERY = 7;        // energy-seconds between phenomenon rolls
+const QP_VIRTUAL_LIFE = 2.5;     // seconds a virtual pair may live
+const QP_LINK_BREAK = 280;       // px past which an entanglement thread snaps
+const QP_KICK_MIN = 0.75;        // velocity change that counts as an excitation
+const QP_GHOST_LIFE = 2.2;       // seconds a superposition holds
+const QP_WORMHOLE_LIFE = 6;      // seconds a wormhole pair stays open
+let qpWitnessed = new Set();
+try { qpWitnessed = new Set(JSON.parse(localStorage.getItem(QP_KEY) || "[]")); } catch (e) { qpWitnessed = new Set(); }
+let qpLinks = [], qpGhosts = [], qpWormhole = null, qpClock = 0, qpTime = 0;
+function persistQPWitnessed() { try { localStorage.setItem(QP_KEY, JSON.stringify([...qpWitnessed])); } catch (e) {} }
+function resetQPTransient() { qpLinks = []; qpGhosts = []; qpWormhole = null; }
+/* Pure: how hot is this field? The scheduler's pace scales with it. */
+function qpFieldEnergy(list) {
+  if (!list || !list.length) return { n: 0, mean: 0, factor: 0 };
+  let s = 0;
+  for (const p of list) s += Math.hypot(p.vx, p.vy);
+  const mean = s / list.length;
+  return { n: list.length, mean, factor: Math.min(2.2, mean * 0.3 + list.length / 260) };
+}
+/* One phenomenon fired: count it, announce it, and on a first
+   sighting record the witness and any achievement it carries. */
+function qpFire(id) {
+  life.quantumEvents++;
+  showToast(QP_LINES[id] || ("Quantum phenomenon: " + id));
+  if (!qpWitnessed.has(id)) {
+    qpWitnessed.add(id);
+    persistQPWitnessed();
+    if (id === "tunneling") { life.flag_tunnel = 1; unlock("tunnel-runner"); }
+    if (qpWitnessed.size >= 3 && !life.flag_vacuum_witness) { life.flag_vacuum_witness = 1; unlock("vacuum-witness"); }
+  }
+  if (typeof renderQPPanel === "function") renderQPPanel();
+  if (typeof syncProgress === "function") syncProgress();
+}
+/* Tunneling: a fast particle aimed at a black hole (inside its pull
+   but outside its bite) or into a dense cluster reappears on the far
+   side, velocity untouched. Returns the event or null. */
+function qpTunnel(list, holeList) {
+  for (const h of holeList || []) {
+    for (const p of list) {
+      if (p.photon || p.virtualPair) continue;
+      const dx = h.x - p.x, dy = h.y - p.y, d = Math.hypot(dx, dy);
+      if (d < h.r + p.r + 2 || d > h.r * 7 + 30) continue;
+      const sp = Math.hypot(p.vx, p.vy);
+      if (sp < 2) continue;
+      if ((p.vx * dx + p.vy * dy) / (sp * d) < 0.55) continue;
+      p.x = 2 * h.x - p.x; p.y = 2 * h.y - p.y;
+      flashes.push({ x: p.x, y: p.y, r: 5, life: 1 });
+      return { kind: "tunneling", particle: p, via: "hole" };
+    }
+  }
+  for (const p of list) {
+    if (p.photon || p.virtualPair) continue;
+    const sp = Math.hypot(p.vx, p.vy);
+    if (sp < 2.4) continue;
+    let cx = 0, cy = 0, n = 0;
+    for (const q of list) if (q !== p && Math.hypot(q.x - p.x, q.y - p.y) < 46) { cx += q.x; cy += q.y; n++; }
+    if (n < 4) continue;
+    cx /= n; cy /= n;
+    const dx = cx - p.x, dy = cy - p.y, d = Math.hypot(dx, dy) || 1;
+    if ((p.vx * dx + p.vy * dy) / (sp * d) < 0.6) continue;
+    p.x = 2 * cx - p.x; p.y = 2 * cy - p.y;
+    flashes.push({ x: p.x, y: p.y, r: 5, life: 1 });
+    return { kind: "tunneling", particle: p, via: "cluster" };
+  }
+  return null;
+}
+/* Virtual pair birth: an electron and an antielectron appear in
+   open space, tagged so the step can age them out. */
+function qpVirtualPair(list) {
+  for (let tries = 0; tries < 24; tries++) {
+    const x = 60 + Math.random() * Math.max(60, W - 120), y = 60 + Math.random() * Math.max(60, H - 120);
+    if (list.some(p => Math.hypot(p.x - x, p.y - y) < 46)) continue;
+    if (holes.some(h => Math.hypot(h.x - x, h.y - y) < h.r + 40)) continue;
+    const id = "vp" + Math.random();
+    const a = Math.random() * 6.28;
+    const e1 = spawn("electron", x - 7, y, Math.cos(a) * 0.7, Math.sin(a) * 0.7);
+    const e2 = spawn("antielectron", x + 7, y, -Math.cos(a) * 0.7, -Math.sin(a) * 0.7);
+    e1.virtualPair = id; e2.virtualPair = id; e1.vAge = 0; e2.vAge = 0;
+    return { kind: "virtualpair", pair: [e1, e2] };
+  }
+  return null;
+}
+/* Entanglement: link the first two unlinked, unphotonic particles
+   found close together. The kick transfer lives in the step. */
+function qpEntangle(list) {
+  const cand = list.filter(p => !p.photon && !p.virtualPair);
+  for (let i = 0; i < cand.length; i++) for (let j = i + 1; j < cand.length; j++) {
+    const a = cand[i], b = cand[j];
+    if (qpLinks.some(l => l.a === a || l.b === a || l.a === b || l.b === b)) continue;
+    if (Math.hypot(a.x - b.x, a.y - b.y) <= 90) {
+      const link = { a, b, avx: a.vx, avy: a.vy, bvx: b.vx, bvy: b.vy };
+      qpLinks.push(link);
+      return { kind: "entanglement", link };
+    }
+  }
+  return null;
+}
+function qpEntangledKick() {
+  if (!life.flag_entangled) { life.flag_entangled = 1; unlock("entangled"); }
+}
+/* Superposition: one particle leaves the field as two ghosts. The
+   collapse, in the step, puts exactly one particle back, at one of
+   the ghost positions, weighted toward the calmer ghost. */
+function qpSuperpose(list) {
+  const cand = list.filter(p => !p.photon && !p.virtualPair);
+  if (!cand.length) return null;
+  const p = cand[Math.floor(Math.random() * cand.length)];
+  particles = particles.filter(q => q !== p);
+  const ghost = { type: p.type, t: 0, life: QP_GHOST_LIFE,
+    a: { x: p.x - 14, y: p.y, vx: p.vx - 0.8, vy: p.vy - 0.3 },
+    b: { x: p.x + 14, y: p.y, vx: p.vx + 0.8, vy: p.vy + 0.3 } };
+  qpGhosts.push(ghost);
+  return { kind: "superposition", ghost };
+}
+/* Decay: a neutron prefers to fall apart (proton, electron,
+   photon); a strange particle cascades into an electron and light. */
+function qpDecay(list) {
+  const n = list.find(p => p.type === "neutron");
+  if (n) {
+    particles = particles.filter(p => p !== n);
+    const pr = spawn("proton", n.x, n.y, n.vx * 0.4 + 0.4, n.vy * 0.4);
+    const el = spawn("electron", n.x - 6, n.y + 4, n.vx * 0.4 - 1.4, n.vy * 0.4 + 0.8);
+    const ph = spawn("photon", n.x + 6, n.y - 4, 3.2, -1);
+    flashes.push({ x: n.x, y: n.y, r: 5, life: 1 });
+    return { kind: "decay", from: "neutron", products: [pr, el, ph] };
+  }
+  const s = list.find(p => p.type === "strange");
+  if (s) {
+    particles = particles.filter(p => p !== s);
+    const el = spawn("electron", s.x, s.y, s.vx * 0.4 - 1, s.vy * 0.4 + 0.6);
+    const ph = spawn("photon", s.x + 5, s.y - 3, 3.2, -1.4);
+    flashes.push({ x: s.x, y: s.y, r: 5, life: 1 });
+    return { kind: "decay", from: "strange", products: [el, ph] };
+  }
+  return null;
+}
+/* Fluctuation: every particle inside the radius takes a random
+   kick; outside it, nothing moves. Returns the count kicked. */
+function qpFluctuate(list, cx, cy, R) {
+  let n = 0;
+  for (const p of list) {
+    if (Math.hypot(p.x - cx, p.y - cy) <= R) {
+      const a = Math.random() * 6.28, m = 0.8 + Math.random() * 0.9;
+      p.vx += Math.cos(a) * m; p.vy += Math.sin(a) * m;
+      n++;
+    }
+  }
+  if (n) flashes.push({ x: cx, y: cy, r: 6, life: 1 });
+  return n ? { kind: "fluctuation", count: n, x: cx, y: cy } : null;
+}
+/* Wormhole pair: two mouths, far apart. Transport lives in the step. */
+function qpWormholePair() {
+  if (qpWormhole) return null;
+  for (let tries = 0; tries < 20; tries++) {
+    const ax = 80 + Math.random() * Math.max(60, W - 160), ay = 80 + Math.random() * Math.max(60, H - 160);
+    const bx = 80 + Math.random() * Math.max(60, W - 160), by = 80 + Math.random() * Math.max(60, H - 160);
+    if (Math.hypot(ax - bx, ay - by) < 260) continue;
+    qpWormhole = { ax, ay, bx, by, t: 0, life: QP_WORMHOLE_LIFE };
+    flashes.push({ x: ax, y: ay, r: 6, life: 1 }, { x: bx, y: by, r: 6, life: 1 });
+    return { kind: "wormhole", wormhole: qpWormhole };
+  }
+  return null;
+}
+/* The scheduler plus the always-on state: virtual pairs age out
+   into light, entanglement threads transfer kicks and snap with
+   distance, ghosts wander and collapse, wormholes carry traffic
+   and close. Runs after stepParticle in the Atomic view only. */
+function stepQuantumPhenomena(dt) {
+  qpTime += dt;
+  // Virtual pairs: the loan comes due.
+  let anyVirtual = false;
+  for (const p of particles) if (p.virtualPair) { p.vAge = (p.vAge || 0) + dt; anyVirtual = true; }
+  if (anyVirtual) {
+    const dying = particles.filter(p => p.virtualPair && p.vAge >= QP_VIRTUAL_LIFE);
+    if (dying.length) {
+      const byPair = {};
+      for (const p of dying) (byPair[p.virtualPair] = byPair[p.virtualPair] || []).push(p);
+      const deadSet = new Set(dying);
+      particles = particles.filter(p => !deadSet.has(p));
+      for (const id of Object.keys(byPair)) {
+        const ps = byPair[id];
+        const mx = ps.reduce((s2, p) => s2 + p.x, 0) / ps.length, my = ps.reduce((s2, p) => s2 + p.y, 0) / ps.length;
+        flashes.push({ x: mx, y: my, r: 5, life: 1 });
+        spawn("photon", mx, my, 3.2, 0.6);
+      }
+    }
+  }
+  // Entanglement: a sharp velocity change on one side is answered
+  // on the other. Stored velocities refresh every step, so only a
+  // collision-scale change (not the engine's gentle damping) trips
+  // the threshold, and a transferred kick never echoes back.
+  if (qpLinks.length) {
+    qpLinks = qpLinks.filter(link => {
+      const a = link.a, b = link.b;
+      if (!particles.includes(a) || !particles.includes(b)) return false;
+      if (Math.hypot(a.x - b.x, a.y - b.y) > QP_LINK_BREAK) return false;
+      const dax = a.vx - link.avx, day = a.vy - link.avy;
+      const dbx = b.vx - link.bvx, dby = b.vy - link.bvy;
+      if (Math.hypot(dax, day) > QP_KICK_MIN) { b.vx += dax; b.vy += day; qpEntangledKick(); }
+      else if (Math.hypot(dbx, dby) > QP_KICK_MIN) { a.vx += dbx; a.vy += dby; qpEntangledKick(); }
+      link.avx = a.vx; link.avy = a.vy; link.bvx = b.vx; link.bvy = b.vy;
+      return true;
+    });
+  }
+  // Superposition: ghosts drift; at the end of the hold, one of
+  // them becomes the particle again (weighted to the calmer one).
+  if (qpGhosts.length) {
+    const still = [];
+    for (const g of qpGhosts) {
+      g.t += dt;
+      for (const gh of [g.a, g.b]) {
+        gh.x += gh.vx * dt * 1.6; gh.y += gh.vy * dt * 1.6;
+        if (gh.x < 6) { gh.x = 6; gh.vx = Math.abs(gh.vx); } if (gh.x > W - 6) { gh.x = W - 6; gh.vx = -Math.abs(gh.vx); }
+        if (gh.y < 6) { gh.y = 6; gh.vy = Math.abs(gh.vy); } if (gh.y > H - 6) { gh.y = H - 6; gh.vy = -Math.abs(gh.vy); }
+      }
+      if (g.t >= g.life) {
+        const calm = Math.hypot(g.a.vx, g.a.vy) <= Math.hypot(g.b.vx, g.b.vy) ? g.a : g.b;
+        const pick = Math.random() < 0.65 ? calm : (calm === g.a ? g.b : g.a);
+        spawn(g.type, pick.x, pick.y, pick.vx, pick.vy);
+        flashes.push({ x: pick.x, y: pick.y, r: 5, life: 1 });
+      } else still.push(g);
+    }
+    qpGhosts = still;
+  }
+  // Wormholes: entering one mouth leaves by the other, velocity
+  // preserved, with a short per-particle cooldown against ping-pong.
+  if (qpWormhole) {
+    const wh = qpWormhole;
+    wh.t += dt;
+    if (wh.t >= wh.life) {
+      flashes.push({ x: wh.ax, y: wh.ay, r: 6, life: 1 }, { x: wh.bx, y: wh.by, r: 6, life: 1 });
+      qpWormhole = null;
+    } else {
+      for (const p of particles) {
+        if (p._whCool && p._whCool > qpTime) continue;
+        const dA = Math.hypot(p.x - wh.ax, p.y - wh.ay), dB = Math.hypot(p.x - wh.bx, p.y - wh.by);
+        const from = dA <= 14 ? "a" : (dB <= 14 ? "b" : null);
+        if (!from) continue;
+        const tx = from === "a" ? wh.bx : wh.ax, ty = from === "a" ? wh.by : wh.ay;
+        const sp = Math.hypot(p.vx, p.vy) || 1;
+        p.x = tx + (p.vx / sp) * 20; p.y = ty + (p.vy / sp) * 20;
+        p._whCool = qpTime + 1;
+        flashes.push({ x: tx, y: ty, r: 4, life: 1 });
+      }
+    }
+  }
+  // The scheduler: energy-time accumulates; a hot, crowded field
+  // rolls far more often than a calm one.
+  if (!particles.length) return;
+  const energy = qpFieldEnergy(particles);
+  qpClock += dt * (0.35 + energy.factor);
+  if (qpClock < QP_EVENT_EVERY) return;
+  qpClock = 0;
+  const attempts = [
+    ["tunneling", () => qpTunnel(particles, holes)],
+    ["virtualpair", () => qpVirtualPair(particles)],
+    ["entanglement", () => qpEntangle(particles)],
+    ["superposition", () => qpSuperpose(particles)],
+    ["decay", () => qpDecay(particles)],
+    ["fluctuation", () => {
+      if (particles.length < 3) return null;
+      const c = particles[Math.floor(Math.random() * particles.length)];
+      return qpFluctuate(particles, c.x, c.y, 70);
+    }],
+    ["wormhole", () => qpWormholePair()]
+  ];
+  for (let i = attempts.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const tmp = attempts[i]; attempts[i] = attempts[j]; attempts[j] = tmp; }
+  for (const [id, fn] of attempts) {
+    if (fn()) { qpFire(id); break; }
+  }
+}
+function qpListHTML() {
+  return QP_DEFS.map(d => {
+    const seen = qpWitnessed.has(d.id);
+    return "<div class='ms " + (seen ? "done" : "") + "'><b>" + (seen ? "Witnessed" : "Unseen") + "</b> " + d.name + " - " + d.desc + "</div>";
+  }).join("");
+}
+function renderQPPanel() {
+  const box = document.getElementById("qpListInfo");
+  if (box) box.innerHTML = qpListHTML();
+}
+function resetQPForTest() {
+  qpWitnessed = new Set(); persistQPWitnessed();
+  resetQPTransient();
+  qpClock = 0; qpTime = 0;
+  life.quantumEvents = 0; life.flag_tunnel = 0; life.flag_entangled = 0; life.flag_vacuum_witness = 0;
 }
 
 /* ---------- Physics: Molecular view ---------- */
@@ -3873,7 +4275,7 @@ VIEW_DEFAULT_PRESET.quantum = "dust";
 
 /* ---------- Sandbox Zoom Ladder + Planetary view (v5) ----------
    A slider pinned at the bottom of the Sandbox screen is a view
-   zoom: band 0 Quantum, 1 Atomic (Particle), 2 Molecular, 3 Macro,
+   zoom: band 0 Quantum, 1 Atomic, 2 Molecular, 3 Macro,
    4 Planetary. Sliding it reuses switchView, so scenes persist
    exactly as with the View dropdown, and the two stay in sync.
    Freeplay only: Story keeps its locked phase views and hides the
@@ -4423,7 +4825,7 @@ function stepQuantum(dt) {
   while (guard++ < 4 && (plan = findCombine(qparts))) {
     qparts = applyCombine(qparts, plan);
     flashes.push({ x: plan.x, y: plan.y, r: 5, life: 1 });
-    onQuantumProduct(plan.product);
+    onQuantumProduct(plan.product, plan.gluon);
   }
 }
 function drawQuantum() {
@@ -4481,6 +4883,27 @@ function drawParticle() {
     if (p.charge > 0) { ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.font = "bold 8px Inter"; ctx.fillText("+", p.x - 2, p.y + 3); }
     if (p.charge < 0) { ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.font = "bold 8px Inter"; ctx.fillText("-", p.x - 2, p.y + 3); }
     if (ui.labels.checked && p.r >= 5) { ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(p.type, p.x + 7, p.y - 6); }
+  }
+  // Quantum Phenomena (v11): entanglement threads, superposition
+  // ghosts, and the mouths of an open wormhole pair.
+  ctx.lineWidth = 1;
+  for (const l of qpLinks) {
+    ctx.strokeStyle = "rgba(179,136,255,0.55)";
+    ctx.beginPath(); ctx.moveTo(l.a.x, l.a.y); ctx.lineTo(l.b.x, l.b.y); ctx.stroke();
+  }
+  for (const g of qpGhosts) {
+    const t = TYPES[g.type] || {};
+    for (const gh of [g.a, g.b]) {
+      ctx.globalAlpha = 0.35;
+      ctx.beginPath(); ctx.arc(gh.x, gh.y, t.r || 4, 0, 6.29); ctx.fillStyle = t.color || "#c9d4e3"; ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+  if (qpWormhole) {
+    for (const m of [{ x: qpWormhole.ax, y: qpWormhole.ay }, { x: qpWormhole.bx, y: qpWormhole.by }]) {
+      ctx.strokeStyle = "#d7b36a"; ctx.beginPath(); ctx.arc(m.x, m.y, 13, 0, 6.29); ctx.stroke();
+      ctx.strokeStyle = "rgba(31,226,255,0.7)"; ctx.beginPath(); ctx.arc(m.x, m.y, 8, 0, 6.29); ctx.stroke();
+    }
   }
 }
 function drawMolecular() {
@@ -4852,6 +5275,7 @@ function loop(t) {
     checkAmbient(Math.min(rawDt, 2));
     if (view === "particle") {
       stepParticle(Math.min(rawDt, 2));
+      stepQuantumPhenomena(Math.min(rawDt, 2));
       if (storyMode && story.phase === 2 && (frame % 6) === 0) evalAtomStability(Math.min(rawDt, 2) * 6);
     }
     else if (view === "molecular") stepMolecular(Math.min(rawDt, 2));
@@ -5106,7 +5530,15 @@ document.addEventListener("keydown", e => {
   // (stepZoom itself refuses every other Story step).
   if ((e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_") && (!storyMode || story.planetaryUnlocked) &&
       !/INPUT|TEXTAREA|SELECT/.test(tag) && document.getElementById("gameView").style.display === "flex") {
-    stepZoom(e.key === "+" || e.key === "=" ? 1 : -1);
+    const dir = (e.key === "+" || e.key === "=") ? 1 : -1;
+    // Atomic discovery gate (v11): the keys slide PAST a locked
+    // Atomic band rather than settling on it.
+    if (!storyMode && !atomicUnlocked()) {
+      const cur = zoomValueForView(view);
+      const tgtIdx = Math.max(0, Math.min(ZOOM_BANDS.length - 1, (cur < 0 ? 1 : cur) + dir));
+      if (ZOOM_BANDS[tgtIdx] === "particle") { showToast(ATOMIC_LOCK_MSG); stepZoom(dir * 2); return; }
+    }
+    stepZoom(dir);
   }
 });
 
@@ -5140,6 +5572,14 @@ ui.viewSel.addEventListener("change", () => {
   // switchView so the story's own scenes are used, never goToView's
   // per-planet surface stores.
   if (storyMode) { if (story.planetaryUnlocked) switchView(ui.viewSel.value); return; }
+  // Atomic discovery gate (v11): selecting a locked Atomic is
+  // refused with the reason, and the dropdown returns to the
+  // current view.
+  if (ui.viewSel.value === "particle" && !atomicUnlocked()) {
+    showToast(ATOMIC_LOCK_MSG);
+    ui.viewSel.value = view;
+    return;
+  }
   if (typeof goToView === "function") goToView(ui.viewSel.value); else switchView(ui.viewSel.value);
 });
 /* Zoom bar wiring: the slider is the same ladder as the dropdown.
@@ -5157,6 +5597,9 @@ if (zoomSliderEl) zoomSliderEl.addEventListener("input", () => {
     if (v !== view) switchView(v);
     return;
   }
+  // Atomic discovery gate (v11): the bar cannot settle on the
+  // Atomic band while it is locked; it snaps back with the hint.
+  if (v === "particle" && !atomicUnlocked()) { showToast(ATOMIC_LOCK_MSG); syncZoomBar(); return; }
   if (v !== view) goToView(v);
 });
 const removePlanetBtnEl = document.getElementById("removePlanetBtn");
@@ -5183,7 +5626,7 @@ ui.preset.addEventListener("change", () => { const v = ui.preset.value; if (v) r
 ui.pauseBtn.addEventListener("click", () => { paused = !paused; ui.pauseBtn.textContent = paused ? "Resume" : "Pause"; });
 ui.clearBtn.addEventListener("click", () => {
   if (view === "quantum") { qparts = []; }
-  else if (view === "particle") { particles = []; holes = []; }
+  else if (view === "particle") { particles = []; holes = []; resetQPTransient(); }
   else if (view === "molecular") { atoms = []; bonds = []; countedMol = new Set(); detectAndCount._found = []; ui.molHud.textContent = ""; }
   else { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; weather = freshWeather(); terrain = freshTerrain(); }
   flashes = []; stats = freshStats(); showToast("Sandbox cleared");
@@ -5458,10 +5901,13 @@ function storyBankItems(v) {
   return BANK[v];
 }
 /* The Quantum view joins the dropdown in Story, and stays in freeplay
-   once Checkpoint 1 has unlocked it. */
+   once Checkpoint 1 has unlocked it. The Atomic option carries its
+   lock note until the three discoveries land (Atomic gate, v11);
+   in Story the dropdown is phase-locked anyway, and by Phase 2 the
+   discoveries are what got the player there. */
 function refreshViewOptions() {
   const showQ = storyMode || story.checkpoints >= 1 || story.complete;
-  let opts = [["particle", "Particle"], ["molecular", "Molecular"], ["macro", "Macro"]];
+  let opts = [["particle", atomicUnlocked() ? "Atomic" : "Atomic - locked"], ["molecular", "Molecular"], ["macro", "Macro"]];
   if (showQ) opts.unshift(["quantum", "Quantum"]);
   // Planetary joins the dropdown in Freeplay. Story keeps its locked
   // phase views until the Chain of Life completes: then the dropdown
@@ -5475,7 +5921,7 @@ function refreshViewOptions() {
 }
 function clearViewEntities(v) {
   if (v === "quantum") qparts = [];
-  else if (v === "particle") { particles = []; holes = []; }
+  else if (v === "particle") { particles = []; holes = []; resetQPTransient(); }
   else if (v === "molecular") { atoms = []; bonds = []; countedMol = new Set(); if (detectAndCount) detectAndCount._found = []; }
   else if (v === "macro") { bodies = []; trees = []; creatures = []; ecoHadCreatures = false; lifeShelter = null; mutateActive = false; ecoTreeEaten = false; weather = freshWeather(); terrain = freshTerrain(); }
   else if (v === "planetary") { /* planets are removed one by one from the info line, never cleared */ }
@@ -5610,7 +6056,7 @@ function updateStoryCard() {
   const g = el("storyGoalText");
   if (!g) return;
   const b = story.built, f = x => x ? "1" : "0";
-  if (story.phase === 1) g.innerHTML = "Build: Proton (" + f(b.proton) + "/1), Neutron (" + f(b.neutron) + "/1), Hydrogen (" + f(b.hydrogen) + "/1).<br>Drag quarks together slowly. A gluon nearby makes combining easier.";
+  if (story.phase === 1) g.innerHTML = "Build: Proton (" + f(b.proton) + "/1), Neutron (" + f(b.neutron) + "/1), Hydrogen (" + f(b.hydrogen) + "/1).<br>Drag quarks together slowly, with a gluon close enough to bind them: only a gluon-bound triple counts as a discovery, and discoveries are the only way into the Atomic view.";
   else if (story.phase === 2) g.innerHTML = "Build a stable atom: a nucleus of protons and neutrons, with 2 or more electrons in orbit range.<br>Stability: " + Math.min(storyAtomTimer, 3).toFixed(1) + "s / 3s" + (story.atomName ? "<br>First atom held: " + story.atomName : "");
   else if (story.phase === 3) g.innerHTML = "Build: H2O (" + f(b.water) + "/1), then CO2 (" + f(b.co2) + "/1)." + (b.water ? "<br>Nitrogen is unlocked in the bank." : "");
   else if (story.phase === 4) g.innerHTML = "Shape a world: bodies " + Math.min(storyWorldInfo.bodies, 25) + "/25, tallest standing stack " + Math.min(storyWorldInfo.stack, 4) + "/4, held " + Math.min(storyWorldTimer, 3).toFixed(1) + "s / 3s.";
@@ -5716,12 +6162,20 @@ function showEpilogueComplete() {
 /* Menu + story bindings */
 el("menuGamemodes").addEventListener("click", () => showMenuPage("gamemodes"));
 el("menuSaves").addEventListener("click", () => showMenuPage("saves"));
-el("menuInfo").addEventListener("click", () => { renderChainPanel(); renderFruitPanel(); renderWeatherPanel(); showMenuPage("info"); });
+el("menuInfo").addEventListener("click", () => { renderChainPanel(); renderFruitPanel(); renderWeatherPanel(); renderQPPanel(); showMenuPage("info"); });
 el("menuJourney").addEventListener("click", () => { hideMenu(); renderJourney(); el("journeyPanel").classList.add("open"); el("profilePanel").classList.remove("open"); });
 el("menuProfile").addEventListener("click", () => { hideMenu(); el("profilePanel").classList.add("open"); el("journeyPanel").classList.remove("open"); });
 el("menuProgression").addEventListener("click", () => { treeReturn = "menu"; showMenuPage("tree"); });
 document.querySelectorAll("[data-menuback]").forEach(b => b.addEventListener("click", () => showMenuPage("menu")));
-el("gmFreeplay").addEventListener("click", () => { hideMenu(); if (storyMode) exitStory(false); showToast("Freeplay. Every view is open."); });
+el("gmFreeplay").addEventListener("click", () => {
+  hideMenu();
+  if (storyMode) exitStory(false);
+  // Atomic discovery gate (v11): entering Sandbox with Atomic
+  // still locked defaults to the Quantum view, the prelude where
+  // the discoveries are made, instead of the locked view itself.
+  if (!atomicUnlocked() && view === "particle") switchView("quantum", true);
+  showToast(atomicUnlocked() ? "Freeplay. Every view is open." : "Freeplay. Atomic is still undiscovered: it waits on Quantum view.");
+});
 el("gmStory").addEventListener("click", () => showMenuPage("story"));
 el("storyStartBtn").addEventListener("click", () => startStory());
 el("storyTreeBtn").addEventListener("click", () => { treeReturn = "story"; showMenuPage("tree"); });
@@ -5844,7 +6298,11 @@ function serverCounters() {
     flag_storm_witness: life.flag_storm_witness, flag_blizzard: life.flag_blizzard,
     // Terrain, Climate, Pattern Weather + Achievement Weather v10 counters (additive keys, same whitelist pattern)
     terrainEdits: life.terrainEdits, altitudeReached: Math.round(life.altitudeReached || 0),
-    flag_three_climates: life.flag_three_climates, flag_celebration: life.flag_celebration
+    flag_three_climates: life.flag_three_climates, flag_celebration: life.flag_celebration,
+    // Quantum Phenomena v11 counters (additive keys, same whitelist pattern)
+    quantumEvents: life.quantumEvents,
+    flag_tunnel: life.flag_tunnel, flag_entangled: life.flag_entangled,
+    flag_vacuum_witness: life.flag_vacuum_witness
   };
 }
 let syncTimer = null, syncBusy = false;
@@ -6035,7 +6493,15 @@ if (typeof module !== "undefined" && module.exports) {
     CELEBRATION_WEIGHTS, pickCelebrationKind, celebrationEligible,
     fireCelebration, celebrate, getCelebrationPending: () => celebrationPending,
     homeMacroScene, unlock, applyServerJourney,
-    getAch: () => ach, setSolValueForTest: v => { solValue = v; } };
+    getAch: () => ach, setSolValueForTest: v => { solValue = v; },
+    // Quantum Phenomena + Atomic discovery gate v11 exports
+    DISCOVERIES_KEY, getDiscoveries: () => ({ proton: discoveries.proton, neutron: discoveries.neutron, hydrogen: discoveries.hydrogen }),
+    atomicUnlocked, noteDiscovery, resetDiscoveriesForTest, onQuantumProduct, ATOMIC_LOCK_MSG,
+    QP_DEFS, QP_LINES, qpFieldEnergy, qpFire, qpTunnel, qpVirtualPair, qpEntangle,
+    qpSuperpose, qpDecay, qpFluctuate, qpWormholePair, stepQuantumPhenomena,
+    qpListHTML, renderQPPanel, resetQPForTest, resetQPTransient,
+    getQPLinks: () => qpLinks, getQPGhosts: () => qpGhosts,
+    getQPWormhole: () => qpWormhole, getQPWitnessed: () => [...qpWitnessed] };
 }
 
 refreshViewOptions(); buildPresetOptions(); buildBankCats(); updateReadout();

@@ -163,7 +163,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   <div class="controls">
     <div class="grp"><label for="viewSel">View</label>
       <select id="viewSel">
-        <option value="particle">Particle</option>
+        <option value="particle">Atomic</option>
         <option value="molecular">Molecular</option>
         <option value="macro">Macro</option>
       </select></div>
@@ -306,6 +306,10 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <p>The local star has an intensity: the Sol. It leans on everything in Macro view, melting ice faster, drying wet sand sooner, growing trees quicker, and aging still water. In Freeplay the Sol slider is yours. In Story the star is beyond your reach: the slider stays locked, and once Planetary view opens, the only way to move the Sol is to work the star itself with cosmic tools, Plasma feeds it, Cosmic Dust dims it, an Ice Comet strikes it cold, and the star ignores the rest. Push it too far at your own risk: a star held fierce can flare, and a star left cold brings a deep freeze.</p>
       <p>Under a strong Sol, water that has gathered enough evaporates: vapor rises off the pools, gathers in the sky, and becomes clouds, the first of the Weather Phenomena. From clouds, all the rest can follow.</p>
       <div id="weatherListInfo"></div>
+      <h3>Quantum Phenomena</h3>
+      <p>The Atomic view is not reached directly: it is discovered. Combine quarks in Quantum view under the strong force, a gluon inside the binding, to discover the Proton and the Neutron, then let a proton capture an electron into Hydrogen, and the Atomic view opens for good. Until then it stays locked, in Story and Freeplay alike, and the only way in is the quantum work.</p>
+      <p>Once you are in, the Atomic view has weather of its own: rare quantum phenomena that break the classical rules. The hotter and more crowded the field runs, the more often the vacuum misbehaves. Each phenomenon you witness is remembered here.</p>
+      <div id="qpListInfo"></div>
       <h3>Terrain, Climate, and Weather Patterns</h3>
       <p>The Macro ground is land, not a floor: it rolls in hills, and everything rests, pools, walks, and snows on its real height. The Terrain tools in the bank, Raise Land and Lower Land, reshape it with a click or a drag. Height is altitude, and altitude is cold: the air thins and chills as the land rises, so peaks freeze sooner, ice up high melts later, trees grow slower, and a storm can snow on the summits while it rains in the valley below. Resting things slide off steep slopes, and water creeps downhill until it finds a basin. Move your pointer over the scene to read the altitude and local temperature under it.</p>
       <p>The world divides into five climate zones, west to east, each derived from its own ground and water: Temperate by default, Humid where water gathers low, Coastal beside a great lowland pool, Arid where heat stands over dry ground, and Alpine on the cold heights. A climate leans on its zone: humid skies load faster and grow lusher, arid air drinks pools dry, alpine cold invites snow. Hold three climates in one world at once and the world notices.</p>
@@ -333,12 +337,12 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.9.0-terrain1",
+    version: "1.10.0-quantum1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
   };
 </script>
-<script src="game.js?v=1.9.0-terrain1"></script>
+<script src="game.js?v=1.10.0-quantum1"></script>
 </body>
 </html>
