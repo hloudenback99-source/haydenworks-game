@@ -80,6 +80,10 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .bank-more{margin-top:10px;width:100%}
 #bankCount{font-size:12px;color:var(--muted);font-weight:400;margin-left:10px}
 .bank-hint{color:var(--muted);font-size:12px;margin:12px 0 0}
+.bank-variants{margin-top:10px;border:1px dashed var(--line);border-radius:12px;padding:10px}
+.bank-variants .bv-head{font-size:12px;color:var(--muted);margin-bottom:8px;letter-spacing:.04em}
+.bank-variants .bv-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:10px}
+.bank-variants .bv-empty{font-size:12px;color:var(--muted);align-self:center;line-height:1.5}
 
 /* Welcome animation overlay */
 #welcomeOverlay{position:fixed;inset:0;z-index:40;display:none;background:#04070f;opacity:1}
@@ -699,9 +703,10 @@ canvas{display:block;touch-action:none;cursor:crosshair}
           <div class="grp grow"><label for="bankSearch">Search</label><input type="text" id="bankSearch" placeholder="Search the bank"></div>
         </div>
         <div class="bank-grid" id="bankGrid"></div>
+        <div class="bank-variants" id="bankVariants" hidden></div>
         <div class="bank-detail" id="bankDetail"></div>
         <button class="x bank-more" id="bankMore" type="button" hidden>Show more</button>
-        <p class="bank-hint">Click an item to make it your brush and get back to playing. Press B any time to open or close the bank.</p>
+        <p class="bank-hint">Click an item to make it your brush and get back to playing. Families (Soil, Sand, Stone, Fluids, Seed, Creature) open a variant strip first: pick the family, then the variant. Press B any time to open or close the bank.</p>
       </div>
     </div>
     <div id="accelOverlay">
@@ -1325,7 +1330,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.42.0-world1",
+    version: "1.43.0-bank1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1339,6 +1344,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.42.0-world1"></script>
+<script src="game.js?v=1.43.0-bank1"></script>
 </body>
 </html>

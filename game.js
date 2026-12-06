@@ -316,6 +316,29 @@ const MATERIALS = {
   wood:   { name: "Wood Block", glyph: "W",  color: "#b07a45", r: 12, mass: 0.7, rest: 0.3,  fric: 0.45, gscale: 0.35, breakable: true, hp: 20 },
   rock:   { name: "Rock",       glyph: "R",  color: "#7d8794", r: 10, mass: 6,   rest: 0.2,  fric: 0.45, gscale: 1 },
   boulder:{ name: "Boulder",    glyph: "B",  color: "#6b7686", r: 16, mass: 20,  rest: 0.1,  fric: 0.4,  gscale: 1 },
+  // The stone family (v44): granite and quartzite are real
+  // stone types beside plain rock, harder in different ways.
+  // Both are breakable where rock is not: granite carries a
+  // deep hp pool (it endures), quartzite a shallower one (it
+  // is hard but brittle along its banding), so the same impact
+  // writes different numbers on each. Neither welds like rock:
+  // the fusion family stays rock and boulder only.
+  granite:{ name: "Granite",    glyph: "Gr", color: "#97897a", r: 10, mass: 6.8, rest: 0.18, fric: 0.5,  gscale: 1, breakable: true, hp: 90 },
+  quartzite:{ name: "Quartzite", glyph: "Qz", color: "#d3c8b0", r: 10, mass: 6.2, rest: 0.22, fric: 0.42, gscale: 1, breakable: true, hp: 55 },
+  // The ores (v44): stone carrying metal. Held at smelt heat
+  // through the ordinary heat rules, an ore gives up its metal
+  // as matter of its own: iron ore to iron, gold ore to gold.
+  ironore:{ name: "Iron Ore",   glyph: "IO", color: "#7d4b32", r: 10, mass: 7,   rest: 0.2,  fric: 0.45, gscale: 1 },
+  goldore:{ name: "Gold Ore",   glyph: "GO", color: "#8f7f45", r: 10, mass: 7.5, rest: 0.2,  fric: 0.45, gscale: 1 },
+  iron:   { name: "Iron",       glyph: "Ir", color: "#767e8a", r: 9,  mass: 9,   rest: 0.25, fric: 0.3,  gscale: 1 },
+  gold:   { name: "Gold",       glyph: "Au", color: "#e6c23e", r: 9,  mass: 13,  rest: 0.3,  fric: 0.25, gscale: 1 },
+  // Lava (v44): molten rock as a paintable fluid. It is born
+  // at lava heat, shares that heat by the ordinary conduction
+  // rules, flashes the water it touches to vapor, ignites the
+  // flammables it rests against, and cools into plain stone
+  // when its own temperature falls. Its rules live with the
+  // heat pass (LAVA_RULES, stepLavaAndSmelt).
+  lava:   { name: "Lava",       glyph: "La", color: "#ff5a1f", r: 7,  mass: 1.6, rest: 0.15, fric: 0.35, gscale: 1 },
   // First Life materials (v6): soil holds seeds and burrows, seeds
   // plant in soil, logs come from uprooted trees, and leaf / meat /
   // sinew / fertilizer are the ecosystem's food and waste bodies.
@@ -393,6 +416,7 @@ function macroBodyVolume(b) { return b.volume || 1; }
 const MATTER_STATES = {
   water:  { state: "liquid",   viscosity: 0.12, cohesion: 0.15, reposeAngle: 0,  rigidity: 0,    elasticity: 0.35, dispersion: 0 },
   oil:    { state: "liquid",   viscosity: 0.3,  cohesion: 0.1,  reposeAngle: 0,  rigidity: 0,    elasticity: 0.3,  dispersion: 0 },
+  lava:   { state: "liquid",   viscosity: 0.55, cohesion: 0.25, reposeAngle: 0,  rigidity: 0,    elasticity: 0.1,  dispersion: 0 },
   sand:   { state: "granular", viscosity: 0,    cohesion: 0.25, reposeAngle: 32, rigidity: 0.05, elasticity: 0.05, dispersion: 0 },
   soil:   { state: "granular", viscosity: 0,    cohesion: 0.55, reposeAngle: 55, rigidity: 0.10, elasticity: 0.02, dispersion: 0 },
   snow:   { state: "granular", viscosity: 0,    cohesion: 0.35, reposeAngle: 38, rigidity: 0.03, elasticity: 0.08, dispersion: 0 },
@@ -401,6 +425,12 @@ const MATTER_STATES = {
   ice:    { state: "solid",    viscosity: 0,    cohesion: 0.80, reposeAngle: 0,  rigidity: 0.75, elasticity: 0.15, dispersion: 0 },
   rock:   { state: "solid",    viscosity: 0,    cohesion: 0.90, reposeAngle: 0,  rigidity: 0.95, elasticity: 0.20, dispersion: 0 },
   boulder:{ state: "solid",    viscosity: 0,    cohesion: 0.90, reposeAngle: 0,  rigidity: 0.95, elasticity: 0.10, dispersion: 0 },
+  granite:{ state: "solid",    viscosity: 0,    cohesion: 0.92, reposeAngle: 0,  rigidity: 0.97, elasticity: 0.15, dispersion: 0 },
+  quartzite:{ state: "solid",  viscosity: 0,    cohesion: 0.88, reposeAngle: 0,  rigidity: 0.93, elasticity: 0.18, dispersion: 0 },
+  ironore:{ state: "solid",    viscosity: 0,    cohesion: 0.90, reposeAngle: 0,  rigidity: 0.95, elasticity: 0.20, dispersion: 0 },
+  goldore:{ state: "solid",    viscosity: 0,    cohesion: 0.90, reposeAngle: 0,  rigidity: 0.95, elasticity: 0.20, dispersion: 0 },
+  iron:   { state: "solid",    viscosity: 0,    cohesion: 0.85, reposeAngle: 0,  rigidity: 0.90, elasticity: 0.25, dispersion: 0 },
+  gold:   { state: "solid",    viscosity: 0,    cohesion: 0.85, reposeAngle: 0,  rigidity: 0.88, elasticity: 0.30, dispersion: 0 },
   wood:   { state: "solid",    viscosity: 0,    cohesion: 0.70, reposeAngle: 0,  rigidity: 0.55, elasticity: 0.30, dispersion: 0 },
   log:    { state: "solid",    viscosity: 0,    cohesion: 0.70, reposeAngle: 0,  rigidity: 0.50, elasticity: 0.15, dispersion: 0 },
   metal:  { state: "solid",    viscosity: 0,    cohesion: 0.85, reposeAngle: 0,  rigidity: 0.90, elasticity: 0.25, dispersion: 0 },
@@ -1013,7 +1043,8 @@ const HEAT_RULES = {
 };
 const CONDUCTIVITY = { metal: 2.6, rock: 1.1, boulder: 1.1, water: 1.6, ice: 1.2, soil: 0.7,
                        sand: 0.6, snow: 0.5, wood: 0.4, log: 0.4, rubber: 0.25, vapor: 0.5,
-                       leaf: 0.3, meat: 0.8, sinew: 0.8, seed: 0.5, fertilizer: 0.6, berry: 0.8, fruit: 0.8 };
+                       leaf: 0.3, meat: 0.8, sinew: 0.8, seed: 0.5, fertilizer: 0.6, berry: 0.8, fruit: 0.8,
+                       granite: 1.0, quartzite: 0.9, ironore: 1.3, goldore: 1.3, iron: 2.8, gold: 3.4, lava: 1.5 };
 function conductivityOf(b) { return b.plasma ? HEAT_RULES.plasmaConduct : (CONDUCTIVITY[b.mat] || 0.6); }
 function ambientTempAt(x) {
   const t = parseFloat(ui.temp.value);
@@ -1047,12 +1078,26 @@ function stepHeat(dt) {
   const step = Math.max(0.1, Math.min(3, dt || 1));
   for (const b of bodies) {
     if (typeof b.localTemp !== "number") b.localTemp = ambientTempAt(b.x);
-    // Radiation: relax toward the ambient baseline. Plasma
-    // radiates far faster, which is what ends it.
-    const rate = HEAT_RULES.radiate * (b.plasma ? HEAT_RULES.plasmaRadiate : 1) * step;
-    b.localTemp += (ambientTempAt(b.x) - b.localTemp) * Math.min(0.5, rate);
-    // Sol on exposed surfaces: nothing above within reach.
+    // Exposure: nothing above within reach. Sol reads it
+    // below; lava's radiation reads it too.
     const exposed = !bodies.some(o => o !== b && o.y < b.y && Math.abs(o.x - b.x) < b.r + o.r && (b.y - o.y) < b.r + o.r + 4);
+    // Radiation: relax toward the ambient baseline. Plasma
+    // radiates far faster, which is what ends it. Lava (v44)
+    // radiates much slower: its crust insulates the melt, and
+    // a covered body of a pool barely radiates at all, so a
+    // pool crusts over its surface while the melt underneath
+    // holds working heat, the way a real lava lake behaves.
+    const lavaRate = exposed ? 0.12 : 0.03;
+    let rate = HEAT_RULES.radiate * (b.plasma ? HEAT_RULES.plasmaRadiate : (b.mat === "lava" ? lavaRate : 1)) * step;
+    // Cover insulates (v44): a body with something above it
+    // is not radiating to the sky, so its relaxation toward
+    // ambient runs slower. Buried ice keeps its cold and an
+    // ore sunk in a melt keeps the heat the melt gave it, for
+    // the same reason. Plasma is exempt: it radiates as
+    // itself, covered or not, which is what ends it.
+    if (!exposed && !b.plasma) rate *= 0.35;
+    b.localTemp += (ambientTempAt(b.x) - b.localTemp) * Math.min(0.5, rate);
+    // Sol on exposed surfaces.
     if (exposed) b.localTemp += solFactor("dry", getSol()) * HEAT_RULES.solGain * step * (getSol() / 50);
     // Plasma lives only while it is hot.
     if (b.plasma && b.localTemp < HEAT_RULES.plasmaThreshold * 0.8) b.plasma = false;
@@ -1254,15 +1299,23 @@ const BANK = {
   ],
   macro: [
     { id: "sand",    name: "Sand",        cat: "Materials", glyph: "Sa", color: "#e0c084", kind: "spawn", type: "sand" },
-    { id: "water",   name: "Water Drop",  cat: "Materials", glyph: "~",  color: "#3fa7ff", kind: "spawn", type: "water" },
-    { id: "oil",     name: "Oil",         cat: "Materials", glyph: "Oi", color: "#d79a2e", kind: "spawn", type: "oil", desc: "The second liquid: lighter than water and immiscible with it. Poured together they stratify instead of merging." },
+    { id: "wetsand", name: "Wet Sand",    cat: "Materials", glyph: "Ws", color: "#b0824a", kind: "spawn", type: "wetsand", variantOf: "sand", desc: "Sand that has drunk a drop: heavier, stickier, stacking steep. The same body the soak rules make; dry heat gives the water back." },
+    { id: "fluids",  name: "Fluids",      cat: "Materials", glyph: "≈",  color: "#3fa7ff", kind: "family", desc: "The liquids family: water, oil, and lava. Pick the family to open its variants." },
+    { id: "water",   name: "Water Drop",  cat: "Materials", glyph: "~",  color: "#3fa7ff", kind: "spawn", type: "water", variantOf: "fluids" },
+    { id: "oil",     name: "Oil",         cat: "Materials", glyph: "Oi", color: "#d79a2e", kind: "spawn", type: "oil", variantOf: "fluids", desc: "The second liquid: lighter than water and immiscible with it. Poured together they stratify instead of merging. It floats on water, and it burns against lava." },
+    { id: "lava",    name: "Lava",        cat: "Materials", glyph: "La", color: "#ff5a1f", kind: "spawn", type: "lava", variantOf: "fluids", desc: "Molten rock, painted as a fluid: heavy, slow, and born at lava heat. It flashes the water it touches to vapor, ignites what burns, bakes wet ground dry, and cools into plain stone." },
     { id: "rubber",  name: "Rubber Ball", cat: "Materials", glyph: "O",  color: "#ff5e8a", kind: "spawn", type: "rubber" },
     { id: "metal",   name: "Metal Ball",  cat: "Materials", glyph: "M",  color: "#9aa7b8", kind: "spawn", type: "metal" },
     { id: "ice",     name: "Ice Cube",    cat: "Materials", glyph: "Ic", color: "#bfe9ff", kind: "spawn", type: "ice" },
     { id: "wood",    name: "Wood Block",  cat: "Materials", glyph: "W",  color: "#b07a45", kind: "spawn", type: "wood" },
     { id: "boulder", name: "Boulder",     cat: "Materials", glyph: "B",  color: "#6b7686", kind: "spawn", type: "boulder" },
-    { id: "rock",    name: "Rock",        cat: "Materials", glyph: "R",  color: "#7d8794", kind: "spawn", type: "rock" },
+    { id: "rock",    name: "Stone",       cat: "Materials", glyph: "R",  color: "#7d8794", kind: "spawn", type: "rock" },
+    { id: "granite", name: "Granite",     cat: "Materials", glyph: "Gr", color: "#97897a", kind: "spawn", type: "granite", variantOf: "rock", desc: "The enduring stone: dense, rigid, and breakable only under a deep pool of punishment. It does not weld like plain rock; it outlasts." },
+    { id: "quartzite", name: "Quartzite", cat: "Materials", glyph: "Qz", color: "#d3c8b0", kind: "spawn", type: "quartzite", variantOf: "rock", desc: "The glassy stone: hard and pale, but brittle along its banding, so the same blows that granite shrugs off will crack it sooner." },
+    { id: "ironore", name: "Iron Ore",    cat: "Materials", glyph: "IO", color: "#7d4b32", kind: "spawn", type: "ironore", variantOf: "rock", desc: "Rust-banded stone carrying iron. Hold it at smelt heat, by lava or any fierce source, and it gives up its metal as iron." },
+    { id: "goldore", name: "Gold Ore",    cat: "Materials", glyph: "GO", color: "#8f7f45", kind: "spawn", type: "goldore", variantOf: "rock", desc: "Pale stone flecked with gold. Hold it at smelt heat and it gives up its metal as gold, the densest matter in the bank." },
     { id: "soil",    name: "Soil",        cat: "Life", glyph: "So", color: "#6d4c2f", kind: "spawn", type: "soil" },
+    { id: "mud",     name: "Mud",         cat: "Life", glyph: "Mu", color: "#77572f", kind: "spawn", type: "mud", variantOf: "soil", desc: "Earth and water already married: a slow liquid that pretends to hold a shape, the same form the soak rules make in soil and sand alike. Dried out, this batch settles back to wet sand; mud born of soil remembers soil instead." },
     { id: "seed",    name: "Seed",        cat: "Life", glyph: "Se", color: "#c9a227", kind: "spawn", type: "seed" },
     { id: "log",     name: "Log",         cat: "Life", glyph: "Lg", color: "#8a5a30", kind: "spawn", type: "log" },
     { id: "creature", name: "Creature",   cat: "Life", glyph: "Cr", color: "#e08a5e", kind: "spawn", type: "creature" },
@@ -1681,7 +1734,8 @@ let atomSeq = 1, bodySeq = 1;
 let brush = { quantum: "up", particle: "proton", molecular: "H", cellular: "cellplant", macro: "sand" };
 function currentItem() {
   const items = storyBankItems(view);
-  return items.find(i => i.id === brush[view]) || BANK[view].find(i => i.id === brush[view]) || items[0] || BANK[view][0];
+  return items.find(i => i.id === brush[view]) || BANK[view].find(i => i.id === brush[view]) ||
+    dynamicBankItem(brush[view]) || items[0] || BANK[view][0];
 }
 function setBrushForTest(v, id) { brush[v] = id; }
 function saveScene() {
@@ -2432,11 +2486,18 @@ function makeMacroBody(mat, x, y, vx, vy) {
            // Weight, settling, pressure, heat (v16 additions):
            // localTemp is the body's OWN temperature, born at the
            // scene's ambient and afterwards its own business.
-           localTemp: null, pressure: 0, compacted: false, compactT: 0,
+           // Lava (v44) is the one exception: it is born molten,
+           // at lava heat, wherever it comes from.
+           localTemp: mat === "lava" ? LAVA_RULES.bornTemp : null, pressure: 0, compacted: false, compactT: 0,
            settled: false, clusterMass: 0, erodeT: 0, meltFilm: 0,
            compressionF: 1, plasma: false, beaded: false, immersed: false,
            wobble: Math.random() * 6.28, wobbleAmp: 0.2,
            wetT: 0, mudT: 0, fuseT: 0, fuseWith: 0, freezeT: 0, dryT: 0, mudDryT: 0,
+           // Lava, ignition, and smelting timers (v44): how long
+           // lava has sat below its cooling line, how long a
+           // flammable has rested against lava, how long an ore
+           // has held at smelt heat.
+           coolT: 0, burnT: 0, smeltT: 0,
            duneT: 0, supported: false, lockX: 0, lockY: 0,
            clumped: false, clumpCool: 0, mergeCool: 0, _splash: 0, _fracture: 0,
            freshAge: 0, nutri: mat === "fertilizer" ? 3 : 0, ageT: 0, restT: 0 };
@@ -3477,12 +3538,28 @@ function absorbWaterUnit(s, w) {
   }
   return true;
 }
-function soakSand(s, w) {
-  if (absorbWaterUnit(s, w)) bodies = bodies.filter(x => x !== w);
+/* The wet-sand and mud states themselves (v44 extraction):
+   the soak rules below and the bank's Wet Sand and Mud tiles
+   land a sand body in exactly these states, so a painted
+   grain and a soaked grain are the same body, read the same
+   way by every rule that meets them. */
+function setWetSandForm(s) {
   s.form = "wet"; s.cohesion = 2;
   s.mass = MATERIALS.sand.mass * MACRO_RULES.wetMassFactor;
   s.color = WET_SAND_COLOR; s.fric = 0.85; s.rest = 0.02;
   s.wetT = 0; s.clumped = false;
+  return s;
+}
+function setMudForm(s) {
+  s.form = "mud"; s.cohesion = 0.5; s.mudFrom = "sand";
+  s.mass = MATERIALS.sand.mass * MACRO_RULES.wetMassFactor + MATERIALS.water.mass;
+  s.color = MUD_COLOR; s.fric = 0.08; s.rest = 0.3;
+  s.mudT = 0; s.clumped = false;
+  return s;
+}
+function soakSand(s, w) {
+  if (absorbWaterUnit(s, w)) bodies = bodies.filter(x => x !== w);
+  setWetSandForm(s);
   life.wetSandMade++;
   unlock("wet-sand");
   flashes.push({ x: s.x, y: s.y, r: 5, life: 0.7 });
@@ -3490,11 +3567,8 @@ function soakSand(s, w) {
 function muddySand(s, w) {
   // absorbWaterUnit always takes exactly one drop of volume from w.
   if (absorbWaterUnit(s, w)) bodies = bodies.filter(x => x !== w);
-  s.form = "mud"; s.cohesion = 0.5; s.mudFrom = "sand";
+  setMudForm(s);
   s.volume = macroBodyVolume(s) + 1;
-  s.mass = MATERIALS.sand.mass * MACRO_RULES.wetMassFactor + MATERIALS.water.mass;
-  s.color = MUD_COLOR; s.fric = 0.08; s.rest = 0.3;
-  s.mudT = 0; s.clumped = false;
   flashes.push({ x: s.x, y: s.y, r: 5, life: 0.7 });
 }
 /* Soil plus water is mud with a memory: dried out, it goes
@@ -3747,6 +3821,133 @@ function macroReactions(dt, temp, floorY) {
   }
   // 7. Dunes: avalanches and cluster counting.
   updateDunes(floorY);
+  // 8. Lava and smelting (v44): contact violence, cooling,
+  //    and ores giving up their metal at heat.
+  stepLavaAndSmelt(dt);
+}
+/* ----- Lava and smelting (v44) -----
+   Lava is ordinary matter under the ordinary rules: it flows
+   as a viscous liquid in the SPH pass, shares its heat by the
+   conduction pass, and radiates toward ambient in the heat
+   pass (slower than other matter: its crust insulates). What
+   this pass adds is only what heat alone cannot say: water
+   that touches it flashes to vapor, flammables that rest
+   against it catch, lava whose own temperature has fallen
+   crusts over into plain stone, and an ore held at smelt heat
+   gives up its metal. Every transform follows the freezeBody
+   pattern: the body becomes the new matter in place. Baking
+   needs no rule of its own: wet ground resting against lava
+   is heated by conduction, and the existing drying timers
+   read that heat and dry it, which is what baking is. */
+const LAVA_RULES = { bornTemp: 280, coolTemp: 110, coolTime: 90, flashHeatLoss: 30, flashPerStep: 2, igniteTime: 45 };
+const SMELT_RULES = { temp: 220, time: 120, yields: { ironore: "iron", goldore: "gold" } };
+const FLAMMABLE_MATS = ["wood", "log", "leaf", "oil"];
+function flashWaterUnit(w) {
+  // One drop of the water flashes: a pooled body sheds one
+  // volume as a vapor body beside it; a lone drop becomes
+  // vapor where it sits.
+  if (macroBodyVolume(w) > 1) {
+    w.volume -= 1;
+    w.r = waterRadius(w.volume);
+    w.mass = MATERIALS.water.mass * w.volume;
+    if (w.volume < 2) w.form = null;
+    const v = makeMacroBody("vapor", w.x + w.r + 4, w.y - 4, 0.3, -1.2);
+    v.localTemp = 120;
+    bodies.push(v);
+    return v;
+  }
+  const t = MATERIALS.vapor;
+  w.mat = "vapor"; w.form = null; w.r = t.r; w.mass = t.mass; w.rest = t.rest; w.fric = t.fric; w.color = t.color;
+  w.vy = Math.min(w.vy, -1.2); w.localTemp = 120;
+  refreshMatterState(w);
+  return w;
+}
+function coolLavaBody(b) {
+  // Lava cools into plain stone: the composition it was born
+  // with is rock, melted, and rock is what it returns to.
+  const t = MATERIALS.rock;
+  b.mat = "rock"; b.form = null; b.color = t.color; b.rest = t.rest; b.fric = t.fric;
+  b.hp = Infinity; b.coolT = 0;
+  refreshMatterState(b);
+  flashes.push({ x: b.x, y: b.y, r: 6, life: 0.8 });
+  soundEvent("material:lava", { at: { x: b.x, y: b.y } });
+  return b;
+}
+function smeltOreBody(b, metal) {
+  const t = MATERIALS[metal];
+  b.mat = metal; b.form = null; b.r = t.r; b.mass = t.mass; b.rest = t.rest; b.fric = t.fric; b.color = t.color;
+  b.smeltT = 0;
+  refreshMatterState(b);
+  flashes.push({ x: b.x, y: b.y, r: 7, life: 0.9 });
+  return b;
+}
+function stepLavaAndSmelt(dt) {
+  const step = Math.max(0.1, Math.min(3, dt || 1));
+  // Smelting: the ore's own temperature, held. The heat that
+  // gets it there arrives by the ordinary rules (conduction
+  // from lava or plasma, friction, a hot world); this pass
+  // only keeps the timer and pays out the metal.
+  for (const b of [...bodies]) {
+    const y = SMELT_RULES.yields[b.mat];
+    if (!y) continue;
+    if (bodyTemp(b) >= SMELT_RULES.temp) { b.smeltT = (b.smeltT || 0) + step; if (b.smeltT >= SMELT_RULES.time) smeltOreBody(b, y); }
+    else b.smeltT = 0;
+  }
+  const lavas = bodies.filter(b => b.mat === "lava");
+  if (!lavas.length) {
+    for (const b of bodies) if (b.burnT) b.burnT = Math.max(0, b.burnT - step);
+    return;
+  }
+  const burning = new Set();
+  for (const L of lavas) {
+    if (!bodies.includes(L)) continue;
+    let flashed = 0;
+    for (const o of [...bodies]) {
+      if (o === L || !bodies.includes(o)) continue;
+      const d = Math.hypot(wrappedBodyDx(L, o), o.y - L.y);
+      if (d > L.r + o.r + 2.5) continue;
+      // The melt bathes what it touches. The SPH pass blends
+      // the temperatures of liquid pairs toward their mean
+      // (SPH_RULES.thermalBlend), and the same blend runs
+      // here between lava and whatever it rests against,
+      // because a convecting melt does not let a contact sit
+      // cold the way the pair loop's resting-skip leaves one.
+      // The blend is what lets a pool share its whole heat
+      // with an ore sitting in it until the ore itself is at
+      // smelt heat, and it warms the rock of a basin toward
+      // the melt instead of draining silently into it. Lava
+      // against lava needs no help: the SPH blend already
+      // mixes the pool.
+      if (o.mat !== "lava" && o.mat !== "water") {
+        const tl = bodyTemp(L), to = bodyTemp(o), tm = (tl + to) / 2, bk = SPH_RULES.thermalBlend * step;
+        if (typeof o.localTemp !== "number") o.localTemp = to;
+        L.localTemp += (tm - tl) * bk; o.localTemp += (tm - to) * bk;
+      }
+      if (o.mat === "water") {
+        if (flashed >= LAVA_RULES.flashPerStep) continue;
+        flashed++;
+        flashWaterUnit(o);
+        L.localTemp = Math.max(ambientTempAt(L.x), bodyTemp(L) - LAVA_RULES.flashHeatLoss);
+        flashes.push({ x: o.x, y: o.y, r: 6, life: 0.7 });
+      } else if (FLAMMABLE_MATS.includes(o.mat)) {
+        burning.add(o);
+        o.burnT = (o.burnT || 0) + step;
+        if (o.burnT >= LAVA_RULES.igniteTime) {
+          bodies = bodies.filter(x => x !== o);
+          const v = makeMacroBody("vapor", o.x, o.y, 0, -0.8);
+          v.localTemp = 150;
+          bodies.push(v);
+          flashes.push({ x: o.x, y: o.y, r: 8, life: 0.9 });
+        }
+      }
+    }
+    // Cooling: under the line, the crust clock runs; back
+    // above it, the melt is whole again and the clock resets.
+    if (bodyTemp(L) < LAVA_RULES.coolTemp) { L.coolT = (L.coolT || 0) + step; if (L.coolT >= LAVA_RULES.coolTime) coolLavaBody(L); }
+    else L.coolT = 0;
+  }
+  // A flammable away from lava lets its temper cool back down.
+  for (const b of bodies) if (b.burnT && !burning.has(b)) b.burnT = Math.max(0, b.burnT - step);
 }
 function updateDunes(floorY) {
   const dunes = bodies.filter(b => b.form === "dune");
@@ -13668,7 +13869,7 @@ function drawMacro() {
     // leaves this disc's edge is the same field its neighbor
     // samples. Sand and soil speckle, rock shows strata bands,
     // wood shows fiber lines, all from the one sampler.
-    if (["sand", "soil", "snow", "rock", "boulder", "wood", "ice"].includes(b.mat)) {
+    if (["sand", "soil", "snow", "rock", "boulder", "wood", "ice", "granite", "quartzite"].includes(b.mat)) {
       const phase = patternPhaseFor(b);
       ctx.fillStyle = b.mat === "snow" || b.mat === "ice" ? "rgba(120,170,220,0.35)" : "rgba(24,16,8,0.4)";
       for (let ox = -b.r + 3; ox < b.r; ox += 6) {
@@ -13679,6 +13880,34 @@ function drawMacro() {
           else if (v < 0.45) continue;
           ctx.beginPath(); ctx.arc(ox, oy, b.mat === "wood" ? 1.1 : 1.4, 0, 6.29); ctx.fill();
         }
+      }
+    }
+    // The ores (v44): metallic flecks in the stone, iron's
+    // rust and gold's glint, sampled in world space like the
+    // speckle so a seam reads continuous across bodies.
+    if (b.mat === "ironore" || b.mat === "goldore") {
+      const phase = patternPhaseFor(b);
+      ctx.fillStyle = b.mat === "goldore" ? "rgba(255,214,90,0.85)" : "rgba(196,110,64,0.8)";
+      for (let ox = -b.r + 3; ox < b.r; ox += 5) {
+        for (let oy = -b.r + 3; oy < b.r; oy += 5) {
+          if (ox * ox + oy * oy > b.r * b.r * 0.75) continue;
+          if (patternValueAt(b.x + ox, b.y + oy, phase) < 0.72) continue;
+          ctx.beginPath(); ctx.arc(ox, oy, 1.3, 0, 6.29); ctx.fill();
+        }
+      }
+    }
+    // Lava (v44): an emissive heart under a crust that
+    // darkens as the melt cools toward stone, so the cooling
+    // is readable on the body before the transform lands.
+    if (b.mat === "lava") {
+      const heat = Math.max(0, Math.min(1, (bodyTemp(b) - 60) / 220));
+      texGlow(b.x, b.y, b.r * (1.6 + heat), "#ff7a2a", 0.28 + heat * 0.4);
+      ctx.fillStyle = "rgba(255,214,120," + (0.25 + heat * 0.55).toFixed(3) + ")";
+      ctx.beginPath(); ctx.arc(0, 0, b.r * (0.35 + heat * 0.3), 0, 6.29); ctx.fill();
+      if (heat < 0.55) {
+        ctx.fillStyle = "rgba(30,16,10," + (0.65 - heat).toFixed(3) + ")";
+        ctx.beginPath(); ctx.arc(-b.r * 0.25, -b.r * 0.2, b.r * 0.3, 0, 6.29); ctx.fill();
+        ctx.beginPath(); ctx.arc(b.r * 0.3, b.r * 0.28, b.r * 0.22, 0, 6.29); ctx.fill();
       }
     }
     // Settled reads denser and darker (addition 2); compacted
@@ -14429,6 +14658,29 @@ function brushPoint(p, rand) {
   const R = brushSize() / 2, a = rnd() * Math.PI * 2, d = R * Math.sqrt(rnd());
   return { x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d };
 }
+/* Species painting (v44): a seed laid from a species tile
+   carries that species' canonical trait vector on the body,
+   exactly as a tree's shed seed carries its parent's, so the
+   germination rules found the named species and no other.
+   A creature spawned from a species tile is built from a
+   deep copy of that species' genome: its own genome, never a
+   shared object with the living member it was copied from. */
+function stampSpeciesSeed(b, speciesId) {
+  const sp = planetPlantSpecies().find(e => e.id === speciesId);
+  if (!sp) return b;
+  b.plantTraits = JSON.parse(JSON.stringify(sp.traits));
+  b.plantSpeciesId = sp.id;
+  b.plantMutated = false;
+  return b;
+}
+function spawnSpeciesCreature(x, speciesId) {
+  const sp = planetCreatureSpecies().find(e => e.id === speciesId);
+  if (!sp) return spawnCreature(x, "A");
+  let genome = sp.legacy ? sp.legacy : legacyFromGen2(sp.gen, genAlea("bankspawn:" + sp.id));
+  genome = JSON.parse(JSON.stringify(genome));
+  if (!genome.gen) genome.gen = JSON.parse(JSON.stringify(sp.gen));
+  return spawnCreature(x, "A", genome);
+}
 function spawnDragAt(p, item, vx, vy, force) {
   if (view === "macro" && macroLockedNow()) return refuseLocked();
   const brushR = parseFloat(ui.brush.value);
@@ -14470,15 +14722,37 @@ function spawnDragAt(p, item, vx, vy, force) {
   } else if (item.type === "creature") {
     // A creature is an entity, not a material body: one per click,
     // never sprayed by dragging. Mostly species A; now and then the
-    // other species wanders in instead.
+    // other species wanders in instead. A species tile (v44)
+    // spawns that species itself, with its own genome.
     if (!force) return;
-    spawnCreature(p.x, Math.random() < 0.3 ? "B" : "A");
+    if (item.creatureSpecies) spawnSpeciesCreature(p.x, item.creatureSpecies);
+    else spawnCreature(p.x, Math.random() < 0.3 ? "B" : "A");
+    if (drag) drag.lastSpawn = p;
+  } else if (item.type === "mud" || item.type === "wetsand") {
+    // The bank's Mud and Wet Sand (v44) are FORMS of a sand
+    // body, the same bodies the soak rules make; painting
+    // lays the form directly, so painted mud and soaked mud
+    // are one thing everywhere matter is read.
+    if (!force && drag && drag.lastSpawn && Math.hypot(p.x - drag.lastSpawn.x, p.y - drag.lastSpawn.y) < MATERIALS.sand.r * 1.7) return;
+    const nb = brushStampCount();
+    for (let i = 0; i < nb; i++) {
+      const bp = brushPoint(p);
+      const b = spawnBody("sand", bp.x, bp.y, vx * 0.25, vy * 0.25);
+      if (b) { if (item.type === "mud") setMudForm(b); else setWetSandForm(b); }
+    }
     if (drag) drag.lastSpawn = p;
   } else {
     const t = MATERIALS[item.type];
     if (!force && drag && drag.lastSpawn && Math.hypot(p.x - drag.lastSpawn.x, p.y - drag.lastSpawn.y) < t.r * 1.7) return;
     const nb = brushStampCount();
-    for (let i = 0; i < nb; i++) { const bp = brushPoint(p); spawnBody(item.type, bp.x, bp.y, vx * 0.25, vy * 0.25); }
+    for (let i = 0; i < nb; i++) {
+      const bp = brushPoint(p);
+      const b = spawnBody(item.type, bp.x, bp.y, vx * 0.25, vy * 0.25);
+      // A species seed (v44) carries its species on the body
+      // itself, the same fields a tree's own shed seeds
+      // carry, so germination founds the named species.
+      if (b && item.seedSpecies) stampSpeciesSeed(b, item.seedSpecies);
+    }
     if (drag) drag.lastSpawn = p;
   }
 }
@@ -14850,6 +15124,118 @@ canvas.addEventListener("dblclick", e => {
   resetCamera("planetary");   // empty space: the camera comes home
 });
 
+/* ---------- Bank variants (v44) ----------
+   A bank family with more than one true state or type opens
+   a variant strip in place when it is selected: a second row
+   under the grid carrying the family's real variants, each
+   one paintable as itself. Variants are data, not recolors:
+   a variant item names a state or type in the matter system
+   (mud is the mud form, granite is granite), and the Fluids
+   family replaces the old Water tile outright, its members
+   reached through the strip. Seed and Creature are living
+   families: their variants are the CURRENT planet's own
+   generated species, read from the species registry and the
+   standing life of the scene, refreshed every render, so
+   changing planets changes the strip. On a world with no
+   species yet the strip says so honestly and the generic
+   tile still paints. */
+let bankExpanded = null;
+function planetPlantSpecies() {
+  const out = new Map();
+  for (const t of trees) {
+    if (!t.speciesId || !t.traits) continue;
+    const e = speciesRegistry[t.speciesId];
+    out.set(t.speciesId, { id: t.speciesId, name: (e && e.name) || t.speciesId, traits: (e && e.traits) || t.traits });
+  }
+  for (const e of Object.values(speciesRegistry)) {
+    if (e.kind === "plant" && e.homePlanetId === currentMacroPlanetId && e.traits && !out.has(e.id))
+      out.set(e.id, { id: e.id, name: e.name, traits: e.traits });
+  }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+function planetCreatureSpecies() {
+  const out = new Map();
+  for (const c of creatures) {
+    const g = c.genome && c.genome.gen;
+    if (g && g.generated && g.speciesId && !out.has(g.speciesId))
+      out.set(g.speciesId, { id: g.speciesId, name: g.genus + " " + g.epithet, gen: g, legacy: c.genome });
+  }
+  for (const e of Object.values(speciesRegistry)) {
+    if (e.kind === "creature" && e.homePlanetId === currentMacroPlanetId && e.genome && !out.has(e.id))
+      out.set(e.id, { id: e.id, name: e.name, gen: e.genome, legacy: null });
+  }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+function seedSpeciesItem(sp) {
+  return { id: "seed:" + sp.id, name: sp.name, cat: "Life", glyph: "Se", color: "#c9a227", kind: "spawn", type: "seed",
+    seedSpecies: sp.id, variantOf: "seed",
+    desc: "Seed of " + sp.name + ", this world's own plant species: the seed body carries its trait vector, and it germinates into that species where its traits fit." };
+}
+function creatureSpeciesItem(sp) {
+  return { id: "creature:" + sp.id, name: sp.name, cat: "Life", glyph: "Cr", color: "#e08a5e", kind: "spawn", type: "creature",
+    creatureSpecies: sp.id, variantOf: "creature",
+    desc: sp.name + ", a creature species this world generated: spawning it brings that species itself, with its own generated genome." };
+}
+function dynamicBankItem(id) {
+  if (typeof id !== "string") return null;
+  if (id.startsWith("seed:")) { const sp = planetPlantSpecies().find(e => e.id === id.slice(5)); return sp ? seedSpeciesItem(sp) : null; }
+  if (id.startsWith("creature:")) { const sp = planetCreatureSpecies().find(e => e.id === id.slice(9)); return sp ? creatureSpeciesItem(sp) : null; }
+  return null;
+}
+function bankItemById(id) {
+  if (!id) return null;
+  return storyBankItems(view).find(i => i.id === id) || (BANK[view] || []).find(i => i.id === id) || dynamicBankItem(id);
+}
+function bankHasVariants(id) {
+  if ((BANK[view] || []).some(i => i.variantOf === id)) return true;
+  return view === "macro" && (id === "seed" || id === "creature");
+}
+function bankVariantItems(familyId) {
+  const items = BANK[view] || [];
+  const fam = items.find(i => i.id === familyId);
+  if (!fam) return [];
+  const out = [];
+  if (fam.kind === "spawn") out.push(fam);
+  for (const i of items) if (i.variantOf === familyId) out.push(i);
+  if (view === "macro" && familyId === "seed") for (const sp of planetPlantSpecies()) out.push(seedSpeciesItem(sp));
+  if (view === "macro" && familyId === "creature") for (const sp of planetCreatureSpecies()) out.push(creatureSpeciesItem(sp));
+  return out;
+}
+function renderBankVariants() {
+  const box = document.getElementById("bankVariants");
+  if (!box) return;
+  const fam = bankExpanded ? (BANK[view] || []).find(i => i.id === bankExpanded) : null;
+  if (!fam) { box.innerHTML = ""; box.hidden = true; return; }
+  const vars = bankVariantItems(bankExpanded);
+  let h = "<div class='bv-head'>" + fam.name + " variants: one family, its true states and types</div><div class='bv-row'>";
+  h += vars.map(bankTileHTML).join("");
+  if (bankExpanded === "seed" && !vars.some(i => i.seedSpecies))
+    h += "<span class='bv-empty'>No plant species on this world yet. The generic seed still plants, and a world grows its own species in time.</span>";
+  if (bankExpanded === "creature" && !vars.some(i => i.creatureSpecies))
+    h += "<span class='bv-empty'>No creature species has been generated on this world yet. The generic creature still spawns.</span>";
+  box.innerHTML = h + "</div>";
+  box.hidden = false;
+}
+/* One selection path for grid tiles and variant tiles alike.
+   A family tile (outside its own strip) opens the strip and,
+   when the family itself is paintable, takes the brush; the
+   bank stays open. Anything else selects and closes, exactly
+   as the bank has always behaved. */
+function selectBankItem(item, fromStrip) {
+  if (!item) return;
+  if (!fromStrip && bankHasVariants(item.id)) {
+    if (item.kind === "spawn") { brush[view] = item.id; bankNoteUsed(view, item.id); updateReadout(); }
+    bankExpanded = bankExpanded === item.id ? null : item.id;
+    renderBank();
+    return;
+  }
+  brush[view] = item.id;
+  bankNoteUsed(view, item.id);
+  bankExpanded = null;
+  updateReadout(); closeBank();
+  showToast(item.kind === "tool" ? item.name + " tool selected" : item.name + " brush selected");
+}
+
 /* ---------- Particle Bank popup ---------- */
 function updateReadout() {
   const item = currentItem();
@@ -14897,7 +15283,10 @@ function renderBank() {
   if (q) items = bankSearch(q, all);   // search ignores the category dropdown and looks everywhere
   else if (cat === "Recents") items = bankRecents().map(id => all.find(i => i.id === id)).filter(Boolean);
   else if (cat === "Favorites") items = all.filter(i => bankFavorites().includes(i.id));
-  else items = all.filter(i => cat === "All" || i.cat === cat);
+  // Category browsing hides the variants (v44): they live in
+  // their family's strip, not the grid. Search, Recents, and
+  // Favorites still surface them as plain tiles.
+  else items = all.filter(i => (cat === "All" || i.cat === cat) && !i.variantOf);
   if (bankSelectionDirty) {
     bankSelectionDirty = false;
     bankFocusItem = items.length ? items[0] : null;
@@ -14910,13 +15299,14 @@ function renderBank() {
   const more = document.getElementById("bankMore");
   if (more) more.hidden = items.length <= shown.length;
   renderBankDetail();
+  renderBankVariants();
 }
 /* The detail line: the focused tile's one-line truth, and
    the quiet text-button that curates Favorites. */
 function renderBankDetail() {
   const box = document.getElementById("bankDetail");
   if (!box) return;
-  const item = bankFocusItem || (storyBankItems(view).find(i => i.id === brush[view]) || null);
+  const item = bankFocusItem || (storyBankItems(view).find(i => i.id === brush[view]) || dynamicBankItem(brush[view]) || null);
   if (!item) { box.innerHTML = ""; return; }
   const fav = bankFavorites().includes(item.id);
   box.innerHTML = "<span class='bd-text'>" + (item.desc || item.name) + "</span>" +
@@ -14924,20 +15314,36 @@ function renderBankDetail() {
   const b = document.getElementById("bankFavBtn");
   if (b) b.addEventListener("click", () => { bankToggleFavorite(view, item.id); renderBank(); });
 }
-function openBank() { buildBankCats(); renderBank(); ui.bankOverlay.classList.add("open"); }
+function openBank() { bankExpanded = null; buildBankCats(); renderBank(); ui.bankOverlay.classList.add("open"); }
 function closeBank() { ui.bankOverlay.classList.remove("open"); }
 ui.bankBtn.addEventListener("click", openBank);
 ui.bankClose.addEventListener("click", closeBank);
-ui.bankCat.addEventListener("change", () => { bankShowCount = BANK_PAGE; bankSelectionDirty = true; renderBank(); });
-ui.bankSearch.addEventListener("input", () => { bankShowCount = BANK_PAGE; bankSelectionDirty = true; renderBank(); });
+ui.bankCat.addEventListener("change", () => { bankShowCount = BANK_PAGE; bankSelectionDirty = true; bankExpanded = null; renderBank(); });
+ui.bankSearch.addEventListener("input", () => { bankShowCount = BANK_PAGE; bankSelectionDirty = true; bankExpanded = null; renderBank(); });
 ui.bankGrid.addEventListener("click", e => {
   const tile = e.target.closest("[data-item]"); if (!tile) return;
-  brush[view] = tile.dataset.item;
-  bankNoteUsed(view, tile.dataset.item);
-  updateReadout(); closeBank();
-  const item = currentItem();
-  showToast(item.kind === "tool" ? item.name + " tool selected" : item.name + " brush selected");
+  selectBankItem(bankItemById(tile.dataset.item), false);
 });
+/* The variant strip (v44): its own click and focus path, one
+   selection function with the grid. */
+(function () {
+  const box = document.getElementById("bankVariants");
+  if (!box || !box.addEventListener) return;
+  box.addEventListener("click", e => {
+    const tile = e.target.closest("[data-item]"); if (!tile) return;
+    selectBankItem(bankItemById(tile.dataset.item), true);
+  });
+  box.addEventListener("mouseover", e => {
+    const tile = e.target.closest ? e.target.closest("[data-item]") : null; if (!tile) return;
+    const it = bankItemById(tile.dataset.item);
+    if (it && it !== bankFocusItem) { bankFocusItem = it; renderBankDetail(); }
+  });
+  box.addEventListener("focusin", e => {
+    const tile = e.target.closest ? e.target.closest("[data-item]") : null; if (!tile) return;
+    const it = bankItemById(tile.dataset.item);
+    if (it && it !== bankFocusItem) { bankFocusItem = it; renderBankDetail(); }
+  });
+})();
 ui.bankOverlay.addEventListener("click", e => { if (e.target === ui.bankOverlay) closeBank(); });
 /* Bank focus and keyboard (v27, GUI-PASS Part 4.8): hovering
    or focusing a tile writes its truth to the detail line;
@@ -22777,6 +23183,10 @@ function ensureCreatureGen(c, natural) {
   registerSpecies({ id: c.genome.gen.speciesId, kind: "creature",
     name: c.genome.gen.genus + " " + c.genome.gen.epithet,
     homePlanetId: currentMacroPlanetId, niche: null,
+    // The genome rides the entry (v44) so the bank's Creature
+    // family can offer this species even after its last living
+    // member is gone from the scene.
+    genome: c.genome.gen,
     summary: genSummary(c.genome.gen) });
   return c;
 }
@@ -22792,7 +23202,7 @@ function ensureSentientGen(c) {
   c.genome.speciesId = c.genome.gen.speciesId;
   registerSpecies({ id: c.genome.gen.speciesId, kind: "creature",
     name: c.genome.gen.genus + " " + c.genome.gen.epithet + " (the dawn kind)",
-    homePlanetId: currentMacroPlanetId, niche: null, summary: genSummary(c.genome.gen) });
+    homePlanetId: currentMacroPlanetId, niche: null, genome: c.genome.gen, summary: genSummary(c.genome.gen) });
   return c;
 }
 function genSummary(g) {
@@ -28103,7 +28513,9 @@ function stepElementDecay(dt) {
    prints its table. Formed entries name the system that
    forms them, so an exemption is a fact, not a shrug. */
 function bankSpawnTypes(v) {
-  return (BANK[v] || []).filter(i => i.kind !== "tool").map(i => i.type);
+  // Family tiles (v44) carry no spawn type of their own:
+  // their variants do. They are not banked matter.
+  return (BANK[v] || []).filter(i => i.kind !== "tool" && i.type).map(i => i.type);
 }
 function bankAudit() {
   const out = {};
@@ -28130,7 +28542,10 @@ function bankAudit() {
     bankSpawnTypes("macro"),
     { snow: "weather (snowfall and blizzards lay it down)", vapor: "evaporation off warm pools",
       leaf: "trees, and creature collapse", meat: "creature collapse", sinew: "creature collapse",
-      fertilizer: "creature waste and the sporecap plant", berry: "the berry-bush plant", fruit: "the glowbloom plant" });
+      fertilizer: "creature waste and the sporecap plant", berry: "the berry-bush plant", fruit: "the glowbloom plant",
+      iron: "smelting iron ore held at heat", gold: "smelting gold ore held at heat",
+      mud: "soil or wet sand drinking water; also the Soil family's Mud tile, a sand body in the mud form",
+      wetsand: "sand drinking a drop; also the Sand family's Wet Sand tile, a sand body in the wet form" });
   out.cellular = mk(
     ["cellplant", "cellprotein", "celltoxin", "cellspawn"].concat(ORGANELLES.map(o => "org:" + o.id)),
     bankSpawnTypes("cellular").concat(ORGANELLES.map(o => "org:" + o.id)),
@@ -28183,6 +28598,11 @@ const REACTION_TABLE = [
   { a: "fused rock", b: "impact", when: "impact above fractureSpeed", result: "fractures into 2 to 3 rocks", kind: "impact" },
   { a: "water pool", b: "hard landing", when: "impact above splashSpeed at volume above the pool cap", result: "the pool splashes apart into drops", kind: "impact" },
   { a: "water", b: "oil", when: "contact, any duration", result: "nothing: the two liquids are immiscible and stratify in the SPH pass", kind: "none" },
+  { a: "lava", b: "water", when: "contact", result: "the water flashes to vapor and the lava sheds heat", kind: "flash" },
+  { a: "lava", b: "wood, log, leaf, oil", when: "contact for igniteTime", result: "the flammable ignites and burns away to vapor", kind: "ignite" },
+  { a: "lava", b: "cold", when: "local temp below coolTemp for coolTime", result: "the lava crusts over into stone (rock)", kind: "timer" },
+  { a: "ironore", b: "heat", when: "local temp at or above smeltTemp for smeltTime", result: "iron", kind: "smelt" },
+  { a: "goldore", b: "heat", when: "local temp at or above smeltTemp for smeltTime", result: "gold", kind: "smelt" },
   { a: "soil pile", b: "overburden", when: "rest under pressure past the ground rules", result: "the pile consolidates into deposited ground", kind: "ground" },
   { a: "water", b: "heat", when: "pool volume at least 3 under a Sol of 55 or more", result: "evaporation into vapor, never below volume 2", kind: "timer" }
 ];
@@ -28639,6 +29059,18 @@ for (const k of Object.keys(QPRODUCTS)) visRegister("quantum-product:" + k, "a b
 for (const hp of HIDDEN_PARTICLES) visRegister("hidden:" + hp.id, "a hidden-particle sprite in its own color with an emissive core, visible only in the sitting that unlocked it", "sprite");
 for (const sym of Object.keys(ATOMS)) visRegister("element:" + sym, "an HD element sprite tinted with its CPK color, symbol lettered at Molecular zoom", "sprite");
 for (const k of Object.keys(MATERIALS)) visRegister("material:" + k, "a textured body baked from its material ramp, with its state channel (wet, frozen, settled, compacted) drawn over the base", "sprite");
+// The v44 stone family and fluids get their own specific
+// treatments in place of the generic material line: granite
+// and quartzite read through the connected speckle field in
+// their own tones, the ores carry metallic flecks, the metals
+// read as dense bright discs, and lava is emissive.
+visRegister("material:granite", "a warm grey disc under the connected speckle field, denser and darker flecked than plain rock, with no strata banding", "sprite");
+visRegister("material:quartzite", "a pale glassy disc under the connected speckle field, light-toned with a faint sheen highlight", "sprite");
+visRegister("material:ironore", "a rust-banded stone disc carrying orange metallic flecks sampled in world space, so a seam reads continuous across bodies", "sprite");
+visRegister("material:goldore", "a pale stone disc carrying bright gold flecks sampled in world space, glinting where the seam runs rich", "sprite");
+visRegister("material:iron", "a dark steel disc with a hard specular highlight, the densest read of the worked metals", "sprite");
+visRegister("material:gold", "a bright gold disc with a warm specular highlight, small and dense", "sprite");
+visRegister("material:lava", "a molten disc with an emissive orange heart feeding the light grid, its crust darkening in patches as its own temperature falls toward the stone it becomes", "sprite");
 for (const o of ORGANELLES) visRegister("organelle:" + o.id, "an organelle glyph placed positionally on the membrane in the Creator and drawn on the living cell at its placed angle", "sprite");
 visRegister("cellform:chain-link", "a membrane bridge between linked cells: a soft band in the pair's shared hue swelling with the swim, drawn under the bodies", "sprite");
 visRegister("cellform:bacterium-rod", "a small capsule in its trait tint, turning slowly on the currents", "sprite");
@@ -31030,6 +31462,7 @@ const SOUND_RECIPES = {
   "fusion": soundRecipe("pluck", 2, 6, .75, {}, { notes: [0, 4] }),
   "fracture": soundRecipe("noise", 2, 8, .7, { bitCrush: .8, sustain: .02, decay: .08, release: .08 }, {}),
   "splash": soundRecipe("noise", 2, 8, .55, { filter: 700, sustain: .05, decay: .12, release: .12 }, {}),
+  "lava": soundRecipe("noise", 2, 6, .6, { filter: 300, sustain: .25, decay: .3, release: .3, noise: .4 }, {}),
   "lightning": soundRecipe("noise", 2, 6, .9, { bitCrush: .5, sustain: .05, decay: .3, release: .3 }, {}),
   "qp-tunneling": soundRecipe("pluck", 2, 6, .7, { shape: 0, pitchJump: 300, pitchJumpTime: .08, modulation: .6 }, { deg: 2 }),
   "qp-virtualpair": soundRecipe("pluck", 2, 6, .65, { shape: 0, sustain: .02, decay: .06, release: .06 }, { notes: [0, 1] }),
@@ -31862,6 +32295,12 @@ const SOUND_REGISTRY = {};
   SOUND_REGISTRY["music:factory"] = { music: "planetary" };
   SOUND_REGISTRY["musiclayer:tension"] = { layer: "tension" };
   SOUND_REGISTRY["musiclayer:wonder"] = { layer: "wonder" };
+  /* v44: lava carries a sound of its own, a low bubbling
+     noise, fired when a body of it crusts over into stone.
+     Materials are not part of the sound audit's enumeration
+     (they never were); this entry exists so the event key
+     resolves to a real recipe instead of silence. */
+  SOUND_REGISTRY["material:lava"] = R("lava");
 })();
 function soundAudit() {
   const types = [];
@@ -32304,11 +32743,13 @@ function lensActiveFamily(v) {
 function macroFilterKind(b) {
   if (!b) return null;
   switch (b.mat) {
-    case "water": case "oil": return "water";
+    case "water": case "oil": case "lava": return "water";
     case "log": case "wood": case "leaf": case "seed": case "fruit": case "berry": return "vegetation";
     case "meat": case "sinew": return "creatures";
     case "sand": case "soil": case "rock": case "boulder": case "snow": case "ice":
-    case "metal": case "rubber": case "fertilizer": return "terrain";
+    case "metal": case "rubber": case "fertilizer":
+    case "granite": case "quartzite": case "ironore": case "goldore":
+    case "iron": case "gold": return "terrain";
     case "vapor": return "weather";
   }
   return null;
@@ -33361,7 +33802,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.42.0-world1",
+    version: "1.43.0-bank1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -33394,5 +33835,19 @@ if (typeof module !== "undefined" && module.exports) {
     scaleSliderValue, scaleDetentGate, scaleWalkBand, applyScalePosition, jumpScaleToView,
     cardMeter, cardChips, cardVerdict, cardShell, relVerdict, planetCardHTML,
     CREATURE_CARD_PROPS, borderCellPoint, spawnDragAt, depositIndexAt, renderPlanetInfo
+  });
+}
+
+/* ----- v44: bank variants, the Fluids family, lava and
+   smelting, species expansions. Test surface. ----- */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = Object.assign(module.exports || {}, {
+    LAVA_RULES, SMELT_RULES, FLAMMABLE_MATS, stepLavaAndSmelt, flashWaterUnit,
+    coolLavaBody, smeltOreBody, setWetSandForm, setMudForm, damageBody, matterStateFor,
+    bankVariantItems, bankHasVariants, selectBankItem, renderBankVariants, renderBank, openBank,
+    planetPlantSpecies, planetCreatureSpecies, seedSpeciesItem, creatureSpeciesItem,
+    dynamicBankItem, bankItemById, stampSpeciesSeed, spawnSpeciesCreature,
+    getBankExpanded: () => bankExpanded,
+    setBankExpandedForTest: (id) => { bankExpanded = id; }
   });
 }
