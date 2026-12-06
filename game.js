@@ -1903,6 +1903,14 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // notables catalogued as their own findings.
              keystoneFusion: 0, keystoneAntimatter: 0, keystoneQuantum: 0,
              entangledPairs: 0, tunnelLeaks: 0, isotopesCatalogued: 0,
+             // Bio Keystones (v58): one counter per bio
+             // keystone catalogued, nanite treatments
+             // delivered, fossils unearthed by the Dig,
+             // species returned from extinction, species
+             // engineered into a niche, and strain findings
+             // catalogued.
+             keystoneNanotech: 0, keystoneGenetic: 0, naniteCures: 0,
+             fossilsUnearthed: 0, deextinctions: 0, speciesEngineered: 0, strainsCatalogued: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -4926,6 +4934,16 @@ function killCreature(c, cause) {
   if (creatures.length === 1 && c.genome)
     lastExtinctSpeciesIds = [c.genome.speciesId || (c.genome.gen && c.genome.gen.speciesId)].filter(Boolean);
   creatures.splice(i, 1);
+  // A species' own last death (v58): when no living member
+  // of this creature's line remains on the world, the line
+  // is extinct here even if other species live on. The
+  // extinction record is written and its fossil signature
+  // enters the strata where it died.
+  if (c.genome && c.genome.gen && c.genome.gen.speciesId) {
+    const sid = c.genome.gen.speciesId;
+    const anyLeft = creatures.some(o => o && o.kind !== "sentient" && o.genome && o.genome.gen && o.genome.gen.speciesId === sid);
+    if (!anyLeft) recordExtinction(currentMacroPlanetId, c);
+  }
   const remains = collapseParts(c);
   for (const r of remains) {
     const rb = spawnBody(r.mat, r.x, r.y, r.vx, r.vy);
@@ -6254,7 +6272,7 @@ function stepLife(dt) {
         const env = treeEnv(tr, bodies);
         if (env.fert) env.fert.nutri = Math.max(0, (env.fert.nutri || 0) - dt * 0.0012);
         growTree(tr, weather.deepFreeze ? 0 : dt * solFactor("growth", getSol()) *
-          climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x) * (tr.traits ? tr.traits.growthRate : 1), env);
+          climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x) * (tr.traits ? tr.traits.growthRate : 1) * soilGrowthFactor(), env);
       }
       continue;
     }
@@ -6274,7 +6292,7 @@ function stepLife(dt) {
       // trait scales the step here, at the call site, so the
       // pure growTree keeps its long-standing timing.
       growTree(tr, weather.deepFreeze ? 0 : dt * solFactor("growth", getSol()) *
-        climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x) * (tr.traits ? tr.traits.growthRate : 1), env);
+        climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x) * (tr.traits ? tr.traits.growthRate : 1) * soilGrowthFactor(), env);
     }
   }
   bodies = bodies.filter(b => b.mat !== "fertilizer" || (b.nutri || 0) > 0);
@@ -6857,7 +6875,7 @@ function stepSentients(dt) {
     const breathState = breathTick(c, dt);
     if (c.food <= 0 || c.water <= 0) c.health -= 0.05 * dt;
     else if (c.food > 50 && c.water > 50 && c.sickT <= 0) c.health = Math.min(100, c.health + 0.02 * dt);
-    if (c.health <= 0 || c.ageSec > (c.genome.lifespan || 480)) { deaths.push(c); continue; }
+    if (c.health <= 0 || c.ageSec > sentientLifespanFor(c)) { deaths.push(c); continue; }
     c.y = groundY(c.x) - c.r;
     // Possession (v22): a possessed sentient is driven by the
     // player; its needs drained above still tick.
@@ -8038,6 +8056,18 @@ function settleCivRevolution(civ) {
   maybeDiscovery(civ);
   stepPlanetPandemic(civ.homePlanetId, false, true);
   for (const col of civ.colonies) stepPlanetPandemic(col.planetId, false, true);
+  // Nanite medicine (v58): a holder of Nanotechnology
+  // answers a pandemic still burning on its worlds at the
+  // same settlement: the outbreak ends by treatment, and
+  // the record says so. A civ without the keystone settles
+  // exactly as it always has.
+  if (hasKeystone(civ, "nanotech")) {
+    naniteTreatPandemic(civ, civ.homePlanetId);
+    for (const col of civ.colonies) naniteTreatPandemic(civ, col.planetId);
+  }
+  // Self-repairing hulls (v58): the same settlement mends
+  // the holder's wear at the named rate.
+  stepNanotechRepair(civ);
   // The tech bank settles with the year (v18): a civ set to
   // auto-manage works its own bank here, one step or upgrade.
   autoManageTech(civ);
@@ -9663,7 +9693,13 @@ const BADGES = [
   { id: "citywright", name: "Citywright", desc: "Citycraft at 40 or beyond: a people whose blueprint bank, tech, and streets all agree with each other." },
   { id: "skyline", name: "First Skyline", desc: "A Governor laid one of the bank's own blueprints on a colony world and the colony raised it whole: a skyline from a plan." },
   { id: "monopolist", name: "Monopolist", desc: "Held a sole-source good through a full settlement while it priced at monopoly: the only source in the known worlds, and the bank knew it." },
-  { id: "first-exporter", name: "First Exporter", desc: "Completed a civilization's first goods haul: its own goods, sold across the dark to a buyer who lacked them." }
+  { id: "first-exporter", name: "First Exporter", desc: "Completed a civilization's first goods haul: its own goods, sold across the dark to a buyer who lacked them." },
+  // Bio Keystones (v58): two badges earned by acts, not by
+  // holding a keystone: the strain catalogue, and a treated
+  // survival. Their server catalog entries ride the
+  // Consolidation push, like the Trade Bank's did.
+  { id: "xenobiologist", name: "Xenobiologist", desc: "Catalogued three strain findings: a people who read living lineages the way others read stone." },
+  { id: "immune-lineage", name: "Immune Lineage", desc: "Its world survived a pandemic ended by nanite medicine: the fever broke by treatment, and the line carries the memory." }
 ];
 const BADGE_BY_ID = {};
 for (const b of BADGES) BADGE_BY_ID[b.id] = b;
@@ -13013,7 +13049,13 @@ function freshStackLedger(p) {
     // the world, and who catalogued it, if anyone has.
     notables: { compounds: {}, elements: {}, phenomena: {}, strains: {} },
     invasives: [], lastInvasive: null,
-    pandemic: null, pandemicHistory: [], pandemicStepRev: -1 };
+    pandemic: null, pandemicHistory: [], pandemicStepRev: -1,
+    // Bio Keystones (v58): the world's extinction records,
+    // one per species that has died out here, keyed by
+    // speciesId. Written at the death; read by the Dig's
+    // unearthing, by de-extinction, and by the Genetic
+    // Mastery lineage count.
+    extinctSpecies: {} };
 }
 /* The ledger of a world, created from its baselines on first
    ask. The bacteria and virus channels are written by the
@@ -15096,6 +15138,11 @@ function findingsTerms(civ) {
       else if (Object.prototype.hasOwnProperty.call(FINDING_CAPS, k)) out[k] += v;
     }
   }
+  // Nanotechnology (v58): a holder's self-assembling
+  // industry reads as a production term of its own, inside
+  // the same cap as every finding's, so the settlement and
+  // the civ card agree on the number.
+  if (hasKeystone(civ, "nanotech")) out.production += NANO_RULES.production;
   for (const k of Object.keys(FINDING_CAPS)) out[k] = Math.min(FINDING_CAPS[k], out[k]);
   out.diseaseResist = Math.min(0.75, 1 - resistKeep);
   out.compliance = Math.max(-3, Math.min(3, out.compliance));
@@ -15138,7 +15185,14 @@ const KEYSTONE_DEFS = {
   // ride the Consolidation push like the Trade Bank's did.
   fusion: { id: "fusion", name: "Fusion" },
   antimatter: { id: "antimatter", name: "Antimatter" },
-  quantum: { id: "quantum", name: "Quantum Computing" }
+  quantum: { id: "quantum", name: "Quantum Computing" },
+  // Bio Keystones (v58): the second keystone epic, on the
+  // same pattern. No badges ride these two either: the
+  // Xenobiologist and Immune Lineage badges are earned by
+  // acts (cataloguing strains; a treated survival), never
+  // by the holding itself.
+  nanotech: { id: "nanotech", name: "Nanotechnology" },
+  genetic: { id: "genetic", name: "Genetic Mastery" }
 };
 /* The fission notables: uranium or plutonium standing in a
    world's Atomic census (the v37 element book), or a
@@ -15258,7 +15312,351 @@ function quantumNotableFor(civ) {
   }
   return null;
 }
-const KEYSTONE_SOURCES = { nuclear: fissionNotableFor, fusion: fusionNotableFor, antimatter: antimatterNotableFor, quantum: quantumNotableFor };
+const KEYSTONE_SOURCES = { nuclear: fissionNotableFor, fusion: fusionNotableFor, antimatter: antimatterNotableFor, quantum: quantumNotableFor,
+  nanotech: nanoNotableFor, genetic: geneticNotableFor };
+/* ----- Bio Keystones (v58) -----
+   The second keystone epic, on the v38/v57 discipline:
+   hasKeystone stays the single gating predicate, each
+   prerequisite is built from shipped systems and stated
+   exactly here and in the README, and every effect is a
+   named term an existing system reads.
+   NANOTECHNOLOGY: a seasoned glucose notable (compound
+   C6H12O6, "The sugar of life") on a world the civ holds.
+   Glucose is the self-assembling compound of the shipped
+   library, stated exactly: it is the largest structured
+   molecule the Molecular view closes (24 atoms, one bonded
+   component), the only compound whose formation the game
+   stages as an event (the First Bond vignette peaks on it:
+   "the ring closes"), and a molecule that folds itself
+   into a ring out of its own chain. A civilization that
+   has catalogued matter that assembles itself can build
+   machines that do the same. Effects: a production term
+   read by findingsTerms, self-repairing hulls (battle and
+   design wear mends at NANO_RULES.repairPerSettlement per
+   settlement while held), and nanite medicine, which ends
+   an active pandemic on a held world by treatment through
+   the v37 pandemic machinery.
+   GENETIC MASTERY: GENETIC_RULES.lineagesNeeded (3)
+   catalogued lineages standing at once: distinct strain
+   findings the civ holds (the v38 strains), PLUS one per
+   distinct species whose fossil record the civ's worlds
+   have unearthed (Part 4: a read genome is a catalogued
+   lineage, so a world rich in catalogued fossils feeds
+   this prerequisite directly). Effects: engineered
+   species seeded through the Creature Synthesis rules
+   into a vacant niche, gated by the food-web law exactly
+   as the vacancy author is, and a population lifespan
+   term: sentient lifespans on the civ's worlds lengthen
+   by GENETIC_RULES.lifespanFactor, read by the aging
+   machinery in stepSentients. Genetic Mastery also opens
+   de-extinction (Part 3). */
+const NANO_RULES = { compound: "C6H12O6", production: 0.10, repairPerSettlement: 0.10 };
+const GENETIC_RULES = { lineagesNeeded: 3, lifespanFactor: 1.5 };
+const FOSSIL_RULES = { volumePerExtinction: 8, unearthShare: 0.05 };
+const XENOBIOLOGIST_RULES = { strainsNeeded: 3 };
+/* The standing nanotech notable: seasoned glucose on a
+   held world, the fission discipline exactly (an entry
+   the civ itself already catalogued as a standard finding
+   still counts: the knowledge is the same knowledge). */
+function nanoNotableFor(civ) {
+  if (!civ) return null;
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  for (const pid of held) {
+    if (!findWorld(pid)) continue;
+    const L = stackLedger(pid), rev = currentRev(pid);
+    const e = ((L.notables || {}).compounds || {})[NANO_RULES.compound];
+    if (e && e.firstRev < rev && (!e.foundBy || e.foundBy === civ.id))
+      return { planetId: pid, kind: "compounds", id: NANO_RULES.compound, entry: e };
+  }
+  return null;
+}
+/* The extinction records of a world (v58): one per
+   species that has died out there, written at the death
+   itself by recordExtinction. The genome rides the
+   record, so the line can be read back whole. */
+function extinctionRecordsOf(planetId) {
+  const L = stackLedger(planetId);
+  if (!L.extinctSpecies) L.extinctSpecies = {};
+  return L.extinctSpecies;
+}
+/* The lineage count Genetic Mastery reads: strain
+   findings held, plus one per distinct unearthed fossil
+   species on the civ's worlds. Stated in the header
+   above; the fossil half is Part 4's feed into Part 2. */
+function geneticLineageCount(civ) {
+  if (!civ) return 0;
+  let n = 0;
+  for (const f of civ.findings || []) if (f && f.kind === "strain" && !f.cured) n++;
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  const seen = new Set();
+  for (const pid of held) {
+    if (!findWorld(pid)) continue;
+    const recs = extinctionRecordsOf(pid);
+    for (const sid of Object.keys(recs))
+      if (recs[sid] && recs[sid].unearthed && !seen.has(sid)) { seen.add(sid); n++; }
+  }
+  return n;
+}
+/* The standing genetic notable: with the lineage count
+   standing, the keystone is offered from the civ's own
+   strain catalogue when it has one (the ledger entry is
+   already its own finding, so nothing is consumed), or
+   from the fossil record itself when the count stands on
+   fossils alone. */
+function geneticNotableFor(civ) {
+  if (!civ) return null;
+  if (geneticLineageCount(civ) < GENETIC_RULES.lineagesNeeded) return null;
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  for (const f of civ.findings || []) {
+    if (!f || f.kind !== "strain" || f.cured) continue;
+    const e = ((stackLedger(f.planetId).notables || {}).strains || {})[f.id];
+    if (e) return { planetId: f.planetId, kind: "strains", id: f.id, entry: e };
+  }
+  for (const pid of held) {
+    if (!findWorld(pid)) continue;
+    const recs = extinctionRecordsOf(pid);
+    for (const sid of Object.keys(recs)) {
+      const r = recs[sid];
+      if (r && r.unearthed)
+        return { planetId: pid, kind: "fossils", id: r.name,
+          entry: { count: Object.keys(recs).filter(k => recs[k].unearthed).length, name: r.name } };
+    }
+  }
+  return null;
+}
+/* Self-repairing hulls (v58): while a civ holds
+   Nanotechnology, the wear on its rolled designs and its
+   factory designs mends at the named rate each
+   settlement. The wear itself is v38's and v47's: battle
+   wear and design wear, the same number makeShip reads.
+   Returns the total wear mended, so the mend is
+   measurable. */
+function stepNanotechRepair(civ) {
+  if (!civ || civ.extinct || !hasKeystone(civ, "nanotech")) return 0;
+  let repaired = 0;
+  const mend = (d) => {
+    if (d && (d.wear || 0) > 0) {
+      const w = Math.min(d.wear, NANO_RULES.repairPerSettlement);
+      d.wear = Math.round((d.wear - w) * 1000) / 1000;
+      repaired += w;
+    }
+  };
+  if (civ.designs && civ.designs.classes)
+    for (const cls of Object.keys(civ.designs.classes)) mend(civ.designs.classes[cls]);
+  if (civ.factory && Array.isArray(civ.factory.designs))
+    for (const d of civ.factory.designs) mend(d);
+  return Math.round(repaired * 1000) / 1000;
+}
+/* Nanite medicine (v58): a held medicine-class response
+   that ends an active pandemic on a world the civ holds,
+   through the v37 machinery itself: endPandemic records
+   the ending as treated, and the survivors earn their
+   Hard-Won Immunity and Plague Survivor honors there
+   exactly as they do for any ending. The treated line
+   additionally earns every living holder of the world
+   the Immune Lineage badge. */
+function naniteTreatPandemic(civ, planetId) {
+  if (!civ || civ.extinct || !hasKeystone(civ, "nanotech")) return null;
+  const held = civ.homePlanetId === planetId || (civ.colonies || []).some(c => c.planetId === planetId);
+  if (!held) return null;
+  const P = pandemicOf(planetId);
+  if (!P) return null;
+  endPandemic(planetId, "treated");
+  life.naniteCures++;
+  soundEvent("event:nanite-cure");
+  for (const holder of civs) {
+    if (!holder || holder.extinct) continue;
+    if (holder.homePlanetId === planetId || (holder.colonies || []).some(c => c.planetId === planetId))
+      awardBadge(holder, "immune-lineage");
+  }
+  persistCivs();
+  return P;
+}
+/* The lifespan a sentient of the live world actually
+   gets (v58): its genome's span, lengthened by the
+   Genetic Mastery factor while the world's civilization
+   holds the keystone. stepSentients reads this one
+   helper, so the sheet, the card, and the death check
+   never disagree. */
+function sentientLifespanFor(c) {
+  const base = (c && c.genome && c.genome.lifespan) || 480;
+  const civ = civForPlanet(currentMacroPlanetId);
+  return civ && hasKeystone(civ, "genetic") ? base * GENETIC_RULES.lifespanFactor : base;
+}
+/* Engineered niches (v58): a holder of Genetic Mastery
+   may seed a designed species, built under the Creature
+   Synthesis rules (validateBuild judges the body), into
+   a vacant niche on a world it holds. The food-web law
+   gates the seeding exactly as it gates the vacancy
+   author: speciesCanEstablish decides, and its refusal
+   is the answer. The return is staged on the world's own
+   live ground, like every arrival. */
+function seedEngineeredSpecies(civ, planetId, gen) {
+  if (!civ || civ.extinct || !hasKeystone(civ, "genetic"))
+    return { ok: false, reason: "The civilization does not hold Genetic Mastery." };
+  if (civ.homePlanetId !== planetId && !(civ.colonies || []).some(c => c.planetId === planetId))
+    return { ok: false, reason: "The civilization does not hold this world." };
+  if (planetId !== currentMacroPlanetId)
+    return { ok: false, reason: "An engineered species is seeded on the world's own ground: open that world first." };
+  if (!gen) return { ok: false, reason: "No design was offered." };
+  const v = validateBuild(gen);
+  if (!v.ok) return { ok: false, reason: "The design fails Creature Synthesis validation: " + (v.violations[0] || "unnamed flaw") };
+  const est = speciesCanEstablish(v.sheet, foodWebOf());
+  if (!est.ok) return { ok: false, reason: "The food web refuses it: " + est.reason, refusedByLaw: true };
+  gen.engineered = true;
+  const legacy = legacyFromGen2(gen, genAlea("legacy:" + gen.speciesId));
+  legacy.gen = gen;
+  const c = spawnCreature(Math.random() < 0.5 ? 36 : Math.max(40, macroWorldW() - 36),
+    v.sheet.digestion.diet === "carnivore" ? "B" : "A", legacy);
+  if (!c) return { ok: false, reason: "The world is at its creature limit." };
+  const reg = speciesRegistry[gen.speciesId];
+  if (reg) { reg.engineered = true; reg.authoredBy = civ.name; persistSpeciesRegistry(); }
+  life.speciesEngineered++;
+  drakeEvent(civ.name + " seeds an engineered species on " + worldName(planetId) + ": " +
+    (gen.genus || "") + " " + (gen.epithet || "") + ", written by its own Genetic Mastery and admitted by the food web.", true);
+  persistCivs();
+  return { ok: true, creature: c, speciesId: gen.speciesId };
+}
+/* Extinction writes its record (v58): called from
+   killCreature at the moment a species' last living
+   member dies on the live world. The record keeps the
+   genome whole, the niche it held, and the ground it
+   died on; its signature enters the strata there as a
+   fossil fraction (Part 4). Quiet bookkeeping: the
+   extinction itself already has its lines elsewhere. */
+function recordExtinction(planetId, c) {
+  const gen = c && c.genome && c.genome.gen;
+  if (!gen || !gen.speciesId) return null;
+  const recs = extinctionRecordsOf(planetId);
+  const rec = { speciesId: gen.speciesId, name: gen.genus && gen.epithet ? gen.genus + " " + gen.epithet : gen.speciesId,
+    gen: JSON.parse(JSON.stringify(gen)), niche: c.niche || null, x: c.x,
+    rev: currentRev(planetId), unearthed: false, returned: false, returnedRev: null,
+    competition: null, lastRefusal: null };
+  recs[gen.speciesId] = rec;
+  addFossilToGround(c.x, FOSSIL_RULES.volumePerExtinction);
+  persistStacks();
+  return rec;
+}
+/* A complete genetic record (v58), from either of its
+   two honest sources: the species registry, which keeps
+   the genome of every registered species of the world
+   even after its last member is gone, or an unearthed
+   fossil record on the world itself. */
+function completeGeneticRecord(planetId, speciesId) {
+  const reg = speciesRegistry[speciesId];
+  if (reg && reg.genome && reg.genome.speciesId === speciesId && reg.homePlanetId === planetId)
+    return { ok: true, source: "registry", gen: reg.genome };
+  const rec = extinctionRecordsOf(planetId)[speciesId];
+  if (rec && rec.unearthed && rec.gen) return { ok: true, source: "fossil", gen: rec.gen };
+  return { ok: false };
+}
+/* De-extinction (v58): Genetic Mastery held, an extinct
+   species, and a complete genetic record. The species
+   returns through the generator from its recorded
+   genome, the same speciesId lineage, marked returned,
+   and the establishment law places it: if a successor
+   has filled the niche, the food web decides whether the
+   return stands, and the record names what happened. */
+function deExtinctSpecies(civ, planetId, speciesId) {
+  if (!civ || civ.extinct || !hasKeystone(civ, "genetic"))
+    return { ok: false, reason: "The civilization does not hold Genetic Mastery." };
+  if (civ.homePlanetId !== planetId && !(civ.colonies || []).some(c => c.planetId === planetId))
+    return { ok: false, reason: "The civilization does not hold this world." };
+  const rec = extinctionRecordsOf(planetId)[speciesId];
+  if (!rec) return { ok: false, reason: "No extinction record for that species stands on this world." };
+  if (rec.returned) return { ok: false, reason: rec.name + " has already been returned from this record." };
+  if (planetId !== currentMacroPlanetId)
+    return { ok: false, reason: "The return is staged on the world's own ground: open that world first." };
+  const whole = completeGeneticRecord(planetId, speciesId);
+  if (!whole.ok) {
+    rec.lastRefusal = "the genetic record is not whole";
+    persistStacks();
+    return { ok: false, reason: "The genetic record is not whole: neither the species registry nor an unearthed fossil carries the full genome. Dig its fossil from the strata where it died." };
+  }
+  const gen = JSON.parse(JSON.stringify(whole.gen));
+  const sheet = sheetFromGen(gen);
+  const est = speciesCanEstablish(sheet, foodWebOf());
+  if (!est.ok) {
+    rec.lastRefusal = est.reason;
+    rec.competition = "the food web refused the return: " + est.reason;
+    persistStacks();
+    return { ok: false, reason: "The food web refuses the return: " + est.reason, refusedByLaw: true, competition: rec.competition };
+  }
+  const successor = rec.niche ? creatures.find(c => c && c.kind !== "sentient" && c.niche === rec.niche) : null;
+  const legacy = legacyFromGen2(gen, genAlea("legacy:" + speciesId));
+  legacy.gen = gen;
+  const x = Math.max(30, Math.min(macroWorldW() - 30, rec.x || 60));
+  const c = spawnCreature(x, sheet.diet === "plants" ? "A" : "B", legacy);
+  if (!c) return { ok: false, reason: "The world is at its creature limit." };
+  rec.returned = true;
+  rec.returnedRev = currentRev(planetId);
+  rec.competition = successor
+    ? "returned into the " + rec.niche + " niche, now held by " +
+      (successor.genome && successor.genome.gen ? (successor.genome.gen.genus + " " + successor.genome.gen.epithet) : "a successor species") +
+      "; the food web admitted the return"
+    : "returned into a vacant niche";
+  const reg = speciesRegistry[speciesId];
+  if (reg) { reg.returned = true; persistSpeciesRegistry(); }
+  life.deextinctions++;
+  soundEvent("event:deextinction");
+  drakeEvent(rec.name + " returns on " + worldName(planetId) + ": rebuilt from its recorded genome by " + civ.name +
+    "'s Genetic Mastery, " + rec.competition + ".", true);
+  persistStacks();
+  persistCivs();
+  return { ok: true, creature: c, speciesId, competition: rec.competition };
+}
+/* ----- Soil chemistry (v58) -----
+   What a world catalogues changes what its ground
+   grows. The named set: findings whose shipped identity
+   is soil-relevant, each carrying a fertility term (read
+   by groundFertilityAt beside the rotted matter) and a
+   growth term (read by the tree growth step, where the
+   growthRate trait expresses). Ammonia feeds nitrogen to
+   the ground; glucose feeds the soil web; limestone
+   sweetens; sulfuric acid sours; the Panacea bloom and
+   the Hardy strain work the living ground. Only findings
+   catalogued ON that world count: the chemistry is the
+   world's own catalogue, read where the world stands. */
+const SOIL_CHEMISTRY = {
+  "compound:NH3": { fertility: 0.15, growth: 1.08 },
+  "compound:C6H12O6": { fertility: 0.10, growth: 1.05 },
+  "compound:CaCO3": { fertility: 0.08, growth: 1.03 },
+  "compound:H2SO4": { fertility: -0.12, growth: 0.94 },
+  "strain:photosynthetic-bloom": { fertility: 0.10, growth: 1.06 },
+  "strain:hardy-lineage": { fertility: 0.06, growth: 1.04 }
+};
+const SOIL_CHEMISTRY_CAPS = { fertilityMin: -0.25, fertilityMax: 0.35, growthMin: 0.85, growthMax: 1.25 };
+function soilChemistryOf(planetId) {
+  const out = { fertility: 0, growth: 1, sources: [] };
+  for (const civ of civs) {
+    if (!civ || civ.extinct || !Array.isArray(civ.findings)) continue;
+    for (const f of civ.findings) {
+      if (!f || f.cured || f.planetId !== planetId) continue;
+      const term = SOIL_CHEMISTRY[f.kind + ":" + f.id];
+      if (!term) continue;
+      out.fertility += term.fertility;
+      out.growth *= term.growth;
+      out.sources.push(f.name);
+    }
+  }
+  out.fertility = Math.max(SOIL_CHEMISTRY_CAPS.fertilityMin, Math.min(SOIL_CHEMISTRY_CAPS.fertilityMax, out.fertility));
+  out.growth = Math.max(SOIL_CHEMISTRY_CAPS.growthMin, Math.min(SOIL_CHEMISTRY_CAPS.growthMax, out.growth));
+  return out;
+}
+/* The growth factor the tree step reads for the live
+   world: exactly 1 on a world whose catalogue holds no
+   soil chemistry, so uncatalogued ground grows as it
+   always has. */
+function soilGrowthFactor() { return soilChemistryOf(currentMacroPlanetId).growth; }
+/* The chemistry state in plain words, for the planet
+   card's ground reading. */
+function soilChemistryWords(planetId) {
+  const sc = soilChemistryOf(planetId);
+  if (!sc.sources.length) return "Unwritten: no catalogued finding has yet changed this ground.";
+  const head = sc.fertility > 0.005 ? "Enriched by its catalogue" : sc.fertility < -0.005 ? "Soured by its catalogue" : "Written by its catalogue, and balanced";
+  return head + ": fertility " + (sc.fertility >= 0 ? "+" : "") + Math.round(sc.fertility * 100) +
+    "%, growth x" + (Math.round(sc.growth * 100) / 100) + ". Written by: " + sc.sources.join(", ") + ".";
+}
 /* Antimatter arms (v57): the war tier above nuclear. A civ
    is antimatter-armed at war tier 2 or beyond while it
    holds the keystone; its factors stand above the nuclear
@@ -15375,6 +15773,8 @@ function catalogueKeystone(civ, id) {
   if (id === "fusion") life.keystoneFusion++;
   else if (id === "antimatter") life.keystoneAntimatter++;
   else if (id === "quantum") life.keystoneQuantum++;
+  else if (id === "nanotech") life.keystoneNanotech++;
+  else if (id === "genetic") life.keystoneGenetic++;
   drakeEvent(civ.name + " stands on the edge of the atom and does not step back: the keystone " + def.name +
     " is catalogued on " + worldName(src.planetId) + ", from " + (entry ? entry.name : src.id) +
     ". Whole families of making open to them now.", true);
@@ -15474,6 +15874,15 @@ function catalogueNotable(civ, planetId, kindPlural, id) {
   if (!Array.isArray(civ.findings)) civ.findings = [];
   civ.findings.push(finding);
   if (kind === "isotope") life.isotopesCatalogued++;
+  // Strains (v58): every strain catalogued counts toward
+  // the tandem record, and the third strain finding a civ
+  // holds earns it the Xenobiologist badge: a people who
+  // read living lineages the way others read stone.
+  if (kind === "strain") {
+    life.strainsCatalogued++;
+    const heldStrains = civ.findings.filter(f => f && f.kind === "strain").length;
+    if (heldStrains >= XENOBIOLOGIST_RULES.strainsNeeded) awardBadge(civ, "xenobiologist");
+  }
   drakeEvent(civ.name + " catalogues a finding on " + worldName(planetId) + ": " + finding.name +
     " (" + findingEffectText(finding) + ")" + (finding.preColonial ? ". It was present before colonization." : "."), true);
   if (kind === "element") {
@@ -15514,7 +15923,9 @@ function maybeDiscovery(civ) {
   // quantum computing. Each is offered the roll only while
   // its own prerequisite stands; a failed roll falls
   // through to the next, and then to the standard catalogue.
-  for (const kid of ["fusion", "antimatter", "quantum"]) {
+  // Bio Keystones (v58) extend the same order after the
+  // physics three: nanotechnology, then genetic mastery.
+  for (const kid of ["fusion", "antimatter", "quantum", "nanotech", "genetic"]) {
     if (hasKeystone(civ, kid)) continue;
     const ks = KEYSTONE_SOURCES[kid](civ);
     if (ks && drakeRng() < discoveryChance(civ, ks.entry)) return catalogueKeystone(civ, kid);
@@ -15618,7 +16029,9 @@ function endPandemic(planetId, how) {
   if (!Array.isArray(L.pandemicHistory)) L.pandemicHistory = [];
   L.pandemicHistory.push({ name: P.name, endedRev: currentRev(planetId), preColonial: !!P.preColonial, how: how || "duration" });
   drakeEvent(P.name + " burns out on " + worldName(planetId) +
-    (how === "recovery" ? ": the medium reads clean again." : ": its course is run."), true);
+    (how === "recovery" ? ": the medium reads clean again."
+      : how === "treated" ? ": the nanites answer, and the fever breaks by treatment."
+      : ": its course is run."), true);
   // The aftermath: every living civilization holding this
   // world lived through it. The badge is permanent under
   // the usual rules; the immunity is a finding like any
@@ -19674,7 +20087,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.56.0-physics1",
+    version: "1.57.0-bio1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -20975,6 +21388,14 @@ function rawServerCounters() {
     keystoneQuantum: life.keystoneQuantum,
     entangledPairs: life.entangledPairs, tunnelLeaks: life.tunnelLeaks,
     isotopesCatalogued: life.isotopesCatalogued,
+    // Bio Keystones v58 counters (additive keys, same
+    // whitelist pattern; the server catalog entries for
+    // the Xenobiologist and Immune Lineage badges ride
+    // the Consolidation push)
+    keystoneNanotech: life.keystoneNanotech, keystoneGenetic: life.keystoneGenetic,
+    naniteCures: life.naniteCures, fossilsUnearthed: life.fossilsUnearthed,
+    deextinctions: life.deextinctions, speciesEngineered: life.speciesEngineered,
+    strainsCatalogued: life.strainsCatalogued,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -31432,7 +31853,11 @@ function planetCardHTML(p, isMoon) {
       // clock currently keeps on it. A low-tilt world reads
       // its seasons plainly weak; the card says so.
       statPair("Axial tilt", Math.round(seasonStrengthOf(p) * 100) + "%") +
-      statPair("Season", seasonNameAt(seasonTNow()) + ", strength " + Math.round(seasonStrengthOf(p) * 100) + "%"),
+      statPair("Season", seasonNameAt(seasonTNow()) + ", strength " + Math.round(seasonStrengthOf(p) * 100) + "%") +
+      // The soil chemistry line (v58): what the world's
+      // own catalogue has written into its ground, in
+      // plain words, beside the water and magma ledgers.
+      statPair("Soil chemistry", soilChemistryWords(p.id)),
     extra: "<div class='ms'><button type='button' class='feat-btn' data-bank-world='" + p.id + "'>Save to Bank</button></div>"
   });
 }
@@ -36525,10 +36950,14 @@ function groundDepositAt(x) { return depositAt(x); }
    mixtures existed carry no record and read as the pure
    material they were saved as. The ash share joined in
    v51: eruptions rain volcanic ash over the ground, and
-   the strata remember it like anything else that settles. */
-const MIXTURE_KEYS = ["soil", "sand", "mud", "rock", "organic", "ash"];
+   the strata remember it like anything else that settles.
+   The fossil share joined in v58: when a species goes
+   extinct on a world, its signature settles into the
+   ground where it lived, and the strata remember the
+   lost kind the same way. */
+const MIXTURE_KEYS = ["soil", "sand", "mud", "rock", "organic", "ash", "fossil"];
 function layerMixture(layer) {
-  const out = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0, ash: 0 };
+  const out = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0, ash: 0, fossil: 0 };
   if (!layer) return out;
   if (layer.mix) {
     let sum = 0;
@@ -36542,7 +36971,7 @@ function layerMixture(layer) {
    its materials' own colors (sand pale, mud dark, rock
    grey), with the organic fraction deepening the blend
    toward rotted earth. */
-const MIXTURE_COLORS = { soil: "#6d4c2f", sand: "#e0c084", mud: "#4f3a22", rock: "#7d8794", organic: "#2e2015", ash: "#b5aea2" };
+const MIXTURE_COLORS = { soil: "#6d4c2f", sand: "#e0c084", mud: "#4f3a22", rock: "#7d8794", organic: "#2e2015", ash: "#b5aea2", fossil: "#cfc4a5" };
 function hexRgb(hex) {
   return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
 }
@@ -36563,7 +36992,7 @@ function depositColor(layer) {
    is, rotted plant matter worked into the ground. */
 function depositComposition(layer) {
   const mix = layerMixture(layer);
-  const names = { soil: "soil", sand: "sand", mud: "mud", rock: "rock rubble", ash: "volcanic ash" };
+  const names = { soil: "soil", sand: "sand", mud: "mud", rock: "rock rubble", ash: "volcanic ash", fossil: "fossil traces" };
   const parts = MIXTURE_KEYS.filter(k => k !== "organic" && mix[k] >= 0.12)
     .sort((a, b) => mix[b] - mix[a])
     .map(k => (mix[k] >= 0.6 ? "mostly " : mix[k] >= 0.35 ? "" : "some ") + names[k]);
@@ -36581,7 +37010,11 @@ function depositComposition(layer) {
 function groundFertilityAt(x) {
   const layers = depositLayersAt(x);
   if (!layers.length) return 0;
-  return layerMixture(layers[layers.length - 1]).organic;
+  // Soil chemistry (v58): the world's catalogued findings
+  // lean on the reading beside the rotted matter itself.
+  // A world with no soil-relevant catalogue reads exactly
+  // its organic fraction, as it always has.
+  return clamp01(layerMixture(layers[layers.length - 1]).organic + soilChemistryOf(currentMacroPlanetId).fertility);
 }
 /* Rotted matter joins the ground at a column: blended
    into the top layer's mixture when strata stand there,
@@ -36630,6 +37063,32 @@ function addAshToGround(x, volUnits) {
   }
   if (!terrain.pendingAsh) terrain.pendingAsh = {};
   terrain.pendingAsh[idx] = (terrain.pendingAsh[idx] || 0) + volUnits;
+  return volUnits;
+}
+/* Fossil traces join the ground the same way (v58): when
+   a species goes extinct on a world, its signature is
+   blended into the top layer's mixture at the column
+   where it died, or held as a pending credit the next
+   conversion at that column folds into its layer. The
+   deposit composition names the share in plain words,
+   and the Dig can unearth the record it stands for. */
+function addFossilToGround(x, volUnits) {
+  if (!(volUnits > 0)) return 0;
+  const idx = depositIndexAt(x);
+  if (!terrain.deposits) terrain.deposits = {};
+  const layers = terrain.deposits[idx];
+  if (layers && layers.length) {
+    const top = layers[layers.length - 1];
+    const mix = layerMixture(top);
+    const base = Math.max(1, top.depth / GROUND_RULES.pxPerVolume);
+    const total = base + volUnits;
+    for (const k of MIXTURE_KEYS) mix[k] = (mix[k] * base) / total;
+    mix.fossil = (mix.fossil * base + volUnits) / total;
+    top.mix = mix;
+    return volUnits;
+  }
+  if (!terrain.pendingFossil) terrain.pendingFossil = {};
+  terrain.pendingFossil[idx] = (terrain.pendingFossil[idx] || 0) + volUnits;
   return volUnits;
 }
 function addDeposit(idx, mat, depth, mix) {
@@ -36708,15 +37167,18 @@ function convertPileToGround(seedBody) {
   // phase-4 matter that reached the ground earlier).
   let laid = 0;
   for (const [i, d] of deltas) {
-    const mix = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0, ash: 0 };
+    const mix = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0, ash: 0, fossil: 0 };
     const pend = (terrain.pendingOrganic && terrain.pendingOrganic[i]) || 0;
     const pendAsh = (terrain.pendingAsh && terrain.pendingAsh[i]) || 0;
-    const tot = vol + organicVol + pend + pendAsh;
+    const pendFossil = (terrain.pendingFossil && terrain.pendingFossil[i]) || 0;
+    const tot = vol + organicVol + pend + pendAsh + pendFossil;
     for (const k of ["soil", "sand", "mud", "rock"]) mix[k] = (byMat[k] || 0) / tot;
     mix.organic = (organicVol + pend) / tot;
     mix.ash = pendAsh / tot;
+    mix.fossil = pendFossil / tot;
     if (pend) delete terrain.pendingOrganic[i];
     if (pendAsh) delete terrain.pendingAsh[i];
+    if (pendFossil) delete terrain.pendingFossil[i];
     addDeposit(i, mat, d, mix); laid += d;
   }
   const gone = new Set([...buried, ...rotted]);
@@ -36725,7 +37187,7 @@ function convertPileToGround(seedBody) {
   persistMacroScene(currentMacroPlanetId);
   flashes.push({ x: cx, y: groundY(cx) - 4, r: 12, life: 1 });
   return { mat, volume: vol, rise, laid, count: buried.length, x: cx,
-           mix: layerMixture({ mat, mix: (() => { const m = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0, ash: 0 };
+           mix: layerMixture({ mat, mix: (() => { const m = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0, ash: 0, fossil: 0 };
              const tot = vol + organicVol; for (const k of ["soil", "sand", "mud", "rock"]) m[k] = (byMat[k] || 0) / Math.max(1, tot);
              m.organic = organicVol / Math.max(1, tot); return m; })() }) };
 }
@@ -36843,7 +37305,7 @@ function digStrataAt(x, opts) {
   const exitX = opts.exitX != null ? opts.exitX : x;
   const spoilX = Math.abs(x - entranceX) <= Math.abs(x - exitX) ? entranceX : exitX;
   let budget = DIG_RULES.cutPerCall, cut = 0, mat = null, mix = null;
-  const cutMix = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0, ash: 0 };
+  const cutMix = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0, ash: 0, fossil: 0 };
   for (let k = -reach; k <= reach && budget > 0; k++) {
     const i = ((ci + k) % n + n) % n;
     const layers = terrain.deposits[i];
@@ -36878,10 +37340,37 @@ function digStrataAt(x, opts) {
   }
   // Organic cuttings do not spawn as bodies: rotted matter
   // in the spoil is simply part of the ground again.
+  // Fossil records (v58): a cut whose strata carry a real
+  // fossil share can unearth the genetic record of a
+  // species that died on this world: the record nearest
+  // the cut, still buried, comes up whole. This is one
+  // honest source of the complete record de-extinction
+  // needs, and an unearthed record counts as a catalogued
+  // lineage toward Genetic Mastery.
+  let fossilRecord = null;
+  if (cutMix.fossil / Math.max(0.001, cut) >= FOSSIL_RULES.unearthShare) {
+    const recs = extinctionRecordsOf(currentMacroPlanetId);
+    let best = null;
+    for (const sid of Object.keys(recs)) {
+      const r = recs[sid];
+      if (!r || r.unearthed || r.returned) continue;
+      const d = Math.abs((r.x || 0) - x);
+      if (!best || d < best.d) best = { r, d };
+    }
+    if (best) {
+      best.r.unearthed = true;
+      fossilRecord = { speciesId: best.r.speciesId, name: best.r.name };
+      life.fossilsUnearthed++;
+      soundEvent("event:fossil-unearthed");
+      drakeEvent("The Dig unearths a fossil record on " + worldName(currentMacroPlanetId) + ": " +
+        best.r.name + ", a species this world lost, its genome read whole from the stone.", true);
+      persistStacks();
+    }
+  }
   terrain.climateT = -1;
   persistMacroScene(currentMacroPlanetId);
   flashes.push({ x: spoilX, y: gy - 8, r: 10, life: 0.8 });
-  return { cut, consumed, spoilCount, spoilX, mat, mix, materialized };
+  return { cut, consumed, spoilCount, spoilX, mat, mix, materialized, fossilRecord };
 }
 /* The Dig tool's hand: a press opens the tunnel (the
    entrance), a drag extends it (the exit moves with the
@@ -37651,6 +38140,8 @@ visRegister("phenomenon-fire:wildfire", "a wildfire front in the vegetation: fla
 visRegister("magma:chamber", "a magma chamber under the strata: counted in the planet's magma table, its pressure read against the cap above it, its vent marked by heat shimmer over the ground when it nears its line", "fx");
 visRegister("hydro:cavern-pool", "subsurface water gathered in a void under permeable ground, counted in the planet's water table", "fx");
 visRegister("hydro:depth-haze", "a deep pool's stored volume drawn as blue haze darkening with depth under a skin of real particles", "sprite");
+visRegister("deposit:fossil", "fossil traces in the strata: pale flecks of a lost kind worked into the layer's blend, lightening the band where the species died, named in the deposit's composition in plain words", "fx");
+visRegister("ship:nanite-sheen", "a nanotech holder's hulls under repair: the worn plating knits visibly between settlements, scarred sections smoothing toward whole at the named rate", "fx");
 for (const d of QP_DEFS) visRegister("phenomenon-qp:" + d.id, "its quantum signature: " + (PHENOMENA_ART[d.id] ? "the PHENOMENA_ART glyph and pulse for " + d.id : "a named flash and caption at firing"), "fx");
 for (const p of PHENOMENA) visRegister("phenomenon-weather:" + p.id, "its weather signature in the sky and on the ground: " + p.name + " owns a full-screen treatment (cloud, precipitation, wind, or whiteout) plus its event line", "fx");
 visRegister("phenomenon-space:anomaly-electrostatic", "a crackling violet anomaly ring scrubbed by the cursor, with instrument-failure flashes on pass-through", "fx");
@@ -37661,7 +38152,8 @@ for (const k of Object.keys(SHIP_KINDS)) visRegister("shipkind:" + k, "a baked s
 const VIS_EVENT_TYPES = ["combine", "annihilation", "electron-capture", "moon-capture", "seed-absorb", "fusion", "fracture",
   "splash", "creature-birth", "creature-death", "cell-division", "cell-lysis", "cell-infection", "germination", "dawn", "planet-founding", "civ-founding",
   "colonization", "conquest", "rogue", "sovereignty", "extinction", "lightning-strike", "anomaly-pass", "comet-impact",
-  "celebration", "tech-bank", "badge-award", "pirate-fall", "robbery", "interception", "military-draft", "peaceful-proposal", "barter", "geyser", "eruption", "wildfire", "endosymbiosis"];
+  "celebration", "tech-bank", "badge-award", "pirate-fall", "robbery", "interception", "military-draft", "peaceful-proposal", "barter", "geyser", "eruption", "wildfire", "endosymbiosis",
+  "nanite-cure", "fossil-unearthed", "deextinction"];
 const VIS_EVENT_FX = {
   "combine": "a binding flash and a chime-less pop of light at the join", "annihilation": "a white annihilation flash and a photon pair",
   "electron-capture": "the electron spirals in with a gold flash as hydrogen forms", "moon-capture": "a capture flash on the planet's rim and the moon's own orbit ring drawn in",
@@ -37693,7 +38185,10 @@ const VIS_EVENT_FX = {
   "geyser": "a geyser eruption: a column of water bursting from the ground at the pressurized cavern's mouth, spray thrown wide and falling back as rain over the basin",
   "eruption": "the vent tears open in a white-orange flash, lava fountains and flows under a rising ash column, and the ground at the vent stands visibly taller when the fire settles",
   "wildfire": "a wall of flame fronts through the standing vegetation: burning crowns flare orange and shed embers downwind, the smoke leans with the wind, and the ground behind the front lies blackened under drifting ash",
-  "endosymbiosis": "a warm pulse of light inside the cell as the swallowed bacterium is kept instead of digested, settling into the membrane as a small bright organelle that daughters will inherit"
+  "endosymbiosis": "a warm pulse of light inside the cell as the swallowed bacterium is kept instead of digested, settling into the membrane as a small bright organelle that daughters will inherit",
+  "nanite-cure": "a silver shimmer sweeping the world's surface as the nanites answer: the fever breaks, and the pandemic's hold dissolves in a fine bright mist",
+  "fossil-unearthed": "the dig's spoil runs pale at one column: fossil flecks surface in the cuttings, and the lost kind's record comes up whole from the stone",
+  "deextinction": "a returned kind steps onto ground its line last touched in another age: the generator's light at the world's edge, and the old name spoken again in the event line"
 };
 for (const e of VIS_EVENT_TYPES) visRegister("event:" + e, VIS_EVENT_FX[e] || "a named event line and a flash at the site", "fx");
 /* No exemptions stand at this build: every enumerated
@@ -40186,6 +40681,9 @@ const SOUND_RECIPES = {
   "sonar": soundRecipe("pluck", 1, 14, .5, { shape: 0, sustain: .02, decay: .18, release: .22, slide: 6 }, { deg: 5 }),
   "proto-tool": soundRecipe("noise", 1, 9, .5, { filter: 1400, sustain: .03, decay: .07, release: .07, noise: .4 }, { deg: 2 }),
   "endosymbiosis": soundRecipe("pluck", 2, 5, .8, { shape: 0, sustain: .06, decay: .2, release: .3 }, { notes: [0, 4] }),
+  "nanite-cure": soundRecipe("pluck", 2, 5, .7, { shape: 5, bitCrush: .2, sustain: .04, decay: .15, release: .2 }, { notes: [0, 4, 7] }),
+  "fossil-unearthed": soundRecipe("noise", 1, 8, .5, { filter: 900, sustain: .03, decay: .09, release: .09, noise: .5 }, { deg: 2 }),
+  "deextinction": soundRecipe("pluck", 3, 3, .85, { shape: 0, sustain: .1, decay: .3, release: .4 }, { notes: [0, 2, 4, 7] }),
   "eruption": soundRecipe("noise", 4, 1, 1, { filter: 240, attack: .2, sustain: .8, decay: .7, release: .9, noise: .85, modulation: .2, pitchJump: 90, pitchJumpTime: .3 }, {}),
   "lava": soundRecipe("noise", 2, 6, .6, { filter: 300, sustain: .25, decay: .3, release: .3, noise: .4 }, {}),
   "lightning": soundRecipe("noise", 2, 6, .9, { bitCrush: .5, sustain: .05, decay: .3, release: .3 }, {}),
@@ -40995,7 +41493,8 @@ const SOUND_REGISTRY = {};
     "pirate-fall": R("pirate-fall"), "robbery": R("robbery"), "interception": R("interception"),
     "military-draft": R("draft"), "peaceful-proposal": R("proposal"), "barter": R("barter"),
     "geyser": R("geyser"), "eruption": R("eruption"), "wildfire": R("wildfire"),
-    "endosymbiosis": R("endosymbiosis")
+    "endosymbiosis": R("endosymbiosis"),
+    "nanite-cure": R("nanite-cure"), "fossil-unearthed": R("fossil-unearthed"), "deextinction": R("deextinction")
   };
   for (const t of VIS_EVENT_TYPES) SOUND_REGISTRY["event:" + t] = eventMap[t] || SIL("No sound mapping was authored for this event type.");
   for (const q of QP_DEFS) SOUND_REGISTRY["phenomenon-qp:" + q.id] = R("qp-" + q.id);
@@ -42617,7 +43116,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.56.0-physics1",
+    version: "1.57.0-bio1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -44596,4 +45095,26 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.isoExpectedLeak = isoExpectedLeak;
   module.exports.fieldExciteAt = fieldExciteAt;
   module.exports.getTunnelFx = () => tunnelFx;
+  // Bio Keystones (v58)
+  module.exports.NANO_RULES = NANO_RULES;
+  module.exports.GENETIC_RULES = GENETIC_RULES;
+  module.exports.FOSSIL_RULES = FOSSIL_RULES;
+  module.exports.XENOBIOLOGIST_RULES = XENOBIOLOGIST_RULES;
+  module.exports.SOIL_CHEMISTRY = SOIL_CHEMISTRY;
+  module.exports.SOIL_CHEMISTRY_CAPS = SOIL_CHEMISTRY_CAPS;
+  module.exports.nanoNotableFor = nanoNotableFor;
+  module.exports.geneticNotableFor = geneticNotableFor;
+  module.exports.geneticLineageCount = geneticLineageCount;
+  module.exports.stepNanotechRepair = stepNanotechRepair;
+  module.exports.naniteTreatPandemic = naniteTreatPandemic;
+  module.exports.sentientLifespanFor = sentientLifespanFor;
+  module.exports.seedEngineeredSpecies = seedEngineeredSpecies;
+  module.exports.deExtinctSpecies = deExtinctSpecies;
+  module.exports.completeGeneticRecord = completeGeneticRecord;
+  module.exports.extinctionRecordsOf = extinctionRecordsOf;
+  module.exports.recordExtinction = recordExtinction;
+  module.exports.addFossilToGround = addFossilToGround;
+  module.exports.soilChemistryOf = soilChemistryOf;
+  module.exports.soilChemistryWords = soilChemistryWords;
+  module.exports.soilGrowthFactor = soilGrowthFactor;
 }
