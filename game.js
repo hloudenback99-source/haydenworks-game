@@ -1,6 +1,6 @@
 "use strict";
 /* HWGame - secret particle physics sandbox. Sandbox Game Mode v2.
-   Three views in one sandbox: Atomic, Molecular, Macro. Each view
+   Three views in one sandbox: Atomic, Molecular, Regional. Each view
    keeps its own scene (particles/atoms/bodies are stored per view and
    restored on switch back, so flipping views never loses your work).
    Auth: shared Supabase project fafowzslfscgtahqokpu (same HaydenWorks
@@ -300,7 +300,7 @@ function detectMolecules(atomList, bondList) {
   return out;
 }
 
-/* ---------- Macro view data ---------- */
+/* ---------- Regional view data ---------- */
 const MATERIALS = {
   sand:   { name: "Sand",       glyph: "Sa", color: "#e0c084", r: 5,  mass: 0.6, rest: 0.05, fric: 0.55, gscale: 1 },
   water:  { name: "Water Drop", glyph: "~",  color: "#3fa7ff", r: 7,  mass: 0.8, rest: 0.35, fric: 0.08, gscale: 1 },
@@ -370,7 +370,7 @@ function macroFloorHit(b, floorY) {
   return impact;
 }
 
-/* ---------- Macro Combine: material states (v4) ----------
+/* ---------- Regional Combine: material states (v4) ----------
    Every macro body carries a state layer on top of its base material:
    volume (how many original bodies it holds), form (null, "pool",
    "dune", "wet", "mud", "fused"), cohesion, and reaction timers.
@@ -1379,7 +1379,7 @@ BANK.molecular = buildMolecularBank();
 /* Recents and Favorites, kept per view in one local record. */
 const BANK_STORE_KEY = "hwgame_bank_v1";
 /* Gust is a tool, not a particle (v31, item P): it used to ride
-   in the Macro and Cellular banks as a selectable item. It now
+   in the Regional and Cellular banks as a selectable item. It now
    lives only in the Tool dropdown and its dispatch. A saved
    favorite or recent that still names a removed bank entry is
    dropped quietly on load, here at the store's one door. */
@@ -1463,7 +1463,7 @@ window.addEventListener("resize", resize);
 const ui = {};
 ["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal","modeTag","toolReadout","worldMoreBtn","qualitySel","manualSel","captionMirror","srViewSummary","battlePanel","battleTitle","battleInfluence","battlePressBtn","battleWithdrawBtn","battleStatus","enterSurfaceBtn","planetOpenSel","ecoScoreLine","ecoWarnFlag","ecoWarnings","ecoCard","grpView","grpItem","grpTool","grpClear","grpGravity","grpTemp","grpSol","grpTimescale","grpBrush","grpWorldMore","grpTrails","grpLabels","grpCamera","grpQuality","stripWorld","openFarm","grpPlanet","macroPlanetSel","toolSel","brushCatSel","atmosSel","grpBrushCat","grpAtmos","soundVol","soundVolVal","soundMute","soundMusicVol","soundMusicVolVal","grpSound"].forEach(id => ui[id] = document.getElementById(id));
 
-/* ---------- True camera + the Macro Plane (v15) ----------
+/* ---------- True camera + the Regional Plane (v15) ----------
    The zoom ladder switches SCALE (which view you are in); the
    camera is a separate, honest zoom INSIDE a view: a per-view
    scale from CAM_MIN to CAM_MAX, remembered per view for the
@@ -1475,7 +1475,7 @@ const ui = {};
    tools, terrain brushes, anomaly scrubbing, comet swatting,
    planet selection, and seed placement all land where the
    player actually points, at any magnification.
-   Macro is the special case: its world is a PLANE, wider than
+   Regional is the special case: its world is a PLANE, wider than
    the stage (macroWorldW), and the camera there is a viewport:
    horizontally it is positioned by macroScrollX (the plane
    loops, world x wraps modulo the world width), vertically it
@@ -1598,7 +1598,7 @@ function camEffFocus(v) {
 /* The macro plane's scroll: world px at the viewport's left
    edge. Rides the macro scene like the terrain does. */
 let macroScrollX = 0;
-/* Macro's vertical pan (v20): drag navigation moves the plane
+/* Regional's vertical pan (v20): drag navigation moves the plane
    sideways through macroScrollX itself, and gives the viewport
    a modest vertical offset of its own, clamped hard. */
 let macroPanY = 0, macroPanVelX = 0, macroPanVelY = 0;
@@ -1613,7 +1613,7 @@ function wrapWorldX(x) {
   if (!(ww > 0)) return x;
   return ((x % ww) + ww) % ww;
 }
-/* Screen (stage) point to world point, per view. Macro returns
+/* Screen (stage) point to world point, per view. Regional returns
    an UNWRAPPED plane x (callers wrap when they need to); the
    y of every view zooms around the stage center. */
 function screenToWorld(p, v) {
@@ -1631,7 +1631,7 @@ function worldToScreen(p, v) {
   return { x: W / 2 + (p.x - f.x) * s, y: H / 2 + (p.y - f.y) * s };
 }
 /* Set a view's camera scale, keeping the world point under the
-   anchor screen point (default: screen center) fixed. In Macro
+   anchor screen point (default: screen center) fixed. In Regional
    the anchor is honored horizontally by moving the scroll. */
 function setCamScale(v, scale, anchorScreen) {
   const c = camOf(v);
@@ -1689,7 +1689,7 @@ function updateCamUI() {
   syncPlaneSlider();
 }
 /* The plane strip state (v24): the bottom slider is retired.
-   Macro's plane scroll now lives in the console's overview
+   Regional's plane scroll now lives in the console's overview
    zone as a side-elevation strip whose viewport window the
    player drags (drag equals swipe, per the law). This function
    keeps the old contract in data form: it clamps the scroll and
@@ -1830,7 +1830,7 @@ function freshStats() {
 /* ---------- Journey / achievements ---------- */
 /* The first 22 milestones are the canonical v1 set (ids and order match
    the server catalog). Later sets (v2 Sandbox Game Mode, v3 Story, v4
-   Macro Combine) are appended with new ids only, originals untouched;
+   Regional Combine) are appended with new ids only, originals untouched;
    they unlock locally now and sync once the server catalog gains them
    (follow-up push, see README). */
 const MILESTONES = [
@@ -1860,30 +1860,30 @@ const MILESTONES = [
   // Sandbox Game Mode v2 additions (appended ids)
   [3,"first-molecule","First Molecule","Build your first bonded molecule in Molecular view",100],
   [4,"water-maker","Water Maker","Build a water molecule (H2O) in Molecular view",100],
-  [5,"demolition","Demolition","Break 10 ice or wood bodies in Macro view",100],
+  [5,"demolition","Demolition","Break 10 ice or wood bodies in Regional view",100],
   [6,"architect","Architect","Build 10 molecules in Molecular view",100],
-  [6,"triple-threat","Triple Threat","Play in all three views: Atomic, Molecular, and Macro",100],
+  [6,"triple-threat","Triple Threat","Play in all three views: Atomic, Molecular, and Regional",100],
   // Story mode additions (appended ids, client-side until the server catalog gains them)
   [1,"awakening","Awakening","Begin Story mode in the void",100],
   [2,"first-matter","First Matter","Story: build a Proton, a Neutron, and Hydrogen",100],
   [3,"first-atom","First Atom","Story: hold a stable atom together for 3 seconds",100],
   [4,"first-molecules","First Molecules","Story: build H2O and CO2",100],
-  [6,"first-world","First World","Story: shape a first world in Macro view",100],
-  // Macro Combine v4 additions (appended ids, client-side until the server catalog gains them)
-  [3,"make-waves","Make Waves","Splash a combined water pool apart on a hard landing in Macro view",100],
-  [4,"wet-sand","Wet Sand","Soak a sand grain into wet sand in Macro view",100],
-  [5,"dune-builder","Dune Builder","Grow a sand dune of 10 or more grains in Macro view",100],
-  [5,"rock-solid","Rock Solid","Fuse two rocks with a hard impact or strong heat in Macro view",100],
-  [6,"break-it-down","Break It Down","Break apart 10 combined things in Macro view: splashes, dune breaks, and fractures",100],
+  [6,"first-world","First World","Story: shape a first world in Regional view",100],
+  // Regional Combine v4 additions (appended ids, client-side until the server catalog gains them)
+  [3,"make-waves","Make Waves","Splash a combined water pool apart on a hard landing in Regional view",100],
+  [4,"wet-sand","Wet Sand","Soak a sand grain into wet sand in Regional view",100],
+  [5,"dune-builder","Dune Builder","Grow a sand dune of 10 or more grains in Regional view",100],
+  [5,"rock-solid","Rock Solid","Fuse two rocks with a hard impact or strong heat in Regional view",100],
+  [6,"break-it-down","Break It Down","Break apart 10 combined things in Regional view: splashes, dune breaks, and fractures",100],
   // Zoom Ladder + Planetary v5 additions (appended ids, client-side until the server catalog gains them)
   [4,"world-builder","World Builder","Create a second planet in Planetary view",100],
   [5,"terraform","Terraform","Push any planet property to 90 percent or more in Planetary view",100],
   [6,"system-of-five","System of Five","Grow your system to five planets",100],
   // First Life v6 additions (appended ids, client-side until the server catalog gains them)
-  [3,"green-thumb","Green Thumb","Grow 3 trees to maturity in Macro view",100],
-  [4,"first-born","First Born","A creature is born in Macro view",100],
+  [3,"green-thumb","Green Thumb","Grow 3 trees to maturity in Regional view",100],
+  [4,"first-born","First Born","A creature is born in Regional view",100],
   [5,"first-shelter","First Shelter","Raise a shelter of logs: two walls and a roof",100],
-  [5,"circle-of-life","Circle of Life","Have 6 creatures alive at once in Macro view",100],
+  [5,"circle-of-life","Circle of Life","Have 6 creatures alive at once in Regional view",100],
   [6,"anomaly","The Anomaly","Story: witness the anomaly give rise to an autonomous mind",100],
   [6,"extinction-event","Extinction Event","Witness a creature population die out completely",100],
   // Chain of Life v7 additions (appended ids, client-side until the server catalog gains them)
@@ -1891,19 +1891,19 @@ const MILESTONES = [
   [5,"full-chain","Full Chain","Fill all six niches of the Chain of Life at the same time",100],
   [6,"world-whole","World Whole","Story: zoom out and see your world as one planet",100],
   // Fruits of Life v8 additions (appended ids, client-side until the server catalog gains them)
-  [3,"first-mutation","First Mutation","A seed mutates into a new kind of plant in Macro view",100],
+  [3,"first-mutation","First Mutation","A seed mutates into a new kind of plant in Regional view",100],
   [4,"fruit-bearer","Fruit Bearer","A berry bush fills the first niche of the Fruits of Life",100],
   [5,"full-garden","Full Garden","Fill all six niches of the Fruits of Life at the same time",100],
   [6,"fruit-of-life","Fruit of Life","Grow the luminous bloom that bears the Fruit of Life",100],
   // Sol + Weather Phenomena v9 additions (appended ids, client-side until the server catalog gains them)
-  [3,"first-cloud","First Cloud","Raise vapor off warm water into the first cloud in Macro view",100],
-  [4,"first-rain","First Rain","Feel the first rain fall in Macro view",100],
-  [5,"storm-witness","Storm Witness","Witness a thunderstorm, lightning storm, tornado, or hurricane in Macro view",100],
-  [6,"deep-freeze","Deep Freeze","Witness a blizzard scour the world in Macro view",100],
+  [3,"first-cloud","First Cloud","Raise vapor off warm water into the first cloud in Regional view",100],
+  [4,"first-rain","First Rain","Feel the first rain fall in Regional view",100],
+  [5,"storm-witness","Storm Witness","Witness a thunderstorm, lightning storm, tornado, or hurricane in Regional view",100],
+  [6,"deep-freeze","Deep Freeze","Witness a blizzard scour the world in Regional view",100],
   // Terrain, Climate, Pattern Weather + Achievement Weather v10 additions (appended ids, client-side until the server catalog gains them)
-  [4,"high-ground","High Ground","Raise the land ten times, or stand something above 60 meters in Macro view",100],
-  [5,"three-climates","Three Climates","Hold three different climates in one Macro world at once",100],
-  [6,"world-marks-it","World Marks It","An achievement moves the sky: celebration weather breaks over Macro view",100],
+  [4,"high-ground","High Ground","Raise the land ten times, or stand something above 60 meters in Regional view",100],
+  [5,"three-climates","Three Climates","Hold three different climates in one Regional world at once",100],
+  [6,"world-marks-it","World Marks It","An achievement moves the sky: celebration weather breaks over Regional view",100],
   // Quantum Phenomena v11 additions (appended ids, client-side until the server catalog gains them)
   [4,"tunnel-runner","Tunnel Runner","Witness a particle tunnel through what should have stopped it in Atomic view",100],
   [5,"entangled","Entangled","Feel two particles answer each other across the field in Atomic view",100],
@@ -2092,7 +2092,7 @@ function renderJourney() {
    except to unlock the Quantum view in the view dropdown after
    Checkpoint 1, and never gates on the tree. */
 const STORY_KEY = "hwgame_story_v1", STORY_SAVES_KEY = "hwgame_story_saves_v1";
-const PHASE_NAMES = { 1: "Quantum", 2: "Atomic", 3: "Molecular", 4: "Macro", 5: "First Life", 6: "Chain of Life", 7: "Fruits of Life", 8: "Sentience", 9: "Drake's Equation" };
+const PHASE_NAMES = { 1: "Quantum", 2: "Atomic", 3: "Molecular", 4: "Regional", 5: "First Life", 6: "Chain of Life", 7: "Fruits of Life", 8: "Sentience", 9: "Drake's Equation" };
 const PHASE_VIEWS = { 1: "quantum", 2: "particle", 3: "molecular", 4: "macro", 5: "macro", 6: "macro", 7: "macro", 8: "macro", 9: "planetary" };
 const ELEMENT_NAMES = { 1: "Hydrogen", 2: "Helium", 3: "Lithium", 4: "Beryllium", 5: "Boron", 6: "Carbon", 7: "Nitrogen", 8: "Oxygen" };
 /* Phase 5 (First Life) objective progress, in spec order: soil,
@@ -2139,7 +2139,7 @@ function freshStory() {
            // emergence is recorded here, legacy and all, and the
            // marker rides into the Checkpoint 4 save when the
            // First World is shaped. The legacy fields (diet,
-           // organelles, photosynthesis) are what the Macro life
+           // organelles, photosynthesis) are what the Regional life
            // systems read when the organism emerges.
            cellular: { complete: false, emerged: false, diet: null, organelles: 0, photosynthesis: false } };
 }
@@ -2259,9 +2259,9 @@ const TREE_NODES = [
   { id: "bonds", name: "Molecular Bonds", hint: "Finish the Atomic phase to reach the Molecular view" },
   { id: "water", name: "Water", hint: "Build H2O in the Molecular view" },
   { id: "co2", name: "Carbon Dioxide", hint: "Build CO2 in the Molecular view" },
-  { id: "macro", name: "Macro Bodies", hint: "Finish the Molecular phase to reach the Macro view" },
+  { id: "macro", name: "Regional Bodies", hint: "Finish the Molecular phase to reach the Regional view" },
   { id: "world", name: "First World", hint: "Shape 25 bodies into a standing stack, 4 high" },
-  { id: "soilseed", name: "Soil and Seed", hint: "Lay soil in the Macro view and plant seeds in it" },
+  { id: "soilseed", name: "Soil and Seed", hint: "Lay soil in the Regional view and plant seeds in it" },
   { id: "firsttrees", name: "First Trees", hint: "Grow planted seeds into mature trees" },
   { id: "shelter", name: "The Shelter", hint: "Uproot a tree for logs, then raise two walls and a roof" },
   { id: "anomaly", name: "The Anomaly", hint: "Finish the shelter. Something wakes up." },
@@ -2364,7 +2364,7 @@ function evalAtomStability(dt) {
   return null;
 }
 /* Phase 4 goal: 25+ bodies on screen and a standing stack 4 high, held.
-   The body count is volume-weighted (Macro Combine): a combined pool
+   The body count is volume-weighted (Regional Combine): a combined pool
    or fused rock counts as the bodies it holds, so merging two drops
    never makes the goal harder mid-play. */
 function evalWorldGoal(dt) {
@@ -2481,9 +2481,9 @@ function addBond(a, b) {
   life.bondsFormed++;
 }
 
-/* ---------- Spawning: Macro view ---------- */
+/* ---------- Spawning: Regional view ---------- */
 /* Pure-ish factory: every macro body starts loose and single, with the
-   full Macro Combine state layer attached (see MACRO_RULES). */
+   full Regional Combine state layer attached (see MACRO_RULES). */
 function makeMacroBody(mat, x, y, vx, vy) {
   const t = MATERIALS[mat];
   return { kind: "body", mat, x, y, vx: vx || 0, vy: vy || 0, r: t.r, mass: t.mass, rest: t.rest,
@@ -3138,13 +3138,13 @@ function detectAndCount() {
   detectAndCount._found = found;
 }
 
-/* ---------- Physics: Macro view ---------- */
+/* ---------- Physics: Regional view ---------- */
 function damageBody(b, amount, byBoulder) {
   if (!MATERIALS[b.mat].breakable) return;
   b.hp -= amount;
   if (b.hp <= 0) breakBody(b, byBoulder ? "boulder" : "impact");
 }
-/* Macro Combine shared state: a rock fusion recorded during the
+/* Regional Combine shared state: a rock fusion recorded during the
    collision passes (applied in the reaction pass, never mid-loop), a
    per-step dune-break flag (counted once per step), and the set of
    grain ids already counted into a formed dune. */
@@ -3468,7 +3468,7 @@ function stepMacro(dt) {
           if (b.mat === "boulder" || b.form === "fused") damageBody(a, (closing - 4.5) * 2.2, true);
         }
         if (pass === 0 && closing > 0) {
-          // Macro Combine impact events, applied in the reaction pass.
+          // Regional Combine impact events, applied in the reaction pass.
           // A pile's own grains landing on the pile are the pile
           // settling itself, not an attack on it (v40): impacts
           // between members of one cluster never free dune grains
@@ -3534,7 +3534,7 @@ function stepMacro(dt) {
   }
 }
 
-/* ---------- Macro Combine: reaction pass ----------
+/* ---------- Regional Combine: reaction pass ----------
    Runs once per stepMacro, after movement and collisions. Applies the
    recorded fusions and splits, then the contact and temperature rules:
    water merging, sand soaking, mud, rock heat fusion, freezing,
@@ -3854,6 +3854,9 @@ function macroReactions(dt, temp, floorY) {
   // Magma (v51): ash settling, chamber feeding, and
   // eruption rolls ride the same live step.
   stepMagma(dt);
+  // Regions (v52): tides, currents, border migration, and
+  // the border stride ride the same live step.
+  stepRegionalLive(dt);
   for (let i = 0; i < bodies.length; i++) {
     for (let j = i + 1; j < bodies.length; j++) {
       const a = bodies[i], b = bodies[j];
@@ -4098,7 +4101,7 @@ function updateDunes(floorY) {
   }
 }
 
-/* ---------- Macro world width (Orbital Mechanics, v12) ----------
+/* ---------- Regional world width (Orbital Mechanics, v12) ----------
    A planet's macro world is as wide as the seeds that formed it:
    width multiplier = 0.7 + 0.3 * seedCount, capped at 3x (a
    standard 3-seed world is 1.6x). The width lives in WORLD
@@ -4120,7 +4123,7 @@ function planetWorldMult(seedCount) {
 function macroWorldW() { return Math.round(Math.max(W || 0, 320) * worldMult); }
 
 /* ---------- Terrain: elevation + altitude (v10) ----------
-   The Macro ground is a HEIGHTFIELD, not a line: control points
+   The Regional ground is a HEIGHTFIELD, not a line: control points
    every TERRAIN_RULES.step px, linearly interpolated, stored per
    macro scene (it rides saveScene / loadScene and the per-planet
    persistence exactly like the weather). The default profile is
@@ -4192,7 +4195,7 @@ function rawGroundOffsetAt(x) {
   const a = pts[i], b = pts[Math.min(pts.length - 1, i + 1)];
   return a + (b - a) * f;
 }
-/* The Macro Plane loops (v15): the surface is a cylinder, so the
+/* The Regional Plane loops (v15): the surface is a cylinder, so the
    heightfield must meet itself at the seam. Over the last
    control segment before the world width, the raw profile eases
    (smoothstep) into the profile at the world's start, which
@@ -4208,7 +4211,7 @@ function groundOffsetAt(x) {
   }
   return rawGroundOffsetAt(x);
 }
-/* The Macro frame lift (v40): the terrain datum rides this
+/* The Regional frame lift (v40): the terrain datum rides this
    far above the stage's bottom edge, so at the default camera
    a real band of ground (at least 15 percent of stage height
    even at the profile's highest offset) sits in frame instead
@@ -4358,7 +4361,7 @@ function climateListHTML() {
 }
 
 /* ---------- First Life: soil, seeds, trees, creatures (v6) ----------
-   The Macro ecosystem. Trees are anchored entities that ride a soil
+   The Regional ecosystem. Trees are anchored entities that ride a soil
    body; creatures are registered clusters of meat particles (a core
    plus limb segments, each part meat or sinew) that render as one
    animal and fall back into loose meat and sinew when they die.
@@ -5175,7 +5178,7 @@ function actCreature(c, dt, deaths) {
 function stepCreatures(dt) {
   const deaths = [];
   // Symbiote vigor (v38): read once for the whole living
-  // scene, whose world is the current Macro world.
+  // scene, whose world is the current Regional world.
   const symVigor = creatureVigor();
   for (const c of [...creatures]) {
     if (!creatures.includes(c)) continue;
@@ -5975,7 +5978,7 @@ function stepLife(dt) {
 /* ---------- Sentience (v13) ----------
    The ecosphere lock-in and the dawn of a sentient species. A
    planet's record can be locked in from Planetary view, forever:
-   its Macro surface becomes explore-only (the world runs itself;
+   its Regional surface becomes explore-only (the world runs itself;
    the player watches), while Planetary painting of it stays open.
    In a locked ecosphere whose living conditions all hold, a slow
    roll runs, and when it fires a founding pair of sentients dawns
@@ -6003,7 +6006,7 @@ function freshSentience() {
            tech: freshTech() };
 }
 /* A planet's macro scene, wherever it currently lives: the live
-   globals when that world is on screen in Macro, the scene stash,
+   globals when that world is on screen in Regional, the scene stash,
    a sibling planet store, localStorage, or a fresh empty world. */
 function sceneForPlanet(id) {
   if (id === currentMacroPlanetId) {
@@ -6149,7 +6152,7 @@ function dawnSentience(planetId, scene, state) {
   if (typeof syncProgress === "function") syncProgress();
   return true;
 }
-/* Live pass: the world on screen in Macro rolls for its planet. */
+/* Live pass: the world on screen in Regional rolls for its planet. */
 function stepSentience(dt) {
   const pid = storyMode ? "home" : currentMacroPlanetId;
   if (!findWorld(pid)) return;
@@ -7244,8 +7247,10 @@ function habitability(planetId) {
   score += p.atmosphere >= 0.25 ? 0.25 * clamp01((p.atmosphere - 0.25) / 0.5 + 0.4) : 0.05;
   score += p.heat <= 0.6 ? 0.20 : 0.05;
   score += p.ice <= 0.6 ? 0.10 : 0.02;
-  const scene = sceneForPlanet(planetId);
-  if (scene && ((scene.creatures && scene.creatures.length) || (scene.trees && scene.trees.length))) score += 0.15;
+  // Life anywhere on the world counts (v52): the term reads
+  // every region scene that exists, not only the Prime's.
+  const lifeScenes = typeof existingRegionScenes === "function" ? existingRegionScenes(planetId).map(p => p.scene) : [sceneForPlanet(planetId)];
+  if (lifeScenes.some(s => s && ((s.creatures && s.creatures.length) || (s.trees && s.trees.length)))) score += 0.15;
   // The water table terms (v49), named exactly:
   //   GROUNDWATER PRESENCE: +0.10 scaled by the subsurface
   //   water gathered under the planet, full at 50 units.
@@ -7295,6 +7300,14 @@ function routeValue(civ, aId, bId) {
   const dist = routeDistance(aId, bId);
   let v = 40 * (0.35 + hab) * (90 / (90 + dist));
   if (civ.traits.includes("Brokers")) v *= 1.15;
+  // Orbital structures (v52): a station over either end of a
+  // route works the route richer, and a relay richer still
+  // by its smaller term. Presence at either end is what
+  // counts; the terms are the ORBITAL_RULES names.
+  if (typeof orbitalCountAt === "function") {
+    if (orbitalCountAt(civ, aId, "station") + orbitalCountAt(civ, bId, "station") > 0) v *= 1 + ORBITAL_RULES.stationRouteBonus;
+    if (orbitalCountAt(civ, aId, "relay") + orbitalCountAt(civ, bId, "relay") > 0) v *= 1 + ORBITAL_RULES.relayRouteBonus;
+  }
   return Math.round(v * 10) / 10;
 }
 function routesFor(civ) {
@@ -7449,12 +7462,19 @@ function settleCivRevolution(civ) {
   growth = Math.max(-6, Math.min(5, growth));
   civ.lastGrowth = growth;
   civ.pop = Math.max(0, Math.round(civ.pop * (1 + growth / 100)));
+  // An orbital habitat over the home world (v52) carries
+  // growth by its own named term: room above the world is
+  // room to grow into.
+  if (typeof orbitalCountAt === "function" && orbitalCountAt(civ, civ.homePlanetId, "habitat") > 0)
+    civ.pop = Math.round(civ.pop * (1 + ORBITAL_RULES.habitatGrowth / 100));
   // Each colony grows by its OWN world's stack (v33): the
   // same base year, re-factored through the colony's ledger.
   for (const col of civ.colonies) {
     const ct = stackTerms(col.planetId);
     let cg = growth - homeGrowthTerms + (ct.diseaseGrowth + ct.oxygenGrowth + ct.toxinGrowth);
     cg = Math.max(-6, Math.min(5, cg));
+    if (typeof orbitalCountAt === "function" && orbitalCountAt(civ, col.planetId, "habitat") > 0)
+      cg = Math.min(5, cg + ORBITAL_RULES.habitatGrowth);
     col.pop = Math.max(0, Math.round(col.pop * (1 + cg / 100)));
   }
   // The pandemic's tithe (v37): on a burning world the
@@ -7552,6 +7572,13 @@ function settleCivRevolution(civ) {
   // steadied, joined, or decayed, read after everything else
   // in its settlement has landed.
   if (civ.breakaway && !civ.extinct) stepBreakaway(civ);
+  // The regional year (v52): the Governor advances its
+  // colonies region by region and raises orbital structures
+  // from surplus, after the ordinary economy has landed, so
+  // a civilization that never qualifies settles exactly as
+  // it always has.
+  if (typeof governorRegionAdvance === "function") governorRegionAdvance(civ);
+  if (typeof governorOrbitalBuild === "function") governorOrbitalBuild(civ);
   civ.lastTotal = totalPop(civ);
   life.revolutionsSurvived++;
   persistCivs();
@@ -7976,6 +8003,11 @@ function foundColonyHere(civ, targetId) {
   }
   const colony = { planetId: targetId, pop: amount, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount,
                    firstAttempt: civ.firstAttemptOutcome == null };
+  // Control is by region (v52): a landing claims the first
+  // region of the Governor's advance plan for this world;
+  // the rest is won region by region from there.
+  if (typeof governorAdvancePlan === "function" && typeof regionCountFor === "function" && regionCountFor(targetRec) > 1)
+    colony.regions = [governorAdvancePlan(civ, targetId)[0]];
   civ.colonies.push(colony);
   // Badges (v17): the lifetime count feeds Diaspora.
   civ.coloniesLifetime = (civ.coloniesLifetime || 0) + 1;
@@ -8251,6 +8283,12 @@ function conquestStrengths(civ, targetId, roll) {
     * nuclearArmamentFactor(defender) * nuclearDeterrenceFactor(defender);
   const recapture = !!(defender && defender.breakaway && !defender.sovereign && defender.parentCivId === civ.id);
   if (recapture) def *= BREAKAWAY_RULES.recaptureDefMult;
+  // Defense platforms in orbit (v52) weigh for the defender
+  // of their own world, each by the ORBITAL_RULES term.
+  if (defender && typeof orbitalCountAt === "function") {
+    const platforms = orbitalCountAt(defender, targetId, "defense");
+    if (platforms) def *= 1 + ORBITAL_RULES.defensePerPlatform * platforms;
+  }
   return { atk, def, defender, recapture };
 }
 /* opts (v21, the Battle Spectacle's levers, all optional):
@@ -8278,13 +8316,21 @@ function resolveConquest(civ, targetId, roll, opts) {
   // rolls in this resolution, winners lightly, losers heavily.
   const defColony = defender && defender.homePlanetId !== targetId ? defender.colonies.find(c => c.planetId === targetId) : null;
   const planet = findWorld(targetId);
+  // Regions taken (v52): a conquered colony's regions pass
+  // to the victor's new colony; a home world passes whole
+  // (the home rule); an unheld world is claimed at the first
+  // region of the victor's advance plan.
+  const takenRegions = defColony ? (Array.isArray(defColony.regions) ? [...defColony.regions] : null)
+    : defender ? null
+    : (typeof governorAdvancePlan === "function" && typeof regionCountFor === "function" && regionCountFor(planet) > 1
+        ? [governorAdvancePlan(civ, targetId)[0]] : null);
   if (attackerWins) {
     const atkCas = Math.round(securityPop(civ) * 0.04 * casA);
     const defCas = defender ? Math.round((defender.homePlanetId === targetId ? defender.pop : (defColony ? defColony.pop : 0)) * 0.5 * casD) : 0;
     if (recapture) {
       transferInfra(defender, civ, targetId);
       const homePop = defender.pop;
-      civ.colonies.push({ planetId: targetId, pop: homePop, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount });
+      civ.colonies.push({ planetId: targetId, pop: homePop, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount, regions: takenRegions });
       defender.pop = 0; defender.extinct = true; defender.absorbed = true;
       if (!(opts && opts.draftAttack)) civ.compliance = drakeClamp100(civ.compliance - 4);
       raiseBanner(planet, civ, { silent: true });
@@ -8297,7 +8343,7 @@ function resolveConquest(civ, targetId, roll, opts) {
     if (defender) transferInfra(defender, civ, targetId);   // conquest takes the infrastructure too (v16)
     if (defender && defender.homePlanetId === targetId) {
       const takenPop = Math.round(defender.pop * 0.5);
-      civ.colonies.push({ planetId: targetId, pop: takenPop, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount });
+      civ.colonies.push({ planetId: targetId, pop: takenPop, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount, regions: takenRegions });
       if (defender.colonies.length) {
         const big = defender.colonies.reduce((m, c) => (c.pop > m.pop ? c : m), defender.colonies[0]);
         defender.colonies = defender.colonies.filter(c => c !== big);
@@ -8314,10 +8360,10 @@ function resolveConquest(civ, targetId, roll, opts) {
       if (col) {
         const takenPop = Math.round(col.pop * 0.5);
         defender.colonies = defender.colonies.filter(c => c !== col);
-        civ.colonies.push({ planetId: targetId, pop: takenPop, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount });
+        civ.colonies.push({ planetId: targetId, pop: takenPop, foundedRev: currentRev(targetId), foundedSettle: civ.settleCount, regions: takenRegions });
       }
     } else {
-      civ.colonies.push({ planetId: targetId, pop: Math.max(10, Math.round(civ.pop * 0.05)), foundedRev: currentRev(targetId), foundedSettle: civ.settleCount });
+      civ.colonies.push({ planetId: targetId, pop: Math.max(10, Math.round(civ.pop * 0.05)), foundedRev: currentRev(targetId), foundedSettle: civ.settleCount, regions: takenRegions });
     }
     if (!(opts && opts.draftAttack)) civ.compliance = drakeClamp100(civ.compliance - 12);
     awardBadge(civ, "warmonger");
@@ -9218,7 +9264,10 @@ function featureState(civ, planetId, feat) {
 function shipyardActive(civ) {
   if (!civ || civ.extinct || !civ.infra) return false;
   const ids = [civ.homePlanetId, ...civ.colonies.map(c => c.planetId)];
-  return ids.some(pid => civ.infra[pid] && (civ.infra[pid].shipyard || 0) > 0);
+  if (ids.some(pid => civ.infra[pid] && (civ.infra[pid].shipyard || 0) > 0)) return true;
+  // An orbital shipyard (v52) works the same benches: the
+  // Factory reads it exactly as it reads a ground shipyard.
+  return typeof orbitalCountAt === "function" && ids.some(pid => orbitalCountAt(civ, pid, "shipyard") > 0);
 }
 function xenoActive(civ) {
   if (!civ || civ.extinct || !civ.infra) return false;
@@ -10837,7 +10886,7 @@ function stepWeather(dt) {
    hurricane a one-in-a-hundred sky) and ignores every threshold:
    the cosmos does it anyway. Snow only falls when some cold
    exists in the world; without cold its weight folds into rain.
-   The celebration fires into the ACTIVE macro scene when Macro
+   The celebration fires into the ACTIVE macro scene when Regional
    is on screen; from any other view it fires into the home
    planet's stored macro scene, so the weather is waiting when
    the player next walks that surface. One celebration per
@@ -11056,18 +11105,18 @@ function spawnQ(type, x, y, vx, vy) {
 }
 /* ---------- Sandbox Zoom Ladder + Planetary view (v5) ----------
    A slider pinned at the bottom of the Sandbox screen is a view
-   zoom: band 0 Quantum, 1 Atomic, 2 Molecular, 3 Macro,
+   zoom: band 0 Quantum, 1 Atomic, 2 Molecular, 3 Regional,
    4 Planetary. Sliding it reuses switchView, so scenes persist
    exactly as with the View dropdown, and the two stay in sync.
    Freeplay only: Story keeps its locked phase views and hides the
    bar. Planetary is a space scene of planet discs. The selected
    planet is the large one; cosmic bank tools paint its record
    (water, ice, atmosphere, heat, hue); every planet owns a macro
-   scene, and zooming from Planetary down to Macro lands on the
+   scene, and zooming from Planetary down to Regional lands on the
    selected planet's surface. Planets persist on this device only
    (localStorage); server sync of planets is out of scope. */
 const ZOOM_BANDS = ["quantum", "particle", "molecular", "cellular", "macro", "planetary"];
-const ZOOM_LABELS = { quantum: "Quantum", particle: "Atomic", molecular: "Molecular", cellular: "Cellular", macro: "Macro", planetary: "Planetary" };
+const ZOOM_LABELS = { quantum: "Quantum", particle: "Atomic", molecular: "Molecular", cellular: "Cellular", macro: "Regional", planetary: "Planetary" };
 /* Pure: slider value to band index, clamped to the ladder. Band
    edges are inclusive: a value rounds to its nearest band. */
 function zoomBandForValue(v) {
@@ -11130,7 +11179,7 @@ function scaleDetentGate(v) {
   if (ZOOM_BANDS.indexOf(v) < 0) return "That view is not on the ladder.";
   if (!storyMode) return null;
   if (!story.planetaryUnlocked) return "The story's phases own the ladder until the Chain of Life is complete.";
-  if (v !== "macro" && v !== "planetary") return "The epilogue walks between the surface and the system: only Macro and Planetary are open.";
+  if (v !== "macro" && v !== "planetary") return "The epilogue walks between the surface and the system: only Regional and Planetary are open.";
   return null;
 }
 /* The crossing walk: from the current band toward a target band,
@@ -11763,7 +11812,7 @@ function restorePlanets() {
   currentMacroPlanetId = "home";
   restoreOrbits();
 }
-/* Macro scene persistence: bodies are plain data except hp, which is
+/* Regional scene persistence: bodies are plain data except hp, which is
    Infinity for unbreakable materials; Infinity rides as null. */
 function serializeMacroBodies(list) {
   return (list || []).map(b => Object.assign({}, b, { hp: b.hp === Infinity ? null : b.hp }));
@@ -11779,7 +11828,12 @@ function deserializeMacroBodies(list) {
    so they ride the same per-planet persistence as the bodies. */
 function serializeEco(list) { return JSON.parse(JSON.stringify(list || [])); }
 function persistMacroScene(planetId) {
-  // While Macro is on screen for this planet, the LIVE globals are
+  // Standing in a region past the first (v52), a persist of
+  // the current planet writes THAT region's scene into the
+  // region store, never over the Prime's own store.
+  if (planetId === currentMacroPlanetId && typeof currentRegionIdx === "number" && currentRegionIdx > 0 &&
+      typeof persistRegionScene === "function") { persistRegionScene(planetId, currentRegionIdx); return; }
+  // While Regional is on screen for this planet, the LIVE globals are
   // the scene (the stash still holds the pre-entry copy), so a
   // persist from inside the view (a terrain edit, a celebration)
   // writes the world as it stands.
@@ -11852,6 +11906,7 @@ function removePlanet(id) {
     try { localStorage.removeItem(macroSceneKey(id)); } catch (e) {}
     if (currentMacroPlanetId === id) {
       currentMacroPlanetId = "home";
+      if (typeof restampRegionHome === "function") restampRegionHome();
       scenes.macro = planetScenes.home || loadPersistedMacroScene("home");
       if (scenes.macro) planetScenes.home = scenes.macro;
       if (view === "macro") loadScene("macro");
@@ -11878,6 +11933,7 @@ function removePlanet(id) {
   try { localStorage.removeItem(macroSceneKey(id)); } catch (e) {}
   if (currentMacroPlanetId === id) {
     currentMacroPlanetId = "home";
+    if (typeof restampRegionHome === "function") restampRegionHome();
     scenes.macro = planetScenes.home || loadPersistedMacroScene("home");
     if (scenes.macro) planetScenes.home = scenes.macro;
     if (view === "macro") loadScene("macro");
@@ -11897,9 +11953,19 @@ function setMacroPlanet(id) {
   selectPlanet(id);
   if (id === currentMacroPlanetId) return true;
   saveScene();
-  planetScenes[currentMacroPlanetId] = scenes.macro;
+  // The outgoing scene files into ITS region's slot (v52):
+  // the Prime's store for region 0, the region store past it,
+  // never the Prime's store by mistake.
+  if (typeof currentRegionIdx === "number" && currentRegionIdx > 0 && typeof regionKey === "function") {
+    regionScenes[regionKey(currentMacroPlanetId, currentRegionIdx)] = scenes.macro;
+    persistRegions();
+  } else planetScenes[currentMacroPlanetId] = scenes.macro;
   persistMacroScene(currentMacroPlanetId);
   currentMacroPlanetId = id;
+  // The incoming scene is the world's Prime (v52): the
+  // region state restamps here, and the remembered region
+  // is restored below.
+  if (typeof currentRegionIdx === "number") { currentRegionIdx = 0; currentRegionPlanetId = id; }
   scenes.macro = planetScenes[id] || loadPersistedMacroScene(id);
   if (scenes.macro) planetScenes[id] = scenes.macro;
   // The incoming world's width (v12): a scene with its own stamp
@@ -11908,10 +11974,18 @@ function setMacroPlanet(id) {
   worldMult = planetWorldMult(rec.seedCount);
   persistPlanets();
   if (view === "macro") { loadScene("macro"); updateZoomUI(); }
+  // The planet's region follows its surface (v52): arriving
+  // on a world returns the player to the region they last
+  // stood in there, Prime by default.
+  if (typeof regionSelFor === "function") {
+    const rIdx = regionSelFor(id);
+    if (rIdx !== currentRegionIdx) setMacroRegion(rIdx);
+    else if (typeof currentStackRegionIdx === "number" && currentStackRegionIdx !== rIdx) setStackRegion(id, rIdx);
+  }
   if (typeof syncMacroPlanetSel === "function") syncMacroPlanetSel();
   return true;
 }
-/* Zoom-aware view entry: entering Macro from anywhere lands on the
+/* Zoom-aware view entry: entering Regional from anywhere lands on the
    SELECTED planet's surface; every other view goes straight through
    switchView. Story never calls this (it locks its phase views). */
 function goToView(v) {
@@ -11923,7 +11997,7 @@ function goToView(v) {
 
 /* ---------- Per-planet view stacks (v33, 1.32.0-stacks1) ----------
    Until now the four small views (Quantum, Atomic, Molecular,
-   Cellular) were single global scenes while Macro was already
+   Cellular) were single global scenes while Regional was already
    per-planet. Now every world owns its full stack: each planet
    and moon keeps its own four scenes, seeded from its record,
    and the stack follows the selected planet exactly the way
@@ -12042,20 +12116,35 @@ function ensureStacks() {
     restoreStacks();
     if (!stackScenes[currentStackPlanetId]) stackScenes[currentStackPlanetId] = { quantum: null, particle: null, molecular: null, cellular: null };
   }
-  // The live stash IS the current stack planet's store: any
-  // scene the globals hold that the store has not seen yet
-  // belongs to the current stack planet by definition.
-  const rec = stackScenes[currentStackPlanetId];
+  // The live stash IS the current stack's store: any scene
+  // the globals hold that the store has not seen yet belongs
+  // to the current stack by definition. Past the first region
+  // the current stack is the REGION's (v52): the backfill
+  // files there, never into the Prime's store, or region 0
+  // would inherit whatever region the player is standing in.
+  const rec = (typeof currentStackRegionIdx === "number" && currentStackRegionIdx > 0 && typeof regionStackRec === "function")
+    ? regionStackRec(currentStackPlanetId, currentStackRegionIdx).scenes
+    : stackScenes[currentStackPlanetId];
   if (rec) for (const v of STACK_VIEWS) if (!rec[v] && scenes[v]) rec[v] = scenes[v];
   if (!stackLedgers[currentStackPlanetId]) stackLedgers[currentStackPlanetId] = freshStackLedger(findWorld(currentStackPlanetId));
 }
 function stashCurrentStack() {
+  // Per-region stacks (v52): past the first region, the stash
+  // files into the region store, not the planet store.
+  if (typeof currentStackRegionIdx === "number" && currentStackRegionIdx > 0 && typeof regionStackRec === "function") {
+    const rec = regionStackRec(currentStackPlanetId, currentStackRegionIdx).scenes;
+    for (const v of STACK_VIEWS) rec[v] = scenes[v];
+    return;
+  }
   if (!stackScenes[currentStackPlanetId]) stackScenes[currentStackPlanetId] = { quantum: null, particle: null, molecular: null, cellular: null };
   const rec = stackScenes[currentStackPlanetId];
   for (const v of STACK_VIEWS) rec[v] = scenes[v];
 }
 function adoptStackScenes(planetId) {
-  const rec = stackScenes[planetId] || { quantum: null, particle: null, molecular: null, cellular: null };
+  const rec = (typeof currentStackRegionIdx === "number" && currentStackRegionIdx > 0 && planetId === currentStackPlanetId &&
+    typeof regionStackRec === "function")
+    ? regionStackRec(planetId, currentStackRegionIdx).scenes
+    : stackScenes[planetId] || { quantum: null, particle: null, molecular: null, cellular: null };
   for (const v of STACK_VIEWS) scenes[v] = rec[v] || null;
 }
 function touchStackRecent(planetId) {
@@ -12075,6 +12164,9 @@ function setStackPlanet(id) {
   stashCurrentStack();
   persistStacks();
   currentStackPlanetId = id;
+  // The stack follows the player's region on the new world
+  // (v52): the region last stood in there, else its Prime.
+  currentStackRegionIdx = typeof regionSelFor === "function" ? regionSelFor(id) : 0;
   adoptStackScenes(id);
   stackLedger(id);
   if (STACK_VIEWS.includes(view)) {
@@ -12087,6 +12179,13 @@ function setStackPlanet(id) {
 function forgetStack(planetId) {
   delete stackScenes[planetId];
   delete stackLedgers[planetId];
+  // A removed world's regions end with it (v52).
+  if (typeof regionKey === "function") {
+    ensureRegions();
+    for (let i = 1; i < 8; i++) { delete regionScenes[regionKey(planetId, i)]; delete regionStackStore[regionKey(planetId, i)]; delete regionOccupation[regionKey(planetId, i)]; }
+    delete regionSel[planetId];
+    persistRegions();
+  }
   stackRecent = stackRecent.filter(id => id !== planetId);
   if (currentStackPlanetId === planetId) {
     currentStackPlanetId = "home";
@@ -12197,14 +12296,20 @@ function seedStackScene(v) {
   const p = findWorld(pid);
   if (storyMode || !p || pid === "home") {
     seedOpeningScene(v);
-    if (pid === "home") refreshStackLedger("home");
+    // A region's first seeding refreshes the region's ledger
+    // (v52); region 0 refreshes the planet's, as always.
+    if (typeof currentStackRegionIdx === "number" && currentStackRegionIdx > 0 && typeof refreshRegionStackLedger === "function")
+      refreshRegionStackLedger(pid, currentStackRegionIdx);
+    else if (pid === "home") refreshStackLedger("home");
     return;
   }
   if (v === "cellular") cellMeta = freshCellMeta(stackSeedFor(pid, "cellular"));
   withStackRandom(stackMulberry(stackSeedFor(pid, v)), () => seedOpeningScene(v));
   applyStackSeedBias(v, p);
   saveScene();
-  refreshStackLedger(pid);
+  if (typeof currentStackRegionIdx === "number" && currentStackRegionIdx > 0 && typeof refreshRegionStackLedger === "function")
+    refreshRegionStackLedger(pid, currentStackRegionIdx);
+  else refreshStackLedger(pid);
 }
 function stackFieldBias(v, p, tempBias, exciteBias) {
   const f = ensureField(v);
@@ -12257,10 +12362,14 @@ const STACK_TOXIN_FORMULAS = new Set(["Cl2", "HCl", "H2S", "SO2", "NO2", "CO", "
    formulas over the scene records, named channel by channel;
    a view never visited contributes its baseline through the
    fresh ledger the computation starts from. */
-function computeStackLedger(planetId) {
+function computeStackLedger(planetId, ctx) {
   const p = findWorld(planetId);
   const L = freshStackLedger(p);
-  const prev = stackLedgers[planetId];
+  // The ctx form (v52) reads a region's scenes and previous
+  // ledger instead of the planet store: one computation, two
+  // homes, so a region's ledger is computed by exactly the
+  // rules a planet's is.
+  const prev = ctx ? ctx.prev : stackLedgers[planetId];
   if (prev) L.rad.phenomena = prev.rad.phenomena || 0;
   // Emergence carries over (v37): the notables a world has
   // accumulated, its invasives, its pandemic state and
@@ -12276,7 +12385,7 @@ function computeStackLedger(planetId) {
     if (typeof prev.pandemicStepRev === "number") L.pandemicStepRev = prev.pandemicStepRev;
     if (prev.disease && typeof prev.disease.spike === "number") L.disease.spike = prev.disease.spike;
   }
-  const rec = stackScenes[planetId];
+  const rec = ctx ? ctx.rec : stackScenes[planetId];
   if (!rec) return L;
   L.visited = STACK_VIEWS.some(v => rec[v]);
   if (rec.cellular) {
@@ -12415,6 +12524,11 @@ function computeStackLedger(planetId) {
    world as it stands, not as it was left. */
 function refreshStackLedger(planetId) {
   ensureStacks();
+  // Standing in a region past the first, a refresh of the
+  // planet's ledger is a refresh of THAT region's ledger
+  // (v52): the planet read is the aggregate's business.
+  if (planetId === currentStackPlanetId && typeof currentStackRegionIdx === "number" && currentStackRegionIdx > 0 &&
+      typeof refreshRegionStackLedger === "function") return refreshRegionStackLedger(planetId, currentStackRegionIdx);
   if (planetId === currentStackPlanetId && STACK_VIEWS.includes(view)) saveScene();
   if (planetId === currentStackPlanetId) stashCurrentStack();
   stackLedgers[planetId] = computeStackLedger(planetId);
@@ -12435,6 +12549,8 @@ function tickStackLedger(planetId) {
     // A visited world with no settling civilization still
     // lives its pandemics on the revolution cadence (v37).
     stepPlanetPandemic(planetId);
+    // Its regions live on the same cadence (v52).
+    if (typeof tickRegions === "function") tickRegions(planetId);
     return stackLedgers[planetId];
   }
   const base = stackBaselines(p);
@@ -12465,6 +12581,8 @@ function tickStackLedger(planetId) {
   // An uncolonized world's outbreak burns in its ledger
   // alone, on this same tick (v37).
   stepPlanetPandemic(planetId);
+  // Its regions live on the same cadence (v52).
+  if (typeof tickRegions === "function") tickRegions(planetId);
   persistStacks();
   return L;
 }
@@ -12551,6 +12669,25 @@ function stackTerms(planetId) {
   // under a fresh spike or an invasive release presses its
   // civilizations exactly as hard as its outbreak risk says.
   const dScore = diseaseScoreOf(L);
+  // Regional worlds (v52): once a second region's stack
+  // participates, the civ-facing terms read the AGGREGATE of
+  // the regions (the mean of their scores, region 0's spike
+  // riding as it always has), while the chemistry components
+  // (oxygen, toxin share) keep reading region 0, the world's
+  // Prime. With one participating region this is exactly the
+  // read it has always been.
+  const agg = typeof stackAggregate === "function" ? stackAggregate(planetId) : null;
+  if (agg && agg.participants.length > 1) {
+    return {
+      bioFood: Math.min(0.2, agg.bio * 0.25),
+      diseaseGrowth: -(agg.disease * 2.4),
+      diseaseCompliance: -(agg.disease * 1.5),
+      radiationFort: -(agg.rad * 6),
+      oxygenGrowth: L.chem.oxygen * 1.2,
+      toxinGrowth: -(L.chem.toxinShare * 2),
+      bio: agg.bio, disease: agg.disease, chem: agg.chem, rad: agg.rad,
+      oxygen: L.chem.oxygen, toxinShare: L.chem.toxinShare, regions: agg.regions };
+  }
   return {
     bioFood: Math.min(0.2, L.bio.score * 0.25),
     diseaseGrowth: -(dScore * 2.4),
@@ -12611,9 +12748,23 @@ function worldDataHTML(planetId) {
       "While it burns: population falls each settlement, production and compliance sag, fortitude sags, and the Cellular medium culls cells while its bacteria thrive. " +
       "Haulers flying to or from this world can carry it onward.</div>"
     : "";
+  // The regional breakdown (v52): the planet's ledgers are
+  // sums of its regions, and the disclosure says where each
+  // region stands, disease first among equals.
+  let regionBlock = "";
+  if (typeof stackAggregate === "function" && typeof regionCountFor === "function" && regionCountFor(p) > 1) {
+    const agg = stackAggregate(planetId);
+    const lines = regionsOf(planetId).map(r => {
+      const share = agg.regions[r.idx];
+      return "<div class='ms'>&#183; <b>" + regionDisplayName(planetId, r.idx) + "</b> - " +
+        (share ? "disease " + pct(share.disease) + ", biosphere " + pct(share.bio) +
+          (share.pandemic ? "; pandemic burning here: " + share.pandemic : "") : "not yet visited below the surface") + "</div>";
+    }).join("");
+    regionBlock = "<div class='ms'><b>Regions</b> - this world's ledgers are the sum of its " + regionCountFor(p) + " regions:</div>" + lines;
+  }
   const body =
     "<div class='ms'><b>Biosphere</b> - " + stackWord(L.bio.score) + " (" + pct(L.bio.score) + "): " + bioLine + "</div>" +
-    "<div class='ms'><b>Disease pressure</b> - " + stackWord(dScore) + " (" + pct(dScore) + "): " + disLine + "</div>" +
+    "<div class='ms'><b>Disease pressure</b> - " + stackWord(dScore) + " (" + pct(dScore) + "): " + disLine + "</div>" + regionBlock +
     "<div class='ms'><b>Chemistry</b> - " + stackWord(L.chem.score) + " (" + pct(L.chem.score) + "): " + chemLine + "</div>" +
     "<div class='ms'><b>Radiation</b> - " + stackWord(L.rad.score) + " (" + pct(L.rad.score) + "): " + radLine + "</div>" +
     notablesLine + invasiveLines + burnedLine + pandemicBlock +
@@ -12625,6 +12776,1100 @@ function renderWorldData(p) {
   const el = document.getElementById("worldDataCard");
   if (!el) return;
   el.innerHTML = p ? worldDataHTML(p.id) : "";
+}
+
+
+/* ================= Regional worlds and orbital structures (v52) =================
+   The world-format pass. Until now a planet was one surface:
+   one Regional scene, one stack of small views, one ledger.
+   Now every planet and moon is a small world of REGIONS.
+
+   THE SIZE RULE (Part 1). A world's region count derives from
+   its total size, read through the same size term the plane
+   width already uses: regionCount = clamp(1 + round((worldMult
+   - 1) * 3), 1, 7), where worldMult is planetWorldMult(seed
+   Count). A small moon (one seed) is a single region; the home
+   world (three seeds) holds three; a superplanet at the width
+   cap holds seven. Region records are DERIVED, never stored:
+   names and climate biases come off a seeded stream keyed by
+   the planet id, so every save reads the same regions. What
+   persists is only what regions own: their scenes, their
+   stacks, the player's selected region, and occupation slots.
+
+   REGION 0 IS THE PLANET'S OWN SCENE. The scene a planet has
+   always had (planetScenes, the hwgame_scene_macro_ store) IS
+   its first region, whole and unharmed: that is the migration,
+   and it is why nothing a player built can be lost to this
+   pass. Regions past the first live in the region store
+   (hwgame_regions_v1) and are seeded fresh on first visit.
+
+   PER-REGION STACKS (Part 2). The 1.32 stack store stays the
+   region 0 stack. Regions past the first keep a parallel store
+   (scenes plus ledger) inside the region store, and the stack
+   layer routes by the region the player stands in: stash and
+   adopt follow currentStackRegionIdx. The planet's ledger
+   reads stay region 0 by name, but the civ-facing terms read
+   the AGGREGATE (stackAggregate): the mean of the participating
+   regions (region 0 always; further regions once visited),
+   with a per-region breakdown attached, so a pandemic burning
+   in one region names that region on the planet's card.
+
+   NAVIGATION LAW (Part 3). World View opens Planetary; from
+   there the player picks a planet, then a region, then visits
+   the region on its surface or descends into that region's
+   small views. Every new game starts in the Quantum view of
+   the initial planet and region (beginNewGame). Format rules:
+   the hybrid scale slider lives only Quantum through Regional;
+   in Planetary there is no persistent slider and the wheel and
+   pinch cross bands alone at the camera limits; the World
+   cluster's place in Planetary is taken by a Back button (to
+   the region climbed from) and a Galaxy button that renders
+   Dark with its condition named until the Solar build brings
+   the Galaxy view itself. No fake Galaxy view exists here.
+
+   BORDER INTELLIGENCE (Part 4). Adjacent regions exchange
+   through a border layer on the hydrology stride: water flux
+   toward level equality (signed, conserved: what leaves one
+   region arrives in the other), deposit and condition-field
+   continuity at the shared edge, and migration: creatures,
+   seeds, and loose bodies that walk or drift out of one region
+   arrive in the next, the same objects. Regions tick at the
+   visited cadence on stage and the revolution cadence off it;
+   the border layer runs on both, which is what aligns them.
+
+   CONTROL BY REGION (Part 5). A colony holds a LIST of
+   regions (absent means the legacy whole world). Founding
+   claims the Governor's first-choice region; Governors advance
+   region by region on their own seeded stream, never the
+   shared fate stream. Conquest takes the regions the defender
+   held. Planet ownership resolves only when one civ holds
+   every region; partial control is a real, displayed state.
+   Pirate and scavenger occupation has a data slot only
+   (regionOccupation); its mechanics arrive with Crisis.
+
+   ORBITAL STRUCTURES (Part 6). At stage 4 and tech level 4 a
+   civilization's Governor raises structures over worlds it
+   holds, paid from surplus energy: stations and relays feed
+   route value, habitats feed growth, defense platforms feed
+   the defense of their world, and an orbital shipyard counts
+   for the Factory exactly as a ground shipyard does. They are
+   real objects in Planetary: drawn, pickable, carded.
+
+   STORY REGION FOG (Part 7). In Story, home regions past the
+   lit frontier render as shapes without detail and take no
+   orders; stepping into a region beside a lit one scouts it
+   and pushes the lit edge. Freeplay is fully lit, as always.
+
+   THE FOLDED THREE (Part 8). Seasonal migration: herds whose
+   home region's season has turned against their thermo band
+   cross to the neighbor region as real bodies. Tides: a
+   world's moons pull its depth pools, the surface offset
+   riding the moon angle, flood and ebb moving the skin
+   between volume and surface count for count; the taxonomy
+   gains the tidal rhythm beside the day rhythms. Currents:
+   a seeded prevailing drift carries floating seeds downstream
+   across borders, and pool water creeps the same way inside
+   the border exchange, so life colonizes new waters alone. */
+const REGION_RULES = {
+  sizePerRegion: 3,       // regions past the first, per unit of worldMult above 1
+  maxRegions: 7,
+  borderEvery: 15,        // the border stride: the hydrology stride
+  fluxRate: 0.25,         // share of the equalizing water moved per border tick
+  currentPerTick: 1.5,    // pool volume the prevailing current carries downstream per border tick
+  migrationMargin: 30,    // px from an edge where a crossing is considered
+  migrationSustain: 20,   // steps of outward motion inside the margin before the crossing lands
+  yearSteps: 12000,       // the season clock's full turn
+  revSeasonAdvance: 1500, // season advance per revolution tick
+  herdMin: 3,             // creatures of one kind that count as a herd
+  herdMoveMax: 6,         // herd members moved per region per season tick
+  seasonMargin: 6,        // thermo distance (sol points) a neighbor must win by
+};
+const REGIONS_KEY = "hwgame_regions_v1";
+let regionScenes = {};         // "planetId#idx" -> Regional scene record, idx >= 1
+let regionStackStore = {};     // "planetId#idx" -> { scenes: {...}, ledger: {...} }
+let regionSel = {};            // planetId -> the region the player last stood in
+let regionOccupation = {};     // "planetId#idx" -> { kind: "pirate"|"scavenger", by } (data model only)
+let regionsReady = false;
+let currentRegionIdx = 0;      // the region of currentMacroPlanetId on stage
+let currentRegionPlanetId = "home"; // the planet the staged region belongs to
+let currentStackRegionIdx = 0; // the region the small-view stack is pointed at
+let regionBorderClock = 0;
+let regionSeasonClock = 0;
+function regionKey(planetId, idx) { return planetId + "#" + (idx | 0); }
+function regionCountFor(planet) {
+  if (!planet) return 1;
+  const mult = planetWorldMult(planet.seedCount);
+  return Math.max(1, Math.min(REGION_RULES.maxRegions, 1 + Math.round((mult - 1) * REGION_RULES.sizePerRegion)));
+}
+const REGION_EPITHETS = ["Reach", "Shore", "Highlands", "Basin", "Marches", "Vale", "Coast", "Wilds", "Steppe", "Hollow", "Heights", "Flats", "Narrows", "Terrace"];
+/* The regions of a world, derived whole from its record: the
+   same stream every time, so the map never changes under a
+   save. Region 0 is always the world's Prime: its original
+   surface, under its original name. */
+function regionsOf(planetId) {
+  const p = findWorld(planetId);
+  if (!p) return [];
+  const n = regionCountFor(p);
+  const rng = stackMulberry(stackSeedFor(planetId, "regions"));
+  const used = new Set();
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    let name;
+    if (i === 0) name = p.name + " Prime";
+    else {
+      let ep = REGION_EPITHETS[Math.floor(rng() * REGION_EPITHETS.length)];
+      if (used.has(ep)) ep = ep + " " + (i + 1);
+      used.add(ep);
+      name = p.name + " " + ep;
+    }
+    out.push({ planetId, idx: i, name,
+      tempBias: Math.round((rng() * 36 - 18) * 10) / 10,
+      wetBias: Math.round((rng() * 1.2 - 0.6) * 100) / 100 });
+  }
+  return out;
+}
+function regionSelFor(planetId) { ensureRegions(); return regionSel[planetId] || 0; }
+/* When the staged world is replaced wholesale (a removal, a
+   reset), the region state restamps to the home Prime. */
+function restampRegionHome() { currentRegionIdx = 0; currentRegionPlanetId = "home"; }
+/* Test and reset support: every region store emptied, the
+   persisted region key dropped, the clocks zeroed. */
+function resetRegionsForTest() {
+  ensureRegions();
+  regionScenes = {}; regionStackStore = {}; regionSel = {}; regionOccupation = {};
+  currentRegionIdx = 0; currentRegionPlanetId = "home"; currentStackRegionIdx = 0;
+  regionBorderClock = 0; regionSeasonClock = 0;
+  try { localStorage.removeItem(REGIONS_KEY); } catch (e) { /* storage off */ }
+  persistRegions();
+}
+function ensureRegions() {
+  if (regionsReady) return;
+  regionsReady = true;
+  try {
+    const data = JSON.parse(localStorage.getItem(REGIONS_KEY) || "null");
+    if (data) {
+      regionSel = data.sel || {};
+      regionOccupation = data.occupation || {};
+      regionStackStore = data.stacks || {};
+      for (const k of Object.keys(data.scenes || {})) {
+        const s = deserializeRegionScene(data.scenes[k]);
+        if (s) regionScenes[k] = s;
+      }
+    }
+  } catch (e) { /* storage off: regions still stand this session */ }
+}
+function persistRegions() {
+  if (!regionsReady) return;
+  try {
+    const scenes = {};
+    for (const k of Object.keys(regionScenes)) scenes[k] = serializeRegionScene(regionScenes[k]);
+    localStorage.setItem(REGIONS_KEY, JSON.stringify({ v: 1, sel: regionSel, occupation: regionOccupation, scenes, stacks: regionStackStore }));
+  } catch (e) { /* storage off */ }
+}
+/* Scene serialization for region scenes: the macro discipline,
+   the same fields the per-planet store keeps. */
+function serializeRegionScene(s) {
+  if (!s) return null;
+  try {
+    return { bodies: serializeMacroBodies(s.bodies), trees: serializeEco(s.trees), creatures: serializeEco(s.creatures),
+      mutate: !!s.mutate, treeEaten: !!s.treeEaten,
+      weather: s.weather ? JSON.parse(JSON.stringify(s.weather)) : null,
+      terrain: s.terrain ? JSON.parse(JSON.stringify(s.terrain)) : null,
+      worldMult: typeof s.worldMult === "number" ? s.worldMult : null,
+      scrollX: typeof s.scrollX === "number" ? s.scrollX : null,
+      field: s.field ? JSON.parse(JSON.stringify(s.field)) : null,
+      sentience: s.sentience ? JSON.parse(JSON.stringify(s.sentience)) : null };
+  } catch (e) { return null; }
+}
+function deserializeRegionScene(data) {
+  if (!data || !Array.isArray(data.bodies)) return null;
+  const ecoTrees = Array.isArray(data.trees) ? data.trees : [];
+  const ecoCreatures = Array.isArray(data.creatures) ? data.creatures : [];
+  for (const tr of ecoTrees) if (tr.id >= treeSeq) treeSeq = tr.id + 1;
+  for (const c of ecoCreatures) if (c.id >= creatureSeq) creatureSeq = c.id + 1;
+  return { bodies: deserializeMacroBodies(data.bodies), flashes: [], trees: ecoTrees, creatures: ecoCreatures,
+           mutate: !!data.mutate, treeEaten: !!data.treeEaten,
+           weather: data.weather ? Object.assign(freshWeather(), data.weather) : null,
+           terrain: data.terrain ? normalizeTerrain(data.terrain) : null,
+           worldMult: typeof data.worldMult === "number" && data.worldMult > 0 ? data.worldMult : null,
+           scrollX: typeof data.scrollX === "number" ? data.scrollX : null,
+           field: data.field && Array.isArray(data.field.p) ? data.field : null,
+           sentience: data.sentience ? Object.assign(freshSentience(), data.sentience) : null };
+}
+function persistRegionScene(planetId, idx) {
+  ensureRegions();
+  if (planetId === currentMacroPlanetId && (idx | 0) === currentRegionIdx && view === "macro")
+    regionScenes[regionKey(planetId, idx)] = { bodies, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult, sentience, scrollX: macroScrollX, field: condField };
+  persistRegions();
+}
+/* A region past the first, seeded fresh: the shared heightfield
+   rule under the region's own phase, so no two regions of one
+   world wear the same hills, and the region's climate bias in
+   its weather. */
+function freshRegionScene(planet, idx) {
+  const rng = stackMulberry(stackSeedFor(planet.id, "region-scene-" + idx));
+  const terr = freshTerrain();
+  const phase = rng() * 6.28, amp = 12 + rng() * 20;
+  terr.pts = terr.pts.map((y, i) => Math.round(y + Math.sin(i * 0.011 + phase) * amp + (rng() - 0.5) * 6));
+  const rec = regionsOf(planet.id)[idx];
+  const wth = freshWeather();
+  if (rec && rec.wetBias > 0.2) wth.pattern = "Building";
+  return { bodies: [], flashes: [], trees: [], creatures: [], mutate: false, treeEaten: false,
+           weather: wth, terrain: terr, worldMult: planetWorldMult(planet.seedCount), sentience: freshSentience() };
+}
+/* Where a region's scene lives, without creating anything:
+   the live globals when that region is on stage, the planet's
+   own store for region 0, the region store past it. */
+function existingRegionScene(planetId, idx) {
+  ensureRegions();
+  idx = idx | 0;
+  if (planetId === currentMacroPlanetId && idx === currentRegionIdx) {
+    if (view === "macro") return { bodies, trees, creatures, weather, terrain, worldMult, sentience, field: condField, live: true };
+    if (scenes.macro) { if (!scenes.macro.sentience) scenes.macro.sentience = freshSentience(); return scenes.macro; }
+  }
+  if (idx === 0) {
+    if (planetScenes[planetId]) { if (!planetScenes[planetId].sentience) planetScenes[planetId].sentience = freshSentience(); return planetScenes[planetId]; }
+    const loaded = loadPersistedMacroScene(planetId);
+    if (loaded) { if (!loaded.sentience) loaded.sentience = freshSentience(); planetScenes[planetId] = loaded; return loaded; }
+    return null;
+  }
+  const key = regionKey(planetId, idx);
+  if (regionScenes[key]) { if (!regionScenes[key].sentience) regionScenes[key].sentience = freshSentience(); return regionScenes[key]; }
+  return null;
+}
+/* A region's scene, creating it on first visit: region 0 is
+   the planet's own scene exactly as sceneForPlanet reads it;
+   a further region seeds fresh and files itself. */
+function sceneForRegion(planetId, idx) {
+  const ex = existingRegionScene(planetId, idx);
+  if (ex) return ex;
+  const p = findWorld(planetId);
+  if (!p) return null;
+  if ((idx | 0) === 0) return sceneForPlanet(planetId);
+  const s = freshRegionScene(p, idx | 0);
+  regionScenes[regionKey(planetId, idx | 0)] = s;
+  persistRegions();
+  return s;
+}
+function existingRegionScenes(planetId) {
+  const n = regionCountFor(findWorld(planetId));
+  const out = [];
+  for (let i = 0; i < n; i++) { const s = existingRegionScene(planetId, i); if (s) out.push({ idx: i, scene: s }); }
+  return out;
+}
+function sceneGroundY(scene, x) {
+  const pts = scene && scene.terrain ? scene.terrain.pts : null;
+  if (!pts || !pts.length) return macroDatumY();
+  const fx = Math.max(0, x / TERRAIN_RULES.step);
+  const i = Math.floor(fx), f = fx - i;
+  const a = pts[Math.min(pts.length - 1, i)], b = pts[Math.min(pts.length - 1, i + 1)];
+  return macroDatumY() + a + (b - a) * f;
+}
+/* Stand in a different region of the world on stage. The
+   outgoing scene files into its own slot (region 0 into the
+   planet's store, the rest into the region store), the stack
+   follows, and a fogged Story region refuses unless it borders
+   the lit frontier, in which case stepping in IS the scouting. */
+function setMacroRegion(idx) {
+  const pid = currentMacroPlanetId;
+  const p = findWorld(pid);
+  if (!p) return false;
+  idx = Math.max(0, Math.min(regionCountFor(p) - 1, idx | 0));
+  if (regionFogged(pid, idx)) {
+    if (!regionScoutable(pid, idx)) { showToast("Uncharted reach: the lit frontier does not touch this region yet."); return false; }
+    lightStoryRegion(idx);
+    showToast("Scouted: " + regionsOf(pid)[idx].name + " opens to your hand.");
+  }
+  ensureRegions();
+  regionSel[pid] = idx;
+  if (idx === currentRegionIdx && currentRegionPlanetId === pid) { persistRegions(); return true; }
+  // Resolve the target BEFORE the region bookkeeping flips:
+  // existingRegionScene answers the live wrapper for whichever
+  // region is current, so resolving after the flip would hand
+  // back the outgoing scene wearing the new region's name.
+  const target = idx === 0 ? (planetScenes[pid] || loadPersistedMacroScene(pid)) : sceneForRegion(pid, idx);
+  if (view === "macro") saveScene();
+  const outgoing = scenes.macro;
+  if (outgoing) {
+    if (currentRegionIdx === 0) planetScenes[currentRegionPlanetId] = outgoing;
+    else { regionScenes[regionKey(currentRegionPlanetId, currentRegionIdx)] = outgoing; }
+  }
+  currentRegionIdx = idx;
+  currentRegionPlanetId = pid;
+  scenes.macro = target;
+  if (target && idx === 0) planetScenes[pid] = target;
+  setStackRegion(pid, idx);
+  if (view === "macro") { loadScene("macro"); updateZoomUI(); }
+  persistRegions();
+  if (typeof syncMacroRegionSel === "function") syncMacroRegionSel();
+  return true;
+}
+/* The region dropdown beside the planet dropdown: shown on the
+   surface whenever the world on stage holds more than one
+   region. Fogged Story regions list as uncharted shapes. */
+function syncMacroRegionSel() {
+  const grp = document.getElementById("grpRegion");
+  const sel = document.getElementById("macroRegionSel");
+  if (!grp || !sel) return;
+  const pid = currentMacroPlanetId;
+  const n = regionCountFor(findWorld(pid));
+  const show = view === "macro" && n > 1;
+  grp.style.display = show ? "" : "none";
+  if (!show) return;
+  const regs = regionsOf(pid);
+  sel.innerHTML = regs.map(r => "<option value=\"" + r.idx + "\">" + (regionFogged(pid, r.idx) ? "Uncharted Reach" : r.name) + "</option>").join("");
+  sel.value = String(currentRegionIdx);
+}
+
+/* ----- Per-region stacks (Part 2) ----- */
+function regionStackRec(planetId, idx) {
+  ensureRegions();
+  const key = regionKey(planetId, idx);
+  if (!regionStackStore[key]) regionStackStore[key] = { scenes: {}, ledger: null };
+  return regionStackStore[key];
+}
+function regionStackLedger(planetId, idx) {
+  const rec = regionStackRec(planetId, idx);
+  if (!rec.ledger) rec.ledger = computeStackLedger(planetId, { rec: rec.scenes, prev: null });
+  return rec.ledger;
+}
+function refreshRegionStackLedger(planetId, idx) {
+  ensureStacks(); ensureRegions();
+  if (planetId === currentStackPlanetId && (idx | 0) === currentStackRegionIdx && STACK_VIEWS.includes(view)) saveScene();
+  if (planetId === currentStackPlanetId && (idx | 0) === currentStackRegionIdx) stashCurrentStack();
+  const rec = regionStackRec(planetId, idx);
+  rec.ledger = computeStackLedger(planetId, { rec: rec.scenes, prev: rec.ledger });
+  persistRegions();
+  return rec.ledger;
+}
+function regionStackVisited(planetId, idx) {
+  const rec = regionStackStore[regionKey(planetId, idx)];
+  return !!(rec && STACK_VIEWS.some(v => rec.scenes && rec.scenes[v]));
+}
+/* Point the small views at a region of the current stack
+   planet: the stash and adopt layer routes by region, so this
+   is a region change and nothing more. */
+function setStackRegion(planetId, idx) {
+  ensureStacks(); ensureRegions();
+  idx = Math.max(0, idx | 0);
+  regionSel[planetId] = idx; persistRegions();
+  if (planetId === currentStackPlanetId && idx === currentStackRegionIdx) return true;
+  if (planetId !== currentStackPlanetId) return setStackPlanet(planetId) && setStackRegion(planetId, idx);
+  stashCurrentStack();
+  currentStackRegionIdx = idx;
+  adoptStackScenes(planetId);
+  if (STACK_VIEWS.includes(view)) {
+    const had = loadScene(view);
+    if (!had) seedStackScene(view);
+  }
+  persistStacks(); persistRegions();
+  return true;
+}
+/* The planet read as the sum of its regions: region 0 always
+   participates; a further region joins once its stack exists
+   (visited, or holding a ledger). Scores are the plain mean
+   across participating regions; the planet's disease spike
+   rides region 0's ledger exactly as it always has. */
+function stackAggregate(planetId) {
+  ensureStacks(); ensureRegions();
+  const parts = [{ idx: 0, ledger: stackLedger(planetId) }];
+  const n = regionCountFor(findWorld(planetId));
+  for (let i = 1; i < n; i++) {
+    const rec = regionStackStore[regionKey(planetId, i)];
+    if (rec && (rec.ledger || (rec.scenes && STACK_VIEWS.some(v => rec.scenes[v]))))
+      parts.push({ idx: i, ledger: regionStackLedger(planetId, i) });
+  }
+  const mean = f => parts.reduce((s, p) => s + f(p.ledger), 0) / parts.length;
+  const regions = {};
+  for (const p of parts) regions[p.idx] = { bio: p.ledger.bio.score, disease: diseaseScoreOf(p.ledger),
+    chem: p.ledger.chem.score, rad: p.ledger.rad.score, pandemic: p.ledger.pandemic ? p.ledger.pandemic.name : null };
+  const diseaseMean = mean(L => L.disease.score);
+  const spike = parts[0].ledger.disease.spike || 0;
+  return { participants: parts.map(p => p.idx), bio: mean(L => L.bio.score), chem: mean(L => L.chem.score),
+           rad: mean(L => L.rad.score), disease: clamp01(diseaseMean + spike * (1 - diseaseMean)), regions };
+}
+/* A region's own outbreak, on its own ledger, by the planet
+   rules: same threshold, same severity shape, same naming. */
+function startRegionPandemic(planetId, idx) {
+  const L = regionStackLedger(planetId, idx);
+  if (L.pandemic) return L.pandemic;
+  const score = diseaseScoreOf(L);
+  const excess = Math.max(0, (score - PANDEMIC_RULES.threshold) / (1 - PANDEMIC_RULES.threshold));
+  const severity = Math.round((0.35 + 0.65 * excess) * 100) / 100;
+  const P = { name: pandemicName(planetId, L, null), flavor: pandemicFlavor(L), severity,
+    startedRev: currentRev(planetId), steps: 0, region: idx | 0,
+    duration: PANDEMIC_RULES.durationBase + Math.round(severity * PANDEMIC_RULES.durationSpan),
+    cleanStreak: 0, sourceInvasive: null, preColonial: !civForPlanet(planetId) };
+  L.pandemic = P;
+  drakeEvent("Outbreak on " + worldName(planetId) + ": " + P.name + " takes hold in " + regionsOf(planetId)[idx].name +
+    " (severity " + Math.round(severity * 100) + "%). The rest of the world still reads clean.", true);
+  persistRegions();
+  return P;
+}
+function endRegionPandemic(planetId, idx, how) {
+  const rec = regionStackRec(planetId, idx);
+  const L = rec.ledger;
+  if (!L || !L.pandemic) return null;
+  const P = L.pandemic;
+  L.pandemic = null;
+  if (!Array.isArray(L.pandemicHistory)) L.pandemicHistory = [];
+  L.pandemicHistory.push({ name: P.name, endedRev: currentRev(planetId), preColonial: !!P.preColonial, how: how || "duration", region: idx | 0 });
+  drakeEvent(P.name + " burns out in " + regionsOf(planetId)[idx].name + " on " + worldName(planetId) +
+    (how === "recovery" ? ": the region's medium reads clean again." : ": its course is run."), true);
+  persistRegions();
+  return P;
+}
+/* Region pandemics step on the revolution cadence: a burning
+   region advances its course and can recover when its own
+   medium reads clean for two steps, and a region whose disease
+   stands over the line can break out on its own. The ecology
+   cull of a burning region lands when the region is visited;
+   off stage, the burn is a ledger burn, as unvisited worlds
+   have always burned. */
+function stepRegionPandemics(planetId) {
+  ensureRegions();
+  const n = regionCountFor(findWorld(planetId));
+  for (let i = 1; i < n; i++) {
+    const rec = regionStackStore[regionKey(planetId, i)];
+    if (!rec || !rec.ledger) continue;
+    const L = rec.ledger;
+    if (L.disease.spike > 0) L.disease.spike = Math.max(0, L.disease.spike - PANDEMIC_RULES.spikeDecay);
+    const P = L.pandemic;
+    if (P) {
+      P.steps++;
+      if (diseaseScoreOf(L) < PANDEMIC_RULES.recoverLine) P.cleanStreak = (P.cleanStreak || 0) + 1;
+      else P.cleanStreak = 0;
+      if (P.steps >= P.duration) endRegionPandemic(planetId, i, "duration");
+      else if (P.cleanStreak >= 2) endRegionPandemic(planetId, i, "recovery");
+    } else if (diseaseScoreOf(L) > PANDEMIC_RULES.threshold) {
+      startRegionPandemic(planetId, i);
+    }
+  }
+}
+/* Every burning region of a world, region 0 first: the planet
+   aggregate the card and the civ terms read. */
+function regionPandemics(planetId) {
+  const out = [];
+  const L0 = stackLedger(planetId);
+  if (L0.pandemic) out.push({ idx: 0, pandemic: L0.pandemic });
+  const n = regionCountFor(findWorld(planetId));
+  for (let i = 1; i < n; i++) {
+    const rec = regionStackStore[regionKey(planetId, i)];
+    if (rec && rec.ledger && rec.ledger.pandemic) out.push({ idx: i, pandemic: rec.ledger.pandemic });
+  }
+  return out;
+}
+
+/* ----- Border intelligence (Part 4) ----- */
+function sceneWaterVolume(scene) {
+  let v = 0;
+  for (const b of (scene.bodies || [])) if (b.mat === "water") v += macroBodyVolume(b);
+  const terr = scene.terrain || {};
+  for (const r of (terr.depthPools || [])) v += r.volume || 0;
+  return v;
+}
+/* Take water out of a scene, pools first, then bodies off the
+   shared edge. Returns what actually left: the border never
+   invents water. Bodies are removed in place, so a live scene
+   loses them from the stage itself. */
+function drainSceneWater(scene, vol) {
+  let left = vol, got = 0;
+  const terr = scene.terrain || {};
+  if (Array.isArray(terr.depthPools)) for (const r of terr.depthPools) {
+    if (left <= 0) break;
+    const take = Math.min(left, r.volume || 0);
+    r.volume -= take; left -= take; got += take;
+  }
+  if (left > 0 && Array.isArray(scene.bodies)) {
+    for (const b of scene.bodies) {
+      if (left <= 0) break;
+      if (b.mat !== "water") continue;
+      const bv = macroBodyVolume(b);
+      if (bv <= left + 0.0001) { b._borderDrain = true; got += bv; left -= bv; }
+      else {
+        b.volume = bv - left;
+        b.form = "pool"; b.r = waterRadius(b.volume); b.mass = MATERIALS.water.mass * b.volume;
+        got += left; left = 0;
+      }
+    }
+    for (let i = scene.bodies.length - 1; i >= 0; i--) if (scene.bodies[i]._borderDrain) scene.bodies.splice(i, 1);
+  }
+  return got;
+}
+/* Put water into a scene: into its first depth pool when it
+   keeps one, else as a single pool body at the receiving edge.
+   Returns what arrived, which is what left the other side. */
+function fillSceneWater(scene, vol, atX) {
+  if (vol <= 0) return 0;
+  const terr = scene.terrain || {};
+  if (Array.isArray(terr.depthPools) && terr.depthPools.length) { terr.depthPools[0].volume = (terr.depthPools[0].volume || 0) + vol; return vol; }
+  if (!Array.isArray(scene.bodies)) return 0;
+  const b = makeMacroBody("water", atX, sceneGroundY(scene, atX) - 8, 0, 0);
+  b.volume = vol; b.form = "pool"; b.r = waterRadius(vol); b.mass = MATERIALS.water.mass * vol;
+  scene.bodies.push(b);
+  return vol;
+}
+/* The signed heart of the border: move vol of water from one
+   region's scene into its neighbor's. Positive vol always
+   flows a -> b; the caller signs it. Conserved by construction:
+   the fill is the drain, never the request. */
+function transferBorderWater(aScene, bScene, vol, aEdgeX, bEdgeX) {
+  if (vol <= 0) return 0;
+  const got = drainSceneWater(aScene, vol);
+  return fillSceneWater(bScene, got, bEdgeX);
+}
+function borderExchange(planetId, idx, a, b) {
+  const moved = { water: 0, current: 0 };
+  const va = sceneWaterVolume(a), vb = sceneWaterVolume(b);
+  const gap = va - vb;
+  if (Math.abs(gap) > 0.5) {
+    const amt = Math.abs(gap) * 0.5 * REGION_RULES.fluxRate;
+    moved.water = gap > 0 ? transferBorderWater(a, b, amt, 0, 8) : -transferBorderWater(b, a, amt, 0, Math.max(0, macroWorldW() - 8));
+  }
+  // The prevailing current (Part 8c): pool water creeps
+  // downstream regardless of levels, the same conserved move.
+  const dir = currentDirFor(planetId);
+  const poolVol = s => ((s.terrain && s.terrain.depthPools) || []).reduce((sum, r) => sum + (r.volume || 0), 0);
+  if (dir > 0) moved.current = transferBorderWater(a, b, Math.min(REGION_RULES.currentPerTick, poolVol(a)), 0, 8);
+  else moved.current = -transferBorderWater(b, a, Math.min(REGION_RULES.currentPerTick, poolVol(b)), 0, Math.max(0, macroWorldW() - 8));
+  // Deposit continuity: the shared edge columns lean toward
+  // each other's depth, a little of the top layer at a time.
+  const stepI = Math.max(1, Math.round(macroWorldW() / TERRAIN_RULES.step));
+  const depDepth = (scene, col) => {
+    const d = scene.terrain && scene.terrain.deposits ? scene.terrain.deposits[col] : null;
+    return Array.isArray(d) ? d.reduce((s, l) => s + (l.depth || 0), 0) : 0;
+  };
+  const da = depDepth(a, stepI - 1), db = depDepth(b, 0);
+  if (Math.abs(da - db) > 1 && a.terrain && b.terrain) {
+    const shift = Math.min(0.5, Math.abs(da - db) * 0.1);
+    const from = da > db ? a : b, to = da > db ? b : a;
+    const fromCol = da > db ? stepI - 1 : 0, toCol = da > db ? 0 : stepI - 1;
+    const layers = from.terrain.deposits[fromCol];
+    if (Array.isArray(layers) && layers.length) {
+      const top = layers[layers.length - 1];
+      const take = Math.min(shift, top.depth || 0);
+      if (take > 0) {
+        top.depth -= take;
+        if (top.depth <= 0.001) layers.pop();
+        const td = to.terrain.deposits[toCol] || (to.terrain.deposits[toCol] = []);
+        const tl = td[td.length - 1];
+        if (tl && tl.mat === top.mat) tl.depth += take; else td.push({ mat: top.mat, depth: take });
+      }
+    }
+  }
+  // Condition-field continuity: the ghost strip. The two edge
+  // columns of the shared fields meet in the middle, so weather
+  // crosses the border as weather, not as a wall.
+  if (a.field && b.field && Array.isArray(a.field.p) && Array.isArray(b.field.p) && a.field.w === b.field.w) {
+    const fw = a.field.w, fh = a.field.h;
+    for (const ch of ["p", "t", "q", "m", "x"]) {
+      const A = a.field[ch], B = b.field[ch];
+      if (!Array.isArray(A) || !Array.isArray(B)) continue;
+      for (let y = 0; y < fh; y++) {
+        const ia = y * fw + (fw - 1), ib = y * fw;
+        const mid = (A[ia] + B[ib]) / 2;
+        A[ia] = mid; B[ib] = mid;
+      }
+    }
+  }
+  return moved;
+}
+function stepRegionBorders(planetId) {
+  const n = regionCountFor(findWorld(planetId));
+  if (n < 2) return;
+  for (let i = 0; i < n - 1; i++) {
+    const a = existingRegionScene(planetId, i), b = existingRegionScene(planetId, i + 1);
+    if (!a || !b) continue;
+    borderExchange(planetId, i, a, b);
+    stepSeasonalMigration(planetId, i, a, b);
+  }
+}
+/* The live border: creatures and loose bodies that keep
+   walking or drifting out of the region on stage arrive in
+   the neighbor region, the same objects with the same ids.
+   The crossing needs sustained outward motion inside the
+   margin, so a creature that brushes the edge and turns back
+   has not crossed anything. */
+function transferCreatureAcross(c, fromScene, toScene, dirOut) {
+  const fromArr = fromScene.creatures || [];
+  const i = fromArr.indexOf(c);
+  if (i === -1) return false;
+  fromArr.splice(i, 1);
+  c.x = dirOut > 0 ? 24 : Math.max(24, macroWorldW() - 24);
+  c.y = sceneGroundY(toScene, c.x) - (c.r || 6);
+  c.edgeT = 0;
+  (toScene.creatures || (toScene.creatures = [])).push(c);
+  return true;
+}
+function stepRegionMigrationLive() {
+  const pid = currentMacroPlanetId;
+  const n = regionCountFor(findWorld(pid));
+  if (n < 2) return;
+  const ww = macroWorldW();
+  const M = REGION_RULES.migrationMargin;
+  for (const c of [...creatures]) {
+    const dirOut = c.x < M ? -1 : c.x > ww - M ? 1 : 0;
+    if (!dirOut || (dirOut < 0 && currentRegionIdx === 0) || (dirOut > 0 && currentRegionIdx === n - 1)) { c.edgeT = 0; continue; }
+    const vOut = dirOut > 0 ? (c.vx || 0) : -(c.vx || 0);
+    if (vOut > 0.05) c.edgeT = (c.edgeT || 0) + 1; else c.edgeT = 0;
+    if (c.edgeT >= REGION_RULES.migrationSustain) {
+      const target = sceneForRegion(pid, currentRegionIdx + dirOut);
+      const liveRec = { creatures };
+      if (transferCreatureAcross(c, liveRec, target, dirOut)) {
+        const at = creatures.indexOf(c);
+        if (at !== -1) creatures.splice(at, 1);
+        persistRegions();
+      }
+    }
+  }
+  for (const b of [...bodies]) {
+    // Loose dry goods cross as bodies. Water does not: water
+    // crosses as the border flux, volume for volume, which is
+    // the conserved channel pools and tables already read.
+    if (!["seed", "leaf", "fruit"].includes(b.mat)) continue;
+    const dirOut = b.x < M ? -1 : b.x > ww - M ? 1 : 0;
+    if (!dirOut || (dirOut < 0 && currentRegionIdx === 0) || (dirOut > 0 && currentRegionIdx === n - 1)) { b.edgeT = 0; continue; }
+    const vOut = dirOut > 0 ? (b.vx || 0) : -(b.vx || 0);
+    if (vOut > 0.05) b.edgeT = (b.edgeT || 0) + 1; else b.edgeT = 0;
+    if (b.edgeT >= REGION_RULES.migrationSustain) {
+      const target = sceneForRegion(pid, currentRegionIdx + dirOut);
+      const at = bodies.indexOf(b);
+      if (at === -1) continue;
+      bodies.splice(at, 1);
+      b.x = dirOut > 0 ? 16 : Math.max(16, ww - 16);
+      b.y = sceneGroundY(target, b.x) - 6;
+      b.edgeT = 0;
+      target.bodies.push(b);
+      persistRegions();
+    }
+  }
+}
+/* The season clock and the herds (Part 8a): a region's
+   effective temperature swings with the season against its
+   bias; when the neighbor's season suits a herd's thermo band
+   plainly better, the herd crosses through the border as real
+   bodies. Runs on the border cadence, both ticks of it. */
+function seasonTNow() { return (regionSeasonClock % REGION_RULES.yearSteps) / REGION_RULES.yearSteps; }
+function regionTempAt(planetId, idx, t) {
+  const p = findWorld(planetId);
+  const r = regionsOf(planetId)[idx];
+  if (!p || !r) return 50;
+  return p.heat * 100 + r.tempBias * (0.4 + 0.6 * Math.sin((t == null ? seasonTNow() : t) * Math.PI * 2));
+}
+function stepSeasonalMigration(planetId, idx, a, b) {
+  const t = seasonTNow();
+  const tempA = regionTempAt(planetId, idx, t), tempB = regionTempAt(planetId, idx + 1, t);
+  const move = (from, to, fromTemp, toTemp, dirOut) => {
+    const groups = {};
+    for (const c of (from.creatures || [])) {
+      if (c.kind === "sentient") continue;
+      const key = (c.genome && c.genome.speciesId) || c.species || "?";
+      (groups[key] || (groups[key] = [])).push(c);
+    }
+    for (const key of Object.keys(groups)) {
+      const herd = groups[key];
+      if (herd.length < REGION_RULES.herdMin) continue;
+      const g0 = herd[0].genome;
+      if (!g0 || !g0.thermo) continue;
+      const center = (g0.thermo.min + g0.thermo.max) / 2;
+      if (Math.abs(toTemp - center) >= Math.abs(fromTemp - center) - REGION_RULES.seasonMargin) continue;
+      for (const c of herd.slice(0, REGION_RULES.herdMoveMax)) transferCreatureAcross(c, from, to, dirOut);
+    }
+  };
+  move(a, b, tempA, tempB, 1);
+  move(b, a, tempB, tempA, -1);
+}
+/* The regional tick on the revolution cadence: region ledgers
+   drift toward the world's baselines, region pandemics step,
+   the borders exchange, and the season advances. Called from
+   the stack tick so unvisited regions live at exactly the
+   cadence unvisited stacks always have. */
+function tickRegions(planetId) {
+  ensureRegions();
+  const p = findWorld(planetId);
+  if (!p) return;
+  const base = stackBaselines(p);
+  const drift = (cur, target) => cur + (target - cur) * 0.25;
+  for (let i = 1; i < regionCountFor(p); i++) {
+    const rec = regionStackStore[regionKey(planetId, i)];
+    if (!rec || !rec.ledger) continue;
+    const L = rec.ledger;
+    L.bio.score = drift(L.bio.score, base.bio);
+    L.disease.score = drift(L.disease.score, base.disease);
+    L.chem.score = drift(L.chem.score, base.chem);
+    L.rad.score = drift(L.rad.score, base.rad);
+    L.rev = (L.rev || 0) + 1;
+  }
+  stepRegionPandemics(planetId);
+  stepRegionBorders(planetId);
+  regionSeasonClock += REGION_RULES.revSeasonAdvance;
+  persistRegions();
+}
+/* The live regional step, riding stepRegional beside hydrology
+   and magma: the season advances, the borders exchange on
+   their stride, the tides breathe, the currents carry, and
+   the migration watches the edges. */
+function stepRegionalLive(dt) {
+  regionSeasonClock += dt;
+  stepTides(dt);
+  stepCurrentsLive(dt);
+  stepRegionMigrationLive();
+  regionBorderClock += dt;
+  if (regionBorderClock >= REGION_RULES.borderEvery) {
+    regionBorderClock = 0;
+    stepRegionBorders(currentMacroPlanetId);
+    if (currentRegionIdx > 0) persistRegionScene(currentMacroPlanetId, currentRegionIdx);
+  }
+}
+
+/* ----- Tides and currents (Part 8b, 8c) ----- */
+const TIDE_RULES = { ampBase: 2, ampPerSeed: 1.6, skinPerNorm: 6 };
+/* The pull of a world's moons on its water, in px of surface
+   offset: each moon contributes its angle's sine, weighted by
+   its size. No moons, no tide. */
+function tideHeight(planetId) {
+  let h = 0;
+  for (const m of moonsOf(planetId)) h += Math.sin(m.moonAngle || 0) * (TIDE_RULES.ampBase + (m.seedCount || 1) * TIDE_RULES.ampPerSeed);
+  return h;
+}
+function tideNormNow() {
+  const ms = moonsOf(currentMacroPlanetId);
+  if (!ms.length) return 0;
+  let peak = 0;
+  for (const m of ms) peak += TIDE_RULES.ampBase + (m.seedCount || 1) * TIDE_RULES.ampPerSeed;
+  return peak ? tideHeight(currentMacroPlanetId) / peak : 0;
+}
+/* The tide on the live surface: the offset rides every depth
+   pool's drawn surface, and the skin breathes with it: flood
+   materializes volume into surface bodies, ebb banks the
+   excess back, count for count either way. */
+function stepTides(dt) {
+  const pid = currentMacroPlanetId;
+  if (!moonsOf(pid).length) return;
+  const h = tideHeight(pid), norm = tideNormNow();
+  for (const rec of depthPoolsOf()) {
+    rec.tideOffset = -h;
+    const members = bodies.filter(b => b.mat === "water" && Math.abs(b.x - rec.x) <= rec.w / 2 + 12 &&
+      b.y >= rec.surfY - 14 && b.y <= rec.floorY + 16);
+    const target = DEPTH_RULES.minSurface + Math.round(norm * TIDE_RULES.skinPerNorm);
+    if (target > members.length && rec.volume > 0)
+      materializeDepthAt(rec, Math.min(target - members.length, Math.floor(rec.volume)), -0.3);
+    else if (target < members.length) {
+      let n = members.length - target;
+      for (const b of members) { if (n <= 0) break; b._ebbBank = true; rec.volume += macroBodyVolume(b); n--; }
+      for (let i = bodies.length - 1; i >= 0; i--) if (bodies[i]._ebbBank) bodies.splice(i, 1);
+    }
+  }
+}
+/* The prevailing current of a world: one seeded direction for
+   the whole planet, read by the border exchange and by the
+   seeds that float. */
+function currentDirFor(planetId) {
+  const rng = stackMulberry(stackSeedFor(planetId, "currents"));
+  return rng() < 0.5 ? 1 : -1;
+}
+function bodyInWater(b) {
+  const rec = depthPoolAt(b.x);
+  if (rec && Math.abs(b.x - rec.x) <= rec.w / 2 + 12 && b.y >= rec.surfY - 20 && b.y <= rec.floorY + 10) return true;
+  for (const o of bodies) if (o !== b && o.mat === "water" && Math.abs(o.x - b.x) < 14 && Math.abs(o.y - b.y) < 14) return true;
+  return false;
+}
+/* Seeds afloat ride the current; at the downstream edge the
+   border takes them, the same seed object, into the neighbor
+   region's water. Larvae ride the same drift in the small
+   views' terms: what the current carries, the ledger of the
+   receiving region finds in its water when it is visited. */
+function stepCurrentsLive(dt) {
+  const pid = currentMacroPlanetId;
+  if (regionCountFor(findWorld(pid)) < 2 && !depthPoolsOf().length) return;
+  const dir = currentDirFor(pid);
+  const ww = macroWorldW();
+  for (const b of [...bodies]) {
+    if (b.mat !== "seed") continue;
+    if (!bodyInWater(b)) continue;
+    b.vx = dir * 1.1;
+    b.vy = Math.max(-0.2, (b.vy || 0) * 0.9);
+    if ((dir > 0 && b.x > ww - 10) || (dir < 0 && b.x < 10)) {
+      const toIdx = currentRegionIdx + dir;
+      if (toIdx < 0 || toIdx >= regionCountFor(findWorld(pid))) continue;
+      const target = sceneForRegion(pid, toIdx);
+      const at = bodies.indexOf(b);
+      if (at === -1) continue;
+      bodies.splice(at, 1);
+      b.x = dir > 0 ? 14 : Math.max(14, ww - 14);
+      target.bodies.push(b);
+      persistRegions();
+    }
+  }
+}
+
+/* ----- Control by region (Part 5) ----- */
+/* A colony's held regions: an array of region indices, or
+   null for the legacy whole world (every colony founded
+   before this pass, and every home world by the home rule). */
+function colonyRegions(colony) { return colony && Array.isArray(colony.regions) ? colony.regions : null; }
+function setRegionOccupation(planetId, idx, occ) {
+  ensureRegions();
+  const key = regionKey(planetId, idx);
+  if (occ) regionOccupation[key] = occ; else delete regionOccupation[key];
+  persistRegions();
+}
+/* Who holds a region: an occupation slot first (the Crisis
+   data model, readied here), then the civ whose home it is,
+   then a colony whose region list claims it. */
+function regionHolder(planetId, idx) {
+  ensureRegions();
+  const occ = regionOccupation[regionKey(planetId, idx)];
+  if (occ) return { kind: occ.kind, by: occ.by || null, occupation: true };
+  for (const civ of civs) {
+    if (!civ || civ.extinct) continue;
+    if (civ.homePlanetId === planetId) return { kind: "civ", civ };
+    const col = (civ.colonies || []).find(c => c.planetId === planetId);
+    if (col && (!col.regions || col.regions.includes(idx | 0))) return { kind: "civ", civ };
+  }
+  return null;
+}
+function planetControlState(planetId) {
+  const n = regionCountFor(findWorld(planetId));
+  const held = {}, byCiv = {};
+  for (let i = 0; i < n; i++) {
+    const h = regionHolder(planetId, i);
+    held[i] = h;
+    if (h && h.kind === "civ") byCiv[h.civ.id] = (byCiv[h.civ.id] || 0) + 1;
+  }
+  const fullId = Object.keys(byCiv).find(id => byCiv[id] === n);
+  return { regions: n, held, byCiv,
+    fullOwner: fullId ? civs.find(c => c.id === fullId) || null : null,
+    partial: !fullId && Object.keys(byCiv).length > 0 };
+}
+function planetFullOwner(planetId) { return planetControlState(planetId).fullOwner; }
+/* The Governor's order of advance over a world's regions:
+   the temperate, wet regions first, by the region records'
+   own biases, ties broken by index so the plan is stable. */
+function governorAdvancePlan(civ, planetId) {
+  const p = findWorld(planetId);
+  return regionsOf(planetId).map(r => ({ idx: r.idx,
+      score: (1 - Math.abs(r.tempBias) / 40) + r.wetBias * 0.5 + (p ? p.water * 0.2 : 0) }))
+    .sort((a, b) => b.score - a.score || a.idx - b.idx).map(r => r.idx);
+}
+/* One region per colony per settlement at most, claimed on
+   the civ's own seeded stream (never the shared fate stream,
+   so regional advance cannot bend any older fate): the next
+   unclaimed, unheld region in the Governor's plan. */
+function governorRegionAdvance(civ) {
+  if (!civ || civ.extinct) return false;
+  let moved = false;
+  for (const col of civ.colonies || []) {
+    if (!Array.isArray(col.regions)) continue;
+    const n = regionCountFor(findWorld(col.planetId));
+    if (col.regions.length >= n) continue;
+    const rng = stackMulberry(stackSeedFor(civ.id + ":" + col.planetId, "region-advance") + (civ.settleCount || 0));
+    if (rng() > 0.65) continue;
+    const plan = governorAdvancePlan(civ, col.planetId);
+    const next = plan.find(idx => !col.regions.includes(idx) && !regionHolder(col.planetId, idx));
+    if (next === undefined) continue;
+    col.regions.push(next);
+    col.regions.sort((a, b) => a - b);
+    moved = true;
+  }
+  return moved;
+}
+
+/* ----- Story region fog (Part 7) ----- */
+function storyRegionsLit() {
+  if (!Array.isArray(story.regionsLit)) story.regionsLit = [0];
+  return story.regionsLit;
+}
+function regionFogged(planetId, idx) {
+  if (!storyMode || planetId !== "home" || (idx | 0) === 0) return false;
+  return !storyRegionsLit().includes(idx | 0);
+}
+function regionScoutable(planetId, idx) {
+  if (!regionFogged(planetId, idx)) return true;
+  return storyRegionsLit().some(l => Math.abs(l - (idx | 0)) === 1);
+}
+function lightStoryRegion(idx) {
+  const lit = storyRegionsLit();
+  if (!lit.includes(idx | 0)) { lit.push(idx | 0); lit.sort((a, b) => a - b); }
+  if (typeof persistStory === "function") persistStory();
+}
+function regionOrderAllowed(planetId, idx) { return !regionFogged(planetId, idx); }
+function regionDisplayName(planetId, idx) {
+  if (regionFogged(planetId, idx)) return "Uncharted Reach";
+  const r = regionsOf(planetId)[idx | 0];
+  return r ? r.name : "Region " + ((idx | 0) + 1);
+}
+
+/* ----- Orbital structures (Part 6) ----- */
+const ORBITAL_DEFS = {
+  station:  { name: "Orbital Station",  minStage: 4, minTech: 4, cost: 30, glyph: "St" },
+  habitat:  { name: "Orbital Habitat",  minStage: 4, minTech: 4, cost: 35, glyph: "Hb" },
+  defense:  { name: "Defense Platform", minStage: 4, minTech: 4, cost: 25, glyph: "Df" },
+  shipyard: { name: "Orbital Shipyard", minStage: 4, minTech: 4, cost: 45, glyph: "Sy" },
+  relay:    { name: "Trade Relay",      minStage: 4, minTech: 4, cost: 20, glyph: "Rl" },
+};
+const ORBITAL_RULES = { defensePerPlatform: 0.08, stationRouteBonus: 0.10, relayRouteBonus: 0.05,
+  habitatGrowth: 0.4, maxPerPlanet: 6, surplusReserve: 150 };
+function civTechLevel(civ) {
+  if (!civ) return 0;
+  if (!civ.tech) { try { normalizeCiv(civ); } catch (e) { /* a civ mid-birth keeps level 0 */ } }
+  return civ.tech ? civ.tech.level || 0 : 0;
+}
+function orbitalOf(civ) { if (!civ) return []; if (!Array.isArray(civ.orbital)) civ.orbital = []; return civ.orbital; }
+function orbitalCountAt(civ, planetId, kind) {
+  return orbitalOf(civ).filter(o => o.planetId === planetId && (!kind || o.kind === kind)).length;
+}
+function orbitalQualifies(civ, kind) {
+  const d = ORBITAL_DEFS[kind];
+  if (!d || !civ || civ.extinct) return false;
+  return civ.stage >= d.minStage && civTechLevel(civ) >= d.minTech;
+}
+function placeOrbital(civ, planetId, kind) {
+  const d = ORBITAL_DEFS[kind];
+  if (!d || !orbitalQualifies(civ, kind)) return null;
+  if (!findWorld(planetId)) return null;
+  if (orbitalOf(civ).filter(o => o.planetId === planetId).length >= ORBITAL_RULES.maxPerPlanet) return null;
+  if (orbitalCountAt(civ, planetId, kind) > 0) return null;
+  if ((civ.energyStored || 0) < d.cost + ORBITAL_RULES.surplusReserve) return null;
+  civ.energyStored -= d.cost;
+  const s = { id: "orb-" + civ.id + "-" + kind + "-" + planetId, civId: civ.id, planetId, kind, builtSettle: civ.settleCount || 0 };
+  orbitalOf(civ).push(s);
+  persistCivs();
+  return s;
+}
+/* The Governor raises orbit: only for a civilization holding
+   worlds beyond its home, one structure per settlement at
+   most, in its own order of need, paid from surplus. */
+function governorOrbitalBuild(civ) {
+  if (!civ || civ.extinct || !(civ.colonies || []).length) return null;
+  const held = [civ.homePlanetId, ...civ.colonies.map(c => c.planetId)];
+  for (const kind of ["shipyard", "defense", "station", "habitat", "relay"]) {
+    if (!orbitalQualifies(civ, kind)) continue;
+    for (const pid of held) {
+      const s = placeOrbital(civ, pid, kind);
+      if (s) return s;
+    }
+  }
+  return null;
+}
+/* Where the structures hang: a slow ring over their world,
+   laid out from the same planet layout the pointer reads, so
+   what is drawn is exactly what can be picked. */
+function orbitalLayout() {
+  const layout = planetLayout(planets, selectedPlanetId, W, H);
+  const out = [];
+  for (const civ of civs) {
+    if (!civ || civ.extinct) continue;
+    for (const s of orbitalOf(civ)) {
+      let base = layout[s.planetId] || null;
+      if (!base) {
+        const m = moons.find(mm => mm.id === s.planetId);
+        if (m) base = moonScreenPos(m, layout);
+      }
+      if (!base) continue;
+      const siblings = orbitalOf(civ).filter(o => o.planetId === s.planetId);
+      const k = siblings.indexOf(s);
+      const ang = (k / Math.max(1, siblings.length)) * Math.PI * 2 + planetSpin * 0.15;
+      const rad = (base.r || 20) + 13;
+      out.push({ struct: s, civ, x: base.x + Math.cos(ang) * rad, y: base.y + Math.sin(ang) * rad * 0.62, r: 6 });
+    }
+  }
+  return out;
+}
+function drawOrbitalStructures() {
+  for (const o of orbitalLayout()) {
+    const d = ORBITAL_DEFS[o.struct.kind];
+    ctx.save();
+    ctx.strokeStyle = "rgba(160,200,255,0.35)";
+    ctx.beginPath(); ctx.arc(o.x, o.y, o.r + 2.5, 0, 6.29); ctx.stroke();
+    ctx.fillStyle = "#16233c";
+    ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "#cfe4ff"; ctx.font = "bold 6.5px Inter,sans-serif"; ctx.textAlign = "center";
+    ctx.fillText(d ? d.glyph : "Or", o.x, o.y + 2.2);
+    ctx.restore();
+  }
+  ctx.textAlign = "left";
+}
+
+/* ----- Navigation law (Part 3) ----- */
+/* World View opens Planetary: the one door the law names. */
+function openWorldView() { goToView("planetary"); return view; }
+/* The Galaxy button's honest state: the Galaxy view arrives
+   with the Solar build, so until the feature exists the button
+   renders Dark with its condition named, per the featureState
+   pattern. There is no fake Galaxy view. */
+function galaxyViewState() {
+  if (typeof window !== "undefined" && window.HWGAME_GALAXY_VIEW) return { exists: true, available: true, reason: "" };
+  return { exists: false, available: false,
+    reason: "The Galaxy view arrives with the Solar build: this system is not the whole sky yet." };
+}
+function worldBackTarget() { return { planetId: currentMacroPlanetId, regionIdx: currentRegionIdx }; }
+function worldBack() {
+  const t = worldBackTarget();
+  setMacroPlanet(t.planetId);
+  if (currentRegionIdx !== t.regionIdx) setMacroRegion(t.regionIdx);
+  goToView("macro");
+  return t;
+}
+/* Every new game starts in the Quantum view of the initial
+   planet and region: the law for Story and Freeplay alike.
+   Story's own start already lands on its Quantum phase; this
+   is the Freeplay door and the testable statement of the law. */
+function beginNewGame(mode) {
+  setMacroPlanet("home");
+  if (currentRegionIdx !== 0) setMacroRegion(0);
+  setStackRegion("home", 0);
+  switchView("quantum");
+  try { localStorage.setItem("hwgame_newgame_v1", mode || "freeplay"); } catch (e) { /* storage off */ }
+  return view;
+}
+function isFreshUniverse() {
+  try { return !localStorage.getItem("hwgame_newgame_v1"); } catch (e) { return false; }
+}
+/* The Planetary card's region block: the world's regions with
+   their holders and their disease shares, a region dropdown,
+   and the two lawful ways down: visit the surface, or descend
+   into that region's small views. */
+function regionsCardHTML(p) {
+  if (!p) return "";
+  const agg = stackAggregate(p.id);
+  const state = planetControlState(p.id);
+  const regs = regionsOf(p.id);
+  const rows = regs.map(r => {
+    const h = state.held[r.idx];
+    const holder = h ? (h.occupation ? h.by || h.kind : h.civ ? h.civ.name : "Unheld") : "Unheld";
+    const fog = regionFogged(p.id, r.idx);
+    const share = agg.regions[r.idx] ? Math.round(agg.regions[r.idx].disease * 100) + "%" : "unread";
+    return "<div class='ms'>&#183; <b>" + (fog ? "Uncharted Reach" : r.name) + "</b> - " +
+      (fog ? "a shape without detail; scout from a lit neighbor to open it" :
+        "held by " + holder + "; disease " + share + (agg.regions[r.idx] && agg.regions[r.idx].pandemic ? "; pandemic: " + agg.regions[r.idx].pandemic : "")) + "</div>";
+  }).join("");
+  const opts = regs.map(r => "<option value=\"" + r.idx + "\">" + regionDisplayName(p.id, r.idx) + "</option>").join("");
+  const control = state.fullOwner ? "Held whole by " + state.fullOwner.name + "."
+    : state.partial ? "Held in part: no civilization holds every region of this world." : "No civilization holds any region of this world.";
+  return "<div class='ms'><b>Regions</b> - " + regs.length + " region" + (regs.length === 1 ? "" : "s") + ". " + control + "</div>" + rows +
+    "<div class='ms'><label for='planetRegionSel'>Region</label> <select id='planetRegionSel'>" + opts + "</select> " +
+    "<button id='visitRegionBtn' type='button'>Visit Region</button> <button id='descendRegionBtn' type='button'>Small Views</button></div>";
+}
+function wireRegionPicker() {
+  const sel = document.getElementById("planetRegionSel");
+  if (!sel) return;
+  const pid = selectedPlanetId;
+  sel.value = String(regionSelFor(pid));
+  const visit = document.getElementById("visitRegionBtn");
+  if (visit) visit.onclick = () => {
+    const idx = parseInt(sel.value, 10) || 0;
+    setMacroPlanet(pid);
+    if (currentRegionIdx !== idx) { if (!setMacroRegion(idx)) { renderPlanetInfo(); return; } }
+    goToView("macro");
+  };
+  const desc = document.getElementById("descendRegionBtn");
+  if (desc) desc.onclick = () => {
+    const idx = parseInt(sel.value, 10) || 0;
+    selectPlanet(pid);
+    setStackRegion(pid, idx);
+    switchView("quantum");
+  };
 }
 
 /* ================= Emergence (v37) =================
@@ -13193,11 +14438,23 @@ function pandemicName(planetId, L, sourceInvasive) {
    factored through its own catalogued resistance: the
    settlement reads these, the civ card prints these. */
 function pandemicTermsFor(civ, planetId) {
-  const P = pandemicOf(planetId);
+  let P = pandemicOf(planetId);
+  let regionIdx = null;
+  // Regional worlds (v52): a pandemic burning only in a
+  // region still presses the world's civilizations, at the
+  // worst region's severity, and the terms name the regions
+  // it burns in. Region 0's own pandemic keeps the old read.
+  if (!P && typeof regionPandemics === "function") {
+    const rp = regionPandemics(planetId);
+    if (rp.length) {
+      const worst = rp.reduce((m, r) => ((r.pandemic.severity || 0) > (m.pandemic.severity || 0) ? r : m), rp[0]);
+      P = worst.pandemic; regionIdx = worst.idx;
+    }
+  }
   if (!P) return null;
   const resist = civ ? findingsTerms(civ).diseaseResist : 0;
   const sev = (P.severity || 0.5) * (1 - resist);
-  return { name: P.name, planetId, severity: sev, rawSeverity: P.severity || 0.5,
+  return { name: P.name, planetId, region: regionIdx, severity: sev, rawSeverity: P.severity || 0.5,
     decline: PANDEMIC_RULES.declinePerSeverity * sev,
     productionSag: PANDEMIC_RULES.productionSag * sev,
     complianceSag: PANDEMIC_RULES.complianceSag * sev,
@@ -13419,7 +14676,7 @@ function stepZoom(dir) {
   if (ZOOM_BANDS[next] === view) return;
   if (storyMode) {
     // In Story the ladder opens only for the Chain of Life
-    // epilogue, and only between Macro and Planetary: the phase
+    // epilogue, and only between Regional and Planetary: the phase
     // views stay locked. switchView (not goToView) keeps the
     // story's own macro scene, never a planet's surface store.
     if (!story.planetaryUnlocked) return;
@@ -13561,7 +14818,10 @@ function renderPlanetGameCard() {
   if (!el) return;
   if (starSelected) { el.innerHTML = SELECTION_CARDS.star({ kind: "star", ref: null }); return; }
   const p = currentPlanet();
-  el.innerHTML = p ? planetCardHTML(p, !!p.moonOf) : "";
+  // The region block (v52) rides under the planet's card:
+  // its regions, their holders, and the lawful ways down.
+  el.innerHTML = p ? planetCardHTML(p, !!p.moonOf) + (typeof regionsCardHTML === "function" ? regionsCardHTML(p) : "") : "";
+  if (p && typeof wireRegionPicker === "function") wireRegionPicker();
 }
 function renderPlanetInfo() {
   const text = document.getElementById("planetInfoText");
@@ -13613,6 +14873,14 @@ function renderPlanetInfo() {
   if (pCiv && pCiv.infra && pCiv.infra[p.id]) {
     text.textContent += " - Infrastructure " + infraUsed(pCiv.infra[p.id]) + "/" + infraCapacity(p, pCiv.stage);
   }
+  // Regions (v52): the world's regional shape on its own
+  // line, holders named, partial control stated as partial.
+  if (typeof planetControlState === "function") {
+    const rState = planetControlState(p.id);
+    text.textContent += " - Regions " + rState.regions + ": " +
+      regionsOf(p.id).map(r => regionDisplayName(p.id, r.idx)).join(", ") +
+      (rState.fullOwner ? " - held whole by " + rState.fullOwner.name : rState.partial ? " - held in part" : "");
+  }
   if (lockBtn) {
     lockBtn.style.display = p.ecosphereLocked ? "none" : "";
     lockBtn.textContent = lockConfirmId === p.id ? "Confirm lock-in: this cannot be undone" : "Lock In Ecosphere";
@@ -13661,7 +14929,29 @@ function updateZoomUI() {
   // The bar is a Freeplay fixture, with one Story exception: once
   // the Chain of Life is complete (planetaryUnlocked), the epilogue
   // opens the ladder inside Story too.
-  if (bar) bar.style.display = (storyMode && !story.planetaryUnlocked) ? "none" : "";
+  // Format rule (v52): the hybrid scale slider lives only
+  // Quantum through Regional. From Planetary outward there is
+  // no persistent slider: the wheel and pinch cross bands
+  // alone, and the World cluster's place is taken by the Back
+  // and Galaxy row.
+  if (bar) bar.style.display = (storyMode && !story.planetaryUnlocked) || view === "planetary" ? "none" : "";
+  const navRow = document.getElementById("worldNavRow");
+  if (navRow) {
+    const inPlanetary = view === "planetary";
+    navRow.style.display = inPlanetary ? "" : "none";
+    if (inPlanetary && typeof galaxyViewState === "function") {
+      const back = document.getElementById("worldBackBtn");
+      if (back) back.textContent = "Back to " + regionDisplayName(currentMacroPlanetId, currentRegionIdx);
+      const gal = document.getElementById("galaxyBtn");
+      const gs = galaxyViewState();
+      if (gal) {
+        gal.disabled = !gs.available;
+        gal.title = gs.available ? "Galaxy" : gs.reason;
+        gal.classList.toggle("dark", !gs.available);
+      }
+    }
+  }
+  if (typeof syncMacroRegionSel === "function") syncMacroRegionSel();
   const info = document.getElementById("planetInfo");
   if (info) info.hidden = !(view === "planetary" && (!storyMode || story.planetaryUnlocked));
   const sl = document.getElementById("surfaceLabel");
@@ -13787,6 +15077,10 @@ function drawPlanetary() {
     const pos = moonScreenPos(m, layout);
     if (pos) drawPlanetDisc(m, pos, m.id === selectedPlanetId);
   }
+  // Orbital structures (v52): small ringed marks over the
+  // worlds that hold them, from the same layout the pointer
+  // reads, so what is drawn is what can be picked.
+  if (passAdmits("planets") && typeof drawOrbitalStructures === "function") drawOrbitalStructures();
   // Seeds in flight: bright motes, bigger as they cluster, pale
   // when frozen, ember-flecked when the band is burning them.
   for (const s of seeds) {
@@ -13901,6 +15195,14 @@ function drawPlanetDisc(p, pos, selected) {
    planet selects it; clicking the selected planet paints it with the
    current cosmic tool. Returns what happened, for tests. */
 function planetaryPointer(p, item) {
+  // Orbital structures first (v52): they hang small over
+  // their worlds, and a click on one selects it before the
+  // world beneath can claim the press.
+  if (typeof orbitalLayout === "function") {
+    for (const o of orbitalLayout()) {
+      if (Math.hypot(p.x - o.x, p.y - o.y) <= o.r + 4) { consoleSelect("orbital", o.struct); return "orbital-selected"; }
+    }
+  }
   // The star first: it hangs apart from the planets, and a click
   // on it selects it; a click on the already-selected star paints
   // it with the current cosmic tool, moving the system sol.
@@ -13966,6 +15268,7 @@ function resetPlanetsForTest() {
   planets = [makePlanetRecord("home", "Home", PLANET_PALETTE[0])];
   ensureOrbit(planets[0], 0);
   selectedPlanetId = "home"; currentMacroPlanetId = "home"; planetSeq = 1;
+  if (typeof restampRegionHome === "function") restampRegionHome();
   starSelected = false; starIgnoreT = 0;
   planetScenes = {};
   scenes.macro = null;
@@ -14217,7 +15520,7 @@ function drawMacro() {
   // following groundY, not a flat line.
   const tint = planetGroundTint(currentMacroPlanet());
   if (!drawPass) { ctx.fillStyle = tint.wash; ctx.globalAlpha = 0.05; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
-  // The Macro Plane (v15): the world is no longer squeezed to
+  // The Regional Plane (v15): the world is no longer squeezed to
   // fit. The camera shows a viewport of the plane at natural
   // scale, positioned by the scroll, and the plane LOOPS: the
   // world is drawn in wrapped copies (shifted by its own width)
@@ -14367,12 +15670,15 @@ function drawMacro() {
   if (passAdmits("water") && terrain.depthPools) {
     for (const rec of terrain.depthPools) {
       if (rec.volume <= 0) continue;
-      const depthPx = Math.max(10, rec.floorY - rec.surfY);
-      const grad = ctx.createLinearGradient(0, rec.surfY, 0, rec.floorY + 8);
+      // The tide (v52) rides the drawn surface: the pool's
+      // level stands offset by its moons' pull this step.
+      const surfDrawn = rec.surfY + (rec.tideOffset || 0);
+      const depthPx = Math.max(10, rec.floorY - surfDrawn);
+      const grad = ctx.createLinearGradient(0, surfDrawn, 0, rec.floorY + 8);
       grad.addColorStop(0, "rgba(46,110,180,0.30)");
       grad.addColorStop(1, "rgba(10,40,95," + Math.min(0.85, 0.45 + rec.volume / 400).toFixed(3) + ")");
       ctx.fillStyle = grad;
-      ctx.fillRect(rec.x - rec.w / 2, rec.surfY, rec.w, depthPx + 8);
+      ctx.fillRect(rec.x - rec.w / 2, surfDrawn, rec.w, depthPx + 8);
     }
   }
   for (const b of capList(bodies)) {
@@ -15057,7 +16363,7 @@ function updateTerrainReadout() {
    frame at the live pointer position. The radius is in world
    units from brushRadiusFor (the same numbers the tools
    themselves use) and is scaled through the view's camera, so
-   the ring grows and shrinks with zoom and rides the Macro
+   the ring grows and shrinks with zoom and rides the Regional
    plane scroll exactly like the world under it. The slider is
    read fresh every frame, so a size change shows on the next
    frame. Style follows the tool family: placement brushes get
@@ -15324,7 +16630,7 @@ function pos(e) { const r = canvas.getBoundingClientRect(); return { x: e.client
    more than the step below it, spread across the very disc
    the brush ring draws. Before the fix, Quantum and
    Molecular painted exactly one body per stamp at any
-   size, Macro painted one, and Atomic's count grew by a
+   size, Regional painted one, and Atomic's count grew by a
    rounding of the size over three, which tied whole steps
    of the slider to the same count: the ring grew and the
    painting did not. */
@@ -15394,7 +16700,7 @@ function spawnDragAt(p, item, vx, vy, force) {
   } else if (view === "cellular") {
     // The living medium's bank (v20): food and toxins lay down
     // in a thin stream while dragging; a cell is an entity, one
-    // per click, like the Macro creature.
+    // per click, like the Regional creature.
     if (item.type === "cellspawn") {
       if (!force) return;
       spawnCell(p.x, p.y, {});
@@ -15463,7 +16769,7 @@ canvas.addEventListener("pointerdown", e => {
   const item = currentItem();
   // Every view reads world coordinates (v15): the camera turns
   // the stage point into a world point before anything uses it,
-  // so tools land where the player points at any zoom. Macro's
+  // so tools land where the player points at any zoom. Regional's
   // plane loops, so its x wraps into the world.
   const p = screenToWorld(pos(e), view);
   if (view === "macro") p.x = wrapWorldX(p.x);
@@ -15513,6 +16819,14 @@ canvas.addEventListener("pointerdown", e => {
   // A locked ecosphere (v13) takes no touch at all on its surface:
   // no spawning, no tools, no terrain edits. Watching still works.
   if (view === "macro" && macroLockedNow()) { refuseLocked(); return; }
+  // A fogged Story region (v52) takes no orders: in practice
+  // the player cannot stand in one (scouting lights the edge
+  // on entry), and this is the guard that keeps the law true
+  // even if a state arrives there by another road.
+  if (view === "macro" && typeof regionFogged === "function" && regionFogged(currentMacroPlanetId, currentRegionIdx)) {
+    showToast("Uncharted reach: this region takes no orders until it is scouted.");
+    return;
+  }
   if (view === "planetary") {
     // Civilization features (v17): an armed laser fires before
     // anything else in space is touched, and an armed array
@@ -15737,7 +17051,7 @@ canvas.addEventListener("pointerup", e => {
   syncNavCursor();
 });
 /* Camera gestures (v15): the wheel zooms toward the pointer in
-   every view (shift+wheel scrolls the Macro plane instead), a
+   every view (shift+wheel scrolls the Regional plane instead), a
    two-finger pinch zooms on touch, and the on-screen + and -
    buttons zoom on the center. A double-click on empty space
    resets the camera to 100%. */
@@ -15750,6 +17064,15 @@ canvas.addEventListener("wheel", e => {
     return;
   }
   const f = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  // Band crossing on the wheel alone (v52 format rule): at a
+  // camera limit in Freeplay, pushing further walks the
+  // ladder exactly as the slider would, arriving at the far
+  // band's near edge. Story keeps its gated ladder.
+  if (!storyMode && typeof scalePosFor === "function") {
+    const sc = camOf(view).scale;
+    if (f > 1 && sc >= CAM_MAX - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); return; }
+    if (f < 1 && sc <= CAM_MIN + 1e-6 && view !== "planetary") { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); return; }
+  }
   setCamScale(view, camOf(view).scale * f, pos(e));
 }, { passive: false });
 const activePointers = new Map();
@@ -15769,13 +17092,24 @@ canvas.addEventListener("pointermove", e => {
   if (pinchState && activePointers.size === 2) {
     const [a, b] = [...activePointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
-    if (pinchState.d > 0) setCamScale(view, pinchState.scale * d / pinchState.d, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    if (pinchState.d > 0) {
+      const want = pinchState.scale * d / pinchState.d;
+      // The pinch crosses bands at the limits too (v52), the
+      // same law as the wheel; a crossing re-baselines the
+      // gesture so it does not fire twice.
+      if (!storyMode && typeof scalePosFor === "function") {
+        const sc = camOf(view).scale;
+        if (want > sc && sc >= CAM_MAX - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); pinchState = { d, scale: camOf(view).scale }; return; }
+        if (want < sc && sc <= CAM_MIN + 1e-6 && view !== "planetary") { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); pinchState = { d, scale: camOf(view).scale }; return; }
+      }
+      setCamScale(view, want, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    }
   }
 });
 const endPinchPointer = e => { activePointers.delete(e.pointerId); if (activePointers.size < 2) pinchState = null; };
 canvas.addEventListener("pointerup", endPinchPointer);
 canvas.addEventListener("pointercancel", endPinchPointer);
-/* Plane travel keys: arrows or A/D slide the Macro viewport. */
+/* Plane travel keys: arrows or A/D slide the Regional viewport. */
 document.addEventListener("keydown", e => {
   if (view !== "macro") return;
   const tag = (e.target && e.target.tagName) || "";
@@ -16201,20 +17535,20 @@ function applyStripMatrix() {
   if (ui.stripWorld) ui.stripWorld.style.display = (m.world.length || m.extra.length) ? "" : "none";
   // Clear lives in the Hand group, in exactly the views that
   // own a clearable scene. It never renders in Planetary,
-  // where Clear used to fall through and clear Macro's world.
+  // where Clear used to fall through and clear Regional's world.
   if (ui.grpClear) ui.grpClear.style.display = STRIP_CLEAR_VIEWS.includes(view) ? "" : "none";
   if (ui.worldMoreBtn) ui.worldMoreBtn.textContent = worldMoreOpen ? "Fewer world settings" : "World settings";
   syncMacroPlanetSel();
 }
-/* The Macro planet selector (v23): when the system holds more
-   than one world, Macro's World row offers a Planet dropdown:
+/* The Regional planet selector (v23): when the system holds more
+   than one world, Regional's World row offers a Planet dropdown:
    every planet by name, moons as their own entries under their
-   planet ("moon of X"). Choosing one swaps the Macro scene to
+   planet ("moon of X"). Choosing one swaps the Regional scene to
    that world's own surface through setMacroPlanet, so each
    scene is preserved exactly as left, and the Ecosphere card
    and Lock-In follow (they read the current macro planet).
    With exactly one world there is nothing to choose and the
-   dropdown does not render. Arriving in Macro from Planetary
+   dropdown does not render. Arriving in Regional from Planetary
    already lands on the selected planet (goToView), and this
    sync keeps the dropdown honest about where you are. */
 function macroPlanetOptions() {
@@ -16297,7 +17631,7 @@ function showManualSection(key) {
 }
 ui.viewSel.addEventListener("change", () => {
   ZOOM.uiNav = true;   // a hand on the controls: the cinematic zoom may play (v26)
-  // In Story the dropdown is the epilogue's second door (Macro and
+  // In Story the dropdown is the epilogue's second door (Regional and
   // Planetary only, per refreshViewOptions); it must go through
   // switchView so the story's own scenes are used, never goToView's
   // per-planet surface stores.
@@ -16314,7 +17648,7 @@ if (ui.macroPlanetSel) ui.macroPlanetSel.addEventListener("change", () => {
    Its value is a ladder position (band x 100 plus the camera
    fraction), so one input event can mean a camera zoom inside the
    current view or a crossing into the neighbor at the band edge;
-   applyScalePosition decides. Sliding to Macro from Planetary
+   applyScalePosition decides. Sliding to Regional from Planetary
    lands on the selected planet's surface (goToView handles the
    planet's scene swap). */
 const zoomSliderEl = document.getElementById("zoomSlider");
@@ -17118,7 +18452,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.50.0-magma1",
+    version: "1.51.0-region1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -17350,7 +18684,7 @@ function makeVigWar(rng) {
 }
 
 /* ----- Vignette kind: the plentiful land (Regional) -----
-   A mature Macro ecosystem at golden hour: grown trees on a
+   A mature Regional ecosystem at golden hour: grown trees on a
    rolling terrain, a stable pool with fish, grazers working
    the grass, birds over the water. The staging is the growth
    itself: the trees rise over the first seconds and the peak
@@ -17898,14 +19232,14 @@ function refreshViewOptions() {
   // too, and Atomic never carries a lock note. In Story the lock
   // note is the discovery gate's face, exactly as built in v11.
   const showQ = storyMode || story.checkpoints >= 1 || story.complete;
-  let opts = [["particle", (storyMode && !atomicUnlocked()) ? "Atomic - locked" : "Atomic"], ["molecular", "Molecular"], ["cellular", "Cellular"], ["macro", "Macro"]];
+  let opts = [["particle", (storyMode && !atomicUnlocked()) ? "Atomic - locked" : "Atomic"], ["molecular", "Molecular"], ["cellular", "Cellular"], ["macro", "Regional"]];
   if (showQ || !storyMode) opts.unshift(["quantum", "Quantum"]);
   // Planetary joins the dropdown in Freeplay. Story keeps its locked
   // phase views until the Chain of Life completes: then the dropdown
   // gains Planetary too, and narrows to the epilogue's two doors
-  // (Macro and Planetary) so no phase view can be re-entered.
+  // (Regional and Planetary) so no phase view can be re-entered.
   if (!storyMode || story.planetaryUnlocked) opts.push(["planetary", "Planetary"]);
-  if (storyMode && story.planetaryUnlocked) opts = [["macro", "Macro"], ["planetary", "Planetary"]];
+  if (storyMode && story.planetaryUnlocked) opts = [["macro", "Regional"], ["planetary", "Planetary"]];
   ui.viewSel.innerHTML = opts.map(([v, label]) => "<option value='" + v + "'>" + label + "</option>").join("");
   ui.viewSel.value = view;
   ui.viewSel.disabled = storyMode && !story.planetaryUnlocked;
@@ -17922,7 +19256,7 @@ function clearViewEntities(v) {
 /* The view a story phase actually opens in. Phase 4 is two
    chapters wearing one number: until the Cellular chapter
    completes, Phase 4 opens in the water, not on the land. Once
-   story.cellular.complete is set, Phase 4 is the Macro chapter
+   story.cellular.complete is set, Phase 4 is the Regional chapter
    it always was. Every other phase opens where PHASE_VIEWS
    says. */
 function storyPhaseView() {
@@ -17946,7 +19280,7 @@ function enterStoryPhase() {
   if (items.length) brush[v] = items[0].id;
   buildBankCats(); updateReadout();
   // The view switcher stays locked to the phase, except in the
-  // Chain of Life epilogue, where it offers Macro and Planetary.
+  // Chain of Life epilogue, where it offers Regional and Planetary.
   ui.viewSel.disabled = !story.planetaryUnlocked;
   if (typeof updateZoomUI === "function") updateZoomUI();
   el("storyBar").classList.add("on");
@@ -18070,7 +19404,7 @@ function startStory(snapshot, chapter) {
 function renderStoryScreen() {
   const st = el("storyStatus"), btn = el("storyStartBtn");
   if (!st || !btn) return;
-  if (!story.started) { st.textContent = "Not started yet. Nine phases: Quantum, Atomic, Molecular, then the Cellular chapter inside the fourth phase, Macro, First Life, Chain of Life, Fruits of Life, Sentience, Drake's Equation."; btn.textContent = "Start Story"; }
+  if (!story.started) { st.textContent = "Not started yet. Nine phases: Quantum, Atomic, Molecular, then the Cellular chapter inside the fourth phase, Regional, First Life, Chain of Life, Fruits of Life, Sentience, Drake's Equation."; btn.textContent = "Start Story"; }
   else if (story.complete && story.checkpoints >= 10) { st.textContent = "Story complete. You built a universe from nothing, filled its Chain of Life, saw it whole, taught it to bloom, watched someone look back, and balanced the equation itself. For now. Replay any time."; btn.textContent = "Replay Story"; }
   else if (story.complete && story.checkpoints === 9 && !(story.tech && story.tech.complete)) { st.textContent = "Someone looked back. Before the stars, the workbench: a species must grow curious, bank a wheel, an engine, and power itself, before any civilization can be founded in its name."; btn.textContent = "Continue: The Workshop"; }
   else if (story.complete && story.checkpoints === 9) { st.textContent = "Someone looked back. One last chapter waits among the stars: Drake's Equation. Keep them alive long enough, and the equation balances."; btn.textContent = "Continue: Drake's Equation"; }
@@ -18266,9 +19600,26 @@ el("gmFreeplay").addEventListener("click", () => {
   // Sandbox never bounces the player anywhere. Every view is open
   // from the start; the Atomic discovery gate binds Story only,
   // and discoveries still record when they happen.
+  // The navigation law (v52): a NEW game, one that has never
+  // begun, starts in the Quantum view of the initial planet
+  // and region. A returning universe is never bounced.
+  if (typeof isFreshUniverse === "function" && isFreshUniverse()) { beginNewGame("freeplay"); showToast("Freeplay. Every view is open."); return; }
   showToast("Freeplay. Every view is open.");
 });
 el("gmStory").addEventListener("click", () => showMenuPage("story"));
+/* The Planetary World row (v52): Back returns to the region
+   climbed from; Galaxy names its condition until the Solar
+   build brings the view itself. The region dropdown on the
+   surface switches the region of the world on stage. */
+if (el("worldBackBtn")) el("worldBackBtn").addEventListener("click", () => { if (typeof worldBack === "function") worldBack(); });
+if (el("galaxyBtn")) el("galaxyBtn").addEventListener("click", () => {
+  const gs = typeof galaxyViewState === "function" ? galaxyViewState() : { available: false, reason: "The Galaxy view arrives with the Solar build." };
+  if (!gs.available) showToast(gs.reason);
+});
+if (el("macroRegionSel")) el("macroRegionSel").addEventListener("change", e => {
+  const idx = parseInt(e.target.value, 10);
+  if (!isNaN(idx) && typeof setMacroRegion === "function") setMacroRegion(idx);
+});
 el("storyStartBtn").addEventListener("click", () => startStory());
 el("storyTreeBtn").addEventListener("click", () => { treeReturn = "story"; showMenuPage("tree"); });
 el("treeBack").addEventListener("click", () => {
@@ -18370,7 +19721,7 @@ function rawServerCounters() {
     moleculesBuilt: life.moleculesBuilt, waterBuilt: life.waterBuilt,
     bondsFormed: life.bondsFormed, bodiesBroken: life.bodiesBroken,
     viewsVisited: life.viewsVisited,
-    // Macro Combine v4 counters (additive keys, same whitelist pattern)
+    // Regional Combine v4 counters (additive keys, same whitelist pattern)
     waterMerges: life.waterMerges, splashes: life.splashes,
     dunesFormed: life.dunesFormed, wetSandMade: life.wetSandMade,
     rocksFused: life.rocksFused, combinedBreaks: life.combinedBreaks,
@@ -22018,7 +23369,7 @@ function drawDysonSwarm() {
   }
 }
 
-/* ----- Macro rendering: a civilization's surface industry ----- */
+/* ----- Regional rendering: a civilization's surface industry ----- */
 /* Drawn from the managing civilization's infrastructure
    record for this world, which the capacity law already
    governs: the governor and the features never build past
@@ -22139,7 +23490,7 @@ const TOOL_DEFS = {
   lowerland: { name: "Lower Land", desc: "Lowers the ground under the brush. What sinks below the waterline floods." },
   uproot: { name: "Uproot", desc: "Tears out trees and shrubs whole, roots and all. The seed chooses again where the ground lies bare." },
   scrub: { name: "Anomaly Scrub", desc: "Scrubs anomalies and loose phenomena out of the sky where you drag. It cannot touch worlds, ships, or the star." },
-  possess: { name: "Possess", desc: "Click a living cell, a creature, a sentient, or a ship to become it and drive it yourself. It works in Cellular, Macro, and Planetary only; P or Esc releases." }
+  possess: { name: "Possess", desc: "Click a living cell, a creature, a sentient, or a ship to become it and drive it yourself. It works in Cellular, Regional, and Planetary only; P or Esc releases." }
 };
 /* Per-view description overrides: in Planetary the Brush is
    Cosmic Paint, and says so. */
@@ -22164,7 +23515,7 @@ const TOOL_SIM_VIEWS = ["quantum", "particle", "molecular", "cellular", "macro"]
 const POSSESS_VIEWS = ["cellular", "macro", "planetary"];
 function toolDarkReason(v, t) {
   if (t === "possess" && !POSSESS_VIEWS.includes(v))
-    return "Possession needs a living world: it works in Cellular, Macro, and Planetary.";
+    return "Possession needs a living world: it works in Cellular, Regional, and Planetary.";
   return null;
 }
 function toolsForView(v) {
@@ -22249,7 +23600,7 @@ function syncToolUI() {
 
 /* The Tool Bank's Gust, dispatched by view (v20): in the small
    views it shoves that view's own particles; in the water it
-   stirs the medium; in Macro it IS gustAt, the classic gust,
+   stirs the medium; in Regional it IS gustAt, the classic gust,
    which keeps its exact original meaning (and its name) for
    everything that already calls it. */
 function gustToolAt(p, dvx, dvy) {
@@ -22270,7 +23621,7 @@ function gustToolAt(p, dvx, dvy) {
 /* Grab: a spring in the hand. While the press lasts, everything
    in the ring is pulled toward the pointer; on release, the
    drag's own velocity is handed over, which makes it a fling.
-   In Macro, bodies heavier than GRAB_BODY_MASS are rooted: a
+   In Regional, bodies heavier than GRAB_BODY_MASS are rooted: a
    hand can haul a cluster or a creature, not a mountain. */
 const GRAB_BODY_MASS = 120;
 function grabRadius() { return parseFloat(ui.brush.value) * 2 + 14; }
@@ -24043,7 +25394,7 @@ function renderCellEditor() {
 /* ---------- The Cellular chapter's end, and its legacy ----------
    Emergence is recorded inside story.cellular: no checkpoint
    of its own, no renumbering. The legacy is what the water
-   taught the organism, and the Macro life systems read it:
+   taught the organism, and the Regional life systems read it:
    niche claims come sooner for the niches the legacy leans
    toward, and a photosynthesizer's world germinates stranger
    plants. */
@@ -24511,7 +25862,7 @@ document.addEventListener("keydown", e => {
    v15, so it pans as the fingers travel together and zooms as
    they spread). The small views and Planetary pan their camera
    (a pan offset beside the zoom focus, read by every mapping);
-   Macro pans its plane scroll horizontally, the bottom slider
+   Regional pans its plane scroll horizontally, the bottom slider
    following both ways, plus a modest vertical offset. A pan
    keeps a little of its speed on release and settles; the
    bounds are generous but finite, soft at the edge, and the
@@ -24791,7 +26142,11 @@ function generateGen2(seedStr, cond, opts) {
     ? [["fierce", 2.5], ["bold", 2], ["wary", 1], ["docile", 0.3]]
     : mouth === "grazer" ? [["docile", 2.5], ["wary", 2], ["bold", 0.8], ["fierce", 0.2]]
     : [["wary", 2], ["bold", 1.4], ["docile", 1.2], ["fierce", 0.6]]);
-  g.cycle = genPick(rng, [["diurnal", 2.2], ["nocturnal", 1 + (g.antennae ? 1.2 : 0) + (g.glow ? 0.8 : 0)], ["crepuscular", 1]]);
+  // The rhythm axis (v47, widened v52): beside the day
+  // rhythms, a finned line can be born to the TIDE, its
+  // activity keyed to the moons' pull on its home water.
+  g.cycle = genPick(rng, [["diurnal", 2.2], ["nocturnal", 1 + (g.antennae ? 1.2 : 0) + (g.glow ? 0.8 : 0)], ["crepuscular", 1],
+    ...(loco === "fins" ? [["tidal", 1.4]] : [])]);
   g.extraWings = !biped && loco !== "wings" && rng() < 0.08;
   g.amphibious = !biped && (loco === "fins" || loco === "legs") && rng() < 0.12;
   if (lean === "burrower" && loco !== "burrow" && !(g.claws > 0)) g.claws = 1 + Math.floor(rng() * 2);
@@ -25317,6 +26672,7 @@ function detectionRange(sheet, channel, ctx) {
   if (channel === "vision") {
     const lf = sheet.cycle === "nocturnal" ? 0.3 + 0.85 * (1 - light * 0.8)
       : sheet.cycle === "crepuscular" ? 0.45 + 0.55 * (1 - Math.abs(light - 0.5) * 1.2)
+      : sheet.cycle === "tidal" ? 0.3 + 0.7 * Math.max(0, typeof tideNormNow === "function" ? tideNormNow() : 0)
       : 0.12 + 0.88 * light;
     f *= Math.max(0.08, lf);
     // A glowing target is a signal in the dark (v50):
@@ -27489,7 +28845,7 @@ const CONSOLE_MATRIX = {
   particle:  { overview: "ledger", label: "Atomic" },
   molecular: { overview: "ledger", label: "Molecular" },
   cellular:  { overview: "strip", label: "Cellular" },
-  macro:     { overview: "strip", label: "Macro" },
+  macro:     { overview: "strip", label: "Regional" },
   planetary: { overview: "map", label: "Planetary" },
   accelerator: { overview: "ledger", label: "Accelerator" },
   workshop:  { overview: "ledger", label: "Workshop" },
@@ -27537,6 +28893,7 @@ function selectionRefAlive(sel) {
     case "body": return bodies.includes(r);
     case "ship": return ships.includes(r);
     case "planet": case "moon": return !!findWorld(r && r.id);
+    case "orbital": return !!(r && civs.some(c => c && orbitalOf(c).includes(r)));
     case "star": return true;
     case "benchpart": return !!(wsSession && wsSession.parts.includes(r));
     case "lastcollision": return true;
@@ -27692,7 +29049,7 @@ function viewCardHTML(ctx) {
     const diets = { carnivore: 0, herbivore: 0, omnivore: 0 };
     for (const c of cells) diets[cellDiet(c)]++;
     return "<div class='card-head'>The Living Medium</div>" + scoreLineHTML() +
-      "<div class='card-sub'>Cells swim, eat, divide, and bind into colonies. A colony that endures becomes the seed of Macro life.</div>" +
+      "<div class='card-sub'>Cells swim, eat, divide, and bind into colonies. A colony that endures becomes the seed of Regional life.</div>" +
       "<div class='stat-grid'>" + statPair("Cells", cells.length) + statPair("Food motes", cellFood.length) +
       statPair("Carnivores", diets.carnivore) + statPair("Herbivores", diets.herbivore) +
       statPair("Omnivores", diets.omnivore) + statPair("Evolution pool", cellMeta.evo) + "</div>";
@@ -28017,6 +29374,23 @@ const SELECTION_CARDS = {
   },
   planet(sel) { return planetCardHTML(sel.ref, false); },
   moon(sel) { return planetCardHTML(sel.ref, true); },
+  orbital(sel) {
+    const s = sel.ref;
+    const civ = civs.find(c => c.id === s.civId);
+    const def = ORBITAL_DEFS[s.kind] || { name: "Orbital Structure", glyph: "Or" };
+    const feeds = { station: "Trade: routes touching this world pay the station term (" + Math.round(ORBITAL_RULES.stationRouteBonus * 100) + "% richer).",
+      relay: "Trade: routes touching this world pay the relay term (" + Math.round(ORBITAL_RULES.relayRouteBonus * 100) + "% richer).",
+      habitat: "Population: this world grows by the habitat term (+" + ORBITAL_RULES.habitatGrowth + " growth) each settlement.",
+      defense: "Defense: this world's defense weighs " + Math.round(ORBITAL_RULES.defensePerPlatform * 100) + "% heavier per platform in any conquest.",
+      shipyard: "Industry: the Factory reads this yard exactly as a ground shipyard, durability bonus and all." }[s.kind] || "";
+    return cardShell({
+      glyph: "&#9673;", title: escHTML(def.name),
+      kind: "Orbital structure - " + (civ ? civ.name : "Unknown banner"),
+      desc: "Built by " + (civ ? civ.name : "a fallen banner") + " over " + worldName(s.planetId) + ", raised from surplus energy once the civilization's stage and tech allowed it.",
+      chips: [{ text: escHTML(civ ? civ.name : "Unknown banner"), tier: 1 }, { text: worldName(s.planetId), tier: 2 }],
+      verdict: feeds,
+      raw: statPair("Raised", "settlement " + (s.builtSettle || 0)) + statPair("Orbiting", worldName(s.planetId)) });
+  },
   star(sel) {
     const chips = [];
     if (dyson.active) chips.push({ text: "Dyson swarm", tier: 3, trait: true });
@@ -28973,7 +30347,7 @@ function factoryCardHTML() {
    one dropdown: Known Planets and Known Civilizations. KNOWN
    means encountered: a planet lists when it forms, a
    civilization when it is founded or first contacted. Access:
-   the Planetary GUI always; the Macro GUI only when the
+   the Planetary GUI always; the Regional GUI only when the
    system holds more than one planet or more than one
    civilization; nowhere else. ----- */
 let discRegister = "planets", discFilter = "all", discSort = "name";
@@ -29661,7 +31035,7 @@ function copyProfileLink() {
    founded civ's Tech Bank under the standing banking rules
    (per-step best for questline work, the fingerprint refusal
    for custom work); creatures spawn and plant seeds fall
-   where the player stands in Macro; planets join the system;
+   where the player stands in Regional; planets join the system;
    moons join the selected planet. A civilization cannot be
    placed: it is a history, not cargo, and its row says so.
    A placed world arrives with its nature (name, hue, water,
@@ -30248,7 +31622,7 @@ function renderAssetBank() {
 
    Unlock All is a Freeplay-only Game Settings option. While
    it is on for a save: every gate stands open, the Seed
-   Perfect Ecosphere action stands in the Macro commands, no
+   Perfect Ecosphere action stands in the Regional commands, no
    achievement, milestone, or badge progress is recorded
    (the recording paths check unlockAllActive, and
    serverCounters subtracts the on-period back out, so the
@@ -30343,7 +31717,7 @@ function renderUnlockAllSettings() {
     st.textContent = storyMode
       ? "Unlock All is a Freeplay option. It is not offered in Story."
       : unlockAllActive()
-        ? "Unlock All is ON for this save. Every gate stands open, the Seed Perfect Ecosphere action stands in the Macro commands, and nothing is recorded."
+        ? "Unlock All is ON for this save. Every gate stands open, the Seed Perfect Ecosphere action stands in the Regional commands, and nothing is recorded."
         : "Unlock All is off for this save. Turning it on opens every gated feature for this save and adds the Seed Perfect Ecosphere action.";
   }
   if (btn) {
@@ -30501,7 +31875,7 @@ function runPlantTest() {
 function releasePlantDesign(name) {
   const gate = synthesisGate("plant");
   if (!gate.ok) return { ok: false, reason: gate.reason };
-  if (view !== "macro") return { ok: false, reason: "Plant Synthesis plants on the land: open the Macro view first." };
+  if (view !== "macro") return { ok: false, reason: "Plant Synthesis plants on the land: open the Regional view first." };
   const t = normalizePlantDesign(plantBench.traits);
   const sol = getSol();
   if (sol < t.solMin || sol > t.solMax)
@@ -30835,7 +32209,7 @@ function runCreatureTest() {
 function releaseCreatureDesign(name) {
   const gate = synthesisGate("creature");
   if (!gate.ok) return { ok: false, reason: gate.reason };
-  if (view !== "macro") return { ok: false, reason: "Creature Synthesis releases onto the land: open the Macro view first." };
+  if (view !== "macro") return { ok: false, reason: "Creature Synthesis releases onto the land: open the Regional view first." };
   const check = creatureDesignCheck();
   if (!check.ok) return { ok: false, reason: check.reason };
   const g = creatureBenchGen();
@@ -31871,7 +33245,7 @@ function effectiveQuality() {
 }
 
 /* ---------- Material ramps and the Powder Toy byte ----------
-   Every Macro material owns a five-step perceptual ramp
+   Every Regional material owns a five-step perceptual ramp
    through the chroma adapter. A body carries ONE stored
    random byte (derived from its stable id, so the save
    format never changed), and the byte picks its ramp step:
@@ -31912,7 +33286,7 @@ function texVariantAt(matId, wx, wy) {
 
 /* ---------- The light grid and fake bloom ----------
    A coarse field over the view's draw space. Bright things
-   deposit; the field decays (faster underground in Macro,
+   deposit; the field decays (faster underground in Regional,
    where the ground drinks light); once per frame the field
    is drawn back under the camera. Bloom is a
    quarter-resolution sprite pass composited additively over
@@ -32522,7 +33896,7 @@ function lightningBoltPoints(i) { return LIGHTNING_BOLTS[((i % 3) + 3) % 3]; }
    fades over the world you entered, then the new view
    settles from a gentle push-in on the planet you traveled
    to. It triggers only from the view controls (the dropdown
-   and the SCALE ladder set ZOOM.uiNav), only between Macro
+   and the SCALE ladder set ZOOM.uiNav), only between Regional
    and Planetary, never in Story. Any click or key during
    the dive skips it. The motion rides the vendored tween.js
    Easing functions through a retargeting runner: reversing
@@ -32704,14 +34078,14 @@ function runRenderBenchmark() {
     const sp = benchSwap(particles, r1);
     scenes.R1 = Object.assign({ label: "Atomic storm: 1200 particles at MAXP, trails on, density 100%", entities: 1200 }, measure(() => drawParticle(), WARM, FRAMES));
     benchRestore(particles, sp);
-    // R2: Macro full world at MAXB. Creatures are omitted
+    // R2: Regional full world at MAXB. Creatures are omitted
     // from the harness fabrication (their genomes belong to
     // the live sim); bodies, pools, terrain, and weather run.
     const r2 = [];
     const mats = ["sand", "water", "soil", "rock", "wood", "ice"];
     for (let i = 0; i < 420; i++) { const b = makeMacroBody(mats[i % mats.length], (i * 41) % Math.max(50, W), (i * 29) % Math.max(50, H), 0, 0); if (i % 47 === 0) b.form = "pool"; r2.push(b); }
     const sb = benchSwap(bodies, r2);
-    scenes.R2 = Object.assign({ label: "Macro full world: 420 bodies at MAXB, pool forms, terrain and weather live", entities: 420 }, measure(() => drawMacro(), WARM, FRAMES));
+    scenes.R2 = Object.assign({ label: "Regional full world: 420 bodies at MAXB, pool forms, terrain and weather live", entities: 420 }, measure(() => drawMacro(), WARM, FRAMES));
     benchRestore(bodies, sb);
     // R3: Planetary full system: six worlds with baked
     // discs, the corona, Dyson art, and the field. Moons and
@@ -32954,7 +34328,7 @@ function bankAudit() {
 }
 
 /* ----- H3. The reaction table -----
-   The matter reactions of Macro, written as auditable
+   The matter reactions of Regional, written as auditable
    data: each row names the pair, the condition the contact
    pass checks, and what the pair becomes. The table is
    authored from HWGame's own matter design (the v2 to v16
@@ -33809,9 +35183,8 @@ function stepHydrology(dt) {
    Surface: loose water bodies plus depth-pool volume.
    Subsurface: the caverns' sum. Saturation: the mean
    fullness of the ground's soil and sand. */
-function waterTableFor(planetId) {
-  const scene = sceneForPlanet(planetId);
-  if (!scene) return { surface: 0, subsurface: 0, saturation: 0, total: 0 };
+function waterTableOfScene(scene) {
+  if (!scene) return { surface: 0, subsurface: 0, saturation: 0, grounds: 0 };
   const sb = scene.bodies || [];
   let surface = sb.filter(b => b.mat === "water").reduce((s, b) => s + macroBodyVolume(b), 0);
   const terr = scene.terrain || {};
@@ -33820,7 +35193,32 @@ function waterTableFor(planetId) {
   for (const c of ((terr.subsurface && terr.subsurface.caverns) || [])) subsurface += c.water || 0;
   const grounds = sb.filter(b => b.mat === "soil" || b.mat === "sand");
   const saturation = grounds.length ? grounds.reduce((s, b) => s + saturationOf(b), 0) / grounds.length : 0;
-  return { surface, subsurface, saturation, total: surface + subsurface };
+  return { surface, subsurface, saturation, grounds: grounds.length };
+}
+/* The planet's water table is the SUM of its regions (v52):
+   surface and subsurface add across every region scene that
+   exists, and saturation is the ground-weighted mean. A world
+   whose further regions were never visited reads exactly as
+   it always has: region 0 is the whole table. */
+function waterTableFor(planetId) {
+  if (typeof existingRegionScenes !== "function") {
+    const t = waterTableOfScene(sceneForPlanet(planetId));
+    return { surface: t.surface, subsurface: t.subsurface, saturation: t.saturation, total: t.surface + t.subsurface };
+  }
+  const parts = existingRegionScenes(planetId);
+  if (!parts.length) {
+    const t = waterTableOfScene(sceneForPlanet(planetId));
+    return { surface: t.surface, subsurface: t.subsurface, saturation: t.saturation, total: t.surface + t.subsurface };
+  }
+  let surface = 0, subsurface = 0, satSum = 0, grounds = 0;
+  const byRegion = {};
+  for (const part of parts) {
+    const t = waterTableOfScene(part.scene);
+    surface += t.surface; subsurface += t.subsurface;
+    satSum += t.saturation * t.grounds; grounds += t.grounds;
+    byRegion[part.idx] = { surface: t.surface, subsurface: t.subsurface, saturation: t.saturation };
+  }
+  return { surface, subsurface, saturation: grounds ? satSum / grounds : 0, total: surface + subsurface, regions: byRegion };
 }
 
 /* ============================================================
@@ -34077,11 +35475,28 @@ function stepMagma(dt) {
    this counts what gathered and pressed below. */
 function magmaTableFor(planetId) {
   const planet = findWorld(planetId);
-  const scene = sceneForPlanet(planetId);
-  let list = null;
-  if (scene && scene.terrain && scene.terrain.subsurface && Array.isArray(scene.terrain.subsurface.chambers))
-    list = scene.terrain.subsurface.chambers;
-  if (!list) list = seededMagmaChambers(planet);
+  // Regional worlds (v52): the table sums the chambers
+  // materialized under every region's ground that exists,
+  // each read once from its own scene. Region 0 keeps the
+  // seeded fallback it has always had: a world whose ground
+  // never materialized its chambers reads the seeded set.
+  let list = [];
+  let region0Seeded = false;
+  const parts = typeof existingRegionScenes === "function" ? existingRegionScenes(planetId) : [];
+  if (parts.length) {
+    for (const part of parts) {
+      const t = part.scene.terrain;
+      if (t && t.subsurface && Array.isArray(t.subsurface.chambers)) list.push(...t.subsurface.chambers);
+      else if (part.idx === 0) region0Seeded = true;
+    }
+    if (!parts.some(p => p.idx === 0)) region0Seeded = true;
+  } else {
+    const scene = sceneForPlanet(planetId);
+    if (scene && scene.terrain && scene.terrain.subsurface && Array.isArray(scene.terrain.subsurface.chambers))
+      list = [...scene.terrain.subsurface.chambers];
+    else region0Seeded = true;
+  }
+  if (region0Seeded) list.push(...seededMagmaChambers(planet));
   let volume = 0, pressureSum = 0, active = 0, dormant = 0, cones = 0;
   for (const ch of list) {
     volume += ch.volume || 0;
@@ -34981,7 +36396,7 @@ const PHYSICS_BENCH = {
 };
 const PATH_BENCH = {
   recorded: "build-v27/bench-physics.cjs",
-  fixture: "Full Macro plane at worldMult 3 (5760 px) on a 24 px grid: 240 x 45 = 10,800 cells; 12 concurrent worst-case searches the length of the plane",
+  fixture: "Full Regional plane at worldMult 3 (5760 px) on a 24 px grid: 240 x 45 = 10,800 cells; 12 concurrent worst-case searches the length of the plane",
   gridBuildMs: 0.711, searches: 12, found: 12, searchTotalMs: 64.811, perSearchMs: 5.4,
   verdicts: {
     easystar: "ADOPTED behind the routing adapter (creatureRoute): the grid builds in under a millisecond, a worst-case full-plane search resolves in about 5.4 ms, searches fire only on long obstructed journeys, and the iterations-per-calculation budget bounds the per-frame cost in asynchronous play."
@@ -35051,14 +36466,14 @@ function creatureRoute(c, tx) {
    Every scene breathes through a CONDITION FIELD: a coarse grid
    laid over the world, coarser than the render light grid (48 px
    cells in the stage views against the light grid's finer mesh,
-   60 px on the Macro plane, 40 system units in Planetary),
+   60 px on the Regional plane, 40 system units in Planetary),
    carrying five scalar channels and a painted wind:
 
      p   pressure offset (dimensionless, ambient 0)
      t   temperature offset in degrees (Quantum reads it as
          excitation energy; the same channel, an older name)
      q   ionization / charge (signed)
-     m   moisture (Macro sky water; Cellular fertility; the
+     m   moisture (Regional sky water; Cellular fertility; the
          Molecular solvent; one channel, three weathers)
      x   the working channel: catalysis in Molecular, remedy in
          Cellular, treatment wherever a view needs one
@@ -35079,7 +36494,7 @@ function creatureRoute(c, tx) {
    exactly the pre-Atmos behavior.
 
    The field is per scene and persists with the scene: it rides
-   the view stashes (saveScene/loadScene), the Macro per-planet
+   the view stashes (saveScene/loadScene), the Regional per-planet
    persistence, and the Planetary orbits payload (the system
    field). A field is seeded per scene from a hash of its view
    and world; a fresh field rests at ambient with a whisper of
@@ -35092,19 +36507,19 @@ function creatureRoute(c, tx) {
    changes no particle count in any view, ever; the suite proves
    it per view. In Story the brushes are simply part of each
    view, like every other feature (no new walls), and one law
-   holds absolutely: Heat and Cold in Macro move the LOCAL field
+   holds absolutely: Heat and Cold in Regional move the LOCAL field
    temperature only. The system Sol is the star's; Atmos cannot
    change solValue, in Story or anywhere.
 
    Performance budget: the field step must cost under
    FIELD_RULES.budgetMs (0.5 ms) per step at the real caps, the
    way the v27 physics benches measured; build-v28 measures it
-   headlessly on the largest grids (a 3x Macro plane and the
+   headlessly on the largest grids (a 3x Regional plane and the
    full system grid) and prints the number. */
 
 const FIELD_RULES = {
   cellStage: 48,        // px per cell: Quantum, Atomic, Molecular, Cellular
-  cellMacro: 60,        // px per cell on the Macro plane
+  cellMacro: 60,        // px per cell on the Regional plane
   cellUnits: 40,        // system units per cell in Planetary
   sysExtent: 680,       // the system field's half-extent in units (viewR 470 + margin)
   diffuse: 0.16,        // neighbor blend per step
@@ -35243,7 +36658,7 @@ function sysFieldFlowAt(ux, uy) {
   const f = ensureField("planetary");
   return f ? fieldFlowCh(f, ux, uy) : { x: 0, y: 0 };
 }
-/* The Macro wind's local component (v28): the 1.15 windState is
+/* The Regional wind's local component (v28): the 1.15 windState is
    the sky's general wind; this is what the field adds at one
    spot on the ground, from its pressure gradient and painted
    wind. A painted high-pressure cell pushes air away from
@@ -35287,7 +36702,7 @@ function stepField(f, dt) {
      does not exchange across them, advection does not carry
      across them, and afterward each calibrated interior is
      driven back toward its calibration snapshot. The hook
-     lives in the Isolate module; every other field (Macro,
+     lives in the Isolate module; every other field (Regional,
      the system field, any field with the toggle off) steps
      exactly as it always has. */
   const isoW = (typeof isoFieldWalls === "function") ? isoFieldWalls(f) : null;
@@ -35483,7 +36898,7 @@ function setAtmosBrush(v, id) {
 }
 function atmosRadius() {
   // The ring must span at least a field cell and a half, or the
-  // paint lands between cells and dilutes to nothing (the Macro
+  // paint lands between cells and dilutes to nothing (the Regional
   // field's 60 px cells against a 40 px ring, caught in testing).
   const base = (parseFloat(ui.brush.value) || 14) * 2 + 12;
   const cell = view === "macro" ? FIELD_RULES.cellMacro : FIELD_RULES.cellStage;
@@ -35651,7 +37066,7 @@ function atmosDominant(f, i) {
 /* Enumerate the effect cells for a view: the single source
    the renderer draws and the suite counts. Coordinates are
    draw coordinates (stage units for the stage views and
-   Macro world units; Planetary converts through the layout). */
+   Regional world units; Planetary converts through the layout). */
 function atmosFXCells(v, layout) {
   const out = [];
   const q = effectiveQuality();
@@ -35797,7 +37212,7 @@ for (const v of ATMOS_VIEWS) for (const b of ATMOS_BRUSHES[v]) {
    wall, and (in Calibrated mode) the condition field sealed
    and held at a snapshot with it. Quantum, Atomic,
    Molecular, and Cellular only: the four views that carry
-   loose particles and a field of their own. Macro's world
+   loose particles and a field of their own. Regional's world
    is a place, not a stage, and Planetary's field is the
    system field; neither takes a border.
 
@@ -36781,7 +38196,7 @@ const SOUND_STINGERS = {
    Since v34 these anchor the sound registry's bed entries
    and the view-to-bed mapping; the music itself is composed
    by the v34 engine below (MUSIC_PROFILES carries the same
-   ladder for the pieces). Macro carries two extra looped
+   ladder for the pieces). Regional carries two extra looped
    layers (rain, wind) whose gains follow the live sky. ----- */
 const SOUND_BED_PROFILES = {
   quantum: { mult: .55, steps: 32, drone: 1, pluck: .10, pad: 0, sine: 1 },
@@ -37110,7 +38525,7 @@ function musicState() {
 /* ----- Distance and presence. Documented curve: gain falls
    as 1 / (1 + distance / 300) from the view's focus point, so
    an event at the focus plays full, at 300 units it plays at
-   one half, at 900 units at one quarter. Only Macro and
+   one half, at 900 units at one quarter. Only Regional and
    Planetary attenuate; every other view is a room you are in. ----- */
 function soundFocusPoint() {
   if (typeof view !== "undefined" && view === "planetary") {
@@ -37815,7 +39230,7 @@ function applyViewAccent() {
 const RIBBON_COUNT_NOUN = { quantum: "pieces", particle: "particles", molecular: "atoms",
   cellular: "cells", macro: "bodies", planetary: "worlds" };
 const VIEW_NAMES = { quantum: "Quantum", particle: "Atomic", molecular: "Molecular",
-  cellular: "Cellular", macro: "Macro", planetary: "Planetary",
+  cellular: "Cellular", macro: "Regional", planetary: "Planetary",
   accelerator: "Accelerator", workshop: "Workshop", factory: "Factory" };
 function ribbonCiv() {
   if (selectedPlanetId) { const c = civForPlanet(selectedPlanetId); if (c && !c.extinct) return c; }
@@ -37891,7 +39306,7 @@ function renderChipSubs() {
 
 /* ----- The Lens filter -----
    One family of the world at a time, in focus. The
-   families are the game's own taxonomy: the Macro six
+   families are the game's own taxonomy: the Regional six
    (water, vegetation, creatures, terrain, structures,
    weather), the Cellular five (cells, bacteria, viruses,
    food, toxins), the Molecular periodic categories plus
@@ -38402,10 +39817,10 @@ function guiFanItems(parent) {
 }
 function guiViewOptions() {
   const showQ = storyMode || story.checkpoints >= 1 || story.complete;
-  let opts = [["particle", "Atomic"], ["molecular", "Molecular"], ["cellular", "Cellular"], ["macro", "Macro"]];
+  let opts = [["particle", "Atomic"], ["molecular", "Molecular"], ["cellular", "Cellular"], ["macro", "Regional"]];
   if (showQ || !storyMode) opts.unshift(["quantum", "Quantum"]);
   if (!storyMode || story.planetaryUnlocked) opts.push(["planetary", "Planetary"]);
-  if (storyMode && story.planetaryUnlocked) opts = [["macro", "Macro"], ["planetary", "Planetary"]];
+  if (storyMode && story.planetaryUnlocked) opts = [["macro", "Regional"], ["planetary", "Planetary"]];
   return opts.map(([id, label]) => ({ id, label }));
 }
 function guiPickView(id) {
@@ -38680,7 +40095,7 @@ function wirePlainChip(parent) {
 
 /* ----- The mini-map (v39, ordered by Hayden mid-build) -----
    A small schematic of the current view's world, floating
-   with the rest of the GUI. In Macro it draws the full plane
+   with the rest of the GUI. In Regional it draws the full plane
    width: the terrain silhouette, the water, ticks for the
    trees, dots for the creatures, and the rectangle of what
    the camera currently sees; clicking or dragging on it
@@ -39025,7 +40440,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.50.0-magma1",
+    version: "1.51.0-region1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -39179,4 +40594,84 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.magmaTableFor = magmaTableFor;
   module.exports.eruptionRiskFor = eruptionRiskFor;
   module.exports.addAshToGround = addAshToGround;
+}
+
+/* v52 smoke-test exports: regional worlds and orbital
+   structures. Property assignments, like the blocks above,
+   because the main exports block replaces module.exports
+   wholesale. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.REGION_RULES = REGION_RULES;
+  module.exports.regionCountFor = regionCountFor;
+  module.exports.regionsOf = regionsOf;
+  module.exports.regionKey = regionKey;
+  module.exports.ensureRegions = ensureRegions;
+  module.exports.persistRegions = persistRegions;
+  module.exports.resetRegionsForTest = resetRegionsForTest;
+  module.exports.sceneForRegion = sceneForRegion;
+  module.exports.existingRegionScene = existingRegionScene;
+  module.exports.existingRegionScenes = existingRegionScenes;
+  module.exports.setMacroRegion = setMacroRegion;
+  module.exports.getCurrentRegionIdx = () => currentRegionIdx;
+  module.exports.getCurrentStackRegionIdx = () => currentStackRegionIdx;
+  module.exports.regionSelFor = regionSelFor;
+  module.exports.regionStackRec = regionStackRec;
+  module.exports.regionStackLedger = regionStackLedger;
+  module.exports.refreshRegionStackLedger = refreshRegionStackLedger;
+  module.exports.regionStackVisited = regionStackVisited;
+  module.exports.setStackRegion = setStackRegion;
+  module.exports.stackAggregate = stackAggregate;
+  module.exports.startRegionPandemic = startRegionPandemic;
+  module.exports.endRegionPandemic = endRegionPandemic;
+  module.exports.stepRegionPandemics = stepRegionPandemics;
+  module.exports.regionPandemics = regionPandemics;
+  module.exports.sceneWaterVolume = sceneWaterVolume;
+  module.exports.drainSceneWater = drainSceneWater;
+  module.exports.fillSceneWater = fillSceneWater;
+  module.exports.transferBorderWater = transferBorderWater;
+  module.exports.borderExchange = borderExchange;
+  module.exports.stepRegionBorders = stepRegionBorders;
+  module.exports.stepRegionMigrationLive = stepRegionMigrationLive;
+  module.exports.stepSeasonalMigration = stepSeasonalMigration;
+  module.exports.seasonTNow = seasonTNow;
+  module.exports.regionTempAt = regionTempAt;
+  module.exports.tickRegions = tickRegions;
+  module.exports.stepRegionalLive = stepRegionalLive;
+  module.exports.TIDE_RULES = TIDE_RULES;
+  module.exports.tideHeight = tideHeight;
+  module.exports.tideNormNow = tideNormNow;
+  module.exports.stepTides = stepTides;
+  module.exports.currentDirFor = currentDirFor;
+  module.exports.stepCurrentsLive = stepCurrentsLive;
+  module.exports.bodyInWater = bodyInWater;
+  module.exports.colonyRegions = colonyRegions;
+  module.exports.setRegionOccupation = setRegionOccupation;
+  module.exports.regionHolder = regionHolder;
+  module.exports.planetControlState = planetControlState;
+  module.exports.planetFullOwner = planetFullOwner;
+  module.exports.governorAdvancePlan = governorAdvancePlan;
+  module.exports.governorRegionAdvance = governorRegionAdvance;
+  module.exports.regionFogged = regionFogged;
+  module.exports.regionScoutable = regionScoutable;
+  module.exports.lightStoryRegion = lightStoryRegion;
+  module.exports.regionOrderAllowed = regionOrderAllowed;
+  module.exports.regionDisplayName = regionDisplayName;
+  module.exports.ORBITAL_DEFS = ORBITAL_DEFS;
+  module.exports.ORBITAL_RULES = ORBITAL_RULES;
+  module.exports.civTechLevel = civTechLevel;
+  module.exports.orbitalOf = orbitalOf;
+  module.exports.orbitalCountAt = orbitalCountAt;
+  module.exports.orbitalQualifies = orbitalQualifies;
+  module.exports.placeOrbital = placeOrbital;
+  module.exports.governorOrbitalBuild = governorOrbitalBuild;
+  module.exports.orbitalLayout = orbitalLayout;
+  module.exports.openWorldView = openWorldView;
+  module.exports.galaxyViewState = galaxyViewState;
+  module.exports.worldBackTarget = worldBackTarget;
+  module.exports.worldBack = worldBack;
+  module.exports.beginNewGame = beginNewGame;
+  module.exports.isFreshUniverse = isFreshUniverse;
+  module.exports.regionsCardHTML = regionsCardHTML;
+  module.exports.sceneGroundY = sceneGroundY;
+  module.exports.waterTableOfScene = waterTableOfScene;
 }
