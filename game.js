@@ -14301,6 +14301,10 @@ function loop(t) {
   if (lastToastT) toastAdvance(Math.min(250, t - lastToastT));
   lastToastT = t;
   soundTick(Math.min(rawDt, 2));
+  // The Living Menu (v46): the vignette behind the menu steps
+  // on the same clock, in seconds, and only while the menu
+  // stands open; its own tick stops it otherwise.
+  tickMenuVignette(Math.min(rawDt, 2) / 60);
   fps = fps * 0.92 + (60 / Math.max(rawDt, 0.01)) * 0.08;
   texFrameTick(rawDt);
   if (!paused) {
@@ -16215,6 +16219,7 @@ function showMenu() {
   ml.classList.add("open");
   soundSetBed("menu");
   showMenuPage("menu");
+  menuVignetteStart();
   requestAnimationFrame(() => requestAnimationFrame(() => ml.classList.add("risen")));
 }
 function showMenuInstant() {
@@ -16222,10 +16227,12 @@ function showMenuInstant() {
   ml.classList.add("open"); ml.classList.add("risen");
   soundSetBed("menu");
   showMenuPage("menu");
+  menuVignetteStart();
 }
 function hideMenu() {
   const ml = el("menuLayer");
   ml.classList.remove("open"); ml.classList.remove("risen");
+  menuVignetteStop();
   soundSetBed(view);
 }
 /* Menu exits (v31, N1): the menu used to have exactly one way
@@ -16243,6 +16250,876 @@ function toggleMenu() {
   showMenuInstant();
   return true;
 }
+
+/* ================= The Living Menu (v46) =================
+   Hayden's order: the main menu's background stops being a
+   screen and becomes a window. Behind the menu, the game
+   generates a THROWAWAY vignette world and plays it: a fresh
+   scene each visit, chosen with a bias toward the peak
+   moments of the game's views, a rare molecule at the instant
+   it bonds, a war at its height, a planet condensing out of
+   seeds, an infection mid-spread, a mountain answering. The
+   vignette hunts peaks, not scenery: every registered kind
+   STAGES its peak shortly after it opens, and no idle-field
+   or empty-sky kind exists in the registry at all.
+
+   Isolation is the hard law, in the welcome animation's
+   tradition: a vignette is a self-contained sim object with
+   its own state, stepped and drawn by the engine below. It
+   never reads or writes the player's saves, scenes,
+   registries, or progress counters (the suite proves zero
+   hwgame_* writes and zero counter movement across full
+   vignette runs), its civs and creatures are throwaway
+   objects that no save ever sees, and it is silent: it never
+   starts a sound bed or an event sound, so the menu's own
+   music rules stand untouched. It draws on its own canvas
+   under the menu layer, on a virtual 1280x720 stage scaled
+   cover-fit, so window size never bends a staging.
+
+   The registry is open by design: registerVignetteKind is
+   the door the Solar build's Galaxy vignettes walk through
+   when they arrive, no engine redesign needed. A kind that
+   cannot stage its peak inside its budget degrades: the
+   engine treats the peak as resolved after the deadline and
+   cycles on, rather than showing a failed staging. */
+const VIG_VW = 1280, VIG_VH = 720;
+const VIGNETTE_RULES = {
+  cycleMin: 48, cycleMax: 72,     // seconds a vignette may hold the menu
+  fadeSeconds: 1.4,               // the crossfade, out and in
+  peakDeadline: 22,               // a peak not staged by here counts as resolved
+  peakHold: 14,                   // seconds to linger after the peak before cycling
+  maxEntities: 620                // hard cap on live pieces in any vignette
+};
+const VIGNETTE_KINDS = [];
+function registerVignetteKind(def) {
+  if (!def || !def.id || typeof def.make !== "function" || !def.name || !def.caption) return false;
+  if (VIGNETTE_KINDS.some(k => k.id === def.id)) return false;
+  VIGNETTE_KINDS.push({ id: def.id, name: def.name, caption: def.caption, weight: Math.max(1, def.weight || 1), make: def.make });
+  return true;
+}
+function pickVignetteKind(rng, avoidId) {
+  const pool = VIGNETTE_KINDS.filter(k => k.id !== avoidId);
+  const list = pool.length ? pool : VIGNETTE_KINDS;
+  if (!list.length) return null;
+  let total = 0; for (const k of list) total += k.weight;
+  let roll = rng() * total;
+  for (const k of list) { roll -= k.weight; if (roll <= 0) return k; }
+  return list[list.length - 1];
+}
+/* Build one vignette sim of a kind (or a weighted pick when
+   kindId is null). Returns null when the kind cannot stage:
+   the caller degrades to another kind, never a broken scene. */
+function makeVignette(kindId, seedStr, avoidId) {
+  const pickRng = drakeSeededRng("vignette-pick:" + (seedStr || "menu"));
+  const def = kindId ? VIGNETTE_KINDS.find(k => k.id === kindId) : pickVignetteKind(pickRng, avoidId);
+  if (!def) return null;
+  try {
+    const sim = def.make(drakeSeededRng("vignette-sim:" + def.id + ":" + (seedStr || "menu")));
+    if (!sim || typeof sim.step !== "function" || typeof sim.draw !== "function") return null;
+    sim.kind = def.id;
+    return sim;
+  } catch (e) { return null; }
+}
+function vignetteDef(id) { return VIGNETTE_KINDS.find(k => k.id === id) || null; }
+
+/* The backdrop setting: Living by default, Still restores a
+   static menu. Persisted with the other GUI preferences. */
+function menuBackdropMode() { return guiReadPref("hwgame_menu_backdrop") === "still" ? "still" : "living"; }
+function setMenuBackdropMode(m) {
+  const mode = m === "still" ? "still" : "living";
+  guiWritePref("hwgame_menu_backdrop", mode);
+  const sel = el("gsMenuBackdropSel"); if (sel) sel.value = mode;
+  if (mode === "still") menuVignetteStop();
+  else if (menuIsOpen()) menuVignetteStart();
+  return mode;
+}
+
+let menuVignette = null;   // { sim, def, phase: "in"|"hold"|"out", fade, t, cycleAt }
+let menuVignetteSeq = 0;
+let menuBgDpr = 1;
+function sizeMenuBgCanvas() {
+  const cv = el("menuBgCanvas"); if (!cv) return;
+  menuBgDpr = Math.min((typeof window !== "undefined" && window.devicePixelRatio) || 1, 1.5);
+  const w = (typeof window !== "undefined" && window.innerWidth) || 1280;
+  const h = (typeof window !== "undefined" && window.innerHeight) || 720;
+  cv.width = Math.round(w * menuBgDpr); cv.height = Math.round(h * menuBgDpr);
+  cv.style.width = w + "px"; cv.style.height = h + "px";
+}
+function showVignetteCaption(def) {
+  const c = el("vignetteCaption"); if (!c || !def) return;
+  c.textContent = def.name + " · " + def.caption;
+  c.classList.add("show");
+}
+function hideVignetteCaption() {
+  const c = el("vignetteCaption"); if (c) c.classList.remove("show");
+}
+function menuVignetteStart() {
+  if (menuVignette) return;
+  if (menuBackdropMode() !== "living") return;
+  const cv = el("menuBgCanvas"); if (!cv) return;
+  const seed = "menu:" + Date.now().toString(36) + ":" + (++menuVignetteSeq);
+  const sim = makeVignette(null, seed);
+  if (!sim) return;
+  sizeMenuBgCanvas();
+  menuVignette = { sim, def: vignetteDef(sim.kind), phase: "in", fade: 0, t: 0,
+    cycleAt: VIGNETTE_RULES.cycleMin + Math.random() * (VIGNETTE_RULES.cycleMax - VIGNETTE_RULES.cycleMin) };
+  cv.classList.add("on");
+  const ml = el("menuLayer"); if (ml) ml.classList.add("living");
+  showVignetteCaption(menuVignette.def);
+}
+function menuVignetteSwap() {
+  const mv = menuVignette; if (!mv) return;
+  const seed = "menu:" + Date.now().toString(36) + ":" + (++menuVignetteSeq);
+  let sim = makeVignette(null, seed, mv.sim.kind);
+  if (!sim) sim = makeVignette(null, seed + ":retry");
+  if (!sim) { menuVignetteStop(); return; }
+  mv.sim = sim; mv.def = vignetteDef(sim.kind);
+  mv.phase = "in"; mv.fade = 0; mv.t = 0;
+  mv.cycleAt = VIGNETTE_RULES.cycleMin + Math.random() * (VIGNETTE_RULES.cycleMax - VIGNETTE_RULES.cycleMin);
+  showVignetteCaption(mv.def);
+}
+function menuVignetteStop() {
+  menuVignette = null;
+  const cv = el("menuBgCanvas"); if (cv) cv.classList.remove("on");
+  const ml = el("menuLayer"); if (ml) ml.classList.remove("living");
+  hideVignetteCaption();
+}
+/* The engine tick, driven from the main loop with seconds.
+   It steps only while the menu stands open; a closed menu
+   or the Still setting stops the vignette outright, so the
+   sim never burns frames behind gameplay. */
+function tickMenuVignette(dt) {
+  const mv = menuVignette; if (!mv) return;
+  if (!menuIsOpen() || menuBackdropMode() !== "living") { menuVignetteStop(); return; }
+  const stepDt = Math.min(Math.max(dt, 0), 0.05);
+  mv.t += stepDt;
+  mv.sim.step(stepDt);
+  if (mv.phase === "in") {
+    mv.fade = Math.min(1, mv.fade + stepDt / VIGNETTE_RULES.fadeSeconds);
+    if (mv.fade >= 1) mv.phase = "hold";
+  } else if (mv.phase === "out") {
+    mv.fade = Math.max(0, mv.fade - stepDt / VIGNETTE_RULES.fadeSeconds);
+    if (mv.fade <= 0) menuVignetteSwap();
+  } else {
+    const sim = mv.sim;
+    const peakDone = sim.peak && sim.t >= sim.peakAt + VIGNETTE_RULES.peakHold;
+    const degraded = !sim.peak && sim.t >= VIGNETTE_RULES.peakDeadline + VIGNETTE_RULES.peakHold;
+    if (mv.t >= mv.cycleAt || peakDone || degraded) { mv.phase = "out"; hideVignetteCaption(); }
+  }
+  drawMenuVignette();
+}
+function drawMenuVignette() {
+  const mv = menuVignette; if (!mv) return;
+  const cv = el("menuBgCanvas"); if (!cv || !cv.getContext) return;
+  const g = cv.getContext("2d"); if (!g) return;
+  const cw = cv.width / menuBgDpr, ch = cv.height / menuBgDpr;
+  if (!(cw > 0 && ch > 0)) return;
+  g.setTransform(menuBgDpr, 0, 0, menuBgDpr, 0, 0);
+  g.clearRect(0, 0, cw, ch);
+  const s = Math.max(cw / VIG_VW, ch / VIG_VH);
+  g.save();
+  g.translate((cw - VIG_VW * s) / 2, (ch - VIG_VH * s) / 2);
+  g.scale(s, s);
+  mv.sim.draw(g);
+  g.restore();
+  if (mv.fade < 1) { g.fillStyle = "rgba(8,13,24," + (1 - mv.fade).toFixed(3) + ")"; g.fillRect(0, 0, cw, ch); }
+}
+/* The probe surface: the parent verifies the living menu in
+   a real browser through this, never by trusting the stub. */
+function __hwMenuProbe() {
+  const mv = menuVignette;
+  const cv = el("menuBgCanvas");
+  const cap = el("vignetteCaption");
+  return {
+    version: "1.45.0-menu1",
+    backdrop: menuBackdropMode(),
+    active: !!mv,
+    kind: mv ? mv.sim.kind : null,
+    kinds: VIGNETTE_KINDS.map(k => k.id),
+    phase: mv ? mv.phase : null,
+    fade: mv ? +mv.fade.toFixed(2) : 0,
+    simT: mv ? +mv.sim.t.toFixed(1) : 0,
+    peak: mv ? !!mv.sim.peak : false,
+    entities: mv ? mv.sim.count() : 0,
+    canvasOn: !!(cv && cv.classList && cv.classList.contains("on")),
+    caption: cap ? (cap.textContent || "") : ""
+  };
+}
+if (typeof window !== "undefined") window.__hwMenuProbe = __hwMenuProbe;
+if (typeof window !== "undefined" && window.addEventListener)
+  window.addEventListener("resize", () => { if (menuVignette) sizeMenuBgCanvas(); });
+(function wireMenuBackdrop() {
+  const sel = (typeof document !== "undefined") ? document.getElementById("gsMenuBackdropSel") : null;
+  if (sel && sel.addEventListener) sel.addEventListener("change", () => setMenuBackdropMode(sel.value));
+})();
+
+/* ----- Vignette kind: the first bond (Molecular) -----
+   Twenty four atoms in glucose's own stoichiometry start on
+   a loose ring and draw together under a gentle centroid
+   spring; bonds close by proximity and the game's own
+   detectMolecules names the result. The peak is the moment
+   the ring closes: one component, C6H12O6, glucose itself. */
+function makeVigMolecular(rng) {
+  const cx = 640, cy = 345;
+  const atoms = [], targets = [];
+  let id = 1;
+  for (const pair of [["C", 6], ["H", 12], ["O", 6]]) {
+    for (let i = 0; i < pair[1]; i++) {
+      const a = rng() * 6.283, rad = 100 + rng() * 70;
+      const at = { id: id++, elem: pair[0], x: cx + Math.cos(a) * rad, y: cy + Math.sin(a) * rad * 0.72, vx: 0, vy: 0, r: ATOMS[pair[0]].r * 1.5, target: true };
+      atoms.push(at); targets.push(at);
+    }
+  }
+  const amb = ["H", "O", "N", "C", "S"];
+  for (let i = 0; i < 22; i++) {
+    const e2 = amb[Math.floor(rng() * amb.length)];
+    atoms.push({ id: id++, elem: e2, x: rng() * VIG_VW, y: rng() * VIG_VH, vx: (rng() - 0.5) * 16, vy: (rng() - 0.5) * 16, r: ATOMS[e2].r * 1.5, target: false });
+  }
+  const sim = {
+    kind: "first-bond", t: 0, peak: false, peakAt: 0, bonds: [], checkT: 0, spin: 0,
+    count() { return atoms.length + this.bonds.length; },
+    step(dt) {
+      this.t += dt;
+      const sub = 2, sdt = dt / sub;
+      for (let s = 0; s < sub; s++) {
+        let mx = 0, my = 0;
+        for (const a of targets) { mx += a.x; my += a.y; }
+        mx /= targets.length; my /= targets.length;
+        const pull = this.peak ? 0.12 : 0.85;
+        for (const a of targets) {
+          a.vx += (mx - a.x) * pull * sdt;
+          a.vy += (my - a.y) * pull * sdt;
+          if (this.peak) { a.vx += (-(a.y - my)) * 0.30 * sdt; a.vy += (a.x - mx) * 0.30 * sdt; }
+        }
+        for (let i = 0; i < targets.length; i++) for (let j = i + 1; j < targets.length; j++) {
+          const a = targets[i], b = targets[j];
+          const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01;
+          const rest = (a.r + b.r) * 1.12;
+          if (d < (a.r + b.r) * 0.8) { const push = ((a.r + b.r) * 0.8 - d) * 3.2 * sdt; a.vx -= dx / d * push; a.vy -= dy / d * push; b.vx += dx / d * push; b.vy += dy / d * push; }
+          else if (d < rest * 1.6) { const f = (d - rest) * 1.4 * sdt; a.vx += dx / d * f; a.vy += dy / d * f; b.vx -= dx / d * f; b.vy -= dy / d * f; }
+        }
+        const damp = Math.exp(-1.7 * sdt);
+        for (const a of targets) { a.vx *= damp; a.vy *= damp; a.x += a.vx * sdt; a.y += a.vy * sdt; }
+        for (const a of atoms) {
+          if (a.target) continue;
+          a.x += a.vx * sdt; a.y += a.vy * sdt;
+          if (a.x < -20) a.x = VIG_VW + 20; if (a.x > VIG_VW + 20) a.x = -20;
+          if (a.y < -20) a.y = VIG_VH + 20; if (a.y > VIG_VH + 20) a.y = -20;
+        }
+      }
+      const bonds = [];
+      for (let i = 0; i < targets.length; i++) for (let j = i + 1; j < targets.length; j++) {
+        const a = targets[i], b = targets[j];
+        if (Math.hypot(b.x - a.x, b.y - a.y) < (a.r + b.r) * 1.25) bonds.push({ a, b });
+      }
+      this.bonds = bonds;
+      this.checkT += dt;
+      if (!this.peak && this.checkT > 0.25) {
+        this.checkT = 0;
+        const mols = detectMolecules(targets, bonds);
+        if (mols.some(m => m.formula === "C6H12O6")) { this.peak = true; this.peakAt = this.t; }
+      }
+      if (this.peak) this.spin += dt;
+    },
+    draw(g) {
+      g.fillStyle = "#06121c"; g.fillRect(0, 0, VIG_VW, VIG_VH);
+      g.strokeStyle = "rgba(120,200,255,0.75)"; g.lineWidth = 3;
+      for (const b of this.bonds) { g.beginPath(); g.moveTo(b.a.x, b.a.y); g.lineTo(b.b.x, b.b.y); g.stroke(); }
+      for (const a of atoms) {
+        g.globalAlpha = a.target ? 1 : 0.5;
+        g.fillStyle = ATOMS[a.elem].color;
+        g.beginPath(); g.arc(a.x, a.y, a.r, 0, 6.29); g.fill();
+        g.globalAlpha = a.target ? 0.85 : 0.4;
+        g.fillStyle = "#0a1420"; g.font = "700 " + Math.round(a.r) + "px Inter, sans-serif";
+        g.textAlign = "center"; g.textBaseline = "middle";
+        g.fillText(a.elem, a.x, a.y + 1);
+        g.globalAlpha = 1;
+      }
+      if (this.peak) {
+        let mx = 0, my = 0, mr = 0;
+        for (const a of targets) { mx += a.x; my += a.y; }
+        mx /= targets.length; my /= targets.length;
+        for (const a of targets) mr = Math.max(mr, Math.hypot(a.x - mx, a.y - my) + a.r);
+        const pulse = 0.5 + 0.5 * Math.sin(this.spin * 2.4);
+        g.strokeStyle = "rgba(255,224,102," + (0.35 + 0.3 * pulse).toFixed(3) + ")"; g.lineWidth = 2.5;
+        g.beginPath(); g.arc(mx, my, mr + 14 + pulse * 5, 0, 6.29); g.stroke();
+        g.fillStyle = "#ffe066"; g.font = "700 30px Inter, sans-serif"; g.textAlign = "center";
+        g.fillText("C6H12O6 · Glucose", mx, my - mr - 34);
+      }
+    }
+  };
+  return sim;
+}
+
+/* ----- Vignette kind: a world at war (Planetary) -----
+   Two throwaway civilizations, designed by the game's own
+   design generator on pseudo civs no registry ever sees,
+   meet over a contested world. The choreography borrows the
+   battle rules' own numbers: squadrons under the display
+   cap, laser periods and hull chunks from BATTLE_RULES. The
+   peak is first fire: the battle joined at its height. */
+function makeVigWar(rng) {
+  const mkCiv = (seed, name) => {
+    const c = { seed, name, stage: 4, designs: null };
+    generateDesigns(c); rollClassDesign(c, "warship"); rollClassDesign(c, "hauler");
+    return c;
+  };
+  const civA = mkCiv("vignette-war-a", "Vignette A"), civB = mkCiv("vignette-war-b", "Vignette B");
+  const loser = rng() < 0.5 ? 0 : 1;
+  const stars = [];
+  for (let i = 0; i < 130; i++) stars.push({ x: rng() * VIG_VW, y: rng() * VIG_VH, r: rng() * 1.4 + 0.4, tw: rng() * 6.28 });
+  const planet = { x: 640, y: 585, r: 150, blobs: [] };
+  for (let i = 0; i < 8; i++) planet.blobs.push({ a: rng() * 6.28, d: rng() * 0.55, rx: 26 + rng() * 46, ry: 14 + rng() * 26, rot: rng() * 3.14 });
+  const ships = [];
+  const mkShip = (civ, side, i) => {
+    const lang = civ.designs.language;
+    const cls = i === 0 ? "hauler" : (i < 4 ? "warship" : "scout");
+    const fromLeft = side === 0;
+    return {
+      side, cls, hp: 1, dead: false,
+      // The Lattice style leans on strokeRect, which the
+      // Node stub canvas does not carry; the vignette flies
+      // the nearest solid style instead so its draw is safe
+      // on every canvas the game meets.
+      hullStyle: lang.hullStyle === "Lattice" ? "Bulwark" : lang.hullStyle,
+      hullLen: lang.hullLen * 1.25, hullWid: lang.hullWid * 1.25, finSweep: lang.finSweep,
+      color: side === 0 ? "#7fc4ff" : "#ffb35e", accent: side === 0 ? "#1fe2ff" : "#ff7a59",
+      x: fromLeft ? 90 + i * 34 : VIG_VW - 90 - i * 34, y: 150 + i * 44,
+      heading: fromLeft ? 0 : Math.PI, alpha: 1, trail: [],
+      wx: 640 + (fromLeft ? -1 : 1) * (190 + (i % 3) * 56), wy: 205 + Math.floor(i / 3) * 62 + (i % 2) * 22,
+      fireT: 1.6 + rng() * 1.6, speed: 30 + rng() * 10, wob: rng() * 6.28
+    };
+  };
+  for (let i = 0; i < 5; i++) ships.push(mkShip(civA, 0, i));
+  for (let i = 0; i < 5; i++) ships.push(mkShip(civB, 1, i));
+  const sim = {
+    kind: "world-at-war", t: 0, peak: false, peakAt: 0, bolts: [], sparks: [],
+    count() { return ships.filter(s => !s.dead).length + this.bolts.length + this.sparks.length; },
+    step(dt) {
+      this.t += dt;
+      for (const s of ships) {
+        if (s.dead) continue;
+        const dx = s.wx - s.x, dy = s.wy - s.y, d = Math.hypot(dx, dy);
+        const arrived = d < 26;
+        const spd = s.speed * (arrived ? 0.32 : 1);
+        const want = Math.atan2(dy, dx);
+        let turn = want - s.heading;
+        while (turn > Math.PI) turn -= 6.283; while (turn < -Math.PI) turn += 6.283;
+        s.heading += Math.max(-1.7 * dt, Math.min(1.7 * dt, turn));
+        s.x += Math.cos(s.heading) * spd * dt;
+        s.y += Math.sin(s.heading) * spd * dt + Math.sin(this.t * 1.3 + s.wob) * 3.5 * dt;
+        if (arrived) { s.wx += (s.side === 0 ? 1 : -1) * 4.5 * dt; if (s.wx < 330 || s.wx > 950) s.wx = 640 + (s.side === 0 ? -1 : 1) * 190; }
+        s.trail.push({ x: s.x, y: s.y }); if (s.trail.length > 12) s.trail.shift();
+        // Fire control: nearest living enemy inside range.
+        s.fireT -= dt;
+        if (this.t > 2.0 && s.fireT <= 0) {
+          let best = null, bd = 460;
+          for (const e of ships) { if (e.side === s.side || e.dead) continue; const dd = Math.hypot(e.x - s.x, e.y - s.y); if (dd < bd) { bd = dd; best = e; } }
+          if (best) {
+            s.fireT = BATTLE_RULES.laserPeriod * (0.7 + rng() * 0.6);
+            this.bolts.push({ x1: s.x, y1: s.y, x2: best.x, y2: best.y, life: 0.16, color: s.accent });
+            best.hp -= BATTLE_RULES.laserChunk * (best.side === loser ? 1.5 : 0.4);
+            if (!this.peak) { this.peak = true; this.peakAt = this.t; }
+            if (best.hp <= 0 && !best.dead) {
+              best.dead = true;
+              for (let k = 0; k < 16; k++) { const a = rng() * 6.28, v = 18 + rng() * 55; this.sparks.push({ x: best.x, y: best.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1 + rng() * 1.2, color: best.accent }); }
+            }
+          } else s.fireT = 0.3;
+        }
+      }
+      for (const b of this.bolts) b.life -= dt;
+      this.bolts = this.bolts.filter(b => b.life > 0);
+      for (const p of this.sparks) { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+      this.sparks = this.sparks.filter(p => p.life > 0);
+    },
+    draw(g) {
+      g.fillStyle = "#04060e"; g.fillRect(0, 0, VIG_VW, VIG_VH);
+      for (const st of stars) { g.globalAlpha = 0.45 + 0.4 * Math.sin(this.t * 1.7 + st.tw); g.fillStyle = "#cfe9ff"; g.beginPath(); g.arc(st.x, st.y, st.r, 0, 6.29); g.fill(); }
+      g.globalAlpha = 1;
+      // The contested world.
+      const pg = g.createRadialGradient(planet.x - 52, planet.y - 58, 20, planet.x, planet.y, planet.r);
+      pg.addColorStop(0, "#7fc4e8"); pg.addColorStop(0.55, "#3f7fb8"); pg.addColorStop(1, "#1d4066");
+      g.fillStyle = pg; g.beginPath(); g.arc(planet.x, planet.y, planet.r, 0, 6.29); g.fill();
+      g.save(); g.beginPath(); g.arc(planet.x, planet.y, planet.r, 0, 6.29); g.clip();
+      g.fillStyle = "rgba(90,180,110,0.5)";
+      for (const b of planet.blobs) { g.beginPath(); g.ellipse(planet.x + Math.cos(b.a) * b.d * planet.r, planet.y + Math.sin(b.a) * b.d * planet.r, b.rx, b.ry, b.rot, 0, 6.29); g.fill(); }
+      g.fillStyle = "rgba(255,255,255,0.20)"; g.beginPath(); g.arc(planet.x - 44, planet.y - 66, 30, 0, 6.29); g.fill();
+      g.restore();
+      g.strokeStyle = "rgba(207,233,255,0.28)"; g.lineWidth = 2;
+      g.beginPath(); g.ellipse(planet.x, planet.y, planet.r + 34, 44, -0.32, 0, 6.29); g.stroke();
+      // Bolts under the ships.
+      for (const b of this.bolts) {
+        g.strokeStyle = b.color; g.globalAlpha = Math.min(1, b.life / 0.16); g.lineWidth = 2.4;
+        g.beginPath(); g.moveTo(b.x1, b.y1); g.lineTo(b.x2, b.y2); g.stroke();
+        g.fillStyle = "#ffffff"; g.beginPath(); g.arc(b.x2, b.y2, 3, 0, 6.29); g.fill();
+      }
+      g.globalAlpha = 1;
+      for (const s of ships) { if (!s.dead) drawWelcomeCraft(g, s); }
+      for (const p of this.sparks) { g.globalAlpha = Math.min(1, p.life); g.fillStyle = p.color; g.beginPath(); g.arc(p.x, p.y, 2.2, 0, 6.29); g.fill(); }
+      g.globalAlpha = 1;
+    }
+  };
+  return sim;
+}
+
+/* ----- Vignette kind: the plentiful land (Regional) -----
+   A mature Macro ecosystem at golden hour: grown trees on a
+   rolling terrain, a stable pool with fish, grazers working
+   the grass, birds over the water. The staging is the growth
+   itself: the trees rise over the first seconds and the peak
+   lands when the land stands complete. */
+function makeVigEden(rng) {
+  const ph1 = rng() * 6.28, ph2 = rng() * 6.28;
+  const groundY = x => 566 + 24 * Math.sin(x * 0.004 + ph1) + 13 * Math.sin(x * 0.0113 + ph2);
+  const trees = [];
+  const treeX = [120, 268, 428, 596, 706, 1128, 1212];
+  for (let i = 0; i < treeX.length; i++) {
+    const tr = rng;
+    const segs = [], crowns = [];
+    const grow = (x, y, ang, len, wdt, depth) => {
+      const nx = x + Math.cos(ang) * len, ny = y + Math.sin(ang) * len;
+      segs.push({ x1: x, y1: y, x2: nx, y2: ny, w: wdt });
+      if (depth <= 0) { crowns.push({ x: nx, y: ny, r: 15 + tr() * 13 }); return; }
+      const n = depth >= 3 ? 1 : 2;
+      for (let k = 0; k < n; k++) grow(nx, ny, ang + (tr() - 0.5) * 0.85, len * (0.68 + tr() * 0.14), wdt * 0.68, depth - 1);
+      if (depth === 2) crowns.push({ x: nx, y: ny, r: 12 + tr() * 10 });
+    };
+    grow(0, 0, -Math.PI / 2 + (tr() - 0.5) * 0.2, 34 + tr() * 12, 5.2, 4);
+    trees.push({ x: treeX[i], y: groundY(treeX[i]) + 4, segs, crowns, delay: i * 0.45, sway: tr() * 6.28 });
+  }
+  const grazers = [];
+  for (let i = 0; i < 3; i++) grazers.push({ x: 180 + i * 210 + rng() * 60, dir: i % 2 ? -1 : 1, sp: 8 + rng() * 5, ph: rng() * 6.28, grazeT: 2 + rng() * 3 });
+  const birds = [];
+  for (let i = 0; i < 2; i++) birds.push({ x: rng() * VIG_VW, y: 120 + i * 54, sp: 34 + rng() * 12, ph: rng() * 6.28 });
+  const fish = [];
+  for (let i = 0; i < 2; i++) fish.push({ x: 900 + i * 70, dir: i ? -1 : 1, ph: rng() * 6.28 });
+  const sim = {
+    kind: "regional-eden", t: 0, peak: false, peakAt: 0,
+    count() { return trees.length + grazers.length + birds.length + fish.length; },
+    growth() { let u = 1; for (const tr of trees) u = Math.min(u, Math.max(0, Math.min(1, (this.t - tr.delay) / 4))); return u; },
+    step(dt) {
+      this.t += dt;
+      for (const gz of grazers) {
+        gz.ph += dt * 5;
+        gz.grazeT -= dt;
+        if (gz.grazeT < -1.6) { gz.grazeT = 2.4 + rng() * 2.4; gz.dir = rng() < 0.4 ? -gz.dir : gz.dir; }
+        if (gz.grazeT > 0) { gz.x += gz.dir * gz.sp * dt; if (gz.x < 70) { gz.x = 70; gz.dir = 1; } if (gz.x > 820) { gz.x = 820; gz.dir = -1; } }
+      }
+      for (const b of birds) { b.x += b.sp * dt; b.ph += dt * 7; if (b.x > VIG_VW + 30) b.x = -30; }
+      for (const f of fish) { f.x += f.dir * 15 * dt; f.ph += dt * 4; if (f.x < 852) f.dir = 1; if (f.x > 1062) f.dir = -1; }
+      if (!this.peak && this.growth() >= 1) { this.peak = true; this.peakAt = this.t; }
+    },
+    draw(g) {
+      g.fillStyle = "#1b2f47"; g.fillRect(0, 0, VIG_VW, VIG_VH);
+      const sun = g.createRadialGradient(1090, 118, 10, 1090, 118, 340);
+      sun.addColorStop(0, "rgba(255,196,96,0.55)"); sun.addColorStop(1, "rgba(255,196,96,0)");
+      g.fillStyle = sun; g.fillRect(0, 0, VIG_VW, VIG_VH);
+      g.fillStyle = "#ffd489"; g.beginPath(); g.arc(1090, 118, 34, 0, 6.29); g.fill();
+      // Far hills.
+      g.fillStyle = "#22364e"; g.beginPath(); g.moveTo(0, 520);
+      for (let x = 0; x <= VIG_VW; x += 32) g.lineTo(x, 520 - 60 * Math.sin(x * 0.0021 + ph2) - 26);
+      g.lineTo(VIG_VW, VIG_VH); g.lineTo(0, VIG_VH); g.closePath(); g.fill();
+      // Ground with two strata bands under the skin.
+      g.beginPath(); g.moveTo(0, groundY(0));
+      for (let x = 0; x <= VIG_VW; x += 16) g.lineTo(x, groundY(x));
+      g.lineTo(VIG_VW, VIG_VH); g.lineTo(0, VIG_VH); g.closePath();
+      g.fillStyle = "#4a5d3a"; g.fill();
+      g.save(); g.clip();
+      g.fillStyle = "rgba(122,90,58,0.55)"; g.fillRect(0, 618, VIG_VW, 40);
+      g.fillStyle = "rgba(70,64,72,0.5)"; g.fillRect(0, 664, VIG_VW, 60);
+      g.restore();
+      g.strokeStyle = "#6f8f52"; g.lineWidth = 3; g.beginPath();
+      for (let x = 0; x <= VIG_VW; x += 16) { const y = groundY(x); if (x === 0) g.moveTo(x, y); else g.lineTo(x, y); }
+      g.stroke();
+      // The pool: layered blues, darker with depth.
+      g.fillStyle = "#123a5c"; g.beginPath(); g.ellipse(958, 566, 128, 19, 0, 0, 6.29); g.fill();
+      g.fillStyle = "#1d5a8a"; g.beginPath(); g.ellipse(958, 560, 128, 14, 0, 0, 6.29); g.fill();
+      g.fillStyle = "#3f8fd2"; g.beginPath(); g.ellipse(958, 554, 126, 9, 0, 0, 6.29); g.fill();
+      for (const f of fish) {
+        const fy = 562 + Math.sin(f.ph) * 3;
+        g.fillStyle = "#ffd489"; g.beginPath(); g.ellipse(f.x, fy, 9, 3.6, 0, 0, 6.29); g.fill();
+        g.beginPath(); g.moveTo(f.x - f.dir * 9, fy); g.lineTo(f.x - f.dir * 15, fy - 4); g.lineTo(f.x - f.dir * 15, fy + 4); g.closePath(); g.fill();
+      }
+      g.strokeStyle = "rgba(207,233,255," + (0.35 + 0.2 * Math.sin(this.t * 1.8)).toFixed(3) + ")"; g.lineWidth = 1.6;
+      g.beginPath(); g.ellipse(958, 551, 118, 6, 0, 0, 6.29); g.stroke();
+      // Trees, grown by the staging clock.
+      for (const tr of trees) {
+        const u = Math.max(0, Math.min(1, (this.t - tr.delay) / 4));
+        if (u <= 0) continue;
+        const sway = Math.sin(this.t * 0.9 + tr.sway) * 2.2 * u;
+        g.save(); g.translate(tr.x, tr.y);
+        g.strokeStyle = "#6b4a2e"; g.lineCap = "round";
+        for (const sg of tr.segs) { g.lineWidth = Math.max(1, sg.w * u); g.beginPath(); g.moveTo(sg.x1 * u + sway * Math.abs(sg.y1) / 160, sg.y1 * u); g.lineTo(sg.x2 * u + sway * Math.abs(sg.y2) / 160, sg.y2 * u); g.stroke(); }
+        for (const c of tr.crowns) {
+          g.fillStyle = "rgba(74,140,74,0.88)"; g.beginPath(); g.arc(c.x * u + sway, c.y * u, c.r * u, 0, 6.29); g.fill();
+          g.fillStyle = "rgba(110,180,90,0.5)"; g.beginPath(); g.arc(c.x * u - 4 + sway, c.y * u - 4, c.r * 0.55 * u, 0, 6.29); g.fill();
+        }
+        g.restore();
+      }
+      // Grazers.
+      for (const gz of grazers) {
+        const gy = groundY(gz.x) - 12, dip = gz.grazeT <= 0 ? 7 : 0, stepPh = gz.grazeT > 0 ? gz.ph : 0;
+        g.strokeStyle = "#c9b18a"; g.lineWidth = 2.4;
+        for (let l = 0; l < 4; l++) { const lx = gz.x + (l % 2 ? 9 : -9), sw = Math.sin(stepPh + (l < 2 ? 0 : Math.PI)) * 4; g.beginPath(); g.moveTo(lx, gy + 6); g.lineTo(lx + sw, gy + 14); g.stroke(); }
+        g.fillStyle = "#d9c49a"; g.beginPath(); g.ellipse(gz.x, gy, 17, 10, 0, 0, 6.29); g.fill();
+        g.beginPath(); g.arc(gz.x + gz.dir * 19, gy - 5 + dip, 6.5, 0, 6.29); g.fill();
+        g.strokeStyle = "#d9c49a"; g.lineWidth = 3; g.beginPath(); g.moveTo(gz.x + gz.dir * 12, gy - 6 + dip * 0.4); g.lineTo(gz.x + gz.dir * 18, gy - 4 + dip); g.stroke();
+      }
+      // Birds.
+      g.strokeStyle = "#e8f2ff"; g.lineWidth = 2.2;
+      for (const b of birds) {
+        const flap = Math.sin(b.ph) * 6;
+        g.beginPath(); g.moveTo(b.x - 11, b.y + flap); g.lineTo(b.x, b.y); g.lineTo(b.x + 11, b.y + flap); g.stroke();
+      }
+      // Golden wash.
+      g.fillStyle = "rgba(255,170,60,0.07)"; g.fillRect(0, 0, VIG_VW, VIG_VH);
+    }
+  };
+  return sim;
+}
+
+/* ----- Vignette kind: a world condenses (Planetary) -----
+   Seeds ride the formation band around a young star; one
+   marked cluster draws together under its own gravity until
+   its spread falls inside the collapse line, and then the
+   flash: a planet, a debris ring, and one captured moon.
+   The peak is the formation itself. */
+function makeVigBirth(rng) {
+  const star = { x: 330, y: 350 };
+  const seeds = [];
+  for (let i = 0; i < 74; i++) {
+    seeds.push({ cluster: false, ang: rng() * 6.283, rad: 250 + rng() * 220, sp: 0, r: 2 + rng() * 1.6 });
+  }
+  for (const s of seeds) s.sp = 9800 / s.rad;
+  const cluster = [];
+  const cAng = -0.55, cRad = 348;
+  for (let i = 0; i < 44; i++) {
+    const a = cAng + (rng() - 0.5) * 0.60, rad = cRad + (rng() - 0.5) * 190;
+    const cs = { cluster: true, x: star.x + Math.cos(a) * rad, y: star.y + Math.sin(a) * rad, vx: 0, vy: 0, r: 2.2 + rng() * 1.6, gone: false };
+    const tang = a + Math.PI / 2, spd = Math.sqrt(9800 / rad) * 1.9;
+    cs.vx = Math.cos(tang) * spd; cs.vy = Math.sin(tang) * spd;
+    cluster.push(cs); seeds.push(cs);
+  }
+  const sim = {
+    kind: "planet-birth", t: 0, peak: false, peakAt: 0, sparks: [], planet: null,
+    count() { return seeds.filter(s => !s.gone).length + this.sparks.length + (this.planet ? 2 : 0); },
+    centroid() { let x = 0, y = 0, n = 0; for (const s of cluster) { if (s.gone) continue; x += s.x; y += s.y; n++; } return n ? { x: x / n, y: y / n } : { x: star.x, y: star.y }; },
+    step(dt) {
+      this.t += dt;
+      for (const s of seeds) { if (!s.cluster) s.ang += (s.sp / s.rad) * dt; }
+      if (!this.planet) {
+        const c = this.centroid();
+        // The gather is staged on the clock: the cluster
+        // coasts its orbit for the first seconds while the
+        // pull is a whisper, then gravity wins over the next
+        // stretch and the cloud draws in to the collapse line.
+        const gu = Math.max(0, Math.min(1, (this.t - 4) / 6)), gs = gu * gu * (3 - 2 * gu);
+        const pull = 0.03 + 0.55 * gs;
+        for (const s of cluster) {
+          if (s.gone) continue;
+          s.vx += (c.x - s.x) * pull * dt; s.vy += (c.y - s.y) * pull * dt;
+          s.vx *= Math.exp(-0.30 * dt); s.vy *= Math.exp(-0.30 * dt);
+          s.x += s.vx * dt; s.y += s.vy * dt;
+        }
+        let spread = 0, n = 0;
+        for (const s of cluster) { if (s.gone) continue; spread += Math.hypot(s.x - c.x, s.y - c.y); n++; }
+        spread = n ? spread / n : 999;
+        if (n >= 30 && spread < 20) {
+          this.peak = true; this.peakAt = this.t;
+          const ang = Math.atan2(c.y - star.y, c.x - star.x), rad = Math.hypot(c.x - star.x, c.y - star.y);
+          this.planet = { ang, rad, r: 5, grow: 0, moonA: rng() * 6.28, ring: [] };
+          let kept = 0;
+          for (const s of cluster) {
+            if (s.gone) continue;
+            if (kept < 14) { this.planet.ring.push({ a: rng() * 6.283, rad: 50 + rng() * 30, sp: (rng() < 0.5 ? 1 : -1) * (0.25 + rng() * 0.3), r: s.r }); kept++; }
+            s.gone = true;
+          }
+          for (let k = 0; k < 26; k++) { const a = rng() * 6.283, v = 30 + rng() * 90; this.sparks.push({ x: c.x, y: c.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.9 + rng() * 0.8 }); }
+        }
+      } else {
+        const p = this.planet;
+        p.grow = Math.min(1, p.grow + dt / 2.5);
+        p.r = 5 + 31 * (p.grow * p.grow * (3 - 2 * p.grow));
+        p.ang += (9800 / p.rad / p.rad) * dt;
+        p.moonA += dt * 0.55;
+        for (const d of p.ring) d.a += d.sp * dt;
+      }
+      for (const p of this.sparks) { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+      this.sparks = this.sparks.filter(p => p.life > 0);
+    },
+    draw(g) {
+      g.fillStyle = "#050810"; g.fillRect(0, 0, VIG_VW, VIG_VH);
+      g.strokeStyle = "rgba(255,170,80,0.13)"; g.lineWidth = 26;
+      g.beginPath(); g.arc(star.x, star.y, 360, 0, 6.29); g.stroke();
+      g.strokeStyle = "rgba(120,200,255,0.10)"; g.lineWidth = 1.5;
+      g.beginPath(); g.arc(star.x, star.y, 250, 0, 6.29); g.stroke();
+      g.beginPath(); g.arc(star.x, star.y, 470, 0, 6.29); g.stroke();
+      const sg = g.createRadialGradient(star.x, star.y, 4, star.x, star.y, 120);
+      sg.addColorStop(0, "rgba(255,230,160,0.9)"); sg.addColorStop(0.25, "rgba(255,170,80,0.35)"); sg.addColorStop(1, "rgba(255,170,80,0)");
+      g.fillStyle = sg; g.fillRect(star.x - 120, star.y - 120, 240, 240);
+      g.fillStyle = "#ffe9b0"; g.beginPath(); g.arc(star.x, star.y, 21 + Math.sin(this.t * 2.1) * 1.6, 0, 6.29); g.fill();
+      for (const s of seeds) {
+        if (s.gone) continue;
+        const x = s.cluster ? s.x : star.x + Math.cos(s.ang) * s.rad;
+        const y = s.cluster ? s.y : star.y + Math.sin(s.ang) * s.rad;
+        g.fillStyle = "rgba(125,255,154,0.28)"; g.beginPath(); g.arc(x, y, s.r + 3.4, 0, 6.29); g.fill();
+        g.fillStyle = "#a8ffc0"; g.beginPath(); g.arc(x, y, s.r, 0, 6.29); g.fill();
+      }
+      if (this.planet) {
+        const p = this.planet;
+        const px = star.x + Math.cos(p.ang) * p.rad, py = star.y + Math.sin(p.ang) * p.rad;
+        for (const d of p.ring) { g.fillStyle = "rgba(200,190,170,0.75)"; g.beginPath(); g.arc(px + Math.cos(d.a) * d.rad, py + Math.sin(d.a) * d.rad * 0.42, d.r * 0.8, 0, 6.29); g.fill(); }
+        const pg = g.createRadialGradient(px - p.r * 0.4, py - p.r * 0.4, 2, px, py, p.r);
+        pg.addColorStop(0, "#9fd8a8"); pg.addColorStop(0.6, "#4f9e6a"); pg.addColorStop(1, "#27603c");
+        g.fillStyle = pg; g.beginPath(); g.arc(px, py, p.r, 0, 6.29); g.fill();
+        const mx = px + Math.cos(p.moonA) * (p.r + 34), my = py + Math.sin(p.moonA) * (p.r + 34) * 0.5;
+        g.fillStyle = "#cfd8dc"; g.beginPath(); g.arc(mx, my, 5.5, 0, 6.29); g.fill();
+      }
+      for (const p of this.sparks) { g.globalAlpha = Math.min(1, p.life); g.fillStyle = "#ffe9b0"; g.beginPath(); g.arc(p.x, p.y, 2.4, 0, 6.29); g.fill(); }
+      g.globalAlpha = 1;
+    }
+  };
+  return sim;
+}
+
+/* ----- Vignette kind: the quiet war (Cellular) -----
+   A medium mid-conflict: two cells open infected, the
+   infection crosses a chain link on schedule and spreads by
+   contact and by the viruses each lysis spills, while good
+   bacteria hunt the free viruses down. The peak is the
+   spread itself, counted live: four cells sick and rising. */
+function makeVigCellular(rng) {
+  const cells = [], viruses = [], bacteria = [], motes = [];
+  const mkCell = (x, y, sick) => ({ x, y, vx: (rng() - 0.5) * 9, vy: (rng() - 0.5) * 9, r: 27 + rng() * 13, state: sick ? "sick" : "ok", sickT: sick ? 2.5 : 0, wob: rng() * 6.28, link: null });
+  for (let i = 0; i < 15; i++) cells.push(mkCell(240 + rng() * 800, 150 + rng() * 420, i === 3 || i === 10));
+  cells[3].link = cells[4]; cells[4].link = cells[3];
+  for (let i = 0; i < 22; i++) bacteria.push({ x: rng() * VIG_VW, y: rng() * VIG_VH, vx: (rng() - 0.5) * 22, vy: (rng() - 0.5) * 22, bad: i >= 15, pulse: 0 });
+  for (let i = 0; i < 56; i++) motes.push({ x: rng() * VIG_VW, y: rng() * VIG_VH, vx: (rng() - 0.5) * 7, vy: (rng() - 0.5) * 7 });
+  let respawnT = 0;
+  const sim = {
+    kind: "cellular-war", t: 0, peak: false, peakAt: 0,
+    count() { return cells.length + viruses.length + bacteria.length + motes.length; },
+    sickCount() { return cells.filter(c => c.state === "sick").length; },
+    step(dt) {
+      this.t += dt;
+      for (const m of motes) { m.x += m.vx * dt; m.y += m.vy * dt; if (m.x < 0) m.x = VIG_VW; if (m.x > VIG_VW) m.x = 0; if (m.y < 0) m.y = VIG_VH; if (m.y > VIG_VH) m.y = 0; }
+      for (const c of cells) {
+        c.wob += dt * 2;
+        c.vx += (640 - c.x) * 0.012 * dt; c.vy += (360 - c.y) * 0.012 * dt;
+        c.x += c.vx * dt; c.y += c.vy * dt;
+        if (c.x < c.r) { c.x = c.r; c.vx = Math.abs(c.vx) * 0.8; } if (c.x > VIG_VW - c.r) { c.x = VIG_VW - c.r; c.vx = -Math.abs(c.vx) * 0.8; }
+        if (c.y < c.r) { c.y = c.r; c.vy = Math.abs(c.vy) * 0.8; } if (c.y > VIG_VH - c.r) { c.y = VIG_VH - c.r; c.vy = -Math.abs(c.vy) * 0.8; }
+        if (c.state === "sick") {
+          c.sickT += dt;
+          if (c.link && c.link.state === "ok" && c.sickT > 4) c.link.state = "sick", c.link.sickT = 0;
+        } else if (c.state === "ok") {
+          let p = 0;
+          for (const o of cells) { if (o !== c && o.state === "sick" && Math.hypot(o.x - c.x, o.y - c.y) < 105) p += 0.085 * dt; }
+          for (const v of viruses) { if (Math.hypot(v.x - c.x, v.y - c.y) < c.r + 8) p += 0.5 * dt; }
+          for (const b of bacteria) { if (b.bad && Math.hypot(b.x - c.x, b.y - c.y) < c.r + 6) p += 0.05 * dt; }
+          if (p > 0 && rng() < p) { c.state = "sick"; c.sickT = 0; }
+        }
+      }
+      // Lysis: a sick cell past its course bursts into viruses.
+      for (let i = cells.length - 1; i >= 0; i--) {
+        const c = cells[i];
+        if (c.state === "sick" && c.sickT > 8.5) {
+          for (let k = 0; k < 8; k++) { const a = rng() * 6.283; viruses.push({ x: c.x, y: c.y, vx: Math.cos(a) * (14 + rng() * 22), vy: Math.sin(a) * (14 + rng() * 22), life: 13 }); }
+          if (c.link) c.link.link = null;
+          cells.splice(i, 1);
+          respawnT = 2.5;
+        }
+      }
+      if (respawnT > 0) { respawnT -= dt; if (respawnT <= 0 && cells.length < 15) cells.push(mkCell(rng() < 0.5 ? 30 : VIG_VW - 30, 140 + rng() * 440, false)); }
+      for (const v of viruses) { v.x += v.vx * dt; v.y += v.vy * dt; v.life -= dt; if (v.x < 6 || v.x > VIG_VW - 6) v.vx *= -1; if (v.y < 6 || v.y > VIG_VH - 6) v.vy *= -1; }
+      for (let i = viruses.length - 1; i >= 0; i--) if (viruses[i].life <= 0) viruses.splice(i, 1);
+      for (const b of bacteria) {
+        b.pulse = Math.max(0, b.pulse - dt * 2);
+        if (!b.bad) {
+          let best = null, bd = 150;
+          for (const v of viruses) { const dd = Math.hypot(v.x - b.x, v.y - b.y); if (dd < bd) { bd = dd; best = v; } }
+          if (best) { b.vx += (best.x - b.x) * 0.9 * dt; b.vy += (best.y - b.y) * 0.9 * dt; if (bd < 13) { viruses.splice(viruses.indexOf(best), 1); b.pulse = 1; } }
+        }
+        const sp = Math.hypot(b.vx, b.vy), cap = 30;
+        if (sp > cap) { b.vx = b.vx / sp * cap; b.vy = b.vy / sp * cap; }
+        b.x += b.vx * dt; b.y += b.vy * dt;
+        if (b.x < 6) { b.x = 6; b.vx = Math.abs(b.vx); } if (b.x > VIG_VW - 6) { b.x = VIG_VW - 6; b.vx = -Math.abs(b.vx); }
+        if (b.y < 6) { b.y = 6; b.vy = Math.abs(b.vy); } if (b.y > VIG_VH - 6) { b.y = VIG_VH - 6; b.vy = -Math.abs(b.vy); }
+      }
+      if (!this.peak && this.sickCount() >= 4) { this.peak = true; this.peakAt = this.t; }
+    },
+    draw(g) {
+      g.fillStyle = "#04120c"; g.fillRect(0, 0, VIG_VW, VIG_VH);
+      g.fillStyle = "rgba(120,255,170,0.5)";
+      for (const m of motes) { g.beginPath(); g.arc(m.x, m.y, 2, 0, 6.29); g.fill(); }
+      for (const c of cells) {
+        if (c.link) { g.strokeStyle = "rgba(140,255,190,0.4)"; g.lineWidth = 2; g.beginPath(); g.moveTo(c.x, c.y); g.lineTo(c.link.x, c.link.y); g.stroke(); }
+      }
+      for (const c of cells) {
+        const wob = Math.sin(c.wob) * 1.6;
+        g.fillStyle = c.state === "sick" ? "rgba(178,224,95,0.20)" : c.state === "immune" ? "rgba(160,220,255,0.16)" : "rgba(87,217,119,0.15)";
+        g.beginPath(); g.arc(c.x, c.y, c.r + wob, 0, 6.29); g.fill();
+        g.strokeStyle = c.state === "sick" ? "#b2e05f" : "#57d977"; g.lineWidth = 2.6;
+        g.beginPath(); g.arc(c.x, c.y, c.r + wob, 0, 6.29); g.stroke();
+        g.fillStyle = "rgba(20,60,34,0.85)"; g.beginPath(); g.arc(c.x + 3, c.y - 2, c.r * 0.34, 0, 6.29); g.fill();
+        g.fillStyle = "rgba(160,255,190,0.5)";
+        for (let k = 0; k < 3; k++) { const a = c.wob + k * 2.1; g.beginPath(); g.arc(c.x + Math.cos(a) * c.r * 0.55, c.y + Math.sin(a) * c.r * 0.55, 2.4, 0, 6.29); g.fill(); }
+        if (c.state === "sick") {
+          g.fillStyle = "rgba(240,120,200,0.85)";
+          for (let k = 0; k < 6; k++) { const a = k * 1.7 + c.wob * 0.4; g.beginPath(); g.arc(c.x + Math.cos(a) * c.r * 0.62, c.y + Math.sin(a) * c.r * 0.62, 2, 0, 6.29); g.fill(); }
+        }
+      }
+      for (const b of bacteria) {
+        g.save(); g.translate(b.x, b.y); g.rotate(Math.atan2(b.vy, b.vx));
+        g.fillStyle = b.bad ? "#ffb35e" : "#3ddc84";
+        g.beginPath(); g.ellipse(0, 0, 7 + b.pulse * 2, 3.4, 0, 0, 6.29); g.fill();
+        g.restore();
+      }
+      for (const v of viruses) {
+        g.strokeStyle = "#ff6b5e"; g.lineWidth = 1.6;
+        for (let k = 0; k < 6; k++) { const a = k * 1.047 + this.t; g.beginPath(); g.moveTo(v.x, v.y); g.lineTo(v.x + Math.cos(a) * 7, v.y + Math.sin(a) * 7); g.stroke(); }
+        g.fillStyle = "#ff8a7a"; g.beginPath(); g.arc(v.x, v.y, 3, 0, 6.29); g.fill();
+      }
+    }
+  };
+  return sim;
+}
+
+/* ----- Vignette kind: the mountain answers (Regional) -----
+   A volcano over a barely-sentient homeland, staged with the
+   heat, lava, and terrain the game already has: a rumbling
+   crater over a village of huts, then the eruption, fountains
+   of lava arcing onto the slopes, a flow tongue crawling
+   down, ash on the wind, and the little people running for
+   the far field before they stop and watch. The full magma
+   system is a later build; this staging borrows its surface
+   language only, and says so. */
+function makeVigVolcano(rng) {
+  const surfY = x => {
+    let y = 606 + 12 * Math.sin(x * 0.006 + 1.2) + 7 * Math.sin(x * 0.017);
+    const cone = Math.max(0, 1 - Math.abs(x - 860) / 310);
+    y -= 305 * Math.pow(cone, 1.35);
+    const crater = Math.max(0, 1 - Math.abs(x - 860) / 40);
+    y += 30 * crater * crater;
+    return y;
+  };
+  const parts = [];
+  const folk = [];
+  for (let i = 0; i < 6; i++) folk.push({ x: 190 + i * 38 + rng() * 14, state: "idle", ph: rng() * 6.28 });
+  const huts = [212, 288, 356, 428];
+  const sim = {
+    kind: "volcano", t: 0, peak: false, peakAt: 0, eruptAt: 3.2, smokeT: 0, fountT: 0,
+    count() { return parts.length + folk.length; },
+    spawn(kind, x, y, vx, vy, life, size) {
+      if (parts.length >= 500) parts.shift();
+      parts.push({ kind, x, y, vx, vy, life, maxLife: life, size });
+    },
+    step(dt) {
+      this.t += dt;
+      const erupting = this.t >= this.eruptAt;
+      this.smokeT -= dt;
+      if (this.smokeT <= 0) { this.smokeT = erupting ? 0.05 : 0.16; this.spawn("smoke", 860 + (rng() - 0.5) * 22, surfY(860) - 6, (rng() - 0.5) * 9 - (erupting ? 14 : 3), -26 - rng() * 22, 3.4 + rng() * 2, 7 + rng() * 9); }
+      if (erupting) {
+        this.fountT -= dt;
+        const rate = this.t < this.eruptAt + 9 ? 0.012 : 0.05;
+        while (this.fountT <= 0) {
+          this.fountT += rate;
+          this.spawn("lava", 860 + (rng() - 0.5) * 16, surfY(860) - 4, (rng() - 0.5) * 130, -250 - rng() * 150, 6, 2.4 + rng() * 2.2);
+          if (rng() < 0.3) this.spawn("ash", 850 + rng() * 30, surfY(860) - 30, -22 - rng() * 26, -12 - rng() * 16, 7 + rng() * 4, 2 + rng() * 2.4);
+        }
+      }
+      let airborne = 0;
+      for (const p of parts) {
+        p.life -= dt;
+        if (p.kind === "smoke") { p.x += p.vx * dt; p.y += p.vy * dt; p.size += 7 * dt; p.vy -= 2.5 * dt; }
+        else if (p.kind === "ash") { p.x += p.vx * dt; p.y += p.vy * dt; p.vy = Math.min(p.vy + 9 * dt, 13); }
+        else { // lava
+          if (p.flow) {
+            const dir = p.x < 860 ? -1 : 1;
+            p.x += dir * 21 * dt;
+            p.y = surfY(p.x) - 2;
+            if (Math.abs(p.x - 860) > 330) p.life = Math.min(p.life, 0.6);
+          } else {
+            p.vy += 305 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+            airborne++;
+            const gy = surfY(p.x);
+            if (p.y >= gy - 2 && p.vy > 0) { p.y = gy - 2; p.flow = true; p.vx = 0; p.vy = 0; }
+          }
+        }
+      }
+      for (let i = parts.length - 1; i >= 0; i--) if (parts[i].life <= 0) parts.splice(i, 1);
+      if (erupting && !this.peak && airborne > 40) { this.peak = true; this.peakAt = this.t; }
+      for (const f of folk) {
+        f.ph += dt * (f.state === "run" ? 11 : 2.2);
+        if (erupting && f.state === "idle") f.state = "run";
+        if (f.state === "run") { f.x -= 47 * dt; if (f.x < 66 + folk.indexOf(f) * 16) f.state = "watch"; }
+      }
+    },
+    draw(g) {
+      g.fillStyle = "#241a20"; g.fillRect(0, 0, VIG_VW, VIG_VH);
+      const shake = this.t < this.eruptAt ? Math.sin(this.t * 41) * 1.1 : Math.sin(this.t * 30) * 0.5;
+      g.save(); g.translate(shake, 0);
+      // The mountain and its ground.
+      g.beginPath(); g.moveTo(0, surfY(0));
+      for (let x = 0; x <= VIG_VW; x += 14) g.lineTo(x, surfY(x));
+      g.lineTo(VIG_VW, VIG_VH); g.lineTo(0, VIG_VH); g.closePath();
+      g.fillStyle = "#4c423e"; g.fill();
+      g.save(); g.clip();
+      g.fillStyle = "rgba(30,26,30,0.5)"; g.fillRect(0, 640, VIG_VW, 90);
+      g.restore();
+      g.strokeStyle = "#6e5f52"; g.lineWidth = 2.6; g.beginPath();
+      for (let x = 0; x <= VIG_VW; x += 14) { const y = surfY(x); if (x === 0) g.moveTo(x, y); else g.lineTo(x, y); }
+      g.stroke();
+      // Crater lava pool.
+      const glow = 0.6 + 0.4 * Math.sin(this.t * 3.1);
+      g.fillStyle = "rgba(255,110,40," + (0.35 + 0.2 * glow).toFixed(3) + ")";
+      g.beginPath(); g.ellipse(860, surfY(860) + 3, 30, 7, 0, 0, 6.29); g.fill();
+      g.fillStyle = "#ffb35e"; g.beginPath(); g.ellipse(860, surfY(860) + 2, 20, 4.6, 0, 0, 6.29); g.fill();
+      // Huts.
+      for (const hx of huts) {
+        const hy = surfY(hx);
+        g.fillStyle = "#7a5a3a";
+        g.beginPath(); g.moveTo(hx - 15, hy); g.lineTo(hx, hy - 17); g.lineTo(hx + 15, hy); g.closePath(); g.fill();
+        g.fillStyle = "#5d422a"; g.fillRect(hx - 11, hy - 8, 22, 8);
+      }
+      // The little people.
+      for (const f of folk) {
+        const fy = surfY(f.x), bob = f.state === "run" ? Math.abs(Math.sin(f.ph)) * 2.4 : Math.sin(f.ph) * 0.7;
+        g.strokeStyle = "#e8ddc8"; g.lineWidth = 2;
+        g.beginPath(); g.moveTo(f.x, fy - 9 - bob); g.lineTo(f.x, fy - 2 - bob); g.stroke();
+        g.beginPath(); g.moveTo(f.x, fy - 2 - bob); g.lineTo(f.x - 3.4, fy); g.moveTo(f.x, fy - 2 - bob); g.lineTo(f.x + 3.4, fy); g.stroke();
+        g.fillStyle = "#e8ddc8"; g.beginPath(); g.arc(f.x, fy - 12 - bob, 3.1, 0, 6.29); g.fill();
+      }
+      // Particles: smoke and ash behind the fountain's fire.
+      for (const p of parts) {
+        const u = Math.max(0, p.life / p.maxLife);
+        if (p.kind === "smoke") { g.fillStyle = "rgba(150,142,148," + (0.30 * u).toFixed(3) + ")"; g.beginPath(); g.arc(p.x, p.y, p.size, 0, 6.29); g.fill(); }
+        else if (p.kind === "ash") { g.fillStyle = "rgba(90,84,90," + (0.8 * u).toFixed(3) + ")"; g.beginPath(); g.arc(p.x, p.y, p.size, 0, 6.29); g.fill(); }
+      }
+      for (const p of parts) {
+        if (p.kind !== "lava") continue;
+        const u = Math.max(0, p.life / p.maxLife);
+        g.fillStyle = u > 0.45 ? "#ffcf6e" : "#ff7a3c";
+        g.beginPath(); g.arc(p.x, p.y, p.size, 0, 6.29); g.fill();
+      }
+      g.restore();
+      // Ashen dusk deepens once the mountain answers.
+      if (this.t >= this.eruptAt) { g.fillStyle = "rgba(40,26,22,0.16)"; g.fillRect(0, 0, VIG_VW, VIG_VH); }
+    }
+  };
+  return sim;
+}
+
+/* The registry as shipped: six kinds, every one staging a
+   peak. Weights lean toward action; the Eden is the calm
+   one and still earns its place at a lower weight. Galaxy
+   kinds register through the same door when Solar lands. */
+registerVignetteKind({ id: "first-bond", name: "The First Bond", caption: "A rare molecule closes its ring", weight: 3, make: makeVigMolecular });
+registerVignetteKind({ id: "world-at-war", name: "A World at War", caption: "Two fleets meet over a contested world", weight: 3, make: makeVigWar });
+registerVignetteKind({ id: "regional-eden", name: "The Plentiful Land", caption: "An ecosystem at golden hour", weight: 2, make: makeVigEden });
+registerVignetteKind({ id: "planet-birth", name: "A World Condenses", caption: "Seeds gather, and a planet is born", weight: 3, make: makeVigBirth });
+registerVignetteKind({ id: "cellular-war", name: "The Quiet War", caption: "Infection moves through the medium", weight: 3, make: makeVigCellular });
+registerVignetteKind({ id: "volcano", name: "The Mountain Answers", caption: "An eruption over a young homeland", weight: 3, make: makeVigVolcano });
 
 /* Saves page: freeplay autosave note plus story checkpoint saves only. */
 function renderSaves() {
@@ -34366,6 +35243,7 @@ function openSettings(open) {
   const ly = czEl("gsLayoutSel"); if (ly && typeof guiLayout === "function") ly.value = guiLayout();
   const pl = czEl("gsParticleLimitSel"); if (pl && typeof particleLimit === "function") pl.value = String(particleLimit() === Infinity ? 0 : particleLimit());
   const li = czEl("gsLightingSel"); if (li && typeof lightingStyle === "function") li.value = lightingStyle();
+  const mb = czEl("gsMenuBackdropSel"); if (mb && typeof menuBackdropMode === "function") mb.value = menuBackdropMode();
   return want;
 }
 function wireGui() {
@@ -34442,7 +35320,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.44.0-assets1",
+    version: "1.45.0-menu1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -34489,5 +35367,15 @@ if (typeof module !== "undefined" && module.exports) {
     dynamicBankItem, bankItemById, stampSpeciesSeed, spawnSpeciesCreature,
     getBankExpanded: () => bankExpanded,
     setBankExpandedForTest: (id) => { bankExpanded = id; }
+  });
+}
+
+/* ----- v46: the Living Menu. Test and probe surface. ----- */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = Object.assign(module.exports || {}, {
+    VIGNETTE_RULES, VIGNETTE_KINDS, registerVignetteKind, vignetteDef, pickVignetteKind, makeVignette,
+    menuBackdropMode, setMenuBackdropMode, menuVignetteStart, menuVignetteStop, menuVignetteSwap,
+    tickMenuVignette, drawMenuVignette, __hwMenuProbe,
+    getMenuVignette: () => menuVignette
   });
 }

@@ -95,6 +95,17 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 /* Main menu layer: panel rises from the bottom edge */
 #menuLayer{position:fixed;inset:0;z-index:20;display:none;align-items:flex-end;justify-content:center;background:radial-gradient(900px 600px at 18% 8%,rgba(31,226,255,.12),transparent 60%),linear-gradient(160deg,rgba(10,18,32,.88),rgba(8,13,24,.94) 55%)}
 #menuLayer.open{display:flex}
+/* The Living Menu (v46): a generated world plays on its own
+   canvas under the menu layer; the layer's own background
+   thins to a scrim so the world shows through, while the
+   menu panel keeps its solid card and stays fully readable.
+   The caption names the vignette from the lower corner. */
+#menuBgCanvas{position:fixed;inset:0;z-index:19;display:none;pointer-events:none}
+#menuBgCanvas.on{display:block}
+#menuLayer.living{background:radial-gradient(900px 600px at 18% 8%,rgba(31,226,255,.10),transparent 60%),linear-gradient(160deg,rgba(10,18,32,.50),rgba(8,13,24,.66) 55%)}
+#vignetteCaption{position:fixed;left:18px;bottom:18px;z-index:21;pointer-events:none;color:#eaf4ff;background:rgba(8,14,24,.55);border:1px solid rgba(160,200,255,.25);border-radius:999px;padding:6px 14px;font-size:13px;letter-spacing:.02em;opacity:0;transform:translateY(6px);transition:opacity .8s ease,transform .8s ease}
+#vignetteCaption.show{opacity:1;transform:none}
+@media (max-width:720px){#vignetteCaption{bottom:auto;top:12px;left:12px;font-size:12px}}
 .menu-panel{width:min(440px,96vw);background:var(--card);border:1px solid var(--line);border-radius:18px 18px 0 0;padding:26px 24px 36px;transform:translateY(106%);transition:transform .7s cubic-bezier(.2,.8,.25,1);max-height:94dvh;overflow:auto}
 #menuLayer.risen .menu-panel{transform:none}
 .menu-title{font-size:30px;font-weight:800;letter-spacing:.01em}
@@ -1080,6 +1091,9 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <div class="grp grow"><label for="gsLayoutSel">Widget layout</label><select id="gsLayoutSel"><option value="standard">Standard</option><option value="mirror">Mirrored</option><option value="mapright">Mini-map to the right</option></select></div>
         <div class="grp" id="grpMinimap"><label>Mini-map</label><button id="minimapToggleBtn" type="button">Mini-map: On</button></div>
       </div>
+      <div class="bank-controls">
+        <div class="grp grow"><label for="gsMenuBackdropSel">Menu backdrop</label><select id="gsMenuBackdropSel"><option value="living">Living: a generated world plays behind the menu</option><option value="still">Still</option></select></div>
+      </div>
       <div class="settings-sec">AUDIO</div>
       <div class="bank-controls">
     <div class="grp" id="grpSound"><label>Sound <span id="soundVolVal">80%</span></label><div class="snd-row"><input type="range" id="soundVol" min="0" max="100" step="1" value="80"><button id="soundMute" type="button">Mute</button></div><div class="snd-row"><label>Music <span id="soundMusicVolVal">70%</span></label><input type="range" id="soundMusicVol" min="0" max="100" step="1" value="70"></div></div>
@@ -1091,11 +1105,13 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <div class="grp grow"><label for="gsParticleLimitSel">Visible particle limit</label><select id="gsParticleLimitSel"><option value="0">Unlimited</option><option value="4000">4,000</option><option value="2000">2,000</option><option value="1000">1,000</option><option value="500">500</option><option value="250">250</option></select><div style="color:var(--muted);font-size:11px;max-width:170px">Visual only: caps how many pieces are drawn in a view. The simulation still runs everything.</div></div>
         <div class="grp grow"><label for="gsLightingSel">Lighting style</label><select id="gsLightingSel"><option value="dynamic">Dynamic light field</option><option value="flat">Flat Classic</option></select></div>
       </div>
-      <p class="bank-hint">Interface scale resizes the floating widgets, panels, and text as one system, and each form factor keeps its own choice. Console share sets how much of the screen the Info panel may claim. A pinned panel survives outside taps. On the desktop several panels may stand open at once; on a phone they trade places, one at a time. The accent theme recolors every open panel at once; the widget layout trades the panels' corners and the mini-map's anchor. Sound and music live here now, with quality and the visible particle limit: the Lens keeps only what belongs to the moment, its filter, labels, trails, and camera.</p>
+      <p class="bank-hint">Interface scale resizes the floating widgets, panels, and text as one system, and each form factor keeps its own choice. Console share sets how much of the screen the Info panel may claim. A pinned panel survives outside taps. On the desktop several panels may stand open at once; on a phone they trade places, one at a time. The accent theme recolors every open panel at once; the widget layout trades the panels' corners and the mini-map's anchor. Sound and music live here now, with quality and the visible particle limit: the Lens keeps only what belongs to the moment, its filter, labels, trails, and camera. The menu backdrop chooses whether a living generated world plays behind the main menu or the menu rests still; the living world is a throwaway that never touches your saves.</p>
     </div>
   </div>
 </div>
 
+<canvas id="menuBgCanvas"></canvas>
+<div id="vignetteCaption" aria-hidden="true"></div>
 <div id="menuLayer">
   <div class="menu-panel" id="menuPanel">
     <button type="button" class="x" id="menuCloseBtn">Close</button>
@@ -1338,7 +1354,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.44.0-assets1",
+    version: "1.45.0-menu1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1352,6 +1368,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.44.0-assets1"></script>
+<script src="game.js?v=1.45.0-menu1"></script>
 </body>
 </html>
