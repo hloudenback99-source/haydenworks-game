@@ -7965,7 +7965,11 @@ function drawFlagRaise(x, y, r, bm, age) {
 /* Everything Drake draws in the Planetary view beyond the discs
    themselves: trade threads, ships, anomalies, comets. */
 function drawDrakeSpace(layout) {
+  /* The Lens filter (v41): routes and hulls are the ships
+     family; anomalies and comets are the phenomena. */
+  const dkShips = passAdmits("ships"), dkPhen = passAdmits("phenomena");
   for (const civ of civs) {
+    if (!dkShips) break;
     if (civ.extinct || civ.stage < 4) continue;
     ctx.strokeStyle = civ.bannerColor; ctx.globalAlpha = 0.35; ctx.lineWidth = 1.5;
     for (const r of routesFor(civ)) {
@@ -7976,6 +7980,7 @@ function drawDrakeSpace(layout) {
     ctx.globalAlpha = 1;
   }
   for (const an of anomalies) {
+    if (!dkPhen) continue;
     const sp = unitsToStage(an.ux, an.uy);
     const rr = an.r * (orbitScale(W, H) || 1);
     const pulse = 0.75 + 0.25 * Math.sin(drakeNow * 0.08 + an.ux);
@@ -7987,6 +7992,7 @@ function drawDrakeSpace(layout) {
     texGlow(sp.x, sp.y, rr * 2.2, phenomenaArt(an.kind === "electrostatic" ? "lightningstorm" : "anomaly").hue, 0.5);
   }
   for (const comet of comets) {
+    if (!dkPhen) continue;
     const sp = unitsToStage(comet.ux, comet.uy);
     const target = findWorld(comet.targetId);
     if (target) {
@@ -8000,7 +8006,8 @@ function drawDrakeSpace(layout) {
     ctx.strokeStyle = "rgba(180,230,255,0.7)"; ctx.lineWidth = 2; ctx.stroke();
     ctx.beginPath(); ctx.arc(sp.x, sp.y, 3.5, 0, 6.29); ctx.fillStyle = "#dff4ff"; ctx.fill();
   }
-  for (const ship of ships) {
+  for (const ship of capList(ships)) {
+    if (!dkShips) continue;
     const civ = civs.find(c => c.id === ship.civId);
     const pos = shipPos(ship);
     // A civ-colored trail (v26): a short luminous wake behind
@@ -8029,7 +8036,7 @@ function drawDrakeSpace(layout) {
   }
   // Lasers (v17): the armed planet's reach ring, and the beams
   // themselves, brief and bright, drawn from the firing platform.
-  if (laserArm) {
+  if (laserArm && dkShips) {
     const lc = civForPlanet(laserArm);
     const plat = laserPlatformFor(laserArm);
     if (lc && plat) {
@@ -8039,6 +8046,7 @@ function drawDrakeSpace(layout) {
     }
   }
   for (const b of laserBeams) {
+    if (!dkShips) continue;
     ctx.globalAlpha = Math.max(0, b.life);
     ctx.beginPath(); ctx.moveTo(b.x1, b.y1); ctx.lineTo(b.x2, b.y2);
     ctx.strokeStyle = b.tier >= 2 ? "#ffd166" : "#7fe7ff"; ctx.lineWidth = b.tier >= 2 ? 3.5 : 2; ctx.stroke();
@@ -12772,6 +12780,7 @@ function drawPlanetary() {
   // depth come from the background module's read of system life,
   // and the layer regenerates only when that read changes in
   // bucket, never per frame.
+  if (!drawPass) {
   const spec = paintBackground("planetary");
   // The deep-space backdrop (v26): one of the shipped nebula
   // washes lies over the painted field, under the starfield,
@@ -12793,6 +12802,7 @@ function drawPlanetary() {
     ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.29); ctx.fill();
   }
   ctx.globalAlpha = 1;
+  }
   // The system itself sits under the camera (v15): the star stays
   // at the logical center of the world; the camera is only a
   // view transform over it, never a change to the world.
@@ -12801,16 +12811,19 @@ function drawPlanetary() {
   // star, as wide as the sol makes it. Seeds live inside it or
   // suffer outside it.
   const band = formationBand(solValue), sc = orbitScale(W, H);
-  ctx.beginPath(); ctx.arc(W / 2, H / 2, (band.inner + band.outer) / 2 * sc, 0, 6.29);
-  ctx.strokeStyle = "rgba(90,220,140,0.08)"; ctx.lineWidth = Math.max(2, (band.outer - band.inner) * sc); ctx.stroke();
-  drawStar();
-  drawDysonSwarm();
+  if (passAdmits("star")) {
+    ctx.beginPath(); ctx.arc(W / 2, H / 2, (band.inner + band.outer) / 2 * sc, 0, 6.29);
+    ctx.strokeStyle = "rgba(90,220,140,0.08)"; ctx.lineWidth = Math.max(2, (band.outer - band.inner) * sc); ctx.stroke();
+  }
+  if (passAdmits("star")) drawStar();
+  if (passAdmits("star")) drawDysonSwarm();
   const layout = planetLayout(planets, selectedPlanetId, W, H);
   // Orbit rings, drawn faintly under the worlds that ride
   // them, tinted by habitability across the formation band
   // (v26): orange where the band burns, green in the cradle,
   // blue where it freezes.
   ctx.lineWidth = 1;
+  if (passAdmits("planets")) {
   for (const p of planets) {
     const oa = ensureOrbit(p, 0).a;
     const tt = (oa - band.inner) / Math.max(1, band.outer - band.inner);
@@ -12818,17 +12831,20 @@ function drawPlanetary() {
     ctx.beginPath(); ctx.arc(W / 2, H / 2, oa * sc, 0, 6.29); ctx.stroke();
   }
   ctx.globalAlpha = 1;
+  }
   const ordered = planets.filter(p => p.id !== selectedPlanetId);
   if (planets.some(p => p.id === selectedPlanetId)) ordered.push(currentPlanet());
-  for (const p of ordered) drawPlanetDisc(p, layout[p.id], p.id === selectedPlanetId);
+  for (const p of ordered) { if (passAdmits("planets")) drawPlanetDisc(p, layout[p.id], p.id === selectedPlanetId); }
   // Moons circle their planets, small discs of their own.
   for (const m of moons) {
+    if (!passAdmits("planets")) continue;
     const pos = moonScreenPos(m, layout);
     if (pos) drawPlanetDisc(m, pos, m.id === selectedPlanetId);
   }
   // Seeds in flight: bright motes, bigger as they cluster, pale
   // when frozen, ember-flecked when the band is burning them.
   for (const s of seeds) {
+    if (!passAdmits("planets")) continue;
     const sp = unitsToStage(s.x, s.y);
     const sr = 2.5 + s.count * 1.3;
     ctx.beginPath(); ctx.arc(sp.x, sp.y, sr + 3.5, 0, 6.29);
@@ -12845,10 +12861,8 @@ function drawPlanetary() {
   drawDrakeSpace(layout);
   // The Battle Spectacle (v21): the staged fight and its
   // debris draw over the same sky.
-  drawBattle(ctx);
-  drawFlashes();
-  drawAtmosFX("planetary", layout);
-  drawOverlayPass("planetary", layout);
+  if (passAdmits("ships")) drawBattle(ctx);
+  if (!drawPass) { drawFlashes(); drawAtmosFX("planetary", layout); drawOverlayPass("planetary", layout); }
   endCamera();
 }
 function drawPlanetDisc(p, pos, selected) {
@@ -13065,10 +13079,11 @@ function stepQuantum(dt) {
   }
 }
 function drawQuantum() {
-  drawBackground("quantum");
+  if (!drawPass) drawBackground("quantum");
   beginCamera("quantum");
-  drawFlashes();
-  for (const e of qparts) {
+  if (!drawPass) drawFlashes();
+  for (const e of capList(qparts)) {
+    if (!passAdmits(qpartFilterKind(e))) continue;
     const qw = densityWash(e, "quantum");
     if (qw.ghosted) {
       // Ghosted (Density lens, v19): washed toward the field's
@@ -13103,9 +13118,7 @@ function drawQuantum() {
       ctx.fillStyle = "#9db0c6"; ctx.font = "9px Inter,sans-serif"; ctx.fillText(QCOMPONENTS[e.type].glyph, e.x + e.r + 3, e.y + 3);
     }
   }
-  drawAtmosFX("quantum");
-  drawIsolations();
-  drawOverlayPass("quantum");
+  if (!drawPass) { drawAtmosFX("quantum"); drawIsolations(); drawOverlayPass("quantum"); }
   endCamera();
 }
 
@@ -13125,10 +13138,11 @@ function drawFlashes() {
    section, which reads the scene's own state. */
 function drawBackground(v) { return paintBackground(v || view); }
 function drawParticle() {
-  drawBackground("particle");
+  if (!drawPass) drawBackground("particle");
   beginCamera("particle");
-  drawFlashes();
+  if (!drawPass) drawFlashes();
   for (const h of holes) {
+    if (drawPass) break;
     const g = ctx.createRadialGradient(h.x, h.y, h.r * 0.4, h.x, h.y, h.r * 3.4);
     g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(0.35, "rgba(20,8,40,0.9)"); g.addColorStop(1, "rgba(31,226,255,0)");
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(h.x, h.y, h.r * 3.4, 0, 6.29); ctx.fill();
@@ -13136,7 +13150,8 @@ function drawParticle() {
     ctx.strokeStyle = "#d7b36a"; ctx.lineWidth = 2; ctx.stroke();
     if (ui.labels.checked) { ctx.fillStyle = "#9db0c6"; ctx.font = "11px Inter,sans-serif"; ctx.fillText("black hole", h.x + h.r + 6, h.y); }
   }
-  for (const p of particles) {
+  for (const p of capList(particles)) {
+    if (!passAdmits(particleFilterKind(p))) continue;
     const pw = densityWash(p, "particle");
     if (pw.ghosted) {
       ctx.globalAlpha = pw.haloAlpha;
@@ -13157,10 +13172,12 @@ function drawParticle() {
   // ghosts, and the mouths of an open wormhole pair.
   ctx.lineWidth = 1;
   for (const l of qpLinks) {
+    if (!passPair(particleFilterKind(l.a), particleFilterKind(l.b))) continue;
     ctx.strokeStyle = "rgba(179,136,255,0.55)";
     ctx.beginPath(); ctx.moveTo(l.a.x, l.a.y); ctx.lineTo(l.b.x, l.b.y); ctx.stroke();
   }
   for (const g of qpGhosts) {
+    if (!passAdmits(particleFilterKind(g))) continue;
     const t = TYPES[g.type] || {};
     for (const gh of [g.a, g.b]) {
       ctx.globalAlpha = 0.35;
@@ -13168,22 +13185,32 @@ function drawParticle() {
       ctx.globalAlpha = 1;
     }
   }
-  if (qpWormhole) {
+  if (qpWormhole && !drawPass) {
     for (const m of [{ x: qpWormhole.ax, y: qpWormhole.ay }, { x: qpWormhole.bx, y: qpWormhole.by }]) {
       ctx.strokeStyle = "#d7b36a"; ctx.beginPath(); ctx.arc(m.x, m.y, 13, 0, 6.29); ctx.stroke();
       ctx.strokeStyle = "rgba(31,226,255,0.7)"; ctx.beginPath(); ctx.arc(m.x, m.y, 8, 0, 6.29); ctx.stroke();
     }
   }
-  drawAtmosFX("particle");
-  drawIsolations();
-  drawOverlayPass("particle");
+  if (!drawPass) { drawAtmosFX("particle"); drawIsolations(); drawOverlayPass("particle"); }
   endCamera();
 }
 function drawMolecular() {
-  drawBackground("molecular");
+  if (!drawPass) drawBackground("molecular");
   beginCamera("molecular");
+  /* The Lens filter (v41): in a focus pass every atom's
+     kind is settled once (bonded atoms read as compounds,
+     free atoms as their periodic category), and bonds and
+     atoms alike draw only when their kind is the focus. */
+  let molKinds = null;
+  if (drawPass) {
+    const bonded = new Set();
+    for (const b of bonds) { bonded.add(b.a.id); bonded.add(b.b.id); }
+    molKinds = new Map();
+    for (const a of atoms) molKinds.set(a.id, molecularAtomKind(a, bonded));
+  }
   ctx.lineWidth = 3; ctx.strokeStyle = "rgba(201,212,227,0.75)";
   for (const b of bonds) {
+    if (molKinds && !passPair(molKinds.get(b.a.id), molKinds.get(b.b.id))) continue;
     // A bond to a ghosted atom ghosts too (Density lens): it
     // fades to the dimmer of its two ends' wash alphas.
     const wa = densityWash(b.a, "molecular"), wb = densityWash(b.b, "molecular");
@@ -13191,8 +13218,9 @@ function drawMolecular() {
     ctx.beginPath(); ctx.moveTo(b.a.x, b.a.y); ctx.lineTo(b.b.x, b.b.y); ctx.stroke();
   }
   ctx.globalAlpha = 1;
-  drawFlashes();
-  for (const a of atoms) {
+  if (!drawPass) drawFlashes();
+  for (const a of capList(atoms)) {
+    if (molKinds && !passAdmits(molKinds.get(a.id))) continue;
     const mw = densityWash(a, "molecular");
     if (mw.ghosted) {
       ctx.globalAlpha = mw.haloAlpha;
@@ -13209,8 +13237,9 @@ function drawMolecular() {
     ctx.textAlign = "center"; ctx.fillText(a.elem, a.x, a.y + a.r * 0.38); ctx.textAlign = "left";
     if (ui.labels.checked) { ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(ATOMS[a.elem].name, a.x + a.r + 4, a.y - 4); }
   }
-  // Molecule name labels near each detected cluster.
-  const found = detectAndCount._found || [];
+  // Molecule name labels near each detected cluster. In a
+  // focus pass they belong to the compounds focus alone.
+  const found = (!molKinds || drawPass === "compounds") ? (detectAndCount._found || []) : [];
   ctx.font = "bold 12px Inter,sans-serif"; ctx.fillStyle = "#d7b36a"; ctx.textAlign = "center";
   for (const m of found) {
     let mx = 0, my = 0;
@@ -13220,9 +13249,7 @@ function drawMolecular() {
     ctx.fillText(m.name, mx, my - 20);
   }
   ctx.textAlign = "left";
-  drawAtmosFX("molecular");
-  drawIsolations();
-  drawOverlayPass("molecular");
+  if (!drawPass) { drawAtmosFX("molecular"); drawIsolations(); drawOverlayPass("molecular"); }
   endCamera();
 }
 /* roundRect with a fallback (v31, audit 1.2): a canvas
@@ -13236,14 +13263,14 @@ function rrPath(g, x, y, w, h, r) {
   else if (typeof g.rect === "function") g.rect(x, y, w, h);
 }
 function drawMacro() {
-  drawBackground("macro");
+  if (!drawPass) drawBackground("macro");
   const floorY = macroDatumY();
   // The ground wears the current planet's colors (Zoom Ladder v5):
   // hue-tinted, water-blue on ocean worlds, white on ice worlds.
   // It is a HEIGHTFIELD now (Terrain, v10): a filled landmass
   // following groundY, not a flat line.
   const tint = planetGroundTint(currentMacroPlanet());
-  ctx.fillStyle = tint.wash; ctx.globalAlpha = 0.05; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+  if (!drawPass) { ctx.fillStyle = tint.wash; ctx.globalAlpha = 0.05; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
   // The Macro Plane (v15): the world is no longer squeezed to
   // fit. The camera shows a viewport of the plane at natural
   // scale, positioned by the scroll, and the plane LOOPS: the
@@ -13281,6 +13308,7 @@ function drawMacro() {
   const capY = wyMax - 34 / camS;
   const bottomY = Math.max(H, wyMax) + 60;
   const surfY = x => Math.min(groundY(x), capY);
+  if (passAdmits("terrain")) {
   const bedrockCol = hexLerp(tint.ground, "#0c0a09", 0.7);
   ctx.beginPath();
   ctx.moveTo(0, surfY(0));
@@ -13328,12 +13356,13 @@ function drawMacro() {
       ctx.fillText(CLIMATES[terrain.climates[z]].name, (z + 0.5) * ww / CLIMATE_ZONES, 14);
     ctx.textAlign = "left";
   }
+  }
   // What the world's civilization built on it (v19), and the
   // ruins of one that fell: drawn on the ground, inside the
   // plane's own wrap, before the weather and the bodies.
-  drawMacroIndustry(ww);
-  if (currentMacroPlanet() && currentMacroPlanet().ruined) drawMacroRuins(ww);
-  drawFlashes();
+  if (passAdmits("structures")) drawMacroIndustry(ww);
+  if (passAdmits("structures") && currentMacroPlanet() && currentMacroPlanet().ruined) drawMacroRuins(ww);
+  if (!drawPass) drawFlashes();
   // Connected clusters draw as ONE mass first (v16): thick
   // connecting fill along every link, so no gap of background
   // shows between linked particles, and a liquid cluster wears
@@ -13341,6 +13370,7 @@ function drawMacro() {
   // per-particle discs and the world-space texture then land
   // on top of the fill.
   for (const c of poolClusters(bodies)) {
+    if (!passAdmits("water")) continue;
     ctx.strokeStyle = poolIsStagnant(c.representative) ? "#5f9e4e" : MATERIALS.water.color;
     ctx.globalAlpha = 0.66; ctx.lineCap = "round";
     for (let i = 0; i < c.members.length; i++) {
@@ -13370,7 +13400,8 @@ function drawMacro() {
       ctx.globalAlpha = 1;
     }
   }
-  for (const b of bodies) {
+  for (const b of capList(bodies)) {
+    if (!passAdmits(macroFilterKind(b))) continue;
     ctx.save(); ctx.translate(b.x, b.y);
     if (b.plasma) {
       // Plasma (addition 3): a bright core in a violent halo.
@@ -13496,17 +13527,16 @@ function drawMacro() {
       ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(label, b.x + b.r + 4, b.y - 4);
     }
   }
-  for (const tr of trees) drawTree(tr);
-  for (const c of creatures) { if (c.kind === "sentient") drawSentient(c); else drawCreature(c, floorY); }
-  drawWeather(floorY);
+  for (const tr of capList(trees)) { if (passAdmits("vegetation")) drawTree(tr); }
+  for (const c of capList(creatures)) { if (!passAdmits("creatures")) continue; if (c.kind === "sentient") drawSentient(c); else drawCreature(c, floorY); }
+  if (passAdmits("weather")) drawWeather(floorY);
     ctx.restore();
   }
-  drawAtmosFX("macro");
-  drawOverlayPass("macro");
+  if (!drawPass) { drawAtmosFX("macro"); drawOverlayPass("macro"); }
   endCamera();
   // A locked ecosphere (v13) says so, plainly, across the top of
   // its surface: the world runs itself here.
-  if (macroLockedNow()) {
+  if (macroLockedNow() && !drawPass) {
     ctx.fillStyle = "rgba(8,14,24,0.82)";
     const bw = Math.min(W - 24, 560);
     ctx.fillRect((W - bw) / 2, 10, bw, 26);
@@ -13910,14 +13940,7 @@ function loop(t) {
     // after the view's own step, in every view that carries one.
     stepActiveField(Math.min(rawDt, 2));
   }
-  if (view === "particle") drawParticle();
-  else if (view === "molecular") drawMolecular();
-  else if (view === "cellular") drawCellular();
-  else if (view === "macro") drawMacro();
-  else if (view === "planetary") drawPlanetary();
-  else if (view === "accelerator") drawAccelerator();
-  else if (view === "workshop") drawWorkshop();
-  else drawQuantum();
+  drawViewNow();
   if (view !== "accelerator" && view !== "workshop") drawBrushRing();   // the cursor's footprint rides on top of every view (v16)
   texFrameEnd();
   if ((frame++ & 7) === 0) {
@@ -13930,8 +13953,9 @@ function loop(t) {
     renderConsole();
     // The mini-map (v39) redraws on this same throttled
     // cadence, never per frame: a schematic does not need
-    // sixty paintings a second.
-    if (typeof drawMinimap === "function") drawMinimap();
+    // sixty paintings a second. The v41 gate skips the
+    // redraw entirely while its signature stands still.
+    if (typeof drawMinimapThrottled === "function") drawMinimapThrottled();
   }
 }
 /* The pointer's terrain readout (Terrain, v10): over the macro
@@ -14186,22 +14210,47 @@ function gustAt(p, dvx, dvy) {
 /* ---------- Input: spawn, drag, fling, tools ---------- */
 let drag = null;
 function pos(e) { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+/* The brush stamp (fixed in v41 on Hayden's order): the
+   size control sets a DIAMETER, and a stamp paints as many
+   bodies as the disc's area holds at a fixed density (the
+   disc's area divided by six, one body per six square
+   pixels), so every step of the slider paints strictly
+   more than the step below it, spread across the very disc
+   the brush ring draws. Before the fix, Quantum and
+   Molecular painted exactly one body per stamp at any
+   size, Macro painted one, and Atomic's count grew by a
+   rounding of the size over three, which tied whole steps
+   of the slider to the same count: the ring grew and the
+   painting did not. */
+function brushSize() { return Math.max(4, parseFloat(ui.brush.value) || 14); }
+function brushStampCount(size) {
+  const S = size == null ? brushSize() : Math.max(4, size);
+  return Math.max(1, Math.round(Math.PI * S * S / 24));
+}
+function brushPoint(p, rand) {
+  const rnd = rand || Math.random;
+  const R = brushSize() / 2, a = rnd() * Math.PI * 2, d = R * Math.sqrt(rnd());
+  return { x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d };
+}
 function spawnDragAt(p, item, vx, vy, force) {
   if (view === "macro" && macroLockedNow()) return refuseLocked();
   const brushR = parseFloat(ui.brush.value);
   if (view === "quantum") {
     if (!force && drag && drag.lastSpawn && Math.hypot(p.x - drag.lastSpawn.x, p.y - drag.lastSpawn.y) < 13) return;
-    spawnQ(item.type, p.x + (Math.random() - 0.5) * 6, p.y + (Math.random() - 0.5) * 6, vx * 0.2, vy * 0.2);
+    const nq = brushStampCount();
+    for (let i = 0; i < nq; i++) { const bp = brushPoint(p); spawnQ(item.type, bp.x, bp.y, vx * 0.2, vy * 0.2); }
     if (drag) drag.lastSpawn = p;
   } else if (view === "particle") {
-    const n = Math.max(1, Math.round(brushR / 3));
-    for (let i = 0; i < n; i++) spawn(item.type, p.x + (Math.random() - 0.5) * brushR, p.y + (Math.random() - 0.5) * brushR, vx * 0.15, vy * 0.15);
+    const n = brushStampCount();
+    for (let i = 0; i < n; i++) { const bp = brushPoint(p); spawn(item.type, bp.x, bp.y, vx * 0.15, vy * 0.15); }
   } else if (view === "molecular") {
     if (!force && drag && drag.lastSpawn && Math.hypot(p.x - drag.lastSpawn.x, p.y - drag.lastSpawn.y) < 15) return;
-    // A compound tile (v27) lays the whole molecule down at
-    // once, bonded; an element tile lays the single atom.
-    if (item.compound) spawnMoleculeCluster(item.compound, p.x, p.y);
-    else spawnAtom(item.type, p.x + (Math.random() - 0.5) * 6, p.y + (Math.random() - 0.5) * 6, vx * 0.2, vy * 0.2);
+    // A compound tile (v27) lays whole molecules down,
+    // bonded; an element tile lays atoms. The stamp count
+    // governs both: a bigger brush lays more of either.
+    const nm = brushStampCount();
+    if (item.compound) { for (let i = 0; i < nm; i++) { const bp = brushPoint(p); spawnMoleculeCluster(item.compound, bp.x, bp.y); } }
+    else { for (let i = 0; i < nm; i++) { const bp = brushPoint(p); spawnAtom(item.type, bp.x, bp.y, vx * 0.2, vy * 0.2); } }
     if (drag) drag.lastSpawn = p;
   } else if (view === "cellular") {
     // The living medium's bank (v20): food and toxins lay down
@@ -14213,9 +14262,12 @@ function spawnDragAt(p, item, vx, vy, force) {
       if (drag) drag.lastSpawn = p;
     } else {
       if (!force && drag && drag.lastSpawn && Math.hypot(p.x - drag.lastSpawn.x, p.y - drag.lastSpawn.y) < 13) return;
-      if (item.type === "celltoxin") spawnCellToxin(p.x + (cellRand() - 0.5) * 10, p.y + (cellRand() - 0.5) * 10);
-      else spawnCellFood(item.type === "cellprotein" ? "protein" : "plant",
-        p.x + (cellRand() - 0.5) * brushR, p.y + (cellRand() - 0.5) * brushR);
+      const nc = brushStampCount();
+      for (let i = 0; i < nc; i++) {
+        const bp = brushPoint(p, cellRand);
+        if (item.type === "celltoxin") spawnCellToxin(bp.x, bp.y);
+        else spawnCellFood(item.type === "cellprotein" ? "protein" : "plant", bp.x, bp.y);
+      }
       if (drag) drag.lastSpawn = p;
     }
   } else if (item.type === "creature") {
@@ -14228,7 +14280,8 @@ function spawnDragAt(p, item, vx, vy, force) {
   } else {
     const t = MATERIALS[item.type];
     if (!force && drag && drag.lastSpawn && Math.hypot(p.x - drag.lastSpawn.x, p.y - drag.lastSpawn.y) < t.r * 1.7) return;
-    spawnBody(item.type, p.x, p.y, vx * 0.25, vy * 0.25);
+    const nb = brushStampCount();
+    for (let i = 0; i < nb; i++) { const bp = brushPoint(p); spawnBody(item.type, bp.x, bp.y, vx * 0.25, vy * 0.25); }
     if (drag) drag.lastSpawn = p;
   }
 }
@@ -14807,6 +14860,7 @@ function switchView(v, silent) {
   // The console follows the view (v24): a selection made in
   // another view does not ride along.
   if (consoleSel && consoleSel.view !== v) consoleSel = null;
+  if (typeof applyViewAccent === "function") applyViewAccent();
   if (typeof renderConsole === "function") renderConsole();
 }
 
@@ -21924,37 +21978,38 @@ function drawVirus(v) {
   ctx.restore();
 }
 function drawCellular() {
-  drawBackground("cellular");
+  if (!drawPass) drawBackground("cellular");
   beginCamera("cellular");
   // Motes on the current: seeded specks, drifting with the frame.
-  ctx.fillStyle = "rgba(220,255,235,0.20)";
-  for (let k = 0; k < 42; k++) {
-    const mx = (hash01("cmx" + k) * W + frame * (0.1 + hash01("cmf" + k) * 0.25)) % W;
-    const my = (hash01("cmy" + k) * H + Math.sin(frame * 0.01 + k) * 5 + H) % H;
-    ctx.beginPath(); ctx.arc(mx, my, 1.1, 0, 6.29); ctx.fill();
+  if (!drawPass) {
+    ctx.fillStyle = "rgba(220,255,235,0.20)";
+    for (let k = 0; k < 42; k++) {
+      const mx = (hash01("cmx" + k) * W + frame * (0.1 + hash01("cmf" + k) * 0.25)) % W;
+      const my = (hash01("cmy" + k) * H + Math.sin(frame * 0.01 + k) * 5 + H) % H;
+      ctx.beginPath(); ctx.arc(mx, my, 1.1, 0, 6.29); ctx.fill();
+    }
   }
-  for (const t of cellToxins) {
+  for (const t of capList(cellToxins)) {
+    if (!passAdmits("toxins")) continue;
     const g = ctx.createRadialGradient(t.x, t.y, 2, t.x, t.y, t.r);
     g.addColorStop(0, "rgba(179,136,255,0.40)");
     g.addColorStop(1, "rgba(179,136,255,0)");
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(t.x, t.y, t.r, 0, 6.29); ctx.fill();
   }
-  for (const f of cellFood) {
+  for (const f of capList(cellFood)) {
+    if (!passAdmits("food")) continue;
     const w = densityWash(f, "cellular");
     ctx.globalAlpha = w.ghosted ? w.alpha : 0.92;
     ctx.fillStyle = w.ghosted ? w.color : f.color;
     ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.29); ctx.fill();
   }
   ctx.globalAlpha = 1;
-  drawCellLinks();
-  for (const b of cellBacteria) drawBacterium(b);
-  for (const c of cells) drawCell(c);
-  for (const v of cellViruses) drawVirus(v);
-  drawFlashes();
-  drawAtmosFX("cellular");
-  drawIsolations();
-  drawOverlayPass("cellular");
+  if (passAdmits("cells")) drawCellLinks();
+  for (const b of capList(cellBacteria)) { if (passAdmits("bacteria")) drawBacterium(b); }
+  for (const c of capList(cells)) { if (passAdmits("cells")) drawCell(c); }
+  for (const v of capList(cellViruses)) { if (passAdmits("viruses")) drawVirus(v); }
+  if (!drawPass) { drawFlashes(); drawAtmosFX("cellular"); drawIsolations(); drawOverlayPass("cellular"); }
   endCamera();
 }
 
@@ -24778,6 +24833,14 @@ function renderConsole() {
   czEl("railLeft").textContent = railLeftFor(ctx);
   czEl("railRight").textContent = railRightFor(ctx);
   if (typeof updateSrSummary === "function") updateSrSummary();
+  /* The v41 widget layer rides this same cadence: the
+     status ribbon, the chip rest summaries, and the Lens
+     filter dropdown's per-view options. All three are
+     change-gated, so a still world costs three compares. */
+  if (typeof renderRibbon === "function") renderRibbon();
+  if (typeof renderChipSubs === "function") renderChipSubs();
+  if (typeof syncBrushSizeUI === "function") syncBrushSizeUI();
+  if (typeof syncLensFilterUI === "function") syncLensFilterUI();
   // Overlay dropdown options follow the view.
   const osel = czEl("overlaySel");
   if (osel && lastOverlayCtx !== ctx) {
@@ -24797,7 +24860,12 @@ function renderConsole() {
   } else {
     canvas.style.display = ""; ledger.style.display = "none";
     const g = canvas.getContext && canvas.getContext("2d");
-    if (g) {
+    /* A closed INFO panel never repaints its overview
+       canvas (v41): the paint is the expensive part, and
+       nobody is looking at it. The zone's HTML stays
+       current through the change-gated writes above and
+       below, so reopening shows the live world. */
+    if (g && (typeof guiIsOpen !== "function" || guiIsOpen("info"))) {
       if (matrix.overview === "map") drawOverviewMap(g, canvas.width, canvas.height);
       else if (ctx === "macro") drawPlaneStrip(g, canvas.width, canvas.height);
       else drawMediumStrip(g, canvas.width, canvas.height);
@@ -26558,6 +26626,10 @@ function lightBufAt(x, y) {
   return { r: LIGHT.buf[o], g: LIGHT.buf[o + 1], b: LIGHT.buf[o + 2], a: LIGHT.buf[o + 3] };
 }
 function texDrawLightField() {
+  /* The Flat Classic lighting style (v41, Settings hub):
+     the light field simply never composites. Presentation
+     only; the emitters and the simulation never know. */
+  if (typeof lightingStyle === "function" && lightingStyle() === "flat") { if (LIGHT.buf) LIGHT.buf.fill(0); return; }
   const q = effectiveQuality();
   if (q.light === 0 || !LIGHT.data) { if (LIGHT.buf) LIGHT.buf.fill(0); return; }
   const now = performance.now();
@@ -31277,6 +31349,507 @@ if (typeof module !== "undefined" && module.exports) {
   });
 }
 
+/* ----- v41: the widget and Lens pass -----
+   Two of Hayden's orders on the floating GUI. The desktop
+   felt too empty: the widgets gain presence (a live status
+   ribbon beside the mini-map, rest-state summaries on the
+   Hand and World chips, drawn glyph headers, a per-view
+   accent that tints the open panels, deeper panel shade),
+   and the widget layer's repaint discipline tightens (the
+   mini-map and the overview canvas paint only when their
+   content can have changed; the ribbon and the chip
+   summaries write only on a change). And the Lens gains
+   its Filter: a per-view dropdown that keeps one family of
+   the world sharp while everything else falls genuinely
+   out of focus, through the same downscaled-buffer
+   machinery the dynamic light field uses. The filter is
+   presentation only, like the density wash: the
+   simulation never reads it. */
+
+/* ----- Per-view accents ----- */
+const VIEW_ACCENTS = {
+  quantum: "#b388ff", particle: "#1fe2ff", molecular: "#3ddc84",
+  cellular: "#57d977", macro: "#e0c084", planetary: "#d7b36a",
+  accelerator: "#ff8ae2", workshop: "#9aa7b8", factory: "#9aa7b8"
+};
+/* ----- The Settings hub machinery (steer 1) -----
+   Game Settings grew into the hub: GUI, AUDIO, and
+   GRAPHICS sections. The theme recolors every panel
+   accent at once (Spectrum keeps the per-view accents;
+   the others are single voices from the game's own
+   palette). The layout presets move the furniture: the
+   mini-map and panel corners trade sides. The particle
+   limit caps how many pieces DRAW per view, never how
+   many live: the simulation is untouched, and the
+   setting says so on its face. The lighting style picks
+   the dynamic light field or a flat classic look. */
+const GUI_THEMES = { spectrum: null, gold: "#d7b36a", ion: "#1fe2ff", ember: "#ff7a59" };
+function guiTheme() { const t = guiReadPref("hwgame_gui_theme"); return Object.prototype.hasOwnProperty.call(GUI_THEMES, t) ? t : "spectrum"; }
+function setGuiTheme(t) {
+  if (!Object.prototype.hasOwnProperty.call(GUI_THEMES, t)) t = "spectrum";
+  guiWritePref("hwgame_gui_theme", t);
+  const sel = czEl("gsThemeSel"); if (sel) sel.value = t;
+  applyViewAccent();
+  return t;
+}
+function guiLayout() { const l = guiReadPref("hwgame_gui_layout"); return (l === "mirror" || l === "mapright") ? l : "standard"; }
+function applyLayout() {
+  const gv = czEl("gameView");
+  if (gv && gv.classList) {
+    if (guiLayout() === "mirror") gv.classList.add("layout-mirror"); else gv.classList.remove("layout-mirror");
+    if (guiLayout() === "mapright") gv.classList.add("layout-mapright"); else gv.classList.remove("layout-mapright");
+  }
+  const sel = czEl("gsLayoutSel"); if (sel) sel.value = guiLayout();
+  return guiLayout();
+}
+function setGuiLayout(l) {
+  guiWritePref("hwgame_gui_layout", (l === "mirror" || l === "mapright") ? l : "standard");
+  return applyLayout();
+}
+function particleLimit() {
+  const n = parseInt(guiReadPref("hwgame_particle_limit") || "0", 10);
+  return (isFinite(n) && n > 0) ? n : Infinity;
+}
+function setParticleLimit(n) {
+  n = (isFinite(n) && n > 0) ? Math.round(n) : 0;
+  guiWritePref("hwgame_particle_limit", String(n));
+  const sel = czEl("gsParticleLimitSel"); if (sel) sel.value = String(n);
+  return particleLimit();
+}
+function capList(arr) {
+  const cap = particleLimit();
+  return (cap !== Infinity && arr.length > cap) ? arr.slice(0, cap) : arr;
+}
+function lightingStyle() { return guiReadPref("hwgame_lighting") === "flat" ? "flat" : "dynamic"; }
+function setLightingStyle(s) {
+  guiWritePref("hwgame_lighting", s === "flat" ? "flat" : "dynamic");
+  const sel = czEl("gsLightingSel"); if (sel) sel.value = lightingStyle();
+  return lightingStyle();
+}
+function viewAccent(v) { return VIEW_ACCENTS[v || view] || "#7fc8ff"; }
+function applyViewAccent() {
+  const themed = GUI_THEMES[guiTheme()];
+  const accent = themed || viewAccent();
+  const gv = czEl("gameView");
+  if (gv && gv.style && typeof gv.style.setProperty === "function")
+    gv.style.setProperty("--view-accent", accent);
+  return accent;
+}
+
+/* ----- The status ribbon -----
+   A slim live strip under the mini-map canvas, wide
+   screens only (the phone keeps its chrome as it was): the
+   sol, the home world's revolution count, the standing
+   civilization's stage and energy bank, and the current
+   view's headline count. It rides the console cadence and
+   writes only when its line changes. It lives inside the
+   mini-map panel, so hiding or collapsing that cluster
+   takes the ribbon with it, and Game Settings carries its
+   own on/off switch besides. */
+const RIBBON_COUNT_NOUN = { quantum: "pieces", particle: "particles", molecular: "atoms",
+  cellular: "cells", macro: "bodies", planetary: "worlds" };
+const VIEW_NAMES = { quantum: "Quantum", particle: "Atomic", molecular: "Molecular",
+  cellular: "Cellular", macro: "Macro", planetary: "Planetary",
+  accelerator: "Accelerator", workshop: "Workshop", factory: "Factory" };
+function ribbonCiv() {
+  if (selectedPlanetId) { const c = civForPlanet(selectedPlanetId); if (c && !c.extinct) return c; }
+  return civs.find(c => !c.extinct) || null;
+}
+function ribbonState() {
+  const civ = ribbonCiv();
+  const sol = Math.round(getSol());
+  const homeId = civ ? civ.homePlanetId : (planets.length ? planets[0].id : null);
+  const revs = homeId ? currentRev(homeId) : 0;
+  const stageText = civ ? ("Stage " + civ.stage + ": " + (DRAKE_STAGE_NAMES[civ.stage] || "")) : "No civ yet";
+  const energyText = civ ? ("Energy " + Math.round(civ.energyStored || 0) + " / " + energyBankCap(civ)) : "Energy: no civ";
+  let n = 0;
+  if (view === "quantum") n = qparts.length;
+  else if (view === "particle") n = particles.length;
+  else if (view === "molecular") n = atoms.length;
+  else if (view === "cellular") n = cells.length;
+  else if (view === "macro") n = bodies.length;
+  else if (view === "planetary") n = planets.length;
+  const countText = n + " " + (RIBBON_COUNT_NOUN[view] || "things");
+  return { sol, revs, stageText, energyText, countText, civId: civ ? civ.id : null,
+    text: "Sol " + sol + " - Rev " + revs + " - " + stageText + " - " + energyText + " - " + countText };
+}
+let ribbonLastText = null;
+function renderRibbon() {
+  const el = czEl("statusRibbon");
+  if (!el) return false;
+  const st = ribbonState();
+  if (st.text !== ribbonLastText) { ribbonLastText = st.text; el.textContent = st.text; }
+  return true;
+}
+function guiRibbonOn() { return guiReadPref("hwgame_gui_ribbon") !== "off"; }
+function applyRibbon() {
+  const el = czEl("statusRibbon");
+  if (el) el.style.display = guiRibbonOn() ? "" : "none";
+  return guiRibbonOn();
+}
+function setGuiRibbon(on) {
+  guiWritePref("hwgame_gui_ribbon", on ? "on" : "off");
+  const sel = czEl("gsRibbonSel");
+  if (sel) sel.value = on ? "on" : "off";
+  return applyRibbon();
+}
+
+/* ----- Chip rest summaries -----
+   The Hand and World chips carry a small second line on
+   wide screens (the stylesheet hides it on a phone): the
+   Hand names the tool in hand and the bank item it holds,
+   the World names the view on stage and the sol over it.
+   The player can read the state of play without opening
+   anything. Change-gated like the ribbon. */
+const chipSubLast = { hand: null, world: null };
+function chipSubState() {
+  const t = activeTool(view);
+  const toolName = (TOOL_DEFS[t] && TOOL_DEFS[t].name) || t;
+  /* The feature views carry no bank; the item half of the
+     summary simply stays off there. */
+  let item = null;
+  try { item = (typeof currentItem === "function" && typeof BANK !== "undefined" && BANK[view]) ? currentItem() : null; }
+  catch (e) { item = null; }
+  return {
+    hand: toolName + (item ? " - " + item.name : ""),
+    world: (VIEW_NAMES[view] || view) + " - Sol " + Math.round(getSol())
+  };
+}
+function renderChipSubs() {
+  const st = chipSubState();
+  const h = czEl("chipHandSub"), w = czEl("chipWorldSub");
+  if (h && st.hand !== chipSubLast.hand) { chipSubLast.hand = st.hand; h.textContent = st.hand; }
+  if (w && st.world !== chipSubLast.world) { chipSubLast.world = st.world; w.textContent = st.world; }
+  return st;
+}
+
+/* ----- The Lens filter -----
+   One family of the world at a time, in focus. The
+   families are the game's own taxonomy: the Macro six
+   (water, vegetation, creatures, terrain, structures,
+   weather), the Cellular five (cells, bacteria, viruses,
+   food, toxins), the Molecular periodic categories plus
+   compounds, the Atomic bank families (matter,
+   antimatter, exotic, hidden), the Quantum three
+   (components, products, hidden), and the Planetary four
+   (planets, ships, phenomena, star). The feature views
+   offer All and nothing else. The choice persists per
+   view on the device.
+   The render: the scene draws whole, as it always has.
+   Then the frame is drawn into a small buffer, desaturated
+   and dimmed, and composited back upscaled with smoothing
+   on, so everything already on the stage melts out of
+   focus (at Classic the buffer is full-size: dim and
+   desaturate only, no melt). Then the view draws a second
+   time in a FOCUS PASS, in which every segment asks
+   passAdmits for its family and only the focus family
+   answers, sharp on top. UI, widgets, the brush ring, and
+   the light field never pass through the buffer. */
+const LENS_FAMILIES = {
+  macro: [
+    { id: "water", label: "Water" }, { id: "vegetation", label: "Vegetation" },
+    { id: "creatures", label: "Creatures" }, { id: "terrain", label: "Terrain" },
+    { id: "structures", label: "Structures" }, { id: "weather", label: "Weather" }
+  ],
+  cellular: [
+    { id: "cells", label: "Cells" }, { id: "bacteria", label: "Bacteria" },
+    { id: "viruses", label: "Viruses" }, { id: "food", label: "Food" },
+    { id: "toxins", label: "Toxins" }
+  ],
+  molecular: ["Alkali Metals", "Alkaline Earth", "Transition Metals", "Post-transition Metals",
+    "Metalloids", "Reactive Nonmetals", "Noble Gases", "Lanthanides", "Actinides"]
+    .map(c => ({ id: c, label: c })).concat([{ id: "compounds", label: "Compounds" }]),
+  particle: [
+    { id: "matter", label: "Matter" }, { id: "antimatter", label: "Antimatter" },
+    { id: "exotic", label: "Exotic" }, { id: "hidden", label: "Hidden" }
+  ],
+  quantum: [
+    { id: "components", label: "Components" }, { id: "products", label: "Products" },
+    { id: "hidden", label: "Hidden" }
+  ],
+  planetary: [
+    { id: "planets", label: "Planets" }, { id: "ships", label: "Ships" },
+    { id: "phenomena", label: "Phenomena" }, { id: "star", label: "Star" }
+  ]
+};
+const LENS_FILTER_KEY = "hwgame_lens_filter_v1";
+let lensFilters = {};
+try { const raw = guiReadPref(LENS_FILTER_KEY); if (raw) { const p = JSON.parse(raw); if (p && typeof p === "object") lensFilters = p; } } catch (e) { lensFilters = {}; }
+function lensFamiliesFor(v) { return LENS_FAMILIES[v || view] || []; }
+function lensFilterOf(v) {
+  const f = lensFilters[v || view];
+  return (typeof f === "string" && lensFamiliesFor(v || view).some(x => x.id === f)) ? f : "all";
+}
+function setLensFilter(v, fam) {
+  v = v || view;
+  if (fam !== "all" && !lensFamiliesFor(v).some(x => x.id === fam)) fam = "all";
+  if (fam === "all") delete lensFilters[v]; else lensFilters[v] = fam;
+  guiWritePref(LENS_FILTER_KEY, JSON.stringify(lensFilters));
+  syncLensFilterUI();
+  return lensFilterOf(v);
+}
+function lensActiveFamily(v) {
+  const f = lensFilterOf(v || view);
+  return f === "all" ? null : f;
+}
+/* The classifiers: every drawn thing in a ladder view
+   belongs to exactly one family (or to none, in which case
+   it lives only in the base layer and melts with it). */
+function macroFilterKind(b) {
+  if (!b) return null;
+  switch (b.mat) {
+    case "water": case "oil": return "water";
+    case "log": case "wood": case "leaf": case "seed": case "fruit": case "berry": return "vegetation";
+    case "meat": case "sinew": return "creatures";
+    case "sand": case "soil": case "rock": case "boulder": case "snow": case "ice":
+    case "metal": case "rubber": case "fertilizer": return "terrain";
+    case "vapor": return "weather";
+  }
+  return null;
+}
+function molecularAtomKind(a, bondedIds) {
+  if (!a) return null;
+  if (bondedIds && bondedIds.has(a.id)) return "compounds";
+  return (ATOMS[a.elem] && ATOMS[a.elem].cat) || null;
+}
+function particleFilterKind(p) {
+  if (!p) return null;
+  if (HIDDEN_BY_ID[p.type]) return "hidden";
+  const item = (BANK.particle || []).find(i => i.type === p.type);
+  if (item && item.cat && item.cat !== "Tools") return item.cat.toLowerCase();
+  return "matter";
+}
+function qpartFilterKind(e) {
+  if (!e) return null;
+  if (HIDDEN_BY_ID[e.type]) return "hidden";
+  return e.kind === "product" ? "products" : "components";
+}
+/* The focus set, for the suite and the curious: the
+   entities of a view that the standing filter keeps
+   sharp. */
+function lensFocusEntities(v) {
+  v = v || view;
+  const fam = lensActiveFamily(v);
+  if (!fam) return [];
+  if (v === "macro") return bodies.filter(b => macroFilterKind(b) === fam);
+  if (v === "cellular") {
+    if (fam === "cells") return cells.slice();
+    if (fam === "bacteria") return cellBacteria.slice();
+    if (fam === "viruses") return cellViruses.slice();
+    if (fam === "food") return cellFood.slice();
+    if (fam === "toxins") return cellToxins.slice();
+    return [];
+  }
+  if (v === "molecular") {
+    const bonded = new Set();
+    for (const b of bonds) { bonded.add(b.a.id); bonded.add(b.b.id); }
+    return atoms.filter(a => molecularAtomKind(a, bonded) === fam);
+  }
+  if (v === "particle") return particles.filter(p => particleFilterKind(p) === fam);
+  if (v === "quantum") return qparts.filter(q => qpartFilterKind(q) === fam);
+  if (v === "planetary") {
+    if (fam === "planets") return planets.slice();
+    if (fam === "ships") return ships.slice();
+    if (fam === "phenomena") return anomalies.concat(comets);
+    if (fam === "star") return [];
+    return [];
+  }
+  return [];
+}
+/* The focus-pass machinery. drawPass is null in an
+   ordinary draw (everything admitted) and the family id
+   in a focus pass (only that family admitted). Segments
+   that carry state with them (the flashes, which decay as
+   they draw) never run in a focus pass at all. */
+let drawPass = null;
+const lensFx = { composites: 0, bufferDraws: 0, focusPasses: 0, passKinds: new Set() };
+function passAdmits(kind) {
+  if (drawPass === null) return true;
+  if (kind === drawPass) { lensFx.passKinds.add(kind); return true; }
+  return false;
+}
+function passPair(kindA, kindB) {
+  if (drawPass === null) return true;
+  if (kindA === drawPass && kindB === drawPass) { lensFx.passKinds.add(kindA); return true; }
+  return false;
+}
+function lensFxStats() {
+  return { composites: lensFx.composites, bufferDraws: lensFx.bufferDraws,
+    focusPasses: lensFx.focusPasses, passKinds: [...lensFx.passKinds] };
+}
+const LENSBUF = { low: null };
+function lensDefocusScale() { return effectiveQuality().rung === "classic" ? 1 : 6; }
+function lensDefocusComposite() {
+  lensFx.composites++;
+  if (!canvas || !canvas.width || !canvas.height) return false;
+  if (typeof document === "undefined" || !document.createElement) return false;
+  if (!LENSBUF.low) LENSBUF.low = document.createElement("canvas");
+  const low = LENSBUF.low;
+  const scale = lensDefocusScale();
+  const bw = Math.max(1, Math.round(canvas.width / scale)), bh = Math.max(1, Math.round(canvas.height / scale));
+  if (low.width !== bw) low.width = bw;
+  if (low.height !== bh) low.height = bh;
+  const lg = low.getContext && low.getContext("2d");
+  if (!lg || typeof lg.drawImage !== "function") return false;
+  try { lg.filter = "saturate(0.35) brightness(0.75)"; } catch (e) { /* no filter support: the dim veil still lands */ }
+  lg.drawImage(canvas, 0, 0, bw, bh);
+  try { lg.filter = "none"; } catch (e) { /* nothing to reset */ }
+  lensFx.bufferDraws++;
+  /* In the headless stub the stage context has no drawImage:
+     the buffer route above is as far as the proof can go
+     there, and the composite back simply does not land. */
+  if (typeof ctx.drawImage !== "function") return false;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(low, 0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "rgba(6,10,18,0.22)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.restore();
+  return true;
+}
+function drawViewRaw() {
+  if (view === "particle") drawParticle();
+  else if (view === "molecular") drawMolecular();
+  else if (view === "cellular") drawCellular();
+  else if (view === "macro") drawMacro();
+  else if (view === "planetary") drawPlanetary();
+  else if (view === "accelerator") drawAccelerator();
+  else if (view === "workshop") drawWorkshop();
+  else drawQuantum();
+}
+function drawViewNow() {
+  const fam = lensActiveFamily(view);
+  if (!fam) { drawViewRaw(); return false; }
+  drawViewRaw();
+  lensDefocusComposite();
+  drawPass = fam;
+  lensFx.passKinds = new Set();
+  lensFx.focusPasses++;
+  try { drawViewRaw(); } finally { drawPass = null; }
+  return true;
+}
+/* The filter dropdown's options follow the view, the
+   overlay dropdown's own discipline (v31): rebuilt on a
+   view change, value synced on every console cadence. */
+let lastFilterView = null;
+function syncLensFilterUI() {
+  const sel = czEl("lensFilterSel");
+  if (!sel) return false;
+  if (lastFilterView !== view) {
+    lastFilterView = view;
+    sel.innerHTML = "<option value='all'>All</option>" + lensFamiliesFor(view).map(f =>
+      "<option value='" + f.id + "'>" + f.label + "</option>").join("");
+  }
+  const want = lensFilterOf(view);
+  if (sel.value !== want) sel.value = want;
+  return true;
+}
+/* ----- Morphing slider sub-widgets (steer 2) -----
+   In a cluster array, a sub-widget that represents a
+   slider setting rests as a compact row (its name and its
+   standing value, which its label already carries).
+   Engaging it MORPHS it in place: the slider itself opens
+   inside the row, in the array, and the value is adjusted
+   right there. Engaging another sub-widget, or the
+   cluster folding, morphs it back. One morph at a time,
+   across every cluster. The Settings hub does not morph:
+   the sheet is itself an opened array, so its sliders
+   stand ready. */
+const MORPH_GRPS = { densityGrp: "density", grpGravity: "gravity", electroGrp: "electro",
+  grpTemp: "temp", grpSol: "sol", grpTimescale: "timescale", grpBrush: "brush" };
+let morphEngagedId = null;
+function engageMorph(grpId) {
+  if (grpId && !MORPH_GRPS[grpId]) grpId = null;
+  morphEngagedId = grpId;
+  for (const id of Object.keys(MORPH_GRPS)) {
+    const el = czEl(id);
+    if (el && el.classList) { if (id === grpId) el.classList.add("engaged"); else el.classList.remove("engaged"); }
+  }
+  return morphEngagedId;
+}
+function morphState() { return { engaged: morphEngagedId }; }
+function wireMorphs() {
+  for (const id of Object.keys(MORPH_GRPS)) {
+    const el = czEl(id);
+    if (!el || !el.addEventListener) continue;
+    el.classList.add("morphable");
+    el.addEventListener("click", () => engageMorph(id));
+  }
+  /* Engaging any other sub-widget morphs the slider back. */
+  for (const cid of ["clusterHand", "clusterWorld", "clusterLens", "clusterMenu", "console"]) {
+    const cl = czEl(cid);
+    if (!cl || !cl.addEventListener) continue;
+    cl.addEventListener("click", e => {
+      if (!morphEngagedId) return;
+      const grp = czEl(morphEngagedId);
+      const t = e && e.target;
+      if (grp && t && (t === grp || (typeof grp.contains === "function" && grp.contains(t)))) return;
+      engageMorph(null);
+    });
+  }
+}
+
+/* ----- The brush size slider's home rule (steer 1) -----
+   The size control lives in the Hand cluster, directly
+   under the tool selection, and it is shown exactly when
+   the tool in hand works through the brush footprint the
+   size sets: the Brush, Remove, and Gust tools (their
+   radii all derive from this one control). Under any
+   other tool, and outside the stage views, it rests
+   hidden; the value itself persists on the control. */
+const BRUSH_SIZE_TOOLS = ["brush", "remove", "gust"];
+function brushSizeVisible() {
+  return (typeof TOOL_SIM_VIEWS !== "undefined" && TOOL_SIM_VIEWS.includes(view)) &&
+    BRUSH_SIZE_TOOLS.includes(activeTool(view));
+}
+function syncBrushSizeUI() {
+  const g = czEl("grpBrush");
+  if (!g) return false;
+  const want = brushSizeVisible() ? "" : "none";
+  if (g.style.display !== want) g.style.display = want;
+  return want === "";
+}
+
+const lensFilterSelEl = (typeof document !== "undefined") ? document.getElementById("lensFilterSel") : null;
+if (lensFilterSelEl && lensFilterSelEl.addEventListener)
+  lensFilterSelEl.addEventListener("change", () => setLensFilter(view, lensFilterSelEl.value));
+const gsRibbonSelEl = (typeof document !== "undefined") ? document.getElementById("gsRibbonSel") : null;
+if (gsRibbonSelEl && gsRibbonSelEl.addEventListener)
+  gsRibbonSelEl.addEventListener("change", () => setGuiRibbon(gsRibbonSelEl.value !== "off"));
+const gsThemeSelEl = (typeof document !== "undefined") ? document.getElementById("gsThemeSel") : null;
+if (gsThemeSelEl && gsThemeSelEl.addEventListener)
+  gsThemeSelEl.addEventListener("change", () => setGuiTheme(gsThemeSelEl.value));
+const gsLayoutSelEl = (typeof document !== "undefined") ? document.getElementById("gsLayoutSel") : null;
+if (gsLayoutSelEl && gsLayoutSelEl.addEventListener)
+  gsLayoutSelEl.addEventListener("change", () => setGuiLayout(gsLayoutSelEl.value));
+const gsParticleLimitSelEl = (typeof document !== "undefined") ? document.getElementById("gsParticleLimitSel") : null;
+if (gsParticleLimitSelEl && gsParticleLimitSelEl.addEventListener)
+  gsParticleLimitSelEl.addEventListener("change", () => setParticleLimit(parseInt(gsParticleLimitSelEl.value, 10) || 0));
+const gsLightingSelEl = (typeof document !== "undefined") ? document.getElementById("gsLightingSel") : null;
+if (gsLightingSelEl && gsLightingSelEl.addEventListener)
+  gsLightingSelEl.addEventListener("change", () => setLightingStyle(gsLightingSelEl.value));
+applyRibbon();
+applyViewAccent();
+applyLayout();
+wireMorphs();
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    VIEW_ACCENTS, viewAccent, applyViewAccent,
+    GUI_THEMES, guiTheme, setGuiTheme, guiLayout, setGuiLayout, applyLayout,
+    particleLimit, setParticleLimit, capList, lightingStyle, setLightingStyle,
+    MORPH_GRPS, engageMorph, morphState,
+    brushSize, brushStampCount, brushPoint, brushSizeVisible, syncBrushSizeUI,
+    ribbonState, ribbonCiv, renderRibbon, guiRibbonOn, setGuiRibbon, applyRibbon,
+    chipSubState, renderChipSubs,
+    LENS_FAMILIES, lensFamiliesFor, lensFilterOf, setLensFilter, lensActiveFamily,
+    macroFilterKind, molecularAtomKind, particleFilterKind, qpartFilterKind,
+    lensFocusEntities, passAdmits, passPair, lensFxStats, lensDefocusComposite,
+    drawViewNow, drawViewRaw, syncLensFilterUI,
+    guiSwipeState, stageSynth
+  });
+}
+
 /* ----- v39: the floating GUI -----
    The framed layout (header bar, control strip, bottom
    console) retires. The stage spans the whole viewport and
@@ -31371,6 +31944,9 @@ function guiSetOpen(parent, open, opts) {
   const cl = czEl(GUI_CLUSTER_IDS[parent]), chip = czEl(GUI_CHIP_IDS[parent]);
   if (cl && cl.classList) { if (open) cl.classList.add("open"); else cl.classList.remove("open"); }
   if (chip && chip.classList) { if (open) chip.classList.add("active"); else chip.classList.remove("active"); }
+  /* A folding cluster morphs any open slider back to its
+     resting row (steer 2). */
+  if (!open && typeof engageMorph === "function") engageMorph(null);
   if (open && !(opts && opts.boot) && guiPinDefaultOn() && !guiPinned(parent)) guiSetPin(parent, true);
   return open;
 }
@@ -31427,7 +32003,29 @@ function guiOutsideActivate(target) {
    while the hand hunts among them. */
 const GUI_FAN_PARENTS = ["hand", "world"];
 const guiFan = { held: false, active: false, parent: null, startX: 0, startY: 0, x: 0, y: 0,
-  centerAng: 0, items: [], highlighted: null, pressT: 0, itemEls: [] };
+  centerAng: 0, items: [], highlighted: null, pressT: 0, itemEls: [],
+  armed: null, stage: false, openedArray: false, pointerId: null };
+/* The stage handoff (steer 3): a synthesized pointer event
+   on the stage canvas, carrying the live gesture's own
+   pointer id, so the stage's own handlers take the touch
+   over mid-stream, with no pointerup in between. In the
+   harness the element's fire() is the same door. */
+let guiFanStageEnd = null;
+function stageSynth(type, x, y, pointerId) {
+  if (!canvas) return false;
+  const pid = pointerId == null ? 1 : pointerId;
+  if (typeof canvas.fire === "function") {
+    canvas.fire(type, { clientX: x, clientY: y, pointerId: pid, button: 0, preventDefault() {} });
+    return true;
+  }
+  if (typeof canvas.dispatchEvent === "function" && typeof Event === "function") {
+    const ev = new Event(type, { bubbles: true, cancelable: true });
+    ev.clientX = x; ev.clientY = y; ev.pointerId = pid; ev.button = 0;
+    canvas.dispatchEvent(ev);
+    return true;
+  }
+  return false;
+}
 function guiFanItems(parent) {
   if (parent === "hand")
     return toolsForView(view).filter(t => !toolDarkReason(view, t)).map(t => ({ id: t, label: TOOL_DEFS[t].name }));
@@ -31450,10 +32048,12 @@ function guiPickView(id) {
 }
 function guiFanItemAngle(i, n, centerAng) { return centerAng + (i - (n - 1) / 2) * 0.55; }
 function guiAngDiff(a, b) { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return Math.abs(d); }
-function guiFanPress(parent, x, y) {
+function guiFanPress(parent, x, y, pointerId) {
   guiFan.held = true; guiFan.active = false; guiFan.parent = parent;
   guiFan.startX = x; guiFan.startY = y; guiFan.x = x; guiFan.y = y;
   guiFan.items = []; guiFan.highlighted = null; guiFan.pressT = Date.now();
+  guiFan.armed = null; guiFan.stage = false; guiFan.openedArray = false;
+  guiFan.pointerId = pointerId == null ? null : pointerId;
   return guiFanState();
 }
 function guiFanOpen() {
@@ -31461,6 +32061,10 @@ function guiFanOpen() {
   guiFan.items = guiFanItems(guiFan.parent);
   const dx = guiFan.x - guiFan.startX, dy = guiFan.y - guiFan.startY;
   guiFan.centerAng = (dx || dy) ? Math.atan2(dy, dx) : -Math.PI / 2;
+  /* The array itself opens beside the parent while the
+     swipe runs (steer 2's engage, steer 3's one touch):
+     the fan is the fast path into the same array. */
+  if (guiFan.parent && !guiIsOpen(guiFan.parent)) { guiSetOpen(guiFan.parent, true); guiFan.openedArray = true; }
   renderFan();
 }
 function guiFanDrag(x, y) {
@@ -31469,6 +32073,32 @@ function guiFanDrag(x, y) {
   const dx = x - guiFan.startX, dy = y - guiFan.startY, dist = Math.hypot(dx, dy);
   if (!guiFan.active && dist >= 26) guiFanOpen();
   if (guiFan.active) {
+    /* The stage handoff (steer 3): once the swipe has
+       armed a tool and carried well past the fan's ring,
+       the live pointer passes to the stage, and every
+       further move of the same touch is a stage move. */
+    if (guiFan.stage) { stageSynth("pointermove", x, y, guiFan.pointerId); return guiFan.armed; }
+    /* Once the swipe is armed and travels well past the
+       fan's ring, it has left the array for the stage: the
+       handoff fires with the tool already armed, before
+       any further highlight math can re-arm it onto
+       whatever item the far angle happens to favor. */
+    if (guiFan.parent === "hand" && guiFan.armed && dist >= 150) {
+      guiFan.stage = true;
+      clearFan();
+      /* The stage's own press handler claims the pointer's
+         capture for itself, so the touch's end may land on
+         the canvas rather than the chip: the release
+         listens there too, and whichever door it comes
+         through, it completes the gesture exactly once. */
+      if (typeof canvas.addEventListener === "function" && !guiFanStageEnd) {
+        guiFanStageEnd = () => { guiFanStageEnd = null; guiFanRelease(); };
+        canvas.addEventListener("pointerup", guiFanStageEnd);
+        canvas.addEventListener("pointercancel", guiFanStageEnd);
+      }
+      stageSynth("pointerdown", x, y, guiFan.pointerId);
+      return guiFan.armed;
+    }
     const ang = Math.atan2(dy, dx);
     let best = null, bd = Infinity;
     guiFan.items.forEach((it, i) => {
@@ -31476,24 +32106,57 @@ function guiFanDrag(x, y) {
       if (d < bd) { bd = d; best = it; }
     });
     guiFan.highlighted = (dist >= 40 && best) ? best.id : null;
+    /* Arming is immediate for the Hand: the tool is live
+       from the moment the swipe crosses it, so the same
+       touch can use it on the stage a moment later. The
+       World's views still jump on release, as they have
+       since the fan was built: a view is not a stage tool. */
+    if (guiFan.parent === "hand" && guiFan.highlighted && guiFan.armed !== guiFan.highlighted) {
+      guiFan.armed = guiFan.highlighted;
+      setTool(view, guiFan.armed);
+    }
     renderFan();
   }
   return guiFan.highlighted;
 }
 function guiFanRelease() {
+  if (guiFanStageEnd && typeof canvas.removeEventListener === "function") {
+    canvas.removeEventListener("pointerup", guiFanStageEnd);
+    canvas.removeEventListener("pointercancel", guiFanStageEnd);
+    guiFanStageEnd = null;
+  }
   const wasActive = guiFan.active, picked = wasActive ? guiFan.highlighted : null;
   const parent = guiFan.parent;
+  if (guiFan.stage) {
+    /* The touch ends on the stage first, then the array
+       folds, per the disengage rules (a pin holds it).
+       The gesture's fields clear BEFORE the stage hears
+       the release, so a release that re-enters through
+       the stage-end listener finds a finished gesture
+       and passes harmlessly. */
+    const sx = guiFan.x, sy = guiFan.y, sp = guiFan.pointerId;
+    const armedTool = guiFan.armed, wasOpened = guiFan.openedArray;
+    guiFan.held = false; guiFan.active = false; guiFan.highlighted = null; guiFan.items = [];
+    guiFan.armed = null; guiFan.stage = false; guiFan.openedArray = false;
+    clearFan();
+    stageSynth("pointerup", sx, sy, sp);
+    if (wasOpened && parent && !guiPinned(parent)) guiSetOpen(parent, false);
+    return armedTool;
+  }
   guiFan.held = false; guiFan.active = false; guiFan.highlighted = null; guiFan.items = [];
   clearFan();
   if (picked) {
     if (parent === "hand") setTool(view, picked);
     else if (parent === "world") guiPickView(picked);
   }
+  if (guiFan.openedArray && parent && !guiPinned(parent)) guiSetOpen(parent, false);
+  guiFan.openedArray = false; guiFan.armed = null;
   return picked;
 }
 function guiFanState() {
   return { held: guiFan.held, active: guiFan.active, parent: guiFan.parent,
-    items: guiFan.items.map(i => i.id), highlighted: guiFan.highlighted };
+    items: guiFan.items.map(i => i.id), highlighted: guiFan.highlighted,
+    armed: guiFan.armed, stage: guiFan.stage };
 }
 function renderFan() {
   const layer = czEl("fanLayer");
@@ -31525,6 +32188,78 @@ function clearFan() {
   layer.hidden = true;
   guiFan.itemEls = [];
 }
+/* The array swipe (steer 3, for the parents without a
+   fan): one unbroken touch from the parent, through its
+   opened array, onto a slider sub-widget. The drag opens
+   the array, morphs the slider in place, and adjusts its
+   value as the touch travels; release folds the array
+   again (a pin holds it, per the disengage rules). The
+   Lens and its Density slider are the standing case.
+   Where real geometry exists, the pointer's place inside
+   the slider's own track sets the value directly; where
+   it does not (the headless harness), the drag's travel
+   scrubs the value from where it stood. */
+const SWIPE_SLIDER_BY_PARENT = { lens: "densityGrp" };
+const guiSwipe = { held: false, parent: null, startX: 0, startY: 0, x: 0, y: 0,
+  active: false, openedArray: false, grpId: null, inputId: null, startVal: 0, value: null, pointerId: null };
+function fireInputEvent(inp) {
+  if (!inp) return;
+  if (typeof inp.fire === "function") { inp.fire("input", {}); return; }
+  if (typeof inp.dispatchEvent === "function" && typeof Event === "function")
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+}
+function guiSwipePress(parent, x, y, pointerId) {
+  guiSwipe.held = true; guiSwipe.parent = parent;
+  guiSwipe.startX = x; guiSwipe.startY = y; guiSwipe.x = x; guiSwipe.y = y;
+  guiSwipe.active = false; guiSwipe.openedArray = false;
+  guiSwipe.grpId = null; guiSwipe.inputId = null; guiSwipe.value = null;
+  guiSwipe.pointerId = pointerId == null ? null : pointerId;
+  return guiSwipeState();
+}
+function guiSwipeDrag(x, y) {
+  if (!guiSwipe.held) return null;
+  guiSwipe.x = x; guiSwipe.y = y;
+  const dx = x - guiSwipe.startX, dy = y - guiSwipe.startY;
+  if (!guiSwipe.active && Math.hypot(dx, dy) >= 26) {
+    guiSwipe.active = true;
+    if (guiSwipe.parent && !guiIsOpen(guiSwipe.parent)) { guiSetOpen(guiSwipe.parent, true); guiSwipe.openedArray = true; }
+    const grpId = SWIPE_SLIDER_BY_PARENT[guiSwipe.parent];
+    if (grpId && typeof MORPH_GRPS !== "undefined" && MORPH_GRPS[grpId]) {
+      guiSwipe.grpId = grpId;
+      guiSwipe.inputId = MORPH_GRPS[grpId];
+      engageMorph(grpId);
+      const inp = czEl(guiSwipe.inputId);
+      guiSwipe.startVal = inp ? (parseFloat(inp.value) || 0) : 0;
+      guiSwipe.value = guiSwipe.startVal;
+    }
+  }
+  if (guiSwipe.active && guiSwipe.grpId) {
+    const inp = czEl(guiSwipe.inputId);
+    if (inp) {
+      const min = parseFloat(inp.min) || 0, max = parseFloat(inp.max) || 100, step = parseFloat(inp.step) || 1;
+      let v = null;
+      const r = (typeof inp.getBoundingClientRect === "function") ? inp.getBoundingClientRect() : null;
+      if (r && r.width > 10 && x >= (r.left || 0) - 4 && x <= (r.left || 0) + r.width + 4)
+        v = min + ((x - (r.left || 0)) / r.width) * (max - min);
+      else v = guiSwipe.startVal + (dx / 160) * (max - min);
+      v = Math.max(min, Math.min(max, Math.round(v / step) * step));
+      if (String(inp.value) !== String(v)) { inp.value = String(v); fireInputEvent(inp); }
+      guiSwipe.value = v;
+    }
+  }
+  return guiSwipe.grpId;
+}
+function guiSwipeRelease() {
+  const was = guiSwipe.active, parent = guiSwipe.parent;
+  guiSwipe.held = false; guiSwipe.active = false; guiSwipe.grpId = null; guiSwipe.inputId = null;
+  if (was && guiSwipe.openedArray && parent && !guiPinned(parent)) guiSetOpen(parent, false);
+  guiSwipe.openedArray = false;
+  return was;
+}
+function guiSwipeState() {
+  return { held: guiSwipe.held, active: guiSwipe.active, parent: guiSwipe.parent,
+    grp: guiSwipe.grpId, value: guiSwipe.value };
+}
 let guiSuppressClickUntil = 0;
 function wireFanChip(parent) {
   const chip = czEl(GUI_CHIP_IDS[parent]);
@@ -31532,7 +32267,7 @@ function wireFanChip(parent) {
   let pressed = false;
   chip.addEventListener("pointerdown", e => {
     pressed = true;
-    guiFanPress(parent, e.clientX || 0, e.clientY || 0);
+    guiFanPress(parent, e.clientX || 0, e.clientY || 0, e.pointerId);
     if (chip.setPointerCapture && e.pointerId != null) { try { chip.setPointerCapture(e.pointerId); } catch (err) { /* no capture, no harm */ } }
     if (typeof setTimeout === "function") setTimeout(() => {
       if (pressed && guiFan.held && !guiFan.active) guiFanOpen();
@@ -31555,7 +32290,24 @@ function wireFanChip(parent) {
 function wirePlainChip(parent) {
   const chip = czEl(GUI_CHIP_IDS[parent]);
   if (!chip || !chip.addEventListener) return;
-  chip.addEventListener("click", () => guiToggle(parent));
+  let pressed = false;
+  chip.addEventListener("pointerdown", e => {
+    pressed = true;
+    guiSwipePress(parent, e.clientX || 0, e.clientY || 0, e.pointerId);
+    if (chip.setPointerCapture && e.pointerId != null) { try { chip.setPointerCapture(e.pointerId); } catch (err) { /* no capture, no harm */ } }
+  });
+  chip.addEventListener("pointermove", e => { if (pressed) guiSwipeDrag(e.clientX || 0, e.clientY || 0); });
+  const endSwipe = () => {
+    if (!pressed) return;
+    pressed = false;
+    if (guiSwipeRelease()) guiSuppressClickUntil = Date.now() + 400;
+  };
+  chip.addEventListener("pointerup", endSwipe);
+  chip.addEventListener("pointercancel", endSwipe);
+  chip.addEventListener("click", () => {
+    if (Date.now() < guiSuppressClickUntil) return;
+    guiToggle(parent);
+  });
 }
 
 /* ----- The mini-map (v39, ordered by Hayden mid-build) -----
@@ -31610,7 +32362,7 @@ function drawMinimap() {
   if (!cv || !cv.getContext || !minimapVisible()) return;
   const g = cv.getContext("2d");
   if (!g) return;
-  const w = cv.width || 232, h = cv.height || 128;
+  const w = cv.width || 264, h = cv.height || 146;
   g.clearRect(0, 0, w, h);
   g.fillStyle = "rgba(6,10,20,0.85)";
   g.fillRect(0, 0, w, h);
@@ -31628,6 +32380,18 @@ function drawMinimap() {
     g.closePath();
     g.fillStyle = "rgba(70,110,70,0.55)";
     g.fill();
+    /* The contour (v41): a bright line walked along the
+       silhouette's own path, so the land's shape reads as
+       a shape and not only as a filled mass. */
+    g.beginPath();
+    for (let i = 0; i <= 48; i++) {
+      const wx = (i / 48) * ww;
+      const ly = h - (groundY(wx) / H) * h;
+      if (i === 0) g.moveTo(0, ly); else g.lineTo((i / 48) * w, ly);
+    }
+    g.strokeStyle = "rgba(190,230,170,0.8)";
+    g.lineWidth = 1;
+    g.stroke();
     /* Water pools, tree ticks, creature dots. */
     g.fillStyle = "rgba(60,140,220,0.85)";
     for (const b of bodies) if (b && b.mat === "water" && b.form === "pool")
@@ -31701,7 +32465,7 @@ function drawMinimap() {
 }
 function minimapPlanetAt(fx, fy) {
   const cv = czEl("minimapCanvas");
-  const w = (cv && cv.width) || 232, h = (cv && cv.height) || 128;
+  const w = (cv && cv.width) || 264, h = (cv && cv.height) || 146;
   let best = null, bd = Infinity;
   for (const p of planets) {
     const pos = minimapPlanetPos(p, w, h);
@@ -31755,6 +32519,41 @@ function setMinimapEnabled(on) {
   return minimapEnabledState();
 }
 function setMinimapCollapsed(c) { minimapCollapsed = !!c; applyMinimap(); return minimapCollapsed; }
+/* The mini-map's change gate (v41): the schematic redraws
+   only when something it can show has actually changed,
+   or on a slow heartbeat (about half a second) so its
+   small animations still breathe. A still world (a paused
+   menu, an empty quantum field) costs one string compare
+   per console cadence instead of a full repaint. */
+const minimapStats = { draws: 0, skips: 0 };
+let minimapLastSig = "", minimapLastDrawFrame = -1e9;
+function minimapSig() {
+  const fam = minimapFamily();
+  let s = view + "|" + fam + "|" + Math.round(getSol());
+  if (fam === "macro") {
+    let alive = 0;
+    for (const c of creatures) if (!c.dead) alive++;
+    s += "|" + bodies.length + ":" + trees.length + ":" + alive + "|" + Math.round(macroScrollX / 16);
+  } else if (fam === "planetary") {
+    s += "|" + planets.length + ":" + moons.length + ":" + ships.length + "|" + (selectedPlanetId || "");
+  } else {
+    const c = camOf(view);
+    s += "|" + minimapEntities().length + "|" + Math.round((c.fx || 0) / 16) + ":" + Math.round((c.fy || 0) / 16) + ":" + (c.scale || 1).toFixed(2);
+  }
+  return s;
+}
+function drawMinimapThrottled() {
+  if (!minimapVisible()) return false;
+  const sig = minimapSig();
+  if (sig === minimapLastSig && frame - minimapLastDrawFrame < 32) { minimapStats.skips++; return false; }
+  minimapLastSig = sig; minimapLastDrawFrame = frame;
+  const drew = drawMinimap();
+  if (drew) minimapStats.draws++;
+  return !!drew;
+}
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, { minimapSig, drawMinimapThrottled, minimapStats });
+}
 visRegister("minimap:viewport", "The camera viewport rectangle on the mini-map");
 visRegister("minimap:schematic", "The mini-map's per-view schematic: terrain silhouette, orrery, or density field");
 
@@ -31775,6 +32574,11 @@ function openSettings(open) {
   const bh = czEl("gsBehaviorSel"); if (bh) bh.value = guiBehavior();
   const an = czEl("gsAnimSel"); if (an) an.value = guiAnimOn() ? "on" : "off";
   const pn = czEl("gsPinSel"); if (pn) pn.value = guiPinDefaultOn() ? "on" : "off";
+  const rb = czEl("gsRibbonSel"); if (rb && typeof guiRibbonOn === "function") rb.value = guiRibbonOn() ? "on" : "off";
+  const th = czEl("gsThemeSel"); if (th && typeof guiTheme === "function") th.value = guiTheme();
+  const ly = czEl("gsLayoutSel"); if (ly && typeof guiLayout === "function") ly.value = guiLayout();
+  const pl = czEl("gsParticleLimitSel"); if (pl && typeof particleLimit === "function") pl.value = String(particleLimit() === Infinity ? 0 : particleLimit());
+  const li = czEl("gsLightingSel"); if (li && typeof lightingStyle === "function") li.value = lightingStyle();
   return want;
 }
 function wireGui() {
@@ -31797,9 +32601,9 @@ function wireGui() {
   if (mmCv && mmCv.addEventListener) {
     let mmDrag = false;
     const mmJump = e => {
-      const r = mmCv.getBoundingClientRect ? mmCv.getBoundingClientRect() : { left: 0, top: 0, width: 232, height: 128 };
-      const fx = ((e.clientX || 0) - (r.left || 0)) / Math.max(1, r.width || 232);
-      const fy = ((e.clientY || 0) - (r.top || 0)) / Math.max(1, r.height || 128);
+      const r = mmCv.getBoundingClientRect ? mmCv.getBoundingClientRect() : { left: 0, top: 0, width: 264, height: 146 };
+      const fx = ((e.clientX || 0) - (r.left || 0)) / Math.max(1, r.width || 264);
+      const fy = ((e.clientY || 0) - (r.top || 0)) / Math.max(1, r.height || 146);
       minimapJumpFrac(Math.max(0, Math.min(1, fx)), Math.max(0, Math.min(1, fy)));
     };
     mmCv.addEventListener("pointerdown", e => { mmDrag = true; mmJump(e); });
@@ -31851,7 +32655,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.39.0-macro1",
+    version: "1.40.0-lens1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,

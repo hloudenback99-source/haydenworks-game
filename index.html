@@ -415,7 +415,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
      settings pattern in the group beside it. */
   #densityGrp>div{display:none}
   #grpSound{flex-direction:row;gap:10px}
-  #stripLens:not(.lens-open) #grpTrails,#stripLens:not(.lens-open) #grpLabels,#stripLens:not(.lens-open) #grpCamera,#stripLens:not(.lens-open) #grpQuality{display:none}
+  #stripLens:not(.lens-open) #grpTrails,#stripLens:not(.lens-open) #grpLabels,#stripLens:not(.lens-open) #grpCamera,#stripLens:not(.lens-open) #grpQuality,#stripLens:not(.lens-open) #grpFilter{display:none}
   #grpLensMore{display:flex}
   /* The SCALE ladder slims against the stage edge, and its
      slider stretches so each of its six rungs stands more
@@ -493,15 +493,58 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .parent-chip{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:var(--chip-p,8px 16px);font-size:var(--chip-fs,14px);font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,.35);cursor:pointer}
 .parent-chip:hover{border-color:var(--cyan)}
 .parent-chip.active{border-color:var(--gold);color:var(--gold)}
+/* The engaged parent (v41, steer 2): while its array
+   stands open, the parent itself presses in, a smaller,
+   held-down version of itself, in the same spring the
+   panels open with. Folding restores it whole. */
+.parent-chip{transition:transform .16s ease-out,box-shadow .16s ease-out}
+.parent-chip.active{transform:scale(.92);box-shadow:0 2px 6px rgba(0,0,0,.45),inset 0 2px 5px rgba(0,0,0,.35)}
+/* Morphing slider sub-widgets (v41, steer 2): at rest a
+   slider's group is a compact row of name and value; the
+   slider itself opens inside the row when the group is
+   engaged, and folds away with it. */
+.cluster .grp.morphable{cursor:pointer}
+.cluster .grp.morphable input[type=range]{display:none}
+.cluster .grp.morphable.engaged input[type=range]{display:block}
+.cluster .grp.morphable.engaged{border-left:2px solid var(--view-accent,var(--cyan));padding-left:6px}
+/* The Settings hub's section heads (v41, steer 1). */
+.settings-sec{font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--view-accent,var(--cyan));margin:10px 0 2px}
+.settings-sec:first-of-type{margin-top:2px}
 #parentInfo{position:absolute;left:12px;bottom:12px;z-index:11}
 #parentHand{position:absolute;right:12px;bottom:12px;z-index:11}
 #gearBtn{display:none}
-.cluster{position:absolute;display:none;flex-direction:column;gap:10px;width:var(--cluster-w,300px);font-size:var(--cluster-fs,14px);max-height:70dvh;overflow-y:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 14px 34px rgba(0,0,0,.5);z-index:11;scrollbar-width:thin}
+.cluster{position:absolute;display:none;flex-direction:column;gap:10px;width:var(--cluster-w,300px);font-size:var(--cluster-fs,14px);max-height:70dvh;overflow-y:auto;background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,#7fc8ff);border-radius:14px;padding:12px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06);z-index:11;scrollbar-width:thin}
 .cluster.open{display:flex;animation:guiSpring .22s ease-out}
 #widgetLayer.no-anim .cluster.open,#widgetLayer.no-anim #console.open{animation:none}
 @keyframes guiSpring{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
 .cluster-head{display:flex;align-items:center;gap:8px;flex:none}
-.cluster-title{font-weight:700;letter-spacing:.03em}
+.cluster-title{font-weight:700;letter-spacing:.03em;color:var(--view-accent,var(--ink))}
+.cluster-glyph{color:var(--view-accent,var(--cyan));flex:none}
+/* The chip rest summaries (v41): a small second line on
+   the Hand and World chips, wide screens only, so the
+   state of play reads without opening anything. */
+.chip-main,.chip-sub{display:block}
+.chip-sub{display:none;font-size:11px;font-weight:500;color:var(--muted);white-space:nowrap}
+@media (min-width:721px){.chip-sub{display:block}}
+/* The status ribbon (v41): a slim live strip under the
+   mini-map canvas, wide screens only; the phone keeps
+   its chrome as it was. */
+#statusRibbon{display:none}
+@media (min-width:721px){#statusRibbon{display:block;margin-top:6px;padding-top:5px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:var(--mm-w,264px)}
+/* Widget layout presets (v41, steer 1), wide screens
+   only: the phone's single row is its own layout and the
+   presets never reach it. */
+#gameView.layout-mirror #console{left:auto;right:12px}
+#gameView.layout-mirror #parentInfo{left:auto;right:12px}
+#gameView.layout-mirror #clusterHand{right:auto;left:12px}
+#gameView.layout-mirror #parentHand{right:auto;left:12px}
+#gameView.layout-mirror .dock-menu{left:auto;right:12px}
+#gameView.layout-mirror .dock-world{right:auto;left:12px}
+#gameView.layout-mirror .dock-lens{right:auto;left:12px}
+#gameView.layout-mirror #clusterMenu{left:auto;right:0}
+#gameView.layout-mirror #clusterWorld{right:auto;left:0}
+#gameView.layout-mirror #clusterLens{right:auto;left:0}
+#gameView.layout-mapright #minimapPanel{left:auto;right:12px;transform:none;top:54px}}
 .cluster-head .pin-btn{margin-left:auto}
 .pin-btn{padding:4px 10px;font-size:12px;border-radius:999px}
 .pin-btn.active{border-color:var(--gold);color:var(--gold)}
@@ -514,10 +557,10 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 /* The Info panel: the console, re-homed. Its zones keep
    their ids and its share classes keep their caps; the
    panel itself floats bottom-left over the world. */
-#console{position:absolute;left:12px;bottom:54px;width:var(--console-w,520px);margin:0;display:none;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 34px rgba(0,0,0,.5);z-index:10;padding:10px 12px}
+#console{position:absolute;left:12px;bottom:54px;width:var(--console-w,520px);margin:0;display:none;flex-direction:column;background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,#7fc8ff);border-radius:14px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06);z-index:10;padding:10px 12px}
 #console.open{display:flex;animation:guiSpring .22s ease-out}
 #console .cluster-head{margin-bottom:6px}
-#clusterHand{right:12px;bottom:54px}
+#clusterHand{right:12px;bottom:66px}
 /* The readout rail, slim, riding the top of the Hand
    cluster; the tool readout line stands under it. */
 #consoleRail{display:flex;justify-content:space-between;gap:14px;align-items:center;min-height:22px;font-size:13px;color:var(--muted);border-bottom:1px solid rgba(120,160,190,.14);padding-bottom:6px}
@@ -527,10 +570,10 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 #zoomBar{position:static;transform:none;align-self:center}
 /* The mini-map widget: top-center, its own small canvas,
    and a chip it collapses to. */
-#minimapPanel{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px;z-index:11;box-shadow:0 14px 34px rgba(0,0,0,.5)}
+#minimapPanel{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,#7fc8ff);border-radius:14px;padding:8px;z-index:11;box-shadow:0 18px 40px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06)}
 #minimapPanel .cluster-head{margin-bottom:6px}
 #minimapPanel.pinned{border-color:rgba(215,179,106,.55)}
-#minimapCanvas{display:block;width:var(--mm-w,232px);height:var(--mm-h,128px);border-radius:8px;background:rgba(4,8,16,.6);cursor:pointer;touch-action:none}
+#minimapCanvas{display:block;width:var(--mm-w,264px);height:var(--mm-h,146px);border-radius:8px;background:rgba(4,8,16,.6);cursor:pointer;touch-action:none}
 #minimapChip{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:11}
 /* Game Settings: a sheet in the family geometry. */
 #settingsOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:12;display:none}
@@ -548,10 +591,10 @@ canvas{display:block;touch-action:none;cursor:crosshair}
    on purpose. The mobile rules override the footprints
    with their own, so a desktop scale never crushes a
    phone, the v36 discipline carried into the variables. */
-#gameView.scale-compact{--cluster-w:262px;--console-w:452px;--cluster-fs:13px;--chip-p:6px 13px;--chip-fs:13px;--mm-w:196px;--mm-h:108px}
-#gameView.scale-standard{--cluster-w:300px;--console-w:520px;--cluster-fs:14px;--chip-p:8px 16px;--chip-fs:14px;--mm-w:232px;--mm-h:128px}
-#gameView.scale-large{--cluster-w:342px;--console-w:596px;--cluster-fs:15.5px;--chip-p:10px 19px;--chip-fs:15.5px;--mm-w:268px;--mm-h:148px}
-#gameView.scale-xlarge{--cluster-w:392px;--console-w:684px;--cluster-fs:17px;--chip-p:11px 22px;--chip-fs:17px;--mm-w:304px;--mm-h:168px}
+#gameView.scale-compact{--cluster-w:262px;--console-w:452px;--cluster-fs:13px;--chip-p:6px 13px;--chip-fs:13px;--mm-w:220px;--mm-h:122px}
+#gameView.scale-standard{--cluster-w:300px;--console-w:520px;--cluster-fs:14px;--chip-p:8px 16px;--chip-fs:14px;--mm-w:264px;--mm-h:146px}
+#gameView.scale-large{--cluster-w:342px;--console-w:596px;--cluster-fs:15.5px;--chip-p:10px 19px;--chip-fs:15.5px;--mm-w:300px;--mm-h:166px}
+#gameView.scale-xlarge{--cluster-w:392px;--console-w:684px;--cluster-fs:17px;--chip-p:11px 22px;--chip-fs:17px;--mm-w:336px;--mm-h:186px}
 @media (max-width:720px){
   /* Narrow screens: the docks dissolve into one row of
      parent chips along the bottom edge, the gear among
@@ -831,7 +874,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <div class="dock dock-menu">
       <button class="parent-chip" id="parentMenu" type="button" data-gui="chip">Menu</button>
       <div class="cluster" id="clusterMenu" data-gui="cluster">
-        <div class="cluster-head"><span class="cluster-title">HWGame</span><span class="mode-tag" id="modeTag">SANDBOX</span><button class="pin-btn" id="pinMenu" type="button">Pin</button></div>
+        <div class="cluster-head"><svg class="cluster-glyph" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span class="cluster-title">HWGame</span><span class="mode-tag" id="modeTag">SANDBOX</span><button class="pin-btn" id="pinMenu" type="button">Pin</button></div>
         <button id="journeyBtn" type="button">Journey</button>
         <button id="profileBtn" type="button">My Profile</button>
         <button id="menuBtn" type="button">Main Menu</button>
@@ -842,9 +885,9 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       </div>
     </div>
     <div class="dock dock-world">
-      <button class="parent-chip" id="parentWorld" type="button" data-gui="chip">World</button>
+      <button class="parent-chip" id="parentWorld" type="button" data-gui="chip"><span class="chip-main">World</span><span class="chip-sub" id="chipWorldSub"></span></button>
       <div class="cluster" id="clusterWorld" data-gui="cluster">
-        <div class="cluster-head"><span class="cluster-title">World</span><button class="pin-btn" id="pinWorld" type="button">Pin</button></div>
+        <div class="cluster-head"><svg class="cluster-glyph" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="12" cy="12" rx="10" ry="3.4" fill="none" stroke="currentColor" stroke-width="1.6" transform="rotate(-18 12 12)"/></svg><span class="cluster-title">World</span><button class="pin-btn" id="pinWorld" type="button">Pin</button></div>
 <div class="strip-group" id="stripWorld"><span class="strip-cap">WORLD</span>
     <div class="grp" id="grpView"><label for="viewSel">View</label>
       <select id="viewSel">
@@ -852,41 +895,38 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <option value="molecular">Molecular</option>
         <option value="macro">Macro</option>
       </select></div>
+    <div id="zoomBar">
+      <span class="zoom-cap">SCALE</span>
+      <div class="ladder-mid"><input type="range" id="zoomSlider" min="0" max="5" step="1" value="1" orient="vertical" aria-label="Scale ladder"><div class="zoom-labels" id="zoomLabels"><span>Quantum</span><span>Atomic</span><span>Molecular</span><span>Cellular</span><span>Macro</span><span>Planetary</span></div></div>
+    </div>
 <div class="grp" id="grpPlanet" style="display:none"><label for="macroPlanetSel">Planet</label><select id="macroPlanetSel"></select></div>
     <div class="grp" id="grpGravity"><label>Gravity <span id="gVal"></span></label><input type="range" id="gravity" min="0" max="2" step="0.05" value="0.6"></div>
     <div class="grp" id="electroGrp"><label>Electromagnetism <span id="eVal"></span></label><input type="range" id="electro" min="0" max="2" step="0.05" value="1"></div>
     <div class="grp" id="grpTemp"><label>Temperature <span id="tVal"></span></label><input type="range" id="temp" min="0" max="100" step="1" value="25"></div>
     <div class="grp" id="grpSol"><label>Sol <span id="solVal"></span></label><input type="range" id="sol" min="0" max="100" step="1" value="50"><div id="solLock" hidden style="color:var(--muted);font-size:11px;max-width:130px">The star is beyond your reach</div></div>
     <div class="grp" id="grpTimescale"><label>Time scale <span id="tsVal"></span></label><input type="range" id="timescale" min="0.05" max="2" step="0.05" value="1"></div>
-    <div class="grp" id="grpBrush"><label>Brush <span id="bVal"></span></label><input type="range" id="brush" min="4" max="40" step="1" value="14"></div>
     <div class="grp" id="grpWorldMore"><label>World</label><button id="worldMoreBtn" type="button">World settings</button></div>
     </div>
-    <div id="zoomBar">
-      <span class="zoom-cap">SCALE</span>
-      <div class="ladder-mid"><input type="range" id="zoomSlider" min="0" max="5" step="1" value="1" orient="vertical" aria-label="Scale ladder"><div class="zoom-labels" id="zoomLabels"><span>Quantum</span><span>Atomic</span><span>Molecular</span><span>Cellular</span><span>Macro</span><span>Planetary</span></div></div>
-    </div>
-        <div class="grp" id="grpMinimap"><label>Mini-map</label><button id="minimapToggleBtn" type="button">Mini-map: On</button></div>
       </div>
     </div>
     <div class="dock dock-lens">
       <button class="parent-chip" id="parentLens" type="button" data-gui="chip">Lens</button>
       <div class="cluster" id="clusterLens" data-gui="cluster">
-        <div class="cluster-head"><span class="cluster-title">Lens</span><button class="pin-btn" id="pinLens" type="button">Pin</button></div>
+        <div class="cluster-head"><svg class="cluster-glyph" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/></svg><span class="cluster-title">Lens</span><button class="pin-btn" id="pinLens" type="button">Pin</button></div>
 <div class="strip-group" id="stripLens"><span class="strip-cap">LENS</span>
     <div class="grp" id="densityGrp"><label>Density <span id="densityVal">100%</span></label><input type="range" id="density" min="10" max="100" step="5" value="100" title="Visual focus only. Washed-out particles still simulate, collide, combine, and answer your tools exactly as before; only their rendering fades toward the background."><div style="color:var(--muted);font-size:11px;max-width:150px">Visual focus only.</div></div>
     <div class="grp" id="grpTrails"><label>Trails</label><input type="checkbox" id="trails" checked></div>
     <div class="grp" id="grpLabels"><label>Labels</label><input type="checkbox" id="labels"></div>
     <div class="grp" id="grpCamera"><label>Camera <span id="camPct">100%</span></label>
       <div class="cam-btns"><button id="camOut" type="button" aria-label="Zoom camera out">-</button><button id="camIn" type="button" aria-label="Zoom camera in">+</button></div></div>
-    <div class="grp" id="grpQuality"><label for="qualitySel">Quality</label>
-      <select id="qualitySel"><option value="auto">Auto</option><option value="hd">HD</option><option value="balanced">Balanced</option><option value="classic">Classic</option></select></div>
-    <div class="grp" id="grpSound"><label>Sound <span id="soundVolVal">80%</span></label><div class="snd-row"><input type="range" id="soundVol" min="0" max="100" step="1" value="80"><button id="soundMute" type="button">Mute</button></div><div class="snd-row"><label>Music <span id="soundMusicVolVal">70%</span></label><input type="range" id="soundMusicVol" min="0" max="100" step="1" value="70"></div></div>
+    <div class="grp" id="grpFilter"><label for="lensFilterSel">Filter</label>
+      <select id="lensFilterSel"><option value="all">All</option></select><div style="color:var(--muted);font-size:11px;max-width:150px">One family stays in focus; the rest of the world melts soft. The world itself is untouched.</div></div>
     <div class="grp" id="grpLensMore"><label>Lens</label><button id="lensMoreBtn" type="button">Lens settings</button></div>
     </div>
       </div>
     </div>
     <div id="console" data-gui="cluster">
-      <div class="cluster-head"><span class="cluster-title">Info</span><button class="pin-btn" id="pinInfo" type="button">Pin</button></div>
+      <div class="cluster-head"><svg class="cluster-glyph" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 10.8v5.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.6" r="1.4" fill="currentColor"/></svg><span class="cluster-title">Info</span><button class="pin-btn" id="pinInfo" type="button">Pin</button></div>
     <div id="consoleZones">
       <div id="consoleOverview">
         <div id="overviewLabel">Overview</div>
@@ -923,7 +963,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     </div>
     <button class="parent-chip" id="parentInfo" type="button" data-gui="chip">Info</button>
     <div class="cluster" id="clusterHand" data-gui="cluster">
-      <div class="cluster-head"><span class="cluster-title">Hand</span><button class="pin-btn" id="pinHand" type="button">Pin</button></div>
+      <div class="cluster-head"><svg class="cluster-glyph" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 3l1.9 5.6 5.6 1.4-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z" fill="currentColor"/></svg><span class="cluster-title">Hand</span><button class="pin-btn" id="pinHand" type="button">Pin</button></div>
       <div id="consoleRail"><span id="railLeft"></span><span id="railRight"></span></div>
       <div id="toolReadout" aria-live="off"></div>
 <div class="strip-group" id="stripHand"><span class="strip-cap">HAND</span>
@@ -931,6 +971,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <div class="current-item"><span class="cg" id="curGlyph">p+</span><span id="curName">Proton</span><button id="bankBtn" type="button">Particle Bank</button></div></div>
     <div class="grp" id="grpTool"><label for="toolSel">Tool</label>
       <select id="toolSel"><option value="brush">Brush</option></select></div>
+    <div class="grp" id="grpBrush"><label>Brush size <span id="bVal"></span></label><input type="range" id="brush" min="4" max="40" step="1" value="14"></div>
     <div class="grp" id="grpBrushCat"><label for="brushCatSel">Brush kind</label>
       <select id="brushCatSel"><option value="particle">Particle</option><option value="atmos">Atmos</option></select></div>
     <div class="grp" id="grpAtmos" style="display:none"><label for="atmosSel">Atmos brush</label>
@@ -958,10 +999,11 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         </div>
       </div>
     </div>
-    <button class="parent-chip" id="parentHand" type="button" data-gui="chip">Hand</button>
+    <button class="parent-chip" id="parentHand" type="button" data-gui="chip"><span class="chip-main">Hand</span><span class="chip-sub" id="chipHandSub"></span></button>
     <div id="minimapPanel" data-gui="cluster">
-      <div class="cluster-head"><span class="cluster-title">Mini-map</span><button class="pin-btn" id="pinMinimap" type="button">Pin</button><button id="minimapHideBtn" type="button">Hide</button></div>
-      <canvas id="minimapCanvas" width="232" height="128"></canvas>
+      <div class="cluster-head"><svg class="cluster-glyph" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M8 4L3 6v14l5-2 8 2 5-2V4l-5 2-8-2zm0 0v14m8-12v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span class="cluster-title">Mini-map</span><button class="pin-btn" id="pinMinimap" type="button">Pin</button><button id="minimapHideBtn" type="button">Hide</button></div>
+      <canvas id="minimapCanvas" width="264" height="146"></canvas>
+      <div id="statusRibbon" aria-live="off"></div>
     </div>
     <button class="parent-chip" id="minimapChip" type="button" data-gui="chip" hidden>Map</button>
     <button class="parent-chip" id="gearBtn" type="button" data-gui="chip" aria-label="Game Settings"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L14.8 3H9.2L8.7 6a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4L4.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.5 3h5.6l.5-3a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4L19.4 13zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg></button>
@@ -970,6 +1012,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   <div id="settingsOverlay">
     <div class="sheet-panel" id="settingsPanel">
       <div class="bank-head"><h2>Game Settings</h2><button class="x" id="settingsClose" type="button">Close</button></div>
+      <div class="settings-sec">GUI</div>
       <div class="bank-controls">
         <div class="grp grow"><label for="gsScaleSel">Interface scale</label><select id="gsScaleSel"><option value="compact">Compact</option><option value="standard">Standard</option><option value="large">Large</option><option value="xlarge">Extra Large</option></select></div>
         <div class="grp grow"><label for="consoleSizeSel">Console share</label><select id="consoleSizeSel"><option value="collapsed">Collapsed</option><option value="standard" selected>Standard</option><option value="expanded">Expanded</option></select></div>
@@ -978,8 +1021,25 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <div class="grp grow"><label for="gsBehaviorSel">Widget behavior</label><select id="gsBehaviorSel"><option value="multi">Several panels at once</option><option value="single">One panel at a time</option></select></div>
         <div class="grp grow"><label for="gsAnimSel">Panel animation</label><select id="gsAnimSel"><option value="on">On</option><option value="off">Off</option></select></div>
         <div class="grp grow"><label for="gsPinSel">New panels start pinned</label><select id="gsPinSel"><option value="off">Off</option><option value="on">On</option></select></div>
+        <div class="grp grow"><label for="gsRibbonSel">Status ribbon</label><select id="gsRibbonSel"><option value="on">On</option><option value="off">Off</option></select></div>
       </div>
-      <p class="bank-hint">Interface scale resizes the floating widgets, panels, and text as one system, and each form factor keeps its own choice. Console share sets how much of the screen the Info panel may claim. A pinned panel survives outside taps. On the desktop several panels may stand open at once; on a phone they trade places, one at a time.</p>
+      <div class="bank-controls">
+        <div class="grp grow"><label for="gsThemeSel">Accent theme</label><select id="gsThemeSel"><option value="spectrum">Spectrum (a color per view)</option><option value="gold">Gold Standard</option><option value="ion">Ion Cyan</option><option value="ember">Ember</option></select></div>
+        <div class="grp grow"><label for="gsLayoutSel">Widget layout</label><select id="gsLayoutSel"><option value="standard">Standard</option><option value="mirror">Mirrored</option><option value="mapright">Mini-map to the right</option></select></div>
+        <div class="grp" id="grpMinimap"><label>Mini-map</label><button id="minimapToggleBtn" type="button">Mini-map: On</button></div>
+      </div>
+      <div class="settings-sec">AUDIO</div>
+      <div class="bank-controls">
+    <div class="grp" id="grpSound"><label>Sound <span id="soundVolVal">80%</span></label><div class="snd-row"><input type="range" id="soundVol" min="0" max="100" step="1" value="80"><button id="soundMute" type="button">Mute</button></div><div class="snd-row"><label>Music <span id="soundMusicVolVal">70%</span></label><input type="range" id="soundMusicVol" min="0" max="100" step="1" value="70"></div></div>
+      </div>
+      <div class="settings-sec">GRAPHICS</div>
+      <div class="bank-controls">
+    <div class="grp" id="grpQuality"><label for="qualitySel">Quality</label>
+      <select id="qualitySel"><option value="auto">Auto</option><option value="hd">HD</option><option value="balanced">Balanced</option><option value="classic">Classic</option></select></div>
+        <div class="grp grow"><label for="gsParticleLimitSel">Visible particle limit</label><select id="gsParticleLimitSel"><option value="0">Unlimited</option><option value="4000">4,000</option><option value="2000">2,000</option><option value="1000">1,000</option><option value="500">500</option><option value="250">250</option></select><div style="color:var(--muted);font-size:11px;max-width:170px">Visual only: caps how many pieces are drawn in a view. The simulation still runs everything.</div></div>
+        <div class="grp grow"><label for="gsLightingSel">Lighting style</label><select id="gsLightingSel"><option value="dynamic">Dynamic light field</option><option value="flat">Flat Classic</option></select></div>
+      </div>
+      <p class="bank-hint">Interface scale resizes the floating widgets, panels, and text as one system, and each form factor keeps its own choice. Console share sets how much of the screen the Info panel may claim. A pinned panel survives outside taps. On the desktop several panels may stand open at once; on a phone they trade places, one at a time. The accent theme recolors every open panel at once; the widget layout trades the panels' corners and the mini-map's anchor. Sound and music live here now, with quality and the visible particle limit: the Lens keeps only what belongs to the moment, its filter, labels, trails, and camera.</p>
     </div>
   </div>
 </div>
@@ -1226,7 +1286,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.39.0-macro1",
+    version: "1.40.0-lens1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1240,6 +1300,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.39.0-macro1"></script>
+<script src="game.js?v=1.40.0-lens1"></script>
 </body>
 </html>
