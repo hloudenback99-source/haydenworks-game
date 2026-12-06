@@ -8214,7 +8214,27 @@ function civCardHTML(planetId) {
     return "";
   }
   const orderWord = civ.order === "govern" ? "Govern" : civ.order === "guide" ? "Guide" : "Unchosen";
-  let h = "<div class='card-head'><span style='color:" + civ.bannerColor + "'>&#9873;</span> " + civ.name +
+  /* The gamified frame (v43): the civ card opens with the same
+     formatted shell as every other selectable: kind line, a
+     short description, compliance and fortitude on meters, the
+     stage, order, and war standing as tier chips, and a verdict
+     read off the people's own numbers. The full record follows
+     underneath, unchanged. */
+  let h = cardShell({
+    glyph: "&#9873;", title: escHTML(civ.name),
+    kind: "Civilization - Stage " + civ.stage + ": " + DRAKE_STAGE_NAMES[civ.stage],
+    desc: "A people of " + escHTML(rec.name) + ", counted by Drake's equation and judged by how they treat their world and each other.",
+    meters: cardMeter("Compliance", civ.compliance, 0, 100, Math.round(civ.compliance)) +
+      cardMeter("Fortitude", civ.fortitude, 0, 100, Math.round(civ.fortitude)),
+    chips: [{ text: "Stage " + civ.stage + ": " + DRAKE_STAGE_NAMES[civ.stage], tier: Math.min(3, civ.stage - 1) },
+      { text: orderWord, tier: civ.order ? 2 : 0 },
+      { text: civ.warTier > 0 ? "War tier: " + WAR_TIERS[civ.warTier] : "Unarmed", tier: civ.warTier || 0, trait: civ.warTier >= 3 },
+      ...(civ.rogue ? [{ text: "Rogue", tier: 3, trait: true }] : [])],
+    verdict: civ.compliance >= 70 ? "A contented people: this banner is loved at home" :
+      civ.compliance >= 40 ? "A people holding together, neither content nor restless" :
+      civ.compliance >= 25 ? "Restlessness is spreading under this banner" : "On the path to extinction unless their world changes"
+  });
+  h += "<div class='card-head'><span style='color:" + civ.bannerColor + "'>&#9873;</span> " + escHTML(civ.name) +
     " - Stage " + civ.stage + ": " + DRAKE_STAGE_NAMES[civ.stage] + " - " + orderWord + "</div>";
   h += "<div class='card-sub'>Traits: " + civ.traits.join(", ") + " - Banner glyph: " + bannerGlyph(civ) +
     (civ.rogue ? " - rogue civilization, broken away" : "") + (civ.drakeComplete ? " - the equation complete" : "") + "</div>";
@@ -10279,6 +10299,127 @@ function zoomBandForValue(v) {
 function zoomViewForValue(v) { return ZOOM_BANDS[zoomBandForValue(v)]; }
 /* Pure: view name to slider value, or -1 for an unknown view. */
 function zoomValueForView(v) { return ZOOM_BANDS.indexOf(v); }
+
+/* THE HYBRID SCALE CONTROL (v43). The World cluster's old view
+   dropdown and the v40 camera zoom slider are ONE control now: a
+   single slider standing on the ladder. Its position is a ladder
+   coordinate: band index plus a fraction. The ladder runs from
+   the smallest world (Quantum, slider bottom) to the largest
+   (Planetary, top), and the fraction runs a view's camera range
+   in the ladder's own direction: the band starts at the view's
+   ceiling (CAM_MAX, zoomed fully in) and ends at its floor
+   (CAM_MIN, zoomed fully out), so pushing the slider up zooms
+   out, past the view's floor, and crosses into the neighboring
+   view at that view's ceiling, exactly the floor and ceiling
+   language of the order. A detent (default zoom, scale 1) sits
+   at band + 0.613 on the slider; the space between two detents
+   is the lower view's whole camera range. A detent tap jumps
+   straight to that view at default zoom. The control shows the
+   current view name and zoom percent in its readout.
+   HARD STOP RULE: a crossing needs BOTH neighbors to carry camera
+   zoom (SCALE_CAM_VIEWS). Every ladder view draws through
+   beginCamera today, so no current detent is a hard stop; the
+   rule exists in the crossing walk and is unit-tested with an
+   injected table, so a future view without a camera gets the
+   documented behavior for free. */
+const SCALE_SLIDER_MAX = 600;
+const SCALE_CAM_VIEWS = { quantum: true, particle: true, molecular: true, cellular: true, macro: true, planetary: true };
+/* Pure: camera scale to camera fraction (0 at CAM_MIN, 1 at CAM_MAX). */
+function scaleFracFor(scale) {
+  const s = Math.max(CAM_MIN, Math.min(CAM_MAX, Number(scale) || 1));
+  return Math.log(s / CAM_MIN) / Math.log(CAM_MAX / CAM_MIN);
+}
+/* Pure: camera fraction back to a camera scale. */
+function scaleFromFrac(f) {
+  const t = Math.max(0, Math.min(1, Number(f) || 0));
+  return CAM_MIN * Math.pow(CAM_MAX / CAM_MIN, t);
+}
+/* Pure: a camera scale as a ladder fraction within its band:
+   0 at the ceiling (CAM_MAX), 1 at the floor (CAM_MIN). */
+function scaleGFor(scale) { return 1 - scaleFracFor(scale); }
+/* Pure: the ladder position of a view at a camera scale. */
+function scalePosFor(v, scale) {
+  const b = zoomValueForView(v);
+  if (b < 0) return 0;
+  return b + scaleGFor(scale == null ? (typeof camOf === "function" ? camOf(v).scale : 1) : scale);
+}
+/* Pure: the slider value (0..600) the control should show for the
+   current view and camera. */
+function scaleSliderValue() { return String(Math.round(scalePosFor(view, camOf(view).scale) * 100)); }
+/* The Story gate on a detent: null when the tap is allowed, else
+   the refusal reason the control names. Freeplay has no walls. */
+function scaleDetentGate(v) {
+  if (ZOOM_BANDS.indexOf(v) < 0) return "That view is not on the ladder.";
+  if (!storyMode) return null;
+  if (!story.planetaryUnlocked) return "The story's phases own the ladder until the Chain of Life is complete.";
+  if (v !== "macro" && v !== "planetary") return "The epilogue walks between the surface and the system: only Macro and Planetary are open.";
+  return null;
+}
+/* The crossing walk: from the current band toward a target band,
+   stepping one boundary at a time and stopping at the first hard
+   stop (a boundary where either neighbor carries no camera zoom).
+   Returns the band the walk lands in. Pure given a table. */
+function scaleWalkBand(fromBand, toBand, table) {
+  const t = table || SCALE_CAM_VIEWS;
+  let b = fromBand;
+  const step = toBand > fromBand ? 1 : -1;
+  while (b !== toBand) {
+    const nb = b + step;
+    if (!t[ZOOM_BANDS[b]] || !t[ZOOM_BANDS[nb]]) break;
+    b = nb;
+  }
+  return b;
+}
+/* One slider position applied: cross views if the position's band
+   left the current view (through the same doors the dropdown used,
+   ZOOM.uiNav set first so the v26 cinematic rules apply to
+   slider-driven crossings exactly as they did to dropdown ones),
+   then set the camera from the fraction and settle the control. */
+let scaleNoteUntil = 0;
+function applyScalePosition(pos) {
+  if (typeof ZOOM !== "undefined") ZOOM.uiNav = true;
+  pos = Math.max(0, Math.min(ZOOM_BANDS.length, Number(pos) || 0));
+  if (storyMode) {
+    if (!story.planetaryUnlocked) { syncZoomBar(); return; }
+    const band = Math.max(0, Math.min(ZOOM_BANDS.length - 1, Math.floor(pos)));
+    const tv = ZOOM_BANDS[band];
+    if (tv !== "macro" && tv !== "planetary") { syncZoomBar(); return; }
+    if (tv !== view) switchView(tv);
+    setCamScale(view, scaleFromFrac(1 - (pos - zoomValueForView(view))));
+    syncZoomBar();
+    return;
+  }
+  const band = Math.max(0, Math.min(ZOOM_BANDS.length - 1, Math.floor(pos)));
+  if (ZOOM_BANDS[band] !== view) {
+    const land = scaleWalkBand(zoomValueForView(view), band);
+    if (ZOOM_BANDS[land] !== view) goToView(ZOOM_BANDS[land]);
+    if (land !== band) {
+      // A hard stop held the walk: clamp the position into the
+      // band it stopped in, at the edge nearest the target.
+      pos = band > land ? land + 0.999 : land + 0.001;
+    }
+  }
+  setCamScale(view, scaleFromFrac(1 - (pos - zoomValueForView(view))));
+  syncZoomBar();
+}
+/* A detent tap: jump straight to that view at its default zoom.
+   A gated detent refuses and names its condition. */
+function jumpScaleToView(v) {
+  const gate = scaleDetentGate(v);
+  if (gate) {
+    scaleNoteUntil = Date.now() + 4000;
+    const ro = document.getElementById("scaleReadout");
+    if (ro) ro.textContent = gate;
+    if (typeof showToast === "function") showToast(gate);
+    return false;
+  }
+  if (typeof ZOOM !== "undefined") ZOOM.uiNav = true;
+  if (storyMode) { if (v !== view) switchView(v); }
+  else if (v !== view) goToView(v);
+  resetCamera(view);
+  syncZoomBar();
+  return true;
+}
 
 const PLANETS_KEY = "hwgame_planets_v1";
 const PLANET_MAX = 6;
@@ -12634,6 +12775,16 @@ function renderEcosphereCard(p) {
   if (lockBtn) { if (!p.ecosphereLocked) lockBtn.classList.add("primary-action"); else lockBtn.classList.remove("primary-action"); }
 }
 
+/* The gamified world card (v43): planets, moons, and the star
+   carry the same formatted card as every other selectable,
+   rendered into the planet info panel's card slot. */
+function renderPlanetGameCard() {
+  const el = document.getElementById("planetGameCard");
+  if (!el) return;
+  if (starSelected) { el.innerHTML = SELECTION_CARDS.star({ kind: "star", ref: null }); return; }
+  const p = currentPlanet();
+  el.innerHTML = p ? planetCardHTML(p, !!p.moonOf) : "";
+}
 function renderPlanetInfo() {
   const text = document.getElementById("planetInfoText");
   if (!text) return;
@@ -12654,6 +12805,7 @@ function renderPlanetInfo() {
     }
     const eb = document.getElementById("enterSurfaceBtn");
     if (eb) eb.style.display = "none";
+    renderPlanetGameCard();
     renderSentiencePanel();
     renderDrakePanel();
     return;
@@ -12688,6 +12840,7 @@ function renderPlanetInfo() {
     lockBtn.textContent = lockConfirmId === p.id ? "Confirm lock-in: this cannot be undone" : "Lock In Ecosphere";
   }
   if (btn) btn.style.display = p.id === "home" ? "none" : "";
+  renderPlanetGameCard();
   renderEcosphereCard(p);
   // World data (v33): the selected world's four stack ledgers,
   // in their own disclosure under the ecosphere card.
@@ -12701,13 +12854,28 @@ function renderPlanetInfo() {
    The bar exists only in Freeplay Sandbox: Story hides it. */
 function syncZoomBar() {
   const slider = document.getElementById("zoomSlider");
-  if (slider) slider.value = String(Math.max(0, zoomValueForView(view)));
+  if (slider) slider.value = scaleSliderValue();
   const labels = document.getElementById("zoomLabels");
   if (labels && labels.children) {
     const band = zoomValueForView(view);
     for (let i = 0; i < labels.children.length; i++) {
-      if (labels.children[i].classList) labels.children[i].classList.toggle("on", i === band);
+      const el = labels.children[i];
+      if (!el.classList) continue;
+      el.classList.toggle("on", i === band);
+      const dv = el.getAttribute ? el.getAttribute("data-scale-view") : null;
+      if (dv) {
+        const gate = scaleDetentGate(dv);
+        el.classList.toggle("dark", !!gate);
+        if (el.setAttribute) el.setAttribute("title", gate || (ZOOM_LABELS[dv] + " at default zoom"));
+        if (el.setAttribute) el.setAttribute("aria-disabled", gate ? "true" : "false");
+      }
     }
+  }
+  const ro = document.getElementById("scaleReadout");
+  if (ro && Date.now() > scaleNoteUntil) {
+    ro.textContent = zoomValueForView(view) >= 0
+      ? (ZOOM_LABELS[view] || view) + " · " + Math.round(camOf(view).scale * 100) + "%"
+      : (ZOOM_LABELS[view] || view);
   }
 }
 function updateZoomUI() {
@@ -14051,7 +14219,7 @@ function brushRingStyleFor(item) {
   return "fill";
 }
 function brushRingState() {
-  if (!pointerPos) return { visible: false };
+  if (!pointerPos) { const it0 = currentItem(); const tk0 = typeof activeTool === "function" ? activeTool(view) : "brush"; return { visible: false, single: tk0 === "brush" && brushSize() <= 1 && !!it0 && it0.kind !== "tool" }; }
   const gv = document.getElementById("gameView");
   if (gv && gv.style && gv.style.display && gv.style.display !== "flex") return { visible: false };
   for (const id of RING_OVERLAY_IDS) {
@@ -14090,6 +14258,9 @@ function brushRingState() {
     r: rWorld * camOf(view).scale, rWorld: rWorld,
     color, style,
     itemId: item.id, tool, activeTool: tk,
+    // Brush size 1 (v43): the ring becomes a single-particle
+    // cursor, one dot the size of the one particle it will place.
+    single: tk === "brush" && brushSize() <= 1 && item.kind !== "tool",
     dragging: !!drag, dragVx: drag ? drag.vx : 0, dragVy: drag ? drag.vy : 0
   };
 }
@@ -14098,6 +14269,22 @@ function drawBrushRing() {
   if (!s.visible) return;
   ctx.save();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (s.single) {
+    // The single-particle cursor (v43): one filled dot at the
+    // pointer, particle-sized, with four short ticks so the eye
+    // can find it against busy ground. No ring: there is no area.
+    ctx.globalAlpha = 0.95; ctx.fillStyle = s.color;
+    ctx.beginPath(); ctx.arc(s.x, s.y, 2.4, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 0.8; ctx.strokeStyle = s.color; ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(s.x - 8, s.y); ctx.lineTo(s.x - 4.5, s.y);
+    ctx.moveTo(s.x + 4.5, s.y); ctx.lineTo(s.x + 8, s.y);
+    ctx.moveTo(s.x, s.y - 8); ctx.lineTo(s.x, s.y - 4.5);
+    ctx.moveTo(s.x, s.y + 4.5); ctx.lineTo(s.x, s.y + 8);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   ctx.beginPath();
   ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
   if (s.style === "fill") { ctx.globalAlpha = 0.10; ctx.fillStyle = s.color; ctx.fill(); }
@@ -14222,10 +14409,20 @@ function pos(e) { const r = canvas.getBoundingClientRect(); return { x: e.client
    rounding of the size over three, which tied whole steps
    of the slider to the same count: the ring grew and the
    painting did not. */
-function brushSize() { return Math.max(4, parseFloat(ui.brush.value) || 14); }
+function brushSize() { return Math.max(1, parseFloat(ui.brush.value) || 14); }
+/* The count rule (v41, extended v43): the slider now runs 1..40.
+   Size 1 paints EXACTLY one particle per stamp, true
+   single-particle precision; sizes 2 and 3 paint tight minimal
+   clusters. The v41 area rule (round of pi S squared over 24)
+   continues from there, floored by the size itself so the seam
+   never dips: the area rule alone would give 2 at size 4, under
+   the size 3 cluster, so counts ride max(size, area) until the
+   area rule overtakes the floor at size 9. Every count the v41
+   build pinned (13 at 10, 26 at 14, 52 at 20) is unchanged, and
+   counts are strictly increasing across the whole 1..40 range. */
 function brushStampCount(size) {
-  const S = size == null ? brushSize() : Math.max(4, size);
-  return Math.max(1, Math.round(Math.PI * S * S / 24));
+  const S = size == null ? brushSize() : Math.max(1, Math.min(40, size));
+  return Math.max(S, Math.round(Math.PI * S * S / 24));
 }
 function brushPoint(p, rand) {
   const rnd = rand || Math.random;
@@ -15015,25 +15212,29 @@ ui.viewSel.addEventListener("change", () => {
 if (ui.macroPlanetSel) ui.macroPlanetSel.addEventListener("change", () => {
   if (ui.macroPlanetSel.value) setMacroPlanet(ui.macroPlanetSel.value);
 });
-/* Zoom bar wiring: the slider is the same ladder as the dropdown.
-   Sliding to Macro from Planetary lands on the selected planet's
-   surface (goToView handles the planet's scene swap). */
+/* Hybrid scale control wiring (v43): the slider IS the ladder.
+   Its value is a ladder position (band x 100 plus the camera
+   fraction), so one input event can mean a camera zoom inside the
+   current view or a crossing into the neighbor at the band edge;
+   applyScalePosition decides. Sliding to Macro from Planetary
+   lands on the selected planet's surface (goToView handles the
+   planet's scene swap). */
 const zoomSliderEl = document.getElementById("zoomSlider");
 if (zoomSliderEl) zoomSliderEl.addEventListener("input", () => {
-  ZOOM.uiNav = true;   // a hand on the ladder: the cinematic zoom may play (v26)
-  const v = zoomViewForValue(parseFloat(zoomSliderEl.value));
-  if (!v) return;
-  if (storyMode) {
-    // Story: the slider is live only in the Chain of Life epilogue,
-    // and only between Macro and Planetary. Anything else snaps
-    // back to the current band.
-    if (!story.planetaryUnlocked || (v !== "planetary" && v !== "macro")) { syncZoomBar(); return; }
-    if (v !== view) switchView(v);
-    return;
-  }
-  // Freeplay has no walls (v14): the bar settles on any band,
-  // Atomic included. The discovery gate binds Story only (above).
-  if (v !== view) goToView(v);
+  applyScalePosition(parseFloat(zoomSliderEl.value) / 100);
+});
+/* Detent taps: each label on the ladder is a jump to its view at
+   default zoom. Gated detents refuse through jumpScaleToView and
+   name their condition. Keyboard: Enter or Space on a focused
+   detent taps it. */
+const scaleDetentEls = document.querySelectorAll ? document.querySelectorAll("#zoomLabels .scale-detent") : [];
+if (scaleDetentEls && scaleDetentEls.forEach) scaleDetentEls.forEach(el => {
+  const dv = el.getAttribute("data-scale-view");
+  if (!dv) return;
+  el.addEventListener("click", () => jumpScaleToView(dv));
+  el.addEventListener("keydown", ev => {
+    if (ev && (ev.key === "Enter" || ev.key === " ")) { if (ev.preventDefault) ev.preventDefault(); jumpScaleToView(dv); }
+  });
 });
 /* The plane strip's window drag is wired with the console
    (v24): dragging the strip's viewport window sets the scroll,
@@ -20198,6 +20399,7 @@ function planetaryGrabRelease(d) {
    reproducible from its seed. */
 const CELL_RULES = {
   maxCells: 40, maxFood: 160, maxToxins: 30,
+  borderRest: 0.8,     // v43: the medium's one hard border: outward velocity reflects at this fraction, firm enough that motes bounce clear of the wall instead of camping on it (measured: the pond's encounter statistics hold their v42 baselines)
   startMass: 10, minMass: 4,
   divideMass: 36, divideEnergy: 44,
   multiMass: 34,        // story: a division at or above this mass binds its daughters
@@ -20959,7 +21161,7 @@ function stepBacteria(dt) {
     b.vx = b.vx * 0.94 + ax * dt; b.vy = b.vy * 0.94 + ay * dt;
     const px = b.x, py = b.y;
     b.x += b.vx * dt; b.y += b.vy * dt;
-    wrapCellPoint(b);
+    borderCellPoint(b, 2);
     isoContainBody(b, 2, px, py);
     // Division, fast and low, the bacterial way.
     if (b.mass >= CELL_RULES.bactDivideMass && b.divideCool <= 0 && cellBacteria.length < CELL_RULES.bactMax) {
@@ -21018,7 +21220,7 @@ function stepViruses(dt) {
     v.vx = v.vx * 0.96 + fl.x * 2.0; v.vy = v.vy * 0.96 + fl.y * 2.0;
     const px = v.x, py = v.y;
     v.x += v.vx * dt; v.y += v.vy * dt;
-    wrapCellPoint(v);
+    borderCellPoint(v, 1.5);
     isoContainBody(v, 1.5, px, py);
     if (v.age > v.life) { cellViruses.splice(cellViruses.indexOf(v), 1); continue; }
     // Contact: the roll to get in, once per touching pair
@@ -21266,9 +21468,25 @@ function stepCellPairs(dt) {
     }
   }
 }
-function wrapCellPoint(e) {
-  if (e.x < -10) e.x = W + 10; if (e.x > W + 10) e.x = -10;
-  if (e.y < -10) e.y = H + 10; if (e.y > H + 10) e.y = -10;
+/* ONE BORDER FOR THE WHOLE MEDIUM (v43). Cells have always been
+   held by a hard border (the membrane solve clamps every node to
+   the stage), while food motes, toxin clouds, bacteria, and virus
+   motes wrapped around the edges: the same medium, two laws, and
+   a rider chasing food watched it teleport across the tank. Now
+   every Cellular population obeys the cells' border: the body is
+   clamped inside the stage by its own margin, and a velocity
+   component pointing out of the wall reflects softly, the same
+   spirit as the membrane clamp (cells stop at the wall rather
+   than bouncing hard). Nothing wraps, nothing tunnels, and a
+   reflected body keeps sliding along the wall instead of piling
+   into a corner. Toxins carry no velocity of their own (the flow
+   moves them), so for them the clamp alone applies. */
+function borderCellPoint(e, r) {
+  const m = Math.max(2, r || 2);
+  if (e.x < m) { e.x = m; if (e.vx < 0) e.vx = -e.vx * CELL_RULES.borderRest; }
+  else if (e.x > W - m) { e.x = W - m; if (e.vx > 0) e.vx = -e.vx * CELL_RULES.borderRest; }
+  if (e.y < m) { e.y = m; if (e.vy < 0) e.vy = -e.vy * CELL_RULES.borderRest; }
+  else if (e.y > H - m) { e.y = H - m; if (e.vy > 0) e.vy = -e.vy * CELL_RULES.borderRest; }
 }
 function stepCellular(dt) {
   const ts = parseFloat(ui.timescale.value) || 1;
@@ -21301,7 +21519,7 @@ function stepCellular(dt) {
     f.vx = f.vx * 0.96 + fl.x * 2.2; f.vy = f.vy * 0.96 + fl.y * 2.2;
     const fpx = f.x, fpy = f.y;
     f.x += f.vx * dt; f.y += f.vy * dt;
-    wrapCellPoint(f);
+    borderCellPoint(f, f.r || 2);
     isoContainBody(f, f.r || 2, fpx, fpy);
   }
   for (const t of cellToxins) {
@@ -21313,7 +21531,7 @@ function stepCellular(dt) {
     // remedy; a washed cloud thins and shrinks until it is gone.
     const wash = fieldXAt(t.x, t.y);
     if (wash > 0.05) { t.strength -= wash * 0.006 * dt; t.r = Math.max(6, t.r - wash * 0.012 * dt); }
-    wrapCellPoint(t);
+    borderCellPoint(t, Math.max(4, (t.r || 10) * 0.5));
     isoContainBody(t, Math.max(4, (t.r || 10) * 0.5), tpx, tpy);
   }
   cellToxins = cellToxins.filter(t => t.age < 5400 && t.strength > 0.12);
@@ -24186,6 +24404,13 @@ function selectionRefAlive(sel) {
     case "atom": return atoms.includes(r);
     case "molecule": return !!(r && r.ids && r.ids.every(id => atoms.some(a => a.id === id)));
     case "cell": return cells.includes(r);
+    case "bacterium": return cellBacteria.includes(r);
+    case "virus": return cellViruses.includes(r);
+    case "comet": return comets.includes(r);
+    case "anomaly": return anomalies.includes(r);
+    case "isolation": return !!isoById(r && r.id, sel.view);
+    case "deposit": return !!(r && depositLayersAt(r.x).length);
+    case "structure": return true;
     case "creature": case "sentient": return creatures.includes(r);
     case "plant": return trees.includes(r);
     case "body": return bodies.includes(r);
@@ -24229,13 +24454,71 @@ function pickConsoleAt(x, y) {
       if (hit.kind === "ship") return { kind: "ship", ref: hit.ref };
       return { kind: hit.sentient ? "sentient" : "creature", ref: hit.ref };
     }
+    if (view === "cellular") {
+      // The medium's smaller lives (v43): bacteria and virus
+      // motes are selectable like everything else that carries
+      // data. Cells already had their chance above.
+      let bb = null, bd = 1e9;
+      for (const b of cellBacteria) { const d = Math.hypot(b.x - x, b.y - y); if (d < 10 && d < bd) { bd = d; bb = b; } }
+      if (bb) return { kind: "bacterium", ref: bb };
+      let bv = null; bd = 1e9;
+      for (const v of cellViruses) { const d = Math.hypot(v.x - x, v.y - y); if (d < 9 && d < bd) { bd = d; bv = v; } }
+      if (bv) return { kind: "virus", ref: bv };
+      return null;
+    }
+    if (view === "planetary") {
+      // Interstellar phenomena (v43): comets and anomalies are
+      // point-selectable in stage space, like the ships above.
+      let bc = null, bd = 1e9;
+      for (const c of comets) { const sp = unitsToStage(c.ux, c.uy); const d = Math.hypot(sp.x - x, sp.y - y); if (d < 16 && d < bd) { bd = d; bc = c; } }
+      if (bc) return { kind: "comet", ref: bc };
+      let ba = null; bd = 1e9;
+      for (const a of anomalies) { if (a.integrity <= 0) continue; const sp = unitsToStage(a.ux, a.uy); const d = Math.hypot(sp.x - x, sp.y - y); if (d < Math.max(14, a.r) && d < bd) { bd = d; ba = a; } }
+      if (ba) return { kind: "anomaly", ref: ba };
+      return null;
+    }
     if (view === "macro") {
       let bt = null, bd = 1e9;
       for (const t of trees) { const ty = t.y != null ? t.y : groundY(t.x); const d = Math.hypot(t.x - x, ty - y); if (d < 30 && d < bd) { bd = d; bt = t; } }
       if (bt) return { kind: "plant", ref: bt };
       let bb = null; bd = 1e9;
       for (const b of bodies) { if (b.form === "soil" || b.form === "pool") continue; const d = Math.hypot(b.x - x, b.y - y); if (d < b.r + 10 && d < bd) { bd = d; bb = b; } }
-      return bb ? { kind: "body", ref: bb } : null;
+      if (bb) return { kind: "body", ref: bb };
+      // Structures (v43): the shelter, the resident civ's
+      // industry, and a ruined world's columns, picked at the
+      // same deterministic spots the draw passes use.
+      const mp = currentMacroPlanet();
+      if (lifeShelter && Math.abs(x - lifeShelter.x) < 46 && y > groundY(x) - 80 && y < groundY(x) + 12)
+        return { kind: "structure", ref: { form: "shelter", x: lifeShelter.x } };
+      if (mp) {
+        const civ = civForPlanet(mp.id);
+        if (civ && civ.infra && civ.infra[mp.id]) {
+          const infra = civ.infra[mp.id], ww = macroWorldW();
+          for (const kind of ["solar", "geo", "fusion"]) {
+            const count = infra[kind] || 0;
+            for (let i = 0; i < count; i++) {
+              const ix = (0.08 + 0.84 * hash01(mp.id + ":ind:" + kind + ":" + i)) * ww;
+              if (Math.abs(x - ix) < 16 && y > groundY(ix) - 30 && y < groundY(ix) + 8)
+                return { kind: "structure", ref: { form: "industry", kind, count, x: ix } };
+            }
+          }
+        }
+        if (mp.ruined) {
+          const ww = macroWorldW();
+          for (let i = 0; i < 4; i++) {
+            const rx = (0.15 + 0.7 * hash01(mp.id + ":ruins:" + i)) * ww;
+            if (Math.abs(x - rx) < 14 && y > groundY(rx) - 34 && y < groundY(rx) + 8)
+              return { kind: "structure", ref: { form: "ruins", x: rx } };
+          }
+        }
+      }
+      // Deposits (v43): a press at or under the surface line
+      // where strata have settled selects the seam itself.
+      if (y >= groundY(x) - 6) {
+        const layers = depositLayersAt(x);
+        if (layers.length) return { kind: "deposit", ref: { x, idx: depositIndexAt(x), layers } };
+      }
+      return null;
     }
   }
   return null;
@@ -24334,100 +24617,456 @@ function needBar(label, v) {
   const n = Math.max(0, Math.min(100, Math.round(v || 0)));
   return "<div class='sg-l'>" + label + "</div><div class='sg-v'>" + n + "</div>";
 }
+/* ----- Gamified selection cards (v43). The rule: anything
+   selectable in the Sandbox that carries a description or data
+   shows it in the Info widget as a formatted card: title, kind
+   line, a short description, numeric properties on METERS scaled
+   to their true ranges, qualities as TIER CHIPS in the game
+   palette, standout traits carrying a diamond mark, and a
+   plain-language VERDICT computed from the live population beside
+   the raw figures. The raw exact values stay on the card in the
+   small-print grid; the gamified layer frames the data, it never
+   replaces it. Every name that arrives from the world (species,
+   designs, worlds, banners, isolations) is escaped. ----- */
+function cardMeter(label, value, min, max, raw) {
+  const v = Number(value) || 0, lo = Number(min) || 0, hi = Number(max) || 1;
+  const pct = Math.max(0, Math.min(100, ((v - lo) / (hi - lo || 1)) * 100));
+  return "<div class='meter-row'><span class='meter-l'>" + label + "</span>" +
+    "<span class='meter'><span class='meter-fill' style='width:" + pct.toFixed(1) + "%'></span></span>" +
+    "<span class='meter-v'>" + (raw != null ? raw : Math.round(v)) + "</span></div>";
+}
+function cardChips(list) {
+  if (!list || !list.length) return "";
+  return "<div class='chip-row'>" + list.map(c =>
+    "<span class='tier-chip t" + (c.tier || 0) + (c.trait ? " trait" : "") + "'>" + c.text + "</span>").join("") + "</div>";
+}
+function cardVerdict(text) { return text ? "<div class='card-verdict'>&#9670; " + text + "</div>" : ""; }
+function cardShell(o) {
+  return "<div class='card-head'>" + (o.glyph ? "<span class='card-glyph'>" + o.glyph + "</span>" : "") + o.title + "</div>" +
+    (o.kind ? "<div class='card-kind'>" + o.kind + "</div>" : "") +
+    (o.desc ? "<div class='card-sub'>" + o.desc + "</div>" : "") +
+    (o.meters || "") + (o.chips ? cardChips(o.chips) : "") +
+    (o.verdict ? cardVerdict(o.verdict) : "") +
+    (o.raw ? "<div class='card-raw'><div class='stat-grid'>" + o.raw + "</div></div>" : "") +
+    (o.extra || "");
+}
+/* A value's standing among its live population, in words: the
+   top quarter earns the high phrase, the bottom quarter the low
+   one, and everything between the middle one. */
+function relVerdict(v, values, low, mid, high) {
+  const vs = (values || []).filter(x => isFinite(x));
+  if (vs.length < 2 || !isFinite(v)) return mid;
+  let below = 0;
+  for (const x of vs) if (x < v) below++;
+  const f = below / vs.length;
+  return f >= 0.75 ? high : f <= 0.25 ? low : mid;
+}
 const SELECTION_CARDS = {
   qpiece(sel) {
     const q = sel.ref, def = q.kind === "product" ? QPRODUCTS[q.type] : QCOMPONENTS[q.type];
     const speed = Math.hypot(q.vx || 0, q.vy || 0);
-    return "<div class='card-head'>" + (def ? def.name : q.type) + "</div>" +
-      "<div class='stat-grid'>" + statPair("Charge", QCHARGE_TXT[q.type] || "0") + statPair("Mass", def ? def.mass : "?") +
-      statPair("State", q.kind === "product" ? "Bound product" : "Free component") + statPair("Speed", speed.toFixed(1)) + "</div>";
+    const charge = QCHARGE_TXT[q.type] || "0";
+    return cardShell({
+      glyph: "&#9672;", title: escHTML(def ? def.name : q.type),
+      kind: q.kind === "product" ? "Quantum product" : "Quantum component",
+      desc: "A piece of the quantum foam, the smallest thing there is. Bind quarks through a gluon and matter begins.",
+      meters: cardMeter("Speed", speed, 0, 6, speed.toFixed(1)),
+      chips: [{ text: "Charge " + charge, tier: charge === "0" ? 0 : charge.charAt(0) === "-" ? 1 : 2 },
+              { text: q.kind === "product" ? "Bound product" : "Free component", tier: q.kind === "product" ? 2 : 0 }],
+      verdict: relVerdict(speed, qparts.map(o => Math.hypot(o.vx || 0, o.vy || 0)),
+        "Nearly still among the foam", "Drifting with the field", "Among the fastest pieces in this field"),
+      raw: statPair("Charge", charge) + statPair("Mass", def ? def.mass : "?") +
+        statPair("State", q.kind === "product" ? "Bound product" : "Free component") + statPair("Speed", speed.toFixed(1))
+    });
   },
   particle(sel) {
     const p = sel.ref, t = TYPES[p.type] || {};
-    return "<div class='card-head'>" + (t.label || p.type) + "</div>" +
-      "<div class='stat-grid'>" + statPair("Charge", p.charge != null ? p.charge : (t.charge != null ? t.charge : "?")) +
-      statPair("Mass", t.mass != null ? t.mass : "?") + statPair("Energy", p.energy != null ? Math.round(p.energy) : "?") +
-      statPair("Speed", Math.hypot(p.vx || 0, p.vy || 0).toFixed(1)) + "</div>";
+    const speed = Math.hypot(p.vx || 0, p.vy || 0);
+    const charge = p.charge != null ? p.charge : (t.charge != null ? t.charge : "?");
+    return cardShell({
+      glyph: "&#9679;", title: escHTML(t.label || p.type),
+      kind: "Free matter - Atomic field",
+      desc: "Loose matter of the Atomic field: it drifts, collides, and falls into holes. What a hole captures, it keeps.",
+      meters: cardMeter("Speed", speed, 0, 6, speed.toFixed(1)) +
+        cardMeter("Energy", p.energy || 0, 0, 100, p.energy != null ? Math.round(p.energy) : "?"),
+      chips: [{ text: charge === "?" ? "Charge unknown" : Number(charge) > 0 ? "Positive" : Number(charge) < 0 ? "Negative" : "Neutral",
+                tier: Number(charge) > 0 ? 2 : Number(charge) < 0 ? 1 : 0 },
+              { text: "Free matter", tier: 0 }],
+      verdict: relVerdict(p.energy || 0, particles.map(o => o.energy || 0),
+        "Colder than most matter in this field", "About as warm as the field around it", "Hotter than most matter in this field"),
+      raw: statPair("Charge", charge) + statPair("Mass", t.mass != null ? t.mass : "?") +
+        statPair("Energy", p.energy != null ? Math.round(p.energy) : "?") + statPair("Speed", speed.toFixed(1))
+    });
   },
   blackhole(sel) {
     const h = sel.ref;
     const cap = h.captured || {};
+    const capCount = Object.keys(cap).reduce((s, k) => s + (cap[k] || 0), 0);
     const rows = Object.keys(cap).filter(k => cap[k] > 0).map(k => "<div class='ms'>Captured " + (TYPES[k] ? TYPES[k].label : k) + ": " + cap[k] + "</div>").join("");
-    return "<div class='card-head'>Black Hole</div>" +
-      "<div class='stat-grid'>" + statPair("Mass", Math.round(h.mass || 0)) + statPair("Radius", Math.round(h.r || 0)) + "</div>" + rows;
+    return cardShell({
+      glyph: "&#9673;", title: "Black Hole",
+      kind: "Gravity well - Atomic field",
+      desc: "A knot of captured mass. What falls in, stays in.",
+      meters: cardMeter("Mass", h.mass || 0, 0, 500, Math.round(h.mass || 0)),
+      chips: [{ text: "Event horizon", tier: 3, trait: true }, { text: "Captured " + capCount, tier: capCount > 0 ? 2 : 0 }],
+      verdict: relVerdict(h.mass || 0, holes.map(o => o.mass || 0),
+        "A young, light well", "A middling well", "The heaviest hunger in this field"),
+      raw: statPair("Mass", Math.round(h.mass || 0)) + statPair("Radius", Math.round(h.r || 0)),
+      extra: rows
+    });
   },
   atom(sel) {
     const a = sel.ref, def = ATOMS[a.elem] || {};
     const partners = bonds.filter(b => b.a === a || b.b === a).map(b => { const o = b.a === a ? b.b : b.a; return (ATOMS[o.elem] || {}).sym || o.elem; });
     const atomicNo = { H: 1, C: 6, N: 7, O: 8, Na: 11, Cl: 17 }[a.elem];
-    return "<div class='card-head'>" + (def.name || a.elem) + " (" + (def.sym || a.elem) + ")</div>" +
-      "<div class='stat-grid'>" + statPair("Number", atomicNo != null ? atomicNo : "?") + statPair("Mass", def.mass != null ? def.mass : "?") +
-      statPair("Bonds", partners.length) + statPair("Partners", partners.join(", ") || "none") + "</div>";
+    return cardShell({
+      glyph: "&#9675;", title: escHTML((def.name || a.elem) + " (" + (def.sym || a.elem) + ")"),
+      kind: "Atom - Molecular field",
+      desc: "One atom, the Molecular field's coin. Drift it slowly into a partner and a bond can hold.",
+      meters: cardMeter("Bonds", partners.length, 0, 4, partners.length),
+      chips: [{ text: "Element " + (def.sym || a.elem), tier: 1 },
+              { text: partners.length ? "Bonded" : "Unbonded", tier: partners.length ? 2 : 0 }],
+      verdict: relVerdict(partners.length, atoms.map(o => bonds.filter(b => b.a === o || b.b === o).length),
+        "Alone in the field, bonded to nothing", "Bonded like most atoms here", "Well connected: more bonds than most atoms here"),
+      raw: statPair("Number", atomicNo != null ? atomicNo : "?") + statPair("Mass", def.mass != null ? def.mass : "?") +
+        statPair("Bonds", partners.length) + statPair("Partners", partners.join(", ") || "none")
+    });
   },
   molecule(sel) {
     const m = sel.ref;
     const inside = bonds.filter(b => m.ids.includes(b.a.id) && m.ids.includes(b.b.id)).length;
-    return "<div class='card-head'>" + (m.name || m.formula) + "</div>" +
-      "<div class='stat-grid'>" + statPair("Formula", m.formula) + statPair("Atoms", m.ids.length) +
-      statPair("Bonds", inside) + statPair("Stability", m.ids.length >= 2 ? "Holding" : "Loose") + "</div>";
+    const all = typeof detectMolecules === "function" ? detectMolecules(atoms, bonds) : [];
+    return cardShell({
+      glyph: "&#9670;", title: escHTML(m.name || m.formula),
+      kind: "Molecule - Molecular field",
+      desc: "Atoms holding together: matter with a memory of its shape.",
+      meters: cardMeter("Atoms", m.ids.length, 1, 12, m.ids.length) + cardMeter("Bonds", inside, 0, 12, inside),
+      chips: [{ text: m.formula, tier: 1 }, { text: m.ids.length >= 2 ? "Holding" : "Loose", tier: m.ids.length >= 2 ? 2 : 0 }],
+      verdict: relVerdict(m.ids.length, all.map(o => o.ids.length),
+        "One of the smallest structures in this field", "A middling structure for this field", "One of the larger structures in this field"),
+      raw: statPair("Formula", m.formula) + statPair("Atoms", m.ids.length) +
+        statPair("Bonds", inside) + statPair("Stability", m.ids.length >= 2 ? "Holding" : "Loose")
+    });
   },
   cell(sel) {
     const c = sel.ref;
     const orgs = ORGANELLES.filter(o => (c.org && c.org[o.id]) > 0).map(o => o.name + " x" + c.org[o.id]).join(", ") || "none";
-    return "<div class='card-head'>Cell - " + cellDiet(c) + "</div>" +
-      "<div class='stat-grid'>" + needBar("Energy", c.energy) + needBar("Health", c.health) +
-      statPair("Mass", Math.round(c.mass)) + statPair("Colony", c.colony ? c.colony + " bound" : "solitary") +
-      statPair("Lineage", c.lineage || "founder") + statPair("Age", Math.round((c.age || 0) / 60) + "s") + "</div>" +
-      "<div class='ms'>Organelles: " + orgs + "</div>";
+    const diet = cellDiet(c);
+    const store = typeof cellStorageCap === "function" ? cellStorageCap(c) : 0;
+    const chips = [{ text: diet, tier: diet === "carnivore" ? 3 : diet === "omnivore" ? 2 : 1 },
+      { text: c.links && c.links.length ? "Chained" : c.colony ? "Colony bound" : "Solitary", tier: (c.links && c.links.length) || c.colony ? 2 : 0 }];
+    if (c.infected) chips.push({ text: "Infected", tier: 3, trait: true });
+    if (c.immune) chips.push({ text: "Immune", tier: 2, trait: true });
+    return cardShell({
+      glyph: "&#9673;", title: "Cell",
+      kind: "Living cell - " + diet,
+      desc: "A living cell of the medium: membrane, organelles, and appetite, swimming the currents for its next meal.",
+      meters: cardMeter("Energy", c.energy + store, 0, 100 + store, Math.round(c.energy)) +
+        cardMeter("Health", c.health, 0, 100, Math.round(c.health)) +
+        cardMeter("Mass", c.mass, 0, CELL_RULES.divideMass, Math.round(c.mass)),
+      chips,
+      verdict: relVerdict(c.mass, cells.map(o => o.mass),
+        "A small cell, easily overlooked in this medium", "A middling cell of this medium", "A giant of this medium"),
+      raw: statPair("Energy", Math.round(c.energy)) + statPair("Health", Math.round(c.health)) +
+        statPair("Mass", Math.round(c.mass)) + statPair("Colony", c.colony ? c.colony + " bound" : "solitary") +
+        statPair("Lineage", c.lineage || "founder") + statPair("Age", Math.round((c.age || 0) / 60) + "s"),
+      extra: "<div class='ms'>Organelles: " + orgs + "</div>"
+    });
+  },
+  bacterium(sel) {
+    const b = sel.ref;
+    const descs = {
+      photosynthetic: "It makes food from light and sheds plant motes, gardening the medium around it.",
+      toxic: "It poisons its neighbors: cells that drift into it sicken.",
+      inert: "A quiet drifter of the medium, eating little and troubling no one."
+    };
+    return cardShell({
+      glyph: "&#8801;", title: b.form === "coccus" ? "Round bacterium" : "Rod bacterium",
+      kind: "Bacterium - Living medium",
+      desc: descs[b.trait] || descs.inert,
+      meters: cardMeter("Mass", b.mass, 0, CELL_RULES.bactDivideMass, Math.round(b.mass)),
+      chips: [{ text: b.trait, tier: b.trait === "toxic" ? 3 : b.trait === "photosynthetic" ? 2 : 0, trait: b.trait !== "inert" },
+              { text: b.form === "coccus" ? "Coccus form" : "Rod form", tier: 1 }],
+      verdict: b.mass >= CELL_RULES.bactDivideMass * 0.8
+        ? "Nearly ready to divide: among the largest of its kind"
+        : relVerdict(b.mass, cellBacteria.map(o => o.mass), "A small one of its kind", "A middling one of its kind", "Among the largest of its kind"),
+      raw: statPair("Trait", b.trait) + statPair("Form", b.form) + statPair("Mass", Math.round(b.mass)) +
+        statPair("Age", Math.round((b.age || 0) / 60) + "s")
+    });
+  },
+  virus(sel) {
+    const v = sel.ref;
+    const left = Math.max(0, (v.life || 0) - (v.age || 0));
+    const frac = v.life ? left / v.life : 0;
+    return cardShell({
+      glyph: "&#10038;", title: "Virus mote",
+      kind: "Virus - Living medium",
+      desc: "Not alive: a spiked mote that lives only inside a cell. It drifts until it touches one, and then the incubation begins.",
+      meters: cardMeter("Life left", frac * 100, 0, 100, Math.round(left / 60) + "s"),
+      chips: [{ text: "Not alive", tier: 3, trait: true }, { text: "Cell hunter", tier: 1 }],
+      verdict: frac < 0.25 ? "Nearly spent: it must find a cell soon or fade" :
+        frac > 0.75 ? "Fresh from a lysed cell, at full strength" : "Mid hunt, drifting for a host",
+      raw: statPair("Age", Math.round((v.age || 0) / 60) + "s") + statPair("Lifespan", Math.round((v.life || 0) / 60) + "s")
+    });
   },
   creature(sel) { return creatureCardHTML(sel.ref, false); },
   sentient(sel) { return creatureCardHTML(sel.ref, true); },
   plant(sel) {
     const t = sel.ref;
     const niche = t.kind && t.kind !== "tree" ? (PLANT_NICHE_BY_ID[t.kind] || null) : null;
-    return "<div class='card-head'>" + (niche ? niche.name : "Tree") + "</div>" +
-      "<div class='stat-grid'>" + statPair("Stage", ["Seedling", "Sapling", "Mature"][t.stage] || t.stage) +
-      statPair("Growth", Math.round((t.growth || 0) * 100) + "%") + statPair("Leaves", Math.round(t.leaves || 0)) +
-      statPair("Species", t.speciesId || "unnamed") + "</div>";
+    const stageName = ["Seedling", "Sapling", "Mature"][t.stage] || String(t.stage);
+    return cardShell({
+      glyph: "&#10047;", title: escHTML(niche ? niche.name : "Tree"),
+      kind: "Vegetation - Surface",
+      desc: "Rooted life, grown from a seed under this world's sky. It feeds the herbivores and shelters the small.",
+      meters: cardMeter("Growth", (t.growth || 0) * 100, 0, 100, Math.round((t.growth || 0) * 100) + "%"),
+      chips: [{ text: stageName, tier: t.stage >= 2 ? 2 : t.stage === 1 ? 1 : 0 },
+              { text: escHTML(t.speciesId || "unnamed"), tier: 0 }],
+      verdict: (t.growth || 0) >= 0.95 ? "Fully grown: a pillar of this surface" :
+        (t.growth || 0) >= 0.45 ? "Half grown and reaching" : "A young shoot, just begun",
+      raw: statPair("Stage", stageName) + statPair("Growth", Math.round((t.growth || 0) * 100) + "%") +
+        statPair("Leaves", Math.round(t.leaves || 0)) + statPair("Species", escHTML(t.speciesId || "unnamed"))
+    });
   },
   body(sel) {
     const b = sel.ref, m = MATERIALS[b.mat] || {};
-    return "<div class='card-head'>" + (m.name || b.mat) + "</div>" +
-      "<div class='stat-grid'>" + statPair("Form", FORM_LABELS[b.form] || b.form) + statPair("Mass", Math.round(b.mass || 0)) +
-      statPair("Temperature", b.temp != null ? Math.round(b.temp) + " C" : "?") + statPair("State", b.frozen ? "Frozen" : (b.hot ? "Hot" : "Settled")) + "</div>";
+    return cardShell({
+      glyph: "&#9632;", title: escHTML(m.name || b.mat),
+      kind: "Loose matter - Surface",
+      desc: "A body of loose matter on the surface, answering to gravity, heat, and time.",
+      meters: cardMeter("Temperature", b.temp != null ? b.temp : 0, -30, 300, b.temp != null ? Math.round(b.temp) + " C" : "?"),
+      chips: [{ text: FORM_LABELS[b.form] || b.form, tier: 1 },
+              { text: b.frozen ? "Frozen" : b.hot ? "Hot" : "Settled", tier: b.hot ? 3 : b.frozen ? 1 : 0 }],
+      verdict: relVerdict(b.temp || 0, bodies.filter(o => o.form !== "soil" && o.form !== "pool").map(o => o.temp || 0),
+        "Colder than most matter on this world", "About the temperature of this world", "Hotter than most matter on this world"),
+      raw: statPair("Form", FORM_LABELS[b.form] || b.form) + statPair("Mass", Math.round(b.mass || 0)) +
+        statPair("Temperature", b.temp != null ? Math.round(b.temp) + " C" : "?") + statPair("State", b.frozen ? "Frozen" : (b.hot ? "Hot" : "Settled"))
+    });
   },
   ship(sel) {
     const s = sel.ref;
     const civ = civs.find(c => c.id === s.civId);
     const dName = s.factoryDesignId && civ && civ.factory ? ((civ.factory.designs.find(d => d.id === s.factoryDesignId) || {}).name || s.cls)
       : (civ && civ.designs && civ.designs.classes[s.cls] ? civ.designs.classes[s.cls].name : s.cls);
-    return "<div class='card-head'>" + dName + "</div>" +
-      "<div class='card-sub'>" + (civ ? civ.name : "Unknown banner") + " - " + (s.mission || s.cls) + "</div>" +
-      "<div class='stat-grid'>" + statPair("Route", worldName(s.fromId) + " to " + worldName(s.toId)) +
-      statPair("Durability", Math.round(s.durabilityNow != null ? s.durabilityNow : s.durability) + " / " + Math.round(s.durability || 0)) +
-      statPair("Speed", s.speed) + statPair("Cargo", s.cargo != null ? s.cargo : "none") + "</div>";
+    const dur = s.durabilityNow != null ? s.durabilityNow : s.durability;
+    const ratio = s.durability ? dur / s.durability : 1;
+    const kindDef = SHIP_KINDS[s.factoryKind || s.cls] || SHIP_KINDS[s.cls];
+    return cardShell({
+      glyph: "&#9650;", title: escHTML(dName),
+      kind: "Starship - " + (kindDef ? kindDef.name : s.cls),
+      desc: "A hull in flight between worlds, flying its banner's business.",
+      meters: cardMeter("Durability", ratio * 100, 0, 100, Math.round(dur) + " / " + Math.round(s.durability || 0)),
+      chips: [{ text: escHTML(civ ? civ.name : "Unknown banner"), tier: 1 },
+              { text: s.mission || s.cls, tier: 2 }],
+      verdict: ratio >= 0.9 ? "Hull sound: barely a scratch on her" : ratio >= 0.5 ? "Worn, but flying true" : "Flying on a prayer: her hull is nearly spent",
+      raw: statPair("Route", worldName(s.fromId) + " to " + worldName(s.toId)) +
+        statPair("Durability", Math.round(dur) + " / " + Math.round(s.durability || 0)) +
+        statPair("Speed", s.speed) + statPair("Cargo", s.cargo != null ? s.cargo : "none")
+    });
   },
   benchpart(sel) {
     const p = sel.ref, item = WORKSHOP_ITEMS[p.itemId] || {};
-    return "<div class='card-head'>" + (item.name || p.itemId) + "</div>" +
-      "<div class='stat-grid'>" + statPair("Material", item.material || "?") + statPair("Mass", item.mass != null ? item.mass : "?") +
-      statPair("Position", Math.round(p.x) + ", " + Math.round(p.y)) + statPair("Rotation", Math.round((p.rot || 0) * 57.3) + " deg") + "</div>";
+    return cardShell({
+      glyph: "&#9874;", title: escHTML(item.name || p.itemId),
+      kind: "Workshop part - The Bench",
+      desc: "A part on the bench, waiting to be fitted, wired, or fired.",
+      chips: [{ text: item.material || "unknown stock", tier: 1 }],
+      verdict: wsSession ? "One of " + wsSession.parts.length + " parts on this bench" : "A part without a bench",
+      raw: statPair("Material", item.material || "?") + statPair("Mass", item.mass != null ? item.mass : "?") +
+        statPair("Position", Math.round(p.x) + ", " + Math.round(p.y)) + statPair("Rotation", Math.round((p.rot || 0) * 57.3) + " deg")
+    });
   },
   lastcollision(sel) {
     const h = sel.ref || {};
-    return "<div class='card-head'>Last Collision</div>" +
-      "<div class='ms'>" + (h.aName || "?") + " met " + (h.bName || "?") + ": " + (h.result || "no record") + "</div>";
+    return cardShell({
+      glyph: "&#10022;", title: "Last Collision",
+      kind: "Accelerator record - The Ring",
+      desc: "The ring's last meeting, kept on the record.",
+      chips: [{ text: "On record", tier: 1 }],
+      verdict: "The ring remembers this one",
+      extra: "<div class='ms'>" + escHTML(h.aName || "?") + " met " + escHTML(h.bName || "?") + ": " + escHTML(h.result || "no record") + "</div>"
+    });
+  },
+  planet(sel) { return planetCardHTML(sel.ref, false); },
+  moon(sel) { return planetCardHTML(sel.ref, true); },
+  star(sel) {
+    const chips = [];
+    if (dyson.active) chips.push({ text: "Dyson swarm", tier: 3, trait: true });
+    if (dyson.active && dyson.contested) chips.push({ text: "Contested sphere", tier: 3, trait: true });
+    chips.push({ text: planets.length + (planets.length === 1 ? " world" : " worlds") + " in orbit", tier: 1 });
+    return cardShell({
+      glyph: "&#9728;", title: "Local Star",
+      kind: "Star - System heart",
+      desc: "The system's heart: every orbit and every warm surface answers to its light.",
+      meters: cardMeter("Sol output", solValue, 0, 200, Math.round(solValue)) +
+        (dyson.active ? cardMeter("Swarm", dyson.progress, 0, 100, Math.round(dyson.progress) + "%") : ""),
+      chips,
+      verdict: dyson.active ? "A swarm is drinking its light" : "Burning free, claimed by no one yet",
+      raw: statPair("Sol", Math.round(solValue)) + statPair("Worlds", planets.length) + statPair("Moons", moons.length)
+    });
+  },
+  comet(sel) {
+    const c = sel.ref;
+    const target = findWorld(c.targetId);
+    const tp = target ? planetOrbitPos(target, W, H, false) : null;
+    const dist = tp ? Math.hypot(tp.ux - c.ux, tp.uy - c.uy) : 0;
+    const speed = Math.hypot(c.vx || 0, c.vy || 0);
+    return cardShell({
+      glyph: "&#9732;", title: "Comet",
+      kind: "Phenomenon - Interstellar",
+      desc: "A wanderer of ice and stone on a collision appointment" + (target ? " with " + escHTML(target.name) : "") + ".",
+      meters: cardMeter("Speed", speed, 0, 1, speed.toFixed(2)),
+      chips: [{ text: "Inbound", tier: 3, trait: true },
+              { text: "Bound for " + escHTML(target ? target.name : "a lost world"), tier: 1 }],
+      verdict: c.deflected ? "Deflected: this one will not land" :
+        dist < 200 ? "Impact is close now" : dist < 600 ? "On its way in through the dark" : "Still far out in the dark",
+      raw: statPair("Target", escHTML(target ? target.name : "?")) + statPair("Distance", Math.round(dist)) +
+        statPair("Speed", speed.toFixed(2))
+    });
+  },
+  anomaly(sel) {
+    const a = sel.ref;
+    return cardShell({
+      glyph: "&#8767;", title: (a.kind === "magnetic" ? "Magnetic" : "Electrostatic") + " anomaly",
+      kind: "Phenomenon - Standing disturbance",
+      desc: "A standing disturbance in space. Ships scrub it for charge and parts; left alone, it wears the ships that pass.",
+      meters: cardMeter("Integrity", a.integrity, 0, 100, Math.round(a.integrity) + "%") +
+        cardMeter("Strength", a.strength || 0, 0, 1.2, (a.strength || 0).toFixed(1)),
+      chips: [{ text: a.kind, tier: 2 }, { text: "Standing charge", tier: 1, trait: true }],
+      verdict: a.integrity > 66 ? "Nearly whole: it will trouble many more passes" :
+        a.integrity > 33 ? "Wearing down under the scrubbing" : "Almost spent: a few more passes and it is gone",
+      raw: statPair("Integrity", Math.round(a.integrity) + "%") + statPair("Strength", (a.strength || 0).toFixed(1)) +
+        statPair("Radius", Math.round(a.r || 0))
+    });
+  },
+  isolation(sel) {
+    const iso = sel.ref;
+    const here = isoByView[sel.view] || [];
+    return cardShell({
+      glyph: "&#8414;", title: escHTML(iso.name || "Isolation"),
+      kind: "Isolation - " + (ZOOM_LABELS[sel.view] || sel.view),
+      desc: iso.mode === "calibrated"
+        ? "A border you drew, calibrated to hold one exact state of the world inside it."
+        : "A border you drew. Inside it, the field and the matter answer to the channels you set.",
+      meters: cardMeter("Size", iso.size, ISO_RULES.minSize, ISO_RULES.maxSize, Math.round(iso.size)),
+      chips: [{ text: iso.shape, tier: 1 }, { text: iso.mode, tier: 2 }],
+      verdict: relVerdict(iso.size, here.map(o => o.size), "The smallest border in this view", "A middling border for this view", "The largest border in this view"),
+      raw: statPair("Shape", iso.shape) + statPair("Size", Math.round(iso.size)) +
+        statPair("Mode", iso.mode) + statPair("Position", Math.round(iso.x) + ", " + Math.round(iso.y))
+    });
+  },
+  deposit(sel) {
+    const d = sel.ref;
+    const layers = d.layers || [];
+    const total = layers.reduce((s, l) => s + (l.depth || 0), 0);
+    const top = layers[layers.length - 1];
+    const near = [depositLayersAt(d.x - 60), depositLayersAt(d.x + 60)]
+      .map(ls => ls.reduce((s, l) => s + (l.depth || 0), 0));
+    return cardShell({
+      glyph: "&#9776;", title: escHTML(((MATERIALS[top ? top.mat : ""] || {}).name || "Settled") + " deposit"),
+      kind: "Deposit - Buried strata",
+      desc: "Ground that settled out of loose matter and stayed: strata with a memory of what it was.",
+      meters: cardMeter("Depth", total, 0, 40, total.toFixed(1)),
+      chips: layers.slice(-4).map(l => ({ text: (MATERIALS[l.mat] || {}).name || l.mat, tier: 1 })),
+      verdict: relVerdict(total, near, "Thinner than the ground around it", "About as deep as the ground around it", "Deeper than the ground around it"),
+      raw: statPair("Layers", layers.length) + statPair("Total depth", total.toFixed(1)) +
+        statPair("Top layer", top ? ((MATERIALS[top.mat] || {}).name || top.mat) : "none")
+    });
+  },
+  structure(sel) {
+    const s = sel.ref;
+    if (s.form === "industry") {
+      const names = { solar: "Solar Array", geo: "Geothermal Plant", fusion: "Fusion Plant" };
+      return cardShell({
+        glyph: "&#9873;", title: names[s.kind] || "Installation",
+        kind: "Structure - Industry",
+        desc: "Industry of the resident civilization, working the surface under its banner.",
+        chips: [{ text: names[s.kind] || s.kind, tier: 2 }, { text: "x " + (s.count || 1) + " on this world", tier: 1 }],
+        verdict: (s.count || 1) >= 3 ? "A working industrial belt" : "A first foothold of industry",
+        raw: statPair("Kind", names[s.kind] || s.kind) + statPair("Installations", s.count || 1)
+      });
+    }
+    if (s.form === "ruins") {
+      return cardShell({
+        glyph: "&#9963;", title: "Ruins",
+        kind: "Structure - Fallen world",
+        desc: "What a fallen breakaway left behind: columns in the dust, read by every later dawn.",
+        chips: [{ text: "Fallen world", tier: 3, trait: true }],
+        verdict: "The world remembers what stood here",
+        raw: statPair("State", "Ruined") + statPair("World", escHTML(currentMacroPlanet() ? currentMacroPlanet().name : "?"))
+      });
+    }
+    return cardShell({
+      glyph: "&#9962;", title: "Shelter",
+      kind: "Structure - Surface",
+      desc: "A roof raised against the weather: the first thing a dawn builds, and the last thing it gives up.",
+      chips: [{ text: "Shelter", tier: 2, trait: true }],
+      verdict: "Someone here has a roof tonight",
+      raw: statPair("Form", "Shelter") + statPair("World", escHTML(currentMacroPlanet() ? currentMacroPlanet().name : "?"))
+    });
   }
 };
+/* Planet and moon cards (v43): the same gamified frame as every
+   other selectable, rendered into the planet info panel's game
+   card slot as well as the selection registry. */
+function planetCardHTML(p, isMoon) {
+  if (!p) return "";
+  const hab = typeof habitability === "function" ? habitability(p.id) : 0;
+  const parent = isMoon ? planets.find(x => x.id === p.moonOf) : null;
+  const chips = [{ text: hab >= 0.6 ? "Habitable" : hab >= 0.35 ? "Marginal" : "Barren", tier: hab >= 0.6 ? 2 : hab >= 0.35 ? 1 : 0 }];
+  if (p.terraformed) chips.push({ text: "Terraformed", tier: 2, trait: true });
+  if (p.ecosphereLocked) chips.push({ text: "Ecosphere locked", tier: 1 });
+  if (p.ruined) chips.push({ text: "Ruined", tier: 3, trait: true });
+  const propMeter = (label, key) => cardMeter(label, p[key] || 0, 0, 1, Math.round((p[key] || 0) * 100) + "%");
+  return cardShell({
+    glyph: "&#9679;", title: escHTML(p.name),
+    kind: isMoon ? "Moon of " + escHTML(parent ? parent.name : "a lost world") : "Planet - The System",
+    desc: isMoon ? "A moon: too small for a sky of its own, riding its parent's gravity."
+      : "A world of the system, carrying its own weather, water, and chances.",
+    meters: propMeter("Water", "water") + propMeter("Ice", "ice") + propMeter("Atmosphere", "atmosphere") +
+      propMeter("Heat", "heat") + cardMeter("Habitability", hab, 0, 1, Math.round(hab * 100) + "%"),
+    chips,
+    verdict: relVerdict(hab, planets.filter(o => !o.moonOf).map(o => habitability(o.id)),
+      "Among the harshest worlds in this system", "A middling world of this system", "The most welcoming world in this system"),
+    raw: statPair("Water", Math.round((p.water || 0) * 100) + "%") + statPair("Ice", Math.round((p.ice || 0) * 100) + "%") +
+      statPair("Atmosphere", Math.round((p.atmosphere || 0) * 100) + "%") + statPair("Heat", Math.round((p.heat || 0) * 100) + "%")
+  });
+}
+/* The creature card's property list (v43): every property the
+   card meters lives in this one table, read live off the
+   creature. The Creature Generation build's deeper taxonomy
+   (limbs, domains, senses, dimensions) slots in as more rows
+   here without touching the card's shape. */
+const CREATURE_CARD_PROPS = [
+  { id: "food", label: "Food", get: c => c.food, min: 0, max: 100 },
+  { id: "water", label: "Water", get: c => c.water, min: 0, max: 100 },
+  { id: "health", label: "Health", get: c => c.health, min: 0, max: 100 },
+  { id: "energy", label: "Energy", get: c => c.energy, min: 0, max: 100 }
+];
 function creatureCardHTML(c, sentient) {
   const prof = (typeof nicheProfileOf === "function") ? nicheProfileOf(c) : null;
   const name = c.speciesName || (prof && prof.name) || (c.niche ? (NICHE_BY_ID[c.niche] || {}).name : null) || "Creature";
-  let h = "<div class='card-head'>" + name + (sentient ? " - Sentient" : "") + "</div>";
-  if (sentient && c.task) h += "<div class='card-sub'>Task: " + c.task + (c.buildKind ? " - building " + c.buildKind : "") + "</div>";
-  h += "<div class='stat-grid'>" + needBar("Food", c.food) + needBar("Water", c.water) + needBar("Health", c.health) +
-    statPair("State", c.state || "living") + statPair("Niche", c.niche || "none") +
-    statPair("Generation", c.gen != null ? c.gen : "?") + "</div>";
-  return h;
+  const meters = CREATURE_CARD_PROPS.filter(p => p.get(c) != null)
+    .map(p => cardMeter(p.label, p.get(c), p.min, p.max, Math.round(p.get(c)))).join("");
+  const chips = [];
+  if (c.niche) chips.push({ text: (NICHE_BY_ID[c.niche] || {}).name || c.niche, tier: 1 });
+  if (prof && prof.diet) chips.push({ text: prof.diet, tier: prof.diet === "carnivore" ? 3 : prof.diet === "omnivore" ? 2 : 1 });
+  if (sentient) chips.push({ text: "Sentient", tier: 3, trait: true });
+  if (c.state) chips.push({ text: c.state, tier: 0 });
+  return cardShell({
+    glyph: sentient ? "&#9823;" : "&#9822;", title: escHTML(name) + (sentient ? "" : ""),
+    kind: sentient ? "Sentient - The dawn species" : "Creature - Surface",
+    desc: sentient
+      ? "A person of the dawn species: hands, hunger, and the beginnings of a world."
+      : "A living animal of the surface, eating, drinking, and wandering its niche.",
+    meters, chips,
+    verdict: relVerdict(c.r || 0, creatures.map(o => o.r || 0),
+      "A small one of its kind", "About the size of its kind", "A giant of its kind"),
+    raw: statPair("Food", Math.round(c.food || 0)) + statPair("Water", Math.round(c.water || 0)) +
+      statPair("Health", Math.round(c.health || 0)) + statPair("State", c.state || "living") +
+      statPair("Niche", c.niche || "none") + statPair("Generation", c.gen != null ? c.gen : "?"),
+    extra: sentient && c.task ? "<div class='card-sub'>Task: " + escHTML(c.task) + (c.buildKind ? " - building " + escHTML(c.buildKind) : "") + "</div>" : ""
+  });
 }
 
 /* ----- Overview ledgers (HTML, per surface). ----- */
@@ -29915,6 +30554,9 @@ function isoPointerDown(p, e) {
       const iso = list[i];
       if (isoBoundary(iso, p.x, p.y).d <= ISO_RULES.borderReach) {
         isoSelect(iso.id);
+        // An isolation is selectable like everything else that
+        // carries data (v43): its card opens in the Info widget.
+        consoleSelect("isolation", iso);
         drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "iso-picked", lastSpawn: null };
         return true;
       }
@@ -32719,7 +33361,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.41.0-cell1",
+    version: "1.42.0-world1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -32741,5 +33383,16 @@ if (typeof module !== "undefined" && module.exports) {
     minimapFamily, minimapViewportRect, minimapJumpFrac, drawMinimap,
     setMinimapEnabled, minimapEnabledState, setMinimapCollapsed, minimapVisible,
     openSettings, __hwguiProbe
+  });
+}
+
+/* ----- v43: the hybrid scale control, the gamified cards, the
+   unified Cellular border. Test and probe surface. ----- */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = Object.assign(module.exports || {}, {
+    SCALE_SLIDER_MAX, SCALE_CAM_VIEWS, scaleFracFor, scaleFromFrac, scaleGFor, scalePosFor,
+    scaleSliderValue, scaleDetentGate, scaleWalkBand, applyScalePosition, jumpScaleToView,
+    cardMeter, cardChips, cardVerdict, cardShell, relVerdict, planetCardHTML,
+    CREATURE_CARD_PROPS, borderCellPoint, spawnDragAt, depositIndexAt, renderPlanetInfo
   });
 }

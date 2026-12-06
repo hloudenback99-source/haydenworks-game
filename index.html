@@ -141,6 +141,43 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .zoom-labels{display:flex;flex-direction:column-reverse;justify-content:space-between;height:176px;font-size:10px;color:var(--muted)}
 .zoom-labels span{text-align:left;line-height:1}
 .zoom-labels span.on{color:var(--gold);font-weight:700}
+/* Hybrid scale control (v43): detents are tappable ladder stops;
+   a gated detent goes Dark and names its condition on tap. */
+.zoom-labels span.scale-detent{cursor:pointer;padding:2px 0}
+.zoom-labels span.scale-detent:hover{color:var(--ink)}
+.zoom-labels span.scale-detent:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.zoom-labels span.scale-detent.dark{opacity:.42;cursor:not-allowed}
+.zoom-labels span.scale-detent.dark.on{color:var(--gold)}
+#scaleReadout{font-size:11px;color:var(--ink);letter-spacing:.03em;margin-top:6px;max-width:150px}
+/* Parent symbols (v43): white line geometry titles for Hand,
+   Lens, and World; one stroke weight, no fills but the pupil.
+   On the chips the symbol rides out of flow at the left edge,
+   so a chip's box is exactly the box it had before the symbol
+   arrived (the adjacency measurements depend on it). */
+#clusterWorld .cluster-glyph,#clusterLens .cluster-glyph,#clusterHand .cluster-glyph{flex:none}
+.parent-chip{position:relative}
+.chip-sym{position:absolute;left:11px;top:50%;transform:translateY(-50%)}
+.parent-chip.has-sym{padding-left:33px}
+/* Gamified selection cards (v43). */
+.card-glyph{margin-right:7px;color:var(--gold)}
+.card-kind{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold);margin-bottom:3px}
+.meter-row{display:flex;align-items:center;gap:8px;font-size:12px;margin:3px 0}
+.meter-l{flex:0 0 74px;color:var(--muted)}
+.meter{flex:1;height:7px;background:rgba(255,255,255,.10);border-radius:99px;overflow:hidden}
+.meter-fill{display:block;height:100%;background:linear-gradient(90deg,#3f9be0,var(--gold));border-radius:99px}
+.meter-v{flex:0 0 auto;font-weight:600;color:var(--ink);min-width:34px;text-align:right}
+.chip-row{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 2px}
+.tier-chip{font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted);background:rgba(255,255,255,.04)}
+.tier-chip.t1{color:#9fd8ff;border-color:rgba(159,216,255,.45)}
+.tier-chip.t2{color:var(--gold);border-color:rgba(240,199,106,.55)}
+.tier-chip.t3{color:#ff9d7a;border-color:rgba(255,157,122,.6)}
+.tier-chip.trait{font-weight:700}
+.tier-chip.trait::before{content:"\25C6  ";color:var(--gold)}
+.card-verdict{font-size:12.5px;color:var(--ink);margin:6px 0 2px;font-style:italic}
+.card-raw{opacity:.82}
+.card-raw .stat-grid{font-size:12px}
+#planetGameCard{margin:6px 0}
+#planetGameCard:empty{display:none}
 .cam-btns{display:flex;gap:6px;align-items:center}
 .cam-btns button{padding:6px 12px;font-weight:700}
 #planetInfo{display:flex;gap:14px;align-items:center;margin-top:6px;font-size:13px;color:var(--muted);flex-wrap:wrap}
@@ -885,19 +922,20 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       </div>
     </div>
     <div class="dock dock-world">
-      <button class="parent-chip" id="parentWorld" type="button" data-gui="chip"><span class="chip-main">World</span><span class="chip-sub" id="chipWorldSub"></span></button>
+      <button class="parent-chip has-sym" id="parentWorld" type="button" data-gui="chip"><svg class="chip-sym" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7"><circle cx="12" cy="12" r="5.5"/><ellipse cx="12" cy="12" rx="10" ry="3.4" transform="rotate(-18 12 12)"/></svg><span class="chip-main">World</span><span class="chip-sub" id="chipWorldSub"></span></button>
       <div class="cluster" id="clusterWorld" data-gui="cluster">
-        <div class="cluster-head"><svg class="cluster-glyph" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="12" cy="12" rx="10" ry="3.4" fill="none" stroke="currentColor" stroke-width="1.6" transform="rotate(-18 12 12)"/></svg><span class="cluster-title">World</span><button class="pin-btn" id="pinWorld" type="button">Pin</button></div>
+        <div class="cluster-head" title="World" aria-label="World"><svg class="cluster-glyph" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7"><circle cx="12" cy="12" r="5.5"/><ellipse cx="12" cy="12" rx="10" ry="3.4" transform="rotate(-18 12 12)"/></svg><span class="cluster-title visually-hidden">World</span><button class="pin-btn" id="pinWorld" type="button">Pin</button></div>
 <div class="strip-group" id="stripWorld"><span class="strip-cap">WORLD</span>
-    <div class="grp" id="grpView"><label for="viewSel">View</label>
-      <select id="viewSel">
+    <div class="grp" id="grpView" style="display:none" aria-hidden="true"><label for="viewSel">View</label>
+      <select id="viewSel" tabindex="-1">
         <option value="particle">Atomic</option>
         <option value="molecular">Molecular</option>
         <option value="macro">Macro</option>
       </select></div>
     <div id="zoomBar">
       <span class="zoom-cap">SCALE</span>
-      <div class="ladder-mid"><input type="range" id="zoomSlider" min="0" max="5" step="1" value="1" orient="vertical" aria-label="Scale ladder"><div class="zoom-labels" id="zoomLabels"><span>Quantum</span><span>Atomic</span><span>Molecular</span><span>Cellular</span><span>Macro</span><span>Planetary</span></div></div>
+      <div class="ladder-mid"><input type="range" id="zoomSlider" min="0" max="600" step="1" value="161" orient="vertical" aria-label="Scale: view ladder and camera zoom in one control"><div class="zoom-labels" id="zoomLabels"><span class="scale-detent" data-scale-view="quantum" role="button" tabindex="0">Quantum</span><span class="scale-detent" data-scale-view="particle" role="button" tabindex="0">Atomic</span><span class="scale-detent" data-scale-view="molecular" role="button" tabindex="0">Molecular</span><span class="scale-detent" data-scale-view="cellular" role="button" tabindex="0">Cellular</span><span class="scale-detent" data-scale-view="macro" role="button" tabindex="0">Macro</span><span class="scale-detent" data-scale-view="planetary" role="button" tabindex="0">Planetary</span></div></div>
+      <div id="scaleReadout" aria-live="polite">Atomic · 100%</div>
     </div>
 <div class="grp" id="grpPlanet" style="display:none"><label for="macroPlanetSel">Planet</label><select id="macroPlanetSel"></select></div>
     <div class="grp" id="grpGravity"><label>Gravity <span id="gVal"></span></label><input type="range" id="gravity" min="0" max="2" step="0.05" value="0.6"></div>
@@ -910,9 +948,9 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       </div>
     </div>
     <div class="dock dock-lens">
-      <button class="parent-chip" id="parentLens" type="button" data-gui="chip">Lens</button>
+      <button class="parent-chip has-sym" id="parentLens" type="button" data-gui="chip"><svg class="chip-sym" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7"><path d="M2.5 12C6 5.8 18 5.8 21.5 12C18 18.2 6 18.2 2.5 12Z"/><circle cx="12" cy="12" r="3.6"/><circle cx="12" cy="12" r="1.1" fill="#ffffff" stroke="none"/></svg><span class="chip-main">Lens</span></button>
       <div class="cluster" id="clusterLens" data-gui="cluster">
-        <div class="cluster-head"><svg class="cluster-glyph" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/></svg><span class="cluster-title">Lens</span><button class="pin-btn" id="pinLens" type="button">Pin</button></div>
+        <div class="cluster-head" title="Lens" aria-label="Lens"><svg class="cluster-glyph" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7"><path d="M2.5 12C6 5.8 18 5.8 21.5 12C18 18.2 6 18.2 2.5 12Z"/><circle cx="12" cy="12" r="3.6"/><circle cx="12" cy="12" r="1.1" fill="#ffffff" stroke="none"/></svg><span class="cluster-title visually-hidden">Lens</span><button class="pin-btn" id="pinLens" type="button">Pin</button></div>
 <div class="strip-group" id="stripLens"><span class="strip-cap">LENS</span>
     <div class="grp" id="densityGrp"><label>Density <span id="densityVal">100%</span></label><input type="range" id="density" min="10" max="100" step="5" value="100" title="Visual focus only. Washed-out particles still simulate, collide, combine, and answer your tools exactly as before; only their rendering fades toward the background."><div style="color:var(--muted);font-size:11px;max-width:150px">Visual focus only.</div></div>
     <div class="grp" id="grpTrails"><label>Trails</label><input type="checkbox" id="trails" checked></div>
@@ -943,6 +981,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <div id="civCard" hidden></div>
         <div id="planetInfo" class="planet-card" hidden>
           <div class="pc-head"><span id="planetInfoText"></span></div>
+          <div id="planetGameCard"></div>
           <div class="pc-eco"><span id="ecoScoreLine"></span><span id="ecoWarnFlag"></span></div>
           <div id="ecoWarnings"></div>
           <div class="pc-actions">
@@ -963,7 +1002,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     </div>
     <button class="parent-chip" id="parentInfo" type="button" data-gui="chip">Info</button>
     <div class="cluster" id="clusterHand" data-gui="cluster">
-      <div class="cluster-head"><svg class="cluster-glyph" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 3l1.9 5.6 5.6 1.4-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z" fill="currentColor"/></svg><span class="cluster-title">Hand</span><button class="pin-btn" id="pinHand" type="button">Pin</button></div>
+      <div class="cluster-head" title="Hand" aria-label="Hand"><svg class="cluster-glyph" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M8.9 0L9.4 5.2C9.7 7.9 10.9 8.9 12.5 8.9C14.1 8.9 15.3 7.9 15.6 5.2L16.1 0M9.6 7L7.8 10.8M10.3 8.3L10.3 15.6M12.2 8.8L12.2 17.2M14.1 8.3L14.1 16.2M15.9 7.6L15.9 13.4"/></svg><span class="cluster-title visually-hidden">Hand</span><button class="pin-btn" id="pinHand" type="button">Pin</button></div>
       <div id="consoleRail"><span id="railLeft"></span><span id="railRight"></span></div>
       <div id="toolReadout" aria-live="off"></div>
 <div class="strip-group" id="stripHand"><span class="strip-cap">HAND</span>
@@ -971,7 +1010,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <div class="current-item"><span class="cg" id="curGlyph">p+</span><span id="curName">Proton</span><button id="bankBtn" type="button">Particle Bank</button></div></div>
     <div class="grp" id="grpTool"><label for="toolSel">Tool</label>
       <select id="toolSel"><option value="brush">Brush</option></select></div>
-    <div class="grp" id="grpBrush"><label>Brush size <span id="bVal"></span></label><input type="range" id="brush" min="4" max="40" step="1" value="14"></div>
+    <div class="grp" id="grpBrush"><label>Brush size <span id="bVal"></span></label><input type="range" id="brush" min="1" max="40" step="1" value="14"></div>
     <div class="grp" id="grpBrushCat"><label for="brushCatSel">Brush kind</label>
       <select id="brushCatSel"><option value="particle">Particle</option><option value="atmos">Atmos</option></select></div>
     <div class="grp" id="grpAtmos" style="display:none"><label for="atmosSel">Atmos brush</label>
@@ -999,7 +1038,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         </div>
       </div>
     </div>
-    <button class="parent-chip" id="parentHand" type="button" data-gui="chip"><span class="chip-main">Hand</span><span class="chip-sub" id="chipHandSub"></span></button>
+    <button class="parent-chip has-sym" id="parentHand" type="button" data-gui="chip"><svg class="chip-sym" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M8.9 0L9.4 5.2C9.7 7.9 10.9 8.9 12.5 8.9C14.1 8.9 15.3 7.9 15.6 5.2L16.1 0M9.6 7L7.8 10.8M10.3 8.3L10.3 15.6M12.2 8.8L12.2 17.2M14.1 8.3L14.1 16.2M15.9 7.6L15.9 13.4"/></svg><span class="chip-main">Hand</span><span class="chip-sub" id="chipHandSub"></span></button>
     <div id="minimapPanel" data-gui="cluster">
       <div class="cluster-head"><svg class="cluster-glyph" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M8 4L3 6v14l5-2 8 2 5-2V4l-5 2-8-2zm0 0v14m8-12v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span class="cluster-title">Mini-map</span><button class="pin-btn" id="pinMinimap" type="button">Pin</button><button id="minimapHideBtn" type="button">Hide</button></div>
       <canvas id="minimapCanvas" width="264" height="146"></canvas>
@@ -1286,7 +1325,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.41.0-cell1",
+    version: "1.42.0-world1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1300,6 +1339,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.41.0-cell1"></script>
+<script src="game.js?v=1.42.0-world1"></script>
 </body>
 </html>
