@@ -905,6 +905,14 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <button id="creationsRefreshBtn" type="button">Refresh creations</button>
         <button id="creationsProfileLinkBtn" type="button" style="margin-left:8px">Copy profile link</button>
       </div>
+      <h3 style="margin:18px 0 4px">Saved Player Asset Bank</h3>
+      <p style="color:var(--muted);font-size:13px;margin:0 0 8px">Everything you have saved on this device: cell designs, creature and plant species, planets, moons, civilizations, and tech. Each asset is stamped with the save it came from, and loads only into a save of the same mode, Story into Story, Freeplay into Freeplay.</p>
+      <div class="row" style="gap:10px;margin:0 0 8px">
+        <div class="grp grow"><label for="assetKindSel">Kind</label><select id="assetKindSel"><option value="all">All kinds</option><option value="cell">Cells</option><option value="creature">Creatures</option><option value="plant">Plants</option><option value="planet">Planets</option><option value="moon">Moons</option><option value="civ">Civilizations</option><option value="tech">Tech</option></select></div>
+        <div class="grp grow"><label for="assetOriginSel">Origin</label><select id="assetOriginSel"><option value="all">All origins</option><option value="story">Story</option><option value="freeplay">Freeplay</option></select></div>
+      </div>
+      <p id="assetBankMsg" style="color:var(--gold);font-size:13px;margin:0 0 8px"></p>
+      <div id="assetBankList"></div>
     </div>
   </div>
   <div id="possTouch" hidden>
@@ -1330,7 +1338,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.43.0-bank1",
+    version: "1.44.0-assets1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1344,6 +1352,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.43.0-bank1"></script>
+<script src="game.js?v=1.44.0-assets1"></script>
 </body>
 </html>

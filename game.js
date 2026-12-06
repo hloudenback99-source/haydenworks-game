@@ -8441,6 +8441,7 @@ function civCardHTML(planetId) {
     (civ.rogue ? " - rogue civilization, broken away" : "") + (civ.drakeComplete ? " - the equation complete" : "") + "</div>";
   h += "<div class='stage-bar'>" + [1, 2, 3, 4, 5].map(i => "<span class='" + (i <= civ.stage ? "on" : "") + "'></span>").join("") + "</div>";
   h += badgeRowHTML(civ);
+  h += "<div class='ms'><button type='button' class='feat-btn' data-bank-civ='" + civ.id + "'>Save civilization to Bank</button></div>";
   h += "<div class='stat-grid'>" +
     statPair("Population", totalPop(civ)) + statPair("Working", Math.round(civ.workingPct) + "%") +
     statPair("Security", Math.round(civ.securityPct) + "%") + statPair("Compliance", Math.round(civ.compliance)) +
@@ -18673,6 +18674,7 @@ function renderBankBlock() {
     const es = bankEntries(tech).filter(e => artifactTag(e.art) === tag);
     h += "<div class='ms'><b>" + tag + "</b>: " + (es.length
       ? es.map(e => e.art.name + " (" + artifactCountedScore(e.art) + (e.art.custom ? ", custom" : "") + ")" +
+          " <button type='button' class='feat-btn' data-bank-art='" + e.key + "'>Save to Bank</button>" +
           (session && session.access_token
             ? " <button type='button' class='feat-btn' data-upload-art='" + e.key + "'>Upload</button>" : "")).join(", ")
       : "nothing banked") + "</div>";
@@ -22193,6 +22195,9 @@ function saveCellDesign(name, silent) {
     paintHue: cellBench.paintHue, pattern: cellBench.pattern, cost: cellBenchCost() };
   list.push(rec);
   writeCellLibrary(list);
+  // The Asset Bank (v45): a saved design is a Bank asset of
+  // kind cell, filed through the upsert so re-saves refresh.
+  fileCellDesignAsset(rec);
   cellBench.designId = rec.id;
   cellBench.name = nm;
   if (!silent) renderCellEditor();
@@ -23850,7 +23855,8 @@ function guideHTML() {
   for (const e of entries) {
     h += "<div class='guide-card' data-guide-id='" + e.id + "'><b>" + e.name + "</b>" +
       "<div style='color:var(--muted);font-size:12px'>" + (e.kind === "plant" ? "Plant" : "Creature") +
-      " - home: " + worldName(e.homePlanetId) + (e.niche ? " - niche: " + e.niche : "") + "</div>";
+      " - home: " + worldName(e.homePlanetId) + (e.niche ? " - niche: " + e.niche : "") + "</div>" +
+      "<div style='margin-top:4px'><button type='button' class='feat-btn' data-bank-species='" + e.id + "'>Save to Bank</button></div>";
     if (guideDetailId === e.id) {
       h += "<div style='font-size:12px;margin-top:6px'>" + guideDetailHTML(e) + "</div>";
     }
@@ -23898,7 +23904,11 @@ function renderGuide() {
     wsel.value = [...wsel.options].some(o => o.value === cur) ? cur : "all";
   }
   box.innerHTML = guideHTML();
-  box.querySelectorAll("[data-guide-id]").forEach(card => card.addEventListener("click", () => {
+  box.querySelectorAll("[data-guide-id]").forEach(card => card.addEventListener("click", (ev) => {
+    // The Asset Bank (v45): the row's Save button files the
+    // species instead of toggling the detail open.
+    const sb = ev.target && ev.target.closest ? ev.target.closest("[data-bank-species]") : null;
+    if (sb) { saveSpeciesToBank(sb.getAttribute("data-bank-species")); return; }
     guideDetailId = guideDetailId === card.getAttribute("data-guide-id") ? null : card.getAttribute("data-guide-id");
     renderGuide();
   }));
@@ -25439,7 +25449,8 @@ function planetCardHTML(p, isMoon) {
     verdict: relVerdict(hab, planets.filter(o => !o.moonOf).map(o => habitability(o.id)),
       "Among the harshest worlds in this system", "A middling world of this system", "The most welcoming world in this system"),
     raw: statPair("Water", Math.round((p.water || 0) * 100) + "%") + statPair("Ice", Math.round((p.ice || 0) * 100) + "%") +
-      statPair("Atmosphere", Math.round((p.atmosphere || 0) * 100) + "%") + statPair("Heat", Math.round((p.heat || 0) * 100) + "%")
+      statPair("Atmosphere", Math.round((p.atmosphere || 0) * 100) + "%") + statPair("Heat", Math.round((p.heat || 0) * 100) + "%"),
+    extra: "<div class='ms'><button type='button' class='feat-btn' data-bank-world='" + p.id + "'>Save to Bank</button></div>"
   });
 }
 /* The creature card's property list (v43): every property the
@@ -25475,7 +25486,12 @@ function creatureCardHTML(c, sentient) {
     raw: statPair("Food", Math.round(c.food || 0)) + statPair("Water", Math.round(c.water || 0)) +
       statPair("Health", Math.round(c.health || 0)) + statPair("State", c.state || "living") +
       statPair("Niche", c.niche || "none") + statPair("Generation", c.gen != null ? c.gen : "?"),
-    extra: sentient && c.task ? "<div class='card-sub'>Task: " + escHTML(c.task) + (c.buildKind ? " - building " + escHTML(c.buildKind) : "") + "</div>" : ""
+    extra: (sentient && c.task ? "<div class='card-sub'>Task: " + escHTML(c.task) + (c.buildKind ? " - building " + escHTML(c.buildKind) : "") + "</div>" : "") +
+      // The Asset Bank (v45): a generated species can be
+      // saved from its card, genome and all.
+      ((c.genome && ((c.genome.gen && c.genome.gen.speciesId) || c.genome.speciesId))
+        ? "<div class='ms'><button type='button' class='feat-btn' data-bank-creature='" +
+          ((c.genome.gen && c.genome.gen.speciesId) || c.genome.speciesId) + "'>Save species to Bank</button></div>" : "")
   });
 }
 
@@ -26820,6 +26836,613 @@ function copyProfileLink() {
   if (mp) mp.addEventListener("click", () => loadCreations());
 })();
 
+/* ================= The Saved Player Asset Bank (v45) =================
+   Hayden's order: the Bank is a present, active feature NOW,
+   accessible through the player profile, growing out of the
+   1.24 Creations section. What ships here is saving, holding,
+   and managing assets on this device. The public showcase
+   and multiplayer importing stay pinned to the future
+   multiplayer ship and are out of scope: no Bank code
+   pretends otherwise, and the one place an upload is offered
+   (the kinds the profile already carries) rides the 1.24
+   creations path exactly as it stands.
+
+   KINDS. The Bank holds every kind of asset the game can
+   currently produce: cell designs, creature species, plant
+   species, planets, moons, civilizations, and tech artifacts.
+   The 1.24 Creations kinds (cell, civ, tech) fold in: their
+   payload builders are reused unchanged, so a Bank asset and
+   a profile Creation of the same kind carry the same record.
+   ASSET_KINDS is the registry. Regions and systems do not
+   exist yet as saveable things; when those builds land they
+   append their kinds to the registry and add a payload
+   builder, a detail renderer, and a loader, and nothing else
+   in this section changes shape.
+
+   ORIGIN. Every asset is stamped at save time with the mode
+   it was saved from (story or freeplay), the save's name and
+   id, and a taint flag. The flag is written false by the one
+   save door and no code path in this build can set it true:
+   it exists so the future Unlock All feature has somewhere
+   to write, and so the future multiplayer import rule (Story
+   origin, untainted, nothing else crosses) reads clean data.
+
+   LOADING. An asset loads only into a save of the same mode
+   lineage: Story assets into Story saves, Freeplay into
+   Freeplay, anything else refused with the reason named.
+   Cells load into the Creator library; tech loads into a
+   founded civ's Tech Bank under the standing banking rules
+   (per-step best for questline work, the fingerprint refusal
+   for custom work); creatures spawn and plant seeds fall
+   where the player stands in Macro; planets join the system;
+   moons join the selected planet. A civilization cannot be
+   placed: it is a history, not cargo, and its row says so.
+   A placed world arrives with its nature (name, hue, water,
+   ice, atmosphere, heat, seed count) and not its history: no
+   ecosphere lock and no ruin crosses over, because those are
+   things that happened in another save.
+
+   STORAGE. localStorage, profile level: one shelf for the
+   player, each asset stamped with the save it came from. */
+const ASSET_BANK_KEY = "hwgame_asset_bank_v1";
+const ASSET_KINDS = [["cell", "Cells"], ["creature", "Creatures"], ["plant", "Plants"],
+  ["planet", "Planets"], ["moon", "Moons"], ["civ", "Civilizations"], ["tech", "Tech"]];
+const ASSET_KIND_NOUN = { cell: "Cell design", creature: "Creature species", plant: "Plant species",
+  planet: "Planet", moon: "Moon", civ: "Civilization", tech: "Tech artifact" };
+function assetKindLabel(kind) {
+  const k = ASSET_KINDS.find(x => x[0] === kind);
+  return k ? k[1] : "Assets";
+}
+/* The mode lineage of the save being played right now. */
+function assetModeNow() { return storyMode ? "story" : "freeplay"; }
+/* The origin stamp for a save made in this moment: the mode,
+   and the save's own name and id. A story run names its
+   latest checkpoint; freeplay names the device world seed
+   that already identifies this player's freeplay universe. */
+function assetOriginNow() {
+  if (storyMode) {
+    const sv = (typeof storySaves !== "undefined" && storySaves.length) ? storySaves[0] : null;
+    return { mode: "story", saveId: sv ? String(sv.id) : "story",
+      saveName: sv ? (sv.checkpoint || "Story") : "Story" };
+  }
+  return { mode: "freeplay", saveId: soundSeed(), saveName: "Freeplay" };
+}
+function assetOriginLine(a) {
+  const o = (a && a.origin) || {};
+  return "Saved from " + (o.mode === "story" ? "Story" : "Freeplay") + (o.saveName ? " - " + o.saveName : "");
+}
+
+/* ---------- The store ---------- */
+function normalizeAsset(rec) {
+  if (!rec || typeof rec !== "object") return null;
+  const o = rec.origin && typeof rec.origin === "object" ? rec.origin : {};
+  return { id: rec.id != null ? String(rec.id) : "",
+    kind: rec.kind || "",
+    name: rec.name || "Untitled",
+    payload: rec.payload && typeof rec.payload === "object" ? rec.payload : {},
+    origin: { mode: o.mode === "story" ? "story" : "freeplay",
+      saveId: o.saveId != null ? String(o.saveId) : "", saveName: o.saveName || "" },
+    tainted: !!rec.tainted,
+    isPublic: !!rec.isPublic,
+    sourceId: rec.sourceId != null ? String(rec.sourceId) : null,
+    createdAt: rec.createdAt || null };
+}
+let assetBank = [];
+try { const rawA = JSON.parse(localStorage.getItem(ASSET_BANK_KEY) || "[]");
+  if (Array.isArray(rawA)) assetBank = rawA.map(normalizeAsset).filter(Boolean);
+} catch (e) { assetBank = []; }
+function persistAssetBank() { try { localStorage.setItem(ASSET_BANK_KEY, JSON.stringify(assetBank)); } catch (e) {} }
+let assetSeq = 0;
+/* The one save door. Every asset in the Bank arrives through
+   here, which is what makes the origin stamp and the taint
+   flag trustworthy: both are written in this one place, and
+   the taint flag is written false, always, in this build. */
+function saveAsset(kind, name, payload, opts) {
+  opts = opts || {};
+  const rec = normalizeAsset({ id: "asset-" + Date.now().toString(36) + "-" + (++assetSeq),
+    kind, name: String(name == null ? "" : name).slice(0, 80) || "Untitled",
+    payload: payload || {}, origin: assetOriginNow(), tainted: false,
+    sourceId: opts.sourceId || null, createdAt: Date.now() });
+  assetBank.unshift(rec);
+  persistAssetBank();
+  renderAssetBank();
+  return rec;
+}
+
+/* ---------- Workstream A: the new payload builders ----------
+   Pure and deterministic, in the 1.24 family discipline: the
+   same source always builds the same payload, and each
+   carries schemaVersion 1. The cell, civ, and tech builders
+   are the 1.24 ones above, reused unchanged. */
+/* A creature species: its generated genome, and, when a
+   living member stands in the current scene, that member's
+   full genome as the legacy record, the same pair the bank's
+   Creature tile spawns from. */
+function buildCreaturePayload(src) {
+  src = src || {};
+  const gen = src.gen || src.genome || null;
+  return { schemaVersion: 1,
+    name: src.name || (gen ? gen.genus + " " + gen.epithet : "Unnamed species"),
+    speciesId: src.id || (gen && gen.speciesId) || "",
+    gen: gen ? JSON.parse(JSON.stringify(gen)) : null,
+    legacy: src.legacy ? JSON.parse(JSON.stringify(src.legacy)) : null,
+    summary: gen ? genSummary(gen) : (src.summary || "") };
+}
+/* A plant species: its whole hereditary trait vector, the
+   same vector a seed body carries, plus its genealogy. */
+function buildPlantPayload(entry) {
+  entry = entry || {};
+  return { schemaVersion: 1,
+    name: entry.name || "Unnamed species",
+    speciesId: entry.id || "",
+    traits: entry.traits ? JSON.parse(JSON.stringify(entry.traits)) : null,
+    niche: entry.niche || null,
+    parentSpeciesId: entry.parentSpeciesId || null,
+    generation: entry.generation || 0,
+    summary: entry.summary || "" };
+}
+/* A world, planet or moon: the record's nature. */
+function buildPlanetPayload(rec) {
+  rec = rec || {};
+  return { schemaVersion: 1,
+    name: rec.name || "Unnamed world",
+    hue: rec.hue || "#888888",
+    water: rec.water != null ? rec.water : PLANET_DEFAULTS.water,
+    ice: rec.ice != null ? rec.ice : PLANET_DEFAULTS.ice,
+    atmosphere: rec.atmosphere != null ? rec.atmosphere : PLANET_DEFAULTS.atmosphere,
+    heat: rec.heat != null ? rec.heat : PLANET_DEFAULTS.heat,
+    seedCount: rec.seedCount || 3,
+    terraformed: !!rec.terraformed,
+    ecosphereLocked: !!rec.ecosphereLocked,
+    ruined: !!rec.ruined,
+    moonOfName: rec.moonOf ? worldName(rec.moonOf) : null };
+}
+
+/* ---------- The detail renderers: the 1.42 card frame,
+   one per kind. The folded-in kinds read through their 1.24
+   detail renderers inside the same frame. ---------- */
+function assetCreatureDetailHTML(p) {
+  p = p || {};
+  const g = p.gen || {};
+  return "<div class='stat-grid'>" +
+    statPair("Species", escHTML(p.name || "?")) +
+    statPair("Locomotion", g.locomotion || "?") + statPair("Mouth", g.mouth || "?") +
+    statPair("Skin", (g.skin || "?") + (g.pattern ? ", " + g.pattern : "")) +
+    statPair("Segments", g.segments != null ? g.segments : "?") +
+    statPair("Eyes", g.eyes != null ? g.eyes : "?") +
+    statPair("Full genome carried", p.legacy ? "Yes, a living member's" : "The generated genome alone") + "</div>" +
+    (p.summary ? "<div class='ms'>" + escHTML(p.summary) + "</div>" : "");
+}
+function assetPlantDetailHTML(p) {
+  p = p || {};
+  const t = p.traits || {};
+  return "<div class='stat-grid'>" +
+    statPair("Species", escHTML(p.name || "?")) +
+    statPair("Height", t.height != null ? "x" + t.height.toFixed(2) : "?") +
+    statPair("Foliage", t.foliage != null ? Math.round(t.foliage * 100) + "%" : "?") +
+    statPair("Water need", t.waterNeed != null ? Math.round(t.waterNeed * 100) + "%" : "?") +
+    statPair("Seed yield", t.seedYield != null ? seedYieldOf(t) : "?") +
+    statPair("Stack limit", t.seedRatio != null ? stackLimitOf(t) : "?") +
+    statPair("Generation", p.generation || 0) +
+    statPair("Descent", p.parentSpeciesId ? "Descended from another species" : "A founding species") + "</div>" +
+    (p.summary ? "<div class='ms'>" + escHTML(p.summary) + "</div>" : "");
+}
+function assetPlanetDetailHTML(p) {
+  p = p || {};
+  const pct = v => v != null ? Math.round(v * 100) + "%" : "?";
+  return "<div class='stat-grid'>" +
+    statPair("Water", pct(p.water)) + statPair("Ice", pct(p.ice)) +
+    statPair("Atmosphere", pct(p.atmosphere)) + statPair("Heat", pct(p.heat)) +
+    statPair("Planet seeds", p.seedCount != null ? p.seedCount : "?") +
+    statPair("Terraformed", p.terraformed ? "Yes" : "No") +
+    (p.moonOfName ? statPair("Orbits", escHTML(p.moonOfName)) : "") + "</div>";
+}
+function assetDetailHTML(a) {
+  const p = (a && a.payload) || {};
+  let inner = "";
+  if (a.kind === "cell") inner = creationCellDetailHTML(p);
+  else if (a.kind === "civ") inner = creationCivDetailHTML(p);
+  else if (a.kind === "tech") inner = creationTechDetailHTML(p);
+  else if (a.kind === "creature") inner = assetCreatureDetailHTML(p);
+  else if (a.kind === "plant") inner = assetPlantDetailHTML(p);
+  else if (a.kind === "planet" || a.kind === "moon") inner = assetPlanetDetailHTML(p);
+  const glyphs = { cell: "&#9673;", creature: "&#9822;", plant: "&#10047;", planet: "&#9679;",
+    moon: "&#9790;", civ: "&#9873;", tech: "&#9874;" };
+  let meters = "";
+  if (a.kind === "creature" && p.gen) meters = cardMeter("Size", p.gen.size || 0, 0, 1.2, (p.gen.size || 0).toFixed(2));
+  if (a.kind === "plant" && p.traits) meters = cardMeter("Height", p.traits.height || 0, 0, 2.5, "x" + (p.traits.height || 0).toFixed(2)) +
+    cardMeter("Foliage", p.traits.foliage || 0, 0, 1, Math.round((p.traits.foliage || 0) * 100) + "%");
+  if ((a.kind === "planet" || a.kind === "moon")) meters =
+    cardMeter("Water", p.water || 0, 0, 1, Math.round((p.water || 0) * 100) + "%") +
+    cardMeter("Atmosphere", p.atmosphere || 0, 0, 1, Math.round((p.atmosphere || 0) * 100) + "%");
+  return cardShell({ glyph: glyphs[a.kind] || "&#9679;", title: escHTML(a.name),
+    kind: (ASSET_KIND_NOUN[a.kind] || "Asset") + " - Saved Player Asset",
+    desc: assetOriginLine(a) + ".",
+    meters, extra: inner });
+}
+
+/* ---------- Workstream B: the save actions, one per place
+   the things live. Each resolves the thing, builds its
+   payload through the family builders, and files it through
+   the one save door. ---------- */
+/* From the Field Guide rows and the creature Info card: a
+   species, creature or plant, by its registry id. */
+function saveSpeciesToBank(speciesId) {
+  const e = speciesRegistry[speciesId];
+  if (!e) return { ok: false, reason: "No such species in the registry." };
+  if (e.kind === "plant") {
+    if (!e.traits) return { ok: false, reason: "This plant entry carries no trait vector to save." };
+    const rec = saveAsset("plant", e.name, buildPlantPayload(e));
+    showToast("Saved \"" + e.name + "\" to the Asset Bank: its whole trait vector, ready to plant in another " +
+      assetModeNow() + " save.");
+    return { ok: true, asset: rec };
+  }
+  const gen = e.genome || null;
+  if (!gen) return { ok: false, reason: "This entry carries no generated genome to save: it is a field note, not a species record." };
+  let legacy = null;
+  for (const c of creatures) {
+    if (c.genome && c.genome.gen && c.genome.gen.speciesId === speciesId) { legacy = c.genome; break; }
+  }
+  const rec = saveAsset("creature", e.name, buildCreaturePayload({ id: e.id, name: e.name, gen, legacy }));
+  showToast("Saved \"" + e.name + "\" to the Asset Bank: the species itself, genome and all, ready to spawn in another " +
+    assetModeNow() + " save.");
+  return { ok: true, asset: rec };
+}
+/* From the planet and moon cards: a world by its id. */
+function saveWorldToBank(worldId) {
+  const rec = findWorld(worldId);
+  if (!rec) return { ok: false, reason: "No such world." };
+  const a = saveAsset(rec.moonOf ? "moon" : "planet", rec.name, buildPlanetPayload(rec));
+  showToast("Saved \"" + rec.name + "\" to the Asset Bank: the world's nature, ready to place in another " +
+    assetModeNow() + " save.");
+  return { ok: true, asset: a };
+}
+/* From the civ card: a civilization, whole record, through
+   the 1.24 builder. */
+function saveCivToBank(civId) {
+  const civ = civs.find(c => c.id === civId);
+  if (!civ) return { ok: false, reason: "No such civilization." };
+  const a = saveAsset("civ", civ.name, buildCivPayload(civ));
+  showToast("Saved \"" + civ.name + "\" to the Asset Bank: its whole record, as it stands today.");
+  return { ok: true, asset: a };
+}
+/* From the Tech Bank's artifact rows: an artifact by its
+   bank key, on the workshop's planet. */
+function saveTechToBank(planetId, key) {
+  const tech = techForPlanet(planetId);
+  const entry = tech ? findBankEntry(tech, key) : null;
+  if (!entry) return { ok: false, reason: "No such artifact in the bank." };
+  const a = saveAsset("tech", entry.art.name, buildTechPayload(entry.art, tech));
+  showToast("Saved \"" + entry.art.name + "\" to the Asset Bank: the invention, its scores, and what it was built on.");
+  return { ok: true, asset: a };
+}
+/* Cell designs: the Creator library already saves designs
+   locally, and those designs are Bank assets of kind cell.
+   Filing is an upsert by the design's own id, so saving a
+   design again refreshes its Bank copy instead of piling up
+   duplicates. saveCellDesign calls this on every save, and
+   the backfill below files any library that predates the
+   Bank, once, the first time the Bank renders. */
+function fileCellDesignAsset(design) {
+  if (!design || !design.id) return null;
+  const payload = buildCellPayload(design);
+  const existing = assetBank.find(a => a.kind === "cell" && a.sourceId === String(design.id));
+  if (existing) {
+    existing.name = design.name || existing.name;
+    existing.payload = payload;
+    persistAssetBank();
+    renderAssetBank();
+    return existing;
+  }
+  return saveAsset("cell", design.name, payload, { sourceId: String(design.id) });
+}
+function saveCellDesignToBank(designId) {
+  const design = cellDesignLibrary().find(d => d.id === designId);
+  if (!design) return { ok: false, reason: "No such design in the library." };
+  const a = fileCellDesignAsset(design);
+  showToast("Saved \"" + design.name + "\" to the Asset Bank.");
+  return { ok: true, asset: a };
+}
+let assetBankBackfilled = false;
+function ensureCellBackfill() {
+  if (assetBankBackfilled) return;
+  assetBankBackfilled = true;
+  for (const d of cellDesignLibrary()) fileCellDesignAsset(d);
+}
+
+/* ---------- Workstream C: loading and placing ----------
+   The mode lineage is checked before anything else, for
+   every kind alike. What each kind's loading means is
+   written at its loader. */
+function assetStandX() {
+  const w = (typeof macroViewportW === "function") ? macroViewportW() : 900;
+  return macroScrollX + w / 2;
+}
+/* A creature from its payload: the mirror of the bank tile's
+   own spawn (spawnSpeciesCreature), reading the record
+   instead of the registry. The genome that walks away is a
+   deep copy: the asset is never mutated by its children. */
+function spawnCreatureFromPayload(payload, x) {
+  if (!payload || !payload.gen) return null;
+  let genome = payload.legacy ? payload.legacy
+    : legacyFromGen2(payload.gen, genAlea("bankload:" + (payload.speciesId || payload.name || "species")));
+  genome = JSON.parse(JSON.stringify(genome));
+  if (!genome.gen) genome.gen = JSON.parse(JSON.stringify(payload.gen));
+  return spawnCreature(x == null ? assetStandX() : x, "A", genome);
+}
+function loadAssetCell(a) {
+  const p = a.payload || {};
+  const rec = { id: "cd" + Date.now().toString(36) + Math.floor(cellRand() * 999),
+    name: a.name,
+    parts: (p.placements || []).map(pl => ({ id: pl.part, ang: pl.angle, rad: pl.radius })),
+    paintHue: p.bodyColor && p.bodyColor.hue != null ? p.bodyColor.hue : 150,
+    pattern: p.pattern || "plain",
+    cost: p.benchCost != null ? p.benchCost : 0 };
+  const list = cellDesignLibrary();
+  list.push(rec);
+  writeCellLibrary(list);
+  showToast("Loaded \"" + a.name + "\" into the Cell Creator library.");
+  return { ok: true, design: rec };
+}
+function loadAssetCreature(a) {
+  const c = spawnCreatureFromPayload(a.payload);
+  if (!c) return { ok: false, reason: "This asset carries no genome to spawn from." };
+  showToast(a.name + " walks this world now, spawned from the Bank where you stand.");
+  return { ok: true, creature: c };
+}
+function loadAssetPlant(a) {
+  const p = a.payload || {};
+  if (!p.traits) return { ok: false, reason: "This asset carries no trait vector to plant." };
+  const b = spawnBody("seed", assetStandX(), macroDatumY() - 46, 0, 0);
+  if (!b) return { ok: false, reason: "The surface is too crowded to receive a seed." };
+  b.plantTraits = JSON.parse(JSON.stringify(p.traits));
+  b.plantSpeciesId = p.speciesId || null;
+  b.plantMutated = false;
+  showToast("A seed of " + a.name + " falls where you stand: where it lands decides the rest.");
+  return { ok: true, body: b };
+}
+function loadAssetPlanet(a) {
+  const p = a.payload || {};
+  const rec = createPlanet();
+  if (!rec) return { ok: false, reason: "The system is full: a placed world needs a sky to join, and this one has no room." };
+  rec.name = p.name || rec.name;
+  rec.hue = p.hue || rec.hue;
+  rec.baseHue = rec.hue;
+  if (p.water != null) rec.water = p.water;
+  if (p.ice != null) rec.ice = p.ice;
+  if (p.atmosphere != null) rec.atmosphere = p.atmosphere;
+  if (p.heat != null) rec.heat = p.heat;
+  if (p.seedCount) rec.seedCount = p.seedCount;
+  rec.terraformed = !!p.terraformed;
+  persistPlanets();
+  selectPlanet(rec.id);
+  showToast("Placed \"" + rec.name + "\" into this system: a world with its saved nature, and a fresh history.");
+  return { ok: true, world: rec };
+}
+function loadAssetMoon(a) {
+  const sel = findWorld(selectedPlanetId);
+  const parent = (sel && !sel.moonOf) ? sel : planets[0];
+  if (!parent) return { ok: false, reason: "No planet exists for a moon to join." };
+  if (moonsOf(parent.id).length >= 3) return { ok: false, reason: parent.name + " already holds three moons, the most a world can carry." };
+  const p = a.payload || {};
+  const rec = makePlanetRecord("moon" + (++moonSeq), p.name || (parent.name + " Moon"), p.hue || "#c9d4e3");
+  rec.moonOf = parent.id;
+  if (p.water != null) rec.water = p.water;
+  if (p.ice != null) rec.ice = p.ice;
+  if (p.atmosphere != null) rec.atmosphere = p.atmosphere;
+  if (p.heat != null) rec.heat = p.heat;
+  rec.seedCount = p.seedCount || 1;
+  rec.moonAngle = hash01(rec.id) * 6.283;
+  moons.push(rec);
+  persistPlanets();
+  showToast("Placed \"" + rec.name + "\" in orbit around " + parent.name + ".");
+  return { ok: true, world: rec };
+}
+function loadAssetTech(a) {
+  const p = a.payload || {};
+  const civ = civs.find(c => !c.extinct);
+  if (!civ) return { ok: false, reason: "No founded civilization holds a Tech Bank in this save yet: tech loads into a living civ's bank." };
+  const planetId = civ.homePlanetId;
+  if (p.stepId) {
+    const tech = techForPlanet(planetId);
+    if (!tech) return { ok: false, reason: "That civilization has no tech line yet." };
+    const art = bankIntoTech(tech, planetId, p.stepId,
+      { score: p.score || 0, durability: p.durability || 0, materials: p.materials || {}, assembly: p.assembly || null },
+      { manual: true });
+    if (!art) return { ok: false, reason: "The bank refused that artifact." };
+    showToast("Loaded \"" + a.name + "\" into " + civ.name + "'s Tech Bank.");
+    return { ok: true, artifact: art };
+  }
+  if (p.custom && p.assembly) {
+    const r = bankCustomTech(planetId, p.name, p.tag, p.assembly, {});
+    if (!r.ok) return { ok: false, reason: r.reason || "The bank refused that artifact.", duplicate: !!r.duplicate };
+    showToast("Loaded \"" + a.name + "\" into " + civ.name + "'s Tech Bank.");
+    return { ok: true, result: r };
+  }
+  return { ok: false, reason: "This tech record carries neither a questline step nor a custom assembly to rebuild from." };
+}
+const ASSET_LOAD_LABELS = { cell: "Load into library", creature: "Place where I stand",
+  plant: "Plant where I stand", planet: "Place in this system", moon: "Place in orbit", tech: "Load into Tech Bank" };
+function loadAsset(id) {
+  const a = assetBank.find(x => x.id === id);
+  if (!a) return { ok: false, reason: "No such asset in the Bank." };
+  if (a.origin.mode !== assetModeNow()) {
+    return { ok: false, reason: "This asset was saved from a " + (a.origin.mode === "story" ? "Story" : "Freeplay") +
+      " save, and this is a " + (assetModeNow() === "story" ? "Story" : "Freeplay") +
+      " save: an asset loads only into its own mode's lineage, so each mode's record stays honest." };
+  }
+  if (a.kind === "cell") return loadAssetCell(a);
+  if (a.kind === "creature") return loadAssetCreature(a);
+  if (a.kind === "plant") return loadAssetPlant(a);
+  if (a.kind === "planet") return loadAssetPlanet(a);
+  if (a.kind === "moon") return loadAssetMoon(a);
+  if (a.kind === "tech") return loadAssetTech(a);
+  if (a.kind === "civ") return { ok: false, reason: "A civilization is a history, not cargo: it can be kept, shared, and uploaded, but never placed into another world." };
+  return { ok: false, reason: "The Bank does not know how to load this kind yet." };
+}
+/* Rename and delete are local and immediate, with delete on
+   the same two-step arm Creations established. */
+function renameAsset(id, newName) {
+  const a = assetBank.find(x => x.id === id);
+  const nm = String(newName == null ? "" : newName).trim().slice(0, 80);
+  if (!a) return { ok: false, reason: "No such asset in the Bank." };
+  if (!nm) return { ok: false, reason: "An asset needs a name." };
+  a.name = nm;
+  persistAssetBank();
+  assetBankState.msg = "";
+  renderAssetBank();
+  showToast("Renamed to \"" + nm + "\".");
+  return { ok: true, name: nm };
+}
+function requestDeleteAsset(id) {
+  const a = assetBank.find(x => x.id === id);
+  if (!a) return { ok: false, reason: "No such asset in the Bank." };
+  if (assetBankState.armedDelete !== id) {
+    assetBankState.armedDelete = id;
+    renderAssetBank();
+    return { ok: false, armed: true };
+  }
+  assetBankState.armedDelete = null;
+  assetBank = assetBank.filter(x => x.id !== id);
+  assetBankState.expanded.delete(id);
+  persistAssetBank();
+  assetBankState.msg = "";
+  renderAssetBank();
+  showToast("\"" + a.name + "\" is removed from the Bank. Anything already loaded from it stays in its save.");
+  return { ok: true };
+}
+/* Upload rides the 1.24 creations path for the kinds the
+   profile carries, and degrades with its caption until those
+   routes answer. The other kinds wait for the multiplayer
+   ship, and the refusal says so plainly. */
+function uploadAsset(id) {
+  const a = assetBank.find(x => x.id === id);
+  if (!a) return Promise.resolve({ ok: false, reason: "No such asset in the Bank." });
+  if (["cell", "civ", "tech"].indexOf(a.kind) === -1) {
+    return Promise.resolve({ ok: false, reason: "The profile does not carry " + assetKindLabel(a.kind).toLowerCase() +
+      " yet: uploads for this kind open with the multiplayer ship. The asset stays safe in your Bank." });
+  }
+  return uploadCreation(a.kind, a.name, a.payload);
+}
+
+/* ---------- Workstream D: the Bank UI in the profile ----------
+   Grouped by kind with counts, filtered by a kind DROPDOWN
+   and an origin DROPDOWN (Hayden's UI law), rows expanding to
+   the gamified card, with Load or Place where it is
+   meaningful, Upload where the profile carries the kind, and
+   Rename and two-step Delete as Creations established. */
+let assetBankState = { kindFilter: "all", originFilter: "all", expanded: new Set(), armedDelete: null, msg: "" };
+function assetBankFiltered() {
+  return assetBank.filter(a =>
+    (assetBankState.kindFilter === "all" || a.kind === assetBankState.kindFilter) &&
+    (assetBankState.originFilter === "all" || a.origin.mode === assetBankState.originFilter));
+}
+function renderAssetBank() {
+  const list = document.getElementById("assetBankList");
+  if (!list) return;
+  ensureCellBackfill();
+  const msgEl = document.getElementById("assetBankMsg");
+  if (msgEl) msgEl.textContent = assetBankState.msg || "";
+  const kSel = document.getElementById("assetKindSel");
+  if (kSel) kSel.value = assetBankState.kindFilter;
+  const oSel = document.getElementById("assetOriginSel");
+  if (oSel) oSel.value = assetBankState.originFilter;
+  if (!assetBank.length) {
+    list.innerHTML = "<div class='ms'>The Bank is empty. Save a creature species from its card or the Field Guide, " +
+      "a world from its planet card, a civilization from its card, an artifact from the Tech Bank, or a design in the " +
+      "Cell Creator, and it stands here, ready to load into another save of the same mode.</div>";
+    return;
+  }
+  const rows = assetBankFiltered();
+  if (!rows.length) {
+    list.innerHTML = "<div class='ms'>Nothing in the Bank matches those filters.</div>";
+    return;
+  }
+  let h = "";
+  for (const [kind, label] of ASSET_KINDS) {
+    const group = rows.filter(a => a.kind === kind);
+    if (!group.length) continue;
+    h += "<div class='cre-kind'>" + label + " (" + group.length + ")</div>";
+    for (const a of group) {
+      const open = assetBankState.expanded.has(a.id);
+      h += "<div class='disc-row'><div class='dr-head' data-asset-expand='" + a.id + "'>" +
+        "<span class='dr-name'>" + escHTML(a.name) + "</span>" +
+        "<span class='dr-state'>" + escHTML(assetOriginLine(a)) + "</span></div>";
+      if (open) {
+        h += "<div class='disc-detail'>" + assetDetailHTML(a) +
+          "<div class='cre-controls'>" +
+          (ASSET_LOAD_LABELS[a.kind]
+            ? "<button type='button' class='feat-btn' data-asset-load='" + a.id + "'>" + ASSET_LOAD_LABELS[a.kind] + "</button>"
+            : "<span class='ms'>Kept and shareable; a civilization is never placed.</span>") +
+          (["cell", "civ", "tech"].indexOf(a.kind) !== -1
+            ? "<button type='button' class='feat-btn' data-asset-upload='" + a.id + "'>Upload to profile</button>" : "") +
+          "<input type='text' id='assetName-" + a.id + "' value='" + escHTML(a.name) + "'>" +
+          "<button type='button' class='feat-btn' data-asset-rename='" + a.id + "'>Rename</button>" +
+          "<button type='button' class='feat-btn' data-asset-del='" + a.id + "'>" +
+            (assetBankState.armedDelete === a.id ? "Confirm delete" : "Delete") + "</button>" +
+          "</div></div>";
+      }
+      h += "</div>";
+    }
+  }
+  list.innerHTML = h;
+}
+(function wireAssetBank() {
+  const list = document.getElementById("assetBankList");
+  if (list) list.addEventListener("click", e => {
+    const t = e.target;
+    if (!t || !t.dataset) return;
+    if (t.dataset.assetLoad) {
+      const r = loadAsset(t.dataset.assetLoad);
+      assetBankState.msg = r.ok ? "" : (r.reason || "");
+      renderAssetBank();
+      if (!r.ok && r.reason) showToast(r.reason);
+      return;
+    }
+    if (t.dataset.assetUpload) {
+      uploadAsset(t.dataset.assetUpload).then(r => {
+        if (!r.ok && r.reason) { assetBankState.msg = r.reason; renderAssetBank(); showToast(r.reason); }
+      });
+      return;
+    }
+    if (t.dataset.assetRename) {
+      const inp = document.getElementById("assetName-" + t.dataset.assetRename);
+      const r = renameAsset(t.dataset.assetRename, inp ? inp.value : "");
+      if (!r.ok && r.reason) { assetBankState.msg = r.reason; renderAssetBank(); }
+      return;
+    }
+    if (t.dataset.assetDel) { requestDeleteAsset(t.dataset.assetDel); return; }
+    const head = t.closest ? t.closest("[data-asset-expand]") : null;
+    if (head) {
+      const id = head.dataset.assetExpand;
+      if (assetBankState.expanded.has(id)) assetBankState.expanded.delete(id); else assetBankState.expanded.add(id);
+      if (assetBankState.armedDelete && assetBankState.armedDelete !== id) assetBankState.armedDelete = null;
+      renderAssetBank();
+    }
+  });
+  const kSel = document.getElementById("assetKindSel");
+  if (kSel) kSel.addEventListener("change", () => { assetBankState.kindFilter = kSel.value; renderAssetBank(); });
+  const oSel = document.getElementById("assetOriginSel");
+  if (oSel) oSel.addEventListener("change", () => { assetBankState.originFilter = oSel.value; renderAssetBank(); });
+  if (ui.profileBtn) ui.profileBtn.addEventListener("click", () => renderAssetBank());
+  const mp = document.getElementById("menuProfile");
+  if (mp) mp.addEventListener("click", () => renderAssetBank());
+  /* The save buttons that live on cards and panels across
+     the game, caught by one delegated listener. */
+  document.addEventListener("click", e => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    const bc = t.closest("[data-bank-creature]");
+    if (bc) { saveSpeciesToBank(bc.getAttribute("data-bank-creature")); return; }
+    const bw = t.closest("[data-bank-world]");
+    if (bw) { saveWorldToBank(bw.getAttribute("data-bank-world")); return; }
+    const bv = t.closest("[data-bank-civ]");
+    if (bv) { saveCivToBank(bv.getAttribute("data-bank-civ")); return; }
+    const ba = t.closest("[data-bank-art]");
+    if (ba && wsSession) { saveTechToBank(wsSession.planetId, ba.getAttribute("data-bank-art")); return; }
+  });
+})();
+
 /* Node smoke-test exports (no effect in the browser). */
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { TYPES, ATOMS, MATERIALS, BANK, BANK_CATS, MILESTONES, WORLDS,
@@ -27084,6 +27707,23 @@ if (typeof module !== "undefined" && module.exports) {
     loadCreations, renderCreations, toggleCreationPublic, renameCreation, requestDeleteCreation,
     copyShareLink, copyProfileLink,
     get creationsState() { return creationsState; },
+    // The Saved Player Asset Bank (v45): registry, origin,
+    // payload builders, save actions, loaders, the profile UI
+    ASSET_BANK_KEY, ASSET_KINDS, ASSET_KIND_NOUN, assetKindLabel, assetModeNow, assetOriginNow,
+    assetOriginLine, normalizeAsset, saveAsset,
+    buildCreaturePayload, buildPlantPayload, buildPlanetPayload,
+    assetCreatureDetailHTML, assetPlantDetailHTML, assetPlanetDetailHTML, assetDetailHTML,
+    saveSpeciesToBank, saveWorldToBank, saveCivToBank, saveTechToBank,
+    saveCellDesignToBank, fileCellDesignAsset, ensureCellBackfill,
+    assetStandX, spawnCreatureFromPayload,
+    loadAssetCell, loadAssetCreature, loadAssetPlant, loadAssetPlanet, loadAssetMoon, loadAssetTech,
+    ASSET_LOAD_LABELS, loadAsset, renameAsset, requestDeleteAsset, uploadAsset,
+    assetBankFiltered, renderAssetBank,
+    get assetBank() { return assetBank; },
+    get assetBankState() { return assetBankState; },
+    resetAssetBankForTest: () => { assetBank = []; assetBankBackfilled = false;
+      assetBankState = { kindFilter: "all", originFilter: "all", expanded: new Set(), armedDelete: null, msg: "" };
+      persistAssetBank(); },
     setDiscForTest: (reg, filter, sort) => { if (reg) discRegister = reg; if (filter) discFilter = filter; if (sort) discSort = sort; },
     toggleDiscExpandForTest: id => { const k = discRegister + ":" + id; if (discExpanded.has(k)) discExpanded.delete(k); else discExpanded.add(k); },
     // Tags, Custom Tech, Weapon Tech, and the Factory (v23)
@@ -33802,7 +34442,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.43.0-bank1",
+    version: "1.44.0-assets1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
