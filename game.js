@@ -4553,7 +4553,7 @@ function makeCreature(x, species, genome) {
            x, y: 0, vx: 0, vy: 0, dir: Math.random() < 0.5 ? -1 : 1, r: g.size,
            food: 70, water: 70, energy: 85, health: 100, ageSec: 0,
            state: "wander", target: null, thinkT: Math.random() * 20, actT: 0,
-           sickT: 0, mateCool: 0, gut: 0, burrowed: false, soilId: 0,
+           sickT: 0, mateCool: 0, gut: 0, burrowed: false, soilId: 0, lostLimbs: [],
            niche: null,
            walk: Math.random() * 6.28, wanderX: x };
 }
@@ -4583,6 +4583,11 @@ function killCreature(c, cause) {
   if (c && c.kind === "sentient") return killSentient(c, cause);
   const i = creatures.indexOf(c);
   if (i === -1) return null;
+  // The last death of a world is an extinction (v47): the
+  // vacancy author remembers whose line ended, so the
+  // successor it writes is never that species returned.
+  if (creatures.length === 1 && c.genome)
+    lastExtinctSpeciesIds = [c.genome.speciesId || (c.genome.gen && c.genome.gen.speciesId)].filter(Boolean);
   creatures.splice(i, 1);
   const remains = collapseParts(c);
   for (const r of remains) spawnBody(r.mat, r.x, r.y, r.vx, r.vy);
@@ -4611,8 +4616,19 @@ function onExtinction() {
    Drinker, surviving stagnant water at The Hardy. */
 function drinkFromPool(c, pool, roll) {
   c.water = Math.min(100, c.water + 55);
+  // The Drinker's Long Drink (v47): a holder also rests at
+  // the water, energy back with the thirst.
+  if (c.niche === "drinker") c.energy = Math.min(100, c.energy + 10);
   let result = "ok";
-  if (poolIsStagnant(pool) && c.niche !== "hardy" && (roll === undefined ? Math.random() : roll) < LIFE_RULES.sickChance) {
+  // Hardiness (v47): a generated build's toxin resistance
+  // thins the sickness chance, at most by half. Hand-built
+  // and legacy genomes keep the flat historical chance.
+  let sickChance = LIFE_RULES.sickChance;
+  if (c.genome && c.genome.gen && c.genome.gen.generated) {
+    const sheet = creatureSheet(c);
+    if (sheet) sickChance = LIFE_RULES.sickChance * (1 - 0.5 * sheet.hardiness);
+  }
+  if (poolIsStagnant(pool) && c.niche !== "hardy" && (roll === undefined ? Math.random() : roll) < sickChance) {
     c.sickT = 600;
     result = "sick";
   }
@@ -4650,6 +4666,22 @@ function reproduce(a, b) {
     persistStory();
     if (typeof updateStoryCard === "function") updateStoryCard();
   }
+  // Multiplication (v47): the species' governing rate, read
+  // here at the birth itself. A high-factor GENERATED line
+  // throws twins; a derived genome (hand-built, tests and
+  // story spawns) keeps the one-child bookkeeping it has
+  // always had.
+  if (a.genome.gen && a.genome.gen.generated && creatures.length < LIFE_RULES.creatureMax) {
+    const sheetA = creatureSheet(a);
+    if (sheetA && sheetA.mult.factor > 1 && Math.random() < Math.min(0.6, (sheetA.mult.factor - 1) * 0.5)) {
+      const twin = makeCreature((a.x + b.x) / 2 + 10, a.species, mixGenomes(a.genome, b.genome));
+      twin.y = macroDatumY() - twin.r;
+      twin.food = 60; twin.water = 60;
+      creatures.push(twin);
+      life.creaturesBorn++;
+      flashes.push({ x: twin.x, y: twin.y - 10, r: 7, life: 1 });
+    }
+  }
   flashes.push({ x: child.x, y: child.y - 10, r: 7, life: 1 });
   return child;
 }
@@ -4673,9 +4705,15 @@ function findFood(c) {
   // Chain of Life: a niche overrides the genome's diet tilt. The
   // Grazer works the trees first whatever its diet says; The
   // Scavenger works the remains first.
+  // Carrion Sense (v47): The Scavenger's holder works the
+  // fresh kill first, the remains the hunters just made,
+  // before older rot.
+  const remainsFor = c.niche === "scavenger"
+    ? (remains.filter(b => (b.ageT || 0) < 3000).length ? remains.filter(b => (b.ageT || 0) < 3000) : remains)
+    : remains;
   let classes;
   if (c.niche === "grazer") classes = [leafyTrees, leaves, remains];
-  else if (c.niche === "scavenger") classes = [remains, leaves, leafyTrees];
+  else if (c.niche === "scavenger") classes = [remainsFor, leaves, leafyTrees];
   else classes = c.genome.diet === "meat" ? [remains, leafyTrees, leaves] : [leafyTrees, leaves, remains];
   // Fruits of Life (v8): the Fruit of Life is the finest food in
   // the world, and berries beat leaves; both outrank every older
@@ -4700,7 +4738,11 @@ function thinkCreature(c) {
   // Chain of Life: the held niche (if any) bends every threshold
   // below through its profile. No niche, no change.
   const prof = c.niche ? NICHE_PROFILES[c.niche] : null;
-  const threat = creatures.find(o => o !== c && o.state === "attack" && o.target === c && Math.hypot(o.x - c.x, o.y - c.y) < 140);
+  // Herd Vigilance (v47): a herd animal, and The Grazer's
+  // holder above all, reads a threat from farther off.
+  const sheet = (c.genome.gen && c.genome.gen.generated) ? creatureSheet(c) : null;
+  const vigilR = (c.niche === "grazer" || (sheet && sheet.social === "herd")) ? 185 : 140;
+  const threat = creatures.find(o => o !== c && o.state === "attack" && o.target === c && Math.hypot(o.x - c.x, o.y - c.y) < vigilR);
   if (threat && !(prof && prof.neverFlee) && (c.genome.aggression < 0.3 || c.health < 45)) {
     // The Burrower does not run: it dives for soil when soil exists.
     if (prof && prof.fleeToSoil && findSoil(c)) { c.state = "seeksoil"; c.target = null; return c.state; }
@@ -4725,8 +4767,37 @@ function thinkCreature(c) {
   // hunger needed, and it never flees (handled above).
   const hunts = (prof && prof.hunter) || c.food < 55 || c.genome.aggression > 0.6;
   if (creatures.length > 1 && hunts) {
-    const prey = nearestOf(c, creatures.filter(o => o !== c && !o.burrowed), prof && prof.huntRadius ? prof.huntRadius : 280);
-    if (prey && Math.random() < (prof && prof.hunter ? 0.75 : 0.3 + c.genome.aggression * 0.6)) { c.state = "attack"; c.target = prey; return c.state; }
+    const cands = creatures.filter(o => o !== c && !o.burrowed);
+    let radius = prof && prof.huntRadius ? prof.huntRadius : 280;
+    let prey = nearestOf(c, cands, radius);
+    // Senses at work (v47): a generated hunter finds only
+    // what its senses find. Detection caps the hunt radius by
+    // light, wind, and medium; The Apex's Tracking reads
+    // scent and trail past its eyes. With several species in
+    // reach, its ranked preferences choose before distance.
+    if (sheet && prey) {
+      const det = senseDetect(sheet, senseCtxFor(c, prey));
+      radius = Math.min(radius, Math.max(50, Math.round(det.range * (prof && prof.hunter ? 1.25 : 1))));
+      prey = nearestOf(c, cands, radius);
+      if (prey) {
+        const inReach = cands.filter(o => Math.hypot(o.x - c.x, o.y - c.y) <= radius);
+        const speciesHere = new Set(inReach.map(o => o.genome.speciesId || o.species));
+        if (speciesHere.size > 1) {
+          const prefs = preferencesFor(sheet, foodWebOf());
+          const rank = id => { const i = prefs.prey.indexOf(id); return i === -1 ? 99 : i; };
+          inReach.sort((a, b) => rank(a.genome.speciesId || a.species) - rank(b.genome.speciesId || b.species) ||
+            Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y));
+          prey = inReach[0];
+        }
+      }
+    }
+    if (prey && Math.random() < (prof && prof.hunter ? 0.75 : 0.3 + c.genome.aggression * 0.6)) {
+      c.state = "attack"; c.target = prey;
+      // Burst (v47): The Apex's holder opens every chase at
+      // half again its pace, briefly.
+      if (prof && prof.hunter) c._burstT = 90;
+      return c.state;
+    }
   }
   c.state = "wander";
   if (Math.random() < 0.4 || Math.abs(c.wanderX - c.x) < 12) {
@@ -4734,6 +4805,26 @@ function thinkCreature(c) {
     const home = prof && prof.homeWater ? findWater(c) : null;
     c.wanderX = home ? Math.max(24, Math.min(macroWorldW() - 24, home.x + (Math.random() - 0.5) * 90))
                      : 40 + Math.random() * Math.max(60, macroWorldW() - 80);
+  }
+  // Territory by the lead sense (v47): a scent-led animal
+  // keeps a smell map and walks it; a vision-led one keeps
+  // the water's sightlines; a touch-led one stays near the
+  // ground it can feel.
+  if (sheet && Math.random() < 0.5) {
+    if (sheet.senseDominant === "scent") {
+      c.marks = c.marks || [];
+      if (!c.marks.length || Math.abs(c.marks[c.marks.length - 1] - c.x) > 60) {
+        c.marks.push(c.x);
+        if (c.marks.length > 5) c.marks.shift();
+      }
+      if (c.marks.length) c.wanderX = c.marks[Math.floor(Math.random() * c.marks.length)];
+    } else if (sheet.senseDominant === "vision") {
+      const w = findWater(c);
+      if (w) c.wanderX = Math.max(24, Math.min(macroWorldW() - 24, w.x + (Math.random() - 0.5) * 120));
+    } else if (sheet.senseDominant === "touch") {
+      const s = findSoil(c);
+      if (s) c.wanderX = Math.max(24, Math.min(macroWorldW() - 24, s.x + (Math.random() - 0.5) * 80));
+    }
   }
   c.target = null;
   return c.state;
@@ -4764,7 +4855,9 @@ function moveToward(c, tx, dt, speedMul) {
 }
 function eatTreeTick(c, tree) {
   tree.leaves = Math.max(0, tree.leaves - 0.25);
-  c.food = Math.min(100, c.food + 9);
+  // Crop Efficiency (v47): The Grazer's holder takes half
+  // again as much from every tree it works.
+  c.food = Math.min(100, c.food + (c.niche === "grazer" ? 13.5 : 9));
   c.gut += 9;
   // Fruits of Life (v8): a creature eating from a tree is one of
   // the Fruit Bearer's triggers. The scene remembers it.
@@ -4852,7 +4945,12 @@ function actCreature(c, dt, deaths) {
           life.fruitsEaten++;
           flashes.push({ x: c.x, y: c.y - 12, r: 10, life: 1 });
         } else {
-          const nut = t.mat === "meat" ? 30 : (t.mat === "sinew" ? 12 : (t.mat === "berry" ? 45 : 16));
+          let nut = t.mat === "meat" ? 30 : (t.mat === "sinew" ? 12 : (t.mat === "berry" ? 45 : 16));
+          // Rot (v47): remains feed less the longer they lie,
+          // unless the eater is The Scavenger's holder, whose
+          // Rot Tolerance makes a pantry of them.
+          if ((t.mat === "meat" || t.mat === "sinew") && c.niche !== "scavenger")
+            nut *= 1 - Math.min(0.7, (t.ageT || 0) / LIFE_RULES.decayTime * 0.8);
           c.food = Math.min(100, c.food + nut);
           c.gut += nut;
           if (t.mat === "berry") life.fruitsEaten++;
@@ -4875,14 +4973,26 @@ function actCreature(c, dt, deaths) {
   if (st === "attack") {
     const prey = c.target;
     if (!prey || !creatures.includes(prey) || prey.burrowed) { c.state = "wander"; c.thinkT = 0; return; }
-    if (moveToward(c, prey.x, dt, 1.15) < c.r + prey.r + 10) {
+    // Burst (v47): the opening of an Apex chase runs hot.
+    let chaseMul = 1.15;
+    if (c._burstT > 0) { chaseMul = 1.5; c._burstT -= dt; }
+    if (moveToward(c, prey.x, dt, chaseMul) < c.r + prey.r + 10) {
       c.actT += dt;
       if (c.actT >= 26) {
         c.actT = 0;
         // A niche bends the bite: The Apex hits half again as hard,
         // The Drinker and The Grazer much softer.
         const biteMul = c.niche && NICHE_PROFILES[c.niche] ? NICHE_PROFILES[c.niche].aggressionMul : 1;
-        hurtCreature(prey, (4 + c.genome.size * 0.35 + c.genome.aggression * 5) * biteMul, deaths);
+        const biteDmg = (4 + c.genome.size * 0.35 + c.genome.aggression * 5) * biteMul;
+        hurtCreature(prey, biteDmg, deaths);
+        // Dismemberment (v47): a solid bite can tear what it
+        // can grab. Exposed limbs are the handles; the roll
+        // reads the prey's own liability.
+        if (biteDmg >= CREATURE_RULES.tearDamage && creatures.includes(prey) && !deaths.includes(prey)) {
+          const preySheet = creatureSheet(prey);
+          if (preySheet && Math.random() < preySheet.liability * CREATURE_RULES.tearChance)
+            severLimb(prey, "predator", deaths);
+        }
         // Sentience (v13): a sentient child is not attacked for
         // free. Its parent answers the bite at once.
         if (prey.kind === "sentient" && prey.parentId) {
@@ -4910,10 +5020,21 @@ function stepCreatures(dt) {
     const drain = c.burrowed ? 0.45 : 1;
     c.food = Math.max(0, c.food - 0.010 * dt * drain);
     c.water = Math.max(0, c.water - 0.016 * dt * drain);
-    c.energy = c.burrowed ? Math.min(100, c.energy + 0.30 * dt) : Math.max(0, c.energy - 0.006 * dt);
+    // Digging (v47): The Burrower's holder rests deeper
+    // underground and recovers faster than a guest in soil.
+    c.energy = c.burrowed ? Math.min(100, c.energy + (c.niche === "burrower" ? 0.5 : 0.30) * dt) : Math.max(0, c.energy - 0.006 * dt);
     c.ageSec += dt / 60;
     if (c.mateCool > 0) c.mateCool -= dt;
     if (c.sickT > 0) { c.sickT -= dt; c.health -= 0.045 * dt; }
+    // The wound clock (v47): an open wound bleeds against
+    // hardiness until it clots or the creature falls.
+    if (c.wound) woundTick(c, dt);
+    // Thermoregulation (v47): far outside its band, a
+    // generated build burns energy holding its temperature.
+    if (c.genome.gen && c.genome.gen.generated && c.genome.gen.thermo) {
+      const solNow = getSol(), th = c.genome.gen.thermo;
+      if (solNow < th.min - 15 || solNow > th.max + 15) c.energy = Math.max(0, c.energy - 0.01 * dt);
+    }
     if (c.food <= 0 || c.water <= 0) c.health -= 0.05 * dt;
     else {
       // The Hardy tolerates poor conditions: it starts recovering
@@ -4936,6 +5057,23 @@ function stepCreatures(dt) {
     c.thinkT -= dt;
     if (c.thinkT <= 0) { thinkCreature(c); c.thinkT = 16 + Math.random() * 10; }
     actCreature(c, dt, deaths);
+    // Impacts (v47): a hard body moving fast through a
+    // creature's space can maim it, the way it uproots trees.
+    for (const b of bodies) {
+      if (b._struck === c.id) continue;
+      const bSpeed = Math.hypot(b.vx, b.vy);
+      if (bSpeed > CREATURE_RULES.impactSpeed && (b.mass || 0) >= 1 && Math.hypot(b.x - c.x, b.y - c.y) < c.r + b.r + 4) {
+        b._struck = c.id;
+        impactCreature(c, bSpeed, deaths);
+      }
+    }
+    // Accidents (v47): at a dead run, an animal whose limbs
+    // are handles can lose one to the world itself. Rare,
+    // and only for the heavily liable.
+    if ((c.state === "flee" || c.state === "attack") && c.genome.gen && c.genome.gen.generated) {
+      const sh = creatureSheet(c);
+      if (sh && sh.liability > 0.5 && Math.random() < 0.004 * sh.liability) severLimb(c, "accident", deaths);
+    }
     // A full gut becomes fertilizer a little later: food in, food out.
     if (c.gut >= 24) {
       c.gut -= 24;
@@ -5489,13 +5627,22 @@ function stepLife(dt) {
   if (creatures.length === 0 && ecoHadCreatures) {
     reseedT -= dt;
     if (reseedT <= 0) {
-      const c = spawnCreature(Math.random() < 0.5 ? 36 : Math.max(40, macroWorldW() - 36), Math.random() < 0.45 ? "B" : "A");
+      // Vacancy first (v47): even the wanderer slot is filled
+      // by need when a niche stands open and supported. The
+      // plain wanderer remains for worlds too young to hold
+      // a niche's factor.
+      let c = vacancyArrival("reseed:" + life.generations);
+      const authoredArrival = !!c;
+      if (!c) c = spawnCreature(Math.random() < 0.5 ? 36 : Math.max(40, macroWorldW() - 36), Math.random() < 0.45 ? "B" : "A");
       if (c) {
         life.generations++;
-        showToast("A new creature wanders in from the wilds.");
+        if (!authoredArrival) showToast("A new creature wanders in from the wilds.");
       }
     }
   }
+  // The vacancy pass (v47): supported niches that stand open
+  // long enough are answered by authored arrivals.
+  stepVacancy(dt);
   // The Chain of Life pass runs over the settled world.
   stepNiches(dt);
   // The Fruits of Life pass runs last of all: the mutate latch,
@@ -5654,8 +5801,15 @@ function dawnSentience(planetId, scene, state) {
   const shelter = detectShelter(scene.bodies || []);
   let baseX = shelter ? shelter.x : 0;
   if (!baseX) { const mt = (scene.trees || []).find(t => t.stage >= 2); baseX = mt ? mt.x : Math.round(w / 2); }
-  const s1 = makeSentient(Math.max(20, baseX - 26), sentientGenome());
-  const s2 = makeSentient(Math.min(Math.max(40, w - 20), baseX + 26), sentientGenome());
+  // The dawn is authored (v47): the generator fits a species
+  // to this world (its light, water, and heat), and both
+  // founders carry that one species, two bodies of one line.
+  // Each founder gets its own legacy object over the shared
+  // gen record, so their lives diverge while the line holds.
+  const dawnAuthored = authorDawnSpecies(planetId, state.dawnCount || 0);
+  const dawnLegacy = () => Object.assign({}, dawnAuthored.legacy);
+  const s1 = makeSentient(Math.max(20, baseX - 26), dawnLegacy());
+  const s2 = makeSentient(Math.min(Math.max(40, w - 20), baseX + 26), dawnLegacy());
   scene.creatures.push(s1, s2);
   state.dawned = true; state.everDawned = true; state.extinct = false;
   state.dawnCount = (state.dawnCount || 0) + 1;
@@ -5990,6 +6144,8 @@ function stepSentients(dt) {
     c.ageSec += dt / 60;
     if (c.mateCool > 0) c.mateCool -= dt;
     if (c.sickT > 0) { c.sickT -= dt; c.health -= 0.045 * dt; }
+    // The wound clock (v47) runs for the dawn kind too.
+    if (c.wound) woundTick(c, dt);
     if (c.food <= 0 || c.water <= 0) c.health -= 0.05 * dt;
     else if (c.food > 50 && c.water > 50 && c.sickT <= 0) c.health = Math.min(100, c.health + 0.02 * dt);
     if (c.health <= 0 || c.ageSec > (c.genome.lifespan || 480)) { deaths.push(c); continue; }
@@ -14173,9 +14329,13 @@ function drawCreature(c) {
   const scale = c.ageSec < LIFE_RULES.adultAge ? 0.55 + 0.45 * (c.ageSec / LIFE_RULES.adultAge) : 1;
   const r = c.r * scale, legLen = 9 * g.limbLen * scale;
   // Legs: two-segment chains swinging with the walk phase.
+  // A lost limb (v47) is simply not drawn: the body on screen
+  // is the body the sheet describes.
+  const lostLegs = (c.lostLimbs || []).filter(l => l.type === "leg" || l.type === "digger").length;
+  const drawnLimbs = Math.max(0, g.limbs - lostLegs);
   ctx.strokeStyle = "hsl(" + g.hue + ",45%,32%)"; ctx.lineWidth = 2.2;
-  for (let i = 0; i < g.limbs; i++) {
-    const off = (i - (g.limbs - 1) / 2) * (r * 1.5 / Math.max(1, g.limbs - 1 || 1));
+  for (let i = 0; i < drawnLimbs; i++) {
+    const off = (i - (drawnLimbs - 1) / 2) * (r * 1.5 / Math.max(1, drawnLimbs - 1 || 1));
     const swing = Math.sin(c.walk + i * 2.1) * r * 0.42;
     const hipX = c.x + off, hipY = c.y + r * 0.35;
     const kneeX = hipX + swing * 0.5, kneeY = hipY + legLen * 0.55;
@@ -14222,6 +14382,11 @@ function drawCreature(c) {
     ctx.fillStyle = "rgba(110,200,90,0.9)";
     for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(c.x - r * 0.4 + k * r * 0.4, c.y - r - 5 - (k % 2) * 3, 2, 0, 6.29); ctx.fill(); }
   }
+  // An open wound (v47) shows as a dark sinew mark.
+  if (c.wound) {
+    ctx.fillStyle = "rgba(140,40,34,0.9)";
+    ctx.beginPath(); ctx.arc(c.x + r * 0.3, c.y - r * 0.2, r * 0.16, 0, 6.29); ctx.fill();
+  }
   if (ui.labels.checked) {
     ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif";
     // A niche holder wears its role in the Chain next to its name.
@@ -14243,9 +14408,13 @@ function drawSentient(c) {
   const hipY = gy - legLen, shoulderY = hipY - torsoLen, headY = shoulderY - headR * 0.95;
   const dark = "hsl(" + g.hue + ",45%,32%)", mid = "hsl(" + g.hue + ",55%,55%)";
   ctx.lineWidth = 2.4; ctx.lineCap = "round";
+  // Lost limbs (v47) are not drawn on the dawn kind either.
+  const lostArmS = (c.lostLimbs || []).some(l => l.type === "arm");
+  const lostLegSent = (c.lostLimbs || []).some(l => l.type === "leg");
   // Legs: two-segment chains, opposite walk phases.
   ctx.strokeStyle = dark;
   for (let i = 0; i < 2; i++) {
+    if (i === 1 && lostLegSent) continue;
     const ph = c.walk + i * Math.PI;
     const swing = Math.sin(ph) * r * 0.5;
     const lift = Math.max(0, Math.cos(ph)) * r * 0.22;
@@ -14256,6 +14425,7 @@ function drawSentient(c) {
   }
   // Arms: two segments each, swinging against the same-side leg.
   for (let i = 0; i < 2; i++) {
+    if (i === 1 && lostArmS) continue;
     const ph = c.walk + i * Math.PI;
     const swing = -Math.sin(ph) * r * 0.42;
     const shX = c.x + (i === 0 ? -r * 0.34 : r * 0.34);
@@ -16431,7 +16601,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.45.0-menu1",
+    version: "1.46.0-gen2",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23957,13 +24127,22 @@ function generateGen2(seedStr, cond, opts) {
   cond = cond || planetConditions();
   const legacy = (typeof cellularLegacy === "function") ? cellularLegacy() : null;
   const biped = !!opts.biped;
-  const loco = biped ? "legs" : genPick(rng, [
-    ["legs", 3.0], ["wings", 0.7 + cond.heat * 0.5], ["fins", 0.3 + cond.water * 4.0],
-    ["burrow", 0.5 + cond.arid * 2.2], ["none", 0.5]]);
-  const mouth = genPick(rng, [
-    ["grazer", 3.0 + (legacy && legacy.diet === "herbivore" ? 1.5 : 0)],
+  // The vacancy author (v47) leans a roll toward a niche's
+  // envelope: the weights bend, the dice stay honest.
+  const lean = opts.lean || null;
+  const locoW = [["legs", 3.0], ["wings", 0.7 + cond.heat * 0.5], ["fins", 0.3 + cond.water * 4.0],
+    ["burrow", 0.5 + cond.arid * 2.2], ["none", 0.5]];
+  const mouthW = [["grazer", 3.0 + (legacy && legacy.diet === "herbivore" ? 1.5 : 0)],
     ["jaw", 1.2 + (legacy && legacy.diet === "carnivore" ? 2.0 : 0)],
-    ["beak", 1.4], ["filter", 0.3 + cond.water * 3.0]]);
+    ["beak", 1.4], ["filter", 0.3 + cond.water * 3.0]];
+  const bend = (table, key, amt) => { for (const row of table) if (row[0] === key) row[1] += amt; };
+  if (lean === "apex") { bend(mouthW, "jaw", 3.0); bend(locoW, "legs", 1.5); bend(locoW, "wings", 0.5); }
+  if (lean === "grazer") { bend(mouthW, "grazer", 3.0); bend(mouthW, "beak", 1.0); }
+  if (lean === "burrower") { bend(locoW, "burrow", 3.5); }
+  if (lean === "scavenger") { bend(mouthW, "jaw", 1.5); bend(mouthW, "beak", 1.5); }
+  if (lean === "drinker") { bend(locoW, "legs", 1.0); }
+  const loco = biped ? "legs" : genPick(rng, locoW);
+  const mouth = genPick(rng, mouthW);
   const g = {
     generated: true, biped,
     segments: biped ? 3 : 2 + Math.floor(rng() * 4),
@@ -23985,6 +24164,35 @@ function generateGen2(seedStr, cond, opts) {
     storage: Math.floor(rng() * 3) * (cond.arid > 0.6 ? 1 : 0.4),
     noiseSeed: Math.floor(noise(1.7, 0.3) * 1000)
   };
+  // The full property system (v47): the social and sensory
+  // rolls every sheet reads. These are anatomy and habit,
+  // rolled here at authoring like every other part.
+  g.litter = biped ? 1 : Math.max(1, Math.min(4, 1 + Math.floor(rng() * 3) + (g.size < 0.45 && rng() < 0.5 ? 1 : 0)));
+  g.social = genPick(rng, mouth === "grazer" || mouth === "filter"
+    ? [["herd", 3], ["pack", 1], ["pair", 1.5], ["solitary", 1]]
+    : mouth === "jaw" ? [["pack", 3], ["solitary", 2], ["pair", 1], ["herd", 0.4]]
+    : [["pair", 2], ["herd", 1.5], ["solitary", 1.5], ["pack", 1]]);
+  g.temperament = genPick(rng, mouth === "jaw"
+    ? [["fierce", 2.5], ["bold", 2], ["wary", 1], ["docile", 0.3]]
+    : mouth === "grazer" ? [["docile", 2.5], ["wary", 2], ["bold", 0.8], ["fierce", 0.2]]
+    : [["wary", 2], ["bold", 1.4], ["docile", 1.2], ["fierce", 0.6]]);
+  g.cycle = genPick(rng, [["diurnal", 2.2], ["nocturnal", 1 + (g.antennae ? 1.2 : 0) + (g.glow ? 0.8 : 0)], ["crepuscular", 1]]);
+  g.extraWings = !biped && loco !== "wings" && rng() < 0.08;
+  g.amphibious = !biped && (loco === "fins" || loco === "legs") && rng() < 0.12;
+  if (lean === "burrower" && loco !== "burrow" && !(g.claws > 0)) g.claws = 1 + Math.floor(rng() * 2);
+  if (lean === "scavenger" && rng() < 0.6) g.antennae = true;
+  if (lean === "drinker") g.storage = Math.max(g.storage, 1);
+  if (lean === "hardy" && !g.shell && g.skin !== "plates" && g.skin !== "scales" && (g.storage || 0) < 1) g.shell = 1;
+  if (opts.fit && opts.fit.dark > 0.6) { g.eyes = 1; g.antennae = true; }
+  if (opts.fit && opts.fit.dark < 0.3) { g.eyes = Math.max(g.eyes, 3); }
+  // The thermoregulation band, in sol points: centered on the
+  // home heat at authoring, widened by insulation and bulk.
+  const thermoWidth = ({ fur: 46, plates: 44, scales: 40, hide: 36, chitin: 34, membrane: 26 }[g.skin] || 34) + g.size * 8;
+  const thermoCenter = cond.heat * 100 + (rng() * 10 - 5);
+  g.thermo = { min: Math.max(0, Math.round(thermoCenter - thermoWidth / 2)),
+               max: Math.min(100, Math.round(thermoCenter + thermoWidth / 2)) };
+  if (g.thermo.max - g.thermo.min < 12) { g.thermo.min = Math.max(0, g.thermo.min - 6); g.thermo.max = Math.min(100, g.thermo.max + 6); }
+  g.senseJitter = [0.85 + rng() * 0.4, 0.85 + rng() * 0.4, 0.85 + rng() * 0.4, 0.85 + rng() * 0.4, 0.85 + rng() * 0.4];
   g.speciesId = "sp-" + genHashStr(genCanonical(g));
   const nm = speciesNameFor(g.speciesId, false);
   g.genus = nm.genus; g.epithet = nm.epithet;
@@ -23993,7 +24201,28 @@ function generateGen2(seedStr, cond, opts) {
 function genCanonical(g) {
   return [g.segments, g.symmetry, Math.round(g.size * 20), g.locomotion, Math.round(g.limbLen * 10),
           g.mouth, g.eyes, g.antennae ? 1 : 0, g.skin, g.pattern, Math.round(g.skinHue / 30),
-          g.claws, g.shell, g.spikes, g.glow, g.storage].join("|");
+          g.claws, g.shell, g.spikes, g.glow, g.storage,
+          // v47: habit and anatomy rolls join the identity. The
+          // thermo band and sense jitter stay out: they are the
+          // world's fit, not the build's name.
+          g.social || "pair", g.cycle || "diurnal", g.litter || 2,
+          g.extraWings ? 1 : 0, g.amphibious ? 1 : 0].join("|");
+}
+/* Migration (v47): a gen record from an older save gains the
+   property system's fields at ancestral defaults. Idempotent,
+   and every sheet read also defaults inline, so an unnormalized
+   record still sheets correctly. */
+function normalizeGen2(g) {
+  if (!g) return g;
+  if (g.social === undefined) g.social = "pair";
+  if (g.temperament === undefined) g.temperament = "wary";
+  if (g.cycle === undefined) g.cycle = "diurnal";
+  if (g.litter === undefined) g.litter = 2;
+  if (g.extraWings === undefined) g.extraWings = false;
+  if (g.amphibious === undefined) g.amphibious = false;
+  if (g.thermo === undefined) g.thermo = null;
+  if (g.senseJitter === undefined) g.senseJitter = [1, 1, 1, 1, 1];
+  return g;
 }
 /* Pure: the stats a build earns. Speed comes from locomotion,
    diet and niche eligibility from the mouth, defense from shell
@@ -24125,7 +24354,20 @@ function inheritGen2(a, b, rand) {
     skinHue: Math.round((jit((a.skinHue + b.skinHue) / 2, 12) + 360) % 360),
     claws: Math.max(0, Math.min(3, Math.round((a.claws + b.claws) / 2))),
     shell: pick(a.shell, b.shell), spikes: Math.max(0, Math.min(3, Math.round((a.spikes + b.spikes) / 2))),
-    glow: pick(a.glow, b.glow), storage: Math.max(0, Math.min(3, Math.round((a.storage + b.storage) / 2)))
+    glow: pick(a.glow, b.glow), storage: Math.max(0, Math.min(3, Math.round((a.storage + b.storage) / 2))),
+    // v47: habit, senses' jitter, and the thermo band cross
+    // like every other trait; the band averages the parents'
+    // home heats, so a line drifts with the worlds it lived in.
+    litter: Math.max(1, Math.min(4, Math.round(((a.litter || 2) + (b.litter || 2)) / 2))),
+    social: pick(a.social || "pair", b.social || "pair"),
+    temperament: pick(a.temperament || "wary", b.temperament || "wary"),
+    cycle: pick(a.cycle || "diurnal", b.cycle || "diurnal"),
+    extraWings: !!(a.extraWings && b.extraWings) || (rng() < 0.5 ? !!a.extraWings : !!b.extraWings),
+    amphibious: rng() < 0.5 ? !!a.amphibious : !!b.amphibious,
+    thermo: (a.thermo && b.thermo)
+      ? { min: Math.round((a.thermo.min + b.thermo.min) / 2), max: Math.round((a.thermo.max + b.thermo.max) / 2) }
+      : (a.thermo || b.thermo || null),
+    senseJitter: [0, 1, 2, 3, 4].map(i => ((a.senseJitter ? a.senseJitter[i] : 1) + (b.senseJitter ? b.senseJitter[i] : 1)) / 2)
   };
   if (rng() < 0.16) { // the mutation: one part swaps outright
     const part = ["locomotion", "mouth", "skin", "pattern"][Math.floor(rng() * 4)];
@@ -24149,6 +24391,552 @@ function inheritGen2(a, b, rand) {
   registerSpecies({ id: child.speciesId, kind: "creature", name: child.genus + " " + child.epithet,
     homePlanetId: currentMacroPlanetId, niche: null, summary: genSummary(child) });
   return child;
+}
+
+/* ---------- The full property system (v47) ----------
+   Hayden's taxonomy, one sheet per build. Everything below is
+   derived from the gen record (plus a creature's lost limbs):
+   dimensions measured off the build, stats keyed off the
+   dimensions, a five-channel sense ratio, a limb plan with a
+   consistency law, niche properties, the food-web law, and
+   vacancy-driven authoring. The sheet is pure: same gen in,
+   same sheet out, and the live systems read it at their own
+   call sites (hunting, drinking, breeding, dawns). */
+const SENSE_CHANNELS = ["vision", "scent", "sound", "touch", "em"];
+const SENSE_LABELS = { vision: "Vision", scent: "Scent", sound: "Sound", touch: "Touch", em: "Electromagnetism" };
+const SKIN_DENSITY = { membrane: 0.8, hide: 1.0, fur: 0.92, scales: 1.08, chitin: 1.15, plates: 1.35 };
+const CREATURE_RULES = {
+  // Dismemberment: a bite at or above this damage can tear,
+  // scaled by the prey's liability; bleeding runs against
+  // hardiness and clots on its own clock.
+  tearDamage: 8, tearChance: 0.3,
+  bleedBase: 0.012, bleedClotEvery: 300,
+  impactSpeed: 6.5,          // the tree-uproot threshold: a body moving faster can maim
+  vacancyHold: 2600,         // dt a supported vacancy must hold before an arrival
+  vacancyCooldown: 4000
+};
+
+/* The limb plan: every limb a build carries, as individual
+   limbs with a type and a format. Mirrors the counts
+   legacyFromGen2 has always used, so the drawn creature and
+   the sheet describe the same animal. */
+function limbPlanOf(g) {
+  const limbs = [];
+  const add = (type, format, name, extra) => limbs.push(Object.assign({ type, format, name }, extra || {}));
+  if (g.biped) {
+    add("leg", "jointed", "leg"); add("leg", "jointed", "leg");
+    add("arm", "jointed", "arm"); add("arm", "jointed", "arm");
+    return limbs;
+  }
+  switch (g.locomotion) {
+    case "legs":
+      for (let i = 0; i < 4; i++) add("leg", "jointed", "leg");
+      if (g.amphibious) { add("fin", "fin", "fin"); add("fin", "fin", "fin"); }
+      break;
+    case "wings":
+      add("wing", "membrane", "wing"); add("wing", "membrane", "wing");
+      add("leg", "jointed", "leg"); add("leg", "jointed", "leg");
+      break;
+    case "fins": {
+      const n = 2 + (g.segments >= 4 ? 1 : 0);
+      for (let i = 0; i < n; i++) add("fin", "fin", "fin");
+      if (g.amphibious) { add("leg", "jointed", "leg"); add("leg", "jointed", "leg"); }
+      break;
+    }
+    case "burrow":
+      for (let i = 0; i < 4; i++) add("digger", "clawed", "digging limb");
+      break;
+    default: break; // "none": the slitherer carries no limbs at all
+  }
+  if (g.extraWings) { add("wing", "display", "display wing", { display: true }); add("wing", "display", "display wing", { display: true }); }
+  return limbs;
+}
+/* Dimensions off the build itself: bounding geometry from
+   segments, size, and limb length; weight is volume times the
+   skin's density, with shell and spikes riding on top. */
+function dimsOf(g) {
+  const length = g.segments * (5.5 + g.size * 9);
+  const width = 4 + g.size * 13;
+  let height;
+  if (g.biped) height = (1 + g.size * 0.35) * 22;
+  else if (g.locomotion === "legs" || g.locomotion === "burrow") height = g.limbLen * 8 + width * 0.45;
+  else if (g.locomotion === "wings") height = width * 0.55;
+  else if (g.locomotion === "fins") height = width * 0.5;
+  else height = width * 0.35;
+  const volume = length * width * height * 0.42;
+  const density = (SKIN_DENSITY[g.skin] || 1) + (g.shell ? 0.15 : 0) + (g.spikes || 0) * 0.03;
+  const weight = volume * density / 60;
+  return { length: Math.round(length * 10) / 10, width: Math.round(width * 10) / 10,
+           height: Math.round(height * 10) / 10, volume: Math.round(volume),
+           weight: Math.round(weight * 10) / 10 };
+}
+/* Can this body's wings honestly lift it? Wing area from span
+   and chord against the weighed build. */
+function wingLiftOf(g, dims) {
+  const area = 2 * (g.limbLen * 16) * (dims.length * 0.32) / 10;
+  return area * 1.05;
+}
+/* The sense ratio: five channels, percentages summing to
+   exactly 100, derived from the parts that sense (eyes,
+   antennae, glow, limbs, skin) with the species' own jitter. */
+function senseSplitOf(g) {
+  const jit = g.senseJitter || [1, 1, 1, 1, 1];
+  const legacyLimbs = g.locomotion === "legs" ? (g.biped ? 2 : 4)
+    : g.locomotion === "burrow" ? 4 : 2;
+  const raw = [
+    ((g.eyes || 1) * 16 + (g.cycle === "nocturnal" ? -3 : 4)) * jit[0],                                        // vision
+    ((g.antennae ? 26 : 6) + (g.mouth === "filter" ? 10 : 0) + (g.mouth === "jaw" ? 6 : 0)) * jit[1],          // scent
+    (10 + g.segments * 2 + (g.social === "pack" || g.social === "herd" ? 6 : 0)) * jit[2],                     // sound
+    (legacyLimbs * 5 + (g.locomotion === "burrow" ? 14 : 0) + (g.locomotion === "none" ? 10 : 0)) * jit[3],    // touch
+    ((g.glow ? 22 : 2) + (g.antennae ? 7 : 0) + (g.skin === "membrane" ? 5 : 0)) * jit[4]                       // electromagnetism
+  ].map(v => Math.max(1, v));
+  const total = raw.reduce((s, v) => s + v, 0);
+  const exact = raw.map(v => v / total * 100);
+  const out = exact.map(v => Math.floor(v));
+  let rest = 100 - out.reduce((s, v) => s + v, 0);
+  const byFrac = exact.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0]);
+  for (let k = 0; k < byFrac.length && rest > 0; k++, rest--) out[byFrac[k][1]]++;
+  const split = {};
+  SENSE_CHANNELS.forEach((ch, i) => { split[ch] = out[i]; });
+  return split;
+}
+/* The sheet: every property of a build, in one place. opts:
+   { lost: [{type}], niche: id|null, sentient: bool }. */
+function sheetFromGen(g0, opts) {
+  opts = opts || {};
+  const g = normalizeGen2(Object.assign({}, g0));
+  const dims = dimsOf(g);
+  const plan = limbPlanOf(g);
+  const lost = opts.lost || [];
+  const lostOf = type => lost.filter(l => l.type === type).length;
+  const remaining = type => Math.max(0, plan.filter(l => l.type === type).length - lostOf(type));
+  // Domains: what the build claims, and how well it truly
+  // moves there. A claim must be provable by the body; wings
+  // that cannot lift make a flightless aviator, not a liar.
+  const lift = wingLiftOf(g, dims);
+  const flightless = plan.some(l => l.type === "wing" && !l.display) && lift < dims.weight;
+  const domains = {};
+  const claim = (d, eff) => { if (eff > 0) domains[d] = Math.round(Math.max(0.05, Math.min(1, eff)) * 100) / 100; };
+  const legShare = remaining("leg") / Math.max(1, plan.filter(l => l.type === "leg").length);
+  const finShare = remaining("fin") / Math.max(1, plan.filter(l => l.type === "fin").length);
+  const digShare = remaining("digger") / Math.max(1, plan.filter(l => l.type === "digger").length);
+  const wingShare = remaining("wing") / Math.max(1, plan.filter(l => l.type === "wing" && !l.display).length);
+  if (g.locomotion === "legs" || g.biped) claim("ground", legShare);
+  if (g.locomotion === "wings") { claim("ground", 0.45 * legShare); if (!flightless) claim("aviation", Math.min(1, lift / dims.weight * 0.8) * wingShare); }
+  // A swimmer with more leg than fin is legal, and slow: the
+  // water efficiency is the fin share of the whole limb plan.
+  if (g.locomotion === "fins") claim("aquatic",
+    finShare * (plan.filter(l => l.type === "fin").length /
+      Math.max(1, plan.filter(l => l.type === "fin").length + plan.filter(l => l.type === "leg").length * 0.8)));
+  if (g.locomotion === "burrow") { claim("underground", digShare); claim("ground", 0.7 * digShare); }
+  if (g.locomotion === "none") claim("ground", 0.55);
+  if (g.amphibious && g.locomotion === "legs") claim("aquatic", 0.55 * finShare);
+  if (g.amphibious && g.locomotion === "fins") claim("ground", 0.5 * legShare);
+  // Derived stats, keyed off the dimensions.
+  const crossSection = dims.width * dims.height / 100;
+  const strength = Math.round(crossSection * (0.6 + (g.claws || 0) * 0.25 + plan.length * 0.06) * 10) / 10;
+  const metabolism = Math.round(3.2 * Math.pow(dims.weight, 0.75) / 10 * 100) / 100;
+  const appetite = Math.round(metabolism * 2.2 * 100) / 100;
+  const healthBulk = Math.round(60 + dims.weight * 1.5);
+  const groundSpeed = Math.round((g.limbLen * 30) / (0.7 + Math.pow(dims.weight, 0.25)) * (domains.ground || 0) * 10) / 10;
+  const swimSpeed = Math.round((g.limbLen * 26) / (0.7 + Math.pow(dims.weight, 0.25)) * (domains.aquatic || 0) * 10) / 10;
+  const hardiness = Math.round(Math.min(0.9,
+    (g.shell ? 0.3 : 0) + ({ plates: 0.25, chitin: 0.2, scales: 0.15, fur: 0.1, hide: 0.08, membrane: 0 }[g.skin] || 0) +
+    (g.storage || 0) * 0.06 + (g.spikes || 0) * 0.04) * 100) / 100;
+  // Liability: what a predator can grab. Long limbs, display
+  // wings, and wings that never flew are handles; a shell is not.
+  let liability = 0.08 + Math.max(0, g.limbLen - 0.6) * 0.3 + (g.extraWings ? 0.3 : 0) +
+    (flightless ? 0.25 : 0) + (plan.length > 5 ? 0.1 : 0) + (g.glow ? 0.05 : 0) - (g.shell ? 0.15 : 0);
+  liability = Math.round(Math.max(0.05, Math.min(0.95, liability)) * 100) / 100;
+  const senses = senseSplitOf(g);
+  const senseDominant = SENSE_CHANNELS.reduce((a, b) => senses[a] >= senses[b] ? a : b);
+  const diet = g.mouth === "jaw" ? "carnivore" : g.mouth === "beak" ? "omnivore" : "herbivore";
+  const litter = g.litter || 2;
+  const cycleDays = Math.max(6, Math.round(18 - litter * 2 + g.size * 8));
+  const maturation = Math.round((0.7 + g.size * 0.9) * 100) / 100;
+  const mult = Math.round(litter * (30 / cycleDays) * (1 / maturation) / 3 * 100) / 100;
+  const seeking = diet === "herbivore" ? (g.mouth === "filter" ? "filter" : "roam")
+    : diet === "carnivore" ? ((g.temperament === "fierce" || g.temperament === "bold") && (domains.ground || 0) >= 0.6 ? "pursuit" : "ambush")
+    : "roam";
+  const sheet = {
+    speciesId: g.speciesId || null, generated: !!g.generated, biped: !!g.biped,
+    dims, strength, metabolism, appetite, healthBulk, groundSpeed, swimSpeed,
+    lifespan: null,   // filled from the legacy genome by creatureSheet
+    thermo: (() => { if (g.thermo) return { min: g.thermo.min, max: g.thermo.max, center: Math.round((g.thermo.min + g.thermo.max) / 2) };
+      // No rolled band on the record (crafted or derived):
+      // derive it from the skin by the generator's own table,
+      // centered neutral, so the sheet never claims the whole
+      // climate for a body that did not earn it.
+      const w = ({ fur: 46, plates: 44, scales: 40, hide: 36, chitin: 34, membrane: 26 }[g.skin] || 34) + (g.size || 0.5) * 8;
+      return { min: Math.max(0, Math.round(50 - w / 2)), max: Math.min(100, Math.round(50 + w / 2)), center: 50 }; })(),
+    digestion: { diet, gut: g.mouth === "filter" ? 0.7 : g.mouth === "grazer" ? 1.1 : 1 },
+    mult: { litter, cycle: cycleDays, maturation, factor: mult },
+    social: g.social || "pair", temperament: g.temperament || "wary", cycle: g.cycle || "diurnal",
+    senses, senseDominant, hardiness, liability, seeking,
+    limbs: plan,
+    domains, flightless,
+    nicheProps: opts.niche ? (NICHE_PROPS[opts.niche] || []) : [],
+    sentient: null
+  };
+  // Mark lost limbs on the plan, in order, so the sheet and
+  // the drawing agree about what is missing.
+  const usedLost = {};
+  sheet.limbs = plan.map(l => {
+    const n = usedLost[l.type] || 0;
+    const isLost = n < lostOf(l.type);
+    if (isLost) usedLost[l.type] = n + 1;
+    return Object.assign({}, l, { lost: isLost });
+  });
+  if (opts.sentient || g.biped) {
+    sheet.sentient = {
+      manipulation: Math.round((0.4 + remaining("arm") * 0.2 + (g.claws || 0) * 0.05) * 100) / 100,
+      cooperation: Math.round((({ herd: 0.9, pack: 0.75, pair: 0.55, solitary: 0.25 }[sheet.social] || 0.5)) * 100) / 100,
+      languageSeed: senseDominant
+    };
+  }
+  return sheet;
+}
+/* A sheet for a legacy genome with no gen record: the build is
+   derived from what the genome already is, exactly as
+   ensureCreatureGen derives it, without mutating anything. */
+function sheetFromLegacy(genome, opts) {
+  const pseudo = { generated: false, biped: !!(genome && genome.stature), segments: 3, symmetry: "bilateral",
+    size: genome ? Math.max(0.1, Math.min(1.2, (genome.size - 7) / 8)) : 0.5, locomotion: "legs",
+    limbLen: (genome && genome.limbLen) || 1, mouth: genome && genome.diet === "meat" ? "jaw" : "grazer",
+    eyes: 2, antennae: false, skin: "hide", pattern: "spots", skinHue: (genome && genome.hue) || 120,
+    claws: 1, shell: 0, spikes: 0, glow: 0, storage: 0 };
+  const sheet = sheetFromGen(pseudo, opts);
+  sheet.lifespan = (genome && genome.lifespan) || 360;
+  return sheet;
+}
+/* The one entry point the world uses: a creature's full sheet,
+   from its gen record when it has one, from its legacy build
+   when it does not. Lost limbs ride along. */
+function creatureSheet(c) {
+  if (!c || !c.genome) return null;
+  const opts = { lost: c.lostLimbs || [], niche: c.niche || null, sentient: c.kind === "sentient" };
+  const sheet = c.genome.gen ? sheetFromGen(c.genome.gen, opts) : sheetFromLegacy(c.genome, opts);
+  sheet.lifespan = c.genome.lifespan || sheet.lifespan || 360;
+  return sheet;
+}
+/* The limb law, checked: every claimed domain provable by the
+   body. Flight that cannot lift is a NOTE (the flightless
+   aviator is legal stock); a claim with no limb behind it is a
+   violation, and the generator never produces one. */
+function validateBuild(g0) {
+  const g = normalizeGen2(Object.assign({}, g0));
+  const sheet = sheetFromGen(g);
+  const plan = limbPlanOf(g);
+  const violations = [], notes = [];
+  const has = t => plan.some(l => l.type === t);
+  if (sheet.domains.aquatic && !has("fin")) violations.push("claims the water with no fins");
+  if (sheet.domains.aviation && !has("wing")) violations.push("claims the sky with no wings");
+  if (sheet.domains.underground && !has("digger") && (g.claws || 0) < 2) violations.push("claims the underground with no digging limbs");
+  if (sheet.flightless) notes.push("flightless aviator: wings carried, flight not claimed");
+  if (g.amphibious) notes.push("amphibious: two domains, each proven by its own limbs");
+  if (g.locomotion === "none") notes.push("unique mover: slithering, no limbs to prove");
+  return { ok: violations.length === 0, violations, notes, sheet };
+}
+/* ----- Senses at work: detection -----
+   Each channel has its own rules. Vision is line and light;
+   scent rides the wind and lingers; sound carries through the
+   medium; touch reads substrate; electromagnetism ignores
+   darkness and murk entirely. */
+function lightLevelNow() {
+  const id = dayPhaseAt(weather.dayT || 0).id;
+  return id === "day" ? 1 : id === "night" ? 0.07 : 0.5;
+}
+const SENSE_BASE_RANGE = { vision: 340, scent: 300, sound: 230, touch: 70, em: 260 };
+function detectionRange(sheet, channel, ctx) {
+  ctx = ctx || {};
+  const share = sheet.senses[channel] || 0;
+  let f = 0.25 + share / 100 * 1.6;
+  const light = ctx.light != null ? ctx.light : lightLevelNow();
+  if (channel === "vision") {
+    const lf = sheet.cycle === "nocturnal" ? 0.3 + 0.85 * (1 - light * 0.8)
+      : sheet.cycle === "crepuscular" ? 0.45 + 0.55 * (1 - Math.abs(light - 0.5) * 1.2)
+      : 0.12 + 0.88 * light;
+    f *= Math.max(0.08, lf);
+  } else if (channel === "scent") {
+    f *= ctx.windFromTarget ? 1.7 : 0.35;
+    if (ctx.trail) f *= 1.3;
+  } else if (channel === "sound") {
+    f *= ctx.medium === "water" ? 1.3 : ctx.medium === "underground" ? 0.5 : 1;
+  } else if (channel === "touch") {
+    f *= ctx.medium === "underground" ? 1.6 : ctx.medium === "air" ? 0.2 : 1;
+  }
+  // em: no modifier. Darkness and murk are not its business.
+  return Math.round(SENSE_BASE_RANGE[channel] * f);
+}
+function senseDetect(sheet, ctx) {
+  const byChannel = {};
+  let range = 0, dominant = "vision", best = -1;
+  for (const ch of SENSE_CHANNELS) {
+    byChannel[ch] = detectionRange(sheet, ch, ctx);
+    const weighted = byChannel[ch] * (sheet.senses[ch] || 0);
+    range += byChannel[ch] * (sheet.senses[ch] || 0) / 100;
+    if (weighted > best) { best = weighted; dominant = ch; }
+  }
+  return { range: Math.round(range), dominant, byChannel };
+}
+/* The context of a hunter sensing a target, from the live
+   world: light, whether the wind carries the target's scent
+   to the hunter, and the medium between them. */
+function senseCtxFor(hunter, target) {
+  const wdir = windDirXOf(weather);
+  return { light: lightLevelNow(),
+           windFromTarget: target ? (hunter.x - target.x) * wdir > 0 : false,
+           medium: target && target.burrowed ? "underground" : "air",
+           trail: target ? target.state !== "burrow" && target.state !== "rest" : false };
+}
+/* ----- Niche properties (v47) -----
+   What only a niche's holder has, on top of the base sheet.
+   The mechanical ones are read at their call sites (the bite,
+   the tree, the remains, the drink); the rest are the holder's
+   nature, printed on its card. */
+const NICHE_PROPS = {
+  drinker: [
+    { id: "long-drink", name: "Long Drink", text: "Drinking restores energy as well as thirst." },
+    { id: "water-sense", name: "Water Sense", text: "Reads the world by its water; never thirsts beside a pool it cannot find." }],
+  grazer: [
+    { id: "crop-efficiency", name: "Crop Efficiency", text: "Takes half again as much food from every tree it works." },
+    { id: "canopy-reach", name: "Canopy Reach", text: "Feeds through the whole canopy, not only the low leaves." },
+    { id: "herd-vigilance", name: "Herd Vigilance", text: "Sees the threat earlier and runs sooner than a lone animal." }],
+  burrower: [
+    { id: "digging", name: "Digging", text: "Works soil with its limbs; rests deeper and recovers faster underground." },
+    { id: "soil-sense", name: "Soil Sense", text: "Feels soil and shelter through the ground itself." }],
+  scavenger: [
+    { id: "rot-tolerance", name: "Rot Tolerance", text: "Aged remains feed it fully; rot is a pantry, not a poison." },
+    { id: "carrion-sense", name: "Carrion Sense", text: "Finds the fresh kill by following the hunters who made it." }],
+  hardy: [
+    { id: "toxin-tolerance", name: "Toxin Tolerance", text: "Stagnant water and foul food barely touch it." },
+    { id: "deep-stores", name: "Deep Stores", text: "Carries its reserves in its body and outlasts lean seasons." }],
+  apex: [
+    { id: "burst", name: "Burst", text: "The first moments of a chase run half again as fast." },
+    { id: "tracking", name: "Tracking", text: "Hunts by scent and trail far past what its eyes allow." }]
+};
+function nichePropsOf(c) { return (c && c.niche && NICHE_PROPS[c.niche]) || []; }
+/* ----- The food-web law -----
+   Nothing establishes hungry. A species takes hold only where
+   what it eats already lives. */
+function foodWebOf(lists) {
+  const cs = (lists && lists.creatureList) || creatures, ts = (lists && lists.treeList) || trees;
+  const species = [], seen = new Set();
+  for (const c of cs) {
+    if (c.kind === "sentient") continue;
+    const sid = c.genome && (c.genome.speciesId || (c.genome.gen && c.genome.gen.speciesId));
+    if (!sid || seen.has(sid)) continue;
+    seen.add(sid);
+    const sheet = creatureSheet(c);
+    if (sheet) species.push({ id: sid, name: c.speciesName || sid, sheet, weight: sheet.dims.weight });
+  }
+  const plants = [], pseen = new Set();
+  for (const t of ts) {
+    if (!t.speciesId || pseen.has(t.speciesId)) continue;
+    pseen.add(t.speciesId);
+    plants.push({ id: t.speciesId, name: t.speciesId, traits: t.traits || null });
+  }
+  const remains = (lists && lists.bodyList ? lists.bodyList : bodies)
+    .filter(b => b.mat === "meat" || b.mat === "sinew").length;
+  return { species, plants, remains, living: cs.filter(c => c.kind !== "sentient").length };
+}
+function speciesCanEstablish(sheet, world) {
+  if (!sheet || !world) return { ok: false, reason: "no world to read" };
+  const diet = sheet.digestion.diet;
+  if (diet === "carnivore" || diet === "omnivore") {
+    const prey = world.species.filter(s => s.id !== sheet.speciesId &&
+      s.weight >= sheet.dims.weight * 0.02 && s.weight <= sheet.dims.weight * 1.6);
+    if (diet === "carnivore") {
+      return prey.length ? { ok: true, reason: "prey within its band: " + prey.length + " species" }
+                         : { ok: false, reason: "no huntable species within its size band" };
+    }
+    if (prey.length) return { ok: true, reason: "prey within its band" };
+  }
+  if (diet === "herbivore" || diet === "omnivore") {
+    const lean = sheet.biped ? "grazer" : "grazer";
+    const edible = world.plants.filter(p => p.traits && ((p.traits.edibility || {})[lean] || 0) >= 0.35);
+    if (edible.length) return { ok: true, reason: "edible vegetation stands: " + edible.length + " species" };
+    if (diet === "herbivore") return { ok: false, reason: "no vegetation it can eat" };
+    return { ok: false, reason: "nothing it can eat, plant or animal" };
+  }
+  return { ok: false, reason: "an eater with no diet" };
+}
+/* Ranked wants: prey by closeness to the ideal mouthful,
+   plants by how edible they read. */
+function preferencesFor(sheet, world) {
+  const out = { prey: [], plants: [] };
+  if (!sheet || !world) return out;
+  const ideal = sheet.dims.weight * 0.3;
+  out.prey = world.species.filter(s => s.id !== sheet.speciesId)
+    .sort((a, b) => Math.abs(a.weight - ideal) - Math.abs(b.weight - ideal)).map(s => s.id);
+  out.plants = world.plants.slice()
+    .sort((a, b) => (((b.traits || {}).edibility || {}).grazer || 0) - (((a.traits || {}).edibility || {}).grazer || 0)).map(p => p.id);
+  return out;
+}
+/* ----- Vacancy-driven authoring -----
+   The generator answers a vacancy; it does not decorate. A
+   niche whose factor stands in the world, with no holder and
+   a food web under it, is a need. The author rolls on the
+   niche's envelope until a build qualifies and can eat. */
+function vacancySupported(nicheId, lists) {
+  const w = nicheWorldState(lists && lists.bodyList, lists && lists.treeList, lists && lists.creatureList);
+  const n = NICHE_BY_ID[nicheId];
+  if (!n || !n.requires(w)) return false;
+  const web = foodWebOf(lists);
+  switch (nicheId) {
+    case "apex": return web.species.length >= 1 && web.living >= 3;
+    case "scavenger": return w.remains > 0 || web.living >= 2;
+    case "grazer": return web.plants.length >= 1;
+    case "drinker": return web.plants.length >= 1 || web.living >= 1;
+    case "burrower": return web.plants.length >= 1 || web.living >= 1;
+    case "hardy": return web.plants.length >= 1 || web.living >= 1;
+    default: return false;
+  }
+}
+function vacancyScan(lists) {
+  return NICHES.map(n => ({ id: n.id, state: nicheStateOf(n.id),
+    supported: vacancySupported(n.id, lists) }))
+    .filter(v => v.state === "vacant" && v.supported);
+}
+function authorSpeciesFor(nicheId, seedStr, cond, world, avoidId) {
+  cond = cond || planetConditions();
+  world = world || foodWebOf();
+  for (let k = 0; k < 48; k++) {
+    const g = generateGen2(seedStr + "#" + k, cond, { lean: nicheId });
+    // A successor is a new line: the extinct species is
+    // never handed back (v47).
+    if (avoidId && g.speciesId === avoidId) continue;
+    if (!nicheQualifies({ gen: g }, nicheId)) continue;
+    const sheet = sheetFromGen(g);
+    if (!speciesCanEstablish(sheet, world).ok) continue;
+    const legacy = legacyFromGen2(g, genAlea("legacy:" + g.speciesId));
+    legacy.gen = g;
+    return { gen: g, sheet, legacy };
+  }
+  return null;
+}
+let vacancyHold = {}, vacancyCooldown = 0;
+/* The vacancy pass, riding stepLife: a supported vacancy that
+   holds long enough is answered by an arrival at the world's
+   edge. The plain extinction reseed also asks here first, so
+   even the wanderer slot is filled by need when need exists. */
+let lastExtinctSpeciesIds = [];
+function vacancyArrival(seedTag) {
+  const open = vacancyScan();
+  if (!open.length) return null;
+  const authored = authorSpeciesFor(open[0].id, "vac:" + (currentMacroPlanetId || "wild") + ":" + seedTag + ":" + open[0].id,
+    planetConditions(), foodWebOf(), lastExtinctSpeciesIds[0] || null);
+  if (!authored) return null;
+  const c = spawnCreature(Math.random() < 0.5 ? 36 : Math.max(40, macroWorldW() - 36),
+    authored.sheet.digestion.diet === "carnivore" ? "B" : "A", authored.legacy);
+  if (c) {
+    c.niche = null;
+    showToast("A new species arrives: " + authored.gen.genus + " " + authored.gen.epithet +
+      ", fitted to " + NICHE_BY_ID[open[0].id].name + ".");
+  }
+  return c;
+}
+function stepVacancy(dt) {
+  if (vacancyCooldown > 0) vacancyCooldown -= dt;
+  for (const n of NICHES) {
+    const open = nicheStateOf(n.id) === "vacant" && vacancySupported(n.id);
+    vacancyHold[n.id] = open ? (vacancyHold[n.id] || 0) + dt : 0;
+  }
+  if (vacancyCooldown > 0 || creatures.length >= LIFE_RULES.creatureMax) return null;
+  const ready = NICHES.find(n => (vacancyHold[n.id] || 0) >= CREATURE_RULES.vacancyHold);
+  if (!ready) return null;
+  vacancyHold[ready.id] = 0;
+  vacancyCooldown = CREATURE_RULES.vacancyCooldown;
+  return vacancyArrival("hold:" + ready.id + ":" + life.generations);
+}
+/* ----- The dawn, authored (v47) -----
+   Sentience is the apex niche under the same law: when the
+   conditions stand, the generator authors the sentient species
+   FOR that world: biped-constrained, fitted to its domains,
+   climate, and food web, so two worlds dawn different minds. */
+function authorDawnSpecies(planetId, dawnIndex, condIn) {
+  const rec = typeof findWorld === "function" ? findWorld(planetId) : null;
+  const cond = condIn || (rec ? { water: rec.water, arid: 1 - rec.water, heat: rec.heat, ice: rec.ice, sol: getSol() / 100 }
+                              : planetConditions());
+  const dark = 1 - Math.max(0, Math.min(1, cond.sol != null ? cond.sol : 0.5));
+  const g = generateGen2("dawn:" + planetId + ":" + (dawnIndex || 0), cond, { biped: true, fit: { dark } });
+  // Fitted after the roll: a bright world gets eyes, a dark
+  // one gets feelers and a glow; a wet world gets a swimmer's
+  // secondary domain in its sheet through amphibious stock.
+  if (dark > 0.6) { g.eyes = 1; g.antennae = true; if (!g.glow && cond.water > 0.3) g.glow = 1; }
+  if (dark < 0.3) g.eyes = Math.max(g.eyes, 3);
+  if (cond.water > 0.55) g.amphibious = true;
+  g.speciesId = "sp-" + genHashStr(genCanonical(g) + ":dawn");
+  const nm = speciesNameFor(g.speciesId, false);
+  g.genus = nm.genus; g.epithet = nm.epithet;
+  const legacy = legacyFromGen2(g, genAlea("legacy:" + g.speciesId));
+  legacy.gen = g;
+  legacy.diet = "plants";   // the dawn kind eats plants, as it always has
+  const sheet = sheetFromGen(g, { sentient: true });
+  legacy.stature = Math.max(0.8, Math.min(1.4, sheet.dims.height / 24));
+  legacy.cultivation = Math.round((0.35 + (sheet.sentient ? sheet.sentient.cooperation : 0.5) * 0.55) * 100) / 100;
+  legacy.lifespan = 420 + Math.round(sheet.dims.weight * 2);
+  return { gen: g, sheet, legacy };
+}
+/* ----- Dismemberment (v47) -----
+   Limbs that can be used against a creature can be taken from
+   it. A separation is physical: the limb leaves as meat and
+   sinew in the world, the wound bleeds against hardiness and
+   bulk, and the survivor's sheet is recomputed from the body
+   it has left. No spectacle: the meat-particle register only. */
+function severLimb(c, cause, deaths) {
+  if (!c || !c.genome) return null;
+  const sheet = creatureSheet(c);
+  if (!sheet) return null;
+  const intact = sheet.limbs.filter(l => !l.lost && !l.display);
+  if (!intact.length) return null;
+  // Exposed first: display wings and long limbs are handles.
+  const exposure = l => (l.type === "wing" ? 3 : 0) + (c.genome.limbLen || 1);
+  intact.sort((a, b) => exposure(b) - exposure(a));
+  const limb = intact[0];
+  c.lostLimbs = c.lostLimbs || [];
+  c.lostLimbs.push({ type: limb.type, name: limb.name, cause: cause || "violence" });
+  // The limb lands in the world as what it is: meat and sinew.
+  const n = 2 + Math.floor(Math.random() * 2);
+  for (let i = 0; i < n; i++) {
+    spawnBody(i % 2 ? "sinew" : "meat", c.x + (Math.random() - 0.5) * c.r * 1.6,
+      c.y + (Math.random() - 0.5) * c.r * 0.8, (Math.random() - 0.5) * 1.6, -0.5 - Math.random() * 0.6);
+  }
+  // The wound: bleeding scaled by bulk, read every step
+  // against hardiness until it clots or the creature falls.
+  c.wound = { rate: CREATURE_RULES.bleedBase * (0.6 + sheet.dims.weight / 60), t: 0 };
+  // The body it has left moves like it: a lost leg is a
+  // slower animal from this step onward.
+  if (limb.type === "leg" || limb.type === "digger") c.genome.speed = Math.max(0.2, c.genome.speed * 0.8);
+  flashes.push({ x: c.x, y: c.y - c.r, r: 8, life: 0.8 });
+  soundEvent("life:death", { at: { x: c.x, y: c.y } });
+  return limb;
+}
+/* A hard hit from the world itself: falling rock, ice, a
+   thrown log. Force past the threshold can tear; the rest is
+   bruising, handled by the caller through hurtCreature. */
+function impactCreature(c, force, deaths) {
+  if (!c || c.burrowed) return null;
+  const sheet = creatureSheet(c);
+  if (!sheet) return null;
+  const chance = Math.min(0.5, Math.max(0, force - CREATURE_RULES.impactSpeed) * 0.08) * (0.4 + sheet.liability);
+  if (Math.random() < chance) return severLimb(c, "impact", deaths);
+  return null;
+}
+/* The wound clock, run inside stepCreatures: bleeding drains
+   health against hardiness; on its own interval the wound
+   clots (hardiness helps) or worsens slightly. */
+function woundTick(c, dt) {
+  if (!c.wound) return;
+  const sheet = creatureSheet(c);
+  const hardiness = sheet ? sheet.hardiness : 0;
+  c.health -= c.wound.rate * dt * (1 - hardiness * 0.5);
+  c.wound.t += dt;
+  if (c.wound.t >= CREATURE_RULES.bleedClotEvery) {
+    c.wound.t = 0;
+    if (Math.random() < 0.3 + hardiness * 0.5) c.wound = null;
+    else c.wound.rate = Math.min(0.05, c.wound.rate * 1.1);
+  }
 }
 
 /* ---------- Workstream C: the vegetation generator ----------
@@ -24753,6 +25541,24 @@ function guideHTML() {
 function guideDetailHTML(e) {
   let h = "<div>" + (e.summary || "") + "</div>";
   h += "<div>First seen: " + new Date(e.firstSeen || Date.now()).toLocaleDateString() + "</div>";
+  if (e.kind === "creature" && e.genome) {
+    // The full sheet (v47), printed for the species' record.
+    const s = sheetFromGen(e.genome, { niche: e.niche || null });
+    const domLine = Object.keys(s.domains).map(d => d + " " + Math.round(s.domains[d] * 100) + "%").join(", ") || "no domain it can prove";
+    const limbLine = s.limbs.map(l => l.name).join(", ");
+    h += "<div>Body: " + s.dims.length + " long, " + s.dims.width + " wide, " + s.dims.height + " tall, " + s.dims.weight + " kg" +
+      " - strength " + s.strength + " - metabolism " + s.metabolism + " - appetite " + s.appetite + "</div>";
+    h += "<div>Senses: " + SENSE_CHANNELS.map(ch => SENSE_LABELS[ch] + " " + s.senses[ch] + "%").join(", ") +
+      " - led by " + SENSE_LABELS[s.senseDominant] + "</div>";
+    h += "<div>Diet: " + s.digestion.diet + " - seeking: " + s.seeking + " - " + s.social + ", " + s.temperament +
+      ", " + s.cycle + " - thermo band " + s.thermo.min + " to " + s.thermo.max + " sol</div>";
+    h += "<div>Limbs: " + limbLine + " - domains: " + domLine + (s.flightless ? " - a flightless aviator" : "") + "</div>";
+    h += "<div>Multiplication x" + s.mult.factor + " (litter " + s.mult.litter + ", cycle " + s.mult.cycle +
+      ") - hardiness " + s.hardiness + " - liability " + s.liability + "</div>";
+    if (s.nicheProps.length) h += "<div>Niche gifts: " + s.nicheProps.map(p => p.name).join(", ") + "</div>";
+    if (s.sentient) h += "<div>The dawn layer: manipulation " + s.sentient.manipulation + ", cooperation " +
+      s.sentient.cooperation + ", a language seeded in " + SENSE_LABELS[s.sentient.languageSeed] + "</div>";
+  }
   if (e.kind === "plant" && e.traits) {
     const t = e.traits;
     h += "<div>Genealogy: " + (e.parentSpeciesId ? "descended from " + ((speciesRegistry[e.parentSpeciesId] || {}).name || e.parentSpeciesId) : "a founding species") +
@@ -26339,7 +27145,14 @@ const CREATURE_CARD_PROPS = [
   { id: "food", label: "Food", get: c => c.food, min: 0, max: 100 },
   { id: "water", label: "Water", get: c => c.water, min: 0, max: 100 },
   { id: "health", label: "Health", get: c => c.health, min: 0, max: 100 },
-  { id: "energy", label: "Energy", get: c => c.energy, min: 0, max: 100 }
+  { id: "energy", label: "Energy", get: c => c.energy, min: 0, max: 100 },
+  // The full property system (v47): the sheet's own numbers,
+  // slotted into the same table the v43 comment promised.
+  { id: "length", label: "Length", get: c => { const s = creatureSheet(c); return s ? s.dims.length : null; }, min: 0, max: 80 },
+  { id: "weight", label: "Weight", get: c => { const s = creatureSheet(c); return s ? s.dims.weight : null; }, min: 0, max: 240 },
+  { id: "metabolism", label: "Metabolism", get: c => { const s = creatureSheet(c); return s ? s.metabolism : null; }, min: 0, max: 3 },
+  { id: "hardiness", label: "Hardiness", get: c => { const s = creatureSheet(c); return s ? s.hardiness : null; }, min: 0, max: 1 },
+  { id: "multiplication", label: "Multiplication", get: c => { const s = creatureSheet(c); return s ? s.mult.factor : null; }, min: 0, max: 3 }
 ];
 function creatureCardHTML(c, sentient) {
   const prof = (typeof nicheProfileOf === "function") ? nicheProfileOf(c) : null;
@@ -26362,7 +27175,22 @@ function creatureCardHTML(c, sentient) {
       "A small one of its kind", "About the size of its kind", "A giant of its kind"),
     raw: statPair("Food", Math.round(c.food || 0)) + statPair("Water", Math.round(c.water || 0)) +
       statPair("Health", Math.round(c.health || 0)) + statPair("State", c.state || "living") +
-      statPair("Niche", c.niche || "none") + statPair("Generation", c.gen != null ? c.gen : "?"),
+      statPair("Niche", c.niche || "none") + statPair("Generation", c.gen != null ? c.gen : "?") +
+      // The full sheet (v47), in small print under the meters.
+      (() => { const s = creatureSheet(c); if (!s) return "";
+        const senseLine = SENSE_CHANNELS.map(ch => SENSE_LABELS[ch] + " " + s.senses[ch] + "%").join(", ");
+        const lostLine = (c.lostLimbs && c.lostLimbs.length)
+          ? statPair("Lost", c.lostLimbs.map(l => l.name + " (" + l.cause + ")").join(", ")) : "";
+        const propsLine = s.nicheProps.length
+          ? statPair("Niche gifts", s.nicheProps.map(p => p.name).join(", ")) : "";
+        const sentLine = s.sentient
+          ? statPair("Hands", s.sentient.manipulation.toFixed(2)) + statPair("Cooperation", s.sentient.cooperation.toFixed(2)) +
+            statPair("Language seed", SENSE_LABELS[s.sentient.languageSeed]) : "";
+        return statPair("Body", s.dims.length + " x " + s.dims.width + " x " + s.dims.height + ", " + s.dims.weight + " kg") +
+          statPair("Senses", senseLine) + statPair("Lead sense", SENSE_LABELS[s.senseDominant]) +
+          statPair("Diet", s.digestion.diet) + statPair("Seeking", s.seeking) +
+          statPair("Thermo band", s.thermo.min + " to " + s.thermo.max + " sol") +
+          statPair("Liability", s.liability.toFixed(2)) + propsLine + lostLine + sentLine; })(),
     extra: (sentient && c.task ? "<div class='card-sub'>Task: " + escHTML(c.task) + (c.buildKind ? " - building " + escHTML(c.buildKind) : "") + "</div>" : "") +
       // The Asset Bank (v45): a generated species can be
       // saved from its card, genome and all.
@@ -28374,7 +29202,7 @@ if (typeof module !== "undefined" && module.exports) {
     LIFE_RULES, LOG_LEN, logAngleNorm, detectShelter,
     poolIsStagnant, poolIsFresh, makeTree, treeEnv, treeStageFor, growTree, plantSeed, uprootTree, uprootAt,
     randomGenome, mixGenomes, buildParts, makeCreature, spawnCreature, collapseParts, killCreature,
-    drinkFromPool, thinkCreature, stepCreatures, stepLife, runAnomaly, spawnAnomalyCreature,
+    drinkFromPool, thinkCreature, actCreature, stepCreatures, stepLife, runAnomaly, spawnAnomalyCreature,
     getTrees: () => trees, getCreatures: () => creatures, getLifeShelter: () => lifeShelter,
     resetEcoForTest,
     getState: () => ({ atoms, bonds, bodies, life, trees, creatures, sentience }),
@@ -28545,6 +29373,16 @@ if (typeof module !== "undefined" && module.exports) {
     registerSpecies, get speciesRegistry() { return speciesRegistry; },
     generateGen2, statsFromGen2, nicheQualifies, legacyFromGen2, genCanonical, genDistance,
     ensureCreatureGen, ensureSentientGen, inheritGen2, genSummary,
+    // The full property system (v47): sheets, the limb law,
+    // senses at work, the food-web law, vacancy authoring,
+    // the authored dawn, and dismemberment.
+    normalizeGen2, limbPlanOf, dimsOf, wingLiftOf, senseSplitOf, sheetFromGen, sheetFromLegacy,
+    creatureSheet, validateBuild, SENSE_CHANNELS, SENSE_LABELS, CREATURE_RULES,
+    lightLevelNow, SENSE_BASE_RANGE, detectionRange, senseDetect, senseCtxFor,
+    NICHE_PROPS, nichePropsOf, foodWebOf, speciesCanEstablish, preferencesFor,
+    vacancySupported, vacancyScan, authorSpeciesFor, vacancyArrival, stepVacancy,
+    getVacancyHold: () => vacancyHold, getLastExtinctSpeciesIds: () => lastExtinctSpeciesIds,
+    authorDawnSpecies, severLimb, impactCreature, woundTick,
     basePlantTraits, plantRuleRecord, plantFormFor, plantDistance, inheritPlantTraits,
     plantNicheQualifies, germinationFit, assignPlantSpecies, genSeedTick,
     stackLimitOf, stackLimitRaw, stackCountAt, seedYieldOf, seedYieldRaw,
@@ -35320,7 +36158,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.45.0-menu1",
+    version: "1.46.0-gen2",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -35352,7 +36190,7 @@ if (typeof module !== "undefined" && module.exports) {
     SCALE_SLIDER_MAX, SCALE_CAM_VIEWS, scaleFracFor, scaleFromFrac, scaleGFor, scalePosFor,
     scaleSliderValue, scaleDetentGate, scaleWalkBand, applyScalePosition, jumpScaleToView,
     cardMeter, cardChips, cardVerdict, cardShell, relVerdict, planetCardHTML,
-    CREATURE_CARD_PROPS, borderCellPoint, spawnDragAt, depositIndexAt, renderPlanetInfo
+    CREATURE_CARD_PROPS, creatureCardHTML, borderCellPoint, spawnDragAt, depositIndexAt, renderPlanetInfo
   });
 }
 
