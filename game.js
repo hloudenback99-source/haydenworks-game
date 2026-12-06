@@ -3851,6 +3851,9 @@ function macroReactions(dt, temp, floorY) {
   // Hydrology (v49): seepage into caverns, depth banking,
   // and geyser rolls ride the same live step.
   stepHydrology(dt);
+  // Magma (v51): ash settling, chamber feeding, and
+  // eruption rolls ride the same live step.
+  stepMagma(dt);
   for (let i = 0; i < bodies.length; i++) {
     for (let j = i + 1; j < bodies.length; j++) {
       const a = bodies[i], b = bodies[j];
@@ -4152,8 +4155,14 @@ function freshTerrain() {
            // water under the strata, organic credit waiting
            // to fold into the next layer laid at a column,
            // and the depth pools (surface water over stored
-           // volume) anchored on this ground.
-           subsurface: { caverns: [] }, pendingOrganic: {}, depthPools: [] };
+           // volume) anchored on this ground. The magma
+           // chambers (v51) keep their records in the same
+           // subsurface ledger, beside the caverns: the key
+           // itself appears on first touch, when the live
+           // terrain materializes its planet's seeded set;
+           // ash credit and the ash still falling ride with
+           // the organic credit's own discipline.
+           subsurface: { caverns: [] }, pendingOrganic: {}, pendingAsh: {}, ashFall: [], depthPools: [] };
 }
 let terrain = freshTerrain();
 function normalizeTerrain(t) {
@@ -4167,6 +4176,8 @@ function normalizeTerrain(t) {
            deposits: t.deposits && typeof t.deposits === "object" ? JSON.parse(JSON.stringify(t.deposits)) : {},
            subsurface: t.subsurface && Array.isArray(t.subsurface.caverns) ? JSON.parse(JSON.stringify(t.subsurface)) : { caverns: [] },
            pendingOrganic: t.pendingOrganic && typeof t.pendingOrganic === "object" ? JSON.parse(JSON.stringify(t.pendingOrganic)) : {},
+           pendingAsh: t.pendingAsh && typeof t.pendingAsh === "object" ? JSON.parse(JSON.stringify(t.pendingAsh)) : {},
+           ashFall: Array.isArray(t.ashFall) ? JSON.parse(JSON.stringify(t.ashFall)) : [],
            depthPools: Array.isArray(t.depthPools) ? JSON.parse(JSON.stringify(t.depthPools)) : [] };
 }
 /* The heightfield's offset from the datum at x (negative = higher
@@ -6902,6 +6913,22 @@ function planetEnergy(planetId, civ) {
     orbital: (civ.stage >= 4 ? ENERGY_RULES.orbitalBase : 0) + infra.ring * ENERGY_RULES.ringGen,
     stellar: civ.stage >= 5 ? ENERGY_RULES.stellarBase : 0
   };
+  // The MAGMA HEAT term (v51): the Deep Geothermal rung
+  // of the ladder reads the planet's magma table. Gathered
+  // volume and mean pressure under the ground are heat a
+  // geothermal plant can honestly draw, so the geothermal
+  // source carries MAGMA HEAT = geoMagmaK x (0.6 of the
+  // volume share + 0.4 of the pressure share), folded into
+  // the geothermal source itself (not a source of its own)
+  // before the ladder and order multipliers scale it, so a
+  // world whose chambers are spent reads exactly as it
+  // always did.
+  const magmaTbl = magmaTableFor(planetId);
+  if (magmaTbl.chambers > 0) {
+    sources.geothermal += MAGMA_RULES.geoMagmaK *
+      (0.6 * clamp01(magmaTbl.volume / MAGMA_RULES.geoVolumeFull) +
+       0.4 * clamp01(magmaTbl.pressure / MAGMA_RULES.geoPressureFull));
+  }
   // The energy ladder and the Chaos & Order choice scale every
   // source together (v19): each ladder tier adds an eighth
   // again, Govern runs a quarter hotter, Guide a shade leaner.
@@ -7232,6 +7259,21 @@ function habitability(planetId) {
   if (table.subsurface > 0) {
     score += 0.10 * clamp01(table.subsurface / 50);
     if (table.subsurface >= 20 && p.water < 0.15) score += 0.06;
+  }
+  // The magma terms (v51), named exactly:
+  //   GEOTHERMAL WARMTH: +0.05 scaled by the magma
+  //   table's mean pressure against its full mark: a
+  //   world with living heat under it is warmer to settle.
+  //   MINERAL RICHNESS: +0.05 scaled by the gathered
+  //   volume: magma carries metals up, and ground the
+  //   deep has fed is rich ground.
+  // Eruption risk is NOT a term here and never will be:
+  // it stands as a named risk line on the planet card,
+  // in the open, not a hidden subtraction from the score.
+  const magma = magmaTableFor(planetId);
+  if (magma.chambers > 0) {
+    score += 0.05 * clamp01(magma.pressure / MAGMA_RULES.warmthFull);
+    score += 0.05 * clamp01(magma.volume / MAGMA_RULES.mineralFull);
   }
   return clamp01(score);
 }
@@ -17076,7 +17118,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.49.0-breath1",
+    version: "1.50.0-magma1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -17636,9 +17678,14 @@ function makeVigCellular(rng) {
    crater over a village of huts, then the eruption, fountains
    of lava arcing onto the slopes, a flow tongue crawling
    down, ash on the wind, and the little people running for
-   the far field before they stop and watch. The full magma
-   system is a later build; this staging borrows its surface
-   language only, and says so. */
+   the far field before they stop and watch. The real magma
+   system has since landed (v51: chambers, caps, cones, the
+   magma table), and this staging deliberately does NOT run
+   on it: the chamber rules work the shared terrain and body
+   lists of the world on screen, and a menu vignette must
+   touch none of that, ever. The isolation proof is worth
+   more than the shared machinery, so the mountain here
+   keeps its staged surface language, and says so. */
 function makeVigVolcano(rng) {
   const surfY = x => {
     let y = 606 + 12 * Math.sin(x * 0.006 + 1.2) + 7 * Math.sin(x * 0.017);
@@ -28121,7 +28168,19 @@ function planetCardHTML(p, isMoon) {
       // read live from the planet's scene.
       (() => { const wt = waterTableFor(p.id);
         return statPair("Water table, surface", Math.round(wt.surface)) + statPair("Water table, subsurface", Math.round(wt.subsurface)) +
-          statPair("Ground saturation", Math.round(wt.saturation * 100) + "%"); })(),
+          statPair("Ground saturation", Math.round(wt.saturation * 100) + "%"); })() +
+      // The magma table ledger (v51): the deep fire kept
+      // beside the water, with the eruption risk carried
+      // as its own named line and every named volcano of
+      // the world listed in its geography.
+      (() => { const mt = magmaTableFor(p.id);
+        let out = statPair("Magma chambers", mt.chambers + " (" + mt.active + " active, " + mt.dormant + " dormant)") +
+          statPair("Magma volume", Math.round(mt.volume)) + statPair("Magma pressure", Math.round(mt.pressure * 100) + "%") +
+          statPair("Eruption risk", eruptionRiskFor(p.id).level);
+        for (const ch of mt.list) {
+          if (ch.name) out += statPair("Volcano", ch.name + ", cone " + Math.round(ch.cone || 0) + ", " + (ch.eruptions || 0) + " eruptions");
+        }
+        return out; })(),
     extra: "<div class='ms'><button type='button' class='feat-btn' data-bank-world='" + p.id + "'>Save to Bank</button></div>"
   });
 }
@@ -33144,12 +33203,14 @@ function depositAt(x, mat) {
 }
 function groundDepositAt(x) { return depositAt(x); }
 /* A layer's mixture: the proportions of what settled
-   there, five shares summing to one. Layers laid before
+   there, the shares summing to one. Layers laid before
    mixtures existed carry no record and read as the pure
-   material they were saved as. */
-const MIXTURE_KEYS = ["soil", "sand", "mud", "rock", "organic"];
+   material they were saved as. The ash share joined in
+   v51: eruptions rain volcanic ash over the ground, and
+   the strata remember it like anything else that settles. */
+const MIXTURE_KEYS = ["soil", "sand", "mud", "rock", "organic", "ash"];
 function layerMixture(layer) {
-  const out = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0 };
+  const out = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0, ash: 0 };
   if (!layer) return out;
   if (layer.mix) {
     let sum = 0;
@@ -33163,7 +33224,7 @@ function layerMixture(layer) {
    its materials' own colors (sand pale, mud dark, rock
    grey), with the organic fraction deepening the blend
    toward rotted earth. */
-const MIXTURE_COLORS = { soil: "#6d4c2f", sand: "#e0c084", mud: "#4f3a22", rock: "#7d8794", organic: "#2e2015" };
+const MIXTURE_COLORS = { soil: "#6d4c2f", sand: "#e0c084", mud: "#4f3a22", rock: "#7d8794", organic: "#2e2015", ash: "#b5aea2" };
 function hexRgb(hex) {
   return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
 }
@@ -33184,7 +33245,7 @@ function depositColor(layer) {
    is, rotted plant matter worked into the ground. */
 function depositComposition(layer) {
   const mix = layerMixture(layer);
-  const names = { soil: "soil", sand: "sand", mud: "mud", rock: "rock rubble" };
+  const names = { soil: "soil", sand: "sand", mud: "mud", rock: "rock rubble", ash: "volcanic ash" };
   const parts = MIXTURE_KEYS.filter(k => k !== "organic" && mix[k] >= 0.12)
     .sort((a, b) => mix[b] - mix[a])
     .map(k => (mix[k] >= 0.6 ? "mostly " : mix[k] >= 0.35 ? "" : "some ") + names[k]);
@@ -33226,6 +33287,31 @@ function addOrganicToGround(x, volUnits) {
   }
   if (!terrain.pendingOrganic) terrain.pendingOrganic = {};
   terrain.pendingOrganic[idx] = (terrain.pendingOrganic[idx] || 0) + volUnits;
+  return volUnits;
+}
+/* Ash joins the ground the same way rotted matter does
+   (v51): blended into the top layer's mixture when strata
+   stand at the column, or held as a pending credit the
+   next conversion there folds into its layer. An ash
+   layer's share is read by the deposit card in plain
+   words, like every other share. */
+function addAshToGround(x, volUnits) {
+  if (!(volUnits > 0)) return 0;
+  const idx = depositIndexAt(x);
+  if (!terrain.deposits) terrain.deposits = {};
+  const layers = terrain.deposits[idx];
+  if (layers && layers.length) {
+    const top = layers[layers.length - 1];
+    const mix = layerMixture(top);
+    const base = Math.max(1, top.depth / GROUND_RULES.pxPerVolume);
+    const total = base + volUnits;
+    for (const k of MIXTURE_KEYS) mix[k] = (mix[k] * base) / total;
+    mix.ash = (mix.ash * base + volUnits) / total;
+    top.mix = mix;
+    return volUnits;
+  }
+  if (!terrain.pendingAsh) terrain.pendingAsh = {};
+  terrain.pendingAsh[idx] = (terrain.pendingAsh[idx] || 0) + volUnits;
   return volUnits;
 }
 function addDeposit(idx, mat, depth, mix) {
@@ -33304,12 +33390,15 @@ function convertPileToGround(seedBody) {
   // phase-4 matter that reached the ground earlier).
   let laid = 0;
   for (const [i, d] of deltas) {
-    const mix = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0 };
+    const mix = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0, ash: 0 };
     const pend = (terrain.pendingOrganic && terrain.pendingOrganic[i]) || 0;
-    const tot = vol + organicVol + pend;
+    const pendAsh = (terrain.pendingAsh && terrain.pendingAsh[i]) || 0;
+    const tot = vol + organicVol + pend + pendAsh;
     for (const k of ["soil", "sand", "mud", "rock"]) mix[k] = (byMat[k] || 0) / tot;
     mix.organic = (organicVol + pend) / tot;
+    mix.ash = pendAsh / tot;
     if (pend) delete terrain.pendingOrganic[i];
+    if (pendAsh) delete terrain.pendingAsh[i];
     addDeposit(i, mat, d, mix); laid += d;
   }
   const gone = new Set([...buried, ...rotted]);
@@ -33318,7 +33407,7 @@ function convertPileToGround(seedBody) {
   persistMacroScene(currentMacroPlanetId);
   flashes.push({ x: cx, y: groundY(cx) - 4, r: 12, life: 1 });
   return { mat, volume: vol, rise, laid, count: buried.length, x: cx,
-           mix: layerMixture({ mat, mix: (() => { const m = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0 };
+           mix: layerMixture({ mat, mix: (() => { const m = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0, ash: 0 };
              const tot = vol + organicVol; for (const k of ["soil", "sand", "mud", "rock"]) m[k] = (byMat[k] || 0) / Math.max(1, tot);
              m.organic = organicVol / Math.max(1, tot); return m; })() }) };
 }
@@ -33436,7 +33525,7 @@ function digStrataAt(x, opts) {
   const exitX = opts.exitX != null ? opts.exitX : x;
   const spoilX = Math.abs(x - entranceX) <= Math.abs(x - exitX) ? entranceX : exitX;
   let budget = DIG_RULES.cutPerCall, cut = 0, mat = null, mix = null;
-  const cutMix = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0 };
+  const cutMix = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0, ash: 0 };
   for (let k = -reach; k <= reach && budget > 0; k++) {
     const i = ((ci + k) % n + n) % n;
     const layers = terrain.deposits[i];
@@ -33734,6 +33823,292 @@ function waterTableFor(planetId) {
   return { surface, subsurface, saturation, total: surface + subsurface };
 }
 
+/* ============================================================
+   Magma and volcanoes (v51): the subsurface counterpart to
+   the water system. Where the caverns gather the water
+   that seeps down, MAGMA CHAMBERS gather the melt that
+   rises up: ledger records on the terrain (position,
+   depth, volume, pressure), seeded by the planet's own
+   geology and fed slowly across its life.
+
+   PRESSURE AND CAPS. A chamber's pressure reads its fill
+   against its depth, the cavern rule's shape. What holds
+   it down is the CAP: the formed strata above the vent.
+   Rock carries the load (a rock share near the whole
+   column reads near the full capRock term); soil is a
+   weak cap and bare heightfield weaker still. When the
+   pressure passes the cap's strength, the chamber can
+   relieve itself: an ERUPTION, lava fountained and flowed
+   over the surface by the ordinary lava rules (flashing
+   water, igniting what burns, cooling into stone), ash
+   rained into the strata mixture, and the ground at the
+   vent raised a little by every firing, so a vent that
+   erupts across ages grows a CONE with a crater, a place
+   with a name, read by altitude, lapse, and snow like any
+   other mountain.
+
+   THE MAGMA TABLE. Every planet keeps the ledger beside
+   its water table: chamber count, total volume, mean
+   pressure, dormant and active counts. It feeds the Deep
+   Geothermal rung (the MAGMA HEAT term in planetEnergy)
+   and habitability by two named terms, GEOTHERMAL WARMTH
+   and MINERAL RICHNESS. Eruption risk is never a hidden
+   subtraction from any score: it stands as a named line
+   on the planet card.
+   ============================================================ */
+const MAGMA_RULES = {
+  tickEvery: 15,          // magma runs on the hydrology stride
+  feedPerTick: 0.04,      // volume gathered per tick at full heat feed: geological, never a tap
+  feedHeatBase: 0.35,     // the feed multiplier's floor; the planet's heat adds the rest
+  overfillMax: 1.35,      // a chamber may press to this multiple of its cap
+  capBase: 0.5,           // cap strength of bare heightfield: the weakest roof there is
+  capRock: 0.9,           // added at a full rock share of the column above
+  capDepthK: 0.008,       // added per unit of formed depth above, to capDepthMax
+  capDepthMax: 60,
+  eruptChance: 0.08,      // per tick, once pressure passes the cap
+  eruptCooldown: 4000,    // steps between eruptions from one chamber
+  eruptSpend: 0.45,       // the share of volume an eruption spends
+  lavaPerVolume: 0.55,    // lava bodies thrown per unit of volume spent
+  lavaMax: 90,
+  ashPerVolume: 0.22,     // ash units rained per unit of volume spent
+  ashDelayMin: 150,       // ash settles later, never in the same breath as the fire
+  ashDelaySpan: 450,
+  conePerEruption: 2.2,   // heightfield rise at the vent per eruption, scaled by the spend
+  coneRadius: 150,
+  dormantVolume: 12,      // at or below this a chamber sleeps
+  nameCone: 4,            // a vent earns its name at this much cone, or at two eruptions
+  geoMagmaK: 6,           // the MAGMA HEAT term's full weight in planetEnergy
+  geoVolumeFull: 300,     // magma volume at which the term's volume share is full
+  geoPressureFull: 1.2,   // mean pressure at which the term's pressure share is full
+  warmthFull: 1.0,        // mean pressure at which GEOTHERMAL WARMTH is full
+  mineralFull: 260        // magma volume at which MINERAL RICHNESS is full
+};
+let magmaTick = 0;
+/* The magma system's own step clock, advanced by
+   stepMagma itself: ash delays and eruption cooldowns
+   are counted in steps the deep actually lived, in the
+   test harness and in play alike. */
+let magmaClock = 0;
+/* The chamber seed stream: FNV of the planet id under a
+   magma salt, through the game's own mulberry, so a
+   planet's deep geology is a pure function of its id and
+   two saves seed the same world alike. */
+function magmaSeedFor(planetId) {
+  let h = 2166136261;
+  const s = "magma:" + planetId;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) || 1;
+}
+/* A planet's chambers as its geology first laid them:
+   hotter worlds carry more and fuller chambers. Pure:
+   reads only the planet record, writes nothing. */
+function seededMagmaChambers(planet) {
+  if (!planet) return [];
+  const rng = stackMulberry(magmaSeedFor(planet.id));
+  const heat = typeof planet.heat === "number" ? planet.heat : 0.5;
+  const width = Math.round(Math.max(W || 0, 320) * planetWorldMult(planet.seedCount));
+  const count = 1 + Math.floor(rng() * (1.2 + heat * 2));
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const cap = 90 + rng() * 70;
+    out.push({ x: Math.round(width * (0.12 + 0.76 * rng())),
+               depth: Math.round(55 + rng() * 70),
+               volume: Math.round(cap * (0.26 + rng() * 0.16) * 10) / 10,
+               cap, pressure: 0, cone: 0, eruptions: 0, lastErupt: -1e9, name: null });
+    out[i].pressure = magmaPressure(out[i]);
+  }
+  return out;
+}
+/* The live terrain's chambers, materialized from the
+   current planet's geology on first touch and evolved
+   from there. The records ride the terrain's own
+   serialization, like the caverns beside them. */
+function magmaChambersOf() {
+  if (!terrain.subsurface) terrain.subsurface = { caverns: [], chambers: [] };
+  if (!Array.isArray(terrain.subsurface.chambers))
+    terrain.subsurface.chambers = seededMagmaChambers(currentMacroPlanet());
+  return terrain.subsurface.chambers;
+}
+function magmaPressure(ch) {
+  if (!ch || !(ch.cap > 0)) return 0;
+  return (ch.volume / ch.cap) * (0.45 + (ch.depth || 80) / 250);
+}
+/* The cap's strength at a chamber's vent: the formed
+   strata standing over it. Rock share and depth both
+   carry; soil alone is a weak roof, and bare heightfield
+   is the base line and nothing more. */
+function magmaCapStrength(ch) {
+  if (!ch) return MAGMA_RULES.capBase;
+  const layers = depositLayersAt(ch.x);
+  let depth = 0, rock = 0;
+  for (const l of layers) { depth += l.depth || 0; if (l.mat === "rock") rock += l.depth || 0; }
+  const share = depth > 0 ? rock / depth : 0;
+  return MAGMA_RULES.capBase + MAGMA_RULES.capRock * share +
+    MAGMA_RULES.capDepthK * Math.min(depth, MAGMA_RULES.capDepthMax);
+}
+const VOLCANO_ROOTS = ["Cinder", "Ashfall", "Ember", "Sulfur", "Basalt", "Obsidian", "Pyre", "Slagheart", "Smoke", "Iron"];
+const VOLCANO_CROWNS = ["Crown", "Spire", "Throne", "Peak", "Horn", "Sentinel", "Brow", "Keep"];
+/* A vent that has raised a real cone, or fired twice,
+   earns a name, drawn from its own seeded stream. The
+   name lives on the chamber record and is read by the
+   planet card's geography. A young vent is nameless. */
+function volcanoName(ch) {
+  if (!ch) return null;
+  if (ch.name) return ch.name;
+  if ((ch.cone || 0) < MAGMA_RULES.nameCone && (ch.eruptions || 0) < 2) return null;
+  const rng = stackMulberry((magmaSeedFor(currentMacroPlanetId) ^ (Math.floor(ch.x * 7) + 11)) || 1);
+  ch.name = "Mount " + VOLCANO_ROOTS[Math.floor(rng() * VOLCANO_ROOTS.length)] + " " +
+    VOLCANO_CROWNS[Math.floor(rng() * VOLCANO_CROWNS.length)];
+  return ch.name;
+}
+/* One eruption's cone growth: the heightfield rises
+   around the vent on the terrain brush's own cosine
+   falloff, the innermost points rising a little less, so
+   the vent keeps a crater's dip. Altitude, lapse, and
+   snow read the cone as they read any ground. */
+function growCone(ch, spent) {
+  const rise = MAGMA_RULES.conePerEruption * Math.max(0.4, spent / 40);
+  ch.cone = (ch.cone || 0) + rise;
+  const R = MAGMA_RULES.coneRadius, ww = macroWorldW();
+  for (let i = 0; i < terrain.pts.length; i++) {
+    const px = i * TERRAIN_RULES.step;
+    let dx = Math.abs(px - ch.x); dx = Math.min(dx, Math.abs(ww - dx));
+    if (dx > R) continue;
+    const f = 0.5 + 0.5 * Math.cos(Math.PI * dx / R);
+    const crater = dx < 30 ? 0.45 : 1;
+    terrain.pts[i] = Math.max(TERRAIN_RULES.minOff, terrain.pts[i] - rise * f * crater);
+  }
+  terrain.climateT = -1;
+  return rise;
+}
+/* Ash on the wind: an eruption queues its ash over the
+   columns around the vent, each share landing after its
+   own delay, and the settling folds it into the ground
+   by the ash rule (mixture where strata stand, credit
+   where they do not). */
+function queueAshFall(ch, spent) {
+  if (!Array.isArray(terrain.ashFall)) terrain.ashFall = [];
+  const total = spent * MAGMA_RULES.ashPerVolume;
+  if (!(total > 0)) return 0;
+  const cols = 7;
+  for (let i = 0; i < cols; i++) {
+    const x = ch.x + (i - (cols - 1) / 2) * 30 + (Math.random() - 0.5) * 12;
+    terrain.ashFall.push({ x, units: total / cols,
+      at: magmaClock + MAGMA_RULES.ashDelayMin + Math.random() * MAGMA_RULES.ashDelaySpan });
+  }
+  return total;
+}
+function stepAshFall() {
+  const fall = terrain.ashFall;
+  if (!Array.isArray(fall) || !fall.length) return;
+  for (let i = fall.length - 1; i >= 0; i--) {
+    if (magmaClock >= fall[i].at) { addAshToGround(fall[i].x, fall[i].units); fall.splice(i, 1); }
+  }
+}
+/* A chamber relieves itself (v51): lava fountains from
+   the vent and flows by the lava rules the game already
+   keeps, ash queues its slow fall, the cone grows, and
+   the firing is recorded in the world's own ledger. A
+   settlement of sentients in the flow's reach makes the
+   eruption a named event in that world's history, not
+   just weather. Returns what was spent and thrown. */
+function magmaErupt(ch) {
+  if (!ch || !(ch.volume > 0)) return { thrown: 0, spent: 0 };
+  const gy = groundY(ch.x);
+  const spent = ch.volume * MAGMA_RULES.eruptSpend;
+  ch.volume -= spent;
+  ch.eruptions = (ch.eruptions || 0) + 1;
+  ch.lastErupt = magmaClock;
+  ch.pressure = magmaPressure(ch);
+  const n = Math.max(6, Math.min(MAGMA_RULES.lavaMax, Math.round(spent * MAGMA_RULES.lavaPerVolume)));
+  let thrown = 0;
+  for (let i = 0; i < n; i++) {
+    const b = spawnBody("lava", ch.x + (Math.random() - 0.5) * 18, gy - 10,
+      (Math.random() - 0.5) * 2.6, -6.5 - Math.random() * 4.5);
+    if (b) thrown++;
+  }
+  growCone(ch, spent);
+  queueAshFall(ch, spent);
+  const name = volcanoName(ch);
+  const folk = creatures.filter(c => c.kind === "sentient" && Math.abs(c.x - ch.x) < 280);
+  life.eruptions = (life.eruptions || 0) + 1;
+  if (!Array.isArray(life.eruptionEvents)) life.eruptionEvents = [];
+  life.eruptionEvents.push({ step: magmaClock, x: Math.round(ch.x), name, spent: Math.round(spent),
+                             planet: currentMacroPlanetId, sentients: folk.length });
+  flashes.push({ x: ch.x, y: gy - 18, r: 30, life: 1 });
+  soundEvent("event:eruption", { at: { x: ch.x, y: gy - 12 } });
+  const scale = spent >= 55 ? "A great eruption" : spent >= 25 ? "An eruption" : "A venting";
+  if (typeof showToast === "function") {
+    if (folk.length) showToast(scale + ": " + (name || "a magma chamber") + " tears open in the path of the young settlement. The flow takes what it takes.");
+    else showToast(scale + ": " + (name || "a magma chamber under the ground") + " relieves itself, and lava fountains over the surface.");
+  }
+  if (folk.length) {
+    const civ = typeof civForHome === "function" ? civForHome(currentMacroPlanetId) : null;
+    if (civ) drakeEvent((name || "The volcano") + " erupted over " + civ.name + "'s young homeland: the settlement stood in the flow's path, and the world will remember it.", true);
+  }
+  return { thrown, spent };
+}
+/* One magma pass over the live scene, on the hydrology
+   stride: ash settles, chambers feed on the planet's
+   heat, pressure is recomputed against each cap, and a
+   chamber over its cap's strength rolls to relieve
+   itself. Dormancy is a state the table reads, not a
+   switch here: a spent chamber simply gathers again. */
+function stepMagma(dt) {
+  magmaClock += dt;
+  stepAshFall();
+  magmaTick += dt;
+  if (magmaTick < MAGMA_RULES.tickEvery) return;
+  magmaTick = 0;
+  const planet = currentMacroPlanet();
+  const feed = MAGMA_RULES.feedPerTick * (MAGMA_RULES.feedHeatBase + (planet ? (planet.heat || 0) : 0.5));
+  for (const ch of magmaChambersOf()) {
+    const capVol = ch.cap * MAGMA_RULES.overfillMax;
+    if (ch.volume < capVol) ch.volume = Math.min(capVol, ch.volume + feed);
+    ch.pressure = magmaPressure(ch);
+    if (ch.pressure > magmaCapStrength(ch) &&
+        magmaClock - (ch.lastErupt || -1e9) > MAGMA_RULES.eruptCooldown &&
+        Math.random() < MAGMA_RULES.eruptChance) magmaErupt(ch);
+  }
+}
+/* The magma table (v51): one ledger for a planet's deep
+   fire, kept beside the water table. Surface's twin:
+   where the water table counts what fell and seeped,
+   this counts what gathered and pressed below. */
+function magmaTableFor(planetId) {
+  const planet = findWorld(planetId);
+  const scene = sceneForPlanet(planetId);
+  let list = null;
+  if (scene && scene.terrain && scene.terrain.subsurface && Array.isArray(scene.terrain.subsurface.chambers))
+    list = scene.terrain.subsurface.chambers;
+  if (!list) list = seededMagmaChambers(planet);
+  let volume = 0, pressureSum = 0, active = 0, dormant = 0, cones = 0;
+  for (const ch of list) {
+    volume += ch.volume || 0;
+    pressureSum += magmaPressure(ch);
+    if ((ch.volume || 0) > MAGMA_RULES.dormantVolume) active++; else dormant++;
+    cones += ch.cone || 0;
+  }
+  return { chambers: list.length, volume, pressure: list.length ? pressureSum / list.length : 0,
+           active, dormant, cones, list };
+}
+/* Eruption risk, the named line the planet card carries:
+   the most pressed chamber of the world against its own
+   cap, read live where the ground can be read and by
+   pressure alone elsewhere. It is a warning printed in
+   the open, never a term inside any score. */
+function eruptionRiskFor(planetId) {
+  const t = magmaTableFor(planetId);
+  if (!t.chambers) return { level: "None", ratio: 0 };
+  let worst = 0;
+  for (const ch of t.list) {
+    const cap = planetId === currentMacroPlanetId ? magmaCapStrength(ch) : MAGMA_RULES.capBase + 0.45;
+    worst = Math.max(worst, magmaPressure(ch) / Math.max(0.05, cap));
+  }
+  const level = worst >= 0.95 ? "Severe" : worst >= 0.8 ? "High" : worst >= 0.6 ? "Watchful" : "Low";
+  return { level, ratio: worst };
+}
+
 /* ----- E1. One phenomena discipline -----
    Three families (quantum phenomena, weather extremes and
    celebrations, interstellar phenomena) now draw from one
@@ -33892,6 +34267,8 @@ for (const cls of ["leaf", "log", "meat", "sinew", "fruit", "berry", "cellfood",
 visRegister("decay:diseased", "diseased matter, exempt from decay: it keeps its sickly read at every age, stays infectious, and never becomes nutrient", "sprite");
 visRegister("creature:bioluminescence", "a glowing species in the dark: a soft halo in its own hue around the body, breathing slow, its dorsal lamps burning bright, in deep water and at night alike", "fx");
 visRegister("phenomenon-hydro:geyser", "a geyser eruption: a white-blue column of water bursting from the ground at the cavern's mouth, spray and a falling curtain, with its own rushing sound", "fx");
+visRegister("phenomenon-magma:eruption", "a volcanic eruption: the ground at the vent flashes, lava fountains in bright arcs and crawls outward as a flow, ash drifts down over the following minutes, and the cone stands a little taller when the fire settles, with its own deep rumble and roar", "fx");
+visRegister("magma:chamber", "a magma chamber under the strata: counted in the planet's magma table, its pressure read against the cap above it, its vent marked by heat shimmer over the ground when it nears its line", "fx");
 visRegister("hydro:cavern-pool", "subsurface water gathered in a void under permeable ground, counted in the planet's water table", "fx");
 visRegister("hydro:depth-haze", "a deep pool's stored volume drawn as blue haze darkening with depth under a skin of real particles", "sprite");
 for (const d of QP_DEFS) visRegister("phenomenon-qp:" + d.id, "its quantum signature: " + (PHENOMENA_ART[d.id] ? "the PHENOMENA_ART glyph and pulse for " + d.id : "a named flash and caption at firing"), "fx");
@@ -33904,7 +34281,7 @@ for (const k of Object.keys(SHIP_KINDS)) visRegister("shipkind:" + k, "a baked s
 const VIS_EVENT_TYPES = ["combine", "annihilation", "electron-capture", "moon-capture", "seed-absorb", "fusion", "fracture",
   "splash", "creature-birth", "creature-death", "cell-division", "cell-lysis", "cell-infection", "germination", "dawn", "planet-founding", "civ-founding",
   "colonization", "conquest", "rogue", "sovereignty", "extinction", "lightning-strike", "anomaly-pass", "comet-impact",
-  "celebration", "tech-bank", "badge-award", "pirate-fall", "robbery", "interception", "military-draft", "peaceful-proposal", "barter", "geyser"];
+  "celebration", "tech-bank", "badge-award", "pirate-fall", "robbery", "interception", "military-draft", "peaceful-proposal", "barter", "geyser", "eruption"];
 const VIS_EVENT_FX = {
   "combine": "a binding flash and a chime-less pop of light at the join", "annihilation": "a white annihilation flash and a photon pair",
   "electron-capture": "the electron spirals in with a gold flash as hydrogen forms", "moon-capture": "a capture flash on the planet's rim and the moon's own orbit ring drawn in",
@@ -33933,7 +34310,8 @@ const VIS_EVENT_FX = {
   "military-draft": "the draft event line, the halted world's energy reading zero, and the attack's battle staging",
   "peaceful-proposal": "the proposal event lines at its raising and its resolution, and the Jolly Roger lowered on a transferred pirate world",
   "barter": "the barter event line and the pirate world's barter term shown on its card",
-  "geyser": "a geyser eruption: a column of water bursting from the ground at the pressurized cavern's mouth, spray thrown wide and falling back as rain over the basin"
+  "geyser": "a geyser eruption: a column of water bursting from the ground at the pressurized cavern's mouth, spray thrown wide and falling back as rain over the basin",
+  "eruption": "the vent tears open in a white-orange flash, lava fountains and flows under a rising ash column, and the ground at the vent stands visibly taller when the fire settles"
 };
 for (const e of VIS_EVENT_TYPES) visRegister("event:" + e, VIS_EVENT_FX[e] || "a named event line and a flash at the site", "fx");
 /* No exemptions stand at this build: every enumerated
@@ -36303,6 +36681,7 @@ const SOUND_RECIPES = {
   "fracture": soundRecipe("noise", 2, 8, .7, { bitCrush: .8, sustain: .02, decay: .08, release: .08 }, {}),
   "splash": soundRecipe("noise", 2, 8, .55, { filter: 700, sustain: .05, decay: .12, release: .12 }, {}),
   "geyser": soundRecipe("noise", 3, 2, .9, { filter: 1100, attack: .12, sustain: .7, decay: .5, release: .6, noise: .7, modulation: .3 }, {}),
+  "eruption": soundRecipe("noise", 4, 1, 1, { filter: 240, attack: .2, sustain: .8, decay: .7, release: .9, noise: .85, modulation: .2, pitchJump: 90, pitchJumpTime: .3 }, {}),
   "lava": soundRecipe("noise", 2, 6, .6, { filter: 300, sustain: .25, decay: .3, release: .3, noise: .4 }, {}),
   "lightning": soundRecipe("noise", 2, 6, .9, { bitCrush: .5, sustain: .05, decay: .3, release: .3 }, {}),
   "qp-tunneling": soundRecipe("pluck", 2, 6, .7, { shape: 0, pitchJump: 300, pitchJumpTime: .08, modulation: .6 }, { deg: 2 }),
@@ -37101,7 +37480,7 @@ const SOUND_REGISTRY = {};
     "celebration": R("celebration"), "tech-bank": R("tech-bank"), "badge-award": R("badge"),
     "pirate-fall": R("pirate-fall"), "robbery": R("robbery"), "interception": R("interception"),
     "military-draft": R("draft"), "peaceful-proposal": R("proposal"), "barter": R("barter"),
-    "geyser": R("geyser")
+    "geyser": R("geyser"), "eruption": R("eruption")
   };
   for (const t of VIS_EVENT_TYPES) SOUND_REGISTRY["event:" + t] = eventMap[t] || SIL("No sound mapping was authored for this event type.");
   for (const q of QP_DEFS) SOUND_REGISTRY["phenomenon-qp:" + q.id] = R("qp-" + q.id);
@@ -38646,7 +39025,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.49.0-breath1",
+    version: "1.50.0-magma1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -38779,4 +39158,25 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.GLOW_RULES = GLOW_RULES;
   module.exports.glowDepthFrac = glowDepthFrac;
   module.exports.glowStateOf = glowStateOf;
+}
+
+/* v51 smoke-test exports: magma and volcanoes. Property
+   assignments, like the blocks above, because the main
+   exports block replaces module.exports wholesale. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.MAGMA_RULES = MAGMA_RULES;
+  module.exports.magmaSeedFor = magmaSeedFor;
+  module.exports.seededMagmaChambers = seededMagmaChambers;
+  module.exports.magmaChambersOf = magmaChambersOf;
+  module.exports.magmaPressure = magmaPressure;
+  module.exports.magmaCapStrength = magmaCapStrength;
+  module.exports.volcanoName = volcanoName;
+  module.exports.growCone = growCone;
+  module.exports.queueAshFall = queueAshFall;
+  module.exports.stepAshFall = stepAshFall;
+  module.exports.magmaErupt = magmaErupt;
+  module.exports.stepMagma = stepMagma;
+  module.exports.magmaTableFor = magmaTableFor;
+  module.exports.eruptionRiskFor = eruptionRiskFor;
+  module.exports.addAshToGround = addAshToGround;
 }
