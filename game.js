@@ -942,8 +942,16 @@ function computePressures(list) {
 }
 /* Soil under sustained load compacts: cohesion up, mobility
    down, texture darker, and (granular past its elastic limit)
-   it does not spring back when the load lifts. */
-const COMPACT_RULES = { pressure: 6, time: 180 };
+   it does not spring back when the load lifts. The pressure
+   line was recalibrated in v49 against the LIVE overburden
+   scale (the same correction the ground formation pass
+   took): measured on a settling berm through stepMacro, a
+   buried soil body holds pressure 0.8 or better for four
+   fifths of its samples, while 6 is a transient-spike band
+   only a tenth of bodies ever touch a tenth of the time.
+   The sustained deep-burial band centers near 2, so 2 is
+   the line: deep soil compacts, surface soil does not. */
+const COMPACT_RULES = { pressure: 2, time: 180 };
 function stepCompaction(dt) {
   for (const b of bodies) {
     if (b.mat !== "soil" || b.compacted) continue;
@@ -3542,6 +3550,59 @@ function absorbWaterUnit(s, w) {
   }
   return true;
 }
+/* Saturation (v49): soil and sand hold water the way a
+   sponge does, up to a capacity and no further. A body's
+   sat runs 0 (bone dry) to 1 (full). The soak drinks
+   below fill it in gulps (a drink is half a sponge for
+   sand, most of one for soil); mere contact with water
+   seeps it full the slow way. At 1 the body is
+   WATERLOGGED: it drinks nothing more, takes no more
+   soak, and the pool resting against it stops losing
+   water to the ground, which is what lets a pool in a
+   low place stand as a water source instead of being
+   drunk out from under itself. Drying gives the water
+   back and the sponge empties with it. */
+const SAT_RULES = { seepRate: 0.0015, sandDrink: 0.5, soilDrink: 0.6 };
+function saturationOf(b) {
+  if (!b || (b.mat !== "soil" && b.mat !== "sand")) return 0;
+  return Math.max(0, Math.min(1, b.sat || 0));
+}
+function isWaterlogged(b) { return saturationOf(b) >= 1; }
+/* Is the ground under this pool full? A pool's basin is
+   waterlogged when the soil and sand bodies gathered
+   around it have drunk their fill as a body of ground:
+   two or more such bodies in reach, their mean
+   saturation at least 0.85, and at least half of them
+   fully saturated. (A single straggler at the basin's
+   edge, touched only when the pool runs high, does not
+   keep the basin thirsty.) */
+function poolBasinWaterlogged(rep) {
+  if (!rep) return false;
+  // The basin ring: the ground the pool actually rests on.
+  // Read against the whole cluster, not the representative
+  // alone: the pool's span and its top line set the ring,
+  // and the ground counted is the ground at or below that
+  // line within the span. Ground at the dry margin,
+  // touched only when the pool runs high, is not part of
+  // the basin.
+  let cx = rep.x, span = 30, topY = rep.y;
+  if (rep.clusterId) {
+    const members = bodies.filter(b => b.clusterId === rep.clusterId);
+    if (members.length) {
+      cx = members.reduce((s, b) => s + b.x, 0) / members.length;
+      span = Math.max(...members.map(b => b.x)) - Math.min(...members.map(b => b.x));
+      topY = Math.min(...members.map(b => b.y));
+    }
+  }
+  let n = 0, sum = 0, full = 0;
+  for (const b of bodies) {
+    if (b.mat !== "soil" && b.mat !== "sand") continue;
+    if (Math.abs(b.x - cx) > span / 2 + 34 || b.y < topY - 10) continue;
+    n++; sum += saturationOf(b);
+    if (isWaterlogged(b)) full++;
+  }
+  return n >= 2 && sum / n >= 0.85 && full >= Math.ceil(n / 2);
+}
 /* The wet-sand and mud states themselves (v44 extraction):
    the soak rules below and the bank's Wet Sand and Mud tiles
    land a sand body in exactly these states, so a painted
@@ -3552,6 +3613,7 @@ function setWetSandForm(s) {
   s.mass = MATERIALS.sand.mass * MACRO_RULES.wetMassFactor;
   s.color = WET_SAND_COLOR; s.fric = 0.85; s.rest = 0.02;
   s.wetT = 0; s.clumped = false;
+  s.sat = Math.max(s.sat || 0, SAT_RULES.sandDrink);
   return s;
 }
 function setMudForm(s) {
@@ -3559,6 +3621,7 @@ function setMudForm(s) {
   s.mass = MATERIALS.sand.mass * MACRO_RULES.wetMassFactor + MATERIALS.water.mass;
   s.color = MUD_COLOR; s.fric = 0.08; s.rest = 0.3;
   s.mudT = 0; s.clumped = false;
+  s.sat = 1;
   return s;
 }
 function soakSand(s, w) {
@@ -3581,6 +3644,7 @@ function muddySoil(s, w) {
   if (absorbWaterUnit(s, w)) bodies = bodies.filter(x => x !== w);
   s.form = "mud"; s.cohesion = 0.2; s.mudFrom = "soil";
   s.color = MUD_COLOR; s.fric = 0.12; s.rest = 0.25; s.soilWetT = 0;
+  s.sat = Math.max(s.sat || 0, SAT_RULES.soilDrink);
   refreshMatterState(s);
   flashes.push({ x: s.x, y: s.y, r: 5, life: 0.7 });
 }
@@ -3589,7 +3653,7 @@ function dryWetSand(b, floorY) {
   b.form = null; b.cohesion = 0; b.clumped = false;
   b.mass = MATERIALS.sand.mass; b.color = MATERIALS.sand.color;
   b.fric = MATERIALS.sand.fric; b.rest = MATERIALS.sand.rest;
-  b.dryT = 0;
+  b.dryT = 0; b.sat = Math.min(b.sat || 0, 0.2);
   life.wetSandDried++;
   // The water leaves as a drop beside the grain (steam puff flash).
   flashes.push({ x: b.x, y: b.y - b.r - 2, r: 7, life: 0.8 });
@@ -3602,13 +3666,13 @@ function dryMud(b) {
   if (b.mudFrom === "soil" || b.mat === "soil") {
     b.form = null; b.cohesion = 0; b.mudFrom = null; b.mudFrozen = false;
     b.color = MATERIALS.soil.color; b.fric = MATERIALS.soil.fric; b.rest = MATERIALS.soil.rest;
-    b.mudDryT = 0; refreshMatterState(b);
+    b.mudDryT = 0; b.sat = Math.min(b.sat || 0, 0.3); refreshMatterState(b);
     return b;
   }
   b.form = "wet"; b.cohesion = 2; b.volume = 1; b.mudFrom = null; b.mudFrozen = false;
   b.mass = MATERIALS.sand.mass * MACRO_RULES.wetMassFactor;
   b.color = WET_SAND_COLOR; b.fric = 0.85; b.rest = 0.02;
-  b.mudDryT = 0; refreshMatterState(b);
+  b.mudDryT = 0; b.sat = Math.min(b.sat || 0, SAT_RULES.sandDrink); refreshMatterState(b);
   return b;
 }
 function freezeBody(b) {
@@ -3721,17 +3785,22 @@ function macroReactions(dt, temp, floorY) {
       const w = a.mat === "water" ? a : (b.mat === "water" ? b : null);
       if (s && w && s !== w) {
         if (s.mat === "sand") touchedSand.add(s);
+        // Saturation seeps on any water contact (v49): the
+        // sponge fills slowly even between drinks, and a
+        // waterlogged body takes no soak at all.
+        s.sat = Math.min(1, (s.sat || 0) + dt * SAT_RULES.seepRate);
+        const full = isWaterlogged(s);
         if (s.mat === "soil" && s.form === null) {
           // Soil drinks differently: enough contact and the
           // patch itself becomes mud, a slow liquid (v16).
           s.soilWetT = (s.soilWetT || 0) + dt;
-          if (s.soilWetT >= MACRO_RULES.wetContactTime && !soakPlans.some(p => p[0] === s)) soakPlans.push([s, w, "soil-mud"]);
+          if (!full && s.soilWetT >= MACRO_RULES.wetContactTime && !soakPlans.some(p => p[0] === s)) soakPlans.push([s, w, "soil-mud"]);
         } else if (s.form === null) {
           s.wetT += dt;
-          if (s.wetT >= MACRO_RULES.wetContactTime && !soakPlans.some(p => p[0] === s)) soakPlans.push([s, w, "wet"]);
+          if (!full && s.wetT >= MACRO_RULES.wetContactTime && !soakPlans.some(p => p[0] === s)) soakPlans.push([s, w, "wet"]);
         } else if (s.form === "wet") {
           s.mudT += dt;
-          if (s.mudT >= MACRO_RULES.wetContactTime && !soakPlans.some(p => p[0] === s)) soakPlans.push([s, w, "mud"]);
+          if (!full && s.mudT >= MACRO_RULES.wetContactTime && !soakPlans.some(p => p[0] === s)) soakPlans.push([s, w, "mud"]);
         }
       }
       if (isRockFamily(a) && isRockFamily(b) && temp > MACRO_RULES.fuseHeatTemp) {
@@ -3779,6 +3848,9 @@ function macroReactions(dt, temp, floorY) {
   // resting granular piles consolidating into ground.
   stepSPH(bodies, dt);
   stepGroundFormation(dt);
+  // Hydrology (v49): seepage into caverns, depth banking,
+  // and geyser rolls ride the same live step.
+  stepHydrology(dt);
   for (let i = 0; i < bodies.length; i++) {
     for (let j = i + 1; j < bodies.length; j++) {
       const a = bodies[i], b = bodies[j];
@@ -3805,9 +3877,18 @@ function macroReactions(dt, temp, floorY) {
       if (lt < MACRO_RULES.freezeTemp) { b.freezeT += dt; if (b.freezeT >= MACRO_RULES.freezeTime) freezeBody(b); }
       else b.freezeT = 0;
     }
+    // Standing water contact (v49): a body touching water
+    // does not dry. Drying reads heat and exposure, and a
+    // body under a pool is not exposed: without this, hot
+    // mud under a pool dried, reset its saturation, and
+    // drank again in a cycle that pumped the pool dry,
+    // which is exactly the flash-disappearance the
+    // waterlogged law exists to end.
+    const inWater = (b.form === "wet" || b.form === "mud") &&
+      bodies.some(o => o.mat === "water" && Math.hypot(o.x - b.x, o.y - b.y) <= b.r + o.r + 2.5);
     if (b.form === "wet") {
       // Drying runs on heat, and the Sol hurries it (v9).
-      if (lt > MACRO_RULES.dryTemp) { b.dryT += dt * solFactor("dry", getSol()); if (b.dryT >= MACRO_RULES.dryTime) dryWetSand(b, floorY); }
+      if (!inWater && lt > MACRO_RULES.dryTemp) { b.dryT += dt * solFactor("dry", getSol()); if (b.dryT >= MACRO_RULES.dryTime) dryWetSand(b, floorY); }
       else b.dryT = 0;
     }
     if (b.form === "mud") {
@@ -3815,7 +3896,7 @@ function macroReactions(dt, temp, floorY) {
       // warmth: a state change, not a new material (v16).
       if (lt < MACRO_RULES.freezeTemp) { b.freezeT += dt; if (b.freezeT >= MACRO_RULES.freezeTime) { b.mudFrozen = true; refreshMatterState(b); } }
       else if (lt > 14) { b.mudFrozen = false; b.freezeT = 0; refreshMatterState(b); }
-      if (lt >= MACRO_RULES.mudDryTemp) { b.mudDryT += dt * solFactor("dry", getSol()); if (b.mudDryT >= MACRO_RULES.mudDryTime) dryMud(b); }
+      if (!inWater && lt >= MACRO_RULES.mudDryTemp) { b.mudDryT += dt * solFactor("dry", getSol()); if (b.mudDryT >= MACRO_RULES.mudDryTime) dryMud(b); }
       else b.mudDryT = 0;
     }
     if (b.mat === "sand" && b.form === null) {
@@ -4066,7 +4147,13 @@ function terrainPointDefault(i) {
 function freshTerrain() {
   const n = Math.max(2, Math.ceil(Math.max(macroWorldW(), W, 960) / TERRAIN_RULES.step) + 1), pts = [];
   for (let i = 0; i < n; i++) pts.push(terrainPointDefault(i));
-  return { pts, climates: [], climateT: -1, deposits: {} };
+  return { pts, climates: [], climateT: -1, deposits: {},
+           // The subsurface (v49): caverns holding seeped
+           // water under the strata, organic credit waiting
+           // to fold into the next layer laid at a column,
+           // and the depth pools (surface water over stored
+           // volume) anchored on this ground.
+           subsurface: { caverns: [] }, pendingOrganic: {}, depthPools: [] };
 }
 let terrain = freshTerrain();
 function normalizeTerrain(t) {
@@ -4077,7 +4164,10 @@ function normalizeTerrain(t) {
            // Deposited ground (v27) survives normalization:
            // the layers are the heightfield's memory of what
            // was laid down on it, point by point.
-           deposits: t.deposits && typeof t.deposits === "object" ? JSON.parse(JSON.stringify(t.deposits)) : {} };
+           deposits: t.deposits && typeof t.deposits === "object" ? JSON.parse(JSON.stringify(t.deposits)) : {},
+           subsurface: t.subsurface && Array.isArray(t.subsurface.caverns) ? JSON.parse(JSON.stringify(t.subsurface)) : { caverns: [] },
+           pendingOrganic: t.pendingOrganic && typeof t.pendingOrganic === "object" ? JSON.parse(JSON.stringify(t.pendingOrganic)) : {},
+           depthPools: Array.isArray(t.depthPools) ? JSON.parse(JSON.stringify(t.depthPools)) : [] };
 }
 /* The heightfield's offset from the datum at x (negative = higher
    ground). Points are created lazily past the stored end, in the
@@ -4424,9 +4514,9 @@ function uprootTree(tree, cause) {
   // chance, a destroyed or uprooted plant scatters a seed
   // yield of seeds carrying its inherited vector, the same
   // inheritance the seed rain runs.
-  if (tree.traits && Math.random() < deathSeedChanceOf(tree.traits)) {
+  if (tree.traits && Math.random() < effDeathSeedChanceOf(tree.traits)) {
     const inh = inheritPlantTraits(tree.traits, genAlea("deathseed:" + tree.id + ":" + frame), 0);
-    const n = seedYieldOf(tree.traits);
+    const n = effSeedYieldOf(tree.traits);
     for (let k = 0; k < n; k++) {
       const sb = spawnBody("seed", tree.x + (Math.random() - 0.5) * 34, tree.y - 10 - Math.random() * 14,
         (Math.random() - 0.5) * 2.4, -0.6 - Math.random() * 0.8);
@@ -4594,7 +4684,12 @@ function killCreature(c, cause) {
     lastExtinctSpeciesIds = [c.genome.speciesId || (c.genome.gen && c.genome.gen.speciesId)].filter(Boolean);
   creatures.splice(i, 1);
   const remains = collapseParts(c);
-  for (const r of remains) spawnBody(r.mat, r.x, r.y, r.vx, r.vy);
+  for (const r of remains) {
+    const rb = spawnBody(r.mat, r.x, r.y, r.vx, r.vy);
+    // A creature that died sick leaves diseased remains
+    // (v49): exempt from decay, infectious to eaters.
+    if (rb && (c.sickT || 0) > 0) rb.diseased = true;
+  }
   life.creaturesDied++;
   soundEvent("life:death", { at: { x: c.x, y: c.y } });
   // A niche holder's death reopens its niche (holders are derived
@@ -4730,7 +4825,12 @@ function findWater(c) {
   const pools = poolRepresentatives(bodies);
   return nearestOf(c, pools.filter(b => !poolIsStagnant(b)), 2400) || nearestOf(c, pools, 2400);
 }
-function findSoil(c) { return nearestOf(c, bodies.filter(b => b.mat === "soil"), 2400); }
+/* A creature's burrow ground: loose soil, and loose sand
+   too (v49). A loose body is by definition not formed
+   strata, so the creature exception to the Dig law holds
+   exactly here: creatures may tunnel loose topsoil and
+   sand; formed strata refuse them as they refuse Remove. */
+function findSoil(c) { return nearestOf(c, bodies.filter(b => b.mat === "soil" || b.mat === "sand"), 2400); }
 function thinkCreature(c) {
   if (c.burrowed) { c.state = "burrow"; return c.state; }
   // Weather danger (v9): while a blizzard, tornado, or hurricane
@@ -4950,11 +5050,17 @@ function actCreature(c, dt, deaths) {
           flashes.push({ x: c.x, y: c.y - 12, r: 10, life: 1 });
         } else {
           let nut = t.mat === "meat" ? 30 : (t.mat === "sinew" ? 12 : (t.mat === "berry" ? 45 : 16));
-          // Rot (v47): remains feed less the longer they lie,
-          // unless the eater is The Scavenger's holder, whose
-          // Rot Tolerance makes a pantry of them.
-          if ((t.mat === "meat" || t.mat === "sinew") && c.niche !== "scavenger")
-            nut *= 1 - Math.min(0.7, (t.ageT || 0) / LIFE_RULES.decayTime * 0.8);
+          // Rot (v47, four phases in v49): remains feed by
+          // their decay phase. Fresh feeds fully, fading
+          // feeds about half, and in phase 3 only a
+          // scavenger still finds most of the value (Rot
+          // Tolerance is what lets them).
+          if (t.mat === "meat" || t.mat === "sinew")
+            nut *= decayNutritionFactor(t, c.niche === "scavenger");
+          // Diseased matter (v49): eating it infects the
+          // eater. The disease path is the exemption from
+          // decay: the matter never rotted, it festered.
+          if (isDiseasedMatter(t) && c.sickT <= 0) c.sickT = 240;
           c.food = Math.min(100, c.food + nut);
           c.gut += nut;
           if (t.mat === "berry") life.fruitsEaten++;
@@ -5533,6 +5639,129 @@ function stepPlants(dt) {
 }
 
 /* ----- The ecosystem pass, run at the end of every stepMacro ----- */
+/* ============================================================
+   Four-phase decay (v49). Loose plant matter (leaves, logs,
+   fallen fruit and berries), creature remains (meat and
+   sinew), and Cellular remains all walk the same four
+   phases on the same language:
+     Phase 1, fresh: full value, restoration still open
+       (a cutting can re-root, dried matter revives, meat
+       feeds at full strength).
+     Phase 2, fading: restoration closed, value drops,
+       the body visibly dulls.
+     Phase 3, nearing complete: only scavengers and
+       microbes profit; disease rides it; the body renders
+       dark and crumbling.
+     Phase 4, gone: removed, UNLESS it was consumed first,
+       formed into strata first (Part 2 buries phase-3 and
+       phase-4 matter into the layer's organic fraction),
+       or mixed into the soil first (resting on soil at
+       phase 4 feeds the ground's organic fraction here).
+   DISEASED matter is exempt from all of it: it never
+   ages, never becomes nutrient, stays infectious, and
+   leaves blight where it lay. Seeds (Part 3) speak the
+   same phase language against their species' longevity.
+   ============================================================ */
+const MATTER_DECAY_RULES = {
+  // Lifetimes in steps, per matter class.
+  lifetimes: { leaf: 6000, log: 16000, wood: 16000, fruit: 5000, berry: 5000, meat: 9000, sinew: 12000 },
+  // Phase cuts as fractions of the lifetime.
+  cuts: [0.4, 0.75, 1.0],
+  // What a phase-4 body feeds the soil, in volume units.
+  organicValue: { leaf: 1, log: 2, wood: 2, fruit: 1, berry: 1, meat: 1, sinew: 1 },
+  // Cellular remains walk the medium's own clock
+  // (v49): the same 5400 steps a toxin cloud lives,
+  // long enough that a pond's pantry turns over
+  // without vanishing mid-meal.
+  cellLifetime: 5400
+};
+const DECAY_PHASE_NAMES = ["fresh", "fading", "nearing complete", "gone"];
+function decayClassOf(b) {
+  if (!b) return null;
+  if (b.mat === "leaf") return "leaf";
+  if (b.mat === "log" || b.mat === "wood") return "log";
+  if (b.mat === "fruit") return "fruit";
+  if (b.mat === "berry") return "berry";
+  if (b.mat === "meat") return "meat";
+  if (b.mat === "sinew") return "sinew";
+  return null;
+}
+function decayLifetimeOf(b) {
+  const cls = decayClassOf(b);
+  return cls ? MATTER_DECAY_RULES.lifetimes[cls] : 0;
+}
+function isDiseasedMatter(b) { return !!(b && b.diseased); }
+/* The phase a decay-class body stands in: 1 fresh, 2
+   fading, 3 nearing complete, 4 gone. Diseased matter
+   never leaves phase 1 on this clock: it is exempt, and
+   its phase reads fresh because its clock never runs. */
+function decayPhaseOf(b) {
+  if (!b || isDiseasedMatter(b)) return 1;
+  const life = decayLifetimeOf(b);
+  if (!life) return 1;
+  const f = (b.ageT || 0) / life;
+  if (f >= MATTER_DECAY_RULES.cuts[2]) return 4;
+  if (f >= MATTER_DECAY_RULES.cuts[1]) return 3;
+  if (f >= MATTER_DECAY_RULES.cuts[0]) return 2;
+  return 1;
+}
+function decayPhaseName(b) { return DECAY_PHASE_NAMES[decayPhaseOf(b) - 1]; }
+/* The seed's decay state (v49, Part 3), in the same
+   phase language: a seed is fresh through the first
+   45 percent of its species' longevity, aging to 80,
+   decayed to the end, and gone past it. */
+function seedDecayPhase(s) {
+  if (!s) return 1;
+  const life = seedLongevityOf(s.plantTraits);
+  const f = (s.decayAge || 0) / Math.max(1, life);
+  if (f >= 1) return 4;
+  if (f >= 0.8) return 3;
+  if (f >= 0.45) return 2;
+  return 1;
+}
+function seedDecayName(s) { return ["fresh", "aging", "decayed", "gone"][seedDecayPhase(s) - 1]; }
+/* Germination rides the state: a fresh seed plants at
+   full odds, an aging seed at three fifths, a decayed
+   seed at a quarter. */
+function seedGerminationOdds(s) { return [1, 0.6, 0.25, 0][seedDecayPhase(s) - 1]; }
+/* How much of a body's food value survives its phase:
+   full when fresh, a little over half when fading, and
+   in phase 3 almost nothing for an ordinary eater, while
+   a scavenger still finds most of it (Rot Tolerance,
+   v47, is what lets them). */
+function decayNutritionFactor(b, isScavenger) {
+  const p = decayPhaseOf(b);
+  if (p <= 1) return 1;
+  if (p === 2) return 0.55;
+  if (p === 3) return isScavenger ? 0.8 : 0.15;
+  return 0;
+}
+/* One decay pass over the loose matter of the world.
+   Ages every non-diseased decay-class body and resolves
+   phase 4: a body resting on soil or on a soil deposit
+   gives itself to the ground's organic fraction (Part
+   2); any other phase-4 body is simply gone. The
+   sporecap decomposer's acceleration (in the Cellular
+   pass) still adds its own aging on top of this. */
+function stepDecay(dt) {
+  const doomed = [];
+  for (const b of bodies) {
+    if (!decayClassOf(b) || isDiseasedMatter(b)) continue;
+    b.ageT = (b.ageT || 0) + dt;
+    if (decayPhaseOf(b) >= 4) doomed.push(b);
+  }
+  if (!doomed.length) return;
+  const gone = new Set(doomed);
+  for (const b of doomed) {
+    const cls = decayClassOf(b);
+    const onSoil = bodies.some(o => o !== b && o.mat === "soil" &&
+      Math.hypot(wrappedBodyDx(b, o), o.y - b.y) <= b.r + o.r + 4);
+    const layers = depositLayersAt(b.x);
+    const onDeposit = layers.length && layerMixture(layers[layers.length - 1]).soil >= 0.3;
+    if (onSoil || onDeposit) addOrganicToGround(b.x, MATTER_DECAY_RULES.organicValue[cls] || 1);
+  }
+  bodies = bodies.filter(b => !gone.has(b));
+}
 function stepLife(dt) {
   const now = performance.now();
   // Pools age where they sit; untouched water turns stagnant. A
@@ -5548,8 +5777,19 @@ function stepLife(dt) {
   }
   // Seeds: resting on soil plants them; resting anywhere else, they
   // wait, dormant (the story card and a one-off hint say so).
+  // A seed also AGES (v49): its decay state walks fresh, aging,
+  // decayed against its species' longevity, its germination odds
+  // ride the state, and a seed that reaches the end of its
+  // longevity does not vanish: it gives itself to the ground
+  // under it as organic matter.
   for (const s of [...bodies]) {
     if (s.mat !== "seed" || !bodies.includes(s)) continue;
+    s.decayAge = (s.decayAge || 0) + dt;
+    if (seedDecayPhase(s) >= 4) {
+      bodies = bodies.filter(x => x !== s);
+      addOrganicToGround(s.x, 1);
+      continue;
+    }
     const soil = bodies.find(o => o.mat === "soil" && Math.hypot(o.x - s.x, o.y - s.y) < o.r + s.r + 3 && s.y < o.y + 2);
     // Deposited soil ground (v27) roots a seed exactly as a
     // soil body does; an unconverted pile of loose soil does
@@ -5558,7 +5798,19 @@ function stepLife(dt) {
     const onDeposit = !soil && seedCanRootOnDeposit(s);
     if ((soil || onDeposit) && Math.hypot(s.vx, s.vy) < 1.2) {
       s.restT = (s.restT || 0) + dt;
-      if (s.restT >= 20) { if (soil) plantSeed(s, soil); else plantSeedOnDeposit(s); }
+      if (s.restT >= 20) {
+        // The germination roll: a decayed seed usually fails
+        // to stir, and a failed stir costs the seed part of
+        // the life it has left, so a seed at the end of its
+        // longevity gets only a few failing tries before it
+        // gives itself to the soil.
+        if (Math.random() > seedGerminationOdds(s)) {
+          s.restT = 0;
+          s.decayAge = (s.decayAge || 0) + seedLongevityOf(s.plantTraits) * 0.08;
+          continue;
+        }
+        if (soil) plantSeed(s, soil); else plantSeedOnDeposit(s);
+      }
     } else {
       s.restT = 0;
       if (storyMode && story.phase === 5 && s.supported && Math.hypot(s.vx, s.vy) < 0.4 && now - lastSeedHint > 20000) {
@@ -5609,10 +5861,10 @@ function stepLife(dt) {
     const hit = bodies.find(b => Math.abs(b.x - tr.x) < 18 && b.y > tr.y - 52 && b.y < tr.y + 8 && Math.hypot(b.vx, b.vy) > 6.5);
     if (hit) uprootTree(tr, "impact");
   }
-  // Remains decay away after a long while. Berries and Fruits of
-  // Life are food too, and spoil on the same clock.
-  for (const b of bodies) if (b.mat === "meat" || b.mat === "sinew" || b.mat === "leaf" || b.mat === "berry" || b.mat === "fruit") b.ageT = (b.ageT || 0) + dt;
-  bodies = bodies.filter(b => !((b.mat === "meat" || b.mat === "sinew" || b.mat === "leaf" || b.mat === "berry" || b.mat === "fruit") && (b.ageT || 0) > LIFE_RULES.decayTime));
+  // Remains decay (four phases in v49; Berries and Fruits of
+  // Life are food too and spoil on the same walk). The decay
+  // pass ages every decay-class body and resolves phase 4.
+  stepDecay(dt);
   // Shelter watch, throttled: the achievement can be earned in any
   // macro scene, and the story reads lifeShelter for Checkpoint 5.
   shelterT -= dt;
@@ -5925,7 +6177,10 @@ function killSentient(c, cause) {
   if (i === -1) return null;
   creatures.splice(i, 1);
   const remains = collapseParts(c);
-  for (const r of remains) spawnBody(r.mat, r.x, r.y, r.vx, r.vy);
+  for (const r of remains) {
+    const rb = spawnBody(r.mat, r.x, r.y, r.vx, r.vy);
+    if (rb && (c.sickT || 0) > 0) rb.diseased = true;
+  }
   life.creaturesDied++;
   soundEvent("life:death", { at: { x: c.x, y: c.y } });
   flashes.push({ x: c.x, y: c.y, r: 9, life: 1 });
@@ -6893,6 +7148,20 @@ function habitability(planetId) {
   score += p.ice <= 0.6 ? 0.10 : 0.02;
   const scene = sceneForPlanet(planetId);
   if (scene && ((scene.creatures && scene.creatures.length) || (scene.trees && scene.trees.length))) score += 0.15;
+  // The water table terms (v49), named exactly:
+  //   GROUNDWATER PRESENCE: +0.10 scaled by the subsurface
+  //   water gathered under the planet, full at 50 units.
+  //   DROUGHT RESERVE: +0.06 when the subsurface holds at
+  //   least 20 units while the planet's own water reading
+  //   runs dry (below 0.15): water under the ground carries
+  //   a dry world further than its surface promises.
+  // Both terms are zero on a planet with no caverns, so a
+  // world that never seeped scores exactly as it always did.
+  const table = waterTableFor(planetId);
+  if (table.subsurface > 0) {
+    score += 0.10 * clamp01(table.subsurface / 50);
+    if (table.subsurface >= 20 && p.water < 0.15) score += 0.06;
+  }
   return clamp01(score);
 }
 
@@ -9677,6 +9946,27 @@ function growPoolUnit(p) {
   p.r = waterRadius(p.volume); p.mass = MATERIALS.water.mass * p.volume;
   return p;
 }
+/* The surface fraction of a pool cluster (v49): the share
+   of its members with open sky above them. Evaporation
+   reads this, never the pool's mere existence: a deep
+   pool presents a small surface for its volume and so
+   loses water slowly for its size, while a puddle is all
+   surface and goes at full pace. Legacy volume bodies
+   are their own surface and read 1. */
+function poolSurfaceFraction(rep) {
+  if (!rep || !rep.clusterId || !rep.clusterSize || rep.clusterSize < 2) return 1;
+  const members = bodies.filter(b => b.clusterId === rep.clusterId);
+  if (members.length < 2) return 1;
+  let surface = 0;
+  for (const m of members) {
+    let covered = false;
+    for (const o of members) {
+      if (o !== m && Math.abs(wrappedBodyDx(m, o)) <= m.r * 1.1 && o.y < m.y - m.r * 0.5) { covered = true; break; }
+    }
+    if (!covered) surface++;
+  }
+  return Math.max(0.15, Math.min(1, surface / members.length));
+}
 function stepEvaporation(dt, sol) {
   if (sol >= WEATHER_RULES.evapSolMin) {
     const pace = solFactor("evap", sol);
@@ -9684,11 +9974,21 @@ function stepEvaporation(dt, sol) {
     // representative; the dry wind leans on the pace (v16).
     for (const b of poolRepresentatives(bodies)) {
       if (!evaporationApplies(b, sol)) { b.evapT = 0; continue; }
+      // The waterlogged exemption (v49): a pool whose basin
+      // has drunk its fill does not evaporate at all. The
+      // ground holds it; a dry spell passes over a standing
+      // water source and leaves it standing. This is the
+      // rule change that ends flash-evaporation: before it,
+      // the clock ran on the pool's existence alone and any
+      // gathered water under a hot sol was on a countdown.
+      if (poolBasinWaterlogged(b)) { b.evapT = 0; continue; }
       // The zone's climate leans on the pace (Climate, v10): arid
       // air drinks faster, humid air holds its water. The
       // condition field leans too (v28): a Warm Front over the
       // pool quickens the drinking, seeded moisture holds it.
-      b.evapT = (b.evapT || 0) + dt * pace * climateFactorAt("evap", b.x) * evaporationWindFactor() * fieldEvapFactor(b.x, b.y);
+      // The surface rule (v49): the clock advances at the
+      // pace of the pool's exposed surface fraction.
+      b.evapT = (b.evapT || 0) + dt * pace * climateFactorAt("evap", b.x) * evaporationWindFactor() * fieldEvapFactor(b.x, b.y) * poolSurfaceFraction(b);
       if (b.evapT >= WEATHER_RULES.evapInterval) { b.evapT = 0; evaporatePoolUnit(b); }
     }
   }
@@ -13864,20 +14164,32 @@ function drawMacro() {
   for (let x = 8; x <= ww; x += 8) ctx.lineTo(x, surfY(x));
   ctx.stroke();
   ctx.lineWidth = 1;
-  // Deposited ground (v27): the laid-down layers show as a
-  // band in their own material's color under the surface
-  // skin, its thickness the deposit's depth, so ground the
-  // world made reads differently from ground that was
-  // always there.
+  // Deposited ground (v27): the laid-down layers show under
+  // the surface skin so ground the world made reads
+  // differently from ground that was always there. v49:
+  // EVERY layer draws, as stacked sub-bands in its own
+  // mixture's blended color (not only the top layer's flat
+  // tint), each band's height read from its depth, the
+  // whole stack capped near 28 px so a deep history reads
+  // as strata, not as a wall.
   if (terrain.deposits) {
     for (let i = 0; i < terrain.pts.length; i++) {
       const layers = terrain.deposits[i];
       if (!layers || !layers.length) continue;
-      const top = layers[layers.length - 1];
       const x0 = i * TERRAIN_RULES.step;
-      ctx.fillStyle = (MATERIALS[top.mat] || {}).color || "#6d4c2f";
-      ctx.globalAlpha = 0.55;
-      ctx.fillRect(x0, surfY(x0) + 2, TERRAIN_RULES.step, Math.min(16, 3 + top.depth * 0.8));
+      const total = layers.reduce((s, l) => s + (l.depth || 0), 0);
+      if (total <= 0) continue;
+      const stackH = Math.min(28, 3 + total * 0.8);
+      let yOff = 2;
+      for (let li = layers.length - 1; li >= 0; li--) {
+        const l = layers[li];
+        const share = stackH * ((l.depth || 0) / total);
+        ctx.fillStyle = depositColor(l);
+        ctx.globalAlpha = 0.62;
+        ctx.fillRect(x0, surfY(x0) + yOff, TERRAIN_RULES.step, Math.max(1, share - 0.6));
+        yOff += share;
+        if (yOff - 2 >= stackH) break;
+      }
       ctx.globalAlpha = 1;
     }
   }
@@ -13931,6 +14243,23 @@ function drawMacro() {
       ctx.globalAlpha = 0.5; ctx.fillStyle = MATERIALS.water.color;
       ctx.beginPath(); ctx.arc(c.x, c.y, MATERIALS.water.r * Math.sqrt(c.count) * 0.95, 0, 6.29); ctx.fill();
       ctx.globalAlpha = 1;
+    }
+  }
+  // Depth water (v49): a deep pool's stored volume draws
+  // as blue haze under its skin of real particles, darker
+  // the deeper the water runs. The haze lands after the
+  // cluster fill and before the bodies, trees, and
+  // creatures, so what lives under the water still reads
+  // clearly through it.
+  if (passAdmits("water") && terrain.depthPools) {
+    for (const rec of terrain.depthPools) {
+      if (rec.volume <= 0) continue;
+      const depthPx = Math.max(10, rec.floorY - rec.surfY);
+      const grad = ctx.createLinearGradient(0, rec.surfY, 0, rec.floorY + 8);
+      grad.addColorStop(0, "rgba(46,110,180,0.30)");
+      grad.addColorStop(1, "rgba(10,40,95," + Math.min(0.85, 0.45 + rec.volume / 400).toFixed(3) + ")");
+      ctx.fillStyle = grad;
+      ctx.fillRect(rec.x - rec.w / 2, rec.surfY, rec.w, depthPx + 8);
     }
   }
   for (const b of capList(bodies)) {
@@ -14081,6 +14410,37 @@ function drawMacro() {
       ctx.fillStyle = "#060a12";
       ctx.beginPath(); ctx.arc(0, 0, b.r, 0, 6.29); ctx.fill();
       ctx.globalAlpha = 1;
+    }
+    // Decay drawn as itself (v49): a fading body dulls under
+    // an umber wash; a body nearing complete darkens further
+    // and reads crumbling. Diseased matter never dulls: it
+    // keeps a sickly green cast at every age instead.
+    if (decayClassOf(b)) {
+      if (isDiseasedMatter(b)) {
+        ctx.globalAlpha = 0.30; ctx.fillStyle = "#5a7a2a";
+        ctx.beginPath(); ctx.arc(0, 0, b.r, 0, 6.29); ctx.fill();
+        ctx.globalAlpha = 1;
+      } else {
+        const dp = decayPhaseOf(b);
+        if (dp === 2 || dp === 3) {
+          ctx.globalAlpha = dp === 2 ? 0.20 : 0.42;
+          ctx.fillStyle = dp === 2 ? "#6b543a" : "#2e2114";
+          ctx.beginPath(); ctx.arc(0, 0, b.r, 0, 6.29); ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+      }
+    }
+    // A seed's decay state tints it too (v49): fresh seeds
+    // keep their color, aging seeds grey, decayed seeds go
+    // dark, the same phase language as the matter above.
+    if (b.mat === "seed") {
+      const sp = seedDecayPhase(b);
+      if (sp === 2 || sp === 3) {
+        ctx.globalAlpha = sp === 2 ? 0.25 : 0.5;
+        ctx.fillStyle = sp === 2 ? "#8a8578" : "#3a332a";
+        ctx.beginPath(); ctx.arc(0, 0, b.r, 0, 6.29); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
     }
     ctx.restore();
     if (ui.labels.checked) {
@@ -14606,6 +14966,7 @@ function brushRadiusFor(v, item, pWorld) {
   if (tk === "remove") return eraseRadius();
   if (tk === "raiseland" || tk === "lowerland") return TERRAIN_RULES.brushRadius;
   if (tk === "uproot") return 32;
+  if (tk === "dig") return 30;
   if (item.kind === "tool") {
     switch (item.tool) {
       case "eraser": case "breakbonds": case "cosmiceraser": return eraseRadius();
@@ -14773,10 +15134,19 @@ function eraseAt(p) {
     for (const b of bodies) {
       if (b.form === "dune" && Math.hypot(b.x - p.x, b.y - p.y) <= R + 18 && freeDuneGrain(b)) freedIds.add(b.id);
     }
+    const beforeCount = bodies.length;
     bodies = bodies.filter(b => Math.hypot(b.x - p.x, b.y - p.y) > R + b.r * 0.4);
-    // Deposited ground (v27) is dug back into particles by
-    // the same touch: the eraser is also the shovel.
-    digGroundAt(p.x, R * 0.6);
+    // Remove and strata (v49): the eraser is no longer the
+    // shovel. Formed strata refuse Remove outright: when a
+    // touch takes no loose body but formed ground stands
+    // at the point, the refusal names the law. (digGroundAt
+    // remains for the world's own digging: rain, roots, and
+    // burrowing creatures.)
+    if (view === "macro" && bodies.length === beforeCount) {
+      const layers = depositLayersAt(p.x);
+      const depth = layers.reduce((s, l) => s + (l.depth || 0), 0);
+      if (depth >= 0.5) { showToast(STRATA_REFUSAL); return { refused: "strata" }; }
+    }
     if (freedIds.size && bodies.some(b => freedIds.has(b.id))) { life.duneBreaks++; life.combinedBreaks++; checkCombinedBreaks(); }
   }
 }
@@ -15131,7 +15501,7 @@ canvas.addEventListener("pointerdown", e => {
   if (tool === "grab") mode = "grab";
   else if (tool === "gust") mode = "gust";
   else if (tool === "remove") mode = "remove";
-  else if (tool === "raiseland" || tool === "lowerland" || tool === "uproot") mode = tool;
+  else if (tool === "raiseland" || tool === "lowerland" || tool === "uproot" || tool === "dig") mode = tool;
   else mode = item.kind === "tool" ? item.tool : "spawn";
   drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode, lastSpawn: null, tool };
   soundEvent("ui:tool", { at: { x: p.x, y: p.y } });
@@ -15141,6 +15511,7 @@ canvas.addEventListener("pointerdown", e => {
   else if (drag.mode === "grab") { if (grabPull(p) === 0) showToast("Nothing selectable there: the Grab hand closes on empty space at this reach."); }
   else if (drag.mode === "breakbonds") breakBondsAt(p);
   else if (drag.mode === "uproot") uprootAt(p);
+  else if (drag.mode === "dig") digToolAt(p, drag, true);
   else if (drag.mode === "raiseland") editTerrain(p.x, 1, 8);
   else if (drag.mode === "lowerland") editTerrain(p.x, -1, 8);
   else if (drag.mode === "spawn") spawnDragAt(p, item, 0, 0, true);
@@ -15196,6 +15567,7 @@ canvas.addEventListener("pointermove", e => {
   else if (drag.mode === "eraser") eraseAt(p);
   else if (drag.mode === "breakbonds") breakBondsAt(p);
   else if (drag.mode === "uproot") uprootAt(p);
+  else if (drag.mode === "dig") digToolAt(p, drag, false);
   else if (drag.mode === "raiseland") editTerrain(p.x, 1, 2.5);
   else if (drag.mode === "lowerland") editTerrain(p.x, -1, 2.5);
   else if (drag.mode === "gust") gustToolAt(p, drag.vx, drag.vy);
@@ -16608,7 +16980,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.47.0-synth1",
+    version: "1.48.0-strata1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -21618,7 +21990,8 @@ const TOOL_DEFS = {
   navigate: { name: "Navigate", desc: "Drag to pan the view instead of painting. Double-click empty space to bring the camera home." },
   grab: { name: "Grab", desc: "Takes hold of what is in reach and carries it while you drag; release to set it down, or fling it with the drag's own speed. The heaviest bodies refuse the hand." },
   gust: { name: "Gust", desc: "A directional shove: drag, and everything light in the ring is pushed along your drag. Heavy bodies barely notice it." },
-  remove: { name: "Remove", desc: "Erases what the ring touches. It refuses a civilization's home world, sentient beings, and the cell you are riding." },
+  remove: { name: "Remove", desc: "Erases what the ring touches, refusing a civilization's home world, sentient beings, and the cell you are riding. It also refuses formed strata outright, since settled ground changes only by adding material on top, by impact, by erosion, or by the Dig tool." },
+  dig: { name: "Dig", desc: "Works formed strata only, never loose particles: tunneling eats into the material without fully removing it. Part of the cut is consumed; the rest emerges as loose spoil at whichever opening of the tunnel, entrance or exit, is nearest." },
   raiseland: { name: "Raise Land", desc: "Raises the ground under the brush and dries what it lifts clear of the water. High ground is colder ground." },
   lowerland: { name: "Lower Land", desc: "Lowers the ground under the brush. What sinks below the waterline floods." },
   uproot: { name: "Uproot", desc: "Tears out trees and shrubs whole, roots and all. The seed chooses again where the ground lies bare." },
@@ -21652,7 +22025,7 @@ function toolDarkReason(v, t) {
   return null;
 }
 function toolsForView(v) {
-  if (v === "macro") return ["brush", "navigate", "grab", "gust", "remove", "raiseland", "lowerland", "uproot", "possess"];
+  if (v === "macro") return ["brush", "navigate", "grab", "gust", "remove", "dig", "raiseland", "lowerland", "uproot", "possess"];
   if (v === "planetary") return ["brush", "navigate", "grab", "remove", "scrub", "possess"];
   if (TOOL_SIM_VIEWS.includes(v)) return ["brush", "navigate", "grab", "gust", "remove", "possess"];
   return ["brush", "navigate"];
@@ -21826,7 +22199,8 @@ function removeToolAt(p) {
   if (view === "macro") {
     const s = creatures.find(c => c.kind === "sentient" && Math.hypot(c.x - p.x, c.y - p.y) <= R + c.r);
     if (s) { showToast("A sentient being cannot be removed by hand."); return { refused: "sentient" }; }
-    eraseAt(p);
+    const er = eraseAt(p);
+    if (er && er.refused) return er;
     return { removed: true };
   }
   if (view === "planetary") {
@@ -22116,9 +22490,38 @@ function spawnCellFood(kind, x, y) {
   const f = { id: "food" + (cellSeq++) + "-" + cellRand().toFixed(6), kind, x, y,
     vx: (cellRand() - 0.5) * 0.2, vy: (cellRand() - 0.5) * 0.2,
     r: kind === "protein" ? 3.4 : 3, value: kind === "protein" ? 3.4 : 2.2,
-    color: kind === "protein" ? "#e0a35e" : "#57d977" };
+    color: kind === "protein" ? "#e0a35e" : "#57d977",
+    // Cellular remains walk the four-phase decay too
+    // (v49): age in steps against the cellular lifetime,
+    // and a blight flag for matter from a sick cell, which
+    // is exempt from decay and stays infectious. Only
+    // REMAINS decay: food the medium itself spawns is not
+    // a remnant of anything, and the pond's pantry keeps
+    // its value as it always did.
+    age: 0, blight: false, remains: false };
   cellFood.push(f);
   return f;
+}
+/* The phase of a cell-food mote (v49): 1 fresh, 2 fading,
+   3 nearing complete, 4 gone, on the cellular clock. A
+   blighted mote never ages: it reads fresh forever on
+   this clock because its clock does not run. */
+function cellFoodPhase(f) {
+  if (!f || f.blight || !f.remains) return 1;
+  const fr = (f.age || 0) / MATTER_DECAY_RULES.cellLifetime;
+  if (fr >= 1) return 4;
+  if (fr >= 0.75) return 3;
+  if (fr >= 0.4) return 2;
+  return 1;
+}
+/* What a mote is worth at its phase: full fresh, four
+   fifths fading, a little over half nearing complete.
+   The cellular scale runs gentler than the surface
+   world's: a mote is small, the medium is rich, and
+   the phases tax growth without starving the pond. */
+function cellFoodValue(f) {
+  const p = cellFoodPhase(f);
+  return f.value * (p <= 1 ? 1 : p === 2 ? 0.8 : p === 3 ? 0.55 : 0);
 }
 function spawnCellToxin(x, y) {
   if (cellToxins.length >= CELL_RULES.maxToxins) cellToxins.splice(0, cellToxins.length - CELL_RULES.maxToxins + 1);
@@ -22246,8 +22649,15 @@ function gainCellMass(c, amt) {
 function cellConsumeFood(c, f) {
   const st = cellStats(c);
   if (cellMeta.census) cellMeta.census.foodEaten++;
-  gainCellMass(c, f.value * 0.55 * st.eff);
+  // The mote's MASS value rides its decay phase (v49);
+  // the energy a kind carries is the kind's own, as it
+  // always was, so an old mote feeds less growth without
+  // starving the pond's energy economy.
+  gainCellMass(c, cellFoodValue(f) * 0.55 * st.eff);
   c.energy = Math.min(100, c.energy + (f.kind === "protein" ? 13 : 9) * st.eff);
+  // Blighted remains infect the eater (v49): the disease
+  // path at the cellular scale, the exemption from decay.
+  if (f.blight && !(c.sick > 0) && cellRand() < 0.5) c.sick = 600;
 }
 /* Kin recognition (v42): two cells are kin when they carry
    the same family stamp, the founder's id handed down
@@ -22643,7 +23053,7 @@ function stepBacteria(dt) {
     if (b.trait !== "photosynthetic") {
       for (let i = cellFood.length - 1; i >= 0; i--) {
         const f = cellFood[i];
-        if (Math.hypot(f.x - b.x, f.y - b.y) < 7) { b.mass = Math.min(CELL_RULES.bactMaxMass, b.mass + f.value * 0.22); cellFood.splice(i, 1); break; }
+        if (Math.hypot(f.x - b.x, f.y - b.y) < 7) { b.mass = Math.min(CELL_RULES.bactMaxMass, b.mass + cellFoodValue(f) * 0.22); if (f.blight && !(b.sick > 0) && cellRand() < 0.3) b.sick = 600; cellFood.splice(i, 1); break; }
       }
     }
     // Drift and lean: the current, plus a weak pull toward
@@ -22706,7 +23116,13 @@ function lyseCell(c) {
     const a = cellRand() * 6.28, d = cellRand() * c.r;
     spawnVirus(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, {});
   }
-  for (let k = 0; k < 3; k++) spawnCellFood(k === 2 ? "plant" : "protein", c.x + (cellRand() - 0.5) * c.r, c.y + (cellRand() - 0.5) * c.r);
+  for (let k = 0; k < 3; k++) {
+    const f = spawnCellFood(k === 2 ? "plant" : "protein", c.x + (cellRand() - 0.5) * c.r, c.y + (cellRand() - 0.5) * c.r);
+    if (f) f.remains = true;
+    // A cell that died sick leaves blighted remains
+    // (v49): exempt from decay, infectious to eaters.
+    if (f && c.sick) f.blight = true;
+  }
   flashes.push({ x: c.x, y: c.y, r: c.r + 6, life: 1 });
   soundEvent("event:cell-lysis", { at: { x: c.x, y: c.y } });
   if (possession && possession.kind === "cell" && possession.ref === c) releasePossession();
@@ -22800,8 +23216,10 @@ function killCell(c) {
   const bits = 3 + Math.floor(c.mass / 9);
   for (let k = 0; k < bits; k++) {
     const a = cellRand() * 6.28, d = cellRand() * c.r;
-    spawnCellFood(k % 3 === 2 && (c.org && c.org.chloroplast > 0) ? "plant" : "protein",
+    const f = spawnCellFood(k % 3 === 2 && (c.org && c.org.chloroplast > 0) ? "plant" : "protein",
       c.x + Math.cos(a) * d, c.y + Math.sin(a) * d);
+    if (f) f.remains = true;
+    if (f && c.sick > 0) f.blight = true;
   }
   flashes.push({ x: c.x, y: c.y, r: c.r + 4, life: 0.9 });
   for (const o of cells) if (o.bound && o.parentId === c.id) { o.bound = false; o.parentId = null; }
@@ -23014,6 +23432,11 @@ function stepCellular(dt) {
     shedBacterialFood();
   }
   for (const f of cellFood) {
+    // Remains age (v49): a remains mote walks the four
+    // phases on the cellular clock unless it is blighted,
+    // and a remains mote that reaches phase 4 is gone
+    // (the filter below). Medium food does not age.
+    if (!f.blight && f.remains) f.age = (f.age || 0) + dt;
     const fl = cellFlowAt(f.x, f.y);
     f.vx = f.vx * 0.96 + fl.x * 2.2; f.vy = f.vy * 0.96 + fl.y * 2.2;
     const fpx = f.x, fpy = f.y;
@@ -23021,6 +23444,7 @@ function stepCellular(dt) {
     borderCellPoint(f, f.r || 2);
     isoContainBody(f, f.r || 2, fpx, fpy);
   }
+  cellFood = cellFood.filter(f => f.blight || !f.remains || cellFoodPhase(f) < 4);
   for (const t of cellToxins) {
     const fl = cellFlowAt(t.x, t.y);
     const tpx = t.x, tpy = t.y;
@@ -25015,7 +25439,7 @@ function woundTick(c, dt) {
    change across its life. */
 const PLANT_NUMERIC = ["seedRatio", "growthRate", "height", "clusterDensity", "sprawl", "vineMix",
   "foliage", "waterNeed", "glow", "spore", "solMin", "solMax", "waterReq", "precipReq", "stackLimit",
-  "seedYield", "selfSeedChance", "deathSeedChance", "harvestYield"];
+  "seedYield", "selfSeedChance", "deathSeedChance", "harvestYield", "seedLongevity", "reproFactor"];
 const PLANT_NICHES_ALL = ["drinker", "grazer", "burrower", "scavenger", "hardy", "apex"];
 function basePlantTraits(seedStr, cond) {
   const rng = genAlea("plant:" + seedStr);
@@ -25053,6 +25477,18 @@ function basePlantTraits(seedStr, cond) {
   t.selfSeedChance = rng();
   t.deathSeedChance = rng();
   t.harvestYield = 0.4 + rng() * 2;
+  // Seed longevity and the reproduction factor (v49),
+  // drawn after every earlier trait so the vectors of
+  // species founded before they existed keep their exact
+  // values for the same seed. Longevity is the seed's own
+  // decay time in steps: how long a shed seed stays fresh,
+  // then aging, then decayed, before it gives itself to
+  // the soil. The reproduction factor is the governing
+  // multiplier over the three seeding traits (yield,
+  // self-seed, death-seed): one number for how hard the
+  // species pushes to spread.
+  t.seedLongevity = 5000 + Math.floor(rng() * 15000);
+  t.reproFactor = 0.5 + rng() * 1.5;
   return t;
 }
 /* The v40 genome traits, read through their fallbacks: a
@@ -25081,6 +25517,23 @@ function deathSeedChanceOf(t) { return t && typeof t.deathSeedChance === "number
    (leaf and log bodies) a plant drops when it is destroyed
    or uprooted. Legacy vectors read as 1, the historical drop. */
 function harvestYieldOf(t) { return t && typeof t.harvestYield === "number" ? Math.max(0.2, Math.min(3, t.harvestYield)) : 1; }
+/* Seed longevity (v49): the seed's decay time in steps,
+   rolled per species. A legacy vector carries none and
+   reads 12000, about the span a seed always informally
+   had before the trait existed. */
+function seedLongevityOf(t) { return t && typeof t.seedLongevity === "number" ? Math.max(500, Math.min(60000, t.seedLongevity)) : 12000; }
+/* The reproduction factor (v49): the governing multiplier
+   over seed yield, self-seed chance, and death-seed
+   chance. Legacy vectors read 1, the neutral push their
+   ancestors lived by. */
+function reproFactorOf(t) { return t && typeof t.reproFactor === "number" ? Math.max(0.1, Math.min(4, t.reproFactor)) : 1; }
+/* The seeding traits as the factor governs them: the
+   yield scales in whole seeds, the chances scale as
+   probabilities and cap at certainty. Every seeding
+   event in the world reads these, never the raw traits. */
+function effSeedYieldOf(t) { return Math.max(1, Math.min(12, Math.round(seedYieldOf(t) * reproFactorOf(t)))); }
+function effSelfSeedChanceOf(t) { return Math.min(1, selfSeedChanceOf(t) * reproFactorOf(t)); }
+function effDeathSeedChanceOf(t) { return Math.min(1, deathSeedChanceOf(t) * reproFactorOf(t)); }
 /* How many individuals of this species already superimpose at
    a spot: live trees within the stack radius that are this
    species by registry id, or close enough in trait space to
@@ -25133,6 +25586,8 @@ function plantDistance(a, b) {
     if (k === "selfSeedChance") { d += Math.min(1, Math.abs(selfSeedChanceOf(a) - selfSeedChanceOf(b)) / 1); continue; }
     if (k === "deathSeedChance") { d += Math.min(1, Math.abs(deathSeedChanceOf(a) - deathSeedChanceOf(b)) / 1); continue; }
     if (k === "harvestYield") { d += Math.min(1, Math.abs(harvestYieldOf(a) - harvestYieldOf(b)) / 2); continue; }
+    if (k === "seedLongevity") { d += Math.min(1, Math.abs(seedLongevityOf(a) - seedLongevityOf(b)) / 20000); continue; }
+    if (k === "reproFactor") { d += Math.min(1, Math.abs(reproFactorOf(a) - reproFactorOf(b)) / 2.5); continue; }
     const range = k === "solMin" || k === "solMax" ? 100 : k === "hueA" || k === "hueB" ? 90 : 1.6;
     d += Math.min(1, Math.abs((a[k] || 0) - (b[k] || 0)) / range);
   }
@@ -25156,9 +25611,11 @@ function inheritPlantTraits(parent, rng, mutBoost) {
   if (typeof out.selfSeedChance !== "number") out.selfSeedChance = selfSeedChanceOf(parent);
   if (typeof out.deathSeedChance !== "number") out.deathSeedChance = 0;
   if (typeof out.harvestYield !== "number") out.harvestYield = 1;
+  if (typeof out.seedLongevity !== "number") out.seedLongevity = seedLongevityOf(parent);
+  if (typeof out.reproFactor !== "number") out.reproFactor = reproFactorOf(parent);
   const driftAmt = 0.045 + boost * 0.09;
   for (const k of PLANT_NUMERIC) {
-    const span = k === "solMin" || k === "solMax" ? 6 : 0.09;
+    const span = k === "solMin" || k === "solMax" ? 6 : k === "seedLongevity" ? 900 : 0.09;
     out[k] = (out[k] || 0) + (rng() * 2 - 1) * span * (0.5 + driftAmt * 5);
   }
   out.solMin = Math.max(0, Math.min(80, out.solMin));
@@ -25178,6 +25635,8 @@ function inheritPlantTraits(parent, rng, mutBoost) {
   out.selfSeedChance = Math.max(0, Math.min(1, out.selfSeedChance));
   out.deathSeedChance = Math.max(0, Math.min(1, out.deathSeedChance));
   out.harvestYield = Math.max(0.2, Math.min(3, out.harvestYield));
+  out.seedLongevity = Math.max(2000, Math.min(40000, out.seedLongevity));
+  out.reproFactor = Math.max(0.25, Math.min(3, out.reproFactor));
   for (const n of PLANT_NICHES_ALL) {
     out.edibility[n] = Math.max(0, Math.min(1, (out.edibility[n] || 0) + (rng() * 2 - 1) * 0.07));
     out.habitat[n] = Math.max(0, Math.min(1, (out.habitat[n] || 0) + (rng() * 2 - 1) * 0.07));
@@ -25193,6 +25652,12 @@ function inheritPlantTraits(parent, rng, mutBoost) {
       // plantDistance like any other trait jump.
       out[k] = Math.max(1, Math.min(k === "stackLimit" ? 9 : 8, Math.round((k === "stackLimit" ? stackLimitRaw(out) : seedYieldRaw(out)) + (rng() < 0.5 ? -1 : 1) * (1 + Math.floor(rng() * 3)))));
     }
+    else if (k === "seedLongevity") {
+      // A longevity jump moves in proportion to the trait
+      // itself (v49): a quarter to a half of its span,
+      // either way, never the flat unit jump.
+      out[k] = out[k] * (rng() < 0.5 ? 0.55 + rng() * 0.2 : 1.25 + rng() * 0.45);
+    }
     else if (k !== "solMin" && k !== "solMax") out[k] = Math.max(0, Math.min(1.6, out[k] + (rng() < 0.5 ? -1 : 1) * (0.3 + rng() * 0.4)));
     mutated = true;
   }
@@ -25203,6 +25668,8 @@ function inheritPlantTraits(parent, rng, mutBoost) {
   out.selfSeedChance = Math.max(0, Math.min(1, out.selfSeedChance));
   out.deathSeedChance = Math.max(0, Math.min(1, out.deathSeedChance));
   out.harvestYield = Math.max(0.2, Math.min(3, out.harvestYield));
+  out.seedLongevity = Math.max(2000, Math.min(40000, out.seedLongevity));
+  out.reproFactor = Math.max(0.25, Math.min(3, out.reproFactor));
   return { traits: out, mutated, distance: plantDistance(parent, out) };
 }
 /* Pure: does this species' build qualify for a Fruits niche? */
@@ -25312,13 +25779,14 @@ function genSeedTick(dt) {
     const rng = genAlea("seedrain:" + tr.id + ":" + Math.floor(frame / 110));
     // Seeding temperament (v40): the self-seed chance is the
     // gate for a seeding cycle (legacy vectors read through
-    // their seedRatio, as the rain always ran).
-    if (rng() > selfSeedChanceOf(tr.traits)) continue;
+    // their seedRatio, as the rain always ran). The
+    // reproduction factor governs both numbers (v49).
+    if (rng() > effSelfSeedChanceOf(tr.traits)) continue;
     const boost = (mutateActive ? 0.5 : 0) + ((typeof story !== "undefined" && story.life && story.life.anomaly) ? 0.2 : 0);
     const inh = inheritPlantTraits(tr.traits, genAlea("seed:" + tr.id + ":" + frame), boost);
     // Seed yield (v40): one seeding event sheds this many
     // seeds, all carrying the event's inherited vector.
-    const yieldN = seedYieldOf(tr.traits);
+    const yieldN = effSeedYieldOf(tr.traits);
     for (let sN = 0; sN < yieldN; sN++) {
       const sb = spawnBody("seed", tr.x + (rng() * 30 - 15), tr.y - 26, (rng() - 0.5) * 1.6, -0.4);
       if (sb) { sb.plantTraits = inh.traits; sb.plantSpeciesId = tr.speciesId; sb.plantMutated = inh.mutated; }
@@ -27009,7 +27477,14 @@ const SELECTION_CARDS = {
       verdict: relVerdict(b.temp || 0, bodies.filter(o => o.form !== "soil" && o.form !== "pool").map(o => o.temp || 0),
         "Colder than most matter on this world", "About the temperature of this world", "Hotter than most matter on this world"),
       raw: statPair("Form", FORM_LABELS[b.form] || b.form) + statPair("Mass", Math.round(b.mass || 0)) +
-        statPair("Temperature", b.temp != null ? Math.round(b.temp) + " C" : "?") + statPair("State", b.frozen ? "Frozen" : (b.hot ? "Hot" : "Settled"))
+        statPair("Temperature", b.temp != null ? Math.round(b.temp) + " C" : "?") + statPair("State", b.frozen ? "Frozen" : (b.hot ? "Hot" : "Settled")) +
+        // Decay and saturation read on the card (v49): a
+        // decay-class body names its phase, a seed names its
+        // decay state, and soil and sand name how full their
+        // sponge stands.
+        (decayClassOf(b) ? statPair("Decay", isDiseasedMatter(b) ? "diseased (exempt from decay)" : "phase " + decayPhaseOf(b) + ", " + decayPhaseName(b)) : "") +
+        (b.mat === "seed" ? statPair("Seed state", seedDecayName(b) + " (longevity " + Math.round(seedLongevityOf(b.plantTraits)) + " steps)") : "") +
+        ((b.mat === "soil" || b.mat === "sand") ? statPair("Saturation", Math.round(saturationOf(b) * 100) + "%" + (isWaterlogged(b) ? " (waterlogged)" : "")) : "")
     });
   },
   ship(sel) {
@@ -27131,15 +27606,20 @@ const SELECTION_CARDS = {
     const top = layers[layers.length - 1];
     const near = [depositLayersAt(d.x - 60), depositLayersAt(d.x + 60)]
       .map(ls => ls.reduce((s, l) => s + (l.depth || 0), 0));
+    const fert = top ? layerMixture(top).organic : 0;
     return cardShell({
       glyph: "&#9776;", title: escHTML(((MATERIALS[top ? top.mat : ""] || {}).name || "Settled") + " deposit"),
       kind: "Deposit - Buried strata",
-      desc: "Ground that settled out of loose matter and stayed: strata with a memory of what it was.",
-      meters: cardMeter("Depth", total, 0, 40, total.toFixed(1)),
+      desc: "Ground that settled out of loose matter and stayed: strata with a memory of what it was. " +
+        (top ? "The top layer is " + depositComposition(top) + "." : ""),
+      meters: cardMeter("Depth", total, 0, 40, total.toFixed(1)) +
+        cardMeter("Fertility (rotted matter in the top layer)", fert, 0, 1, Math.round(fert * 100) + "%"),
       chips: layers.slice(-4).map(l => ({ text: (MATERIALS[l.mat] || {}).name || l.mat, tier: 1 })),
       verdict: relVerdict(total, near, "Thinner than the ground around it", "About as deep as the ground around it", "Deeper than the ground around it"),
       raw: statPair("Layers", layers.length) + statPair("Total depth", total.toFixed(1)) +
-        statPair("Top layer", top ? ((MATERIALS[top.mat] || {}).name || top.mat) : "none")
+        statPair("Top layer", top ? ((MATERIALS[top.mat] || {}).name || top.mat) : "none") +
+        statPair("Top layer mixture", top ? depositComposition(top) : "none") +
+        layers.slice(-3).map((l, i2) => statPair("Layer " + (layers.length - Math.min(3, layers.length) + i2 + 1), depositComposition(l))).join("")
     });
   },
   structure(sel) {
@@ -27198,7 +27678,13 @@ function planetCardHTML(p, isMoon) {
     verdict: relVerdict(hab, planets.filter(o => !o.moonOf).map(o => habitability(o.id)),
       "Among the harshest worlds in this system", "A middling world of this system", "The most welcoming world in this system"),
     raw: statPair("Water", Math.round((p.water || 0) * 100) + "%") + statPair("Ice", Math.round((p.ice || 0) * 100) + "%") +
-      statPair("Atmosphere", Math.round((p.atmosphere || 0) * 100) + "%") + statPair("Heat", Math.round((p.heat || 0) * 100) + "%"),
+      statPair("Atmosphere", Math.round((p.atmosphere || 0) * 100) + "%") + statPair("Heat", Math.round((p.heat || 0) * 100) + "%") +
+      // The water table ledger (v49): surface water,
+      // subsurface water, and the ground's saturation,
+      // read live from the planet's scene.
+      (() => { const wt = waterTableFor(p.id);
+        return statPair("Water table, surface", Math.round(wt.surface)) + statPair("Water table, subsurface", Math.round(wt.subsurface)) +
+          statPair("Ground saturation", Math.round(wt.saturation * 100) + "%"); })(),
     extra: "<div class='ms'><button type='button' class='feat-btn' data-bank-world='" + p.id + "'>Save to Bank</button></div>"
   });
 }
@@ -29431,6 +29917,8 @@ function normalizePlantDesign(t0) {
   t.selfSeedChance = Math.max(0, Math.min(1, t.selfSeedChance));
   t.deathSeedChance = Math.max(0, Math.min(1, t.deathSeedChance));
   t.harvestYield = Math.max(0.2, Math.min(3, t.harvestYield));
+  t.seedLongevity = Math.max(2000, Math.min(40000, Math.round(t.seedLongevity)));
+  t.reproFactor = Math.max(0.25, Math.min(3, t.reproFactor));
   for (const n of PLANT_NICHES_ALL) {
     t.edibility[n] = Math.max(0, Math.min(1, t.edibility[n] || 0));
     t.habitat[n] = Math.max(0, Math.min(1, t.habitat[n] || 0));
@@ -29479,7 +29967,7 @@ function testPlantDesign(traitsIn, condIn) {
     const bandMid = (t.solMin + t.solMax) / 2, bandHalf = Math.max(6, (t.solMax - t.solMin) / 2);
     const offBand = Math.max(0, Math.abs(sol - bandMid) - bandHalf);
     const pSurvive = Math.max(0.05, Math.min(0.97, 0.92 - Math.max(0, thirst) * 1.1 - offBand * 0.004));
-    if (rng() < pSurvive) { mature++; seedMass += seedYieldOf(t) * selfSeedChanceOf(t) * t.seedRatio * 4; }
+    if (rng() < pSurvive) { mature++; seedMass += effSeedYieldOf(t) * effSelfSeedChanceOf(t) * t.seedRatio * 4; }
   }
   const germination = Math.round(germ / TRIALS * 100);
   const survival = germ ? Math.round(mature / germ * 100) : 0;
@@ -29647,7 +30135,8 @@ const PLANT_SLIDERS = [
   ["psWaterReq", "waterReq", 0, 0.8], ["psPrecipReq", "precipReq", 0, 0.7],
   ["psGlow", "glow", 0, 1], ["psSpore", "spore", 0, 0.8],
   ["psSelfSeed", "selfSeedChance", 0, 1], ["psDeathSeed", "deathSeedChance", 0, 1],
-  ["psHarvest", "harvestYield", 0.2, 3]
+  ["psHarvest", "harvestYield", 0.2, 3],
+  ["psLongevity", "seedLongevity", 2000, 40000], ["psRepro", "reproFactor", 0.25, 3]
 ];
 function plantReadoutHTML() {
   const t = plantBench.traits;
@@ -29656,6 +30145,7 @@ function plantReadoutHTML() {
   let h = "<p style='color:var(--cyan);font-size:12px;margin:0 0 8px'>Growth form: branch angle " + Math.round(rule.angle) +
     " degrees, internode " + rule.internode.toFixed(1) + ", canopy radius " + rule.canopyR.toFixed(1) +
     ". Edibility to grazers " + Math.round((t.edibility.grazer || 0) * 100) + "%." +
+    " Seeds stay viable " + Math.round(seedLongevityOf(t)) + " steps, and the reproduction factor pushes all seeding x" + reproFactorOf(t).toFixed(2) + "." +
     (quals.length ? " Its build qualifies for: " + quals.join(", ") + "." : " Its build claims no Fruits niche.") + "</p>";
   const res = plantBench.result;
   if (res) {
@@ -32129,12 +32619,45 @@ function poolLevelSpread(list) {
    or blasting takes it back. Digging returns the ground
    to particles, volume for volume. The v23 bedrock render
    stays the floor beneath all of it: deposits ride the
-   heightfield, never below it. */
-const GROUND_RULES = { restTime: 2400, pressureMin: 3, clusterMin: 5, clusterRadius: 76,
-                       maxConvertPerStep: 24,
+   heightfield, never below it.
+   v49 recalibration, measured on the live stepMacro path
+   (the diagnosis this build answers): pressureMin 3 was
+   set against the pre-v40 pressure model, which handed
+   every supporting body the full load above it once per
+   support branch. On the corrected shared-load scale a
+   buried body in a real pile reads 0.73 to 3.3, and a
+   settling berm's buried soil holds 0.8 or better for
+   four fifths of its steps, so 0.8 is the line. The old
+   consolT reset (one non-qualifying step zeroed the
+   clock) is gone the same way: real piles flicker across
+   any line, so the clock now DECAYS at consolDecay per
+   non-qualifying step instead of resetting, and only a
+   body that stays qualifying most of the time arrives.
+   v49 also generalizes the law: every granular material
+   forms strata (soil, sand in either form, mud, rock
+   rubble), and every layer records its MIXTURE, the
+   proportions of what settled there, decayed plant
+   matter included as the organic fraction. */
+const GROUND_RULES = { restTime: 2400, pressureMin: 0.8, clusterMin: 5, clusterRadius: 76,
+                       maxConvertPerStep: 24, consolDecay: 4,
                        pxPerVolume: 2.2, rootDepth: 2, digPerCall: 6,
-                       hardness: { soil: 1, sand: 0.7, rock: 1.6 },
+                       hardness: { soil: 1, sand: 0.7, mud: 0.85, rock: 1.6 },
                        slumpSlope: 0.6, rainErode: 0.004 };
+/* The formation family: what a loose body becomes in the
+   ground. Wet sand settles as sand (its water is expressed
+   on the way down); anything wearing the mud form, and
+   mud itself, settles as mud; plain rock bodies are the
+   rubble that becomes rock strata. Solid stone (granite,
+   quartzite, ores, boulders) is not granular and never
+   settles: it was never a pile. */
+function formationMatOf(b) {
+  if (!b) return null;
+  if (b.mat === "soil") return b.form === "mud" ? "mud" : "soil";
+  if (b.mat === "sand") return b.form === "mud" ? "mud" : "sand";
+  if (b.mat === "mud") return "mud";
+  if (b.mat === "rock") return "rock";
+  return null;
+}
 /* Genuine overburden (v40): a body is buried when another
    granular body rests above it. Ground formation only ever
    takes buried bodies: a pile's top layer is the surface of
@@ -32144,7 +32667,7 @@ const GROUND_RULES = { restTime: 2400, pressureMin: 3, clusterMin: 5, clusterRad
 function bodyIsBuried(b) {
   for (const o of bodies) {
     if (o === b) continue;
-    if (o.mat !== "sand" && o.mat !== "soil" && o.mat !== "rock") continue;
+    if (!formationMatOf(o)) continue;
     if (Math.abs(wrappedBodyDx(b, o)) <= b.r + o.r + 2 && o.y < b.y - b.r * 0.4) return true;
   }
   return false;
@@ -32166,12 +32689,108 @@ function depositAt(x, mat) {
   return top.depth >= 0.5 ? top : null;
 }
 function groundDepositAt(x) { return depositAt(x); }
-function addDeposit(idx, mat, depth) {
+/* A layer's mixture: the proportions of what settled
+   there, five shares summing to one. Layers laid before
+   mixtures existed carry no record and read as the pure
+   material they were saved as. */
+const MIXTURE_KEYS = ["soil", "sand", "mud", "rock", "organic"];
+function layerMixture(layer) {
+  const out = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0 };
+  if (!layer) return out;
+  if (layer.mix) {
+    let sum = 0;
+    for (const k of MIXTURE_KEYS) { out[k] = Math.max(0, layer.mix[k] || 0); sum += out[k]; }
+    if (sum > 0.001) { for (const k of MIXTURE_KEYS) out[k] /= sum; return out; }
+  }
+  if (out[layer.mat] !== undefined) out[layer.mat] = 1;
+  return out;
+}
+/* The ground's color at a layer: the mixture blended from
+   its materials' own colors (sand pale, mud dark, rock
+   grey), with the organic fraction deepening the blend
+   toward rotted earth. */
+const MIXTURE_COLORS = { soil: "#6d4c2f", sand: "#e0c084", mud: "#4f3a22", rock: "#7d8794", organic: "#2e2015" };
+function hexRgb(hex) {
+  return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+}
+function depositColor(layer) {
+  const mix = layerMixture(layer);
+  let r = 0, g = 0, b = 0;
+  for (const k of MIXTURE_KEYS) {
+    const c = hexRgb(MIXTURE_COLORS[k]);
+    r += c[0] * mix[k]; g += c[1] * mix[k]; b += c[2] * mix[k];
+  }
+  const deepen = 1 - mix.organic * 0.25;
+  const to2 = v => Math.max(0, Math.min(255, Math.round(v * deepen))).toString(16).padStart(2, "0");
+  return "#" + to2(r) + to2(g) + to2(b);
+}
+/* The mixture in plain words, for the deposit card and
+   the digger's readout: the shares worth naming, largest
+   first, with the organic fraction spoken of as what it
+   is, rotted plant matter worked into the ground. */
+function depositComposition(layer) {
+  const mix = layerMixture(layer);
+  const names = { soil: "soil", sand: "sand", mud: "mud", rock: "rock rubble" };
+  const parts = MIXTURE_KEYS.filter(k => k !== "organic" && mix[k] >= 0.12)
+    .sort((a, b) => mix[b] - mix[a])
+    .map(k => (mix[k] >= 0.6 ? "mostly " : mix[k] >= 0.35 ? "" : "some ") + names[k]);
+  if (!parts.length) parts.push("mixed ground");
+  let words = parts.join(", ");
+  if (mix.organic >= 0.3) words += ", rich with rotted plant matter";
+  else if (mix.organic >= 0.12) words += ", with rotted plant matter worked in";
+  else if (mix.organic > 0.02) words += ", with a trace of rotted plant matter";
+  return words;
+}
+/* A surface's fertility is its top layer's organic
+   fraction: ground that has eaten leaves and seeds grows
+   richer than ground that never has. Bare heightfield
+   and fresh strata read zero. */
+function groundFertilityAt(x) {
+  const layers = depositLayersAt(x);
+  if (!layers.length) return 0;
+  return layerMixture(layers[layers.length - 1]).organic;
+}
+/* Rotted matter joins the ground at a column: blended
+   into the top layer's mixture when strata stand there,
+   or held as a pending credit the next conversion at
+   that column folds into its layer. Volume units are
+   body volumes, the same units conversion lays down. */
+function addOrganicToGround(x, volUnits) {
+  if (!(volUnits > 0)) return 0;
+  const idx = depositIndexAt(x);
+  if (!terrain.deposits) terrain.deposits = {};
+  const layers = terrain.deposits[idx];
+  if (layers && layers.length) {
+    const top = layers[layers.length - 1];
+    const mix = layerMixture(top);
+    const base = Math.max(1, top.depth / GROUND_RULES.pxPerVolume);
+    const total = base + volUnits;
+    for (const k of MIXTURE_KEYS) mix[k] = (mix[k] * base) / total;
+    mix.organic = (mix.organic * base + volUnits) / total;
+    top.mix = mix;
+    return volUnits;
+  }
+  if (!terrain.pendingOrganic) terrain.pendingOrganic = {};
+  terrain.pendingOrganic[idx] = (terrain.pendingOrganic[idx] || 0) + volUnits;
+  return volUnits;
+}
+function addDeposit(idx, mat, depth, mix) {
   if (!terrain.deposits) terrain.deposits = {};
   const layers = terrain.deposits[idx] || (terrain.deposits[idx] = []);
   const top = layers[layers.length - 1];
-  if (top && top.mat === mat) top.depth += depth;
-  else layers.push({ mat, depth });
+  if (top && top.mat === mat) {
+    if (mix) {
+      const a = layerMixture(top), base = Math.max(0.01, top.depth);
+      const blended = {};
+      for (const k of MIXTURE_KEYS) blended[k] = (a[k] * base + (mix[k] || 0) * depth) / (base + depth);
+      top.mix = blended;
+    }
+    top.depth += depth;
+  } else {
+    const layer = { mat, depth };
+    if (mix) layer.mix = Object.assign({}, mix);
+    layers.push(layer);
+  }
 }
 function seedCanRootOnDeposit(seedBody) {
   if (!seedBody) return false;
@@ -32191,7 +32810,7 @@ function plantSeedOnDeposit(seedBody) {
    cap, so a big pile becomes ground over many events on a
    geological clock instead of vanishing in one pass. */
 function convertPileToGround(seedBody) {
-  const group = bodies.filter(b => (b.mat === "sand" || b.mat === "soil" || b.mat === "rock") &&
+  const group = bodies.filter(b => formationMatOf(b) &&
     Math.hypot(wrappedBodyDx(seedBody, b), b.y - seedBody.y) <= GROUND_RULES.clusterRadius);
   if (group.length < GROUND_RULES.clusterMin) return null;
   const buried = group.filter(b => bodyIsBuried(b))
@@ -32200,7 +32819,15 @@ function convertPileToGround(seedBody) {
   if (!buried.length) return null;
   const vol = buried.reduce((s, b) => s + macroBodyVolume(b), 0);
   const byMat = {};
-  for (const b of buried) byMat[b.mat] = (byMat[b.mat] || 0) + macroBodyVolume(b);
+  for (const b of buried) byMat[formationMatOf(b)] = (byMat[formationMatOf(b)] || 0) + macroBodyVolume(b);
+  // Rotted plant matter caught in the pile is buried with
+  // it (v49): loose decay far enough gone (phase 3 or 4 on
+  // the decay clock) inside the converting reach stops
+  // being litter and becomes the layer's organic fraction.
+  const rotted = bodies.filter(b => !buried.includes(b) && decayClassOf(b) && !isDiseasedMatter(b) &&
+    decayPhaseOf(b) >= 3 &&
+    Math.hypot(wrappedBodyDx(seedBody, b), b.y - seedBody.y) <= GROUND_RULES.clusterRadius);
+  const organicVol = rotted.reduce((s, b) => s + macroBodyVolume(b), 0);
   const mat = Object.keys(byMat).sort((a, b) => byMat[b] - byMat[a])[0];
   const cx = buried.reduce((s, b) => s + b.x, 0) / buried.length;
   const rise = vol * GROUND_RULES.pxPerVolume;
@@ -32217,31 +32844,51 @@ function convertPileToGround(seedBody) {
     terrain.pts[i] = Math.max(TERRAIN_RULES.minOff, terrain.pts[i] - d);
     deltas.set(i, before - terrain.pts[i]);
   }
+  // The mixture laid down at each column: the pile's own
+  // proportions, the buried rot, and any pending organic
+  // credit the column was holding (decayed seeds and
+  // phase-4 matter that reached the ground earlier).
   let laid = 0;
-  for (const [i, d] of deltas) { addDeposit(i, mat, d); laid += d; }
-  const gone = new Set(buried);
+  for (const [i, d] of deltas) {
+    const mix = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0 };
+    const pend = (terrain.pendingOrganic && terrain.pendingOrganic[i]) || 0;
+    const tot = vol + organicVol + pend;
+    for (const k of ["soil", "sand", "mud", "rock"]) mix[k] = (byMat[k] || 0) / tot;
+    mix.organic = (organicVol + pend) / tot;
+    if (pend) delete terrain.pendingOrganic[i];
+    addDeposit(i, mat, d, mix); laid += d;
+  }
+  const gone = new Set([...buried, ...rotted]);
   bodies = bodies.filter(b => !gone.has(b));
   terrain.climateT = -1;
   persistMacroScene(currentMacroPlanetId);
   flashes.push({ x: cx, y: groundY(cx) - 4, r: 12, life: 1 });
-  return { mat, volume: vol, rise, laid, count: buried.length, x: cx };
+  return { mat, volume: vol, rise, laid, count: buried.length, x: cx,
+           mix: layerMixture({ mat, mix: (() => { const m = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0 };
+             const tot = vol + organicVol; for (const k of ["soil", "sand", "mud", "rock"]) m[k] = (byMat[k] || 0) / Math.max(1, tot);
+             m.organic = organicVol / Math.max(1, tot); return m; })() }) };
 }
 function stepGroundFormation(dt) {
   const step = Math.max(0.1, Math.min(3, dt || 1));
   // Rest bookkeeping: a granular body under overburden,
-  // near still, accrues consolidation time; anything else
-  // resets it. Conversion is a state change with
-  // conditions, never instant.
+  // near still, accrues consolidation time. A body that
+  // stops qualifying no longer loses the whole clock
+  // (v49): real piles flicker across the pressure line as
+  // they settle, and the old all-or-nothing reset meant
+  // the clock never survived the flicker. The clock now
+  // decays at consolDecay per step, so only a body that
+  // qualifies most of the time ever arrives. Conversion
+  // is a state change with conditions, never instant.
   let seedBody = null;
   for (const b of bodies) {
-    const granular = b.mat === "sand" || b.mat === "soil" || b.mat === "rock";
+    const granular = !!formationMatOf(b);
     if (granular && Math.hypot(b.vx, b.vy) < 0.35 && (b.pressure || 0) >= GROUND_RULES.pressureMin) {
       b.consolT = (b.consolT || 0) + step;
       // The seed of a conversion must itself be buried (v40):
       // rest and pressure alone used to qualify the top of a
       // pile, which is how piles vanished from the top down.
       if (!seedBody && b.consolT >= GROUND_RULES.restTime && bodyIsBuried(b)) seedBody = b;
-    } else if (granular) b.consolT = 0;
+    } else if (granular) b.consolT = Math.max(0, (b.consolT || 0) - GROUND_RULES.consolDecay * step);
   }
   let converted = null;
   if (seedBody) converted = convertPileToGround(seedBody);
@@ -32288,7 +32935,7 @@ function digGroundAt(x, r) {
   if (!terrain.deposits) return { dug: 0, spawned: 0, mat: null };
   const n = terrain.pts.length, ci = depositIndexAt(x);
   const reach = Math.max(1, Math.round((r || 30) / TERRAIN_RULES.step));
-  let budget = GROUND_RULES.digPerCall, dug = 0, mat = null;
+  let budget = GROUND_RULES.digPerCall, dug = 0, mat = null, mix = null;
   for (let k = -reach; k <= reach && budget > 0; k++) {
     const i = ((ci + k) % n + n) % n;
     const layers = terrain.deposits[i];
@@ -32296,6 +32943,7 @@ function digGroundAt(x, r) {
     const top = layers[layers.length - 1];
     const take = Math.min(top.depth, budget);
     if (take <= 0) continue;
+    if (!mix) mix = layerMixture(top);
     top.depth -= take; terrain.pts[i] += take; budget -= take; dug += take; mat = top.mat;
     if (top.depth <= 0.01) layers.pop();
   }
@@ -32307,7 +32955,329 @@ function digGroundAt(x, r) {
     if (spawnBody(mat, x + (Math.random() - 0.5) * 24, groundY(x) - 10 - s * 2, (Math.random() - 0.5) * 1.4, -0.6)) spawned++;
   }
   persistMacroScene(currentMacroPlanetId);
-  return { dug, spawned, mat };
+  return { dug, spawned, mat, mix };
+}
+
+/* ============================================================
+   The Dig tool (v49): strata only. Tunneling eats into
+   formed ground without fully removing it and without
+   lowering the surface: the void is inside the ground.
+   Part of every cut is consumed (lost to the work); the
+   rest emerges as loose spoil particles at whichever
+   opening of the tunnel, entrance or exit, is nearest the
+   cut. The player's Dig never touches loose particles;
+   creatures keep their own exception, burrowing through
+   loose topsoil and sand that has not formed (see
+   findSoil). Digging a deep pool's basin converts its
+   stored volume back into particles (Part 7).
+   ============================================================ */
+const DIG_RULES = { cutPerCall: 3, consumedFrac: 0.4, reach: 30 };
+const STRATA_REFUSAL = "Strata does not answer to Remove: settled ground changes only by adding material on top, by impact, by erosion, or by the Dig tool.";
+function digStrataAt(x, opts) {
+  opts = opts || {};
+  if (!terrain.deposits) return { cut: 0, consumed: 0, spoilCount: 0, spoilX: x, mat: null };
+  const n = terrain.pts.length, ci = depositIndexAt(x);
+  const reach = Math.max(1, Math.round((opts.reach || DIG_RULES.reach) / TERRAIN_RULES.step));
+  const entranceX = opts.entranceX != null ? opts.entranceX : x;
+  const exitX = opts.exitX != null ? opts.exitX : x;
+  const spoilX = Math.abs(x - entranceX) <= Math.abs(x - exitX) ? entranceX : exitX;
+  let budget = DIG_RULES.cutPerCall, cut = 0, mat = null, mix = null;
+  const cutMix = { soil: 0, sand: 0, mud: 0, rock: 0, organic: 0 };
+  for (let k = -reach; k <= reach && budget > 0; k++) {
+    const i = ((ci + k) % n + n) % n;
+    const layers = terrain.deposits[i];
+    if (!layers || !layers.length) continue;
+    while (budget > 0 && layers.length) {
+      const top = layers[layers.length - 1];
+      const take = Math.min(top.depth, budget);
+      if (take <= 0) break;
+      const lm = layerMixture(top);
+      for (const key of MIXTURE_KEYS) cutMix[key] += lm[key] * take;
+      if (!mat) { mat = top.mat; mix = lm; }
+      top.depth -= take; budget -= take; cut += take;
+      if (top.depth <= 0.01) layers.pop();
+    }
+  }
+  // Digging the basin of a deep pool converts its stored
+  // volume back into particles, count for count (Part 7).
+  const rec = typeof depthPoolAt === "function" ? depthPoolAt(x) : null;
+  let materialized = 0;
+  if (rec && rec.volume > 0) materialized = materializeDepthAt(rec, Math.min(rec.volume, Math.max(4, Math.round(cut * 2))), -0.4);
+  if (!cut) return { cut: 0, consumed: 0, spoilCount: 0, spoilX, mat: null, materialized };
+  const cutVol = cut / GROUND_RULES.pxPerVolume;
+  const consumed = cutVol * DIG_RULES.consumedFrac;
+  const spoilVol = cutVol - consumed;
+  let spoilCount = 0;
+  const gy = groundY(spoilX);
+  for (const key of ["soil", "sand", "mud", "rock"]) {
+    const cnt = Math.round(spoilVol * (cutMix[key] / Math.max(0.001, cut)));
+    for (let s = 0; s < cnt; s++) {
+      if (spawnBody(key, spoilX + (Math.random() - 0.5) * 22, gy - 8 - s * 2, (Math.random() - 0.5) * 1.2, -0.5)) spoilCount++;
+    }
+  }
+  // Organic cuttings do not spawn as bodies: rotted matter
+  // in the spoil is simply part of the ground again.
+  terrain.climateT = -1;
+  persistMacroScene(currentMacroPlanetId);
+  flashes.push({ x: spoilX, y: gy - 8, r: 10, life: 0.8 });
+  return { cut, consumed, spoilCount, spoilX, mat, mix, materialized };
+}
+/* The Dig tool's hand: a press opens the tunnel (the
+   entrance), a drag extends it (the exit moves with the
+   hand), and every application cuts at the hand, with the
+   spoil surfacing at the nearer opening. On ground with
+   no strata, the tool says what it is for. */
+function digToolAt(p, drag, fromDown) {
+  if (view === "macro" && macroLockedNow()) return refuseLocked();
+  if (!drag.tunnel) drag.tunnel = { entranceX: p.x };
+  drag.tunnel.exitX = p.x;
+  const r = digStrataAt(p.x, { entranceX: drag.tunnel.entranceX, exitX: p.x });
+  if (!r.cut && fromDown) showToast("The Dig tool works formed strata only. Loose particles are not its business.");
+  return r;
+}
+
+/* ============================================================
+   Hydrology (v49): seepage, caverns, geysers, the water
+   table, and depth water.
+
+   SEEPAGE. Where the ground is permeable (a soil, sand, or
+   mud surface, whether a formed deposit or loose bodies;
+   never solid rock, never a formed rock layer), a standing
+   pool occasionally loses a drop downward. The drop
+   gathers in a subsurface void: a CAVERN recorded on the
+   terrain, holding water in the strata zone. Seepage
+   erodes: a cavern slowly widens as water passes into it.
+
+   PRESSURE AND GEYSERS. A cavern's pressure reads its
+   fill against its depth: the fuller and deeper, the
+   harder it pushes. Past the eruption line, with enough
+   water gathered, the cavern can blow: a GEYSER, water
+   thrown up out of the ground at the cavern's mouth,
+   drawn from the cavern first and from any deep pool
+   volume overhead.
+
+   THE WATER TABLE. Every drop on or under a planet reads
+   in one ledger: surface water (loose water bodies plus
+   depth-pool volume), subsurface water (the caverns'
+   sum), and the saturation state of the ground. The
+   ledger feeds habitability by two named terms (see
+   habitability): GROUNDWATER PRESENCE and DROUGHT
+   RESERVE.
+
+   DEPTH WATER. A pool grown deep enough stops simulating
+   every drop: a skin of real particles rides over a
+   stored VOLUME, drawn as blue haze darkening with depth.
+   The volume obeys the strata equivalence law: it carries
+   particle equivalence, and scooping, draining, digging,
+   seepage, or a geyser converts volume back into
+   particles count for count. Shallow water never
+   converts; it stays fully particulate.
+   ============================================================ */
+const HYDRO_RULES = {
+  tickEvery: 15,          // hydrology runs on this stride of macro steps
+  seepChance: 0.5,        // per tick, per qualifying pool
+  seepCooldown: 200,      // steps between seeps from one pool: seepage is occasional, never a drain
+  seepMinPool: 4,         // a pool must hold this many bodies to seep
+  erodeChance: 0.10,      // per seeped unit, the void widens by one
+  cavernCapMax: 220,
+  newCavernCap: 40,
+  eruptPressure: 0.85,
+  eruptMinWater: 8,
+  eruptChance: 0.05,      // per tick, once over the line
+  eruptCooldown: 3000,    // steps between eruptions from one cavern
+  eruptDraw: 14           // particles thrown per eruption
+};
+const DEPTH_RULES = {
+  minCluster: 128,        // a pool must hold at least this many bodies
+  surfaceBand: 15,        // bodies within this depth of the surface stay real
+  minSurface: 10,         // the skin never thins below this many real bodies
+  deepMin: 40,            // a record banks at least this much volume to form
+  checkEvery: 30
+};
+let hydroTick = 0;
+const hydroSeepClock = new Map();
+/* Is the ground at x open to seepage? Permeable means a
+   soil, sand, or mud face: the top deposit layer's
+   material when strata stand there, else loose soil or
+   sand bodies resting at the surface. A rock layer, solid
+   rock, and bare heightfield are all closed. */
+function groundPermeableAt(x) {
+  const layers = depositLayersAt(x);
+  if (layers.length) {
+    const m = layers[layers.length - 1].mat;
+    return m === "soil" || m === "sand" || m === "mud";
+  }
+  const gy = groundY(x);
+  return bodies.some(b => (b.mat === "soil" || b.mat === "sand") &&
+    Math.abs(b.x - x) <= 26 && Math.abs(b.y - gy) <= 30);
+}
+function cavernsOf() {
+  if (!terrain.subsurface) terrain.subsurface = { caverns: [] };
+  if (!Array.isArray(terrain.subsurface.caverns)) terrain.subsurface.caverns = [];
+  return terrain.subsurface.caverns;
+}
+function cavernPressure(cav) {
+  if (!cav || cav.cap <= 0) return 0;
+  return (cav.water / cav.cap) * (0.6 + (cav.depth || 40) / 60);
+}
+function depthPoolsOf() {
+  if (!Array.isArray(terrain.depthPools)) terrain.depthPools = [];
+  return terrain.depthPools;
+}
+function depthPoolAt(x) {
+  return depthPoolsOf().find(r => Math.abs(x - r.x) <= r.w / 2 + 10) || null;
+}
+/* Materialize n particles out of a depth record's stored
+   volume (the strata equivalence law): the volume drops
+   by exactly the number of bodies spawned. Returns the
+   count actually spawned. */
+function materializeDepthAt(rec, n, vy) {
+  let spawned = 0;
+  while (spawned < n && rec.volume > 0) {
+    const b = spawnBody("water", rec.x + (Math.random() - 0.5) * Math.max(8, rec.w * 0.7),
+      rec.surfY - 4 - Math.random() * 6, (Math.random() - 0.5) * 1.4, vy != null ? vy : -0.5);
+    if (!b) break;
+    rec.volume--; spawned++;
+  }
+  return spawned;
+}
+function scoopDepthAt(x, n) {
+  const rec = depthPoolAt(x);
+  if (!rec) return 0;
+  return materializeDepthAt(rec, n, -0.5);
+}
+/* A geyser blows (v49): water thrown up out of the ground
+   at the cavern's mouth, drawn from the cavern first and
+   then from any depth volume overhead. The eruption is a
+   registered phenomenon with its own visual and sound. */
+function geyserErupt(cav) {
+  if (!cav || cav.water < 1) return 0;
+  const gy = groundY(cav.x);
+  let thrown = 0;
+  const fromCav = Math.min(HYDRO_RULES.eruptDraw, Math.floor(cav.water));
+  for (let i = 0; i < fromCav; i++) {
+    const b = spawnBody("water", cav.x + (Math.random() - 0.5) * 14, gy - 8,
+      (Math.random() - 0.5) * 2.4, -6 - Math.random() * 4);
+    if (b) { cav.water--; thrown++; }
+  }
+  const rec = depthPoolAt(cav.x);
+  if (rec && thrown < HYDRO_RULES.eruptDraw + 4)
+    thrown += materializeDepthAt(rec, Math.min(4, HYDRO_RULES.eruptDraw + 4 - thrown), -7);
+  cav.lastErupt = frame;
+  life.geysers = (life.geysers || 0) + 1;
+  flashes.push({ x: cav.x, y: gy - 16, r: 22, life: 1 });
+  soundEvent("event:geyser", { at: { x: cav.x, y: gy - 10 } });
+  if (typeof showToast === "function") showToast("A geyser erupts: the pressurized cavern below blows its water skyward.");
+  return thrown;
+}
+/* The depth pass (v49): a pool cluster grown past the
+   depth threshold banks its deep members as stored
+   volume, keeping a skin of real particles at the
+   surface; a record whose skin thins tops itself back up
+   out of the volume, count for count. */
+function stepDepthPools(dt) {
+  const recs = depthPoolsOf();
+  for (const rec of [...recs]) {
+    const members = bodies.filter(b => b.mat === "water" && Math.abs(b.x - rec.x) <= rec.w / 2 + 12 &&
+      b.y >= rec.surfY - 14 && b.y <= rec.floorY + 16);
+    if (members.length < DEPTH_RULES.minSurface && rec.volume > 0)
+      materializeDepthAt(rec, Math.min(DEPTH_RULES.minSurface - members.length, rec.volume), -0.3);
+    if (rec.volume <= 0 && members.length < DEPTH_RULES.minSurface) recs.splice(recs.indexOf(rec), 1);
+  }
+  if (frame % DEPTH_RULES.checkEvery !== 0) return;
+  // Formation: find a cluster deep enough to bank.
+  for (const rep of poolRepresentatives(bodies)) {
+    if (!rep.clusterId || (rep.clusterSize || 0) < DEPTH_RULES.minCluster) continue;
+    const members = bodies.filter(b => b.clusterId === rep.clusterId);
+    if (members.length < DEPTH_RULES.minCluster) continue;
+    const topY = Math.min(...members.map(b => b.y));
+    const botY = Math.max(...members.map(b => b.y));
+    if (botY - topY < 26) continue;   // depth, not mere count
+    const cx = members.reduce((s, b) => s + b.x, 0) / members.length;
+    if (depthPoolAt(cx)) continue;
+    const xs = members.map(b => b.x);
+    const rec = { id: "dp" + frame + "-" + Math.floor(cx), x: cx,
+      w: Math.max(30, Math.max(...xs) - Math.min(...xs)), surfY: topY, floorY: botY, volume: 0 };
+    const deep = members.filter(b => b.y > topY + DEPTH_RULES.surfaceBand);
+    const toBank = deep.slice(0, Math.max(0, members.length - DEPTH_RULES.minSurface));
+    if (toBank.length < DEPTH_RULES.deepMin) continue;
+    const gone = new Set(toBank);
+    bodies = bodies.filter(b => !gone.has(b));
+    rec.volume = toBank.length;
+    recs.push(rec);
+  }
+}
+/* One hydrology pass over the live scene: seepage from
+   standing pools into caverns, cavern erosion, depth
+   bookkeeping, and eruption rolls. Runs on its stride
+   from stepMacro; the pools it reads are the live ones. */
+function stepHydrology(dt) {
+  hydroTick += dt;
+  stepDepthPools(dt);
+  if (hydroTick < HYDRO_RULES.tickEvery) return;
+  hydroTick = 0;
+  const cavs = cavernsOf();
+  for (const rep of poolRepresentatives(bodies)) {
+    const size = rep.clusterId ? (rep.clusterSize || 1) : macroBodyVolume(rep);
+    if (size < HYDRO_RULES.seepMinPool) continue;
+    if (!groundPermeableAt(rep.x)) continue;
+    // Occasional, per pool (v49): a pool seeps on its own
+    // slow clock, so a standing pool is never drained by
+    // the ground it feeds.
+    const skey = Math.round(rep.x / 60);
+    if (frame - (hydroSeepClock.get(skey) || -1e9) < HYDRO_RULES.seepCooldown) continue;
+    if (Math.random() > HYDRO_RULES.seepChance) continue;
+    hydroSeepClock.set(skey, frame);
+    // The drop leaves the pool: a surface body when the
+    // skin is thick, the depth volume when it is not.
+    const rec = depthPoolAt(rep.x);
+    let drank = false;
+    if (rec && rec.volume > 0 && size <= DEPTH_RULES.minSurface + 4) { rec.volume--; drank = true; }
+    else {
+      const members = bodies.filter(b => b.clusterId === rep.clusterId);
+      const donor = members.length ? members[members.length - 1] : rep;
+      bodies = bodies.filter(b => b !== donor);
+      drank = true;
+    }
+    if (!drank) continue;
+    let cav = null, best = 1e9;
+    for (const c of cavs) { const d = Math.abs(c.x - rep.x); if (d < best) { best = d; cav = c; } }
+    // Subsurface water finds the one void system in its
+    // reach: caverns merge across a field, so a plain's
+    // seepage gathers into a single pressurized body
+    // rather than a scatter of damp pockets.
+    if (!cav || best > 200) {
+      cav = { x: rep.x + (Math.random() - 0.5) * 30, depth: 34 + Math.random() * 30,
+              w: 26, water: 0, cap: HYDRO_RULES.newCavernCap, pressure: 0, lastErupt: -1e9 };
+      cavs.push(cav);
+    }
+    cav.water = Math.min(cav.cap + 30, cav.water + 1);
+    if (Math.random() < HYDRO_RULES.erodeChance && cav.cap < HYDRO_RULES.cavernCapMax) { cav.cap++; cav.w += 0.4; }
+    cav.pressure = cavernPressure(cav);
+  }
+  for (const cav of cavs) {
+    cav.pressure = cavernPressure(cav);
+    if (cav.pressure >= HYDRO_RULES.eruptPressure && cav.water >= HYDRO_RULES.eruptMinWater &&
+        frame - (cav.lastErupt || -1e9) > HYDRO_RULES.eruptCooldown &&
+        Math.random() < HYDRO_RULES.eruptChance) geyserErupt(cav);
+  }
+}
+/* The water table (v49): one ledger for a planet's water.
+   Surface: loose water bodies plus depth-pool volume.
+   Subsurface: the caverns' sum. Saturation: the mean
+   fullness of the ground's soil and sand. */
+function waterTableFor(planetId) {
+  const scene = sceneForPlanet(planetId);
+  if (!scene) return { surface: 0, subsurface: 0, saturation: 0, total: 0 };
+  const sb = scene.bodies || [];
+  let surface = sb.filter(b => b.mat === "water").reduce((s, b) => s + macroBodyVolume(b), 0);
+  const terr = scene.terrain || {};
+  for (const r of (terr.depthPools || [])) surface += r.volume || 0;
+  let subsurface = 0;
+  for (const c of ((terr.subsurface && terr.subsurface.caverns) || [])) subsurface += c.water || 0;
+  const grounds = sb.filter(b => b.mat === "soil" || b.mat === "sand");
+  const saturation = grounds.length ? grounds.reduce((s, b) => s + saturationOf(b), 0) / grounds.length : 0;
+  return { surface, subsurface, saturation, total: surface + subsurface };
 }
 
 /* ----- E1. One phenomena discipline -----
@@ -32452,6 +33422,23 @@ visRegister("cellform:bacterium-rod", "a small capsule in its trait tint, turnin
 visRegister("cellform:bacterium-coccus", "a small bead in its trait tint, doubled when it nears splitting", "sprite");
 visRegister("cellform:virus", "a small spiked mote in hard magenta geometry, turning as it drifts, drawn unlike anything alive in the water", "sprite");
 visRegister("cellform:infection", "the infected cell's membrane hue slides toward magenta and a dark speckle seeds under its skin, both steady on the body while it swims", "sprite");
+/* Decay phases drawn as themselves (v49): every matter
+   class that walks the four-phase decay carries a registry
+   entry per phase, so no phase is an invisible state. The
+   macro draw reads the same phases: phase 2 dulls the body
+   under a translucent umber wash, phase 3 darkens it
+   further and thins its read, phase 4 is absence itself,
+   the body gone or become soil. */
+for (const cls of ["leaf", "log", "meat", "sinew", "fruit", "berry", "cellfood", "seed"]) {
+  visRegister("decay:" + cls + ":1", "the " + cls + " at phase 1, fresh: its full color and full value, restoration still open", "sprite");
+  visRegister("decay:" + cls + ":2", "the " + cls + " at phase 2, fading: dulled under a translucent umber wash, its value fallen", "sprite");
+  visRegister("decay:" + cls + ":3", "the " + cls + " at phase 3, nearing complete: dark and crumbling, only scavengers and microbes profit", "sprite");
+  visRegister("decay:" + cls + ":4", "the " + cls + " at phase 4, gone: removed from the world, or become soil organic matter where it lay", "sprite");
+}
+visRegister("decay:diseased", "diseased matter, exempt from decay: it keeps its sickly read at every age, stays infectious, and never becomes nutrient", "sprite");
+visRegister("phenomenon-hydro:geyser", "a geyser eruption: a white-blue column of water bursting from the ground at the cavern's mouth, spray and a falling curtain, with its own rushing sound", "fx");
+visRegister("hydro:cavern-pool", "subsurface water gathered in a void under permeable ground, counted in the planet's water table", "fx");
+visRegister("hydro:depth-haze", "a deep pool's stored volume drawn as blue haze darkening with depth under a skin of real particles", "sprite");
 for (const d of QP_DEFS) visRegister("phenomenon-qp:" + d.id, "its quantum signature: " + (PHENOMENA_ART[d.id] ? "the PHENOMENA_ART glyph and pulse for " + d.id : "a named flash and caption at firing"), "fx");
 for (const p of PHENOMENA) visRegister("phenomenon-weather:" + p.id, "its weather signature in the sky and on the ground: " + p.name + " owns a full-screen treatment (cloud, precipitation, wind, or whiteout) plus its event line", "fx");
 visRegister("phenomenon-space:anomaly-electrostatic", "a crackling violet anomaly ring scrubbed by the cursor, with instrument-failure flashes on pass-through", "fx");
@@ -32462,7 +33449,7 @@ for (const k of Object.keys(SHIP_KINDS)) visRegister("shipkind:" + k, "a baked s
 const VIS_EVENT_TYPES = ["combine", "annihilation", "electron-capture", "moon-capture", "seed-absorb", "fusion", "fracture",
   "splash", "creature-birth", "creature-death", "cell-division", "cell-lysis", "cell-infection", "germination", "dawn", "planet-founding", "civ-founding",
   "colonization", "conquest", "rogue", "sovereignty", "extinction", "lightning-strike", "anomaly-pass", "comet-impact",
-  "celebration", "tech-bank", "badge-award", "pirate-fall", "robbery", "interception", "military-draft", "peaceful-proposal", "barter"];
+  "celebration", "tech-bank", "badge-award", "pirate-fall", "robbery", "interception", "military-draft", "peaceful-proposal", "barter", "geyser"];
 const VIS_EVENT_FX = {
   "combine": "a binding flash and a chime-less pop of light at the join", "annihilation": "a white annihilation flash and a photon pair",
   "electron-capture": "the electron spirals in with a gold flash as hydrogen forms", "moon-capture": "a capture flash on the planet's rim and the moon's own orbit ring drawn in",
@@ -32490,7 +33477,8 @@ const VIS_EVENT_FX = {
   "interception": "an interception event line: the cutter's flash on the route and the goods recovered",
   "military-draft": "the draft event line, the halted world's energy reading zero, and the attack's battle staging",
   "peaceful-proposal": "the proposal event lines at its raising and its resolution, and the Jolly Roger lowered on a transferred pirate world",
-  "barter": "the barter event line and the pirate world's barter term shown on its card"
+  "barter": "the barter event line and the pirate world's barter term shown on its card",
+  "geyser": "a geyser eruption: a column of water bursting from the ground at the pressurized cavern's mouth, spray thrown wide and falling back as rain over the basin"
 };
 for (const e of VIS_EVENT_TYPES) visRegister("event:" + e, VIS_EVENT_FX[e] || "a named event line and a flash at the site", "fx");
 /* No exemptions stand at this build: every enumerated
@@ -34567,6 +35555,28 @@ if (typeof module !== "undefined" && module.exports) {
   });
 }
 
+/* ----- v49 exports: strata, seeds, and hydrology ----- */
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    // Strata and mixtures
+    formationMatOf, layerMixture, depositColor, depositComposition, groundFertilityAt,
+    addOrganicToGround, MIXTURE_KEYS,
+    // Seed longevity and the reproduction factor
+    seedLongevityOf, reproFactorOf, effSeedYieldOf, effSelfSeedChanceOf, effDeathSeedChanceOf,
+    seedDecayPhase, seedDecayName, seedGerminationOdds,
+    // Four-phase decay
+    MATTER_DECAY_RULES, decayClassOf, decayLifetimeOf, decayPhaseOf, decayPhaseName,
+    isDiseasedMatter, decayNutritionFactor, stepDecay, cellFoodPhase, cellFoodValue,
+    // Saturation and pool stability
+    SAT_RULES, saturationOf, isWaterlogged, poolBasinWaterlogged, poolSurfaceFraction,
+    // Hydrology: seepage, caverns, geysers, the water table, depth water
+    HYDRO_RULES, DEPTH_RULES, groundPermeableAt, cavernsOf, cavernPressure, stepHydrology,
+    geyserErupt, waterTableFor, depthPoolsOf, depthPoolAt, materializeDepthAt, scoopDepthAt, stepDepthPools,
+    // Remove and Dig law
+    DIG_RULES, STRATA_REFUSAL, digStrataAt, digToolAt
+  });
+}
+
 /* ----- v28 exports ----- */
 if (typeof module !== "undefined" && module.exports) {
   Object.assign(module.exports, {
@@ -34837,6 +35847,7 @@ const SOUND_RECIPES = {
   "fusion": soundRecipe("pluck", 2, 6, .75, {}, { notes: [0, 4] }),
   "fracture": soundRecipe("noise", 2, 8, .7, { bitCrush: .8, sustain: .02, decay: .08, release: .08 }, {}),
   "splash": soundRecipe("noise", 2, 8, .55, { filter: 700, sustain: .05, decay: .12, release: .12 }, {}),
+  "geyser": soundRecipe("noise", 3, 2, .9, { filter: 1100, attack: .12, sustain: .7, decay: .5, release: .6, noise: .7, modulation: .3 }, {}),
   "lava": soundRecipe("noise", 2, 6, .6, { filter: 300, sustain: .25, decay: .3, release: .3, noise: .4 }, {}),
   "lightning": soundRecipe("noise", 2, 6, .9, { bitCrush: .5, sustain: .05, decay: .3, release: .3 }, {}),
   "qp-tunneling": soundRecipe("pluck", 2, 6, .7, { shape: 0, pitchJump: 300, pitchJumpTime: .08, modulation: .6 }, { deg: 2 }),
@@ -35634,7 +36645,8 @@ const SOUND_REGISTRY = {};
     "lightning-strike": R("lightning"), "anomaly-pass": R("anomaly-pass"), "comet-impact": R("explosion"),
     "celebration": R("celebration"), "tech-bank": R("tech-bank"), "badge-award": R("badge"),
     "pirate-fall": R("pirate-fall"), "robbery": R("robbery"), "interception": R("interception"),
-    "military-draft": R("draft"), "peaceful-proposal": R("proposal"), "barter": R("barter")
+    "military-draft": R("draft"), "peaceful-proposal": R("proposal"), "barter": R("barter"),
+    "geyser": R("geyser")
   };
   for (const t of VIS_EVENT_TYPES) SOUND_REGISTRY["event:" + t] = eventMap[t] || SIL("No sound mapping was authored for this event type.");
   for (const q of QP_DEFS) SOUND_REGISTRY["phenomenon-qp:" + q.id] = R("qp-" + q.id);
@@ -37179,7 +38191,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.47.0-synth1",
+    version: "1.48.0-strata1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,

@@ -842,6 +842,10 @@ canvas{display:block;touch-action:none;cursor:crosshair}
           <div class="grp grow"><label for="psHarvest">Harvest yield</label><input type="range" id="psHarvest" min="0" max="1000" value="500"></div>
         </div>
         <div class="bank-controls">
+          <div class="grp grow"><label for="psLongevity">Seed longevity</label><input type="range" id="psLongevity" min="0" max="1000" value="500"></div>
+          <div class="grp grow"><label for="psRepro">Reproduction factor</label><input type="range" id="psRepro" min="0" max="1000" value="333"></div>
+        </div>
+        <div class="bank-controls">
           <div class="grp"><label for="psSolMin">Sol band, low</label><input type="range" id="psSolMin" min="0" max="100" value="28"></div>
           <div class="grp"><label for="psSolMax">Sol band, high</label><input type="range" id="psSolMax" min="0" max="100" value="72"></div>
           <div class="grp"><label for="psHueA">Stem color</label><select id="psHueA"><option value="110">Fern</option><option value="150">Algae</option><option value="78">Reed</option><option value="24">Ember</option><option value="185">Orchid</option><option value="200">Frost</option></select></div>
@@ -1489,7 +1493,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.47.0-synth1",
+    version: "1.48.0-strata1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1503,6 +1507,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.47.0-synth1"></script>
+<script src="game.js?v=1.48.0-strata1"></script>
 </body>
 </html>
