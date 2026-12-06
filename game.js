@@ -4321,8 +4321,16 @@ function zoneFactors(z, list, temp, sol) {
   for (const c of poolClusters(list || bodies)) {
     if (c.x >= x0 && c.x < x1 && c.count > maxPoolVol) maxPoolVol = c.count;
   }
-  return { avgAlt: altN ? altSum / altN : 0, waterVol, maxPoolVol,
-           temp: typeof temp === "number" ? temp : parseFloat(ui.temp.value),
+  /* Seasons (v53): the counted temperature and water carry the
+     seasonal wave, so the climate BANDS themselves migrate as
+     the year turns: a borderline zone tips arid in the hot,
+     dry quarter and back as the wave swings. The pure
+     deriveZoneClimate above is untouched; only the live
+     factors it reads are seasoned. */
+  const baseTemp = typeof temp === "number" ? temp : parseFloat(ui.temp.value);
+  return { avgAlt: altN ? altSum / altN : 0,
+           waterVol: waterVol * (1 + seasonWetOffset()), maxPoolVol,
+           temp: baseTemp + seasonTempOffset(),
            sol: typeof sol === "number" ? sol : solValue };
 }
 function deriveClimates(list, temp, sol) {
@@ -4354,6 +4362,61 @@ function sceneWetness() {
   let s = 0;
   for (const id of terrain.climates) s += (CLIMATES[id] || CLIMATES.temperate).moisture;
   return s / CLIMATE_ZONES;
+}
+/* Weather timing (v53): every climate also carries a TIMING
+   personality, not just a pattern list. Arid holds long dry
+   spells and breaks them with rare, violent storms. Coastal
+   rains often and lightly. Alpine snow settles and stays.
+   Humid gathers fast and rains generously; Temperate is the
+   neutral reference every multiplier leaves alone. The scene
+   profile blends its five zone climates, the same way
+   sceneWetness blends their moisture, and the pattern machine,
+   the event roller, the precipitation cadence, and the snow
+   ledger all read this one profile, so a world's weather keeps
+   one personality everywhere it is felt. */
+const CLIMATE_TIMING = {
+  temperate: { gather: 1.0,  precipNeed: 1.0,  dryHold: 1.0, extremeChance: 1.0,  severity: 1.0,  rainRate: 1.0,  snowMelt: 1.0,  snowHold: 1.0 },
+  humid:     { gather: 1.35, precipNeed: 0.9,  dryHold: 0.8, extremeChance: 1.1,  severity: 1.05, rainRate: 1.25, snowMelt: 1.1,  snowHold: 0.9 },
+  coastal:   { gather: 1.25, precipNeed: 0.85, dryHold: 0.7, extremeChance: 0.8,  severity: 0.9,  rainRate: 0.8,  snowMelt: 1.0,  snowHold: 0.8 },
+  arid:      { gather: 0.45, precipNeed: 1.25, dryHold: 2.6, extremeChance: 0.45, severity: 1.6,  rainRate: 1.3,  snowMelt: 1.3,  snowHold: 0.5 },
+  alpine:    { gather: 0.9,  precipNeed: 1.0,  dryHold: 1.1, extremeChance: 0.9,  severity: 1.1,  rainRate: 0.9,  snowMelt: 0.35, snowHold: 1.8 }
+};
+function sceneClimateProfile() {
+  const out = { gather: 0, precipNeed: 0, dryHold: 0, extremeChance: 0, severity: 0, rainRate: 0, snowMelt: 0, snowHold: 0 };
+  const list = terrain.climates && terrain.climates.length === CLIMATE_ZONES ? terrain.climates : ["temperate", "temperate", "temperate", "temperate", "temperate"];
+  for (const c of list) {
+    const p = CLIMATE_TIMING[c] || CLIMATE_TIMING.temperate;
+    for (const k in out) out[k] += p[k] / list.length;
+  }
+  return out;
+}
+/* Seasons (v53): the 1.51 year clock gains full expression.
+   A planet's season strength is its axial character, seeded
+   from the planet id: a low-tilt world barely seasons at all,
+   a high-tilt world swings hard. The strength scales one
+   shared seasonal wave, so the temperature and wetness biases
+   sweep together, the snow line rides the temperature offset,
+   and the migration system keeps reading the same clock it
+   already reads. There is one season system: this one, on the
+   region clock. */
+const SEASON_RULES = { tempAmp: 9, wetAmp: 0.25 };
+function seasonStrengthOf(planet) {
+  if (!planet) return 0.5;
+  const rng = stackMulberry(stackSeedFor(planet.id, "axial-tilt"));
+  return Math.round((0.12 + rng() * 0.83) * 100) / 100;
+}
+function seasonNameAt(t) {
+  t = ((t % 1) + 1) % 1;
+  return t < 0.25 ? "Spring" : t < 0.5 ? "Summer" : t < 0.75 ? "Autumn" : "Winter";
+}
+function seasonWave() { return Math.sin(2 * Math.PI * (seasonTNow() - 0.125)); }
+function seasonTempOffset() {
+  const p = typeof currentPlanet === "function" ? currentPlanet() : null;
+  return SEASON_RULES.tempAmp * seasonStrengthOf(p) * seasonWave();
+}
+function seasonWetOffset() {
+  const p = typeof currentPlanet === "function" ? currentPlanet() : null;
+  return -SEASON_RULES.wetAmp * seasonStrengthOf(p) * seasonWave();
 }
 function climateListHTML() {
   const cs = terrain.climates && terrain.climates.length === CLIMATE_ZONES ? terrain.climates : deriveClimates();
@@ -5790,6 +5853,23 @@ function seedDecayName(s) { return ["fresh", "aging", "decayed", "gone"][seedDec
    full odds, an aging seed at three fifths, a decayed
    seed at a quarter. */
 function seedGerminationOdds(s) { return [1, 0.6, 0.25, 0][seedDecayPhase(s) - 1]; }
+/* The odds the world actually rolls (v53): the pure decay
+   odds above, read through the seed's serotiny. A sealed
+   seed on unburned ground stirs at the square of its
+   openness, so a fully serotinous species (seal 1) does
+   not germinate at all until fire: its seeds open ONLY
+   after a burn. The same seed on ground the fire has
+   passed over, or scarified by the heat of a nearby burn,
+   wakes at better than its plain odds. Species without
+   the trait read the pure odds untouched. */
+function germinationOddsNow(s) {
+  const base = seedGerminationOdds(s);
+  const ser = serotinyOf(s && s.plantTraits);
+  if (ser <= 0) return base;
+  if (s.scarified || groundBurnedRecently(s.x)) return Math.min(1, base * (1 + 0.5 * ser));
+  const open = 1 - ser;
+  return base * open * open;
+}
 /* How much of a body's food value survives its phase:
    full when fresh, a little over half when fading, and
    in phase 3 almost nothing for an ordinary eater, while
@@ -5870,7 +5950,7 @@ function stepLife(dt) {
         // the life it has left, so a seed at the end of its
         // longevity gets only a few failing tries before it
         // gives itself to the soil.
-        if (Math.random() > seedGerminationOdds(s)) {
+        if (Math.random() > germinationOddsNow(s)) {
           s.restT = 0;
           s.decayAge = (s.decayAge || 0) + seedLongevityOf(s.plantTraits) * 0.08;
           continue;
@@ -10038,7 +10118,11 @@ function freshWeather() {
            windState: { dirX: 1, dirTarget: 1, speed: 0.3, peak: 0.3, gustT: 0, windstormT: 0 },
            // Pattern weather (v10): the day clock and the pattern
            // state machine ride the same per-scene weather state.
-           pattern: "fair", patternT: 0, dayT: 0 };
+           pattern: "fair", patternT: 0, dayT: 0,
+           // Weather timing (v53): the refractory quiet after a
+           // major phenomenon, the front-ramp origin pattern, and
+           // the fire clock that dates burn marks on the ground.
+           refractoryT: 0, rampFrom: "fair", fireClock: 0 };
 }
 let weather = freshWeather();
 function resetWeatherForTest() { weather = freshWeather(); }
@@ -10260,6 +10344,7 @@ function wettestCloud() {
 }
 function setPattern(p) {
   if (weather.pattern === p) return weather.pattern;
+  weather.rampFrom = weather.pattern;
   weather.pattern = p;
   weather.patternT = 0;
   // A front swings the wind (v16): when the sky turns toward
@@ -10269,7 +10354,23 @@ function setPattern(p) {
     const ws = ensureWindState(weather);
     ws.dirTarget = Math.random() < 0.45 ? -(ws.dirTarget || 1) : (ws.dirTarget || 1);
   }
+  // Weather fronts (v53): a sky that starts to build sends a
+  // front into the region layer, where the mini-map's weather
+  // layer can watch it travel.
+  if ((p === "building" || p === "overcast") && typeof spawnWeatherFront === "function")
+    spawnWeatherFront(currentMacroPlanetId, typeof currentRegionIdx === "number" ? currentRegionIdx : 0, null);
   return p;
+}
+/* The front ramp (v53): how far the current pattern has
+   ARRIVED, 0 at the moment of the change and 1 once the front
+   has fully rolled in. The condition field, the cloud visuals,
+   and the pattern's own pressure read all lean on this one
+   value, so a front is something that approaches, never a
+   frame switch. */
+const FRONT_RAMP_STEPS = 480;
+function frontRampOf() {
+  const t = Math.max(0, Math.min(1, (weather.patternT || 0) / FRONT_RAMP_STEPS));
+  return t * t * (3 - 2 * t);
 }
 /* The pattern's own precipitation: what falls is decided by the
    LOCAL air over the wettest cloud (snow above the snow line,
@@ -10279,7 +10380,10 @@ function setPattern(p) {
 function startPatternPrecipitation() {
   const cloud = wettestCloud();
   if (!cloud) { setPattern("building"); return null; }
-  let kind = precipKindAt(cloud.x);
+  // The snow line rides the season (v53): the air the pattern
+  // machine reads is the season's air, so the same cloud drops
+  // rain in the warm quarter and snow in the cold one.
+  let kind = precipKindAt(cloud.x, parseFloat(ui.temp.value) + seasonTempOffset());
   if (kind === "rain" && parseFloat(ui.temp.value) <= 15 && cloud.moisture >= 0.6) kind = "hail";
   const ev = startWeatherEvent(kind, { force: true });
   if (ev) setPattern("precipitating");
@@ -10292,6 +10396,10 @@ function stepPattern(dt) {
   if (weather.pattern === undefined) { weather.pattern = "fair"; weather.patternT = 0; }
   weather.patternT += dt;
   const phase = dayPhaseAt(weather.dayT || 0);
+  // The scene's timing personality (v53): how eagerly this
+  // climate gathers, how loaded a sky must be before it breaks,
+  // and how long its dry and clearing spells hold.
+  const prof = sceneClimateProfile();
   for (const c of weather.clouds) {
     if (phase.id === "night") c.moisture = Math.max(0, c.moisture - dt * 0.0006);
     else if (weather.pattern === "fair" || weather.pattern === "clearing") c.moisture = Math.max(0, c.moisture - dt * 0.0003);
@@ -10299,7 +10407,7 @@ function stepPattern(dt) {
       // A Pressure Dome (v28) damps the ambient gathering by
       // half over the sky it covers.
       const dome = fieldPAt(c.x, c.y) > ATMOS_RULES.domePressure ? 0.5 : 1;
-      c.moisture = Math.min(1, c.moisture + dt * 0.0002 * sceneWetness() * dome);
+      c.moisture = Math.min(1, c.moisture + dt * 0.0002 * sceneWetness() * dome * prof.gather * (1 + seasonWetOffset()));
     }
     // Rain Seeding (v28): moisture painted into the field feeds
     // a building or overcast cloud directly, so a seeded sky can
@@ -10311,7 +10419,19 @@ function stepPattern(dt) {
   const moist = cloud ? cloud.moisture : 0;
   // A Pressure Dome (v28) holds its sky calm: while the wettest
   // cloud sits under one, precipitation needs a heavier load.
-  const precipNeed = cloud && fieldPAt(cloud.x, cloud.y) > ATMOS_RULES.domePressure ? 0.75 : 0.55;
+  // The climate's own threshold rides on top (v53): arid skies
+  // must load heavier before they break, coastal skies break
+  // light.
+  const precipNeed = (cloud && fieldPAt(cloud.x, cloud.y) > ATMOS_RULES.domePressure ? 0.75 : 0.55) * prof.precipNeed;
+  // The front writes its arrival into the condition field
+  // (v53): while a sky builds or hangs overcast, pressure
+  // gathers over the wettest cloud at the pace of the front
+  // ramp, so the field feels the front coming before the rain
+  // does. The amounts stay far under the dome line; this is
+  // weather, not a shield.
+  if (cloud && (weather.pattern === "building" || weather.pattern === "overcast") &&
+      Math.floor(weather.patternT / 30) !== Math.floor((weather.patternT - dt) / 30))
+    fieldAddAt("p", cloud.x, cloud.y, 150, 0.012 * frontRampOf());
   switch (weather.pattern) {
     case "fair":
       if (cloud && moist > 0.22) setPattern("building");
@@ -10319,7 +10439,7 @@ function stepPattern(dt) {
     case "building":
       if (!cloud) setPattern("fair");
       else if (moist >= 0.42) setPattern("overcast");
-      else if (weather.patternT > 3600 && moist < 0.3) setPattern("fair");
+      else if (weather.patternT > 3600 * prof.dryHold && moist < 0.3) setPattern("fair");
       break;
     case "overcast":
       if (moist >= precipNeed) startPatternPrecipitation();
@@ -10330,7 +10450,7 @@ function stepPattern(dt) {
       break;
     case "clearing":
       if (moist >= 0.5) setPattern("overcast");
-      else if (moist < 0.2 || weather.patternT > 900) setPattern("fair");
+      else if (moist < 0.2 || weather.patternT > 900 * prof.dryHold) setPattern("fair");
       break;
   }
   return weather.pattern;
@@ -10454,6 +10574,36 @@ const WEATHER_EVENT_LINES = {
   hurricane: "Hurricane. The storm of storms has come to stay a while.",
   windstorm: "Windstorm. No rain, no snow: just the wind, arriving all at once and staying."
 };
+/* Phenomenon lifecycles (v53): an event is not a switch, it
+   is a curve. It GATHERS over the first stretch of its life
+   (rising from three quarters strength: rain does not begin
+   at full voice, but it is plainly rain from the first
+   minutes), holds its PEAK through the long middle, then
+   DISSIPATES, thinning toward three tenths before it lets
+   go. The peak itself is the climate's severity, stamped on
+   the event at birth. Visuals, the precipitation cadence,
+   the condition field, and the sound bed all read this one
+   curve through eventIntensityOf, so the whole world agrees
+   on how hard the sky is falling at any moment. */
+function eventIntensityOf(ev) {
+  if (!ev) return 0;
+  const peak = ev.peak || 1;
+  const u = Math.max(0, Math.min(1, (ev.t || 0) / Math.max(1, ev.dur || 600)));
+  if (u < 0.15) { const f = u / 0.15; return peak * (0.75 + 0.25 * (f * f * (3 - 2 * f))); }
+  if (u > 0.7) { const f = (u - 0.7) / 0.3; return peak * (1 - 0.7 * f); }
+  return peak;
+}
+function eventPhaseOf(ev) {
+  if (!ev) return "quiet";
+  const u = Math.max(0, Math.min(1, (ev.t || 0) / Math.max(1, ev.dur || 600)));
+  return u < 0.15 ? "gathering" : u > 0.7 ? "dissipating" : "peak";
+}
+/* After one of these ends, the sky owes the world a quiet
+   spell before the next violence can gather (v53). Ordinary
+   pattern rain is not gated by the refractory; it is the
+   extreme layer that rests. */
+const MAJOR_EVENTS = { thunderstorm: 1, lightningstorm: 1, tornado: 1, hurricane: 1, blizzard: 1 };
+const WEATHER_REFRACTORY = 3000;
 /* Start an event, if the sky allows it. Tests may force one;
    the engine itself never forces. Starting is what witnesses a
    phenomenon (clouds are witnessed at formation instead). */
@@ -10461,8 +10611,13 @@ function startWeatherEvent(kind, opts) {
   opts = opts || {};
   if (weather.event || !PHENOMENON_BY_ID[kind] || kind === "clouds") return null;
   if (!opts.force && !phenomenonReady(kind)) return null;
+  // The event is born carrying its climate's severity (v53):
+  // the peak of its lifecycle curve, read by the precipitation
+  // cadence, the strike pace, the fx counts, and the sound bed.
   weather.event = { kind, t: 0, dur: WEATHER_EVENT_DUR[kind] || 600,
-                    strikeT: 40, precipT: 0, hailT: 0, windDir: Math.random() < 0.5 ? -1 : 1 };
+                    strikeT: 40, precipT: 0, hailT: 0, windDir: Math.random() < 0.5 ? -1 : 1,
+                    peak: sceneClimateProfile().severity, intensity: 0, precipAcc: 0, fieldT: 0 };
+  weather.event.intensity = eventIntensityOf(weather.event);
   if (kind === "tornado") {
     const fromLeft = Math.random() < 0.5;
     weather.tornado = { x: fromLeft ? -40 : macroWorldW() + 40, dir: fromLeft ? 1 : -1,
@@ -10478,6 +10633,10 @@ function startWeatherEvent(kind, opts) {
   showToast(WEATHER_EVENT_LINES[kind] || ("Weather: " + kind));
   if (typeof updateStoryCard === "function") updateStoryCard();
   if (typeof syncProgress === "function") syncProgress();
+  // A live event is a front on the region layer (v53).
+  if (typeof spawnWeatherFront === "function")
+    spawnWeatherFront(currentMacroPlanetId, typeof currentRegionIdx === "number" ? currentRegionIdx : 0,
+      { kind: frontKindForEvent(kind), strength: Math.min(1, weather.event.peak || 1) });
   return weather.event;
 }
 /* The EXTREME layer (Pattern Weather, v10): ordinary rain, snow,
@@ -10490,6 +10649,10 @@ function startWeatherEvent(kind, opts) {
 const EXTREME_EVENT_ORDER = ["hurricane", "tornado", "thunderstorm", "lightningstorm"];
 function maybeStartWeather() {
   if (weather.pattern !== "building" && weather.pattern !== "overcast") return null;
+  // The refractory quiet (v53): after a major phenomenon the
+  // sky rests. Nothing new gathers until the quiet has run
+  // its course, however loaded the clouds look.
+  if ((weather.refractoryT || 0) > 0) return null;
   // A Pressure Dome (v28) holds its sky calm against the
   // extreme layer too: while the wettest cloud sits under one,
   // no violence starts over it.
@@ -10502,9 +10665,11 @@ function maybeStartWeather() {
   // drawn without replacement, anti-repeat, with cooldowns
   // scaled to drama. The drawn kind still faces its standing
   // chance; a refused draw goes back in the bag untouched.
+  // The climate leans on the chance (v53): violence is rarer
+  // over arid and coastal skies, commoner over humid ones.
   const kind = phenomPick("weather", EXTREME_EVENT_ORDER, k => phenomenonReady(k, cond), Math.random);
   if (!kind) return null;
-  if (Math.random() < (WEATHER_EVENT_CHANCE[kind] || 0.2)) {
+  if (Math.random() < (WEATHER_EVENT_CHANCE[kind] || 0.2) * sceneClimateProfile().extremeChance) {
     const ev = startWeatherEvent(kind);
     if (ev) { phenomNoteFired("weather", kind); return ev; }
   }
@@ -10576,6 +10741,14 @@ function lightningStrike(x) {
       break;
     }
   }
+  // Dry lightning (v53): a bolt over hot, dry fuel can leave
+  // a fire behind it. Rain-bearing storms soak their own
+  // strikes, so the fire only takes under a dry sky: hot air,
+  // dry field at the strike point, and no rain event running.
+  const evKind = weather.event && weather.event.kind;
+  if (fireConditionsOk() && evKind !== "rain" && evKind !== "thunderstorm" && evKind !== "hurricane" &&
+      fieldMAt(x, floorY - 4) < 0.5 && Math.random() < 0.6)
+    igniteFuelAt(x, R + 24);
   return out;
 }
 /* One hailstone: a small ice body out of the sky. On its way it
@@ -10637,17 +10810,38 @@ function stepWeatherEvent(dt) {
   if (!ev) return null;
   ev.t += dt;
   const kind = ev.kind;
+  // The lifecycle curve for this step (v53): every reader in
+  // this pass, the field write below, and the sound bed all
+  // take the same intensity, so the event gathers, peaks, and
+  // dissipates as one thing everywhere it is felt.
+  ev.intensity = eventIntensityOf(ev);
+  const prof = sceneClimateProfile();
+  const inten = Math.max(0.15, ev.intensity);
+  if (kind === "rain" || kind === "thunderstorm" || kind === "hurricane" || kind === "lightningstorm" ||
+      kind === "hail" || kind === "snow" || kind === "blizzard") {
+    // Precipitation soaks the condition field (v53): moisture
+    // written at the wettest cloud's column, scaled by the
+    // lifecycle, so the ground under a storm is measurably
+    // wetter air than the ground beside it, and stays so
+    // while the field relaxes.
+    ev.fieldT = (ev.fieldT || 0) + dt;
+    if (ev.fieldT >= 12) {
+      ev.fieldT = 0;
+      const wc = weather.clouds[0];
+      if (wc) fieldAddAt("m", wc.x, groundY(wc.x) - 6, 130, 0.05 * inten);
+    }
+  }
   if (kind === "rain" || kind === "thunderstorm" || kind === "hurricane") {
     ev.precipT += dt;
-    const every = kind === "rain" ? 22 : (kind === "thunderstorm" ? 14 : 8);
+    const every = (kind === "rain" ? 22 : (kind === "thunderstorm" ? 14 : 8)) / (inten * prof.rainRate);
     if (ev.precipT >= every) { ev.precipT = 0; addRainWater(); }
     const wet = weather.clouds[0];
     if (wet) wet.moisture = Math.max(0.1, wet.moisture - dt * 0.0004);
-    pushFx("rain", dt * (kind === "hurricane" ? 3 : 2));
+    pushFx("rain", dt * (kind === "hurricane" ? 3 : 2) * inten);
   }
   if (kind === "thunderstorm" || kind === "lightningstorm" || kind === "hurricane") {
     ev.strikeT -= dt;
-    const every = kind === "lightningstorm" ? 50 : (kind === "thunderstorm" ? 100 : 170);
+    const every = Math.max(30, (kind === "lightningstorm" ? 50 : (kind === "thunderstorm" ? 100 : 170)) / inten);
     if (ev.strikeT <= 0) {
       ev.strikeT = every;
       const c = weather.clouds[0];
@@ -10655,15 +10849,18 @@ function stepWeatherEvent(dt) {
       // weighs candidate ground by the field's charge channel.
       lightningStrike(c ? lightningTargetX(c.x) : Math.random() * macroWorldW());
     }
-    if (kind === "lightningstorm") pushFx("rain", dt * 0.4);
+    if (kind === "lightningstorm") pushFx("rain", dt * 0.4 * inten);
   }
   if (kind === "hail") {
     ev.hailT += dt;
-    if (ev.hailT >= 14) { ev.hailT = 0; spawnHail(); }
+    if (ev.hailT >= 14 / (inten * prof.rainRate)) { ev.hailT = 0; spawnHail(); }
   }
   if (kind === "snow" || kind === "blizzard") {
-    weather.snowCover = Math.min(1, weather.snowCover + dt * 0.0009);
-    pushFx("snow", dt * (kind === "blizzard" ? 3 : 1.6));
+    // Snow settles at the climate's own pace (v53): alpine
+    // cover builds fast and holds (the melt side reads the
+    // same profile in stepWeather).
+    weather.snowCover = Math.min(1, weather.snowCover + dt * 0.0009 * prof.snowHold);
+    pushFx("snow", dt * (kind === "blizzard" ? 3 : 1.6) * inten);
     if (kind === "snow") {
       // Snow gathers wind as it falls; given a violent wind, a
       // snow event turns blizzard while it runs. The wind term
@@ -10711,12 +10908,16 @@ function stepWeatherEvent(dt) {
         }
       }
     }
-    pushFx("snow", dt * 0.4);   // dust and grit, drawn as pale motes
+    pushFx("snow", dt * 0.4 * inten);   // dust and grit, drawn as pale motes
   }
   if (kind === "tornado") stepTornado(dt);
   if (ev.t >= ev.dur) {
     weather.event = null;
     if (kind === "tornado") weather.tornado = null;
+    // The refractory quiet (v53): a major phenomenon leaves
+    // the sky spent; the extreme layer rests before it can
+    // gather again.
+    if (MAJOR_EVENTS[kind]) weather.refractoryT = WEATHER_REFRACTORY;
     if (typeof updateStoryCard === "function") updateStoryCard();
     return null;
   }
@@ -10741,6 +10942,9 @@ function stepFx(dt) {
   const keep = [];
   for (const f of weather.fx) {
     f.y += f.vy * dt * 1.6; f.x += f.vx * dt;
+    // Embers (v53) live on their own clock, not on landing:
+    // they rise, drift, and die in the air.
+    if (f.life !== undefined) { f.life -= dt; if (f.life > 0) keep.push(f); continue; }
     if (f.y < groundY(f.x) - 1) keep.push(f);
   }
   weather.fx = keep;
@@ -10857,10 +11061,15 @@ function stepWeather(dt) {
     fireCelebration();
   }
   stepFx(dt);
+  stepFire(dt);
+  // The refractory quiet runs down with the weather (v53).
+  if ((weather.refractoryT || 0) > 0) weather.refractoryT = Math.max(0, weather.refractoryT - dt);
   // Snow melt: warmth or a strong sol takes the cover back, and
-  // the meltwater finds the pools.
+  // the meltwater finds the pools. The climate's hold on its
+  // snow rides the melt (v53): alpine cover melts at a third
+  // of the temperate pace and so outlasts it by far.
   if (weather.snowCover > 0 && (temp > 12 || sol > 60)) {
-    const melt = Math.min(weather.snowCover, dt * 0.0006 * (1 + sol / 100));
+    const melt = Math.min(weather.snowCover, dt * 0.0006 * (1 + sol / 100) * sceneClimateProfile().snowMelt);
     weather.snowCover -= melt;
     weather.meltAcc += melt * 40;
     if (weather.meltAcc >= 1) {
@@ -10878,6 +11087,259 @@ function stepWeather(dt) {
   if (weather.flashT > 0) weather.flashT -= dt;
   return weather.event ? weather.event.kind : null;
 }
+
+/* ----- Wildfire ecology (v53) -----
+   Fire is weather's other face. It needs what the weather
+   already measures: dry air (the condition field's moisture
+   at the fuel), hot air (the effective temperature), and
+   wind to carry it (the pattern's wind). A spark comes from
+   the sky (lightning over dry fuel) or from the ground (a
+   body the lava pass has heated to the edge of catching).
+   There is no spontaneous combustion: fire always has a
+   source. Once lit, flame runs through standing vegetation
+   and loose fuel, faster downwind than up, and dies against
+   water and bare ground, where there is nothing to carry it.
+   What it leaves is real: ash and charred organic matter in
+   the strata mixture at the burned column, a burn mark the
+   ground remembers, and seeds woken by the heat. */
+const FIRE_RULES = {
+  spreadEvery: 6,        // the spread stride, in steps
+  spreadRadius: 95,      // how far an ember can carry
+  baseIgnite: 0.06,      // per-stride catch chance at full dryness, no wind help
+  treeBurnSteps: 420,    // a standing tree burns this long
+  leafBurnSteps: 90,     // loose leaves flash fast
+  logBurnSteps: 650,     // logs and wood smolder long
+  dryTemp: 30,           // effective air at or past which fuel can catch from a spark
+  heatRadius: 30,        // creatures this close to flame take heat
+  heatDps: 0.03,
+  burnMarkWindow: 36000, // how long the ground remembers a burn, on the fire clock
+  scarifyRadius: 70      // the heat reach that wakes serotinous seeds
+};
+function fireWeatherWet() {
+  const k = weather.event && weather.event.kind;
+  return k === "rain" || k === "hurricane" || k === "snow" || k === "blizzard";
+}
+function fireConditionsOk() {
+  const c = currentConditions();
+  return c.tempEff >= FIRE_RULES.dryTemp && weather.snowCover < 0.3 && !weather.deepFreeze;
+}
+function markBurn(x) {
+  if (!terrain.burnMarks) terrain.burnMarks = {};
+  terrain.burnMarks[depositIndexAt(x)] = weather.fireClock || 0;
+}
+function groundBurnedRecently(x) {
+  if (!terrain.burnMarks) return false;
+  const m = terrain.burnMarks[depositIndexAt(x)];
+  return typeof m === "number" && (weather.fireClock || 0) - m <= FIRE_RULES.burnMarkWindow;
+}
+function noteIgnition(x) {
+  if (!weather.fireActive) {
+    life.wildfires = (life.wildfires || 0) + 1;
+    showToast("Wildfire. The dry stand catches, and the flame runs through the vegetation.");
+    soundEvent("event:wildfire", { at: { x, y: groundY(x) - 20 } });
+  }
+  weather.fireActive = true;
+}
+function igniteTree(tr) {
+  if (!tr || tr.burning) return false;
+  tr.burning = true; tr.burnT = 0;
+  noteIgnition(tr.x);
+  return true;
+}
+function igniteBody(b) {
+  if (!b || b.onFire || FLAMMABLE_MATS.indexOf(b.mat) < 0) return false;
+  b.onFire = true;
+  b.burnLeft = b.mat === "leaf" ? FIRE_RULES.leafBurnSteps : FIRE_RULES.logBurnSteps;
+  b.localTemp = Math.max(b.localTemp || 0, 220);
+  noteIgnition(b.x);
+  return true;
+}
+/* The nearest catchable fuel to a point: a standing tree
+   first, then loose flammable matter. Lightning and the
+   test hook both reach the world through here. */
+function igniteFuelAt(x, radius) {
+  const r = radius || FIRE_RULES.spreadRadius;
+  let best = null, bestD = Infinity;
+  for (const tr of trees) {
+    if (tr.burning) continue;
+    const d = Math.abs(tr.x - x);
+    if (d <= r && d < bestD) { best = { tree: tr }; bestD = d; }
+  }
+  if (best) { igniteTree(best.tree); return best.tree; }
+  for (const b of bodies) {
+    if (b.onFire || FLAMMABLE_MATS.indexOf(b.mat) < 0) continue;
+    const d = Math.abs(b.x - x);
+    if (d <= r && d < bestD) { best = { body: b }; bestD = d; }
+  }
+  if (best) { igniteBody(best.body); return best.body; }
+  return null;
+}
+function scarifySeeds(x) {
+  for (const s of bodies) {
+    if (s.mat === "seed" && Math.abs(s.x - x) <= FIRE_RULES.scarifyRadius && serotinyOf(s.plantTraits) > 0)
+      s.scarified = true;
+  }
+}
+function stepFire(dt) {
+  weather.fireClock = (weather.fireClock || 0) + dt;
+  // Ground sparks: a flammable body the lava pass has heated
+  // to the edge can catch in its own right, and take the
+  // stand with it.
+  if (fireConditionsOk()) {
+    for (const b of bodies) {
+      if (!b.onFire && (b.burnT || 0) >= 20 && FLAMMABLE_MATS.indexOf(b.mat) >= 0 && Math.random() < 0.05 * dt)
+        igniteBody(b);
+    }
+  }
+  const burningTrees = trees.filter(tr => tr.burning);
+  const burningBodies = bodies.filter(b => b.onFire);
+  if (!burningTrees.length && !burningBodies.length) { weather.fireActive = false; return; }
+  const wet = fireWeatherWet();
+  const wind = windSpeedOf(weather), wdir = windDirXOf(weather);
+  // Spread on its stride: each burning source throws embers
+  // at the fuel around it. Wind leans the throw hard
+  // downwind and starves it upwind; the field's moisture at
+  // the source is the dryness the ember lands in.
+  weather.fireSpreadT = (weather.fireSpreadT || 0) + dt;
+  if (!wet && weather.fireSpreadT >= FIRE_RULES.spreadEvery) {
+    weather.fireSpreadT = 0;
+    const sources = burningTrees.map(tr => ({ x: tr.x, y: tr.y })).concat(burningBodies.map(b => ({ x: b.x, y: b.y })));
+    for (const src of sources) {
+      const dry = Math.max(0.05, Math.min(1.15, 1.15 - fieldMAt(src.x, src.y)));
+      for (const tr of trees) {
+        if (tr.burning) continue;
+        const dx = tr.x - src.x;
+        if (Math.abs(dx) > FIRE_RULES.spreadRadius) continue;
+        let bias = 1;
+        if (dx * wdir > 4) bias = 1 + wind * 1.4;
+        else if (dx * wdir < -4) bias = Math.max(0.2, 1 - wind * 0.55);
+        if (Math.random() < FIRE_RULES.baseIgnite * bias * dry) igniteTree(tr);
+      }
+      for (const b of bodies) {
+        if (b.onFire || FLAMMABLE_MATS.indexOf(b.mat) < 0) continue;
+        const dx = b.x - src.x;
+        if (Math.abs(dx) > FIRE_RULES.spreadRadius) continue;
+        let bias = 1;
+        if (dx * wdir > 4) bias = 1 + wind * 1.4;
+        else if (dx * wdir < -4) bias = Math.max(0.2, 1 - wind * 0.55);
+        if (Math.random() < FIRE_RULES.baseIgnite * bias * dry) igniteBody(b);
+      }
+    }
+  }
+  // Burning: crowns go first, then the trunk; a tree that
+  // burns out leaves ash and char in the mixture at its own
+  // column and a burn mark on the ground.
+  const deaths = [];
+  for (const tr of burningTrees) {
+    tr.burnT = (tr.burnT || 0) + dt * (wet ? -2 : 1);
+    tr.leaves = Math.max(0, (tr.leaves || 0) - dt * 0.008);
+    if (tr.burnT <= 0) { tr.burning = false; continue; }
+    if (Math.random() < 0.3 * dt && weather.fx.length <= 320)
+      weather.fx.push({ kind: "ember", x: tr.x + (Math.random() - 0.5) * 14, y: tr.y - 26 - (tr.growth || 0) * 22,
+                        vy: -(0.5 + Math.random() * 0.7), vx: wdir * wind * 0.4 + (Math.random() - 0.5) * 0.3,
+                        life: 40 + Math.random() * 40 });
+    for (const c of creatures) if (!c.burrowed && Math.abs(c.x - tr.x) <= FIRE_RULES.heatRadius) hurtCreature(c, FIRE_RULES.heatDps * dt, deaths);
+    if (tr.burnT >= FIRE_RULES.treeBurnSteps) {
+      trees = trees.filter(t => t !== tr);
+      flashes.push({ x: tr.x, y: tr.y - 20, r: 20, life: 1 });
+      addAshToGround(tr.x, 2.5);
+      addOrganicToGround(tr.x, 1.2);
+      markBurn(tr.x);
+      scarifySeeds(tr.x);
+      life.treesBurned = (life.treesBurned || 0) + 1;
+    }
+  }
+  for (const b of burningBodies) {
+    b.burnLeft = (b.burnLeft || 0) - dt * (wet ? 3 : 1);
+    b.localTemp = Math.max(b.localTemp || 0, 220);
+    if (Math.random() < 0.2 * dt && weather.fx.length <= 320)
+      weather.fx.push({ kind: "ember", x: b.x + (Math.random() - 0.5) * 8, y: b.y - 6,
+                        vy: -(0.4 + Math.random() * 0.6), vx: wdir * wind * 0.3, life: 30 + Math.random() * 30 });
+    for (const c of creatures) if (!c.burrowed && Math.abs(c.x - b.x) <= FIRE_RULES.heatRadius) hurtCreature(c, FIRE_RULES.heatDps * dt, deaths);
+    if (b.burnLeft <= 0) {
+      bodies = bodies.filter(q => q !== b);
+      addAshToGround(b.x, 0.5);
+      if (b.mat === "log" || b.mat === "wood") addOrganicToGround(b.x, 0.3);
+      markBurn(b.x);
+      scarifySeeds(b.x);
+    }
+  }
+  for (const d of deaths) killCreature(d, "wildfire");
+  weather.fireActive = trees.some(tr => tr.burning) || bodies.some(b => b.onFire);
+}
+
+/* ----- Weather fronts on the region layer (v53) -----
+   A front is a regional object like everything else 1.51
+   made: it is born in one region when its sky starts to
+   build or an event breaks, travels downwind across the
+   region, and crosses the border into the next region,
+   where it leans on that region's sky (a fair sky starts
+   to build; a cloud there loads a little). The mini-map's
+   weather layer draws exactly this data, so what the
+   player watches crossing the map is the same object the
+   border layer moves. */
+const FRONT_RULES = { speed: 0.00045, maxPerRegion: 2 };
+let weatherFronts = [];
+function frontKindForEvent(kind) {
+  if (kind === "snow" || kind === "blizzard") return "snow";
+  if (kind === "thunderstorm" || kind === "lightningstorm" || kind === "tornado" || kind === "hurricane") return "storm";
+  return "rain";
+}
+function spawnWeatherFront(planetId, regionIdx, opts) {
+  opts = opts || {};
+  if (!planetId) return null;
+  regionIdx = regionIdx | 0;
+  const mine = weatherFronts.filter(f => f.planetId === planetId && f.regionIdx === regionIdx);
+  if (mine.length >= FRONT_RULES.maxPerRegion) return mine[0];
+  const dirT = weather.windState && typeof weather.windState.dirTarget === "number" ? weather.windState.dirTarget : 1;
+  const front = { planetId, regionIdx,
+                  x: typeof opts.x === "number" ? opts.x : (dirT >= 0 ? 0.02 : 0.98),
+                  dir: opts.dir || (dirT >= 0 ? 1 : -1),
+                  kind: opts.kind || "rain",
+                  strength: typeof opts.strength === "number" ? opts.strength : 0.6 };
+  weatherFronts.push(front);
+  return front;
+}
+function stepWeatherFronts(dt) {
+  if (!weatherFronts.length) return;
+  const keep = [];
+  for (const f of weatherFronts) {
+    f.x += f.dir * FRONT_RULES.speed * dt * (0.6 + 0.4 * f.strength);
+    if (f.x < 0 || f.x > 1) {
+      const n = regionsOf(f.planetId).length;
+      const next = f.regionIdx + f.dir;
+      if (next < 0 || next >= n) continue;   // the front dies at the world's edge
+      f.regionIdx = next;
+      f.x = f.dir > 0 ? 0.01 : 0.99;
+      // The crossing leans on the neighbor's sky through the
+      // border layer's own scene store.
+      const sc = existingRegionScene(f.planetId, next);
+      if (sc && sc.weather) {
+        if (sc.weather.pattern === "fair" || sc.weather.pattern === "clearing") {
+          sc.weather.rampFrom = sc.weather.pattern;
+          sc.weather.pattern = "building";
+          sc.weather.patternT = 0;
+        }
+        let wc = null;
+        for (const c of sc.weather.clouds || []) if (!wc || c.moisture > wc.moisture) wc = c;
+        if (wc) wc.moisture = Math.min(1, wc.moisture + 0.15 * f.strength);
+      }
+    }
+    keep.push(f);
+  }
+  weatherFronts = keep;
+}
+/* The mini-map weather layer's own data: every front on the
+   current planet, placed on the planet-wide region strip. */
+function minimapWeatherFronts() {
+  const pid = currentMacroPlanetId;
+  const n = Math.max(1, regionsOf(pid).length);
+  return weatherFronts.filter(f => f.planetId === pid).map(f => ({
+    regionIdx: f.regionIdx, x: f.x, kind: f.kind, strength: f.strength, dir: f.dir,
+    stripX: (f.regionIdx + f.x) / n
+  }));
+}
+function clearWeatherFronts() { weatherFronts = []; }
 
 /* ----- Achievement Weather (v10) -----
    When the player earns an achievement, the world marks it: a
@@ -13502,6 +13964,7 @@ function tickRegions(planetId) {
   }
   stepRegionPandemics(planetId);
   stepRegionBorders(planetId);
+  stepWeatherFronts(REGION_RULES.revSeasonAdvance);
   regionSeasonClock += REGION_RULES.revSeasonAdvance;
   persistRegions();
 }
@@ -13514,6 +13977,7 @@ function stepRegionalLive(dt) {
   stepTides(dt);
   stepCurrentsLive(dt);
   stepRegionMigrationLive();
+  stepWeatherFronts(dt);
   regionBorderClock += dt;
   if (regionBorderClock >= REGION_RULES.borderEvery) {
     regionBorderClock = 0;
@@ -15906,28 +16370,60 @@ function drawWeather(floorY) {
   // Vapor motes: pale breath rising off the water.
   ctx.fillStyle = "rgba(210,235,255,0.5)";
   for (const m of weather.vapor) { ctx.beginPath(); ctx.arc(m.x, m.y, 2.1, 0, 6.29); ctx.fill(); }
-  // Rain and snow streaks.
+  // Rain and snow streaks, and the wildfire's embers (v53):
+  // small orange sparks rising against the fall of the sky.
   for (const f of weather.fx) {
     if (f.kind === "rain") {
       ctx.strokeStyle = "rgba(160,205,255,0.55)"; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x - 2, f.y + 11); ctx.stroke();
+    } else if (f.kind === "ember") {
+      ctx.fillStyle = "rgba(255," + (120 + Math.floor(80 * Math.abs(Math.sin(frame * 0.3 + f.x)))) + ",40,0.9)";
+      ctx.beginPath(); ctx.arc(f.x, f.y, 1.6, 0, 6.29); ctx.fill();
     } else {
       ctx.fillStyle = "rgba(255,255,255,0.85)";
       ctx.beginPath(); ctx.arc(f.x, f.y, 1.7, 0, 6.29); ctx.fill();
     }
   }
   // Clouds: soft banks in the sky, darkening with their load.
+  // While a front is still arriving (v53), the banks are
+  // visibly still gathering: smaller and paler than the sky
+  // they will become, swelling as the ramp completes.
+  const rampNow = (weather.pattern === "building" || weather.pattern === "overcast") ? frontRampOf() : 1;
   for (const c of weather.clouds) {
-    const shade = Math.round(232 - c.moisture * 105);
+    const shade = Math.round(232 - c.moisture * 105 - (1 - rampNow) * 14);
     ctx.fillStyle = "rgba(" + shade + "," + shade + "," + Math.min(255, shade + 12) + ",0.92)";
+    const grow = 0.84 + 0.16 * rampNow;
     for (const [ox, oy, orr] of [[0, 0, 1], [-0.55, 0.16, 0.72], [0.55, 0.14, 0.78], [0.1, -0.3, 0.66]]) {
-      ctx.beginPath(); ctx.ellipse(c.x + ox * c.w * 0.5, c.y + oy * 12, c.w * 0.34 * orr, 11 * orr + 3, 0, 0, 6.29); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(c.x + ox * c.w * 0.5, c.y + oy * 12, c.w * 0.34 * orr * grow, (11 * orr + 3) * grow, 0, 0, 6.29); ctx.fill();
     }
     if (ui.labels.checked) {
       ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.textAlign = "center";
       ctx.fillText("Cloud - moisture " + Math.round(c.moisture * 100) + "%", c.x, c.y - 18);
       ctx.textAlign = "left";
     }
+  }
+  // Wildfire (v53): flame tongues over every burning crown
+  // and body, flickering on the frame clock, with a smoke
+  // smudge leaning downwind off each front of the fire.
+  for (const tr of trees) {
+    if (!tr.burning) continue;
+    const topY = tr.y - 26 - (tr.growth || 0) * 22, flick = Math.sin(frame * 0.4 + tr.x) * 3;
+    ctx.fillStyle = "rgba(120,120,120,0.30)";
+    ctx.beginPath(); ctx.ellipse(tr.x + windDirXOf(weather) * 10, topY - 16, 16, 7, 0, 0, 6.29); ctx.fill();
+    for (const [ox, hgt, wd] of [[-7, 20, 6], [0, 30, 8], [7, 22, 6]]) {
+      ctx.fillStyle = "rgba(255,110,25,0.75)";
+      ctx.beginPath(); ctx.ellipse(tr.x + ox, topY - hgt / 2 + flick, wd, hgt / 2 + flick, 0, 0, 6.29); ctx.fill();
+      ctx.fillStyle = "rgba(255,205,80,0.85)";
+      ctx.beginPath(); ctx.ellipse(tr.x + ox, topY - hgt / 4 + flick, wd * 0.5, hgt / 4, 0, 0, 6.29); ctx.fill();
+    }
+  }
+  for (const b of bodies) {
+    if (!b.onFire) continue;
+    const flick = Math.sin(frame * 0.5 + b.x) * 2;
+    ctx.fillStyle = "rgba(255,110,25,0.8)";
+    ctx.beginPath(); ctx.ellipse(b.x, b.y - 7 + flick, 5, 8 + flick, 0, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "rgba(255,205,80,0.9)";
+    ctx.beginPath(); ctx.ellipse(b.x, b.y - 4 + flick, 2.5, 4, 0, 0, 6.29); ctx.fill();
   }
   // The tornado: a swaying funnel from cloud height to the ground.
   if (weather.event && weather.event.kind === "tornado" && weather.tornado) {
@@ -18452,7 +18948,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.51.0-region1",
+    version: "1.52.0-weather1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -27276,7 +27772,7 @@ function habitatOf(bodyList) {
    change across its life. */
 const PLANT_NUMERIC = ["seedRatio", "growthRate", "height", "clusterDensity", "sprawl", "vineMix",
   "foliage", "waterNeed", "glow", "spore", "solMin", "solMax", "waterReq", "precipReq", "stackLimit",
-  "seedYield", "selfSeedChance", "deathSeedChance", "harvestYield", "seedLongevity", "reproFactor"];
+  "seedYield", "selfSeedChance", "deathSeedChance", "harvestYield", "seedLongevity", "reproFactor", "serotiny"];
 const PLANT_NICHES_ALL = ["drinker", "grazer", "burrower", "scavenger", "hardy", "apex"];
 function basePlantTraits(seedStr, cond) {
   const rng = genAlea("plant:" + seedStr);
@@ -27326,6 +27822,12 @@ function basePlantTraits(seedStr, cond) {
   // species pushes to spread.
   t.seedLongevity = 5000 + Math.floor(rng() * 15000);
   t.reproFactor = 0.5 + rng() * 1.5;
+  // Serotiny (v53), drawn LAST of all: how completely the
+  // species' seeds are sealed against everything but fire.
+  // Most species carry little; a fire-adapted line carries
+  // it near full, and its seeds wait in the litter, dormant
+  // through ordinary seasons, until a burn wakes them.
+  t.serotiny = rng() * rng();
   return t;
 }
 /* The v40 genome traits, read through their fallbacks: a
@@ -27364,6 +27866,10 @@ function seedLongevityOf(t) { return t && typeof t.seedLongevity === "number" ? 
    chance. Legacy vectors read 1, the neutral push their
    ancestors lived by. */
 function reproFactorOf(t) { return t && typeof t.reproFactor === "number" ? Math.max(0.1, Math.min(4, t.reproFactor)) : 1; }
+/* Serotiny (v53): the fire seal on a species' seeds, 0 to 1.
+   A legacy vector carries none and reads 0: its seeds were
+   never sealed, and germinate exactly as they always did. */
+function serotinyOf(t) { return t && typeof t.serotiny === "number" ? Math.max(0, Math.min(1, t.serotiny)) : 0; }
 /* The seeding traits as the factor governs them: the
    yield scales in whole seeds, the chances scale as
    probabilities and cap at certainty. Every seeding
@@ -27425,6 +27931,7 @@ function plantDistance(a, b) {
     if (k === "harvestYield") { d += Math.min(1, Math.abs(harvestYieldOf(a) - harvestYieldOf(b)) / 2); continue; }
     if (k === "seedLongevity") { d += Math.min(1, Math.abs(seedLongevityOf(a) - seedLongevityOf(b)) / 20000); continue; }
     if (k === "reproFactor") { d += Math.min(1, Math.abs(reproFactorOf(a) - reproFactorOf(b)) / 2.5); continue; }
+    if (k === "serotiny") { d += Math.min(1, Math.abs(serotinyOf(a) - serotinyOf(b)) / 1); continue; }
     const range = k === "solMin" || k === "solMax" ? 100 : k === "hueA" || k === "hueB" ? 90 : 1.6;
     d += Math.min(1, Math.abs((a[k] || 0) - (b[k] || 0)) / range);
   }
@@ -27450,6 +27957,7 @@ function inheritPlantTraits(parent, rng, mutBoost) {
   if (typeof out.harvestYield !== "number") out.harvestYield = 1;
   if (typeof out.seedLongevity !== "number") out.seedLongevity = seedLongevityOf(parent);
   if (typeof out.reproFactor !== "number") out.reproFactor = reproFactorOf(parent);
+  if (typeof out.serotiny !== "number") out.serotiny = serotinyOf(parent);
   const driftAmt = 0.045 + boost * 0.09;
   for (const k of PLANT_NUMERIC) {
     const span = k === "solMin" || k === "solMax" ? 6 : k === "seedLongevity" ? 900 : 0.09;
@@ -27474,6 +27982,7 @@ function inheritPlantTraits(parent, rng, mutBoost) {
   out.harvestYield = Math.max(0.2, Math.min(3, out.harvestYield));
   out.seedLongevity = Math.max(2000, Math.min(40000, out.seedLongevity));
   out.reproFactor = Math.max(0.25, Math.min(3, out.reproFactor));
+  out.serotiny = Math.max(0, Math.min(1, out.serotiny));
   for (const n of PLANT_NICHES_ALL) {
     out.edibility[n] = Math.max(0, Math.min(1, (out.edibility[n] || 0) + (rng() * 2 - 1) * 0.07));
     out.habitat[n] = Math.max(0, Math.min(1, (out.habitat[n] || 0) + (rng() * 2 - 1) * 0.07));
@@ -27507,6 +28016,7 @@ function inheritPlantTraits(parent, rng, mutBoost) {
   out.harvestYield = Math.max(0.2, Math.min(3, out.harvestYield));
   out.seedLongevity = Math.max(2000, Math.min(40000, out.seedLongevity));
   out.reproFactor = Math.max(0.25, Math.min(3, out.reproFactor));
+  out.serotiny = Math.max(0, Math.min(1, out.serotiny));
   return { traits: out, mutated, distance: plantDistance(parent, out) };
 }
 /* Pure: does this species' build qualify for a Fruits niche? */
@@ -29554,7 +30064,13 @@ function planetCardHTML(p, isMoon) {
         for (const ch of mt.list) {
           if (ch.name) out += statPair("Volcano", ch.name + ", cone " + Math.round(ch.cone || 0) + ", " + (ch.eruptions || 0) + " eruptions");
         }
-        return out; })(),
+        return out; })() +
+      // The season ledger (v53): the world's axial tilt as
+      // its season strength, and the season the shared year
+      // clock currently keeps on it. A low-tilt world reads
+      // its seasons plainly weak; the card says so.
+      statPair("Axial tilt", Math.round(seasonStrengthOf(p) * 100) + "%") +
+      statPair("Season", seasonNameAt(seasonTNow()) + ", strength " + Math.round(seasonStrengthOf(p) * 100) + "%"),
     extra: "<div class='ms'><button type='button' class='feat-btn' data-bank-world='" + p.id + "'>Save to Bank</button></div>"
   });
 }
@@ -32634,6 +33150,14 @@ if (typeof module !== "undefined" && module.exports) {
     weatherStateOf, weatherListHTML, renderWeatherPanel, witnessWeather,
     weatherDanger, creatureSheltered, startWeatherEvent, maybeStartWeather,
     addRainWater, lightningStrike, spawnHail, stepWeather, stepWeatherEvent,
+    // Weather timing (v53): profiles, lifecycles, seasons, fire, fronts.
+    CLIMATE_TIMING, sceneClimateProfile, eventIntensityOf, eventPhaseOf,
+    frontRampOf, FRONT_RAMP_STEPS, MAJOR_EVENTS, WEATHER_REFRACTORY,
+    SEASON_RULES, seasonStrengthOf, seasonNameAt, seasonTempOffset, seasonWetOffset,
+    FIRE_RULES, stepFire, igniteFuelAt, igniteTree, igniteBody, fireConditionsOk,
+    groundBurnedRecently, germinationOddsNow, serotinyOf,
+    FRONT_RULES, spawnWeatherFront, stepWeatherFronts, minimapWeatherFronts,
+    getWeatherFronts: () => weatherFronts, clearWeatherFronts, minimapLayer,
     solExtremeState, solarFlare, snowSpeedFactor, moveToward,
     starLayout, applyStarTool, getStarSelected: () => starSelected,
     setStarSelectedForTest: v => { starSelected = !!v; },
@@ -35683,6 +36207,7 @@ visRegister("decay:diseased", "diseased matter, exempt from decay: it keeps its 
 visRegister("creature:bioluminescence", "a glowing species in the dark: a soft halo in its own hue around the body, breathing slow, its dorsal lamps burning bright, in deep water and at night alike", "fx");
 visRegister("phenomenon-hydro:geyser", "a geyser eruption: a white-blue column of water bursting from the ground at the cavern's mouth, spray and a falling curtain, with its own rushing sound", "fx");
 visRegister("phenomenon-magma:eruption", "a volcanic eruption: the ground at the vent flashes, lava fountains in bright arcs and crawls outward as a flow, ash drifts down over the following minutes, and the cone stands a little taller when the fire settles, with its own deep rumble and roar", "fx");
+visRegister("phenomenon-fire:wildfire", "a wildfire front in the vegetation: flame tongues over burning crowns, embers rising and riding the wind downwind, smoke drifting off the front, and blackened ground with settling ash behind it, with its own crackling roar", "fx");
 visRegister("magma:chamber", "a magma chamber under the strata: counted in the planet's magma table, its pressure read against the cap above it, its vent marked by heat shimmer over the ground when it nears its line", "fx");
 visRegister("hydro:cavern-pool", "subsurface water gathered in a void under permeable ground, counted in the planet's water table", "fx");
 visRegister("hydro:depth-haze", "a deep pool's stored volume drawn as blue haze darkening with depth under a skin of real particles", "sprite");
@@ -35696,7 +36221,7 @@ for (const k of Object.keys(SHIP_KINDS)) visRegister("shipkind:" + k, "a baked s
 const VIS_EVENT_TYPES = ["combine", "annihilation", "electron-capture", "moon-capture", "seed-absorb", "fusion", "fracture",
   "splash", "creature-birth", "creature-death", "cell-division", "cell-lysis", "cell-infection", "germination", "dawn", "planet-founding", "civ-founding",
   "colonization", "conquest", "rogue", "sovereignty", "extinction", "lightning-strike", "anomaly-pass", "comet-impact",
-  "celebration", "tech-bank", "badge-award", "pirate-fall", "robbery", "interception", "military-draft", "peaceful-proposal", "barter", "geyser", "eruption"];
+  "celebration", "tech-bank", "badge-award", "pirate-fall", "robbery", "interception", "military-draft", "peaceful-proposal", "barter", "geyser", "eruption", "wildfire"];
 const VIS_EVENT_FX = {
   "combine": "a binding flash and a chime-less pop of light at the join", "annihilation": "a white annihilation flash and a photon pair",
   "electron-capture": "the electron spirals in with a gold flash as hydrogen forms", "moon-capture": "a capture flash on the planet's rim and the moon's own orbit ring drawn in",
@@ -35726,7 +36251,8 @@ const VIS_EVENT_FX = {
   "peaceful-proposal": "the proposal event lines at its raising and its resolution, and the Jolly Roger lowered on a transferred pirate world",
   "barter": "the barter event line and the pirate world's barter term shown on its card",
   "geyser": "a geyser eruption: a column of water bursting from the ground at the pressurized cavern's mouth, spray thrown wide and falling back as rain over the basin",
-  "eruption": "the vent tears open in a white-orange flash, lava fountains and flows under a rising ash column, and the ground at the vent stands visibly taller when the fire settles"
+  "eruption": "the vent tears open in a white-orange flash, lava fountains and flows under a rising ash column, and the ground at the vent stands visibly taller when the fire settles",
+  "wildfire": "a wall of flame fronts through the standing vegetation: burning crowns flare orange and shed embers downwind, the smoke leans with the wind, and the ground behind the front lies blackened under drifting ash"
 };
 for (const e of VIS_EVENT_TYPES) visRegister("event:" + e, VIS_EVENT_FX[e] || "a named event line and a flash at the site", "fx");
 /* No exemptions stand at this build: every enumerated
@@ -38096,6 +38622,7 @@ const SOUND_RECIPES = {
   "fracture": soundRecipe("noise", 2, 8, .7, { bitCrush: .8, sustain: .02, decay: .08, release: .08 }, {}),
   "splash": soundRecipe("noise", 2, 8, .55, { filter: 700, sustain: .05, decay: .12, release: .12 }, {}),
   "geyser": soundRecipe("noise", 3, 2, .9, { filter: 1100, attack: .12, sustain: .7, decay: .5, release: .6, noise: .7, modulation: .3 }, {}),
+  "wildfire": soundRecipe("noise", 3, 2, .85, { filter: 620, attack: .25, sustain: .6, decay: .5, release: .7, noise: .8, modulation: .45, bitCrush: .25 }, {}),
   "eruption": soundRecipe("noise", 4, 1, 1, { filter: 240, attack: .2, sustain: .8, decay: .7, release: .9, noise: .85, modulation: .2, pitchJump: 90, pitchJumpTime: .3 }, {}),
   "lava": soundRecipe("noise", 2, 6, .6, { filter: 300, sustain: .25, decay: .3, release: .3, noise: .4 }, {}),
   "lightning": soundRecipe("noise", 2, 6, .9, { bitCrush: .5, sustain: .05, decay: .3, release: .3 }, {}),
@@ -38243,10 +38770,16 @@ function soundWeatherMix() {
   try {
     if (typeof weather !== "undefined" && weather) {
       const kind = weather.event && weather.event.kind;
-      if (kind === "rain" || kind === "thunderstorm" || kind === "lightningstorm" || kind === "hail") out.rain = Math.max(out.rain, 0.5);
-      if (kind === "snow" || kind === "blizzard") out.rain = Math.max(out.rain, 0.25);
-      if (kind === "windstorm" || kind === "blizzard" || kind === "tornado") out.wind = Math.max(out.wind, 0.55);
-      if (kind === "hurricane") { out.wind = Math.max(out.wind, 0.55); out.rain = Math.max(out.rain, 0.6); }
+      // The bed reads the lifecycle (v53): the same event
+      // sounds thinner while it gathers and while it dies
+      // than at its peak, by the one intensity curve
+      // everything else reads.
+      const inten = weather.event ? Math.min(1, eventIntensityOf(weather.event)) : 1;
+      const bedF = weather.event ? 0.35 + 0.65 * inten : 1;
+      if (kind === "rain" || kind === "thunderstorm" || kind === "lightningstorm" || kind === "hail") out.rain = Math.max(out.rain, 0.5 * bedF);
+      if (kind === "snow" || kind === "blizzard") out.rain = Math.max(out.rain, 0.25 * bedF);
+      if (kind === "windstorm" || kind === "blizzard" || kind === "tornado") out.wind = Math.max(out.wind, 0.55 * bedF);
+      if (kind === "hurricane") { out.wind = Math.max(out.wind, 0.55 * bedF); out.rain = Math.max(out.rain, 0.6 * bedF); }
       if (!weather.event && weather.pattern === "precipitating") out.rain = Math.max(out.rain, 0.35);
       if (typeof ensureWindState === "function") out.wind = Math.max(out.wind, Math.min(0.6, (ensureWindState(weather).speed || 0) * 0.3));
     }
@@ -38895,7 +39428,7 @@ const SOUND_REGISTRY = {};
     "celebration": R("celebration"), "tech-bank": R("tech-bank"), "badge-award": R("badge"),
     "pirate-fall": R("pirate-fall"), "robbery": R("robbery"), "interception": R("interception"),
     "military-draft": R("draft"), "peaceful-proposal": R("proposal"), "barter": R("barter"),
-    "geyser": R("geyser"), "eruption": R("eruption")
+    "geyser": R("geyser"), "eruption": R("eruption"), "wildfire": R("wildfire")
   };
   for (const t of VIS_EVENT_TYPES) SOUND_REGISTRY["event:" + t] = eventMap[t] || SIL("No sound mapping was authored for this event type.");
   for (const q of QP_DEFS) SOUND_REGISTRY["phenomenon-qp:" + q.id] = R("qp-" + q.id);
@@ -40140,6 +40673,13 @@ function minimapPlanetPos(p, w, h) {
   const pos = planetOrbitPos(p, w, h, false);
   return { x: cx + pos.ux * scale, y: cy + pos.uy * scale, cx, cy, scale, maxA };
 }
+/* The mini-map's layer (v53): Terrain is the base reading
+   and the default. Weather fronts is a deliberate switch,
+   chosen from the dropdown on the panel itself, per the UI
+   law that multi-option switchers are dropdowns. */
+function minimapLayer() {
+  return guiReadPref("hwgame_minimap_layer") === "weather" ? "weather" : "terrain";
+}
 function drawMinimap() {
   const cv = czEl("minimapCanvas");
   if (!cv || !cv.getContext || !minimapVisible()) return;
@@ -40185,6 +40725,48 @@ function drawMinimap() {
     g.fillStyle = "#ffd76a";
     for (const c of creatures) if (c && !c.dead)
       g.fillRect((c.x / ww) * w - 1, h - ((typeof c.y === "number" ? c.y : H - 60) / H) * h - 1, 2, 2);
+    /* The weather layer (v53): fronts as moving shapes on
+       the region strip and in the region itself. The strip
+       along the top is the whole planet, region by region,
+       with the current region outlined; a front is a slanted
+       band whose lean is its direction and whose color is
+       its kind. The band in the main field is the front in
+       THIS region, at its own position. */
+    if (minimapLayer() === "weather") {
+      const fronts = minimapWeatherFronts();
+      const n = Math.max(1, regionsOf(currentMacroPlanetId).length);
+      const cur = typeof currentRegionIdx === "number" ? currentRegionIdx : 0;
+      g.fillStyle = "rgba(10,16,30,0.55)";
+      g.fillRect(0, 0, w, 16);
+      for (let i = 0; i < n; i++) {
+        g.strokeStyle = i === cur ? "rgba(255,215,106,0.9)" : "rgba(120,140,180,0.45)";
+        g.lineWidth = 1;
+        g.beginPath();
+        g.moveTo((i / n) * w + 0.5, 1.5); g.lineTo(((i + 1) / n) * w - 0.5, 1.5);
+        g.lineTo(((i + 1) / n) * w - 0.5, 14.5); g.lineTo((i / n) * w + 0.5, 14.5);
+        g.closePath(); g.stroke();
+      }
+      const frontColor = (kind, a) => kind === "snow" ? "rgba(235,245,255," + a + ")" :
+        kind === "storm" ? "rgba(190,140,255," + a + ")" : "rgba(110,180,255," + a + ")";
+      for (const f of fronts) {
+        g.fillStyle = frontColor(f.kind, (0.35 + 0.6 * f.strength).toFixed(3));
+        const sx = f.stripX * w;
+        g.beginPath();
+        g.moveTo(sx - 3 + f.dir * 2, 13); g.lineTo(sx + f.dir * 2, 3); g.lineTo(sx + 3 + f.dir * 2, 13);
+        g.closePath(); g.fill();
+        if (f.regionIdx === cur) {
+          const bx = f.x * w;
+          g.fillStyle = frontColor(f.kind, (0.16 + 0.3 * f.strength).toFixed(3));
+          g.beginPath();
+          g.moveTo(bx - 9 + f.dir * 6, h); g.lineTo(bx + f.dir * 6, 18);
+          g.lineTo(bx + 9 + f.dir * 6, 18); g.lineTo(bx + 3 + f.dir * 6, h);
+          g.closePath(); g.fill();
+          g.strokeStyle = frontColor(f.kind, "0.85");
+          g.lineWidth = 1.5;
+          g.beginPath(); g.moveTo(bx + f.dir * 6, 18); g.lineTo(bx + 3 + f.dir * 6, h); g.stroke();
+        }
+      }
+    }
   } else if (fam === "planetary") {
     const cx = w / 2, cy = h / 2;
     g.fillStyle = "#ffd76a";
@@ -40312,7 +40894,9 @@ const minimapStats = { draws: 0, skips: 0 };
 let minimapLastSig = "", minimapLastDrawFrame = -1e9;
 function minimapSig() {
   const fam = minimapFamily();
-  let s = view + "|" + fam + "|" + Math.round(getSol());
+  let s = view + "|" + fam + "|" + Math.round(getSol()) + "|" + minimapLayer();
+  if (fam === "macro" && minimapLayer() === "weather")
+    s += "|" + minimapWeatherFronts().map(f => f.regionIdx + ":" + Math.round(f.x * 40) + ":" + f.kind).join(",");
   if (fam === "macro") {
     let alive = 0;
     for (const c of creatures) if (!c.dead) alive++;
@@ -40378,6 +40962,17 @@ function wireGui() {
   if (guiPinned("minimap")) guiSetPin("minimap", true);
   const mmHide = czEl("minimapHideBtn");
   if (mmHide && mmHide.addEventListener) mmHide.addEventListener("click", () => setMinimapCollapsed(true));
+  // The layer dropdown (v53): Terrain or Weather fronts,
+  // remembered across sessions like every panel choice.
+  const mmLayer = czEl("minimapLayerSel");
+  if (mmLayer) {
+    try { mmLayer.value = minimapLayer(); } catch (e) { /* stub DOM: no value to set */ }
+    if (mmLayer.addEventListener) mmLayer.addEventListener("change", () => {
+      guiWritePref("hwgame_minimap_layer", mmLayer.value === "weather" ? "weather" : "terrain");
+      minimapLastSig = "";
+      drawMinimap();
+    });
+  }
   const mmChip = czEl("minimapChip");
   if (mmChip && mmChip.addEventListener) mmChip.addEventListener("click", () => setMinimapCollapsed(false));
   const mmTgl = czEl("minimapToggleBtn");
@@ -40440,7 +41035,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.51.0-region1",
+    version: "1.52.0-weather1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,

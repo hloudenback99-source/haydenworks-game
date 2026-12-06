@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#080d18">
-<title>HWGame</title>
+<title>OddOdyssey</title>
 <style>
 :root{--ink:#f4f7fd;--muted:#9db0c6;--cyan:#1fe2ff;--gold:#d7b36a;--card:rgba(16,24,39,.94);--line:rgba(120,160,190,.22);--btn:#16233a;--btn2:#1a2c47}
 *{box-sizing:border-box}html,body{height:100%}
@@ -624,6 +624,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
    and a chip it collapses to. */
 #minimapPanel{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,#7fc8ff);border-radius:14px;padding:8px;z-index:11;box-shadow:0 18px 40px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06)}
 #minimapPanel .cluster-head{margin-bottom:6px}
+#minimapPanel .mm-layer-row{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--muted,#9db0c6)}
+#minimapPanel .mm-layer-row select{flex:1;background:var(--card);color:inherit;border:1px solid var(--line);border-radius:8px;padding:3px 6px;font-size:11px}
 #minimapPanel.pinned{border-color:rgba(215,179,106,.55)}
 #minimapCanvas{display:block;width:var(--mm-w,264px);height:var(--mm-h,146px);border-radius:8px;background:rgba(4,8,16,.6);cursor:pointer;touch-action:none}
 #minimapChip{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:11}
@@ -677,7 +679,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 
 <div id="loginView">
   <form class="login-card" id="loginForm">
-    <h1>HWGame</h1>
+    <h1>OddOdyssey</h1>
     <p>Sign in with your HaydenWorks account.</p>
     <div class="field"><label for="email">Email</label><input type="email" id="email" autocomplete="email" required></div>
     <div class="field"><label for="password">Password</label>
@@ -1063,7 +1065,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <div class="dock dock-menu">
       <button class="parent-chip" id="parentMenu" type="button" data-gui="chip">Menu</button>
       <div class="cluster" id="clusterMenu" data-gui="cluster">
-        <div class="cluster-head"><svg class="cluster-glyph" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span class="cluster-title">HWGame</span><span class="mode-tag" id="modeTag">SANDBOX</span><button class="pin-btn" id="pinMenu" type="button">Pin</button></div>
+        <div class="cluster-head"><svg class="cluster-glyph" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span class="cluster-title">OddOdyssey</span><span class="mode-tag" id="modeTag">SANDBOX</span><button class="pin-btn" id="pinMenu" type="button">Pin</button></div>
         <button id="journeyBtn" type="button">Journey</button>
         <button id="profileBtn" type="button">My Profile</button>
         <button id="menuBtn" type="button">Main Menu</button>
@@ -1196,6 +1198,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <div id="minimapPanel" data-gui="cluster">
       <div class="cluster-head"><svg class="cluster-glyph" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M8 4L3 6v14l5-2 8 2 5-2V4l-5 2-8-2zm0 0v14m8-12v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span class="cluster-title">Mini-map</span><button class="pin-btn" id="pinMinimap" type="button">Pin</button><button id="minimapHideBtn" type="button">Hide</button></div>
       <canvas id="minimapCanvas" width="264" height="146"></canvas>
+      <div class="mm-layer-row"><label for="minimapLayerSel">Layer</label><select id="minimapLayerSel"><option value="terrain">Terrain</option><option value="weather">Weather fronts</option></select></div>
       <div id="statusRibbon" aria-live="off"></div>
     </div>
     <button class="parent-chip" id="minimapChip" type="button" data-gui="chip" hidden>Map</button>
@@ -1252,7 +1255,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   <div class="menu-panel" id="menuPanel">
     <button type="button" class="x" id="menuCloseBtn">Close</button>
     <section class="menu-screen" id="screenMenu">
-      <div class="menu-title">HWGame</div>
+      <div class="menu-title">OddOdyssey</div>
       <p class="menu-sub">A secret sandbox, from quantum pieces to whole worlds.</p>
       <button class="menu-btn primary-menu" id="menuGamemodes" type="button">Gamemodes</button>
       <button class="menu-btn" id="menuSaves" type="button">Saves</button>
@@ -1309,7 +1312,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <option value="credits">Credits</option>
       </select></div>
       <div class="manual-section" data-manual="controls">
-      <p>HWGame is a physics sandbox that spans every scale: quantum pieces, particles, atoms and molecules, and everyday objects you can stack, soak, and smash.</p>
+      <p>OddOdyssey is a physics sandbox that spans every scale: quantum pieces, particles, atoms and molecules, and everyday objects you can stack, soak, and smash.</p>
       <p>In Story mode you are a consciousness older than stars, awake in a void before matter. Nothing exists until you build it, one scale at a time, and your story saves only at the checkpoints between scales.</p>
       <h3>Controls</h3>
       <ul class="info-list">
@@ -1457,7 +1460,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       </div>
       <div class="manual-section" data-manual="credits" hidden>
       <h3>Credits</h3>
-      <p>HWGame stands on open-source work, credited here as their licenses require. Adopted code is vendored into the game with its license header intact, behind the game's own interfaces.</p>
+      <p>OddOdyssey stands on open-source work, credited here as their licenses require. Adopted code is vendored into the game with its license header intact, behind the game's own interfaces.</p>
       <ul class="info-list">
         <li>alea, a seeded random number generator (MIT License).</li>
         <li>simplex-noise, simplex noise for procedural generation (MIT License).</li>
@@ -1496,7 +1499,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.51.0-region1",
+    version: "1.52.0-weather1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1510,6 +1513,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.51.0-region1"></script>
+<script src="game.js?v=1.52.0-weather1"></script>
 </body>
 </html>
