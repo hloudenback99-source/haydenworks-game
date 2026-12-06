@@ -1849,6 +1849,10 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // other counter family.
              buildsFinalized: 0, blueprintsBanked: 0, colonyStructures: 0, citycraftPeak: 0,
              structuresRaised: 0, structuresCollapsed: 0, alloysKnown: 0,
+             // The Trade Bank (v56): goods hauls completed with a
+             // sale, sources learned through diffusion, and
+             // currencies minted on an element standard.
+             goodsExported: 0, goodsDiffused: 0, currenciesMinted: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -7276,6 +7280,14 @@ function planetEnergy(planetId, civ) {
   // any halt, so a halted world reads zero here too.
   const rodBank = civ.tech && civ.tech.bank ? civ.tech.bank["fuel-rod"] : null;
   if (rodBank) sources.reactor = Math.round((rodBank.score || 0) * NUCLEAR_RULES.reactorGenPerScore * 10) / 10;
+  // Imported nuclear fuel (v56): a civilization without
+  // the keystone can still burn what it buys, at the named
+  // partial effect, TRADE_RULES.nuclearPartial of what a
+  // reference assembly of TRADE_RULES.nuclearRefScore
+  // would give a keystone holder. Bought fire is real
+  // fire, and it is honestly less than owned fire.
+  else if (tradeTerms(civ).nuclearImport)
+    sources.reactor = Math.round(TRADE_RULES.nuclearRefScore * NUCLEAR_RULES.reactorGenPerScore * TRADE_RULES.nuclearPartial * 10) / 10;
   // A Military Draft or a Peaceful Proposal (v27) halts this
   // world's energy production for its revolution: every
   // source reads zero while the halt stands.
@@ -7443,7 +7455,15 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            // and the one-at-a-time Draft / Proposal books.
            robbedOnce: false, policePatrols: {},
            orderHeldRevs: 0, orderTrack: null, prestige: null, prestigeFloor: null,
-           draftHalt: null, draftReadySettle: 0, proposal: null, proposalReadySettle: 0 };
+           draftHalt: null, draftReadySettle: 0, proposal: null, proposalReadySettle: 0,
+           // The Trade Bank (v56): goods income collected by
+           // completed hauls waits here for the settlement,
+           // which pays it as its own named line; imports act
+           // on the buyer while they last; a mint backs the
+           // currency with a held element.
+           tradeBank: { pendingIncome: 0, lastGoodsIncome: 0, sales: [], imports: [], mint: null,
+                        learnedProducts: {}, soleHeldLastSettle: false, lastGoods: {} },
+           goodsIncome: 0, firstExportDone: false };
 }
 function civForHome(planetId) { return civs.find(c => !c.extinct && c.homePlanetId === planetId) || null; }
 function civForPlanet(planetId) {
@@ -7695,6 +7715,12 @@ function settleCivRevolution(civ) {
   // the same helpers the civ card prints. No hidden second
   // set of numbers anywhere in this settlement.
   const fTerms = findingsTerms(civ);
+  // The Trade Bank's terms (v56), factored the same way:
+  // the imports a buyer is living on, the trust its minted
+  // currency carries, and the inflation its debasement
+  // bought, all read once here and printed by the civ card
+  // from the same numbers.
+  const tTerms = tradeTerms(civ);
   const homePand = pandemicTermsFor(civ, civ.homePlanetId);
   const producers = totalPop(civ) * (civ.workingPct / 100) * (1 - civ.securityPct / 100);
   civ.production = Math.round(producers * civ.resources * (0.7 + civ.stage * 0.15));
@@ -7714,6 +7740,10 @@ function settleCivRevolution(civ) {
   // card prints (blueprintTerms).
   const bpInd = blueprintTerms(civ).industryProduction;
   if (bpInd) civ.production = Math.round(civ.production * (1 + bpInd));
+  // An imported performance compound is a regimen, not a
+  // mood (v56): while the import lasts, the benches run
+  // under its discipline, through the same factored term.
+  if (tTerms.production) civ.production = Math.round(civ.production * (1 + tTerms.production));
   if (homePand) civ.production = Math.round(civ.production * (1 - homePand.productionSag));
   const routes = routesFor(civ);
   let income = 0, anyPaid = false;
@@ -7728,7 +7758,14 @@ function settleCivRevolution(civ) {
   // factor on the same routes (v23): cargo and endurance,
   // read off the design the player fitted. No player design,
   // no factor: the rolled fleet trades at par.
-  civ.tradeIncome = Math.round(income * orderTradeMult(civ) * tradeQualityFactor(civ) * (1 + fTerms.trade));
+  civ.tradeIncome = Math.round(income * orderTradeMult(civ) * tradeQualityFactor(civ) * (1 + fTerms.trade) *
+    (1 + tTerms.trust) * (1 - tTerms.inflation));
+  // Goods settle beside the routes (v56): what completed
+  // hauls collected since the last settlement pays here as
+  // its own named line, the exact amount the hauls took in,
+  // with no multiplier laid on it.
+  civ.goodsIncome = bankGoodsIncome(civ);
+  civ.tradeIncome += civ.goodsIncome;
   // Energy settles after income and before compliance and
   // fortitude (v16): a deficit revolution produces at 60
   // percent, and the bank absorbs the balance either way.
@@ -7757,6 +7794,9 @@ function settleCivRevolution(civ) {
   // strain steadies a people, a live vice unsettles one,
   // through the same factored compliance term.
   drift += fTerms.compliance;
+  // An imported vice habit unsettles a people the same way
+  // a homegrown one does (v56): the factored trade term.
+  drift += tTerms.compliance;
   // A burning pandemic sours it further (v37).
   if (homePand) drift -= homePand.complianceSag;
   civ.compliance = drakeClamp100(civ.compliance + drift + energy.complianceDelta);
@@ -7865,6 +7905,11 @@ function settleCivRevolution(civ) {
   // holograms on the colonies materialize a little more, as
   // this settlement's materials flow in.
   settleBlueprintLayouts(civ);
+  // The Trade Bank closes its books with the year (v56):
+  // imports run out on schedule, lost sources are written
+  // down, sole-source holdings are proven across the full
+  // settlement, and the Governor mints or debases.
+  settleTradeBank(civ);
   // The governor: threat is tension and fresh damage, decaying.
   // Chaos & Order sets the governor's ceiling (v19): Govern
   // drafts deep toward the threat, Guide will not draft past
@@ -8237,6 +8282,11 @@ function arriveShip(ship) {
     // the roll happens only while an outbreak burns at one
     // end of the route, and it seeds the clean end.
     pandemicSpreadCheck(ship);
+    // A completed haul carries goods too (v56): the
+    // destination's holder buys what the hauler's banner
+    // sells and lacks, at the price both sides' real state
+    // sets, and the imports land on the buyer.
+    completeGoodsHaul(ship, civ);
     const f = ship.fromId; ship.fromId = ship.toId; ship.toId = f; ship.t = 0;
     const pos = shipPos(ship); ship.ux = pos.ux; ship.uy = pos.uy;
     persistDrake();
@@ -9167,6 +9217,20 @@ function drawDrakeSpace(layout) {
       ctx.globalAlpha = 1;
     }
     ship._tx = pos.x; ship._ty = pos.y;
+    // Cargo pips (v56): a hauler that has just completed a
+    // goods sale flies with one pip per good sold, in its
+    // banner's glow color beside the hull, fading as the
+    // run settles. Presentation only, like the trail.
+    if (civ && ship.cargoPips > 0 && (ship.cargoFade || 0) > 0) {
+      ctx.fillStyle = civRampFor(civ).glow;
+      for (let i = 0; i < ship.cargoPips; i++) {
+        ctx.globalAlpha = ship.cargoFade * 0.9;
+        ctx.beginPath(); ctx.arc(pos.x - 9 - i * 4.5, pos.y + 7, 1.6, 0, 6.29); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ship.cargoFade = Math.max(0, ship.cargoFade - 0.01);
+      if (ship.cargoFade <= 0) ship.cargoPips = 0;
+    }
     // The LOD bake (v22): a designed class flies as its baked
     // sprite, silhouette, two-tone, and glow. Undesigned hulls
     // keep the plain diamond. A Factory ship flies its own
@@ -9423,6 +9487,7 @@ function civCardHTML(planetId) {
   h += discHTML("civ-colonies", "Colonies and Rogues",
     (civ.colonies.length ? "<div class='ms'>Colonies: " + civ.colonies.map(c => worldName(c.planetId) + " (" + c.pop + ")").join(", ") + "</div>" : "<div class='ms'>No colonies yet.</div>"));
   h += discHTML("civ-builds", "Blueprints and Citycraft", blueprintCardHTML(civ));
+  h += discHTML("civ-trade", "The Trade Bank", tradeBankHTML(civ));
   h += discHTML("civ-features", "Features", featureLinesHTML(civ, planetId));
   const law = planetLawHTML(planetId);
   if (law) h += discHTML("civ-law", "Law and the Underworld", law);
@@ -9503,7 +9568,9 @@ const BADGES = [
   { id: "plague-survivor", name: "Plague Survivor", desc: "Lived on a world through the whole course of a pandemic, and was still standing when it ended." },
   { id: "nuclear-energy", name: "Nuclear Energy", desc: "Catalogued the Nuclear Energy keystone: fission notables on its own world, read all the way down to fire." },
   { id: "citywright", name: "Citywright", desc: "Citycraft at 40 or beyond: a people whose blueprint bank, tech, and streets all agree with each other." },
-  { id: "skyline", name: "First Skyline", desc: "A Governor laid one of the bank's own blueprints on a colony world and the colony raised it whole: a skyline from a plan." }
+  { id: "skyline", name: "First Skyline", desc: "A Governor laid one of the bank's own blueprints on a colony world and the colony raised it whole: a skyline from a plan." },
+  { id: "monopolist", name: "Monopolist", desc: "Held a sole-source good through a full settlement while it priced at monopoly: the only source in the known worlds, and the bank knew it." },
+  { id: "first-exporter", name: "First Exporter", desc: "Completed a civilization's first goods haul: its own goods, sold across the dark to a buyer who lacked them." }
 ];
 const BADGE_BY_ID = {};
 for (const b of BADGES) BADGE_BY_ID[b.id] = b;
@@ -15210,7 +15277,11 @@ function pandemicTermsFor(civ, planetId) {
     }
   }
   if (!P) return null;
-  const resist = civ ? findingsTerms(civ).diseaseResist : 0;
+  // Imported medicine suppresses the pressure beside the
+  // catalogued resistance (v56): the same factored trade
+  // term the civ card prints, capped with it at nine
+  // tenths, so an import helps and never sterilizes.
+  const resist = civ ? Math.min(0.9, findingsTerms(civ).diseaseResist + tradeTerms(civ).diseaseSuppress) : 0;
   const sev = (P.severity || 0.5) * (1 - resist);
   return { name: P.name, planetId, region: regionIdx, severity: sev, rawSeverity: P.severity || 0.5,
     decline: PANDEMIC_RULES.declinePerSeverity * sev,
@@ -19305,7 +19376,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.54.0-build1",
+    version: "1.55.0-trade1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -24351,7 +24422,7 @@ const TOOL_DEFS = {
   raiseland: { name: "Raise Land", desc: "Raises the ground under the brush and dries what it lifts clear of the water. High ground is colder ground." },
   lowerland: { name: "Lower Land", desc: "Lowers the ground under the brush. What sinks below the waterline floods." },
   uproot: { name: "Uproot", desc: "Tears out trees and shrubs whole, roots and all. The seed chooses again where the ground lies bare." },
-  build: { name: "Build", desc: "Drag a build space on the land: what the space holds becomes the budget and the palette. Design in draft as a ghost, checked against the budget as you place; Finalize consumes the materials and raises the structure for real. Only finalized builds can be saved to Blueprints." },
+  build: { name: "Build", desc: "Drag a build space on the land: what the space holds becomes the budget and the palette. Design in draft as a ghost, checked against the budget as you place; Finalize consumes the materials and raises the structure for real, and only finalized builds can be saved to Blueprints." },
   scrub: { name: "Anomaly Scrub", desc: "Scrubs anomalies and loose phenomena out of the sky where you drag. It cannot touch worlds, ships, or the star." },
   possess: { name: "Possess", desc: "Click a living cell, a creature, a sentient, or a ship to become it and drive it yourself. It works in Cellular, Regional, and Planetary only; P or Esc releases." }
 };
@@ -37372,7 +37443,10 @@ function stepCriminality(civ) {
   const events = [];
   // A live vice feeds the underworld (v38): the same
   // factored term the civ card prints, read once here.
-  const viceActive = findingsTerms(civ).vice;
+  // An imported vice habit feeds it the same way (v56):
+  // the habit does not care which side of the border the
+  // compound was first catalogued on.
+  const viceActive = findingsTerms(civ).vice || tradeTerms(civ).viceHabit;
   for (const pid of held) {
     const planet = findWorld(pid);
     if (!planet || planet.pirate) continue;
@@ -40429,7 +40503,8 @@ const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:b
   "battle:hit-kinetic", "battle:hit-energy", "battle:explosion", "battle:laser",
   "civ:first-contact", "civ:victory", "civ:defeat", "civ:milestone", "civ:prestige",
   "star:solar-flare", "star:deep-freeze", "dyson:settle", "dyson:complete",
-  "build:place", "build:finalize", "build:collapse"];
+  "build:place", "build:finalize", "build:collapse",
+  "trade:sale", "trade:mint"];
 const SOUND_REGISTRY = {};
 (function buildSoundRegistry() {
   const R = (recipe) => ({ recipe }), S = (song) => ({ song }), SIL = (reason) => ({ silent: reason });
@@ -40472,7 +40547,10 @@ const SOUND_REGISTRY = {};
     // The build web (v55): placing a draft cell is the
     // tool's own tap; a finalize lands with the tech bank's
     // ring; a collapse borrows the fracture.
-    "build:place": R("tool-apply"), "build:finalize": R("tech-bank"), "build:collapse": R("fracture")
+    "build:place": R("tool-apply"), "build:finalize": R("tech-bank"), "build:collapse": R("fracture"),
+    // The Trade Bank (v56): a completed sale rings the
+    // banking chime; a minting rings the milestone bell.
+    "trade:sale": R("tech-bank"), "trade:mint": R("milestone")
   };
   for (const k of SOUND_EXTRA_TYPES) SOUND_REGISTRY[k] = extra[k];
   for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "menu"]) SOUND_REGISTRY["bed:" + v] = { bed: v };
@@ -42060,7 +42138,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.54.0-build1",
+    version: "1.55.0-trade1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -43465,6 +43543,430 @@ function drawBuildOverlay() {
   } catch (e) { /* wiring never blocks the world */ }
 })();
 
+/* ---------- The Trade Bank (v56) ----------
+   Each civilization gains a Trade Bank beside its Tech
+   Bank and its Blueprint Bank. GOODS are born only from
+   sources the civ actually holds: the element and
+   compound findings it catalogued on worlds still under
+   its banner, and the worked goods of its raised industry.
+   A good exists only while its source holds: lose the
+   source world and the good leaves the bank, and the loss
+   is written into the record at the next settlement. A
+   good's standing is its source's real depth, the notable
+   count in the source world's own ledger, never a
+   free-floating inventory number.
+
+   VALUE is computed at the moment of trade from both
+   sides' real state: rarity (how many banners hold the
+   source; a monopoly prices highest) times demand (the
+   asymmetry of need: a sick buyer pays for medicine, an
+   energy-poor buyer for fuel, a low-Citycraft buyer for
+   worked materials, and a buyer who already holds the
+   good barely pays at all). There is no fixed price list
+   anywhere in this system.
+
+   HAULS carry the goods: when a trade ship completes its
+   run to a world another banner holds, the buyer takes
+   the seller's goods it lacks at the computed price. The
+   money waits in the seller's bank and pays at its next
+   settlement as GOODS INCOME, its own named line beside
+   the routes, the exact amount the hauls collected.
+   IMPORTS ACT on the buyer while they last: medicine
+   suppresses disease pressure, nuclear fuel burns in
+   reactors at a named partial effect without the
+   keystone, a performance compound runs a production
+   regimen, and a vice import can start a habit in a clean
+   civilization. Every import ends on schedule, and the
+   end is recorded. Every purchase also rolls DIFFUSION:
+   the buyer may catalogue the source itself, raw elements
+   fastest, worked products slowest, so monopolies decay
+   through trade exactly as the findings law designed.
+   And a civ may MINT: currency backed by a held element,
+   its stability read from the backing's rarity and depth,
+   carrying a trade trust term with every partner, until
+   the Governor, under pressure, DEBASES it: trust thins,
+   and inflation takes its named cut of the trade. */
+
+const TRADE_RULES = { baseBase: 6, basePerValue: 60,
+  rarityMonopoly: 2.0, rarityDuo: 1.35, rarityCommon: 1.0,
+  demandHolds: 0.3, demandLacks: 1.0,
+  needMedicine: 0.8, needFuel: 0.6, needNuclear: 0.35, needMaterial: 0.6, needPerformance: 0.3, needVice: 0.4,
+  diffusionByComplexity: { 1: 0.10, 2: 0.05, 3: 0.02 },
+  importLifespan: 3, medicineSuppress: 0.35,
+  nuclearPartial: 0.45, nuclearRefScore: 60,
+  performanceProduction: 0.08, viceCompliance: -1.5,
+  debaseChance: 0.35, debaseTrustLoss: 0.05, inflationPerDebase: 0.05, inflationCap: 0.30 };
+const GOOD_CLASS_LABELS = { medicine: "medicine", fuel: "fuel", nuclear: "nuclear fuel",
+  performance: "performance compound", vice: "vice", material: "worked materials", general: "trade good" };
+visRegister("trade:cargo", "a hauler that has just completed a goods sale flies with cargo pips in its banner's glow color beside the hull, one pip per good on the sale, fading as the run settles", "fx");
+
+/* The bank record, normalized for any civ that predates
+   it: older saves open an empty bank, never a broken one. */
+function tradeBankOf(civ) {
+  if (!civ) return { pendingIncome: 0, lastGoodsIncome: 0, sales: [], imports: [], mint: null, learnedProducts: {}, soleHeldLastSettle: false, lastGoods: {} };
+  if (!civ.tradeBank || typeof civ.tradeBank !== "object") civ.tradeBank = {};
+  const tb = civ.tradeBank;
+  if (typeof tb.pendingIncome !== "number") tb.pendingIncome = 0;
+  if (typeof tb.lastGoodsIncome !== "number") tb.lastGoodsIncome = 0;
+  if (!Array.isArray(tb.sales)) tb.sales = [];
+  if (!Array.isArray(tb.imports)) tb.imports = [];
+  if (!tb.learnedProducts || typeof tb.learnedProducts !== "object") tb.learnedProducts = {};
+  if (!tb.lastGoods || typeof tb.lastGoods !== "object") tb.lastGoods = {};
+  if (!tb.knownGoods || typeof tb.knownGoods !== "object") tb.knownGoods = {};
+  return tb;
+}
+/* A finding's trade class, read off its own record and
+   its catalogued spec: the bright hunger is vice wherever
+   it was rolled, the bright draught is performance, a
+   disease-resisting compound is medicine, the fission
+   elements are nuclear fuel, the burning gases are fuel. */
+function goodClassOf(f) {
+  if (!f) return "general";
+  if (f.valence === "vice") return "vice";
+  if (f.valence === "vigor") return "performance";
+  const spec = findingSpecFor(f.kind, f.id);
+  if (f.effect === "diseaseResist" || (f.terms && f.terms.diseaseResist) || (spec && spec.terms && spec.terms.diseaseResist)) return "medicine";
+  if (f.kind === "element" && FISSION_ELEMENTS.includes(f.id)) return "nuclear";
+  if (f.effect === "energyGen") return "fuel";
+  return "general";
+}
+/* The goods themselves, computed live from the sources:
+   a finding standing on a world the banner no longer
+   holds is not a good, whatever the record says. */
+function tradeGoodsOf(civ) {
+  if (!civ || civ.extinct || !Array.isArray(civ.findings)) return [];
+  const held = new Set([civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId)));
+  const out = [];
+  for (const f of civ.findings) {
+    if (!f || f.cured) continue;
+    if (f.kind !== "element" && f.kind !== "compound") continue;
+    if (!held.has(f.planetId)) continue;
+    const book = notablesOf(f.planetId)[f.kind === "element" ? "elements" : "compounds"];
+    const entry = book ? book[f.id] : null;
+    out.push({ key: f.kind + ":" + f.id, kind: f.kind, id: f.id, name: f.name || f.id, planetId: f.planetId,
+      cls: goodClassOf(f), depth: entry ? (entry.count || 0) : 0,
+      complexity: f.kind === "element" ? 1 : 2, value: f.value || 0, finding: f });
+  }
+  // The worked goods of raised industry: the product
+  // exists while the yards stand, or while the making of
+  // it was learned through trade and kept.
+  const tb = tradeBankOf(civ);
+  const ind = blueprintTerms(civ).industrial;
+  const learned = tb.learnedProducts["product:worked-goods"];
+  if (ind > 0 || learned) {
+    out.push({ key: "product:worked-goods", kind: "product", id: "worked-goods", name: "Worked Goods",
+      planetId: civ.homePlanetId, cls: "material",
+      depth: Math.max(ind * 4, learned ? (learned.depth || 0) : 0),
+      complexity: 3, value: 0.05, finding: null });
+  }
+  // The bank keeps a running note of every good it has
+  // ever stood behind, so a source lost between closings
+  // is still a loss the settlement can write down.
+  for (const g of out) tb.knownGoods[g.key] = { name: g.name, planetId: g.planetId };
+  return out;
+}
+/* Every living banner holding this good's source. */
+function goodHolders(good) {
+  if (!good) return [];
+  return civs.filter(c => c && !c.extinct && tradeGoodsOf(c).some(g => g.key === good.key));
+}
+function goodBaseValue(good) {
+  const depthF = Math.min(1.5, 0.5 + (good.depth || 0) / 12);
+  return (TRADE_RULES.baseBase + (good.value || 0) * TRADE_RULES.basePerValue) * depthF;
+}
+function goodRarity(good) {
+  const h = goodHolders(good).length;
+  return h <= 1 ? TRADE_RULES.rarityMonopoly : h === 2 ? TRADE_RULES.rarityDuo : TRADE_RULES.rarityCommon;
+}
+/* Demand, read off the buyer's own state: what it lacks,
+   and what its worlds are asking for. */
+function goodDemand(buyer, good) {
+  if (!buyer || !good) return TRADE_RULES.demandLacks;
+  if (tradeGoodsOf(buyer).some(g => g.key === good.key)) return TRADE_RULES.demandHolds;
+  let d = TRADE_RULES.demandLacks;
+  if (good.cls === "medicine") {
+    const ds = diseaseScoreOf(stackLedger(buyer.homePlanetId));
+    const burning = !!pandemicTermsFor(buyer, buyer.homePlanetId);
+    if (ds > 0.05 || burning) d += TRADE_RULES.needMedicine * Math.min(1, ds + (burning ? 0.35 : 0));
+  } else if (good.cls === "fuel" || good.cls === "nuclear") {
+    if (planetEnergy(buyer.homePlanetId, buyer).balance < 0) d += TRADE_RULES.needFuel;
+    if (good.cls === "nuclear" && !hasKeystone(buyer, "nuclear")) d += TRADE_RULES.needNuclear;
+  } else if (good.cls === "material") {
+    if (citycraftOf(buyer).score < 25) d += TRADE_RULES.needMaterial;
+  } else if (good.cls === "performance") d += TRADE_RULES.needPerformance;
+  else if (good.cls === "vice") d += TRADE_RULES.needVice;
+  return d;
+}
+/* The price of one good, from one seller to one buyer,
+   computed at the moment of trade and no other time. */
+function priceGood(seller, buyer, good) {
+  if (!good) return 0;
+  return Math.max(1, Math.round(goodBaseValue(good) * goodRarity(good) * goodDemand(buyer, good)));
+}
+/* The imports a buyer is currently living on. */
+function activeImports(civ) {
+  const tb = civ && civ.tradeBank;
+  if (!tb || !Array.isArray(tb.imports)) return [];
+  return tb.imports.filter(i => i && (i.settlementsLeft == null || i.settlementsLeft > 0));
+}
+/* An import lands on the buyer: a fresh term, or a
+   renewed one when the same good arrives again. A vice
+   landing where no habit stands is the habit starting,
+   and it is written down as such. */
+function addImport(buyer, good, seller) {
+  const tb = tradeBankOf(buyer);
+  const hadVice = activeImports(buyer).some(i => i.cls === "vice");
+  const existing = tb.imports.find(i => i.key === good.key);
+  if (existing) existing.settlementsLeft = TRADE_RULES.importLifespan;
+  else tb.imports.push({ key: good.key, name: good.name, cls: good.cls,
+    fromName: seller ? seller.name : "abroad", settlementsLeft: TRADE_RULES.importLifespan });
+  if (good.cls === "vice" && !hadVice)
+    drakeEvent("The bright hunger crosses the border: " + buyer.name + " takes up the imported habit, and its streets learn a new wanting.", true);
+  persistCivs();
+  return tb.imports[tb.imports.length - 1];
+}
+/* Diffusion: the making crosses with the buying. For an
+   element or a compound the buyer catalogues the source
+   itself, through the ordinary catalogue, so the
+   monopoly lines fire exactly as designed; for a worked
+   product the buyer's own yards learn the making. */
+function maybeDiffuse(buyer, seller, good) {
+  if (!buyer || !good) return false;
+  const chance = TRADE_RULES.diffusionByComplexity[good.complexity] || 0.02;
+  if (drakeRng() >= chance) return false;
+  if (good.kind === "product") {
+    const tb = tradeBankOf(buyer);
+    if (tb.learnedProducts[good.key]) return false;
+    tb.learnedProducts[good.key] = { depth: Math.max(1, Math.round((good.depth || 4) / 2)), rev: currentRev(buyer.homePlanetId) };
+    life.goodsDiffused++;
+    drakeEvent(buyer.name + " learns to work " + good.name + " in its own yards: the making of it crossed with the buying of it.", true);
+    persistCivs();
+    return true;
+  }
+  if ((buyer.findings || []).some(f => f && f.kind === good.kind && f.id === good.id)) return false;
+  const plural = good.kind === "element" ? "elements" : "compounds";
+  noteNotable(stackLedger(buyer.homePlanetId), buyer.homePlanetId, plural, good.id, good.name,
+    Math.max(1, Math.round((good.depth || 1) / 2)), false);
+  let f = catalogueNotable(buyer, buyer.homePlanetId, plural, good.id);
+  if (!f) {
+    const spec = findingSpecFor(good.kind, good.id);
+    f = { kind: good.kind, id: good.id, planetId: buyer.homePlanetId, name: spec.fname || good.name,
+      effect: spec.effect, value: spec.value, label: spec.label,
+      rev: currentRev(buyer.homePlanetId), preColonial: false, diffused: true };
+    if (spec.terms) f.terms = Object.assign({}, spec.terms);
+    if (!Array.isArray(buyer.findings)) buyer.findings = [];
+    buyer.findings.push(f);
+    drakeEvent(buyer.name + " catalogues " + f.name + " for itself: the source crossed with the trade.", true);
+  }
+  life.goodsDiffused++;
+  persistCivs();
+  return true;
+}
+/* A completed haul, settled in goods: the destination's
+   holder buys the seller's goods it lacks, the imports
+   land, diffusion rolls, and the money waits in the
+   seller's bank for its settlement's goods line. A haul
+   inside one banner moves goods between its own worlds
+   and sells nothing. */
+function completeGoodsHaul(ship, seller) {
+  if (!ship || !seller || seller.extinct) return null;
+  const buyer = civForPlanet(ship.toId);
+  if (!buyer || buyer === seller || buyer.extinct) return null;
+  const sellerGoods = tradeGoodsOf(seller);
+  if (!sellerGoods.length) return null;
+  const buyerKeys = new Set(tradeGoodsOf(buyer).map(g => g.key));
+  const sold = [];
+  let total = 0;
+  for (const g of sellerGoods) {
+    if (buyerKeys.has(g.key)) continue;
+    const price = priceGood(seller, buyer, g);
+    sold.push({ good: g, price });
+    total += price;
+  }
+  if (!sold.length) return { sold: [], total: 0, buyer };
+  const tb = tradeBankOf(seller);
+  tb.pendingIncome += total;
+  tb.sales.push({ settle: seller.settleCount, buyerId: buyer.id, buyerName: buyer.name,
+    items: sold.map(s => ({ key: s.good.key, name: s.good.name, price: s.price })), total });
+  if (tb.sales.length > 24) tb.sales.splice(0, tb.sales.length - 24);
+  life.goodsExported++;
+  if (!seller.firstExportDone) { seller.firstExportDone = true; awardBadge(seller, "first-exporter"); }
+  for (const s of sold) {
+    addImport(buyer, s.good, seller);
+    maybeDiffuse(buyer, seller, s.good);
+  }
+  ship.cargoPips = sold.length; ship.cargoFade = 1;
+  soundEvent("trade:sale", {});
+  drakeEvent(seller.name + " sells " + sold.map(s => s.good.name).join(", ") + " to " + buyer.name +
+    " for " + total + " in goods, paid into its Trade Bank.", false);
+  persistCivs();
+  return { sold, total, buyer };
+}
+/* The settlement's goods line: the exact amount the
+   hauls collected since the last settlement, paid once,
+   and remembered as the last settlement's figure. */
+function bankGoodsIncome(civ) {
+  const tb = tradeBankOf(civ);
+  const amt = tb.pendingIncome || 0;
+  tb.lastGoodsIncome = amt;
+  tb.pendingIncome = 0;
+  return amt;
+}
+/* The bank's factored terms: settlement, the pandemic
+   terms, the criminality step, and the energy ledger all
+   read these, and the civ card prints these. */
+function tradeTerms(civ) {
+  const out = { production: 0, compliance: 0, diseaseSuppress: 0, trust: 0, inflation: 0,
+    nuclearImport: false, viceHabit: false, goodsCount: 0 };
+  if (!civ || civ.extinct) return out;
+  out.goodsCount = tradeGoodsOf(civ).length;
+  for (const imp of activeImports(civ)) {
+    if (imp.cls === "medicine") out.diseaseSuppress = Math.max(out.diseaseSuppress, TRADE_RULES.medicineSuppress);
+    else if (imp.cls === "performance") out.production += TRADE_RULES.performanceProduction;
+    else if (imp.cls === "nuclear") out.nuclearImport = true;
+    else if (imp.cls === "vice") { out.viceHabit = true; out.compliance += TRADE_RULES.viceCompliance; }
+  }
+  const tb = civ.tradeBank;
+  if (tb && tb.mint) {
+    out.trust = mintTrust(civ);
+    out.inflation = Math.min(TRADE_RULES.inflationCap, (tb.mint.debased || 0) * TRADE_RULES.inflationPerDebase);
+  }
+  return out;
+}
+/* A mint's trust, read off its backing as it stands now:
+   the scarcer the element across the known worlds and
+   the deeper this banner holds it, the harder the coin.
+   A lost backing rings no trust at all. */
+function mintTrust(civ) {
+  const tb = civ && civ.tradeBank;
+  if (!tb || !tb.mint) return 0;
+  const good = tradeGoodsOf(civ).find(g => g.kind === "element" && g.id === tb.mint.elementId);
+  if (!good) return 0;
+  const holders = goodHolders(good).length;
+  let trust = 0.04 + (holders <= 1 ? 0.05 : holders === 2 ? 0.02 : 0) + Math.min(0.03, (good.depth || 0) / 400);
+  trust -= (tb.mint.debased || 0) * TRADE_RULES.debaseTrustLoss;
+  return Math.round(trust * 1000) / 1000;
+}
+function mintCurrency(civ, elementId) {
+  if (!civ || civ.extinct) return null;
+  const tb = tradeBankOf(civ);
+  if (tb.mint) return tb.mint;
+  const good = tradeGoodsOf(civ).find(g => g.kind === "element" && g.id === elementId);
+  if (!good) return null;
+  tb.mint = { elementId, elementName: good.name, mintedSettle: civ.settleCount, debased: 0 };
+  life.currenciesMinted++;
+  soundEvent("trade:mint", {});
+  drakeEvent(civ.name + " mints its currency on the " + good.name + " standard: every coin a promise the ground itself keeps.", true);
+  persistCivs();
+  return tb.mint;
+}
+function debaseCurrency(civ) {
+  if (!civ || civ.extinct) return null;
+  const tb = tradeBankOf(civ);
+  if (!tb.mint) return null;
+  tb.mint.debased = (tb.mint.debased || 0) + 1;
+  drakeEvent(civ.name + " mints beyond its " + tb.mint.elementName + " backing: the coins still ring, but thinner, and every market in reach hears it. Inflation takes its cut of the trade.", true);
+  persistCivs();
+  return tb.mint;
+}
+/* The Governor's hand on the mint: a Trade Web banner
+   holding an element strikes its standard unasked, the
+   scarcest backing first; a minted banner under pressure
+   (its people losing heart, or its energy in deficit)
+   may debase, on the seeded stream like every fate here. */
+function governorMint(civ) {
+  const tb = tradeBankOf(civ);
+  if (!tb.mint) {
+    if (!civ || civ.stage < 4) return;
+    const elems = tradeGoodsOf(civ).filter(g => g.kind === "element");
+    if (!elems.length) return;
+    elems.sort((a, b) => (goodHolders(a).length - goodHolders(b).length) || ((b.depth || 0) - (a.depth || 0)));
+    mintCurrency(civ, elems[0].id);
+    return;
+  }
+  const pressured = civ.compliance < 35 || (civ.lastEnergy && civ.lastEnergy.balance < 0);
+  if (pressured && drakeRng() < TRADE_RULES.debaseChance) debaseCurrency(civ);
+}
+/* The bank closes its books with the settlement: imports
+   spend their last settlement and their end is recorded;
+   goods whose source world left the banner are written
+   down as lost; a sole-source good held through the full
+   settlement earns the Monopolist its proof; and the
+   Governor tends the mint. */
+function settleTradeBank(civ) {
+  if (!civ || civ.extinct) return;
+  const tb = tradeBankOf(civ);
+  if (tb.imports.length) {
+    const still = [];
+    for (const imp of tb.imports) {
+      imp.settlementsLeft = (imp.settlementsLeft == null ? TRADE_RULES.importLifespan : imp.settlementsLeft) - 1;
+      if (imp.settlementsLeft <= 0)
+        drakeEvent("The imported " + imp.name + " runs out in " + civ.name + ": its term ends, and the need it answered returns.", false);
+      else still.push(imp);
+    }
+    tb.imports = still;
+  }
+  const held = new Set([civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId)));
+  const nowGoods = tradeGoodsOf(civ);
+  const nowKeys = new Set(nowGoods.map(g => g.key));
+  for (const key of Object.keys(tb.knownGoods)) {
+    const lost = tb.knownGoods[key];
+    if (!nowKeys.has(key) && !held.has(lost.planetId))
+      drakeEvent(civ.name + " loses the " + lost.name + " trade: " + worldName(lost.planetId) +
+        ", the world that sourced it, is no longer under its banner, and the bank strikes the good.", true);
+  }
+  tb.knownGoods = {};
+  tb.lastGoods = {};
+  for (const g of nowGoods) {
+    tb.knownGoods[g.key] = { name: g.name, planetId: g.planetId };
+    tb.lastGoods[g.key] = { name: g.name, planetId: g.planetId };
+  }
+  const sole = tradeGoodsOf(civ).some(g => goodHolders(g).length <= 1);
+  if (sole && tb.soleHeldLastSettle) awardBadge(civ, "monopolist");
+  tb.soleHeldLastSettle = sole;
+  governorMint(civ);
+  persistCivs();
+}
+/* The card's Trade Bank section: the same factored
+   numbers the settlement reads, in the bank's own words. */
+function tradeBankHTML(civ) {
+  if (!civ) return "";
+  const tb = tradeBankOf(civ);
+  const goods = tradeGoodsOf(civ);
+  const terms = tradeTerms(civ);
+  let h = "";
+  if (!goods.length) {
+    h += "<div class='ms'>The Trade Bank is empty: no catalogued element or compound stands on a world under this banner, and its yards raise nothing to sell.</div>";
+  } else {
+    let top = null, topVal = -1;
+    for (const g of goods) { const v = goodBaseValue(g) * goodRarity(g); if (v > topVal) { topVal = v; top = g; } }
+    h += "<div class='ms'>Trade Bank: <b>" + goods.length + " goods</b> - top export <b>" + escHTML(top.name) +
+      "</b>. Last settlement's goods income: <b>" + (tb.lastGoodsIncome || 0) + "</b>, its own line in the settlement beside the routes.</div>";
+    for (const g of goods) {
+      const holders = goodHolders(g).length;
+      h += "<div class='ms'>&#183; <b>" + escHTML(g.name) + "</b> - " + (GOOD_CLASS_LABELS[g.cls] || "trade good") + " of " + worldName(g.planetId) +
+        ", standing " + (g.depth || 0) + " deep; " +
+        (holders <= 1 ? "sole holder: it prices at monopoly" : "held by " + holders + " banners") + "</div>";
+    }
+  }
+  for (const imp of activeImports(civ)) {
+    h += "<div class='ms'>&#183; <b>Import: " + escHTML(imp.name) + "</b> - " + (GOOD_CLASS_LABELS[imp.cls] || "trade good") +
+      " from " + escHTML(imp.fromName || "abroad") + ", " + imp.settlementsLeft +
+      " settlement" + (imp.settlementsLeft === 1 ? "" : "s") + " left in its term.</div>";
+  }
+  if (terms.production) h += "<div class='ms'>&#183; The performance regimen runs: production +" + Math.round(terms.production * 100) + "% while the import lasts.</div>";
+  if (terms.diseaseSuppress) h += "<div class='ms'>&#183; Imported medicine holds the sickness down: disease pressure suppressed " + Math.round(terms.diseaseSuppress * 100) + "% while the import lasts.</div>";
+  if (terms.nuclearImport) h += "<div class='ms'>&#183; Imported nuclear fuel burns in its reactors at " + Math.round(TRADE_RULES.nuclearPartial * 100) + "% of a keystone holder's reference fire: bought fire, honestly less than owned fire.</div>";
+  if (terms.viceHabit) h += "<div class='ms'>&#183; The imported vice has taken hold: compliance " + terms.compliance + " a settlement and the underworld fed, while the habit lasts.</div>";
+  if (tb.mint) {
+    h += "<div class='ms'>&#183; <b>Currency: the " + escHTML(tb.mint.elementName) + " standard</b> (minted in settlement " + (tb.mint.mintedSettle || 0) +
+      "): trade trust " + (terms.trust >= 0 ? "+" : "") + (Math.round(terms.trust * 1000) / 10) + "% with every partner" +
+      (tb.mint.debased ? "; debased " + tb.mint.debased + " time" + (tb.mint.debased === 1 ? "" : "s") +
+        ", inflation -" + Math.round(terms.inflation * 100) + "% on its trade" : "") + ".</div>";
+  }
+  return h;
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports.BUILD_CATEGORIES = BUILD_CATEGORIES;
   module.exports.BUILD_RULES = BUILD_RULES;
@@ -43521,6 +44023,28 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.layoutColonyBlueprints = layoutColonyBlueprints;
   module.exports.planetMaterialAvailable = planetMaterialAvailable;
   module.exports.settleBlueprintLayouts = settleBlueprintLayouts;
+  module.exports.TRADE_RULES = TRADE_RULES;
+  module.exports.GOOD_CLASS_LABELS = GOOD_CLASS_LABELS;
+  module.exports.tradeBankOf = tradeBankOf;
+  module.exports.goodClassOf = goodClassOf;
+  module.exports.tradeGoodsOf = tradeGoodsOf;
+  module.exports.goodHolders = goodHolders;
+  module.exports.goodBaseValue = goodBaseValue;
+  module.exports.goodRarity = goodRarity;
+  module.exports.goodDemand = goodDemand;
+  module.exports.priceGood = priceGood;
+  module.exports.activeImports = activeImports;
+  module.exports.addImport = addImport;
+  module.exports.maybeDiffuse = maybeDiffuse;
+  module.exports.completeGoodsHaul = completeGoodsHaul;
+  module.exports.bankGoodsIncome = bankGoodsIncome;
+  module.exports.tradeTerms = tradeTerms;
+  module.exports.mintTrust = mintTrust;
+  module.exports.mintCurrency = mintCurrency;
+  module.exports.debaseCurrency = debaseCurrency;
+  module.exports.governorMint = governorMint;
+  module.exports.settleTradeBank = settleTradeBank;
+  module.exports.tradeBankHTML = tradeBankHTML;
   module.exports.renderBuildPanel = renderBuildPanel;
   module.exports.openBuildPanel = openBuildPanel;
   module.exports.drawBuildOverlay = drawBuildOverlay;
