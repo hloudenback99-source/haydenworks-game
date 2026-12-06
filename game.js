@@ -20218,6 +20218,17 @@ const CELL_RULES = {
   linkStep: 0.28,       // added link chance per effective Linker
   linkCap: 0.9,         // no build links more surely than this
   linkChainBoost: 0.85, // a chain member's daughter links at least this surely
+  // Kin recognition (v42): a cell knows its own family and
+  // will not hunt or bite its kin while it can still feed
+  // otherwise. Only a starving cell turns on its own: one
+  // whose energy debt has burned through this share of its
+  // storage buffer, the vacuole's deep reserve.
+  kinStarveFrac: 0.5,
+  // Link tearing (v42): a bite tears a link only when the
+  // chunk it rips away is at least this share of the
+  // defender's mass (and never under 2): a predator's real
+  // bite tears the worm, a nibble does not.
+  linkTearFrac: 0.3,
   // Mutation (v35): every division rolls on the seeded stream.
   mutateBase: 0.03,     // the bare chance a division mutates
   mutateToxinEach: 0.025, // added per toxin cloud within reach of the parent
@@ -20245,7 +20256,11 @@ function cellSeedState(seed) {
 function freshCellMeta(seed) {
   const sd = typeof seed === "number" ? seed : Math.floor(Math.random() * 1e9);
   return { evo: 0, evoProgress: 0, evolved: 0, respawnT: 0, seeded: false,
-           flowSeed: sd, rng: cellSeedState(sd), gustX: 0, gustY: 0, flavor: null, ambientT: 0 };
+           flowSeed: sd, rng: cellSeedState(sd), gustX: 0, gustY: 0, flavor: null, ambientT: 0,
+           // The pond census (v42): the medium keeps count of
+           // its own predation, so the rates the keeper reads
+           // are the rates the water actually ran.
+           census: { bites: 0, kinBites: 0, cellMass: 0, kinMass: 0, foodEaten: 0, bactEaten: 0 } };
 }
 /* The scene's seeded stream: FNV-seeded mulberry, the Drake
    system's algorithm, carried as state so a scene replays. */
@@ -20332,11 +20347,16 @@ function makeCell(x, y, opts) {
     const nx = x + Math.cos(a) * r, ny = y + Math.sin(a) * r;
     nodes.push({ x: nx, y: ny, px: nx, py: ny });
   }
-  return { id: "cell" + (cellSeq++) + "-" + cellRand().toFixed(6),
+  const cellId = "cell" + (cellSeq++) + "-" + cellRand().toFixed(6);
+  return { id: cellId,
     x, y, vx: 0, vy: 0, mass, r,
     energy: opts.energy != null ? opts.energy : 70, health: 100,
     org: opts.org || freshOrg(), hue: opts.hue != null ? opts.hue : 90 + cellRand() * 120,
     pattern: opts.pattern || "plain", lineage: opts.lineage || null,
+    // Kinship (v42): a founder's own id names its family;
+    // daughters are handed the stamp by divideCell, so a
+    // cell always knows its own blood.
+    kin: opts.kin || cellId,
     placements: opts.placements ? opts.placements.map(p => ({ id: p.id, ang: p.ang, rad: p.rad })) : null,
     bound: !!opts.bound, colony: 0, parentId: null, slot: 0,
     // Chains and disease (v35): links are the ids of the cells
@@ -20365,6 +20385,10 @@ function normalizeCell(c) {
   if (!c.org) c.org = freshOrg();
   for (const o of ORGANELLES) if (typeof c.org[o.id] !== "number") c.org[o.id] = 0;
   if (!Array.isArray(c.nodes) || !c.nodes.length) rebuildCellNodes(c);
+  // Kinship arrived in v42: an older save's cells carry no
+  // stamp, so each takes its Creator lineage's name if it
+  // has one, and founders its own family if it has none.
+  if (!c.kin) c.kin = c.lineage ? "lin:" + c.lineage : c.id;
   return c;
 }
 /* The cell the player's attention is on: the possessed cell
@@ -20520,8 +20544,23 @@ function gainCellMass(c, amt) {
 }
 function cellConsumeFood(c, f) {
   const st = cellStats(c);
+  if (cellMeta.census) cellMeta.census.foodEaten++;
   gainCellMass(c, f.value * 0.55 * st.eff);
   c.energy = Math.min(100, c.energy + (f.kind === "protein" ? 13 : 9) * st.eff);
+}
+/* Kin recognition (v42): two cells are kin when they carry
+   the same family stamp, the founder's id handed down
+   through every division since. A cell does not hunt its
+   kin, and does not bite them, while it can still feed
+   otherwise. Starvation is the one exception: a cell whose
+   energy debt has burned through half its storage buffer
+   is a cell eating its own reserves to live, and a cell in
+   that state may turn on its blood. Desperation, not diet. */
+function sameKin(a, b) {
+  return !!(a && b && a !== b && a.kin && a.kin === b.kin);
+}
+function cellStarving(c) {
+  return !!c && c.energy <= -cellStats(c).storage * CELL_RULES.kinStarveFrac;
 }
 /* The AI mind, such as it is: flee what can eat you and what
    can poison you; otherwise hunt or graze by the diet your
@@ -20551,20 +20590,31 @@ function thinkCell(c, dt, massOverride) {
     return { ax: (c.x - threat.x) / d * accel * 1.35, ay: (c.y - threat.y) / d * accel * 1.35 };
   }
   let target = null, bestD = CELL_RULES.senseR;
-  if (st.diet !== "herbivore") {
+  const huntCells = () => {
     for (const o of cells) {
       if (o === c || o.bound || sameChain(c, o)) continue;
+      // Kin are not prey (v42): a cell does not hunt its
+      // own blood while it can still feed otherwise.
+      if (sameKin(c, o) && !cellStarving(c)) continue;
       const d = Math.hypot(o.x - c.x, o.y - c.y);
       if (d < bestD && (myMass >= o.mass * CELL_RULES.biteRatio || (st.bite > 2.2 && myMass >= o.mass / CELL_RULES.jawRatio))) { target = o; bestD = d; }
     }
-  }
-  if (!target) {
+  };
+  const huntFood = () => {
     for (const f of cellFood) {
       if (st.diet === "carnivore" && f.kind === "plant") continue;
       const d = Math.hypot(f.x - c.x, f.y - c.y);
       if (d < bestD) { target = f; bestD = d; }
     }
-  }
+  };
+  // The order of the hunt is the diet's character (v42): a
+  // carnivore hunts cells first, as it always has; an
+  // omnivore grazes first and turns to cells only when no
+  // food is in reach, because a meal that does not bite
+  // back is the better trade; an herbivore never hunts.
+  if (st.diet === "carnivore") { huntCells(); if (!target) huntFood(); }
+  else if (st.diet === "omnivore") { huntFood(); if (!target) huntCells(); }
+  else huntFood();
   if (target) {
     const d = Math.max(4, Math.hypot(target.x - c.x, target.y - c.y));
     return { ax: (target.x - c.x) / d * accel, ay: (target.y - c.y) / d * accel };
@@ -20575,6 +20625,10 @@ function thinkCell(c, dt, massOverride) {
 }
 function cellBite(att, def) {
   if (att.biteCool > 0 || def.bound || sameChain(att, def)) return 0;
+  // Kin recognition (v42): blood is not food. A cell may
+  // bite its kin only when it is starving, and the pair
+  // pass honors the same law the thinker hunts by.
+  if (sameKin(att, def) && !cellStarving(att)) return 0;
   const st = cellStats(att), dst = cellStats(def);
   if (st.diet === "herbivore" && !(att.org.jaw > 0)) return 0;
   // A chain bites with its whole body behind the teeth (v35):
@@ -20586,6 +20640,12 @@ function cellBite(att, def) {
   if (!engulf && !jawBite) return 0;
   const chunk = Math.min(st.bite * (engulf ? 1 : 0.55), Math.max(0, def.mass - CELL_RULES.minMass * 0.5));
   if (chunk <= 0) return 0;
+  // The pond census (v42) counts the bite that landed.
+  if (cellMeta.census) {
+    cellMeta.census.bites++;
+    if (sameKin(att, def)) { cellMeta.census.kinBites++; cellMeta.census.kinMass += chunk; }
+    else cellMeta.census.cellMass += chunk;
+  }
   def.mass -= chunk;
   def.r = cellRadius(def.mass);
   def.health -= chunk * 1.4 * (1 - dst.resist);
@@ -20593,10 +20653,13 @@ function cellBite(att, def) {
   gainCellMass(att, chunk * 0.7);
   att.energy = Math.min(100, att.energy + chunk * 0.9 * st.eff);
   if (dst.spike > 0) att.health -= dst.spike * chunk * 0.35 * (1 - st.resist);
-  // A real bite at a chained cell tears the worm (v35): the
-  // link to its farthest neighbor gives, and the two pieces
-  // swim on as organisms of their own.
-  if (chunk >= 2 && def.links && def.links.length) severFarthestLink(def);
+  // A real bite at a chained cell tears the worm (v35),
+  // but the tear has a measure now (v42): the chunk must
+  // be a genuine rip, at least linkTearFrac of the
+  // defender's whole mass. A nibble at a member, the kind
+  // a shed daughter or a passing juvenile lands, leaves
+  // the body whole; a predator's mouthful still tears it.
+  if (chunk >= Math.max(2, def.mass * CELL_RULES.linkTearFrac) && def.links && def.links.length) severFarthestLink(def);
   return chunk;
 }
 /* Placements follow the counts each daughter receives: the
@@ -20650,7 +20713,7 @@ function divideCell(c) {
   }
   const d = makeCell(dx, dy,
     { mass: half, org: orgB, hue: c.hue, energy: c.energy * 0.8,
-      pattern: c.pattern, lineage: c.lineage, placements: split.b });
+      pattern: c.pattern, lineage: c.lineage, kin: c.kin, placements: split.b });
   d.divideCool = 240;
   cells.push(d);
   // Linkage (v35): the Linker's daughters may stay bound.
@@ -21017,7 +21080,7 @@ function bindDaughters(c) {
   c.divideCool = 200;
   for (let k = 0; k < 2; k++) {
     const d = spawnCell(c.x + (cellRand() - 0.5) * c.r, c.y + (cellRand() - 0.5) * c.r,
-      { mass: 6, org: freshOrg(), hue: c.hue, bound: true });
+      { mass: 6, org: freshOrg(), hue: c.hue, kin: c.kin, bound: true });
     if (d) { d.parentId = c.id; d.slot = (c.colony - 2) + k; }
   }
   rebuildCellNodes(c);
@@ -21136,6 +21199,7 @@ function stepOneCell(c, dt) {
     const d = Math.hypot(b.x - c.x, b.y - c.y);
     if (d < c.r + 3) {
       cellBacteria.splice(cellBacteria.indexOf(b), 1);
+      if (cellMeta.census) cellMeta.census.bactEaten++;
       gainCellMass(c, b.mass * 0.5);
       if (b.trait === "toxic") { c.sick = CELL_RULES.sickSteps; c.energy = Math.max(-st.storage, c.energy - 6); }
       else c.energy = Math.min(100, c.energy + 5 * st.eff);
@@ -25714,7 +25778,7 @@ if (typeof module !== "undefined" && module.exports) {
     freshOrg, makeCell, spawnCell, playerCell, cellStats, cellDiet, cellOrgTotal, cellRadius,
     spawnCellFood, spawnCellToxin, seedCellPond, seedStoryPool, resetCellForTest,
     stepCellBody, solveCellMembrane, stepOneCell, stepCellular, steerPlayerCell,
-    gainCellMass, cellConsumeFood, cellBite, divideCell, bindDaughters, killCell, gustCellular,
+    gainCellMass, cellConsumeFood, cellBite, sameKin, cellStarving, divideCell, bindDaughters, killCell, gustCellular,
     cellLinkStrength, chainLinkChance, linkCells, severLink, severFarthestLink, cellChains, refreshChainAnnotations,
     rollCellMutation, spawnBacterium, spawnVirus, infectCell, lyseCell, stepBacteria, stepViruses, stepChains, shedBacterialFood,
     BACT_TRAITS, normalizeCell,
@@ -32655,7 +32719,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.40.0-lens1",
+    version: "1.41.0-cell1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
