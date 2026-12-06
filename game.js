@@ -358,7 +358,7 @@ const MACRO_RULES = {
   waterMergeMaxVol: 6,     // a pool holds at most this many drops
   waterMergeSpeed: 2.2,    // water merges only below this relative speed
   splashSpeed: 7.5,        // a pool breaks apart above this impact speed
-  duneSettleTime: 30,      // resting time before loose sand locks into a dune
+  duneSettleTime: 18,      // resting time before loose sand locks into a dune (v40: locks faster so formed piles stay formed)
   duneMinCluster: 6,       // grains that count as one formed dune
   duneBreakSpeed: 2.6,     // LOW impact that frees dune grains (dunes crumble easily)
   duneSlopeRatio: 0.8,     // steeper than this, a perched dune grain avalanches
@@ -575,9 +575,107 @@ function updateMatterClusters(list) {
     }
     refreshMatterState(b);
   }
+  // The granular pile graph (v40): for settling, what matters
+  // is the whole contiguous pile, across the sand, dune, soil
+  // and snow families. Family flood fills fragment one pile
+  // into sub-threshold pieces (a dune-formed grain leaves the
+  // sand family; a grain whose family neighbors all changed
+  // family sits alone), and those pieces could never settle
+  // however long they rested. Piles are computed once here,
+  // by plain proximity, and the settle decision reads them.
+  const pileMassOf = new Map();
+  const pileSlopeOf = new Map();
+  {
+    const grains = src.filter(b => macroBodyVolume(b) <= 1 &&
+      ["sand", "dune", "soil", "snow"].includes(matterClusterGroup(b)));
+    const seen = new Set();
+    for (const s of grains) {
+      if (seen.has(s)) continue;
+      const members = [], stack = [s]; seen.add(s);
+      while (stack.length) {
+        const cur = stack.pop(); members.push(cur);
+        for (const o of grains) {
+          if (seen.has(o)) continue;
+          if (Math.hypot(wrappedBodyDx(cur, o), o.y - cur.y) <= cur.r + o.r + 6) { seen.add(o); stack.push(o); }
+        }
+      }
+      let mass = 0; for (const m of members) mass += m.mass || 1;
+      for (const m of members) pileMassOf.set(m, mass);
+      // The pile envelope slope at each member (v40): how
+      // steeply the pile's own surface falls away from the
+      // member over a two-to-three grain baseline. Only a
+      // pile tall enough to have a face is judged by it: a
+      // two-grain stack is held by its pockets, not by face
+      // equilibrium, and its sides always read steep.
+      let topY = Infinity, botY = -Infinity;
+      for (const m of members) { if (m.y < topY) topY = m.y; if (m.y > botY) botY = m.y; }
+      for (const m of members) m.pileSlope = 0;
+      if (botY - topY > 30) {
+        for (const m of members) {
+          let slope = 0, slopeDir = 0;
+          for (const side of [-1, 1]) {
+            for (const band of [[14, 23], [23, 34]]) {
+              let best = null;
+              for (const o of members) {
+                if (o === m) continue;
+                const along = wrappedBodyDx(m, o) * side;
+                if (along < band[0] || along > band[1]) continue;
+                if (!best || o.y < best.y) best = o;
+              }
+              if (best && best.y > m.y) {
+                const s2 = (best.y - m.y) / Math.abs(wrappedBodyDx(m, best));
+                if (s2 > slope) { slope = s2; slopeDir = side; }
+              }
+            }
+          }
+          pileSlopeOf.set(m, slope);
+          m.pileSlope = slope; m.pileDir = slopeDir;
+        }
+      }
+      // The whole-pile edge read (v40): a jumbled tower reads
+      // shallow at every local face (each grain sits in a
+      // pocket) while the pile as a whole stands far past
+      // repose. For SURFACE members (nothing resting above
+      // them), the slope from the member to the pile's own
+      // edge member on each side is the pile's true face
+      // angle, and it is what the avalanche and the settle
+      // gate answer to when it reads pathological.
+      for (const m of members) {
+        let surf = true;
+        for (const o of members) {
+          if (o === m) continue;
+          if (Math.abs(wrappedBodyDx(m, o)) <= m.r + 2 && o.y < m.y - 3) { surf = false; break; }
+        }
+        m.pileSurface = surf;
+        let es = 0, edir = 0;
+        if (surf) {
+          for (const side of [-1, 1]) {
+            let edge = null, edgeAlong = 0;
+            for (const o of members) {
+              if (o === m) continue;
+              const along = wrappedBodyDx(m, o) * side;
+              if (along > 8 && o.y >= m.y - 4 && along > edgeAlong) { edge = o; edgeAlong = along; }
+            }
+            if (edge && edge.y > m.y) {
+              const s2 = (edge.y - m.y) / edgeAlong;
+              if (s2 > es) { es = s2; edir = side; }
+            }
+          }
+        }
+        m.pileEdgeSlope = es; m.pileEdgeDir = edir;
+      }
+    }
+  }
+  const pileSettles = (group, members) => {
+    if (group !== "sand" && group !== "dune" && group !== "soil" && group !== "snow") return null;
+    const pm = pileMassOf.get(members[0]);
+    if (pm === undefined) return null;
+    return pm >= settleThresholdFor(matterStateFor(members[0]).state);
+  };
   for (const group of ["water", "dune", "sand", "soil", "snow", "ice"]) {
     for (const c of floodFillClusters(src, group)) {
-      if (c.count < 2 && group !== "soil") continue;
+      const ps = pileSettles(group, c.members);
+      if (c.count < 2 && group !== "soil" && !ps) continue;
       // Weight and settling (addition 2): the cluster weighs
       // the sum of its members; past its state's threshold it
       // settles. A settled cluster STAYS settled until something
@@ -585,11 +683,59 @@ function updateMatterClusters(list) {
       // terrain edit), so the flag is only ever SET here, never
       // cleared by a quiet recount.
       const cm = clusterMassOf(c.members);
-      const settles = c.count >= 2 && clusterSettles(c.members);
+      const settles = ps !== null ? ps : (c.count >= 2 && clusterSettles(c.members));
       for (const m of c.members) {
         if (macroBodyVolume(m) > 1) continue;
         m.clusterId = c.id; m.clusterSize = c.count; m.clusterMass = cm;
-        if (settles) m.settled = true;
+        if (settles) {
+          // Settle is earned by rest (v40): a member joins the
+          // settle only after resting slow and supported for
+          // the settle clock. Before this, cluster mass alone
+          // settled every member the moment the pile was heavy
+          // enough, including a grain that had landed a frame
+          // earlier, so a poured pile froze mid-pour into a
+          // standing tower instead of coning at its repose
+          // while its grains could still move.
+          // Resting grains jitter under the pair solver, so
+          // the clock forgives brief motion: it climbs while
+          // the member is slow and supported and decays when
+          // it is genuinely on the move. A rolling face grain
+          // stays loose; a buried one locks. A dune-formed
+          // grain also counts as resting (v40): the dune lock
+          // already holds its position, and its velocity
+          // micro-bounces on the hard base it sits on.
+          // The clock does not run on a steep face (v40): a
+          // grain on a pile face steeper than its repose is
+          // still on its way down, however slow it looks this
+          // step, so a landing tower cannot lock before it
+          // cones. The face is read from the pile envelope
+          // (pileSlopeOf), not from any single contact: local
+          // supports read steep on legal faces and shallow
+          // in jumbled ones.
+          // A pocketed grain also counts as resting (v40): a
+          // grain sitting on locked ground (a settled or
+          // dune-formed body directly below) that displaces
+          // less than a pixel a step is at rest in its pocket,
+          // even though its velocity micro-bounces.
+          const reposeTan = Math.tan((matterStateFor(m).reposeAngle || 30) * Math.PI / 180);
+          const onSteepFace = (pileSlopeOf.get(m) || 0) > reposeTan ||
+            (m.pileSurface && (m.pileEdgeSlope || 0) > reposeTan * 1.15);
+          const slow = Math.hypot(m.vx, m.vy) < 1.0 || m.form === "dune";
+          let pocketed = false;
+          if (!slow && (m.supported || m.contactSupport)) {
+            const dispStep = m._lx === undefined ? 99 : Math.hypot(m.x - m._lx, m.y - m._ly);
+            if (dispStep < 1) {
+              for (const o of bodies) {
+                if (o === m || !(o.settled || o.form === "dune")) continue;
+                if (Math.abs(wrappedBodyDx(m, o)) <= m.r && o.y > m.y && o.y - m.y <= m.r + o.r + 2) { pocketed = true; break; }
+              }
+            }
+          }
+          m._lx = m.x; m._ly = m.y;
+          if (!onSteepFace && (m.supported || m.contactSupport) && (slow || pocketed)) m.settleT = (m.settleT || 0) + 1;
+          else m.settleT = Math.max(0, (m.settleT || 0) - 1);
+          if (m.settleT >= SETTLE_RULES.restTime) m.settled = true;
+        }
         // Surface tension (addition 3): small liquid clusters bead.
         m.beaded = group === "water" && c.count < FLUID_RULES.beadMax;
         if (group === "water") {
@@ -673,7 +819,11 @@ const SETTLE_RULES = {
   breakBase: 6,        // impact that can break a settle...
   breakPerMass: 0.12,  // ...scaled up by the cluster's own weight
   erodeTime: 240,      // sustained water contact that washes a settle loose
-  rainErodeTime: 600   // weather erosion is slower than flowing contact
+  rainErodeTime: 600,  // weather erosion is slower than flowing contact
+  restTime: 40         // steps of slow, supported rest a member
+                       // must earn before the cluster settle
+                       // takes it (v40: mass alone froze poured
+                       // piles mid-pour into standing towers)
 };
 function clusterMassOf(members) {
   return (members || []).reduce((s, m) => s + (m.mass || 1) * macroBodyVolume(m), 0);
@@ -697,8 +847,8 @@ function setClusterSettled(members, on) {
 /* Break a body's settle (and its cluster's) if it is settled. */
 function breakSettle(b) {
   if (!b || !b.settled) return false;
-  if (b.clusterId) for (const m of bodies) if (m.clusterId === b.clusterId) { m.settled = false; m.erodeT = 0; }
-  b.settled = false; b.erodeT = 0;
+  if (b.clusterId) for (const m of bodies) if (m.clusterId === b.clusterId) { m.settled = false; m.erodeT = 0; m.settleT = 0; m.restX = undefined; m.restY = undefined; }
+  b.settled = false; b.erodeT = 0; b.settleT = 0; b.restX = undefined; b.restY = undefined;
   return true;
 }
 /* The impulse law, kept pure so it can be tested without a
@@ -737,14 +887,26 @@ function computePressures(list) {
   for (const b of src) b.pressure = 0;
   // Top-down accumulation (y grows downward, so the list is
   // sorted top first): each body hands its load to the bodies
-  // directly beneath it.
+  // directly beneath it. The load is SHARED among the
+  // recipients, never duplicated per branch (v40): the old
+  // hand-down gave the full load to every body below, so in a
+  // dense stack the path count compounded geometrically and a
+  // seven-layer pool read pressures in the thousands, which
+  // the SPH depth term then turned into an explosion. Shared,
+  // a body's pressure reads as the weight of the column above
+  // it, and a hard cap stands behind the sharing as a guard.
+  const PRESSURE_CAP = 400;
+  const below = (b, o) => {
+    if (o === b || o.y <= b.y) return false;
+    const dx = Math.abs(wrappedBodyDx(b, o)), dy = o.y - b.y;
+    return dx <= (b.r + o.r) * 0.75 && dy <= b.r + o.r + 3;
+  };
   for (const b of src) {
-    const load = (b.mass || 1) * macroBodyVolume(b) + (b.pressure || 0) * 0.6;
-    for (const o of src) {
-      if (o === b || o.y <= b.y) continue;
-      const dx = Math.abs(wrappedBodyDx(b, o)), dy = o.y - b.y;
-      if (dx <= (b.r + o.r) * 0.75 && dy <= b.r + o.r + 3) o.pressure = (o.pressure || 0) + load;
-    }
+    let k = 0;
+    for (const o of src) if (below(b, o)) k++;
+    if (!k) continue;
+    const share = ((b.mass || 1) * macroBodyVolume(b) + (b.pressure || 0) * 0.6) / k;
+    for (const o of src) if (below(b, o)) o.pressure = Math.min(PRESSURE_CAP, (o.pressure || 0) + share);
   }
   return src;
 }
@@ -2140,7 +2302,7 @@ function evalAtomStability(dt) {
    or fused rock counts as the bodies it holds, so merging two drops
    never makes the goal harder mid-play. */
 function evalWorldGoal(dt) {
-  const floorY = H - 6;
+  const floorY = macroDatumY();
   const stack = computeStackHeight(bodies, floorY);
   const weighted = macroWeightedCount(bodies);
   storyWorldInfo = { bodies: weighted, stack };
@@ -2314,7 +2476,7 @@ const OPENING_SCENES = {
   },
   macro() {
     bodies = [];
-    const cx = macroWorldW() / 2, floorY = H - 6;
+    const cx = macroWorldW() / 2, floorY = macroDatumY();
     for (let row = 0; row < 4; row++) for (let colI = -2; colI <= 2; colI++) {
       const mat = (row + colI) % 2 ? "wood" : "ice";
       const t = MATERIALS[mat];
@@ -2339,15 +2501,29 @@ function seedOpeningScene(v) {
 /* ---------- Shared physics helpers ---------- */
 /* Impulse + positional separation for two round entities.
    Returns the closing speed if an impulse was applied, else 0. */
-function bouncePair(p, q, rest) {
+function bouncePair(p, q, rest, sepScale) {
   const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 0.01;
   const nx = dx / d, ny = dy / d, rel = (p.vx - q.vx) * nx + (p.vy - q.vy) * ny;
   if (rel <= 0) return 0;
   const imp = rel * rest, tm = p.mass + q.mass;
   p.vx -= nx * imp * (2 * q.mass / tm); p.vy -= ny * imp * (2 * q.mass / tm);
   q.vx += nx * imp * (2 * p.mass / tm); q.vy += ny * imp * (2 * p.mass / tm);
-  const sep = (p.r + q.r - d) / 2 + 0.1;
-  if (sep > 0) { p.x -= nx * sep; p.y -= ny * sep; q.x += nx * sep; q.y += ny * sep; }
+  // The separation overshoot (+0.1) is a perpetual push: two
+  // resting grains are shoved apart by it every step forever.
+  // Callers pass a separation scale for pairs that are at
+  // rest inside one granular cluster (v40), where that push
+  // was the ratchet that walked a poured pile flat.
+  const sep = ((p.r + q.r - d) / 2 + 0.1) * (sepScale === undefined ? 1 : sepScale);
+  if (sep > 0) {
+    // A settled body is locked ground (v40): separation never
+    // shoves it, or a pile's settled core creeps outward a
+    // fraction per contact under its own loose surface layer.
+    // The free partner takes the whole correction instead.
+    // Other views never set the flag, so they see the old split.
+    if (p.settled && !q.settled) { q.x += nx * sep * 2; q.y += ny * sep * 2; }
+    else if (q.settled && !p.settled) { p.x -= nx * sep * 2; p.y -= ny * sep * 2; }
+    else if (!p.settled && !q.settled) { p.x -= nx * sep; p.y -= ny * sep; q.x += nx * sep; q.y += ny * sep; }
+  }
   return rel;
 }
 /* Ambient achievement checks shared by all three views. */
@@ -2911,7 +3087,7 @@ function freeDuneGrain(b) {
 }
 function stepMacro(dt) {
   const G = parseFloat(ui.gravity.value), temp = parseFloat(ui.temp.value), ts = parseFloat(ui.timescale.value);
-  const floorY = H - 6, grav = G * 0.16;
+  const floorY = macroDatumY(), grav = G * 0.16;
   stepBuoyancy(dt);   // fluid lift reads last pass's clusters (addition 3)
   for (const b of bodies) { b.supported = false; if (b.clumpCool > 0) b.clumpCool -= dt; if (b.mergeCool > 0) b.mergeCool -= dt; }
   for (const b of [...bodies]) {
@@ -2989,9 +3165,26 @@ function stepMacro(dt) {
     // is. Water is slipperier: a pool creeps on a much gentler
     // slope and settles where the ground bottoms out (slope zero
     // at a basin). Dune grains are locked piles and never creep.
-    if (b.supported && G > 0 && b.form !== "dune" && !b.settled) {
+    if ((b.supported || b.contactSupport) && G > 0 && b.form !== "dune" && !b.settled) {
       const sl = groundSlope(b.x), mstate = matterStateFor(b);
       if (mstate.state === "liquid") {
+        // A liquid body pocketed on two or more supports does
+        // not keep the fall speed gravity hands it each step
+        // (v40): its weight is carried positionally by the pair
+        // solver, so the stored velocity is bled off here.
+        // Without the bleed, a stacked pool's upper drops
+        // accumulate fall speed step over step, and any
+        // momentum coupling (spring, sph, pair sharing) pumps
+        // it sideways until the pool walks out of its basin.
+        // A drop balanced on a single support with open
+        // sides keeps its fall speed on purpose: a one-wide
+        // tower of water is a balance act, and its stored
+        // speed is what brings it down. The counts here are
+        // last step's pair counts.
+        if ((b._supN || 0) >= 2 || (b._sideN || 0) >= 2) {
+          const restDamp = Math.max(0.1, dt);
+          b.vy *= Math.pow(0.25, restDamp); b.vx *= Math.pow(0.8, restDamp);
+        }
         // Liquids answer even a gentle slope, but viscosity is
         // the brake: water runs, mud only oozes (v16).
         if (Math.abs(sl) > TERRAIN_RULES.poolCreepSlope) b.x += sl * matterFlowSpeed(b) * dt;
@@ -3002,7 +3195,39 @@ function stepMacro(dt) {
         // pins the buried grains (addition 2): the creep is
         // scaled by the grain's mobility under its load.
         const reposeSlope = Math.tan((mstate.reposeAngle || 30) * Math.PI / 180);
-        if (Math.abs(sl) > reposeSlope) b.x += sl * Math.min(1.1, (Math.abs(sl) - reposeSlope) * 2 + 0.3) * dt * bodyMobility(b);
+        if (b.supported && Math.abs(sl) > reposeSlope) b.x += sl * Math.min(1.1, (Math.abs(sl) - reposeSlope) * 2 + 0.3) * dt * bodyMobility(b);
+        // Pile faces (v40): support registers through body
+        // contact too, not only through the floor. A grain
+        // resting on other grains answers to the local face it
+        // lies on, measured from its supporting contacts in the
+        // reaction pass: a face steeper than repose avalanches
+        // grain by grain down the face; a face at or under
+        // repose grips and holds still, which is what lets a
+        // formed pile keep the shape the avalanche gives it.
+        if (b.contactSupport) {
+          let fs = b.faceFarSlope !== undefined && b.faceFarSlope !== 0 ? b.faceFarSlope : (b.faceSlope || 0);
+          let fd = b.faceFarSlope !== undefined && b.faceFarSlope !== 0 ? b.faceFarDir : b.faceDir;
+          // Whole-pile edge read (v40): a surface grain on a
+          // pile whose overall face stands far past repose
+          // avalanches even when its local contacts all read
+          // shallow pockets (the jumbled-tower case).
+          if (b.pileSurface && (b.pileEdgeSlope || 0) > fs && b.pileEdgeSlope > reposeSlope * 1.15) {
+            fs = b.pileEdgeSlope; fd = b.pileEdgeDir || fd;
+          }
+          // The rule fires at the coded repose itself (v40):
+          // the longest-baseline support line tracks the face
+          // closely enough that no scaling is wanted; scaled
+          // thresholds measurably flattened or steepened the
+          // resting pile past the coded angle in both
+          // directions during this build's calibration.
+          const faceRepose = reposeSlope;
+          if (fs > faceRepose) {
+            b.x += (fd || 1) * Math.min(2.2, (fs - faceRepose) * 4 + 0.3) * dt * bodyMobility(b);
+          } else {
+            const grip = Math.pow(0.35, Math.max(0.1, dt));
+            b.vx *= grip; b.vy *= grip;
+          }
+        }
       } else if (Math.abs(sl) > TERRAIN_RULES.slideSlope * (frictionBetween(b, "rock", "static") / 0.585)) {
         // Solids slide by their friction against the ground
         // (addition 3): ice goes early and far, rubber holds.
@@ -3035,6 +3260,9 @@ function stepMacro(dt) {
     }
   }
   // Pair collisions, two relaxation passes so stacks settle and pile.
+  // The movement phase has read last step's body-support flags;
+  // clear them now so the reaction pass records a fresh set.
+  for (const b of bodies) { b.contactSupport = false; b.faceSlope = 0; b.faceFarSlope = 0; b.faceFarDx = 0; b._supN = 0; b._sideN = 0; }
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < bodies.length; i++) {
       for (let j = i + 1; j < bodies.length; j++) {
@@ -3060,9 +3288,90 @@ function stepMacro(dt) {
         const linkedWater = a.mat === "water" && b.mat === "water" &&
           macroBodyVolume(a) <= 1 && macroBodyVolume(b) <= 1;
         const rest = Math.min(a.rest, b.rest);
-        const closing = linkedWater ? 0 : bouncePair(a, b, rest);
-        // Tangential friction so piles grip instead of skating.
         const nx = dx / (d || 1), ny = dy / (d || 1);
+        let closing = 0;
+        if (linkedWater) {
+          // Positional support (v40): linked water still takes
+          // no bounce and no friction, but it now holds its own
+          // weight. Overlapping drops are eased apart toward a
+          // supported spacing (most of the drop's diameter, so
+          // the superimpose character survives) with position
+          // only and no restitution: a drop can rest ON another
+          // drop, which is what lets a pool stack into a body
+          // with depth instead of collapsing to a monolayer.
+          const target = (a.r + b.r) * 0.78;
+          // Support counting (v40): a drop counts the drops
+          // resting meaningfully below it in this pair, and
+          // the drops standing beside it. One contact below
+          // is a balance point, not a foundation.
+          if (pass === 0 && d < target) {
+            if (dy > 3) a._supN = (a._supN || 0) + 1;
+            else if (dy < -3) b._supN = (b._supN || 0) + 1;
+          }
+          if (pass === 0 && d < target + 4 && Math.abs(dy) <= 4) {
+            a._sideN = (a._sideN || 0) + 1; b._sideN = (b._sideN || 0) + 1;
+          }
+          // Closing speed along the pair axis, read before
+          // any correction: it separates resting contact from
+          // impact for both rules below.
+          const relN = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+          if (d < target) {
+            const push = Math.min((target - d) * 0.5, 3), tmw = a.mass + b.mass;
+            // The correction carries the pair's weight along the
+            // vertical but slips sideways (v40): water holds a
+            // drop UP without jamming it in place, so a film on
+            // a slope can still drain grain by grain into the
+            // pool below instead of freezing as a sheet.
+            const slip = 0.35;
+            // Single-support weakening (v40, pass 1, once the
+            // counts are complete): a drop balanced on exactly
+            // one drop below gets only part of its lift, so it
+            // sinks and slips off instead of spearing upward
+            // in a one-wide tower no real liquid could hold.
+            // A drop pocketed on two or more is fully held,
+            // which is the ordinary case inside a pool.
+            const weakA = pass === 1 && dy > 3 && (a._supN || 0) <= 1 ? 0.4 : 1;
+            const weakB = pass === 1 && dy < -3 && (b._supN || 0) <= 1 ? 0.4 : 1;
+            a.x -= nx * push * slip * weakA * (2 * b.mass / tmw); a.y -= ny * push * weakA * (2 * b.mass / tmw);
+            b.x += nx * push * slip * weakB * (2 * a.mass / tmw); b.y += ny * push * weakB * (2 * a.mass / tmw);
+          }
+          // Momentum sharing (v40): a closing pair equalizes
+          // its along-axis velocity, perfectly inelastically.
+          // Position alone cannot carry a wave through linked
+          // water; shared momentum can, and it is also what a
+          // landing drop hands to the pool it lands in. At rest
+          // the shared velocities are zero, so a settled pool
+          // never feels it. A pair closing faster than the
+          // share gate does not share at all: two drops flying
+          // at each other pass through the meeting the way the
+          // superimpose physics always let them, instead of
+          // stopping dead on each other and linking.
+          if (relN < 0 && relN > -8) {
+            const share = -relN * 0.5, tmv = a.mass + b.mass;
+            a.vx -= nx * share * (2 * b.mass / tmv); a.vy -= ny * share * (2 * b.mass / tmv);
+            b.vx += nx * share * (2 * a.mass / tmv); b.vy += ny * share * (2 * a.mass / tmv);
+          }
+          // Water that just slammed together does not link
+          // this moment (v40, the linkedWater form of the
+          // merge-cooldown rule below): the pair loop's own
+          // closing speed is zero for linked water by design,
+          // so the cooldown reads the along-axis closing speed
+          // instead. Merging is for drops that meet gently.
+          if (relN < -MACRO_RULES.waterMergeSpeed) { a.mergeCool = 12; b.mergeCool = 12; }
+        } else {
+          // Resting granular pairs inside one cluster separate
+          // gently (v40): the full separation overshoot, applied
+          // every step to grains that are not moving, ratchets
+          // a poured pile outward long after it should have
+          // locked at its repose. Pairs under way, pairs across
+          // clusters, and pairs carrying a rock keep the full
+          // separation, so piles still bear loads.
+          const restPair = a.clusterId && a.clusterId === b.clusterId &&
+            matterStateFor(a).state === "granular" && matterStateFor(b).state === "granular" &&
+            Math.hypot(a.vx, a.vy) < 1 && Math.hypot(b.vx, b.vy) < 1;
+          closing = bouncePair(a, b, rest, restPair ? 0.25 : 1);
+        }
+        // Tangential friction so piles grip instead of skating.
         const tx = -ny, ty = nx, relT = (b.vx - a.vx) * tx + (b.vy - a.vy) * ty;
         // Pair friction (addition 3): the tangential grip is the
         // PAIR's kinetic coefficient, not the weaker body's own.
@@ -3087,7 +3396,13 @@ function stepMacro(dt) {
         }
         if (pass === 0 && closing > 0) {
           // Macro Combine impact events, applied in the reaction pass.
-          if (closing > MACRO_RULES.duneBreakSpeed) { freeDuneGrain(a); freeDuneGrain(b); }
+          // A pile's own grains landing on the pile are the pile
+          // settling itself, not an attack on it (v40): impacts
+          // between members of one cluster never free dune grains
+          // and never break the cluster's settle. Foreign impacts
+          // still do both, exactly as before.
+          const sameCluster = !!a.clusterId && a.clusterId === b.clusterId;
+          if (!sameCluster && closing > MACRO_RULES.duneBreakSpeed) { freeDuneGrain(a); freeDuneGrain(b); }
           if (closing > MACRO_RULES.wetBreakSpeed) {
             if (a.form === "wet") { a.clumped = false; a.clumpCool = 40; }
             if (b.form === "wet") { b.clumped = false; b.clumpCool = 40; }
@@ -3095,8 +3410,8 @@ function stepMacro(dt) {
           if (planSplash(a, closing)) a._splash = Math.max(a._splash, closing);
           if (planSplash(b, closing)) b._splash = Math.max(b._splash, closing);
           // A hard pair impact breaks settles too (addition 2).
-          if (closing > SETTLE_RULES.breakBase + (a.clusterMass || 0) * SETTLE_RULES.breakPerMass) breakSettle(a);
-          if (closing > SETTLE_RULES.breakBase + (b.clusterMass || 0) * SETTLE_RULES.breakPerMass) breakSettle(b);
+          if (!sameCluster && closing > SETTLE_RULES.breakBase + (a.clusterMass || 0) * SETTLE_RULES.breakPerMass) breakSettle(a);
+          if (!sameCluster && closing > SETTLE_RULES.breakBase + (b.clusterMass || 0) * SETTLE_RULES.breakPerMass) breakSettle(b);
           if (planFracture(a, closing)) a._fracture = Math.max(a._fracture, closing);
           if (planFracture(b, closing)) b._fracture = Math.max(b._fracture, closing);
           if (!pendingFuse && planRockFuse(a, b, closing)) pendingFuse = [a, b];
@@ -3284,6 +3599,36 @@ function macroReactions(dt, temp, floorY) {
       const d = Math.hypot(b.x - a.x, b.y - a.y);
       if (d > a.r + b.r + 2.5) continue;
       if (b.y > a.y + 2) a.supported = true; else if (a.y > b.y + 2) b.supported = true;
+      // Body support (v40): a body resting on a settled body, a
+      // floor-supported body, a body-supported body, or a member
+      // of its own cluster counts as supported for the creep and
+      // repose rules, and a granular upper body records the
+      // steepest face it lies on. The movement phase reads these
+      // flags on the next step; stepMacro clears them after the
+      // read, before the pair loop, so they never go stale.
+      {
+        const upper = b.y > a.y + 2 ? a : (a.y > b.y + 2 ? b : null);
+        const lower = upper === a ? b : (upper === b ? a : null);
+        if (upper && lower) {
+          if (lower.settled || lower.supported || lower.contactSupport ||
+              (upper.clusterId && upper.clusterId === lower.clusterId)) upper.contactSupport = true;
+          const dxw = wrappedBodyDx(upper, lower);
+          if (Math.abs(dxw) >= 3 && matterStateFor(upper).state === "granular") {
+            const cand = (lower.y - upper.y) / Math.abs(dxw);
+            if (cand > (upper.faceSlope || 0)) { upper.faceSlope = cand; upper.faceDir = dxw > 0 ? 1 : -1; }
+            // The face slope is also read on the longest
+            // baseline available (v40): the support directly
+            // below always reads steep, because grains stack
+            // steeply grain to grain even on a legal face, so
+            // a steepest-support rule avalanches every face
+            // grain until the pile is nearly flat. A support
+            // two grains down the face reads the face itself.
+            if (Math.abs(dxw) >= 6 && Math.abs(dxw) > (upper.faceFarDx || 0)) {
+              upper.faceFarDx = Math.abs(dxw); upper.faceFarSlope = cand; upper.faceFarDir = dxw > 0 ? 1 : -1;
+            }
+          }
+        }
+      }
       // Wet sand cohesion: grains in contact match velocities, so a
       // clump moves and stacks as one sticky mass. A medium impact
       // (collision pass) sets clumpCool, which holds cohesion off
@@ -3557,7 +3902,16 @@ function groundOffsetAt(x) {
   }
   return rawGroundOffsetAt(x);
 }
-function groundY(x) { return (H - 6) + groundOffsetAt(x); }
+/* The Macro frame lift (v40): the terrain datum rides this
+   far above the stage's bottom edge, so at the default camera
+   a real band of ground (at least 15 percent of stage height
+   even at the profile's highest offset) sits in frame instead
+   of the surface hugging the bottom edge under a wall of sky.
+   Altitude readings are unchanged: altitudeAt still measures
+   from the same datum the ground stands on. */
+function macroFrameLift() { return Math.round((H || 800) * 0.17) + 40; }
+function macroDatumY() { return (H - 6) - macroFrameLift(); }
+function groundY(x) { return macroDatumY() + groundOffsetAt(x); }
 /* Rise over run of the ground at x: positive when the ground
    descends toward +x (so downhill is the +x direction). */
 function groundSlope(x) {
@@ -3566,7 +3920,7 @@ function groundSlope(x) {
 }
 /* Meters above the datum (the old flat floor line). Valleys sit
    below it and read negative. */
-function altitudeAt(x) { return (H - 6) - groundY(x); }
+function altitudeAt(x) { return macroDatumY() - groundY(x); }
 /* The air temperature where something actually stands: the global
    temperature cooled by the altitude lapse. */
 function localTempAt(x, temp) {
@@ -3772,6 +4126,11 @@ function treeStageFor(growth) { return growth >= 1 ? 2 : (growth >= 0.45 ? 1 : 0
    that reaches maturity. */
 function growTree(tree, dt, env) {
   if (tree.growth >= 1) return false;
+  // Stack limit during growth (v40): canopy thickening stops
+  // when the spot already holds this species' limit of other
+  // individuals. The tree waits, alive, and resumes if the
+  // stand thins.
+  if (tree.traits && stackCountAt(tree.traits, tree.speciesId, tree.x, tree.y, tree) >= stackLimitOf(tree.traits)) return false;
   tree.growth = Math.min(1, tree.growth + (dt / LIFE_RULES.growTime) * (env ? env.mult : 1));
   tree.stage = treeStageFor(tree.growth);
   if (tree.growth >= 1) {
@@ -3839,18 +4198,35 @@ function uprootTree(tree, cause) {
   const i = trees.indexOf(tree);
   if (i === -1) return null;
   trees.splice(i, 1);
-  const out = { leaves: 0, logs: 0 };
-  const leafN = 3 + tree.stage * 3;
+  const out = { leaves: 0, logs: 0, seeds: 0 };
+  // Harvest yield (v40): the plant material a tree drops
+  // reads its trait vector; a trait-less tree drops the
+  // historical counts exactly.
+  const hy = harvestYieldOf(tree.traits);
+  const leafN = Math.round((3 + tree.stage * 3) * hy);
   for (let k = 0; k < leafN; k++) {
     spawnBody("leaf", tree.x + (Math.random() - 0.5) * 30, tree.y - 18 - tree.stage * 14 + (Math.random() - 0.5) * 16,
       (Math.random() - 0.5) * 2, -0.5 - Math.random());
     out.leaves++;
   }
-  const logN = tree.stage >= 2 ? 2 : (tree.stage === 1 ? 1 : 0);
+  const logN = Math.round((tree.stage >= 2 ? 2 : (tree.stage === 1 ? 1 : 0)) * hy);
   for (let k = 0; k < logN; k++) {
     const lg = spawnBody("log", tree.x + (k - (logN - 1) / 2) * 18, tree.y + 8, (Math.random() - 0.5) * 1.2, -0.4);
     lg.angle = Math.random() * 0.8 - 0.4;
     out.logs++;
+  }
+  // Death seeding (v40): at the temperament's death-seed
+  // chance, a destroyed or uprooted plant scatters a seed
+  // yield of seeds carrying its inherited vector, the same
+  // inheritance the seed rain runs.
+  if (tree.traits && Math.random() < deathSeedChanceOf(tree.traits)) {
+    const inh = inheritPlantTraits(tree.traits, genAlea("deathseed:" + tree.id + ":" + frame), 0);
+    const n = seedYieldOf(tree.traits);
+    for (let k = 0; k < n; k++) {
+      const sb = spawnBody("seed", tree.x + (Math.random() - 0.5) * 34, tree.y - 10 - Math.random() * 14,
+        (Math.random() - 0.5) * 2.4, -0.6 - Math.random() * 0.8);
+      if (sb) { sb.plantTraits = inh.traits; sb.plantSpeciesId = tree.speciesId; sb.plantMutated = inh.mutated; out.seeds++; }
+    }
   }
   // Fruits of Life (v8): a mutant plant drops its product when it is
   // ripped up, and its niche reopens (holders are derived from the
@@ -3984,7 +4360,7 @@ function spawnCreature(x, species, genome) {
   if (creatures.length >= LIFE_RULES.creatureMax) return null;
   const c = makeCreature(x, species, genome);
   ensureCreatureGen(c, !genome);
-  c.y = (H - 6) - c.r;
+  c.y = macroDatumY() - c.r;
   creatures.push(c);
   ecoHadCreatures = true;
   if (creatures.length >= 6) unlock("circle-of-life");
@@ -4057,7 +4433,7 @@ function hurtCreature(c, dmg, deaths) {
 function reproduce(a, b) {
   if (creatures.length >= LIFE_RULES.creatureMax) return null;
   const child = makeCreature((a.x + b.x) / 2, a.species, mixGenomes(a.genome, b.genome));
-  child.y = (H - 6) - child.r;
+  child.y = macroDatumY() - child.r;
   child.food = 60; child.water = 60;
   creatures.push(child);
   ecoHadCreatures = true;
@@ -5087,7 +5463,7 @@ function dawnSentience(planetId, scene, state) {
   soundStinger("dawn");
   if (state.dawnCount >= 2) { life.flag_second_dawn = 1; unlock("second-dawn"); }
   else { life.flag_dawn = 1; unlock("the-dawn"); }
-  if (Array.isArray(scene.flashes)) scene.flashes.push({ x: baseX, y: (H - 6) - 30, r: 16, life: 1 });
+  if (Array.isArray(scene.flashes)) scene.flashes.push({ x: baseX, y: macroDatumY() - 30, r: 16, life: 1 });
   showToast("Something wakes in " + (rec ? rec.name : "the world") + ". A sentient species has dawned.");
   if (storyMode && planetId === "home") {
     story.sent.dawned = true; persistStory();
@@ -5147,7 +5523,7 @@ function makeSentient(x, genome) {
   if (!g.lifespan) g.lifespan = 480;
   const r = Math.round(g.size * 1.4);
   return { id: creatureSeq++, kind: "sentient", species: "S", genome: g, parts: buildSentientParts(g),
-           x, y: (H - 6) - r, vx: 0, vy: 0, dir: Math.random() < 0.5 ? -1 : 1, r,
+           x, y: macroDatumY() - r, vx: 0, vy: 0, dir: Math.random() < 0.5 ? -1 : 1, r,
            food: 75, water: 75, energy: 90, health: 100, ageSec: 0,
            state: "wander", target: null, thinkT: Math.random() * 20, actT: 0,
            sickT: 0, mateCool: 0, gut: 0, burrowed: false, soilId: 0,
@@ -5395,7 +5771,7 @@ function actSentient(c, dt, deaths) {
   if (st === "placelog") {
     if (!lifeShelter) { c.carrying = null; c.state = "wander"; return; }
     if (moveToward(c, lifeShelter.x, dt, 1) < 26) {
-      spawnBody("log", lifeShelter.x + (Math.random() - 0.5) * 30, (H - 6) - 30, 0, 0);
+      spawnBody("log", lifeShelter.x + (Math.random() - 0.5) * 30, macroDatumY() - 30, 0, 0);
       c.carrying = null; sentience.cultivated++;
       c.state = "wander"; c.thinkT = 0;
     }
@@ -8597,8 +8973,8 @@ function backgroundSpec(v) {
     const ev = weather.event;
     let storm = 0;
     if (ev && ["thunderstorm", "lightningstorm", "lightning", "tornado", "hurricane", "windstorm"].includes(ev.kind)) storm = 0.7;
-    else if (weather.pattern === "precipitating") storm = 0.5;
-    else if (weather.pattern === "overcast") storm = 0.35;
+    else if (weather.pattern === "precipitating") storm = 0.34;
+    else if (weather.pattern === "overcast") storm = 0.26;
     if (ev && ev.kind === "blizzard") stops = stops.map(c => bgMix(c, "#d7dee8", 0.55));
     else if (storm > 0) stops = stops.map(c => bgMix(c, "#39424f", storm));
     return { stops, phase, climate, storm, light };
@@ -12861,13 +13237,13 @@ function rrPath(g, x, y, w, h, r) {
 }
 function drawMacro() {
   drawBackground("macro");
-  const floorY = H - 6;
+  const floorY = macroDatumY();
   // The ground wears the current planet's colors (Zoom Ladder v5):
   // hue-tinted, water-blue on ocean worlds, white on ice worlds.
   // It is a HEIGHTFIELD now (Terrain, v10): a filled landmass
   // following groundY, not a flat line.
   const tint = planetGroundTint(currentMacroPlanet());
-  ctx.fillStyle = tint.wash; ctx.globalAlpha = 0.10; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+  ctx.fillStyle = tint.wash; ctx.globalAlpha = 0.05; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
   // The Macro Plane (v15): the world is no longer squeezed to
   // fit. The camera shows a viewport of the plane at natural
   // scale, positioned by the scroll, and the plane LOOPS: the
@@ -12885,9 +13261,9 @@ function drawMacro() {
     ctx.translate(shift, 0);
   // The ground mass (v23 bedrock restoration): soil skin over
   // a BEDROCK stratum. The regression: the heightfield datum
-  // sits at H - 6 while the default profile's offsets run
+  // sat at H - 6 while the default profile's offsets run
   // positive across most of the world (up to +21, and +14 at
-  // the opening view), so the physical surface line sits
+  // the opening view), so the physical surface line sat
   // BELOW the stage's bottom edge across long stretches, and
   // the only fill was a 50 percent tint wash over the sky:
   // the floor read as nothing at all. Physics still reads
@@ -12896,6 +13272,10 @@ function drawMacro() {
   // ground always shows: a 10 px soil skin in the planet's
   // tint, then opaque bedrock with strata banding to the
   // bottom of the world, capped by a pale caprock line.
+  // v40: the datum itself now rides the frame lift
+  // (macroDatumY), so the physical surface is in frame at the
+  // default camera and the cap stands as the guard for pans
+  // and zooms, exactly as the bedrock rules intend.
   const camS = camOf("macro").scale;
   const wyMax = H / 2 - macroPanY + (H / 2) / camS;
   const capY = wyMax - 34 / camS;
@@ -12906,7 +13286,7 @@ function drawMacro() {
   ctx.moveTo(0, surfY(0));
   for (let x = 8; x <= ww; x += 8) ctx.lineTo(x, surfY(x));
   ctx.lineTo(ww, bottomY); ctx.lineTo(0, bottomY); ctx.closePath();
-  ctx.fillStyle = tint.ground; ctx.globalAlpha = 0.5; ctx.fill(); ctx.globalAlpha = 1;
+  ctx.fillStyle = tint.ground; ctx.globalAlpha = 0.72; ctx.fill(); ctx.globalAlpha = 1;
   ctx.beginPath();
   ctx.moveTo(0, surfY(0) + 10);
   for (let x = 8; x <= ww; x += 8) ctx.lineTo(x, surfY(x) + 10);
@@ -12962,12 +13342,12 @@ function drawMacro() {
   // on top of the fill.
   for (const c of poolClusters(bodies)) {
     ctx.strokeStyle = poolIsStagnant(c.representative) ? "#5f9e4e" : MATERIALS.water.color;
-    ctx.globalAlpha = 0.55; ctx.lineCap = "round";
+    ctx.globalAlpha = 0.66; ctx.lineCap = "round";
     for (let i = 0; i < c.members.length; i++) {
       for (let j = i + 1; j < c.members.length; j++) {
         const a = c.members[i], b2 = c.members[j];
         if (Math.hypot(wrappedBodyDx(a, b2), b2.y - a.y) > matterLinkDistance(a, b2, "water")) continue;
-        ctx.lineWidth = Math.min(a.r, b2.r) * 1.55;
+        ctx.lineWidth = Math.min(a.r, b2.r) * 1.75;
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(a.x + wrappedBodyDx(a, b2), b2.y); ctx.stroke();
       }
     }
@@ -22151,7 +22531,8 @@ function inheritGen2(a, b, rand) {
    happens only in seeds: a standing plant's traits never
    change across its life. */
 const PLANT_NUMERIC = ["seedRatio", "growthRate", "height", "clusterDensity", "sprawl", "vineMix",
-  "foliage", "waterNeed", "glow", "spore", "solMin", "solMax", "waterReq", "precipReq"];
+  "foliage", "waterNeed", "glow", "spore", "solMin", "solMax", "waterReq", "precipReq", "stackLimit",
+  "seedYield", "selfSeedChance", "deathSeedChance", "harvestYield"];
 const PLANT_NICHES_ALL = ["drinker", "grazer", "burrower", "scavenger", "hardy", "apex"];
 function basePlantTraits(seedStr, cond) {
   const rng = genAlea("plant:" + seedStr);
@@ -22174,7 +22555,62 @@ function basePlantTraits(seedStr, cond) {
   };
   t.solMax = Math.min(100, t.solMin + 30 + Math.floor(rng() * 45));
   for (const n of PLANT_NICHES_ALL) { t.edibility[n] = +rng().toFixed(2); t.habitat[n] = +rng().toFixed(2); }
+  // Stack limit (v40): how many individuals of this species may
+  // superimpose in one spot. Drawn LAST, after every other draw,
+  // so the vectors of species founded before the trait existed
+  // in the genome keep their exact values for the same seed.
+  t.stackLimit = 1 + Math.floor(rng() * 4);
+  // Hayden's mid-build additions (v40): seed yield, seeding
+  // temperament, harvest yield. Drawn after the stack limit,
+  // so every earlier trait keeps its value for the same seed.
+  // The temperament draws span the full probability range: a
+  // species can be a prolific self-seeder that leaves nothing
+  // when killed, or a shy one whose seeds scatter at death.
+  t.seedYield = 1 + Math.floor(rng() * 4);
+  t.selfSeedChance = rng();
+  t.deathSeedChance = rng();
+  t.harvestYield = 0.4 + rng() * 2;
   return t;
+}
+/* The v40 genome traits, read through their fallbacks: a
+   vector founded before a trait existed reads as the value
+   its ancestors effectively lived by. */
+function stackLimitRaw(t) { return t && typeof t.stackLimit === "number" ? t.stackLimit : 3; }
+function stackLimitOf(t) { return Math.max(1, Math.min(9, Math.round(stackLimitRaw(t)))); }
+/* Seed yield (v40, Hayden's mid-build order): how many seeds
+   one seeding event produces. Legacy vectors read as 1, the
+   count the seed rain always used before the trait existed. */
+function seedYieldRaw(t) { return t && typeof t.seedYield === "number" ? t.seedYield : 1; }
+function seedYieldOf(t) { return Math.max(1, Math.min(8, Math.round(seedYieldRaw(t)))); }
+/* Seeding temperament (v40): two probabilities. selfSeedChance
+   is the chance a mature plant seeds on its own in a seeding
+   cycle; a legacy vector carries no temperament, so it reads
+   through its seedRatio gate exactly as the seed rain always
+   ran. deathSeedChance is the chance a destroyed or uprooted
+   plant scatters its seeds at its death; legacy reads 0. */
+function selfSeedChanceOf(t) {
+  if (!t) return 0;
+  if (typeof t.selfSeedChance === "number") return Math.max(0, Math.min(1, t.selfSeedChance));
+  return typeof t.seedRatio === "number" ? Math.max(0, Math.min(1, t.seedRatio * 0.5)) : 0.25;
+}
+function deathSeedChanceOf(t) { return t && typeof t.deathSeedChance === "number" ? Math.max(0, Math.min(1, t.deathSeedChance)) : 0; }
+/* Harvest yield (v40): the multiplier on the plant material
+   (leaf and log bodies) a plant drops when it is destroyed
+   or uprooted. Legacy vectors read as 1, the historical drop. */
+function harvestYieldOf(t) { return t && typeof t.harvestYield === "number" ? Math.max(0.2, Math.min(3, t.harvestYield)) : 1; }
+/* How many individuals of this species already superimpose at
+   a spot: live trees within the stack radius that are this
+   species by registry id, or close enough in trait space to
+   be it when no id is at hand. Other species never count. */
+function stackCountAt(traits, speciesIdHint, x, y, exclude) {
+  let n = 0;
+  for (const t of trees) {
+    if (t === exclude || !t.traits) continue;
+    if (Math.hypot(t.x - x, t.y - y) > 30) continue;
+    if (speciesIdHint && t.speciesId === speciesIdHint) { n++; continue; }
+    if (traits && plantDistance(t.traits, traits) <= 0.30) n++;
+  }
+  return n;
 }
 /* The L-system rule record for a trait vector: branching angle
    from sprawl, internode from height, canopy from foliage. */
@@ -22209,6 +22645,11 @@ function plantFormFor(speciesId, t) {
 function plantDistance(a, b) {
   let d = 0;
   for (const k of PLANT_NUMERIC) {
+    if (k === "stackLimit") { d += Math.min(1, Math.abs(stackLimitRaw(a) - stackLimitRaw(b)) / 8); continue; }
+    if (k === "seedYield") { d += Math.min(1, Math.abs(seedYieldRaw(a) - seedYieldRaw(b)) / 8); continue; }
+    if (k === "selfSeedChance") { d += Math.min(1, Math.abs(selfSeedChanceOf(a) - selfSeedChanceOf(b)) / 1); continue; }
+    if (k === "deathSeedChance") { d += Math.min(1, Math.abs(deathSeedChanceOf(a) - deathSeedChanceOf(b)) / 1); continue; }
+    if (k === "harvestYield") { d += Math.min(1, Math.abs(harvestYieldOf(a) - harvestYieldOf(b)) / 2); continue; }
     const range = k === "solMin" || k === "solMax" ? 100 : k === "hueA" || k === "hueB" ? 90 : 1.6;
     d += Math.min(1, Math.abs((a[k] || 0) - (b[k] || 0)) / range);
   }
@@ -22223,6 +22664,15 @@ function plantDistance(a, b) {
 function inheritPlantTraits(parent, rng, mutBoost) {
   const boost = Math.max(0, mutBoost || 0);
   const out = JSON.parse(JSON.stringify(parent));
+  // Legacy vectors gain the v40 traits at their fallback
+  // values before any drift, so a lineage founded before the
+  // traits existed inherits them at the readings its ancestors
+  // effectively lived by, then drifts like everyone else.
+  if (typeof out.stackLimit !== "number") out.stackLimit = 3;
+  if (typeof out.seedYield !== "number") out.seedYield = 1;
+  if (typeof out.selfSeedChance !== "number") out.selfSeedChance = selfSeedChanceOf(parent);
+  if (typeof out.deathSeedChance !== "number") out.deathSeedChance = 0;
+  if (typeof out.harvestYield !== "number") out.harvestYield = 1;
   const driftAmt = 0.045 + boost * 0.09;
   for (const k of PLANT_NUMERIC) {
     const span = k === "solMin" || k === "solMax" ? 6 : 0.09;
@@ -22236,6 +22686,15 @@ function inheritPlantTraits(parent, rng, mutBoost) {
     out[k] = Math.max(0, Math.min(1.6, out[k]));
   out.height = Math.max(0.25, Math.min(2.6, out.height));
   out.growthRate = Math.max(0.25, Math.min(2.2, out.growthRate));
+  // The v40 traits inherit in their own ranges (v40): the
+  // counts as whole numbers, the temperament as probabilities,
+  // harvest yield inside its own span. The generic 1.6 clamp
+  // above never applies to them.
+  out.stackLimit = Math.max(1, Math.min(9, Math.round(stackLimitRaw(out))));
+  out.seedYield = Math.max(1, Math.min(8, Math.round(seedYieldRaw(out))));
+  out.selfSeedChance = Math.max(0, Math.min(1, out.selfSeedChance));
+  out.deathSeedChance = Math.max(0, Math.min(1, out.deathSeedChance));
+  out.harvestYield = Math.max(0.2, Math.min(3, out.harvestYield));
   for (const n of PLANT_NICHES_ALL) {
     out.edibility[n] = Math.max(0, Math.min(1, (out.edibility[n] || 0) + (rng() * 2 - 1) * 0.07));
     out.habitat[n] = Math.max(0, Math.min(1, (out.habitat[n] || 0) + (rng() * 2 - 1) * 0.07));
@@ -22245,9 +22704,22 @@ function inheritPlantTraits(parent, rng, mutBoost) {
     if (rng() < 0.03 + boost * 0.08) { out.substrate[s] = !out.substrate[s]; mutated = true; }
   if (rng() < 0.05 + boost * 0.30) { // the mutation event: one trait jumps
     const k = PLANT_NUMERIC[Math.floor(rng() * PLANT_NUMERIC.length)];
-    if (k !== "solMin" && k !== "solMax") out[k] = Math.max(0, Math.min(1.6, out[k] + (rng() < 0.5 ? -1 : 1) * (0.3 + rng() * 0.4)));
+    if (k === "stackLimit" || k === "seedYield") {
+      // A count-trait jump moves in whole units; a far enough
+      // shift counts toward variant founding through
+      // plantDistance like any other trait jump.
+      out[k] = Math.max(1, Math.min(k === "stackLimit" ? 9 : 8, Math.round((k === "stackLimit" ? stackLimitRaw(out) : seedYieldRaw(out)) + (rng() < 0.5 ? -1 : 1) * (1 + Math.floor(rng() * 3)))));
+    }
+    else if (k !== "solMin" && k !== "solMax") out[k] = Math.max(0, Math.min(1.6, out[k] + (rng() < 0.5 ? -1 : 1) * (0.3 + rng() * 0.4)));
     mutated = true;
   }
+  // Final range pass (v40): a mutation jump answers to the
+  // same ranges as drift does.
+  out.stackLimit = Math.max(1, Math.min(9, Math.round(stackLimitRaw(out))));
+  out.seedYield = Math.max(1, Math.min(8, Math.round(seedYieldRaw(out))));
+  out.selfSeedChance = Math.max(0, Math.min(1, out.selfSeedChance));
+  out.deathSeedChance = Math.max(0, Math.min(1, out.deathSeedChance));
+  out.harvestYield = Math.max(0.2, Math.min(3, out.harvestYield));
   return { traits: out, mutated, distance: plantDistance(parent, out) };
 }
 /* Pure: does this species' build qualify for a Fruits niche? */
@@ -22302,6 +22774,12 @@ function assignPlantSpecies(tree, seedBody) {
     if (!ctx0.nearFreshPool) traits.precipReq = Math.min(traits.precipReq, 0.55);
   }
   if (!germinationFit(traits, tree)) return false;
+  // Stack limit at germination (v40): a seed landing where its
+  // own species already stands at the stack limit does not
+  // germinate. The check runs before registration, so a
+  // refused seed founds no phantom species entry, and other
+  // species at the same spot are never counted.
+  if (stackCountAt(traits, parentSpeciesId, tree.x, tree.y, tree) >= stackLimitOf(traits)) return false;
   let speciesId;
   const parentEntry = parentSpeciesId ? speciesRegistry[parentSpeciesId] : null;
   if (parentEntry && plantDistance(traits, parentEntry.traits) <= 0.30) {
@@ -22349,11 +22827,19 @@ function genSeedTick(dt) {
   for (const tr of trees) {
     if (!tr.traits || tr.growth < 1) continue;
     const rng = genAlea("seedrain:" + tr.id + ":" + Math.floor(frame / 110));
-    if (rng() > tr.traits.seedRatio * 0.5) continue;
+    // Seeding temperament (v40): the self-seed chance is the
+    // gate for a seeding cycle (legacy vectors read through
+    // their seedRatio, as the rain always ran).
+    if (rng() > selfSeedChanceOf(tr.traits)) continue;
     const boost = (mutateActive ? 0.5 : 0) + ((typeof story !== "undefined" && story.life && story.life.anomaly) ? 0.2 : 0);
     const inh = inheritPlantTraits(tr.traits, genAlea("seed:" + tr.id + ":" + frame), boost);
-    const sb = spawnBody("seed", tr.x + (rng() * 30 - 15), tr.y - 26, (rng() - 0.5) * 1.6, -0.4);
-    if (sb) { sb.plantTraits = inh.traits; sb.plantSpeciesId = tr.speciesId; sb.plantMutated = inh.mutated; }
+    // Seed yield (v40): one seeding event sheds this many
+    // seeds, all carrying the event's inherited vector.
+    const yieldN = seedYieldOf(tr.traits);
+    for (let sN = 0; sN < yieldN; sN++) {
+      const sb = spawnBody("seed", tr.x + (rng() * 30 - 15), tr.y - 26, (rng() - 0.5) * 1.6, -0.4);
+      if (sb) { sb.plantTraits = inh.traits; sb.plantSpeciesId = tr.speciesId; sb.plantMutated = inh.mutated; }
+    }
   }
 }
 
@@ -22646,6 +23132,10 @@ function guideDetailHTML(e) {
       " - vine/bush " + t.vineMix.toFixed(2) + " - foliage " + Math.round(t.foliage * 100) + "%</div>";
     h += "<div>Water need " + Math.round(t.waterNeed * 100) + "% - sol " + Math.round(t.solMin) + " to " + Math.round(t.solMax) +
       " - substrates: " + Object.keys(t.substrate).filter(k => t.substrate[k]).join(", ") + "</div>";
+    h += "<div>Stack limit " + stackLimitOf(t) + " per spot - at most that many of this species superimpose in one place</div>";
+    h += "<div>Seed yield " + seedYieldOf(t) + " per seeding - self-seeds in " + Math.round(selfSeedChanceOf(t) * 100) +
+      "% of cycles - death-seeds " + Math.round(deathSeedChanceOf(t) * 100) + "% of the time when destroyed</div>";
+    h += "<div>Harvest yield x" + harvestYieldOf(t).toFixed(1) + " - the plant material dropped when uprooted or destroyed</div>";
     h += "<div>Edibility (grazer " + (t.edibility.grazer || 0).toFixed(1) + ", apex " + (t.edibility.apex || 0).toFixed(1) +
       ") - habitat (grazer " + (t.habitat.grazer || 0).toFixed(1) + ", burrower " + (t.habitat.burrower || 0).toFixed(1) + ")</div>";
   }
@@ -25376,6 +25866,9 @@ if (typeof module !== "undefined" && module.exports) {
     ensureCreatureGen, ensureSentientGen, inheritGen2, genSummary,
     basePlantTraits, plantRuleRecord, plantFormFor, plantDistance, inheritPlantTraits,
     plantNicheQualifies, germinationFit, assignPlantSpecies, genSeedTick,
+    stackLimitOf, stackLimitRaw, stackCountAt, seedYieldOf, seedYieldRaw,
+    selfSeedChanceOf, deathSeedChanceOf, harvestYieldOf,
+    macroFrameLift, macroDatumY, bodyIsBuried,
     biodiversityFactor,
     BAKE_STAGES, PAINT_STYLES, PAINT_SURFACES, PAINT_MATERIALS, PAINT_SCHEMES,
     defaultPaint, civPaint, bakeSeedFor, bakeShipSprite, bakeHash, bakeForDesign,
@@ -26940,7 +27433,7 @@ function reactionFor(aMat, bMat) {
    invariants are untouched: pools still bead under four,
    evaporation still floors at volume 2, buoyancy still
    reads bodyDensity. */
-const SPH_RULES = { radius: 30, restDensity: 3.1, stiffness: 0.05, depthGain: 0.004,
+const SPH_RULES = { radius: 30, restDensity: 3.1, stiffness: 0.05, depthGain: 0.012, floorStiffness: 0.008,
                     separate: 0.012, thermalBlend: 0.03, thermalRise: 0.0022, visc: 0.05,
                     enabled: true };
 function sphNeighbors(list, radius) {
@@ -26981,7 +27474,14 @@ function stepSPH(list, dt) {
       while (stack.length) { const c = stack.pop(); comp.push(c); for (const { o } of near.get(c)) if (!seen.has(o)) { seen.add(o); stack.push(o); } }
       let mean = 0; for (const c of comp) mean += c._sphRho;
       mean /= comp.length;
-      for (const c of comp) c._sphP = Math.max(0, c._sphRho - mean) * SPH_RULES.stiffness + (c.pressure || 0) * SPH_RULES.depthGain;
+      for (const c of comp) c._sphP = Math.max(0, c._sphRho - mean) * SPH_RULES.stiffness + (c.pressure || 0) * SPH_RULES.depthGain +
+        // The rest-density floor (v40): a component under real
+        // overburden pressure also pushes against the fixed
+        // rest density, so a depth-stacked pool holds depth
+        // instead of reading its own mean as zero everywhere.
+        // The gate on pressure keeps a monolayer, which carries
+        // no overburden, at the mean-deviation reading alone.
+        ((c.pressure || 0) > 0 ? Math.max(0, c._sphRho - SPH_RULES.restDensity) * SPH_RULES.floorStiffness : 0);
     }
   }
   let moved = 0;
@@ -26992,12 +27492,19 @@ function stepSPH(list, dt) {
       const dist = Math.max(0.001, d || Math.hypot(dx, dy));
       const nx = dx / dist, ny = dy / dist, wgt = 1 - dist / SPH_RULES.radius;
       // Pressure: the pair separates along its axis in
-      // proportion to its mean pressure, mass-weighted.
+      // proportion to its mean pressure, mass-weighted. The
+      // push is positional (v40): as a velocity kick it
+      // ratcheted in confined stacks, each step's kick
+      // becoming next step's overshoot, until pools pumped
+      // themselves apart. A positional push spends itself
+      // in the separation it makes. The vertical component
+      // is damped: pressure spreads a pool sideways far
+      // more than it lifts it.
       const pAvg = (b._sphP + o._sphP) * 0.5;
-      const imp = pAvg * wgt * step;
+      const imp = Math.min(pAvg * wgt * step * 16, 2.4);
       const tm = (b.mass || 1) + (o.mass || 1);
-      b.vx -= nx * imp * (2 * (o.mass || 1) / tm); b.vy -= ny * imp * (2 * (o.mass || 1) / tm);
-      o.vx += nx * imp * (2 * (b.mass || 1) / tm); o.vy += ny * imp * (2 * (b.mass || 1) / tm);
+      b.x -= nx * imp * (2 * (o.mass || 1) / tm); b.y -= ny * imp * 0.4 * (2 * (o.mass || 1) / tm);
+      o.x += nx * imp * (2 * (b.mass || 1) / tm); o.y += ny * imp * 0.4 * (2 * (b.mass || 1) / tm);
       moved += Math.abs(imp);
       if (b.mat !== o.mat) {
         // Immiscible: the lighter liquid climbs through the
@@ -27053,10 +27560,25 @@ function poolLevelSpread(list) {
    to particles, volume for volume. The v23 bedrock render
    stays the floor beneath all of it: deposits ride the
    heightfield, never below it. */
-const GROUND_RULES = { restTime: 240, pressureMin: 3, clusterMin: 5, clusterRadius: 76,
+const GROUND_RULES = { restTime: 2400, pressureMin: 3, clusterMin: 5, clusterRadius: 76,
+                       maxConvertPerStep: 24,
                        pxPerVolume: 2.2, rootDepth: 2, digPerCall: 6,
                        hardness: { soil: 1, sand: 0.7, rock: 1.6 },
                        slumpSlope: 0.6, rainErode: 0.004 };
+/* Genuine overburden (v40): a body is buried when another
+   granular body rests above it. Ground formation only ever
+   takes buried bodies: a pile's top layer is the surface of
+   the world, not ground in waiting, and before this rule the
+   formation pass ate whole soil piles from the top down and
+   refilled dug holes from their rims. */
+function bodyIsBuried(b) {
+  for (const o of bodies) {
+    if (o === b) continue;
+    if (o.mat !== "sand" && o.mat !== "soil" && o.mat !== "rock") continue;
+    if (Math.abs(wrappedBodyDx(b, o)) <= b.r + o.r + 2 && o.y < b.y - b.r * 0.4) return true;
+  }
+  return false;
+}
 function depositIndexAt(x) {
   const n = terrain.pts.length;
   const i = Math.round(x / TERRAIN_RULES.step);
@@ -27092,17 +27614,25 @@ function plantSeedOnDeposit(seedBody) {
   if (tree && trees.includes(tree)) tree.deposit = true;
   return tree;
 }
-/* One conversion event: the resting pile in reach of the
-   seed body becomes ground. Returns what was laid down. */
+/* One conversion event: the buried part of the resting pile
+   in reach of the seed body becomes ground. Returns what was
+   laid down. Only buried members convert (v40), nearest the
+   seed first, and one event lays down at most the per-event
+   cap, so a big pile becomes ground over many events on a
+   geological clock instead of vanishing in one pass. */
 function convertPileToGround(seedBody) {
   const group = bodies.filter(b => (b.mat === "sand" || b.mat === "soil" || b.mat === "rock") &&
     Math.hypot(wrappedBodyDx(seedBody, b), b.y - seedBody.y) <= GROUND_RULES.clusterRadius);
   if (group.length < GROUND_RULES.clusterMin) return null;
-  const vol = group.reduce((s, b) => s + macroBodyVolume(b), 0);
+  const buried = group.filter(b => bodyIsBuried(b))
+    .sort((a, b) => Math.hypot(wrappedBodyDx(seedBody, a), a.y - seedBody.y) - Math.hypot(wrappedBodyDx(seedBody, b), b.y - seedBody.y))
+    .slice(0, GROUND_RULES.maxConvertPerStep);
+  if (!buried.length) return null;
+  const vol = buried.reduce((s, b) => s + macroBodyVolume(b), 0);
   const byMat = {};
-  for (const b of group) byMat[b.mat] = (byMat[b.mat] || 0) + macroBodyVolume(b);
+  for (const b of buried) byMat[b.mat] = (byMat[b.mat] || 0) + macroBodyVolume(b);
   const mat = Object.keys(byMat).sort((a, b) => byMat[b] - byMat[a])[0];
-  const cx = group.reduce((s, b) => s + b.x, 0) / group.length;
+  const cx = buried.reduce((s, b) => s + b.x, 0) / buried.length;
   const rise = vol * GROUND_RULES.pxPerVolume;
   // The rise rides the terrain brush's own cosine falloff,
   // so deposited ground has the same hand as raised ground.
@@ -27119,12 +27649,12 @@ function convertPileToGround(seedBody) {
   }
   let laid = 0;
   for (const [i, d] of deltas) { addDeposit(i, mat, d); laid += d; }
-  const gone = new Set(group);
+  const gone = new Set(buried);
   bodies = bodies.filter(b => !gone.has(b));
   terrain.climateT = -1;
   persistMacroScene(currentMacroPlanetId);
   flashes.push({ x: cx, y: groundY(cx) - 4, r: 12, life: 1 });
-  return { mat, volume: vol, rise, laid, count: group.length, x: cx };
+  return { mat, volume: vol, rise, laid, count: buried.length, x: cx };
 }
 function stepGroundFormation(dt) {
   const step = Math.max(0.1, Math.min(3, dt || 1));
@@ -27137,7 +27667,10 @@ function stepGroundFormation(dt) {
     const granular = b.mat === "sand" || b.mat === "soil" || b.mat === "rock";
     if (granular && Math.hypot(b.vx, b.vy) < 0.35 && (b.pressure || 0) >= GROUND_RULES.pressureMin) {
       b.consolT = (b.consolT || 0) + step;
-      if (!seedBody && b.consolT >= GROUND_RULES.restTime) seedBody = b;
+      // The seed of a conversion must itself be buried (v40):
+      // rest and pressure alone used to qualify the top of a
+      // pile, which is how piles vanished from the top down.
+      if (!seedBody && b.consolT >= GROUND_RULES.restTime && bodyIsBuried(b)) seedBody = b;
     } else if (granular) b.consolT = 0;
   }
   let converted = null;
@@ -31318,7 +31851,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.38.0-float1",
+    version: "1.39.0-macro1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
