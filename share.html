@@ -172,10 +172,24 @@ canvas.art-space{background:#05080f;border:1px solid var(--line)}
       ((p.lineage || []).length ? "<div class='ms'>Built on: " + p.lineage.map(esc).join(", ") + "</div>" : "") +
       "</div>";
   }
+  function blueprintCardHTML(rec, idx) {
+    var p = rec.payload || {};
+    var manifest = p.manifest || {};
+    var needs = Object.keys(manifest).map(function (k) { return esc(k) + " x" + manifest[k]; }).join(", ") || "nothing";
+    return "<div class='card'><div class='kind'>Blueprint: " + esc(p.category || "Misc") + "</div><h2>" + esc(p.name || rec.name) + "</h2>" +
+      "<div class='stat-grid'>" +
+      pair("Category", p.category || "?") + pair("Raised by", p.civStamp || "No Civ") +
+      pair("Score", p.score != null ? p.score : "?") + pair("Version", p.version != null ? p.version : "?") +
+      pair("Cells", (p.cells || []).length) + pair("Footprint", p.footprint != null ? p.footprint : "?") +
+      pair("Needs", needs) + "</div>" +
+      ((p.lineage || []).length ? "<div class='ms'>Built on: " + p.lineage.map(esc).join(", ") + "</div>" : "") +
+      "</div>";
+  }
   function cardFor(rec, idx) {
     if (rec.kind === "cell") return cellCardHTML(rec, idx);
     if (rec.kind === "civ") return civCardHTML(rec, idx);
     if (rec.kind === "tech") return techCardHTML(rec, idx);
+    if (rec.kind === "blueprint") return blueprintCardHTML(rec, idx);
     return "<div class='card'><h2>" + esc(rec.name) + "</h2><p class='msg'>A creation of a kind this page cannot read yet.</p></div>";
   }
   function paintCards(list) {

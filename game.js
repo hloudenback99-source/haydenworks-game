@@ -263,7 +263,14 @@ const KNOWN_MOLECULES = {
   "H1N1O3": ["HNO3", "Nitric acid"], "C2H6": ["C2H6", "Ethane"], "C1H4O1": ["CH4O", "Methanol"],
   "H2O2": ["H2O2", "Hydrogen peroxide"], "C1H1Na1O3": ["NaHCO3", "Baking soda"], "Cl1K1": ["KCl", "Potash"],
   "H2S1": ["H2S", "Hydrogen sulfide"], "N2O1": ["N2O", "Nitrous oxide"], "C1S2": ["CS2", "Carbon disulfide"],
-  "P4": ["P4", "White phosphorus"], "S8": ["S8", "Sulfur ring"], "C6H12O6": ["C6H12O6", "Glucose"]
+  "P4": ["P4", "White phosphorus"], "S8": ["S8", "Sulfur ring"], "C6H12O6": ["C6H12O6", "Glucose"],
+  // Alloys (v55): metals mixed at the atomic scale. An iron
+  // atom bonded to a carbon atom is steel in embryo; copper
+  // wedded to tin is bronze. Forming one in this view is the
+  // knowledge the Build web's advanced tier reads: the
+  // foundry path (iron and charcoal at heat) only opens to
+  // a world whose Molecular view has married the metals.
+  "C1Fe1": ["FeC", "Steel"], "Cu1Sn1": ["CuSn", "Bronze"]
 };
 /* Hill system formula: C first, H second, then alphabetical. */
 function formulaFor(counts) {
@@ -352,7 +359,27 @@ const MATERIALS = {
   sinew:  { name: "Sinew",      glyph: "Sn", color: "#d8cfc0", r: 4,  mass: 0.3, rest: 0.25, fric: 0.5,  gscale: 1 },
   fertilizer: { name: "Fertilizer", glyph: "Fe", color: "#5a4028", r: 5, mass: 0.4, rest: 0.1, fric: 0.7, gscale: 1 },
   berry:  { name: "Berry", glyph: "Be", color: "#d6455b", r: 5,  mass: 0.3, rest: 0.3,  fric: 0.6,  gscale: 1 },
-  fruit:  { name: "Fruit of Life", glyph: "Fr", color: "#ffd94d", r: 6, mass: 0.4, rest: 0.25, fric: 0.6, gscale: 1 }
+  fruit:  { name: "Fruit of Life", glyph: "Fr", color: "#ffd94d", r: 6, mass: 0.4, rest: 0.25, fric: 0.6, gscale: 1 },
+  // The build web (v55): the matter the Build tool raises
+  // with. Clay is raw earth, dug and banked like soil. The
+  // rest are PRODUCED matter: no bank tile spawns them, they
+  // enter the world only through the production paths in
+  // stepProduction (firing, charring, curing, mixing,
+  // splitting, dressing), the same discipline iron and gold
+  // have always kept. Each carries its durability into a
+  // structure through BUILD_DURABILITY in the v55 section.
+  clay:   { name: "Clay",       glyph: "Cl", color: "#9a6a4a", r: 10, mass: 2.0, rest: 0.05, fric: 0.8,  gscale: 1 },
+  plank:  { name: "Plank",      glyph: "Pl", color: "#c49a63", r: 11, mass: 0.9, rest: 0.25, fric: 0.5,  gscale: 0.6, breakable: true, hp: 16 },
+  cutstone:{ name: "Cut Stone", glyph: "Cs", color: "#8b95a3", r: 10, mass: 6,   rest: 0.2,  fric: 0.45, gscale: 1, breakable: true, hp: 40 },
+  brick:  { name: "Brick",      glyph: "Br", color: "#a34a38", r: 10, mass: 3.4, rest: 0.2,  fric: 0.5,  gscale: 1, breakable: true, hp: 30 },
+  glass:  { name: "Glass",      glyph: "Gl", color: "#bfeef2", r: 9,  mass: 1.8, rest: 0.35, fric: 0.2,  gscale: 1, breakable: true, hp: 6 },
+  mortar: { name: "Mortar",     glyph: "Mo", color: "#b8ab90", r: 9,  mass: 2.4, rest: 0.05, fric: 0.85, gscale: 1 },
+  charcoal:{ name: "Charcoal",  glyph: "Ch", color: "#2e2a26", r: 9,  mass: 0.5, rest: 0.2,  fric: 0.6,  gscale: 1 },
+  ceramic:{ name: "Ceramic",    glyph: "Ce", color: "#c96f4a", r: 10, mass: 3.0, rest: 0.2,  fric: 0.45, gscale: 1, breakable: true, hp: 22 },
+  mudbrick:{ name: "Mud Brick", glyph: "Mb", color: "#8a6844", r: 11, mass: 2.6, rest: 0.1,  fric: 0.7,  gscale: 1, breakable: true, hp: 12 },
+  steel:  { name: "Steel",      glyph: "St", color: "#aeb9c6", r: 9,  mass: 9.5, rest: 0.25, fric: 0.3,  gscale: 1 },
+  fitting:{ name: "Fitting",    glyph: "Ft", color: "#7d8896", r: 8,  mass: 7,   rest: 0.25, fric: 0.3,  gscale: 1 },
+  panel:  { name: "Rated Panel", glyph: "Pn", color: "#9fd8e8", r: 11, mass: 4.2, rest: 0.2,  fric: 0.4,  gscale: 1, breakable: true, hp: 34 }
 };
 const MAXB = 420;
 /* Pure: one body against the floor. Returns impact speed (0 if none). */
@@ -440,7 +467,23 @@ const MATTER_STATES = {
   sinew:  { state: "solid",    viscosity: 0,    cohesion: 0.45, reposeAngle: 0,  rigidity: 0.25, elasticity: 0.50, dispersion: 0 },
   berry:  { state: "solid",    viscosity: 0,    cohesion: 0.20, reposeAngle: 0,  rigidity: 0.12, elasticity: 0.30, dispersion: 0 },
   fruit:  { state: "solid",    viscosity: 0,    cohesion: 0.20, reposeAngle: 0,  rigidity: 0.12, elasticity: 0.25, dispersion: 0 },
-  vapor:  { state: "gas",      viscosity: 0,    cohesion: 0,    reposeAngle: 0,  rigidity: 0,    elasticity: 0,    dispersion: 0.90 }
+  vapor:  { state: "gas",      viscosity: 0,    cohesion: 0,    reposeAngle: 0,  rigidity: 0,    elasticity: 0,    dispersion: 0.90 },
+  // The build web (v55): clay and mortar are granular earths
+  // with a binder's grip; the produced solids read by their
+  // making: fired clay dense and ringing, glass rigid and
+  // brittle, steel the most rigid matter in the game.
+  clay:   { state: "granular", viscosity: 0,    cohesion: 0.70, reposeAngle: 50, rigidity: 0.12, elasticity: 0.02, dispersion: 0 },
+  mortar: { state: "granular", viscosity: 0,    cohesion: 0.85, reposeAngle: 45, rigidity: 0.15, elasticity: 0.02, dispersion: 0 },
+  plank:  { state: "solid",    viscosity: 0,    cohesion: 0.65, reposeAngle: 0,  rigidity: 0.50, elasticity: 0.30, dispersion: 0 },
+  cutstone:{ state: "solid",   viscosity: 0,    cohesion: 0.90, reposeAngle: 0,  rigidity: 0.96, elasticity: 0.18, dispersion: 0 },
+  brick:  { state: "solid",    viscosity: 0,    cohesion: 0.82, reposeAngle: 0,  rigidity: 0.85, elasticity: 0.15, dispersion: 0 },
+  glass:  { state: "solid",    viscosity: 0,    cohesion: 0.75, reposeAngle: 0,  rigidity: 0.92, elasticity: 0.35, dispersion: 0 },
+  charcoal:{ state: "solid",   viscosity: 0,    cohesion: 0.30, reposeAngle: 0,  rigidity: 0.20, elasticity: 0.10, dispersion: 0 },
+  ceramic:{ state: "solid",    viscosity: 0,    cohesion: 0.80, reposeAngle: 0,  rigidity: 0.88, elasticity: 0.12, dispersion: 0 },
+  mudbrick:{ state: "solid",   viscosity: 0,    cohesion: 0.70, reposeAngle: 0,  rigidity: 0.60, elasticity: 0.08, dispersion: 0 },
+  steel:  { state: "solid",    viscosity: 0,    cohesion: 0.90, reposeAngle: 0,  rigidity: 0.98, elasticity: 0.30, dispersion: 0 },
+  fitting:{ state: "solid",    viscosity: 0,    cohesion: 0.88, reposeAngle: 0,  rigidity: 0.95, elasticity: 0.25, dispersion: 0 },
+  panel:  { state: "solid",    viscosity: 0,    cohesion: 0.85, reposeAngle: 0,  rigidity: 0.94, elasticity: 0.20, dispersion: 0 }
 };
 function matterStateFor(b) {
   if (!b) return Object.assign({ name: "unknown" }, MATTER_STATES.vapor);
@@ -1323,6 +1366,7 @@ const BANK = {
     { id: "ironore", name: "Iron Ore",    cat: "Materials", glyph: "IO", color: "#7d4b32", kind: "spawn", type: "ironore", variantOf: "rock", desc: "Rust-banded stone carrying iron. Hold it at smelt heat, by lava or any fierce source, and it gives up its metal as iron." },
     { id: "goldore", name: "Gold Ore",    cat: "Materials", glyph: "GO", color: "#8f7f45", kind: "spawn", type: "goldore", variantOf: "rock", desc: "Pale stone flecked with gold. Hold it at smelt heat and it gives up its metal as gold, the densest matter in the bank." },
     { id: "soil",    name: "Soil",        cat: "Life", glyph: "So", color: "#6d4c2f", kind: "spawn", type: "soil" },
+    { id: "clay",    name: "Clay",        cat: "Materials", glyph: "Cl", color: "#9a6a4a", kind: "spawn", type: "clay", desc: "Raw binder earth: fired at honest heat it becomes brick, fired fiercer it becomes ceramic, and mixed with sand and water it sets as mortar. The Build web's first thread." },
     { id: "mud",     name: "Mud",         cat: "Life", glyph: "Mu", color: "#77572f", kind: "spawn", type: "mud", variantOf: "soil", desc: "Earth and water already married: a slow liquid that pretends to hold a shape, the same form the soak rules make in soil and sand alike. Dried out, this batch settles back to wet sand; mud born of soil remembers soil instead." },
     { id: "seed",    name: "Seed",        cat: "Life", glyph: "Se", color: "#c9a227", kind: "spawn", type: "seed" },
     { id: "log",     name: "Log",         cat: "Life", glyph: "Lg", color: "#8a5a30", kind: "spawn", type: "log" },
@@ -1800,6 +1844,11 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              waterMerges: 0, splashes: 0, dunesFormed: 0, duneBreaks: 0,
              wetSandMade: 0, wetSandDried: 0, rocksFused: 0, rocksFractured: 0, combinedBreaks: 0,
              planetsCreated: 0, terraforms: 0, flag_system_five: 0,
+             // Build and Blueprints (v55): the construction
+             // counters, read by the same tandem pass as every
+             // other counter family.
+             buildsFinalized: 0, blueprintsBanked: 0, colonyStructures: 0, citycraftPeak: 0,
+             structuresRaised: 0, structuresCollapsed: 0, alloysKnown: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -3123,6 +3172,11 @@ function detectAndCount() {
       life.moleculesBuilt++;
       if (m.formula === "H2O") life.waterBuilt++;
       if (m.formula === "CO2") life.co2Built++;
+      // Alloys (v55): the first time this world's Molecular
+      // view marries two metals, the marriage is knowledge,
+      // kept on the device record the Build web reads.
+      if (m.formula === "FeC") noteAlloyKnown("steel");
+      if (m.formula === "CuSn") noteAlloyKnown("bronze");
       newly.push(m);
     }
   }
@@ -3314,6 +3368,14 @@ function stepMacro(dt) {
     }
     if (planClusterShatter(b, impact) && b.clusterId) b._clusterShatter = b.clusterId;
     if (planFracture(b, impact)) b._fracture = Math.max(b._fracture, impact);
+    // The build web's impact bookkeeping (v55): a built body
+    // spends durability on a hard landing, a falling log
+    // splits into planks, and a falling rock is dressed into
+    // cut stone. The transforms themselves resolve in the
+    // splits pass of macroReactions, like fracture.
+    if (b.built) damageBuilt(b, impact);
+    if (b.mat === "log" && !b.built && impact >= PRODUCTION_RULES.splitImpact) b._splitLog = Math.max(b._splitLog || 0, impact);
+    if (b.mat === "rock" && !b.built && !b.form && impact >= PRODUCTION_RULES.cutImpact) b._cutRock = Math.max(b._cutRock || 0, impact);
     if (b.form === "dune" && impact > MACRO_RULES.duneBreakSpeed) freeDuneGrain(b);
     if (impact > 10) damageBody(b, impact - 7, false);
     // Dune lock: hold the grain at its locked spot. A hard knock that
@@ -3487,6 +3549,14 @@ function stepMacro(dt) {
           if (!sameCluster && closing > SETTLE_RULES.breakBase + (b.clusterMass || 0) * SETTLE_RULES.breakPerMass) breakSettle(b);
           if (planFracture(a, closing)) a._fracture = Math.max(a._fracture, closing);
           if (planFracture(b, closing)) b._fracture = Math.max(b._fracture, closing);
+          // The build web's pair bookkeeping (v55): the same
+          // three recordings as the floor-impact site.
+          if (a.built) damageBuilt(a, closing);
+          if (b.built) damageBuilt(b, closing);
+          if (a.mat === "log" && !a.built && closing >= PRODUCTION_RULES.splitImpact) a._splitLog = Math.max(a._splitLog || 0, closing);
+          if (b.mat === "log" && !b.built && closing >= PRODUCTION_RULES.splitImpact) b._splitLog = Math.max(b._splitLog || 0, closing);
+          if (a.mat === "rock" && !a.built && !a.form && closing >= PRODUCTION_RULES.cutImpact) a._cutRock = Math.max(a._cutRock || 0, closing);
+          if (b.mat === "rock" && !b.built && !b.form && closing >= PRODUCTION_RULES.cutImpact) b._cutRock = Math.max(b._cutRock || 0, closing);
           if (!pendingFuse && planRockFuse(a, b, closing)) pendingFuse = [a, b];
           if (a.mat === "water" && closing > 1.5) a.wobbleAmp = Math.min(1.2, 0.3 + closing * 0.07);
           if (b.mat === "water" && closing > 1.5) b.wobbleAmp = Math.min(1.2, 0.3 + closing * 0.07);
@@ -3715,7 +3785,12 @@ function macroReactions(dt, temp, floorY) {
   for (const b of bodies) {
     if (b._fracture && planFracture(b, b._fracture)) splits.push(["fracture", b]);
     else if (b._splash && planSplash(b, b._splash) && macroBodyVolume(b) > 1) splits.push(["splash", b]);
-    b._splash = 0; b._fracture = 0;
+    // The build web's transforms (v55): a log that took a
+    // splitting blow becomes planks; a rock that took a
+    // dressing blow becomes cut stone where it lies.
+    else if (b._splitLog && b.mat === "log" && !b.built) splits.push(["splitlog", b]);
+    else if (b._cutRock && b.mat === "rock" && !b.built && !b.form) splits.push(["cutrock", b]);
+    b._splash = 0; b._fracture = 0; b._splitLog = 0; b._cutRock = 0;
   }
   for (const [kind, b] of splits) {
     if (!bodies.includes(b)) continue;
@@ -3725,6 +3800,23 @@ function macroReactions(dt, temp, floorY) {
       unlock("make-waves");
       soundEvent("event:splash", { at: { x: b.x, y: b.y } });
       flashes.push({ x: b.x, y: b.y, r: 8, life: 0.9 });
+    } else if (kind === "splitlog") {
+      // A log split along the grain (v55): two planks where
+      // the log lay, carrying its motion between them.
+      bodies = bodies.filter(x => x !== b);
+      for (const s of [-1, 1]) {
+        const p = makeMacroBody("plank", b.x + s * 7, b.y - 2, b.vx * 0.6 + s * 0.4, Math.min(0, b.vy * 0.4));
+        bodies.push(p);
+      }
+      life.planksMade = (life.planksMade || 0) + 2;
+      soundEvent("event:fracture", { at: { x: b.x, y: b.y } });
+      flashes.push({ x: b.x, y: b.y, r: 7, life: 0.8 });
+    } else if (kind === "cutrock") {
+      // A rock dressed by the blow (v55): the same body,
+      // squared. Cut stone is worked matter now.
+      transformBody(b, "cutstone");
+      life.cutStoneMade = (life.cutStoneMade || 0) + 1;
+      flashes.push({ x: b.x, y: b.y, r: 7, life: 0.8 });
     } else {
       bodies = bodies.filter(x => x !== b).concat(fractureBodies(b));
       life.rocksFractured++; life.combinedBreaks++; checkCombinedBreaks();
@@ -3915,6 +4007,11 @@ function macroReactions(dt, temp, floorY) {
   // 8. Lava and smelting (v44): contact violence, cooling,
   //    and ores giving up their metal at heat.
   stepLavaAndSmelt(dt);
+  // 9. The build web (v55): production transforms (firing,
+  //    charring, curing, mixing) and the standing structures'
+  //    own pass (support, durability, habitability).
+  stepProduction(dt);
+  stepBuilds(dt);
 }
 /* ----- Lava and smelting (v44) -----
    Lava is ordinary matter under the ordinary rules: it flows
@@ -6131,10 +6228,15 @@ function stepLife(dt) {
   stepDecay(dt);
   // Shelter watch, throttled: the achievement can be earned in any
   // macro scene, and the story reads lifeShelter for Checkpoint 5.
+  // The reroute (v55): the earning detector reads ONLY structures
+  // raised through the Build tool inside a build space. A freehand
+  // log pile still stands, still shelters a dawn's founders, and
+  // earns nothing: detectShelter keeps its pure geometry for the
+  // placement reads, detectBuiltShelter is the earning door.
   shelterT -= dt;
   if (shelterT <= 0) {
     shelterT = 20;
-    lifeShelter = detectShelter(bodies);
+    lifeShelter = detectBuiltShelter(bodies);
     if (lifeShelter) unlock("first-shelter");
   }
   stepCreatures(dt);
@@ -6916,6 +7018,10 @@ function normalizeCiv(civ) {
   // Tech Levels (v18): older records wake with an empty bank.
   if (!civ.tech) civ.tech = freshTech();
   ensureTechShape(civ.tech);
+  // Blueprints (v55): older records wake with an empty
+  // Blueprint Bank and no colony layouts standing.
+  if (!Array.isArray(civ.blueprints)) civ.blueprints = [];
+  if (!civ.colonyBuilds || typeof civ.colonyBuilds !== "object") civ.colonyBuilds = {};
   // The Factory (v23): older records wake with an empty roster.
   if (!civ.factory || !Array.isArray(civ.factory.designs)) civ.factory = { designs: [], seq: 0 };
   { const fs = (civ.factory.seq === null || civ.factory.seq === undefined || civ.factory.seq === "") ? NaN : Number(civ.factory.seq);
@@ -7603,6 +7709,11 @@ function settleCivRevolution(civ) {
   // catalysts and witnessed wonders raise production, and
   // a pandemic on the home world sags it.
   if (fTerms.production || fTerms.research) civ.production = Math.round(civ.production * (1 + fTerms.production + fTerms.research));
+  // Industry (v55): completed Industrial structures feed
+  // the benches, through the same factored term the civ
+  // card prints (blueprintTerms).
+  const bpInd = blueprintTerms(civ).industryProduction;
+  if (bpInd) civ.production = Math.round(civ.production * (1 + bpInd));
   if (homePand) civ.production = Math.round(civ.production * (1 - homePand.productionSag));
   const routes = routesFor(civ);
   let income = 0, anyPaid = false;
@@ -7688,8 +7799,15 @@ function settleCivRevolution(civ) {
   // clean airs a civilization has catalogued carry its
   // people upward, inside the same clamp as everything else.
   growth += fTerms.growth;
+  // Housing (v55): the homes a civilization has actually
+  // RAISED, its completed Residential structures, carry its
+  // people upward and steady its mood, through the same
+  // factored terms the civ card prints (blueprintTerms).
+  const bpTerms = blueprintTerms(civ);
+  growth += bpTerms.housingGrowth;
   growth = Math.max(-6, Math.min(5, growth));
   civ.lastGrowth = growth;
+  if (bpTerms.housingCompliance) civ.compliance = drakeClamp100(civ.compliance + bpTerms.housingCompliance);
   civ.pop = Math.max(0, Math.round(civ.pop * (1 + growth / 100)));
   // An orbital habitat over the home world (v52) carries
   // growth by its own named term: room above the world is
@@ -7743,6 +7861,10 @@ function settleCivRevolution(civ) {
   }
   checkWeapons(civ);
   applyRefits(civ);
+  // The colony yards (v55): banked blueprints laid out as
+  // holograms on the colonies materialize a little more, as
+  // this settlement's materials flow in.
+  settleBlueprintLayouts(civ);
   // The governor: threat is tension and fresh damage, decaying.
   // Chaos & Order sets the governor's ceiling (v19): Govern
   // drafts deep toward the threat, Guide will not draft past
@@ -8238,6 +8360,10 @@ function foundColonyHere(civ, targetId) {
   if (typeof governorAdvancePlan === "function" && typeof regionCountFor === "function" && regionCountFor(targetRec) > 1)
     colony.regions = [governorAdvancePlan(civ, targetId)[0]];
   civ.colonies.push(colony);
+  // The Governor's yard (v55): the civ's Blueprint Bank is
+  // laid out on the new world as holograms, Residential
+  // first, to materialize as the colony's materials flow.
+  layoutColonyBlueprints(civ, targetId);
   // Badges (v17): the lifetime count feeds Diaspora.
   civ.coloniesLifetime = (civ.coloniesLifetime || 0) + 1;
   if (civ.coloniesLifetime >= 3) awardBadge(civ, "diaspora");
@@ -9296,6 +9422,7 @@ function civCardHTML(planetId) {
   }
   h += discHTML("civ-colonies", "Colonies and Rogues",
     (civ.colonies.length ? "<div class='ms'>Colonies: " + civ.colonies.map(c => worldName(c.planetId) + " (" + c.pop + ")").join(", ") + "</div>" : "<div class='ms'>No colonies yet.</div>"));
+  h += discHTML("civ-builds", "Blueprints and Citycraft", blueprintCardHTML(civ));
   h += discHTML("civ-features", "Features", featureLinesHTML(civ, planetId));
   const law = planetLawHTML(planetId);
   if (law) h += discHTML("civ-law", "Law and the Underworld", law);
@@ -9374,7 +9501,9 @@ const BADGES = [
   { id: "military-prestige", name: "Military Prestige", desc: "A Governed civilization raised its first Military Draft: a world's people, taken up with pride." },
   { id: "power-through-peace", name: "Power Through Peace", desc: "A Guided civilization completed a Peaceful Proposal, win or lose: a revolution spent unarmed on purpose." },
   { id: "plague-survivor", name: "Plague Survivor", desc: "Lived on a world through the whole course of a pandemic, and was still standing when it ended." },
-  { id: "nuclear-energy", name: "Nuclear Energy", desc: "Catalogued the Nuclear Energy keystone: fission notables on its own world, read all the way down to fire." }
+  { id: "nuclear-energy", name: "Nuclear Energy", desc: "Catalogued the Nuclear Energy keystone: fission notables on its own world, read all the way down to fire." },
+  { id: "citywright", name: "Citywright", desc: "Citycraft at 40 or beyond: a people whose blueprint bank, tech, and streets all agree with each other." },
+  { id: "skyline", name: "First Skyline", desc: "A Governor laid one of the bank's own blueprints on a colony world and the colony raised it whole: a skyline from a plan." }
 ];
 const BADGE_BY_ID = {};
 for (const b of BADGES) BADGE_BY_ID[b.id] = b;
@@ -10709,9 +10838,17 @@ function weatherDanger() {
     windSpeedOf(weather) >= WIND_RULES.windstormSpeed;   // a gale is shelter weather too (v16)
 }
 /* A creature counts as sheltered while it stands in the footprint
-   of a standing shelter (the throttled lifeShelter detection). */
+   of a standing shelter (the throttled lifeShelter detection),
+   or inside a built structure whose habitability reads as a
+   real shelter (v55): the Build web's houses are shelter in
+   the same currency as the milestone's. */
 function creatureSheltered(c) {
-  return !!lifeShelter && Math.abs(c.x - lifeShelter.x) < 70;
+  if (!!lifeShelter && Math.abs(c.x - lifeShelter.x) < 70) return true;
+  // Built shelter (v55): a structure whose habitability the
+  // build pass has scored as sheltering, with the creature
+  // standing inside its span.
+  if (typeof builtShelterAt === "function") return builtShelterAt(c.x);
+  return false;
 }
 
 /* ----- Events ----- */
@@ -16503,7 +16640,7 @@ function drawMacro() {
   if (passAdmits("weather")) drawWeather(floorY);
     ctx.restore();
   }
-  if (!drawPass) { drawAtmosFX("macro"); drawOverlayPass("macro"); }
+  if (!drawPass) { drawAtmosFX("macro"); drawOverlayPass("macro"); drawBuildOverlay(); }
   endCamera();
   // A locked ecosphere (v13) says so, plainly, across the top of
   // its surface: the world runs itself here.
@@ -17635,6 +17772,20 @@ canvas.addEventListener("pointerdown", e => {
     canvas.setPointerCapture(e.pointerId);
     return;
   }
+  if (tool === "build" && view === "macro") {
+    // Build (v55): a press inside an open build space places
+    // draft cells with the palette material in hand; a press
+    // anywhere else starts dragging a new build space. The
+    // survey runs on release, when the space is whole.
+    if (buildSession && buildPointInSpace(buildSession, p)) {
+      drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "build-place", lastSpawn: null, tool };
+      buildPlaceAt(p);
+    } else {
+      drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "build-space", buildStart: { x: p.x, y: p.y }, buildCur: { x: p.x, y: p.y }, lastSpawn: null, tool };
+    }
+    canvas.setPointerCapture(e.pointerId);
+    return;
+  }
   if (tool === "brush" && brushCategory(view) === "atmos") {
     // Atmos (v28): the press lays condition, never matter.
     drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "atmos", lastSpawn: null, tool };
@@ -17699,6 +17850,8 @@ canvas.addEventListener("pointermove", e => {
   }
   drag.vx = (p.x - drag.last.x) / dtm * 16; drag.vy = (p.y - drag.last.y) / dtm * 16;
   if (drag.mode === "iso-move" || drag.mode === "iso-resize") { isoDragMove(drag, p); drag.last = p; drag.t = now; return; }
+  if (drag.mode === "build-space") { drag.buildCur = { x: p.x, y: p.y }; drag.last = p; drag.t = now; return; }
+  if (drag.mode === "build-place") { buildPlaceAt(p); drag.last = p; drag.t = now; return; }
   if (view === "cellular" && drag.mode !== "pan" && drag.mode !== "atmos") cellPointer = { x: p.x, y: p.y };
   // Drake (v14): in Planetary view every press-drag also works
   // the sky: it scrubs the anomalies it crosses, and a fast pass
@@ -17734,6 +17887,7 @@ canvas.addEventListener("pointerup", e => {
   if (drag.mode === "pan") { panFling(view, drag.vx, drag.vy); }
   if (drag.mode === "grab") grabFling(drag.last, drag.vx, drag.vy);
   if (drag.mode === "grab-seed") planetaryGrabRelease(drag);
+  if (drag.mode === "build-space" && drag.buildStart) finishBuildSpace(drag.buildStart, drag.buildCur || drag.last);
   if (drag.mode === "iso-move" || drag.mode === "iso-resize") renderIsoBank();
   if (view === "cellular") cellPointer = null;
   if (drag.mode === "seed" && drag.seedId && drag.seedStart) {
@@ -19151,7 +19305,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.53.0-living1",
+    version: "1.54.0-build1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -20436,6 +20590,15 @@ function rawServerCounters() {
     creaturesBorn: life.creaturesBorn, creaturesDied: life.creaturesDied,
     extinctions: life.extinctions, generations: life.generations,
     flag_first_shelter: ach["first-shelter"] ? 1 : 0,
+    // Build and Blueprints v55 counters (additive keys, same
+    // whitelist pattern; the server catalog entries for the
+    // Citywright and First Skyline badges ride the
+    // Consolidation push, as does the first-shelter
+    // description update for the Build-tool reroute)
+    buildsFinalized: life.buildsFinalized, blueprintsBanked: life.blueprintsBanked,
+    colonyStructures: life.colonyStructures, citycraftPeak: life.citycraftPeak,
+    structuresRaised: life.structuresRaised, structuresCollapsed: life.structuresCollapsed,
+    alloysKnown: life.alloysKnown,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -24188,6 +24351,7 @@ const TOOL_DEFS = {
   raiseland: { name: "Raise Land", desc: "Raises the ground under the brush and dries what it lifts clear of the water. High ground is colder ground." },
   lowerland: { name: "Lower Land", desc: "Lowers the ground under the brush. What sinks below the waterline floods." },
   uproot: { name: "Uproot", desc: "Tears out trees and shrubs whole, roots and all. The seed chooses again where the ground lies bare." },
+  build: { name: "Build", desc: "Drag a build space on the land: what the space holds becomes the budget and the palette. Design in draft as a ghost, checked against the budget as you place; Finalize consumes the materials and raises the structure for real. Only finalized builds can be saved to Blueprints." },
   scrub: { name: "Anomaly Scrub", desc: "Scrubs anomalies and loose phenomena out of the sky where you drag. It cannot touch worlds, ships, or the star." },
   possess: { name: "Possess", desc: "Click a living cell, a creature, a sentient, or a ship to become it and drive it yourself. It works in Cellular, Regional, and Planetary only; P or Esc releases." }
 };
@@ -24218,7 +24382,7 @@ function toolDarkReason(v, t) {
   return null;
 }
 function toolsForView(v) {
-  if (v === "macro") return ["brush", "navigate", "grab", "gust", "remove", "dig", "raiseland", "lowerland", "uproot", "possess"];
+  if (v === "macro") return ["brush", "navigate", "grab", "gust", "remove", "dig", "raiseland", "lowerland", "uproot", "build", "possess"];
   if (v === "planetary") return ["brush", "navigate", "grab", "remove", "scrub", "possess"];
   if (TOOL_SIM_VIEWS.includes(v)) return ["brush", "navigate", "grab", "gust", "remove", "possess"];
   return ["brush", "navigate"];
@@ -31139,6 +31303,11 @@ function viewCommands(ctx) {
     out.push(kg.ok
       ? cmd("Creature Synthesis", () => openCreatureSynthesis(), { sub: "Design a creature species" })
       : cmd("Creature Synthesis", null, { sub: "Design a creature species", dark: kg.reason }));
+    // Build and Blueprints (v55): the construction surface.
+    // The Build tool does the raising; this command opens the
+    // bench: the standing draft, the blueprint library, and
+    // the banks.
+    out.push(cmd("Build", () => openBuildPanel(), { sub: buildSession ? "Draft open: " + buildSession.cells.size + " cells placed" : "Raise and bank structures" }));
     // Unlock All's instant action (v48): present only while
     // Unlock All is on for this save.
     if (typeof unlockAllActive === "function" && unlockAllActive())
@@ -31855,7 +32024,7 @@ function openDiscoveries() {
    (storage_not_ready), a 404 from these routes, or a
    network failure all read the same way. */
 const CREATIONS_NOT_LIVE = "Creations storage is not live yet. Your designs stay saved on this device.";
-const CREATION_KINDS = [["cell", "Cells"], ["civ", "Civilizations"], ["tech", "Tech"]];
+const CREATION_KINDS = [["cell", "Cells"], ["civ", "Civilizations"], ["tech", "Tech"], ["blueprint", "Blueprints"]];
 function creationKindLabel(kind) {
   const k = CREATION_KINDS.find(x => x[0] === kind);
   return k ? k[1] : "Creations";
@@ -32358,9 +32527,9 @@ function copyProfileLink() {
    player, each asset stamped with the save it came from. */
 const ASSET_BANK_KEY = "hwgame_asset_bank_v1";
 const ASSET_KINDS = [["cell", "Cells"], ["creature", "Creatures"], ["plant", "Plants"],
-  ["planet", "Planets"], ["moon", "Moons"], ["civ", "Civilizations"], ["tech", "Tech"]];
+  ["planet", "Planets"], ["moon", "Moons"], ["civ", "Civilizations"], ["tech", "Tech"], ["blueprint", "Blueprints"]];
 const ASSET_KIND_NOUN = { cell: "Cell design", creature: "Creature species", plant: "Plant species",
-  planet: "Planet", moon: "Moon", civ: "Civilization", tech: "Tech artifact" };
+  planet: "Planet", moon: "Moon", civ: "Civilization", tech: "Tech artifact", blueprint: "Blueprint" };
 function assetKindLabel(kind) {
   const k = ASSET_KINDS.find(x => x[0] === kind);
   return k ? k[1] : "Assets";
@@ -32522,8 +32691,9 @@ function assetDetailHTML(a) {
   else if (a.kind === "creature") inner = assetCreatureDetailHTML(p);
   else if (a.kind === "plant") inner = assetPlantDetailHTML(p);
   else if (a.kind === "planet" || a.kind === "moon") inner = assetPlanetDetailHTML(p);
+  else if (a.kind === "blueprint") inner = assetBlueprintDetailHTML(p);
   const glyphs = { cell: "&#9673;", creature: "&#9822;", plant: "&#10047;", planet: "&#9679;",
-    moon: "&#9790;", civ: "&#9873;", tech: "&#9874;" };
+    moon: "&#9790;", civ: "&#9873;", tech: "&#9874;", blueprint: "&#9634;" };
   let meters = "";
   if (a.kind === "creature" && p.gen) meters = cardMeter("Size", p.gen.size || 0, 0, 1.2, (p.gen.size || 0).toFixed(2));
   if (a.kind === "plant" && p.traits) meters = cardMeter("Height", p.traits.height || 0, 0, 2.5, "x" + (p.traits.height || 0).toFixed(2)) +
@@ -32738,7 +32908,8 @@ function loadAssetTech(a) {
   return { ok: false, reason: "This tech record carries neither a questline step nor a custom assembly to rebuild from." };
 }
 const ASSET_LOAD_LABELS = { cell: "Load into library", creature: "Place where I stand",
-  plant: "Plant where I stand", planet: "Place in this system", moon: "Place in orbit", tech: "Load into Tech Bank" };
+  plant: "Plant where I stand", planet: "Place in this system", moon: "Place in orbit", tech: "Load into Tech Bank",
+  blueprint: "Raise as hologram" };
 function loadAsset(id) {
   const a = assetBank.find(x => x.id === id);
   if (!a) return { ok: false, reason: "No such asset in the Bank." };
@@ -32753,6 +32924,7 @@ function loadAsset(id) {
   if (a.kind === "planet") return loadAssetPlanet(a);
   if (a.kind === "moon") return loadAssetMoon(a);
   if (a.kind === "tech") return loadAssetTech(a);
+  if (a.kind === "blueprint") return loadAssetBlueprint(a);
   if (a.kind === "civ") return { ok: false, reason: "A civilization is a history, not cargo: it can be kept, shared, and uploaded, but never placed into another world." };
   return { ok: false, reason: "The Bank does not know how to load this kind yet." };
 }
@@ -32794,7 +32966,7 @@ function requestDeleteAsset(id) {
 function uploadAsset(id) {
   const a = assetBank.find(x => x.id === id);
   if (!a) return Promise.resolve({ ok: false, reason: "No such asset in the Bank." });
-  if (["cell", "civ", "tech"].indexOf(a.kind) === -1) {
+  if (["cell", "civ", "tech", "blueprint"].indexOf(a.kind) === -1) {
     return Promise.resolve({ ok: false, reason: "The profile does not carry " + assetKindLabel(a.kind).toLowerCase() +
       " yet: uploads for this kind open with the multiplayer ship. The asset stays safe in your Bank." });
   }
@@ -35615,6 +35787,13 @@ function bankAudit() {
       leaf: "trees, and creature collapse", meat: "creature collapse", sinew: "creature collapse",
       fertilizer: "creature waste and the sporecap plant", berry: "the berry-bush plant", fruit: "the glowbloom plant",
       iron: "smelting iron ore held at heat", gold: "smelting gold ore held at heat",
+      plank: "a log split along the grain by a hard blow (v55)", cutstone: "a rock dressed by a hard blow (v55)",
+      brick: "clay fired at honest heat (v55)", ceramic: "clay fired fiercer than brick (v55)",
+      glass: "sand held at greater heat until it runs clear (v55)", charcoal: "wood charred slow below ignition (v55)",
+      mudbrick: "mud cured dry in mild air (v55)", mortar: "clay mixed with sand and water (v55)",
+      steel: "iron carburized against charcoal at heat, once steel is known at Molecular (v55)",
+      fitting: "iron held at hotter fire until it takes a fitting's temper (v55)",
+      panel: "glass laminated onto a steel frame at heat (v55)",
       mud: "soil or wet sand drinking water; also the Soil family's Mud tile, a sand body in the mud form",
       wetsand: "sand drinking a drop; also the Sand family's Wet Sand tile, a sand body in the wet form" });
   out.cellular = mk(
@@ -35675,7 +35854,21 @@ const REACTION_TABLE = [
   { a: "ironore", b: "heat", when: "local temp at or above smeltTemp for smeltTime", result: "iron", kind: "smelt" },
   { a: "goldore", b: "heat", when: "local temp at or above smeltTemp for smeltTime", result: "gold", kind: "smelt" },
   { a: "soil pile", b: "overburden", when: "rest under pressure past the ground rules", result: "the pile consolidates into deposited ground", kind: "ground" },
-  { a: "water", b: "heat", when: "pool volume at least 3 under a Sol of 55 or more", result: "evaporation into vapor, never below volume 2", kind: "timer" }
+  { a: "water", b: "heat", when: "pool volume at least 3 under a Sol of 55 or more", result: "evaporation into vapor, never below volume 2", kind: "timer" },
+  // The build web (v55): production paths, each one a real
+  // rule in stepProduction or the splits pass, written here
+  // so the table stays the single inspectable source.
+  { a: "clay", b: "heat", when: "local temp at or above 150 for 90 steps", result: "brick", kind: "fire" },
+  { a: "clay", b: "fierce heat", when: "local temp at or above 240 for 90 steps", result: "ceramic", kind: "fire" },
+  { a: "sand", b: "greater heat", when: "local temp at or above 260 for 75 steps", result: "glass", kind: "fire" },
+  { a: "wood, log", b: "slow heat", when: "local temp between 140 and 238 for 120 steps", result: "charcoal", kind: "char" },
+  { a: "mud", b: "mild open air", when: "resting exposed (no overburden, no water contact) at local temp between 10 and 34 for 600 steps", result: "mud brick (curing)", kind: "cure" },
+  { a: "clay", b: "sand and water", when: "contact with both for 90 steps", result: "mortar", kind: "mix" },
+  { a: "log", b: "impact", when: "impact at or above 9", result: "two planks, split along the grain", kind: "impact" },
+  { a: "rock", b: "impact", when: "impact at or above 11", result: "cut stone, dressed by the blow", kind: "impact" },
+  { a: "iron", b: "charcoal at heat", when: "contact at local temp at or above 220 for 120 steps, steel known at Molecular", result: "steel (the charcoal is spent)", kind: "mix" },
+  { a: "iron", b: "hotter fire", when: "local temp at or above 260 for 100 steps", result: "fitting", kind: "fire" },
+  { a: "glass", b: "steel at heat", when: "contact at local temp at or above 180 for 90 steps", result: "rated panel (the steel frame stands)", kind: "mix" }
 ];
 function reactionFor(aMat, bMat) {
   const pair = [aMat, bMat].sort().join("+");
@@ -35858,6 +36051,11 @@ const GROUND_RULES = { restTime: 2400, pressureMin: 0.8, clusterMin: 5, clusterR
    settles: it was never a pile. */
 function formationMatOf(b) {
   if (!b) return null;
+  // Built structures (v55) are exempt from ground formation:
+  // a raised wall never sinks into strata, however long it
+  // rests under overburden. The exemption is this one line;
+  // every formation consumer reads formationMatOf.
+  if (b.built) return null;
   if (b.mat === "soil") return b.form === "mud" ? "mud" : "soil";
   if (b.mat === "sand") return b.form === "mud" ? "mud" : "sand";
   if (b.mat === "mud") return "mud";
@@ -36979,6 +37177,23 @@ visRegister("material:goldore", "a pale stone disc carrying bright gold flecks s
 visRegister("material:iron", "a dark steel disc with a hard specular highlight, the densest read of the worked metals", "sprite");
 visRegister("material:gold", "a bright gold disc with a warm specular highlight, small and dense", "sprite");
 visRegister("material:lava", "a molten disc with an emissive orange heart feeding the light grid, its crust darkening in patches as its own temperature falls toward the stone it becomes", "sprite");
+// The build web (v55): the produced matter reads by its
+// making, and the structures carry the mason's mark.
+visRegister("material:clay", "a warm brown granular disc with a binder's sheen, darker and smoother than soil, with a wet rim where water has touched it", "sprite");
+visRegister("material:plank", "a pale squared timber disc with long grain lines running through it, lighter than the log it was split from", "sprite");
+visRegister("material:cutstone", "a squared grey disc with dressed faces and a chiselled edge line, colder and cleaner than rough rock", "sprite");
+visRegister("material:brick", "a fired red disc with a kiln-darkened heart and a hard matte face, reading as one course of a wall", "sprite");
+visRegister("material:glass", "a pale aqua translucent disc with a bright rim highlight and a faint inner gleam, fragile at a glance", "sprite");
+visRegister("material:mortar", "a pale gritty disc, sand-flecked and damp-looking, the binder that holds a wall together", "sprite");
+visRegister("material:charcoal", "a near-black disc with a matte soot face and one faint ember glint at its heart", "sprite");
+visRegister("material:ceramic", "a terracotta disc fired fiercer than brick, with a glazed sheen band across its face", "sprite");
+visRegister("material:mudbrick", "a sun-cured brown disc with straw flecks and a cracked dry face, humbler than fired brick", "sprite");
+visRegister("material:steel", "a bright steel disc with a cool blue-grey specular sweep, the most rigid read in the game", "sprite");
+visRegister("material:fitting", "a small dark iron disc with a machined edge and a bolt-bright highlight", "sprite");
+visRegister("material:panel", "a wide pale panel disc with a glass face over a steel frame line, rated and modern against the stone around it", "sprite");
+visRegister("build:ghost", "a draft cell drawn as a translucent ghost of its material over the build space, solid where the budget covers it and flashing the shortage red where it does not", "fx");
+visRegister("build:hologram", "a blueprint hologram: a cool blue wireframe of the structure to come, each cell filling toward its material's own color as the colony's stock covers it", "fx");
+visRegister("build:structure", "a raised structure's bodies carry a small mason's-mark notch at their rim, and a spent particle flashes pale as its durability gives out and it crumbles back to loose matter", "fx");
 for (const o of ORGANELLES) visRegister("organelle:" + o.id, "an organelle glyph placed positionally on the membrane in the Creator and drawn on the living cell at its placed angle", "sprite");
 visRegister("cellform:chain-link", "a membrane bridge between linked cells: a soft band in the pair's shared hue swelling with the swim, drawn under the bodies", "sprite");
 visRegister("cellform:bacterium-rod", "a small capsule in its trait tint, turning slowly on the currents", "sprite");
@@ -40213,7 +40428,8 @@ const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:b
   "life:sonar", "life:proto-tool",
   "battle:hit-kinetic", "battle:hit-energy", "battle:explosion", "battle:laser",
   "civ:first-contact", "civ:victory", "civ:defeat", "civ:milestone", "civ:prestige",
-  "star:solar-flare", "star:deep-freeze", "dyson:settle", "dyson:complete"];
+  "star:solar-flare", "star:deep-freeze", "dyson:settle", "dyson:complete",
+  "build:place", "build:finalize", "build:collapse"];
 const SOUND_REGISTRY = {};
 (function buildSoundRegistry() {
   const R = (recipe) => ({ recipe }), S = (song) => ({ song }), SIL = (reason) => ({ silent: reason });
@@ -40252,7 +40468,11 @@ const SOUND_REGISTRY = {};
     "civ:first-contact": S("first-contact"), "civ:victory": S("victory"), "civ:defeat": S("defeat"),
     "civ:milestone": R("milestone"), "civ:prestige": S("prestige"),
     "star:solar-flare": R("solar-flare"), "star:deep-freeze": R("deep-freeze"),
-    "dyson:settle": R("dyson-settle"), "dyson:complete": S("dyson-complete")
+    "dyson:settle": R("dyson-settle"), "dyson:complete": S("dyson-complete"),
+    // The build web (v55): placing a draft cell is the
+    // tool's own tap; a finalize lands with the tech bank's
+    // ring; a collapse borrows the fracture.
+    "build:place": R("tool-apply"), "build:finalize": R("tech-bank"), "build:collapse": R("fracture")
   };
   for (const k of SOUND_EXTRA_TYPES) SOUND_REGISTRY[k] = extra[k];
   for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "menu"]) SOUND_REGISTRY["bed:" + v] = { bed: v };
@@ -41840,7 +42060,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.53.0-living1",
+    version: "1.54.0-build1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -42120,4 +42340,1188 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.chainSheetOf = chainSheetOf;
   module.exports.manipulationAppendageOf = manipulationAppendageOf;
   module.exports.dawnConfigurationChance = dawnConfigurationChance;
+}
+
+/* ================================================================
+   BUILD AND BLUEPRINTS (v55, game 1.54): the construction
+   system. Hayden's design, in seven parts and a reroute.
+
+   The Build tool (Regional view) is Isolate's analogue: the
+   player drags a BUILD SPACE on the plane, and what the space
+   holds, by kind and amount, becomes the build's BUDGET and
+   PALETTE. Inside the space the player designs in DRAFT, a
+   working ghost checked live against the budget; FINALIZE is
+   the hard gate, the only moment materials are consumed from
+   the world and real geometry is placed; ABANDON leaves the
+   space and its materials untouched, by construction, because
+   a draft never touches the world at all.
+
+   A finalized structure is real bodies carrying two fields:
+   b.built, the structure's id, and b.dur, its remaining
+   durability. Support is audited on the standing pass: a
+   member no chain of touching members ties to the ground
+   loses its built flag and falls as loose matter. Weather,
+   load, and violence spend durability particle by particle;
+   a spent particle crumbles back to loose matter of its
+   kind. Habitability is read from enclosure, roof, volume,
+   and materials, and is the same number the creature shelter
+   logic and the civ housing terms read. Built bodies are
+   exempt from ground formation at formationMatOf, the one
+   line every formation consumer reads.
+
+   Blueprints ride the payload family: buildBlueprintPayload
+   stands beside buildCreaturePayload and its siblings, the
+   Asset Bank carries the kind, and uploads ride the
+   Creations path. Categories are Hayden's six. A civ holds a
+   Blueprint Bank beside its Tech Bank, best per line; on
+   colonization the Governor lays the bank out as holograms
+   that materialize as colony materials flow, and what a world
+   cannot supply stays ghosted, a stable displayed state.
+   Citycraft is derived from the bank's depth and breadth
+   plus Tech Score, printed as named factors on the civ card,
+   and drives layout quality, auto-draft quality, and
+   materialization speed.
+
+   Material tiers gate the palette by builder capability, and
+   every tier's matter has a PRODUCTION PATH in the matter
+   system: stepProduction below, the splits pass's splitlog
+   and cutrock kinds, and the alloys married at Molecular.
+
+   The First Shelter reroute (Part 8): the earning detector
+   reads ONLY Build-tool structures. detectShelter keeps its
+   pure geometry for placement reads; detectBuiltShelter is
+   the earning door, and stepLife's shelter watch calls it.
+   ================================================================ */
+
+const BUILD_CATEGORIES = ["Residential", "Commercial", "Industrial", "Component", "Infrastructure", "Misc"];
+const BUILD_RULES = { pitch: 22, supportEvery: 6, hitThreshold: 4, hitWear: 1.5,
+  rainWear: 0.05, loadWearPressure: 30, loadWear: 0.004, shelterLine: 0.65 };
+const BUILD_DURABILITY = { soil: 6, sand: 3, rock: 40, log: 18, clay: 10, cutstone: 44, plank: 16,
+  brick: 30, mortar: 12, glass: 6, ceramic: 22, mudbrick: 12, iron: 60, gold: 40, fitting: 55, steel: 80, panel: 34 };
+const BUILD_WARMTH = { log: 1, plank: 1, wood: 1, mudbrick: 0.8, clay: 0.7, brick: 0.7, mortar: 0.6,
+  cutstone: 0.6, rock: 0.6, ceramic: 0.6, glass: 0.5, soil: 0.4, sand: 0.3, iron: 0.3, gold: 0.3, fitting: 0.3, steel: 0.3, panel: 0.4 };
+const BUILD_TIERS = [
+  { name: "Raw", mats: ["soil", "sand", "rock", "log", "clay"] },
+  { name: "Worked", mats: ["cutstone", "plank"] },
+  { name: "Fired and Joined", mats: ["brick", "mortar", "glass", "ceramic", "mudbrick"] },
+  { name: "Metals", mats: ["iron", "gold", "fitting"] },
+  { name: "Advanced", mats: ["steel", "panel"] }
+];
+const PRODUCTION_RULES = { clayFireTemp: 150, clayFireTime: 90, ceramicTemp: 240,
+  sandGlassTemp: 260, sandGlassTime: 75, charMin: 140, charMax: 238, charTime: 120,
+  cureMin: 10, cureMax: 34, cureTime: 600, mortarTime: 90,
+  steelTemp: 220, steelTime: 120, fittingTemp: 260, fittingTime: 100,
+  panelTemp: 180, panelTime: 90, splitImpact: 9, cutImpact: 11 };
+const PRODUCTION_INPUTS = { cutstone: ["rock"], plank: ["log"], brick: ["clay"], ceramic: ["clay"],
+  mortar: ["clay", "sand"], glass: ["sand"], charcoal: ["log"], mudbrick: ["soil"],
+  fitting: ["iron"], steel: ["iron", "charcoal"], panel: ["glass", "steel"],
+  iron: ["ironore"], gold: ["goldore"] };
+function buildTierOf(mat) {
+  for (let i = 0; i < BUILD_TIERS.length; i++) if (BUILD_TIERS[i].mats.indexOf(mat) !== -1) return i;
+  return -1;
+}
+function buildableMat(mat) { return buildTierOf(mat) >= 0; }
+
+/* ----- Alloys: knowledge married at Molecular, kept on the
+   device record the Build web reads. ----- */
+const ALLOY_KEY = "hwgame_alloys_v1";
+let alloysKnownRec = null;
+function loadAlloys() {
+  if (alloysKnownRec) return alloysKnownRec;
+  try { alloysKnownRec = JSON.parse(localStorage.getItem(ALLOY_KEY) || "{}"); } catch (e) { alloysKnownRec = {}; }
+  if (!alloysKnownRec || typeof alloysKnownRec !== "object") alloysKnownRec = {};
+  return alloysKnownRec;
+}
+function alloyKnown(id) { return !!loadAlloys()[id]; }
+function noteAlloyKnown(id) {
+  const r = loadAlloys();
+  if (r[id]) return r[id];
+  r[id] = { at: Date.now() };
+  life.alloysKnown = Object.keys(r).length;
+  try { localStorage.setItem(ALLOY_KEY, JSON.stringify(r)); } catch (e) { /* a full store never blocks the marriage */ }
+  return r[id];
+}
+
+/* ----- Production: the build web's matter rules. Each path
+   is a timer on the body itself, kept by this pass and paid
+   out as a transform in place, the smelting discipline.
+   Built bodies never transform: a raised wall is finished
+   matter, not feedstock. ----- */
+function transformBody(b, mat) {
+  const t = MATERIALS[mat];
+  if (!t) return b;
+  b.mat = mat; b.form = null; b.r = t.r; b.mass = t.mass; b.rest = t.rest; b.fric = t.fric; b.color = t.color;
+  b._prodT = 0; b._prodRule = null; b.smeltT = 0; b.mudFrom = null;
+  refreshMatterState(b);
+  flashes.push({ x: b.x, y: b.y, r: 7, life: 0.9 });
+  return b;
+}
+function prodTimer(b, rule, dt) {
+  if (b._prodRule !== rule) { b._prodRule = rule; b._prodT = 0; }
+  b._prodT = (b._prodT || 0) + Math.max(0.1, Math.min(3, dt || 1));
+  return b._prodT;
+}
+function prodReset(b) { b._prodT = 0; b._prodRule = null; }
+function bodiesNear(b, pad) {
+  const out = [];
+  for (const o of bodies) {
+    if (o === b) continue;
+    const rr = (b.r || 10) + (o.r || 10) + (pad || 6);
+    const dx = o.x - b.x, dy = o.y - b.y;
+    if (dx * dx + dy * dy < rr * rr) out.push(o);
+  }
+  return out;
+}
+function stepProduction(dt) {
+  const step = Math.max(0.1, Math.min(3, dt || 1));
+  for (const b of [...bodies]) {
+    if (b.built) { prodReset(b); continue; }
+    const t = bodyTemp(b);
+    if (b.mat === "clay") {
+      // Mortar first: clay in sustained contact with sand
+      // and water sets as mortar, the binder.
+      const near = bodiesNear(b, 6);
+      const hasSand = near.some(o => o.mat === "sand"), hasWater = near.some(o => o.mat === "water");
+      if (hasSand && hasWater) {
+        if (prodTimer(b, "mortar", step) >= PRODUCTION_RULES.mortarTime) { transformBody(b, "mortar"); life.mortarMade = (life.mortarMade || 0) + 1; }
+        continue;
+      }
+      if (t >= PRODUCTION_RULES.clayFireTemp) {
+        const fierce = t >= PRODUCTION_RULES.ceramicTemp;
+        if (prodTimer(b, fierce ? "ceramic" : "brick", step) >= PRODUCTION_RULES.clayFireTime) {
+          transformBody(b, fierce ? "ceramic" : "brick");
+          if (fierce) life.ceramicsMade = (life.ceramicsMade || 0) + 1; else life.bricksMade = (life.bricksMade || 0) + 1;
+        }
+      } else prodReset(b);
+      continue;
+    }
+    if (b.mat === "sand" && (!b.form || b.form === "dune")) {
+      // Loose sand or a settled dune: a furnace does not care
+      // that the pile had settled before it was shoveled in.
+      // Mud is excluded: wet earth dries by its own rules.
+      if (t >= PRODUCTION_RULES.sandGlassTemp) {
+        if (prodTimer(b, "glass", step) >= PRODUCTION_RULES.sandGlassTime) { transformBody(b, "glass"); life.glassMade = (life.glassMade || 0) + 1; }
+      } else prodReset(b);
+      continue;
+    }
+    if (b.mat === "wood" || b.mat === "log") {
+      // Charring: slow heat below the ignition line. Above
+      // it the combustion rules own the body, not this pass.
+      if (t >= PRODUCTION_RULES.charMin && t <= PRODUCTION_RULES.charMax) {
+        if (prodTimer(b, "charcoal", step) >= PRODUCTION_RULES.charTime) { transformBody(b, "charcoal"); life.charcoalMade = (life.charcoalMade || 0) + 1; }
+      } else prodReset(b);
+      continue;
+    }
+    if (b.form === "mud") {
+      // Curing: mud resting in mild OPEN air dries INTO a
+      // brick instead of back into soil and sand. The window
+      // sits below the mud-dry rule's heat line and above
+      // the freeze line, so the three fates never compete;
+      // and the exposure terms are the honest difference
+      // between a brick left out to dry and the world's own
+      // mud: buried mud (overburden pressure) and submerged
+      // mud (water in contact) never cure. They are strata
+      // and saturation, not feedstock.
+      const speed = Math.hypot(b.vx || 0, b.vy || 0);
+      const exposed = (b.pressure || 0) < 2 && !bodiesNear(b, 4).some(o => o.mat === "water");
+      if (t >= PRODUCTION_RULES.cureMin && t <= PRODUCTION_RULES.cureMax && speed < 0.5 && exposed) {
+        if (prodTimer(b, "mudbrick", step) >= PRODUCTION_RULES.cureTime) { transformBody(b, "mudbrick"); life.mudbricksMade = (life.mudbricksMade || 0) + 1; }
+      } else prodReset(b);
+      continue;
+    }
+    if (b.mat === "iron") {
+      // Steel first, when steel is known and charcoal is at
+      // hand at heat; otherwise the hotter fire tempers the
+      // iron into a fitting.
+      const near = bodiesNear(b, 6);
+      const charcoal = near.find(o => o.mat === "charcoal" && !o.built);
+      if (charcoal && t >= PRODUCTION_RULES.steelTemp && alloyKnown("steel")) {
+        if (prodTimer(b, "steel", step) >= PRODUCTION_RULES.steelTime) {
+          bodies = bodies.filter(x => x !== charcoal);
+          transformBody(b, "steel");
+          life.steelMade = (life.steelMade || 0) + 1;
+        }
+      } else if (t >= PRODUCTION_RULES.fittingTemp) {
+        if (prodTimer(b, "fitting", step) >= PRODUCTION_RULES.fittingTime) { transformBody(b, "fitting"); life.fittingsMade = (life.fittingsMade || 0) + 1; }
+      } else prodReset(b);
+      continue;
+    }
+    if (b.mat === "glass") {
+      const near = bodiesNear(b, 6);
+      const frame = near.find(o => o.mat === "steel" && !o.built);
+      if (frame && t >= PRODUCTION_RULES.panelTemp) {
+        if (prodTimer(b, "panel", step) >= PRODUCTION_RULES.panelTime) { transformBody(b, "panel"); life.panelsMade = (life.panelsMade || 0) + 1; }
+      } else prodReset(b);
+      continue;
+    }
+  }
+}
+
+/* ----- Capability: which tiers a builder may paint with.
+   A holding civ builds at its Tech Level lifted by its
+   Citycraft; on a No Civ world the player's own progression
+   is the builder. Locked tiers are shown Dark with the
+   unlocking condition named, never hidden. ----- */
+function buildTierStatesFor(tl, citycraft) {
+  return BUILD_TIERS.map((tier, i) => {
+    let ok = false, condition = "";
+    if (i === 0) { ok = true; condition = "Open to any builder."; }
+    else if (i === 1) { ok = tl >= 1 || citycraft >= 10; condition = "Needs Tech Level 1 or Citycraft 10."; }
+    else if (i === 2) { ok = tl >= 2 || citycraft >= 25; condition = "Needs Tech Level 2 or Citycraft 25."; }
+    else if (i === 3) { ok = tl >= 3 || citycraft >= 40; condition = "Needs Tech Level 3 or Citycraft 40."; }
+    else if (i === 4) { ok = tl >= 5 && alloyKnown("steel"); condition = "Needs Tech Level 5 and steel married at Molecular."; }
+    return { tier: i, name: tier.name, mats: tier.mats.slice(), unlocked: ok, condition };
+  });
+}
+function buildCapability() {
+  const pid = typeof currentMacroPlanetId === "string" ? currentMacroPlanetId : selectedPlanetId;
+  const civ = pid ? civForPlanet(pid) : null;
+  if (civ) {
+    const cc = citycraftOf(civ);
+    const states = buildTierStatesFor(civTechLevel(civ), cc.score);
+    let tier = 0;
+    for (const s of states) if (s.unlocked) tier = s.tier;
+    return { tier, states, civ, citycraft: cc.score, source: civ.name };
+  }
+  let tier = 0;
+  if (storyMode) tier = story.checkpoints >= 9 ? 3 : story.checkpoints >= 7 ? 2 : story.checkpoints >= 5 ? 1 : 0;
+  else {
+    if (planets.length || civs.length) tier = Math.max(tier, 1);
+    if (civs.some(c => civTechLevel(c) >= 2) || life.moleculesBuilt >= 25) tier = Math.max(tier, 2);
+    if (civs.some(c => civTechLevel(c) >= 3)) tier = Math.max(tier, 3);
+    if (civs.some(c => civTechLevel(c) >= 5) && alloyKnown("steel")) tier = 4;
+  }
+  const states = BUILD_TIERS.map((t2, i) => ({ tier: i, name: t2.name, mats: t2.mats.slice(),
+    unlocked: i <= tier, condition: i <= tier ? "Open on your own progression." : buildTierStatesFor(99, 99)[i].condition }));
+  // The player path's condition lines name the civ-shaped
+  // gate honestly: progression stands in for the civ's TL.
+  for (const s of states) if (!s.unlocked) s.condition = "Locked to your progression: " + s.condition;
+  return { tier, states, civ: null, citycraft: 0, source: "No Civ" };
+}
+
+/* ----- The structure registry: one record per raised
+   structure, kept per planet and region on the device. The
+   bodies themselves ride the scene save; the registry holds
+   the shape, the stamp, and the score. ----- */
+const BUILDS_KEY = "hwgame_builds_v1";
+let buildSeq = 0;
+let buildRegCache = null, buildRegKey = "";
+function buildSceneKey() {
+  const pid = typeof currentMacroPlanetId === "string" ? currentMacroPlanetId : (selectedPlanetId || "none");
+  const r = typeof currentRegionIdx === "number" ? currentRegionIdx : 0;
+  return pid + "|" + r;
+}
+function readAllBuilds() {
+  try { const all = JSON.parse(localStorage.getItem(BUILDS_KEY) || "{}"); return all && typeof all === "object" ? all : {}; }
+  catch (e) { return {}; }
+}
+function loadBuildRegistry() {
+  const k = buildSceneKey();
+  if (buildRegCache && buildRegKey === k) return buildRegCache;
+  const all = readAllBuilds();
+  buildRegCache = Array.isArray(all[k]) ? all[k] : [];
+  buildRegKey = k;
+  return buildRegCache;
+}
+function persistBuildRegistry() {
+  const all = readAllBuilds();
+  all[buildSceneKey()] = loadBuildRegistry();
+  try { localStorage.setItem(BUILDS_KEY, JSON.stringify(all)); } catch (e) { /* a full store never blocks a raising */ }
+}
+function recordStructureForPlanet(planetId, regionIdx, record) {
+  const all = readAllBuilds();
+  const k = planetId + "|" + (regionIdx || 0);
+  if (!Array.isArray(all[k])) all[k] = [];
+  all[k].push(record);
+  try { localStorage.setItem(BUILDS_KEY, JSON.stringify(all)); } catch (e) { /* as above */ }
+  if (buildSceneKey() === k) buildRegCache = all[k];
+  return record;
+}
+function structureMembers(id, list) {
+  return (list || bodies).filter(b => b.built === id);
+}
+function allStructuresForCiv(civName) {
+  const all = readAllBuilds();
+  const out = [];
+  for (const k of Object.keys(all)) for (const rec of (all[k] || [])) if (rec.civStamp === civName) out.push(rec);
+  return out;
+}
+
+/* ----- Habitability: one number read three ways (the
+   milestone's door, the creatures' shelter, the civs'
+   housing terms). Cover is measured over the interior
+   columns: a roof is what stands over open room. ----- */
+function buildHabitability(members) {
+  if (!members || !members.length) return 0;
+  const P = BUILD_RULES.pitch;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const b of members) { minX = Math.min(minX, b.x); maxX = Math.max(maxX, b.x); minY = Math.min(minY, b.y); maxY = Math.max(maxY, b.y); }
+  const cols = new Map();
+  for (const b of members) {
+    const cx = Math.round((b.x - minX) / P);
+    if (!cols.has(cx)) cols.set(cx, []);
+    cols.get(cx).push(b);
+  }
+  const colIdx = [...cols.keys()].sort((a, b2) => a - b2);
+  const interior = colIdx.filter(cx => cx !== colIdx[0] && cx !== colIdx[colIdx.length - 1]);
+  let cover = 0;
+  if (interior.length) {
+    let covered = 0;
+    for (const cx of interior) {
+      const col = cols.get(cx);
+      if (col.some(b => b.y < (minY + maxY) / 2)) covered++;
+    }
+    cover = covered / interior.length;
+  }
+  let wallFill = 0;
+  const rows = Math.max(1, Math.round((maxY - minY) / P) + 1);
+  for (const edge of [colIdx[0], colIdx[colIdx.length - 1]]) {
+    const col = cols.get(edge) || [];
+    const rowSet = new Set(col.map(b => Math.round((b.y - minY) / P)));
+    wallFill += Math.min(1, rowSet.size / rows);
+  }
+  wallFill /= 2;
+  let warmth = 0;
+  for (const b of members) warmth += (BUILD_WARMTH[b.mat] != null ? BUILD_WARMTH[b.mat] : 0.4);
+  warmth /= members.length;
+  const size = Math.min(1, members.length / 12);
+  return Math.max(0, Math.min(1, 0.5 * cover + 0.3 * wallFill + 0.1 * size + 0.1 * warmth));
+}
+const buildHabCache = new Map();
+function refreshBuildHabCache(list) {
+  buildHabCache.clear();
+  const groups = new Map();
+  for (const b of (list || bodies)) {
+    if (!b.built) continue;
+    if (!groups.has(b.built)) groups.set(b.built, []);
+    groups.get(b.built).push(b);
+  }
+  for (const [id, members] of groups) {
+    let minX = Infinity, maxX = -Infinity;
+    for (const b of members) { minX = Math.min(minX, b.x); maxX = Math.max(maxX, b.x); }
+    buildHabCache.set(id, { hab: buildHabitability(members), minX, maxX, count: members.length });
+  }
+  return buildHabCache;
+}
+function builtShelterAt(x) {
+  if (!buildHabCache.size) refreshBuildHabCache(bodies);
+  for (const e of buildHabCache.values()) if (e.hab >= BUILD_RULES.shelterLine && x >= e.minX - 12 && x <= e.maxX + 12) return true;
+  return false;
+}
+/* The earning door (Part 8): shelter read ONLY off
+   structures raised through the Build tool. A group earns
+   when its shape passes the standing geometry, or when its
+   habitability reads as a real shelter with real members. */
+function detectBuiltShelter(list) {
+  const groups = new Map();
+  for (const b of (list || [])) {
+    if (!b.built) continue;
+    if (!groups.has(b.built)) groups.set(b.built, []);
+    groups.get(b.built).push(b);
+  }
+  for (const members of groups.values()) {
+    if (members.length < 4) continue;
+    const geo = detectShelter(members);
+    if (geo) return geo;
+    if (members.length >= 6 && buildHabitability(members) >= BUILD_RULES.shelterLine) {
+      let cx = 0;
+      for (const b of members) cx += b.x;
+      return { x: cx / members.length, built: true, members: members.length };
+    }
+  }
+  return null;
+}
+
+/* ----- Durability: weather, wear, and violence spend it
+   particle by particle. A spent particle crumbles back to
+   loose matter of its kind; the body stays in the world. */
+function crumbleBuilt(b) {
+  if (!b.built) return false;
+  b.built = null;
+  delete b.dur; delete b.builtX; delete b.builtY;
+  flashes.push({ x: b.x, y: b.y, r: 8, life: 0.9 });
+  return true;
+}
+function damageBuilt(b, impact) {
+  if (!b || !b.built) return false;
+  if (typeof b.dur !== "number") b.dur = BUILD_DURABILITY[b.mat] || 10;
+  if (impact <= BUILD_RULES.hitThreshold) return false;
+  b.dur -= (impact - BUILD_RULES.hitThreshold) * BUILD_RULES.hitWear;
+  if (b.dur <= 0) { crumbleBuilt(b); return true; }
+  return false;
+}
+/* The standing pass. Support is judged against the
+   structure's ANCHOR: the shape it was raised in, kept as a
+   centroid plus each member's offset from it. A structure
+   that falls intact (its ground lowered, a staged fixture
+   settling) keeps its shape and its standing; a member is
+   stripped only when it leaves its place in the formation:
+   scrambled far from its offset, sunk below it, or sagging
+   out of it with no chain of touching members tying it to
+   the ground. Then the slow spends run, and the habitability
+   cache the shelter reads share is refreshed. */
+const buildAnchors = new Map();
+let buildAuditT = 0;
+function stepBuilds(dt) {
+  buildAuditT -= Math.max(0.1, Math.min(3, dt || 1));
+  if (buildAuditT > 0) return;
+  buildAuditT = BUILD_RULES.supportEvery;
+  const groups = new Map();
+  for (const b of bodies) {
+    if (!b.built) continue;
+    if (!groups.has(b.built)) groups.set(b.built, []);
+    groups.get(b.built).push(b);
+  }
+  if (!groups.size) { buildHabCache.clear(); return; }
+  const ev = weather && weather.event;
+  const raining = !!(weather && (weather.pattern === "precipitating" ||
+    (ev && (ev.kind === "rain" || ev.kind === "thunderstorm" || ev.kind === "hurricane"))));
+  const stormy = !!(ev && (ev.kind === "thunderstorm" || ev.kind === "hurricane"));
+  let anyFall = false;
+  for (const [id, members] of groups) {
+    const supported = new Set();
+    const queue = [];
+    for (const b of members) {
+      if (b.supported || (b.y + b.r >= groundY(b.x) - 2)) { supported.add(b); queue.push(b); }
+    }
+    while (queue.length) {
+      const cur = queue.pop();
+      for (const o of members) {
+        if (supported.has(o)) continue;
+        const rr = (cur.r || 10) + (o.r || 10) + 6;
+        const dx = o.x - cur.x, dy = o.y - cur.y;
+        if (dx * dx + dy * dy < rr * rr) { supported.add(o); queue.push(o); }
+      }
+    }
+    // The anchor: first audit adopts the shape as it stands,
+    // and marks the bottom row as the foundation.
+    let anchor = buildAnchors.get(id);
+    let ccx = 0, ccy = 0;
+    for (const b of members) { ccx += b.x; ccy += b.y; }
+    ccx /= members.length; ccy /= members.length;
+    if (!anchor) {
+      anchor = { cx: ccx, cy: ccy, baseCount: 0 };
+      buildAnchors.set(id, anchor);
+      for (const b of members) if (typeof b.builtX !== "number") { b.builtX = b.x; b.builtY = b.y; }
+      const maxOff = Math.max(...members.map(b => b.builtY - anchor.cy));
+      for (const b of members) b.builtBase = (b.builtY - anchor.cy) >= maxOff - 4;
+      anchor.baseCount = members.filter(b => b.builtBase).length;
+    }
+    // Foundation integrity: while at least half the anchored
+    // bottom row stands, the formation stands, however it
+    // settled or slid. Lose the foundation and everything
+    // above it is rubble once it comes to rest. A member
+    // flung far from its place in the formation, or fallen
+    // well below it with no support chain, is gone on its
+    // own, foundation or not.
+    const baseNow = members.filter(b => b.builtBase).length;
+    const foundationLost = anchor.baseCount > 0 && baseNow < anchor.baseCount * 0.5;
+    for (const b of members) {
+      if (typeof b.builtX !== "number") { b.builtX = b.x; b.builtY = b.y; }
+      const netDx = (b.x - ccx) - (b.builtX - anchor.cx);
+      const netDy = (b.y - ccy) - (b.builtY - anchor.cy);
+      const net = Math.hypot(netDx, netDy);
+      const speed = Math.hypot(b.vx || 0, b.vy || 0);
+      const fallenAway = net > 60 || (!supported.has(b) && netDy > 25);
+      const rubble = foundationLost && !b.builtBase && speed < 1.2;
+      if (fallenAway || rubble) {
+        b.built = null;
+        delete b.dur; delete b.builtX; delete b.builtY; delete b.builtBase;
+        b.vy = Math.max(b.vy || 0, 0.3);
+        life.structuresCollapsed++;
+        anyFall = true;
+      }
+    }
+    // The slow spends, on the members still standing.
+    for (const b of members) {
+      if (!b.built) continue;
+      if (typeof b.dur !== "number") b.dur = BUILD_DURABILITY[b.mat] || 10;
+      let spent = false;
+      if (raining) {
+        const covered = members.some(o => o !== b && Math.abs(o.x - b.x) < (b.r || 10) + 4 && o.y < b.y - 6);
+        if (!covered) { b.dur -= BUILD_RULES.rainWear * (stormy ? 2 : 1); spent = true; }
+      }
+      if ((b.pressure || 0) > BUILD_RULES.loadWearPressure) { b.dur -= ((b.pressure || 0) - BUILD_RULES.loadWearPressure) * BUILD_RULES.loadWear; spent = true; }
+      if (spent && b.dur <= 0) crumbleBuilt(b);
+    }
+  }
+  if (anyFall) soundEvent("build:collapse", {});
+  // Registry hygiene: a structure with no members left in
+  // this scene leaves the registry.
+  const reg = loadBuildRegistry();
+  const alive = new Set([...groups.keys()].filter(id => structureMembers(id).length));
+  const kept = reg.filter(r => alive.has(r.id));
+  if (kept.length !== reg.length) { buildRegCache = kept; persistBuildRegistry(); }
+  for (const id of [...buildAnchors.keys()]) if (!alive.has(id)) buildAnchors.delete(id);
+  refreshBuildHabCache(bodies);
+}
+
+/* ----- The build session: a draft is pure data. It holds
+   the space, the survey taken when the space was dragged,
+   and the cells the player has painted. Nothing in a session
+   touches the world; only finalizeBuild does. ----- */
+let buildSession = null;
+let buildLastFinalized = null;
+let buildCurrentMat = "log";
+let buildLogAngle = Math.PI / 2;
+function buildPointInSpace(session, p) {
+  return !!session && p.x >= session.rect.x && p.x <= session.rect.x + session.rect.w && p.y >= session.rect.y && p.y <= session.rect.y + session.rect.h;
+}
+function surveyBuildSpace(rect, list) {
+  const counts = {};
+  const inside = [];
+  for (const b of (list || bodies)) {
+    if (b.built || b.ground) continue;
+    if (b.x >= rect.x && b.x <= rect.x + rect.w && b.y >= rect.y && b.y <= rect.y + rect.h) {
+      counts[b.mat] = (counts[b.mat] || 0) + Math.max(1, Math.round(macroBodyVolume(b)));
+      inside.push(b);
+    }
+  }
+  return { counts, inside };
+}
+function startBuildSession(rect, opts) {
+  opts = opts || {};
+  const survey = surveyBuildSpace(rect, bodies);
+  buildSession = { planetId: typeof currentMacroPlanetId === "string" ? currentMacroPlanetId : selectedPlanetId,
+    regionIdx: typeof currentRegionIdx === "number" ? currentRegionIdx : 0,
+    rect: { x: rect.x, y: rect.y, w: rect.w, h: rect.h }, survey: survey.counts,
+    cells: new Map(), source: opts.source || "draft",
+    blueprintRef: opts.blueprintRef || null, ghostCells: opts.ghostCells || null, edited: false };
+  // The palette opens on the richest buildable material the
+  // space holds, so the first placement is never a refusal.
+  const cap = buildCapability();
+  const first = Object.keys(survey.counts).find(m => buildableMat(m) && buildTierOf(m) <= cap.tier);
+  if (first) buildCurrentMat = first;
+  renderBuildPanel();
+  return buildSession;
+}
+function finishBuildSpace(a, b) {
+  const rect = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
+  if (rect.w < 30 || rect.h < 30) { showToast("A build space needs room to stand in: drag a wider space."); return null; }
+  const s = startBuildSession(rect, {});
+  openBuildPanel();
+  showToast("Build space surveyed: " + Object.keys(s.survey).length + " materials inside. Paint the draft, then Finalize.");
+  return s;
+}
+function buildCellKey(cx, cy) { return cx + "," + cy; }
+function buildUsedCounts(session) {
+  const used = {};
+  for (const c of session.cells.values()) used[c.mat] = (used[c.mat] || 0) + 1;
+  return used;
+}
+function buildPlaceAt(p) {
+  const s = buildSession;
+  if (!s) return { ok: false, reason: "No build space is open." };
+  const P = BUILD_RULES.pitch;
+  const cx = Math.floor((p.x - s.rect.x) / P), cy = Math.floor((p.y - s.rect.y) / P);
+  if (cx < 0 || cy < 0 || (cx + 1) * P > s.rect.w + P - 1 || (cy + 1) * P > s.rect.h + P - 1) return { ok: false, reason: "Outside the build space." };
+  return buildPlaceCell(cx, cy, buildCurrentMat);
+}
+function buildPlaceCell(cx, cy, mat) {
+  const s = buildSession;
+  if (!s) return { ok: false, reason: "No build space is open." };
+  const key = buildCellKey(cx, cy);
+  const existing = s.cells.get(key);
+  if (existing && existing.mat === mat) { s.cells.delete(key); s.edited = true; renderBuildPanel(); return { ok: true, removed: true }; }
+  const cap = buildCapability();
+  if (!buildableMat(mat)) return { ok: false, reason: (MATERIALS[mat] ? MATERIALS[mat].name : mat) + " is not building matter." };
+  if (buildTierOf(mat) > cap.tier) {
+    const st = cap.states[buildTierOf(mat)];
+    return { ok: false, reason: "The " + st.name + " tier is Dark for this builder. " + st.condition };
+  }
+  const used = buildUsedCounts(s);
+  const have = s.survey[mat] || 0;
+  if ((used[mat] || 0) + 1 > have) {
+    const msg = "Short of " + (MATERIALS[mat] ? MATERIALS[mat].name : mat) + ": the draft needs " + ((used[mat] || 0) + 1) + " and the space holds " + have + ".";
+    buildMsg(msg);
+    soundEvent("ui:deny", {});
+    return { ok: false, reason: msg };
+  }
+  s.cells.set(key, { cx, cy, mat, angle: mat === "log" ? buildLogAngle : 0 });
+  s.edited = true;
+  soundEvent("build:place", {});
+  renderBuildPanel();
+  return { ok: true };
+}
+function buildManifestOf(session) {
+  const m = {};
+  const cells = session.ghostCells && !session.cells.size ? session.ghostCells : [...session.cells.values()];
+  for (const c of cells) m[c.mat] = (m[c.mat] || 0) + 1;
+  return m;
+}
+function sessionManifestState(session) {
+  // Per-material completion for a blueprint placement: what
+  // the space holds against what the hologram needs.
+  const need = buildManifestOf(session);
+  const out = {};
+  for (const mat of Object.keys(need)) {
+    const have = Math.min(need[mat], session.survey[mat] || 0);
+    out[mat] = { need: need[mat], have, pct: need[mat] ? have / need[mat] : 1 };
+  }
+  return out;
+}
+function consumeFromSpace(rect, mat, count) {
+  // Volume-aware, the survey's own discipline: whole loose
+  // bodies first; a pool body larger than the need gives up
+  // part of its volume and stands smaller.
+  let need = count;
+  const candidates = bodies.filter(b => !b.built && !b.ground && b.mat === mat &&
+    b.x >= rect.x && b.x <= rect.x + rect.w && b.y >= rect.y && b.y <= rect.y + rect.h);
+  candidates.sort((a, b2) => macroBodyVolume(a) - macroBodyVolume(b2));
+  for (const b of candidates) {
+    if (need <= 0) break;
+    const vol = Math.max(1, Math.round(macroBodyVolume(b)));
+    if (vol <= need) { bodies = bodies.filter(x => x !== b); need -= vol; }
+    else if (typeof b.vol === "number" && b.vol > 1) {
+      b.vol -= need;
+      b.r = Math.max(3, Math.cbrt(b.vol) * 4.2);
+      need = 0;
+    }
+  }
+  return count - need;
+}
+function finalizeBuild() {
+  const s = buildSession;
+  if (!s) return { ok: false, reason: "No build space is open." };
+  // A blueprint placement finalizes its ghost when the draft
+  // itself is empty: the hologram IS the design.
+  if (!s.cells.size && s.ghostCells) for (const c of s.ghostCells) s.cells.set(buildCellKey(c.cx, c.cy), { cx: c.cx, cy: c.cy, mat: c.mat, angle: c.angle || 0 });
+  if (!s.cells.size) return { ok: false, reason: "The draft is empty: paint at least one cell before Finalize." };
+  const manifest = buildManifestOf(s);
+  // Re-survey at the gate: the world may have moved since
+  // the space was dragged, and the gate reads the world as
+  // it stands, naming any shortage it finds.
+  const now = surveyBuildSpace(s.rect, bodies).counts;
+  for (const mat of Object.keys(manifest)) {
+    if ((now[mat] || 0) < manifest[mat]) {
+      const msg = "Short of " + (MATERIALS[mat] ? MATERIALS[mat].name : mat) + ": Finalize needs " + manifest[mat] + " and the space now holds " + (now[mat] || 0) + ".";
+      buildMsg(msg);
+      return { ok: false, reason: msg };
+    }
+  }
+  for (const mat of Object.keys(manifest)) consumeFromSpace(s.rect, mat, manifest[mat]);
+  const id = "bld" + (++buildSeq) + "-" + Date.now().toString(36);
+  const P = BUILD_RULES.pitch;
+  const cellsArr = [...s.cells.values()];
+  let minCx = Infinity, minCy = Infinity;
+  for (const c of cellsArr) { minCx = Math.min(minCx, c.cx); minCy = Math.min(minCy, c.cy); }
+  const placed = [];
+  for (const c of cellsArr) {
+    const wx = s.rect.x + c.cx * P + P / 2, wy = s.rect.y + c.cy * P + P / 2;
+    const b = makeMacroBody(c.mat, wx, wy, 0, 0);
+    b.built = id;
+    b.dur = BUILD_DURABILITY[c.mat] || 10;
+    b.builtX = wx; b.builtY = wy;
+    if (c.mat === "log") b.angle = c.angle || 0;
+    bodies.push(b);
+    placed.push({ dx: c.cx - minCx, dy: c.cy - minCy, mat: c.mat, angle: c.angle || 0, x: wx, y: wy });
+  }
+  const detail = blueprintScoreDetail(placed);
+  const capCiv = buildCapability().civ;
+  const nameEl = czEl("buildNameIn");
+  const nm = nameEl && nameEl.value ? String(nameEl.value).trim() : "";
+  const record = { id, name: nm || ("Structure " + buildSeq), category: buildCurrentCategory(),
+    civStamp: capCiv ? capCiv.name : "No Civ", version: 1, lineage: [],
+    score: detail.score, cells: placed.map(c => ({ dx: c.dx, dy: c.dy, mat: c.mat, angle: c.angle })),
+    manifest, footprint: detail.footprint, planetId: s.planetId, regionIdx: s.regionIdx };
+  if (s.blueprintRef) {
+    record.version = (s.blueprintRef.version || 1) + (s.edited ? 1 : 0);
+    record.lineage = (s.blueprintRef.lineage || []).concat([s.blueprintRef.name]);
+    record.revisionOf = s.blueprintRef.name;
+  }
+  loadBuildRegistry().push(record);
+  persistBuildRegistry();
+  life.buildsFinalized++;
+  life.structuresRaised += placed.length;
+  buildLastFinalized = record;
+  soundEvent("build:finalize", {});
+  buildMsg("Raised \"" + record.name + "\": " + placed.length + " pieces, score " + record.score + ". Save it as a blueprint to bank the design.");
+  buildSession = null;
+  renderBuildPanel();
+  return { ok: true, structure: record };
+}
+function abandonBuild() {
+  // The draft was never in the world; closing it is the
+  // whole of the abandon. Body counts cannot move.
+  buildSession = null;
+  buildMsg("Draft abandoned. The space and its materials stand untouched.");
+  renderBuildPanel();
+  return { ok: true };
+}
+function buildCurrentCategory() {
+  const el = czEl("buildCategorySel");
+  const v = el && el.value ? el.value : "Misc";
+  return BUILD_CATEGORIES.indexOf(v) !== -1 ? v : "Misc";
+}
+
+/* ----- Blueprint scoring: the surveyor's evaluation.
+   Footprint, material coherence, height, enclosure, each a
+   named component the score is summed from. ----- */
+function blueprintScoreDetail(cells) {
+  if (!cells || !cells.length) return { score: 0, footprint: 0, coherence: 0, height: 0, enclosure: 0 };
+  const cols = new Set(), rows = new Set(), byMat = {};
+  let minDx = Infinity, maxDx = -Infinity, minDy = Infinity, maxDy = -Infinity;
+  const grid = new Set();
+  for (const c of cells) {
+    cols.add(c.dx); rows.add(c.dy); byMat[c.mat] = (byMat[c.mat] || 0) + 1;
+    minDx = Math.min(minDx, c.dx); maxDx = Math.max(maxDx, c.dx);
+    minDy = Math.min(minDy, c.dy); maxDy = Math.max(maxDy, c.dy);
+    grid.add(c.dx + "," + c.dy);
+  }
+  const footprint = cols.size;
+  const height = rows.size;
+  const coherence = Math.max(...Object.values(byMat)) / cells.length;
+  let perim = 0, filled = 0;
+  for (let dx = minDx; dx <= maxDx; dx++) for (let dy = minDy; dy <= maxDy; dy++) {
+    if (dx === minDx || dx === maxDx || dy === minDy || dy === maxDy) { perim++; if (grid.has(dx + "," + dy)) filled++; }
+  }
+  const enclosure = perim ? filled / perim : 0;
+  const score = Math.round(Math.min(40, footprint * 2) + coherence * 25 + Math.min(20, height * 3) + enclosure * 35);
+  return { score, footprint, coherence: Math.round(coherence * 100) / 100, height, enclosure: Math.round(enclosure * 100) / 100 };
+}
+
+/* ----- The blueprint payload family and the player's own
+   library. The payload is the design and nothing else:
+   relative cells, the manifest they sum to, the stamp, the
+   score, the version, the lineage. ----- */
+function buildBlueprintPayload(bp) {
+  const cells = (bp.cells || []).map(c => ({ dx: c.dx, dy: c.dy, mat: c.mat, angle: c.angle || 0 }));
+  const manifest = {};
+  for (const c of cells) manifest[c.mat] = (manifest[c.mat] || 0) + 1;
+  return { schemaVersion: 1, name: bp.name || "Blueprint", category: BUILD_CATEGORIES.indexOf(bp.category) !== -1 ? bp.category : "Misc",
+    civStamp: bp.civStamp || "No Civ", version: bp.version || 1, lineage: (bp.lineage || []).slice(),
+    score: bp.score != null ? bp.score : blueprintScoreDetail(cells).score,
+    cells, manifest, footprint: bp.footprint != null ? bp.footprint : blueprintScoreDetail(cells).footprint };
+}
+const BLUEPRINT_LIB_KEY = "hwgame_blueprints_v1";
+let blueprintLibCache = null;
+function loadBlueprintLibrary() {
+  if (blueprintLibCache) return blueprintLibCache;
+  try { blueprintLibCache = JSON.parse(localStorage.getItem(BLUEPRINT_LIB_KEY) || "[]"); } catch (e) { blueprintLibCache = []; }
+  if (!Array.isArray(blueprintLibCache)) blueprintLibCache = [];
+  return blueprintLibCache;
+}
+function persistBlueprintLibrary() {
+  try { localStorage.setItem(BLUEPRINT_LIB_KEY, JSON.stringify(loadBlueprintLibrary())); } catch (e) { /* as above */ }
+}
+function blueprintLineKey(bp) { return ((bp.lineage && bp.lineage[0]) || bp.name) + "|" + bp.category; }
+function bankBlueprintInto(list, payload) {
+  // Best per line, the Tech Bank's discipline: a line keeps
+  // its highest score; a tie keeps the later version.
+  const key = blueprintLineKey(payload);
+  const idx = list.findIndex(b => blueprintLineKey(b) === key);
+  if (idx === -1) { list.push(payload); return { kept: payload, banked: true }; }
+  const cur = list[idx];
+  if (payload.score > cur.score || (payload.score === cur.score && (payload.version || 1) >= (cur.version || 1))) {
+    list[idx] = payload;
+    return { kept: payload, banked: true, replaced: cur };
+  }
+  return { kept: cur, banked: false };
+}
+function saveBlueprintFromBuild() {
+  const rec = buildLastFinalized;
+  if (!rec) { buildMsg("Nothing finalized yet this sitting: Finalize a build first, then save it as a blueprint."); return { ok: false, reason: "No finalized build to save." }; }
+  const payload = buildBlueprintPayload(rec);
+  bankBlueprintInto(loadBlueprintLibrary(), payload);
+  persistBlueprintLibrary();
+  const capCiv = buildCapability().civ;
+  if (capCiv) bankBlueprintForCiv(capCiv, payload);
+  life.blueprintsBanked++;
+  buildMsg("Banked \"" + payload.name + "\" (" + payload.category + ", score " + payload.score + ", v" + payload.version + ") under " + payload.civStamp + ".");
+  renderBuildPanel();
+  return { ok: true, blueprint: payload };
+}
+function startBlueprintPlacement(bp, rect) {
+  const payload = buildBlueprintPayload(bp);
+  const P = BUILD_RULES.pitch;
+  let maxDx = 0, maxDy = 0;
+  for (const c of payload.cells) { maxDx = Math.max(maxDx, c.dx); maxDy = Math.max(maxDy, c.dy); }
+  let r = rect;
+  if (!r) {
+    const cx = macroWorldW() / 2;
+    const gy = groundY(cx);
+    const w = (maxDx + 1) * P + 44, h = (maxDy + 1) * P + 44;
+    r = { x: cx - w / 2, y: gy - h, w, h };
+  }
+  const ghost = payload.cells.map(c => ({ cx: c.dx + 1, cy: c.dy + 1, mat: c.mat, angle: c.angle || 0 }));
+  const s = startBuildSession(r, { source: "blueprint", blueprintRef: payload, ghostCells: ghost });
+  buildMsg("Hologram up: \"" + payload.name + "\" needs " + payload.cells.length + " pieces. The manifest tracks what this space holds against it.");
+  renderBuildPanel();
+  return s;
+}
+function loadAssetBlueprint(a) {
+  const p = a.payload || {};
+  if (view !== "macro") {
+    try { setView("macro"); } catch (e) { return { ok: false, reason: "Blueprints are raised on the land: open the Regional view first." }; }
+  }
+  const s = startBlueprintPlacement(p, null);
+  showToast("Hologram raised for \"" + (p.name || a.name) + "\": gather its materials into the space, then Finalize.");
+  return { ok: true, session: s };
+}
+function assetBlueprintDetailHTML(p) {
+  const needs = Object.keys(p.manifest || {}).map(k => escHTML(k) + " x" + p.manifest[k]).join(", ") || "nothing";
+  return "<div class='ms'>Category: <b>" + escHTML(p.category || "Misc") + "</b> - Raised by: <b>" + escHTML(p.civStamp || "No Civ") + "</b></div>" +
+    "<div class='ms'>Score " + (p.score != null ? p.score : "?") + " - Version " + (p.version != null ? p.version : "?") +
+    " - " + ((p.cells || []).length) + " pieces - Footprint " + (p.footprint != null ? p.footprint : "?") + "</div>" +
+    "<div class='ms'>Needs: " + needs + "</div>" +
+    ((p.lineage || []).length ? "<div class='ms'>Built on: " + p.lineage.map(escHTML).join(", ") + "</div>" : "");
+}
+
+/* ----- The civ Blueprint Bank and Citycraft. ----- */
+function bankBlueprintForCiv(civ, payload) {
+  if (!civ) return null;
+  if (!Array.isArray(civ.blueprints)) civ.blueprints = [];
+  const r = bankBlueprintInto(civ.blueprints, buildBlueprintPayload(payload));
+  persistCivs();
+  return r.kept;
+}
+function citycraftOf(civ) {
+  const bank = (civ && civ.blueprints) || [];
+  const depth = bank.length;
+  const breadth = new Set(bank.map(b => b.category)).size;
+  const tech = civ ? techScoreOf(techForPlanet(civ.homePlanetId)) : 0;
+  const score = Math.max(0, Math.min(100, Math.round(depth * 2 + breadth * 6 + Math.min(30, tech / 20))));
+  if (score > (life.citycraftPeak || 0)) life.citycraftPeak = score;
+  if (score >= 40 && civ) awardBadge(civ, "citywright");
+  return { score, depth, breadth, techScore: tech,
+    layout: score >= 40 ? "zoned" : "clustered at the landing site",
+    materializationSpeed: Math.round((0.6 + score / 50) * 100) / 100,
+    autoDraftQuality: score };
+}
+/* The settlement terms (Part 5, named exactly): housing and
+   industry read off the structures a civ has actually
+   raised, its completed Residential and Industrial builds,
+   wherever they stand. blueprintTerms is the one reader;
+   settleCivRevolution and the civ card both call it. */
+function blueprintTerms(civ) {
+  const mine = civ ? allStructuresForCiv(civ.name) : [];
+  const res = mine.filter(r => r.category === "Residential");
+  const ind = mine.filter(r => r.category === "Industrial");
+  const bestRes = res.reduce((m, r) => Math.max(m, r.score || 0), 0);
+  return { structures: mine.length, residential: res.length, industrial: ind.length,
+    bestResidentialScore: bestRes,
+    housingGrowth: Math.round(Math.min(2, res.length * 0.4) * (0.5 + bestRes / 100) * 100) / 100,
+    housingCompliance: res.length >= 2 ? 0.3 : 0,
+    industryProduction: Math.round(Math.min(0.12, ind.length * 0.03) * 1000) / 1000 };
+}
+function blueprintCardHTML(civ) {
+  const cc = citycraftOf(civ);
+  const terms = blueprintTerms(civ);
+  const bank = civ.blueprints || [];
+  let h = "<div class='ms'>Citycraft: <b>" + cc.score + "</b> - from bank depth " + cc.depth + ", breadth " + cc.breadth +
+    " categories, and Tech Score " + cc.techScore + ". Layout reads " + cc.layout + "; materialization speed x" + cc.materializationSpeed + ".</div>";
+  h += "<div class='ms'>Raised: " + terms.structures + " structures (" + terms.residential + " Residential, " + terms.industrial + " Industrial). " +
+    "Housing term: growth +" + terms.housingGrowth + ", compliance +" + terms.housingCompliance + ". Industry term: production +" + Math.round(terms.industryProduction * 100) + "%.</div>";
+  h += bank.length
+    ? "<div class='ms'>Bank: " + bank.map(b => escHTML(b.name) + " (" + escHTML(b.category) + ", " + b.score + ", v" + (b.version || 1) + ")").join(", ") + "</div>"
+    : "<div class='ms'>The Blueprint Bank is empty: nothing banked, nothing to lay out on a new world.</div>";
+  return h;
+}
+
+/* ----- Colonization: the Governor lays out the bank.
+   Order is the brief's: Residential, Commercial,
+   Industrial, Infrastructure, then the rest. Low Citycraft
+   clusters the holograms at the landing site; high
+   Citycraft zones them by category. A civ with an empty
+   bank gets a Governor auto-draft, its quality scaled by
+   Citycraft, so the yard is never empty theater. ----- */
+const COLONY_CATEGORY_ORDER = ["Residential", "Commercial", "Industrial", "Infrastructure", "Component", "Misc"];
+const COLONY_ZONE_OFFSETS = { Residential: -260, Commercial: -90, Industrial: 120, Infrastructure: 280, Component: 40, Misc: 200 };
+function governorAutoDraft(civ) {
+  const cc = citycraftOf(civ);
+  const cap = buildTierStatesFor(civTechLevel(civ), cc.score);
+  let tier = 0;
+  for (const s of cap) if (s.unlocked) tier = s.tier;
+  const mats = [];
+  for (let i = 0; i <= tier; i++) mats.push(...BUILD_TIERS[i].mats);
+  const n = Math.max(4, Math.min(12, 4 + Math.floor(cc.score / 10)));
+  const cells = [];
+  const w = Math.ceil(Math.sqrt(n));
+  for (let i = 0; i < n; i++) cells.push({ dx: i % w, dy: Math.floor(i / w), mat: mats[i % mats.length], angle: 0 });
+  const detail = blueprintScoreDetail(cells);
+  return buildBlueprintPayload({ name: civ.name + " First Homes", category: "Residential", civStamp: civ.name,
+    version: 1, lineage: [], score: detail.score, cells, footprint: detail.footprint });
+}
+function layoutColonyBlueprints(civ, planetId) {
+  if (!civ) return [];
+  if (!Array.isArray(civ.blueprints)) civ.blueprints = [];
+  if (!civ.blueprints.length) {
+    const draft = governorAutoDraft(civ);
+    civ.blueprints.push(draft);
+    drakeEvent(civ.name + "'s Governor drafted \"" + draft.name + "\" on the spot: an empty bank still lands with a plan.", false);
+  }
+  const cc = citycraftOf(civ);
+  const landingX = macroWorldW() / 2;
+  const sorted = civ.blueprints.slice().sort((a, b) => COLONY_CATEGORY_ORDER.indexOf(a.category) - COLONY_CATEGORY_ORDER.indexOf(b.category));
+  const holograms = sorted.map((bp, i) => {
+    const originX = cc.score >= 40 ? landingX + (COLONY_ZONE_OFFSETS[bp.category] || 0) : landingX + ((i % 3) - 1) * 40;
+    return { bpName: bp.name, category: bp.category, cells: (bp.cells || []).map(c => ({ dx: c.dx, dy: c.dy, mat: c.mat })),
+      manifest: Object.assign({}, bp.manifest || {}), stock: {}, progress: 0, done: false, originX };
+  });
+  if (!civ.colonyBuilds || typeof civ.colonyBuilds !== "object") civ.colonyBuilds = {};
+  civ.colonyBuilds[planetId] = { holograms, foundedSettle: civ.settleCount || 0 };
+  persistCivs();
+  return holograms;
+}
+function planetMaterialAvailable(civ, planetId, mat) {
+  if (buildTierOf(mat) === 0) return true;
+  // The live scene, when this planet is the one on screen,
+  // answers with its own bodies.
+  if (planetId === currentMacroPlanetId && bodies.some(b => b.mat === mat && !b.built)) return true;
+  const cap = buildTierStatesFor(civTechLevel(civ), citycraftOf(civ).score);
+  let tier = 0;
+  for (const s of cap) if (s.unlocked) tier = s.tier;
+  if (buildTierOf(mat) <= tier) {
+    const inputs = PRODUCTION_INPUTS[mat] || [];
+    return inputs.every(inp => buildTierOf(inp) === 0 || buildTierOf(inp) <= tier || (planetId === currentMacroPlanetId && bodies.some(b => b.mat === inp && !b.built)));
+  }
+  return false;
+}
+function settleBlueprintLayouts(civ) {
+  if (!civ || !civ.colonyBuilds) return;
+  const cc = citycraftOf(civ);
+  for (const col of civ.colonies) {
+    let layout = civ.colonyBuilds[col.planetId];
+    if (!layout) { layoutColonyBlueprints(civ, col.planetId); layout = civ.colonyBuilds[col.planetId]; }
+    if (!layout) continue;
+    for (const holo of layout.holograms) {
+      if (holo.done) continue;
+      holo.progress = (holo.progress || 0) + Math.max(0, civ.production || 0) * 0.02 * cc.materializationSpeed;
+      let flow = Math.floor(holo.progress);
+      holo.progress -= flow;
+      for (const mat of Object.keys(holo.manifest)) {
+        while (flow > 0 && (holo.stock[mat] || 0) < holo.manifest[mat]) {
+          if (!planetMaterialAvailable(civ, col.planetId, mat)) break;
+          holo.stock[mat] = (holo.stock[mat] || 0) + 1;
+          flow--;
+        }
+        if (flow <= 0) break;
+      }
+      const complete = Object.keys(holo.manifest).every(m => (holo.stock[m] || 0) >= holo.manifest[m]);
+      if (complete) {
+        holo.done = true;
+        const detail = blueprintScoreDetail(holo.cells);
+        const record = { id: "bld-colony-" + civ.name.replace(/\W+/g, "") + "-" + (col.planetId || "w") + "-" + holo.bpName.replace(/\W+/g, ""),
+          name: holo.bpName, category: holo.category, civStamp: civ.name, version: 1, lineage: [],
+          score: detail.score, cells: holo.cells.map(c => ({ dx: c.dx, dy: c.dy, mat: c.mat, angle: 0 })),
+          manifest: Object.assign({}, holo.manifest), footprint: detail.footprint, planetId: col.planetId, regionIdx: 0 };
+        recordStructureForPlanet(col.planetId, 0, record);
+        holo.structureId = record.id;
+        life.colonyStructures++;
+        awardBadge(civ, "skyline");
+        drakeEvent("The colony on " + worldName(col.planetId) + " raised \"" + holo.bpName + "\" whole from the bank's hologram: a skyline from a plan.", false);
+        // If this colony's world is the one on screen, the
+        // structure stands in it as real bodies too.
+        if (col.planetId === currentMacroPlanetId) {
+          const gy = groundY(holo.originX);
+          for (const c of holo.cells) {
+            const b = makeMacroBody(c.mat, holo.originX + c.dx * BUILD_RULES.pitch, gy - 14 - ((holo.cells.reduce((m, o) => Math.max(m, o.dy), 0) - c.dy) * BUILD_RULES.pitch), 0, 0);
+            b.built = record.id;
+            b.dur = BUILD_DURABILITY[c.mat] || 10;
+            b.builtX = b.x; b.builtY = b.y;
+            bodies.push(b);
+          }
+        }
+      }
+    }
+  }
+}
+
+/* ----- The Build panel and the overlay. ----- */
+function buildMsg(msg) {
+  const el = czEl("buildMsg");
+  if (el) el.textContent = msg || "";
+}
+function openBuildPanel() {
+  if (typeof showPanel === "function") showPanel("buildPanel");
+  renderBuildPanel();
+}
+function renderBuildPanel() {
+  const panel = czEl("buildPanel");
+  if (!panel) return;
+  const s = buildSession;
+  const surveyEl = czEl("buildSurvey");
+  const cap = buildCapability();
+  if (surveyEl) {
+    if (s) {
+      const lines = Object.keys(s.survey).sort().map(m => {
+        const t = buildTierOf(m);
+        const lock = t > cap.tier ? " (Dark: tier locked)" : "";
+        return escHTML(MATERIALS[m] ? MATERIALS[m].name : m) + " " + s.survey[m] + lock;
+      }).join(", ");
+      surveyEl.innerHTML = "Space holds: " + (lines || "nothing loose") + ". Builder: " + escHTML(cap.source) +
+        ", tiers open through " + cap.states[cap.tier].name + ". Draft: " + s.cells.size + " cells placed" +
+        (s.blueprintRef ? " from \"" + escHTML(s.blueprintRef.name) + "\"" : "") + ".";
+    } else {
+      surveyEl.innerHTML = "No build space is open. Take the Build tool and drag a space on the land, or place a blueprint. Builder: " +
+        escHTML(cap.source) + ", tiers open through " + cap.states[cap.tier].name + ". " +
+        cap.states.filter(x => !x.unlocked).map(x => x.name + " is Dark: " + x.condition).join(" ");
+    }
+  }
+  const pal = czEl("buildPaletteSel");
+  if (pal) {
+    const mats = s ? Object.keys(s.survey).filter(m => buildableMat(m)) : BUILD_TIERS.flatMap(t => t.mats);
+    const cur = pal.value;
+    pal.innerHTML = mats.map(m => {
+      const locked = buildTierOf(m) > cap.tier;
+      return "<option value='" + m + "'" + (locked ? " disabled" : "") + ">" + escHTML(MATERIALS[m].name) + " (" + m + ")" + (locked ? " - Dark" : "") + "</option>";
+    }).join("");
+    if (mats.indexOf(buildCurrentMat) !== -1 && buildTierOf(buildCurrentMat) <= cap.tier) pal.value = buildCurrentMat;
+    else if (mats.length) { const firstOpen = mats.find(m => buildTierOf(m) <= cap.tier); if (firstOpen) { pal.value = firstOpen; buildCurrentMat = firstOpen; } }
+    else if (cur) pal.value = cur;
+  }
+  const bpSel = czEl("buildBpSel");
+  if (bpSel) {
+    const lib = loadBlueprintLibrary();
+    bpSel.innerHTML = lib.length ? lib.map((b, i) => "<option value='" + i + "'>" + escHTML(b.name) + " (" + escHTML(b.category) + ", " + b.score + ", v" + (b.version || 1) + ")</option>").join("") : "<option value=''>No blueprints banked</option>";
+  }
+  const man = czEl("buildManifest");
+  if (man) {
+    if (s && s.blueprintRef) {
+      const st = sessionManifestState(s);
+      man.innerHTML = "Needs manifest for \"" + escHTML(s.blueprintRef.name) + "\": " +
+        Object.keys(st).map(m => escHTML(MATERIALS[m] ? MATERIALS[m].name : m) + " " + st[m].have + "/" + st[m].need + " (" + Math.round(st[m].pct * 100) + "%)").join(", ") + ".";
+    } else if (s) {
+      const used = buildUsedCounts(s);
+      man.innerHTML = "Draft against budget: " + (Object.keys(used).length ? Object.keys(used).map(m => escHTML(MATERIALS[m] ? MATERIALS[m].name : m) + " " + used[m] + "/" + (s.survey[m] || 0)).join(", ") : "nothing placed yet") + ".";
+    } else man.innerHTML = "";
+  }
+}
+function drawBuildOverlay() {
+  if (view !== "macro") return;
+  const s = buildSession;
+  if (s) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(240,200,90,0.8)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(s.rect.x, s.rect.y, s.rect.w, s.rect.h);
+    ctx.setLineDash([]);
+    const P = BUILD_RULES.pitch;
+    const ghost = s.ghostCells && !s.cells.size ? s.ghostCells : null;
+    const drawCell = (c, holo) => {
+      const x = s.rect.x + c.cx * P, y = s.rect.y + c.cy * P;
+      const col = (MATERIALS[c.mat] && MATERIALS[c.mat].color) || "#9fd8e8";
+      ctx.globalAlpha = holo ? 0.35 : 0.55;
+      ctx.fillStyle = holo ? "#7fd4ff" : col;
+      ctx.fillRect(x + 2, y + 2, P - 4, P - 4);
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = holo ? "#bfeaff" : col;
+      ctx.strokeRect(x + 2, y + 2, P - 4, P - 4);
+    };
+    if (ghost) for (const c of ghost) drawCell(c, true);
+    for (const c of s.cells.values()) drawCell(c, false);
+    ctx.restore();
+  }
+  // Colony holograms standing on this world.
+  const pid = typeof currentMacroPlanetId === "string" ? currentMacroPlanetId : null;
+  if (pid) {
+    for (const civ of civs) {
+      const layout = civ.colonyBuilds && civ.colonyBuilds[pid];
+      if (!layout) continue;
+      ctx.save();
+      for (const holo of layout.holograms) {
+        if (holo.done) continue;
+        const gy = groundY(holo.originX);
+        const maxDy = holo.cells.reduce((m, o) => Math.max(m, o.dy), 0);
+        for (const c of holo.cells) {
+          const covered = (holo.stock[c.mat] || 0) > 0;
+          const x = holo.originX + c.dx * BUILD_RULES.pitch, y = gy - 14 - ((maxDy - c.dy) * BUILD_RULES.pitch);
+          ctx.globalAlpha = covered ? 0.6 : 0.25;
+          ctx.fillStyle = covered ? ((MATERIALS[c.mat] && MATERIALS[c.mat].color) || "#7fd4ff") : "#7fd4ff";
+          ctx.fillRect(x - 9, y - 9, 18, 18);
+          ctx.globalAlpha = 0.9;
+          ctx.strokeStyle = "#bfeaff";
+          ctx.strokeRect(x - 9, y - 9, 18, 18);
+        }
+      }
+      ctx.restore();
+    }
+  }
+  // The mason's mark on standing structures.
+  ctx.save();
+  ctx.fillStyle = "rgba(20,16,8,0.75)";
+  for (const b of bodies) {
+    if (!b.built) continue;
+    ctx.fillRect(b.x - 1.5, b.y - (b.r || 8) - 4, 3, 3);
+  }
+  ctx.restore();
+}
+(function wireBuildUI() {
+  try {
+    const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+    on("buildFinalizeBtn", "click", () => { const r = finalizeBuild(); if (!r.ok) buildMsg(r.reason); });
+    on("buildAbandonBtn", "click", () => abandonBuild());
+    on("buildSaveBpBtn", "click", () => { const r = saveBlueprintFromBuild(); if (!r.ok) buildMsg(r.reason); });
+    on("buildPlaceBpBtn", "click", () => {
+      const sel = czEl("buildBpSel");
+      const lib = loadBlueprintLibrary();
+      const bp = sel && lib[Number(sel.value)];
+      if (bp) { startBlueprintPlacement(bp, buildSession ? buildSession.rect : null); openBuildPanel(); }
+      else buildMsg("No blueprint is banked yet: finalize a build and save it as a blueprint first.");
+    });
+    on("buildPaletteSel", "change", (e) => { buildCurrentMat = e.target.value; });
+    on("buildOrientSel", "change", (e) => { buildLogAngle = Number(e.target.value) || 0; });
+  } catch (e) { /* wiring never blocks the world */ }
+})();
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.BUILD_CATEGORIES = BUILD_CATEGORIES;
+  module.exports.BUILD_RULES = BUILD_RULES;
+  module.exports.BUILD_DURABILITY = BUILD_DURABILITY;
+  module.exports.BUILD_TIERS = BUILD_TIERS;
+  module.exports.PRODUCTION_RULES = PRODUCTION_RULES;
+  module.exports.PRODUCTION_INPUTS = PRODUCTION_INPUTS;
+  module.exports.buildTierOf = buildTierOf;
+  module.exports.buildableMat = buildableMat;
+  module.exports.alloyKnown = alloyKnown;
+  module.exports.noteAlloyKnown = noteAlloyKnown;
+  module.exports.transformBody = transformBody;
+  module.exports.stepProduction = stepProduction;
+  module.exports.buildTierStatesFor = buildTierStatesFor;
+  module.exports.buildCapability = buildCapability;
+  module.exports.loadBuildRegistry = loadBuildRegistry;
+  module.exports.structureMembers = structureMembers;
+  module.exports.allStructuresForCiv = allStructuresForCiv;
+  module.exports.buildHabitability = buildHabitability;
+  module.exports.detectBuiltShelter = detectBuiltShelter;
+  module.exports.builtShelterAt = builtShelterAt;
+  module.exports.refreshBuildHabCache = refreshBuildHabCache;
+  module.exports.crumbleBuilt = crumbleBuilt;
+  module.exports.damageBuilt = damageBuilt;
+  module.exports.stepBuilds = stepBuilds;
+  module.exports.surveyBuildSpace = surveyBuildSpace;
+  module.exports.startBuildSession = startBuildSession;
+  module.exports.finishBuildSpace = finishBuildSpace;
+  module.exports.buildPointInSpace = buildPointInSpace;
+  module.exports.buildPlaceAt = buildPlaceAt;
+  module.exports.buildPlaceCell = buildPlaceCell;
+  module.exports.buildUsedCounts = buildUsedCounts;
+  module.exports.buildManifestOf = buildManifestOf;
+  module.exports.sessionManifestState = sessionManifestState;
+  module.exports.finalizeBuild = finalizeBuild;
+  module.exports.abandonBuild = abandonBuild;
+  module.exports.getBuildSession = () => buildSession;
+  module.exports.getBuildLastFinalized = () => buildLastFinalized;
+  module.exports.setBuildMat = (m) => { buildCurrentMat = m; };
+  module.exports.setBuildLogAngle = (a) => { buildLogAngle = a; };
+  module.exports.blueprintScoreDetail = blueprintScoreDetail;
+  module.exports.buildBlueprintPayload = buildBlueprintPayload;
+  module.exports.loadBlueprintLibrary = loadBlueprintLibrary;
+  module.exports.bankBlueprintInto = bankBlueprintInto;
+  module.exports.saveBlueprintFromBuild = saveBlueprintFromBuild;
+  module.exports.startBlueprintPlacement = startBlueprintPlacement;
+  module.exports.loadAssetBlueprint = loadAssetBlueprint;
+  module.exports.assetBlueprintDetailHTML = assetBlueprintDetailHTML;
+  module.exports.bankBlueprintForCiv = bankBlueprintForCiv;
+  module.exports.citycraftOf = citycraftOf;
+  module.exports.blueprintTerms = blueprintTerms;
+  module.exports.blueprintCardHTML = blueprintCardHTML;
+  module.exports.governorAutoDraft = governorAutoDraft;
+  module.exports.layoutColonyBlueprints = layoutColonyBlueprints;
+  module.exports.planetMaterialAvailable = planetMaterialAvailable;
+  module.exports.settleBlueprintLayouts = settleBlueprintLayouts;
+  module.exports.renderBuildPanel = renderBuildPanel;
+  module.exports.openBuildPanel = openBuildPanel;
+  module.exports.drawBuildOverlay = drawBuildOverlay;
 }
