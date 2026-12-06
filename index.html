@@ -203,8 +203,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 /* The feature sheets share ONE geometry and ONE panel class
    (GUI pass 4.9): a sheet anchored bottom-center of the stage,
    learned once and used by every feature surface. */
-#accelOverlay,#workshopOverlay,#cellOverlay,#studioOverlay,#factoryOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
-#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#studioOverlay.open,#factoryOverlay.open{display:block}
+#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
+#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open{display:block}
 #possTouch[hidden]{display:none}
 #possName{font-weight:700;color:var(--gold)}
 #possMissionLine{color:var(--muted);font-size:13px}
@@ -358,8 +358,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
    The overlay spans the stage inset so a tall panel anchors
    to the bottom and scrolls inside itself instead of
    clipping its top off the stage. */
-#accelOverlay,#workshopOverlay,#cellOverlay,#studioOverlay,#factoryOverlay{top:10px;width:min(960px,96vw);z-index:12}
-#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#studioOverlay.open,#factoryOverlay.open{display:flex;flex-direction:column;justify-content:flex-end}
+#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay{top:10px;width:min(960px,96vw);z-index:12}
+#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open{display:flex;flex-direction:column;justify-content:flex-end}
 .sheet-panel{max-width:min(960px,96vw);max-height:min(92dvh,100%);overflow-y:auto;overscroll-behavior:contain;min-height:0}
 /* Layering (v31): the sheet layer (bank, panels, feature
    sheets) sits strictly above the console and stage chrome,
@@ -489,7 +489,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   .menu-panel button:not(.menu-btn){min-height:40px}
   /* Touch play: the game owns these gestures outright, so a
      drag on them never scrolls the page. The stage canvas
-     and the Cell Creator canvas already carry touch-action
+     and the Cell Synthesis canvas already carry touch-action
      in their own rules; the plane strip and the possession
      controls join them here. */
   #overviewCanvas{touch-action:none}
@@ -771,7 +771,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     </div>
     <div id="cellOverlay">
       <div class="accel-panel sheet-panel">
-        <div class="bank-head"><h2>Cell Creator</h2><button class="x" id="cellExit" type="button">Back to the water</button></div>
+        <div class="bank-head"><h2>Cell Synthesis</h2><button class="x" id="cellExit" type="button">Back to the water</button></div>
         <p id="cellInfo" style="color:var(--muted);font-size:13px;margin:0 0 8px"></p>
         <div class="bank-controls">
           <div class="grp grow"><label for="cellPartSel">Organelle</label><select id="cellPartSel"></select></div>
@@ -802,6 +802,129 @@ canvas{display:block;touch-action:none;cursor:crosshair}
           <button id="cellReleasePlanetBtn" type="button">Release design there</button>
         </div>
         <p class="bank-hint">Placement is the design: flagella thrust at full strength from the rear arc (0.6 on the sides, 0.35 at the front), the jaw bites at full strength from the front arc (0.6 sides, 0.3 rear), spikes defend at full strength on the rim (0.5 mid-body, 0.2 buried). Cilia, chloroplasts, mitochondria, vacuoles, and tough membrane work anywhere. The pool caps the bench; the spend lands at release. Paint is looks only. A released design files itself in the library, and its daughters inherit the build.</p>
+      </div>
+    </div>
+    <div id="plantOverlay">
+      <div class="accel-panel sheet-panel">
+        <div class="bank-head"><h2>Plant Synthesis</h2><button class="x" id="plantExit" type="button">Back to the land</button></div>
+        <p style="color:var(--muted);font-size:13px;margin:0 0 8px">Design a vegetation species in the genome's own terms. The preview grows the design at three ages; the trial plot scores it against this world's sky before anything is planted.</p>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="plantName">Species name</label><input type="text" id="plantName" placeholder="Name the species"></div>
+          <div class="grp grow"><label for="plantLibSel">Design library</label><select id="plantLibSel"></select></div>
+          <button id="plantSaveBtn" type="button">Save design</button>
+          <button id="plantLoadBtn" type="button">Load</button>
+          <button id="plantDeleteBtn" type="button">Delete</button>
+        </div>
+        <canvas id="plantCanvas" width="560" height="220" style="display:block;margin:6px auto;background:rgba(6,24,10,0.6);border-radius:8px"></canvas>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="psHeight">Height</label><input type="range" id="psHeight" min="0" max="1000" value="500"></div>
+          <div class="grp grow"><label for="psGrowth">Growth rate</label><input type="range" id="psGrowth" min="0" max="1000" value="500"></div>
+          <div class="grp grow"><label for="psFoliage">Foliage coverage</label><input type="range" id="psFoliage" min="0" max="1000" value="500"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="psSprawl">Sprawl (branch angle)</label><input type="range" id="psSprawl" min="0" max="1000" value="500"></div>
+          <div class="grp grow"><label for="psVine">Vine mix</label><input type="range" id="psVine" min="0" max="1000" value="0"></div>
+          <div class="grp grow"><label for="psCluster">Cluster density</label><input type="range" id="psCluster" min="0" max="1000" value="500"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="psSeedRatio">Seed ratio</label><input type="range" id="psSeedRatio" min="0" max="1000" value="500"></div>
+          <div class="grp grow"><label for="psSelfSeed">Self-seed chance</label><input type="range" id="psSelfSeed" min="0" max="1000" value="500"></div>
+          <div class="grp grow"><label for="psDeathSeed">Death-seed chance</label><input type="range" id="psDeathSeed" min="0" max="1000" value="500"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="psWaterNeed">Water need</label><input type="range" id="psWaterNeed" min="0" max="1000" value="400"></div>
+          <div class="grp grow"><label for="psWaterReq">Germination water need</label><input type="range" id="psWaterReq" min="0" max="1000" value="200"></div>
+          <div class="grp grow"><label for="psPrecipReq">Germination rain need</label><input type="range" id="psPrecipReq" min="0" max="1000" value="200"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="psGlow">Glow</label><input type="range" id="psGlow" min="0" max="1000" value="0"></div>
+          <div class="grp grow"><label for="psSpore">Spore</label><input type="range" id="psSpore" min="0" max="1000" value="0"></div>
+          <div class="grp grow"><label for="psHarvest">Harvest yield</label><input type="range" id="psHarvest" min="0" max="1000" value="500"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp"><label for="psSolMin">Sol band, low</label><input type="range" id="psSolMin" min="0" max="100" value="28"></div>
+          <div class="grp"><label for="psSolMax">Sol band, high</label><input type="range" id="psSolMax" min="0" max="100" value="72"></div>
+          <div class="grp"><label for="psHueA">Stem color</label><select id="psHueA"><option value="110">Fern</option><option value="150">Algae</option><option value="78">Reed</option><option value="24">Ember</option><option value="185">Orchid</option><option value="200">Frost</option></select></div>
+          <div class="grp"><label for="psHueB">Canopy color</label><select id="psHueB"><option value="110">Fern</option><option value="150">Algae</option><option value="78">Reed</option><option value="24">Ember</option><option value="185">Orchid</option><option value="200">Frost</option></select></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp"><label for="psStack">Stack limit</label><select id="psStack"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select></div>
+          <div class="grp"><label for="psSeedYield">Seed yield</label><select id="psSeedYield"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
+          <div class="grp"><label for="psSubSoil">Roots in soil</label><select id="psSubSoil" disabled><option>Yes</option></select></div>
+          <div class="grp"><label for="psSubRock">Roots in rock</label><select id="psSubRock"><option value="no">No</option><option value="yes">Yes</option></select></div>
+          <div class="grp"><label for="psSubSand">Roots in sand</label><select id="psSubSand"><option value="no">No</option><option value="yes">Yes</option></select></div>
+          <div class="grp"><label for="psSubWater">Roots in water</label><select id="psSubWater"><option value="no">No</option><option value="yes">Yes</option></select></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp"><label for="psEdNiche">Feeds / shelters</label><select id="psEdNiche"><option value="drinker">Drinker</option><option value="grazer" selected>Grazer</option><option value="burrower">Burrower</option><option value="scavenger">Scavenger</option><option value="hardy">Hardy</option><option value="apex">Apex</option></select></div>
+          <div class="grp grow"><label for="psEdibility">Edibility to it</label><input type="range" id="psEdibility" min="0" max="1000" value="500"></div>
+          <div class="grp grow"><label for="psHabitat">Habitat value to it</label><input type="range" id="psHabitat" min="0" max="1000" value="300"></div>
+        </div>
+        <div id="plantReadout"></div>
+        <div class="bank-controls">
+          <button id="plantTestBtn" type="button">Test in the trial plot</button>
+          <button id="plantReleaseBtn" type="button" disabled>Release onto the land</button>
+        </div>
+        <p class="bank-hint">The design is the genome: release registers the species as player-authored, plants it through the seed door, files the design in the library, and files the species in the Saved Player Asset Bank. A design that cannot germinate under this sky is refused with the reason named.</p>
+      </div>
+    </div>
+    <div id="creatureOverlay">
+      <div class="accel-panel sheet-panel">
+        <div class="bank-head"><h2>Creature Synthesis</h2><button class="x" id="creatureExit" type="button">Back to the land</button></div>
+        <p style="color:var(--muted);font-size:13px;margin:0 0 8px">Design a creature in the genome's own terms. The limb law runs live: a claimed domain with no limb to serve it is refused by name, and legal oddities, the flightless aviator, the amphibian, pass with their efficiency shown.</p>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="creatureName">Species name</label><input type="text" id="creatureName" placeholder="Name the species"></div>
+          <div class="grp grow"><label for="creatureLibSel">Design library</label><select id="creatureLibSel"></select></div>
+          <button id="creatureSaveBtn" type="button">Save design</button>
+          <button id="creatureLoadBtn" type="button">Load</button>
+          <button id="creatureDeleteBtn" type="button">Delete</button>
+        </div>
+        <div class="bank-controls">
+          <div class="grp"><label for="csSegments">Segments</label><select id="csSegments"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></div>
+          <div class="grp grow"><label for="csSize">Size</label><input type="range" id="csSize" min="25" max="100" value="60"></div>
+          <div class="grp grow"><label for="csLimbLen">Limb length</label><input type="range" id="csLimbLen" min="60" max="160" value="100"></div>
+          <div class="grp"><label for="csLoco">Locomotion</label><select id="csLoco"><option value="legs">Legs</option><option value="fins">Fins</option><option value="wings">Wings</option><option value="burrow">Burrow</option><option value="none">No limbs</option></select></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp"><label for="csMouth">Mouth (diet)</label><select id="csMouth"><option value="grazer">Grazer</option><option value="filter">Filter</option><option value="beak">Beak</option><option value="jaw">Jaw</option></select></div>
+          <div class="grp"><label for="csSkin">Skin</label><select id="csSkin"><option value="membrane">Membrane</option><option value="hide" selected>Hide</option><option value="fur">Fur</option><option value="scales">Scales</option><option value="chitin">Chitin</option><option value="plates">Plates</option></select></div>
+          <div class="grp"><label for="csPattern">Pattern</label><select id="csPattern"><option value="plain">Plain</option><option value="spots" selected>Spots</option><option value="stripes">Stripes</option><option value="bands">Bands</option><option value="mottled">Mottled</option><option value="rings">Rings</option></select></div>
+          <div class="grp"><label for="csHue">Color</label><select id="csHue"><option value="100">Verdant</option><option value="24">Rust</option><option value="205">Ocean</option><option value="45">Sand</option><option value="330">Rose</option><option value="210">Stone</option></select></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp"><label for="csEyes">Eyes</label><select id="csEyes"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></div>
+          <div class="grp"><label for="csAntennae">Antennae</label><select id="csAntennae"><option value="no">No</option><option value="yes">Yes</option></select></div>
+          <div class="grp"><label for="csClaws">Claws</label><select id="csClaws"><option>0</option><option selected>1</option><option>2</option></select></div>
+          <div class="grp"><label for="csShell">Shell</label><select id="csShell"><option value="no">No</option><option value="yes">Yes</option></select></div>
+          <div class="grp"><label for="csSpikes">Spikes</label><select id="csSpikes"><option>0</option><option>1</option><option>2</option></select></div>
+          <div class="grp"><label for="csGlow">Glow</label><select id="csGlow"><option value="no">No</option><option value="yes">Yes</option></select></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp"><label for="csStorage">Fat storage</label><select id="csStorage"><option>0</option><option>1</option><option>2</option></select></div>
+          <div class="grp"><label for="csExtraWings">Extra wings</label><select id="csExtraWings"><option value="no">No</option><option value="yes">Yes</option></select></div>
+          <div class="grp"><label for="csAmphibious">Amphibious</label><select id="csAmphibious"><option value="no">No</option><option value="yes">Yes</option></select></div>
+          <div class="grp"><label for="csSocial">Social</label><select id="csSocial"><option value="solitary">Solitary</option><option value="pair" selected>Pair</option><option value="pack">Pack</option><option value="herd">Herd</option></select></div>
+          <div class="grp"><label for="csTemperament">Temperament</label><select id="csTemperament"><option value="bold">Bold</option><option value="wary" selected>Wary</option><option value="docile">Docile</option><option value="fierce">Fierce</option></select></div>
+          <div class="grp"><label for="csCycle">Cycle</label><select id="csCycle"><option value="diurnal">Diurnal</option><option value="nocturnal">Nocturnal</option><option value="crepuscular">Crepuscular</option></select></div>
+          <div class="grp"><label for="csLitter">Litter</label><select id="csLitter"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="csSenseVision">Sense: vision</label><input type="range" id="csSenseVision" min="0" max="100" value="40"></div>
+          <div class="grp grow"><label for="csSenseScent">Sense: scent</label><input type="range" id="csSenseScent" min="0" max="100" value="20"></div>
+          <div class="grp grow"><label for="csSenseSound">Sense: sound</label><input type="range" id="csSenseSound" min="0" max="100" value="15"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="csSenseTouch">Sense: touch</label><input type="range" id="csSenseTouch" min="0" max="100" value="15"></div>
+          <div class="grp grow"><label for="csSenseEm">Sense: EM</label><input type="range" id="csSenseEm" min="0" max="100" value="10"></div>
+          <div class="grp"><label for="csClaim">Built for</label><select id="csClaim"><option value="auto">Where the body fits</option><option value="ground">The ground</option><option value="water">The water</option><option value="sky">The sky</option><option value="underground">The underground</option></select></div>
+          <div class="grp"><label for="csNiche">Aimed niche</label><select id="csNiche"><option value="">No niche</option><option value="drinker">Drinker</option><option value="grazer">Grazer</option><option value="burrower">Burrower</option><option value="scavenger">Scavenger</option><option value="hardy">Hardy</option><option value="apex">Apex</option></select></div>
+        </div>
+        <div id="creatureReadout"></div>
+        <div class="bank-controls">
+          <button id="creatureTestBtn" type="button">Test in the trial enclosure</button>
+          <button id="creatureReleaseBtn" type="button" disabled>Release onto the land</button>
+        </div>
+        <p class="bank-hint">Release checks the food web against this world as it stands: a carnivore with no lawful prey is refused with the missing prey named. A released design registers as player-authored, files in the library, and files in the Saved Player Asset Bank.</p>
       </div>
     </div>
     <div id="factoryOverlay">
@@ -908,6 +1031,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <button id="saveProfileBtn">Save profile</button>
       <button id="signOutBtn" style="margin-left:8px">Sign out</button>
       <p style="color:var(--muted);font-size:13px">Email and password are managed by your shared HaydenWorks account.</p>
+      <p id="profUnlockLine" style="display:none;color:var(--gold);font-size:13px"></p>
       <h3 style="margin:18px 0 4px">Creations</h3>
       <p style="color:var(--muted);font-size:13px;margin:0 0 8px">Cells you designed, civilizations you grew, and tech you invented, uploaded to your public profile. Public creations carry a share link anyone can open.</p>
       <p id="creationsMsg" style="color:var(--gold);font-size:13px;margin:0 0 8px"></p>
@@ -1041,7 +1165,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <select id="atmosSel"></select></div>
     <div class="grp" id="grpIsolate" style="display:none"><label>Isolate</label>
       <div class="snd-row"><button id="isoToggleBtn" type="button">Isolate: Off</button><select id="isoShapeSel" aria-label="Isolation shape"><option value="circle">Circle</option><option value="square">Square</option><option value="triangle">Triangle</option><option value="octagon">Octagon</option></select><button id="isoAddBtn" type="button">Add</button><button id="isoBankBtn" type="button">Isolation Bank</button></div></div>
-    <div class="grp" id="cellEditorGrp" style="display:none"><label>Evolution</label><button id="cellEditorBtn" type="button">Cell Creator</button></div>
+    <div class="grp" id="cellEditorGrp" style="display:none"><label>Evolution</label><button id="cellEditorBtn" type="button">Cell Synthesis</button></div>
     <div class="grp" id="grpClear"><label>Clear</label><button id="clearBtn" type="button">Clear view</button></div>
     </div>
       <div id="consoleCommands">
@@ -1104,6 +1228,12 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <select id="qualitySel"><option value="auto">Auto</option><option value="hd">HD</option><option value="balanced">Balanced</option><option value="classic">Classic</option></select></div>
         <div class="grp grow"><label for="gsParticleLimitSel">Visible particle limit</label><select id="gsParticleLimitSel"><option value="0">Unlimited</option><option value="4000">4,000</option><option value="2000">2,000</option><option value="1000">1,000</option><option value="500">500</option><option value="250">250</option></select><div style="color:var(--muted);font-size:11px;max-width:170px">Visual only: caps how many pieces are drawn in a view. The simulation still runs everything.</div></div>
         <div class="grp grow"><label for="gsLightingSel">Lighting style</label><select id="gsLightingSel"><option value="dynamic">Dynamic light field</option><option value="flat">Flat Classic</option></select></div>
+      </div>
+      <div class="settings-sec">UNLOCK ALL</div>
+      <p id="uaStatus" style="color:var(--muted);font-size:13px;margin:0 0 6px">Unlock All is off for this save.</p>
+      <p style="font-size:13px;margin:0 0 8px">Achievements are disabled for this instance while Unlock All is on.</p>
+      <div class="bank-controls">
+        <button id="uaToggleBtn" type="button">Turn Unlock All on</button>
       </div>
       <p class="bank-hint">Interface scale resizes the floating widgets, panels, and text as one system, and each form factor keeps its own choice. Console share sets how much of the screen the Info panel may claim. A pinned panel survives outside taps. On the desktop several panels may stand open at once; on a phone they trade places, one at a time. The accent theme recolors every open panel at once; the widget layout trades the panels' corners and the mini-map's anchor. Sound and music live here now, with quality and the visible particle limit: the Lens keeps only what belongs to the moment, its filter, labels, trails, and camera. The menu backdrop chooses whether a living generated world plays behind the main menu or the menu rests still; the living world is a throwaway that never touches your saves.</p>
     </div>
@@ -1228,9 +1358,14 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <p>Between Molecular and Macro there is a living scale: the Cellular view, a viscous medium full of drifting plant matter and protein, slow currents, toxin clouds, and cells. No cell in the water is yours: the medium is an ecosystem, like every other view. Cells eat what they touch and can swallow, grow as they eat, and divide when they are heavy enough and fed enough: growth in the water expresses itself through mitosis, daughters inheriting the build between them. Bigger cells bite chunks out of smaller ones; a cell at least a third again another's mass is a danger to it, and toxins burn any cell that lingers in them. Cells with chloroplasts drink the Sol itself. When a cell starves, sickens, or is eaten down, it bursts back into the food it was made of, and nothing replaces it but its own daughters. Click a cell to mark it (it wears the gold ring while your attention is on it), and possess it to swim it yourself; a ridden cell is hunted by the same rules as any other.</p>
       <p>Some cells carry the <b>Linker</b>, and their daughters do not swim away: they stay bound, membrane to membrane, and the bound cells are one organism, a chain that swims like a worm. The eldest cell leads and thinks for the body; the rest follow through the links, food eaten anywhere along the body feeds the whole, and when the pooled body is heavy enough it divides as one, the new cell extending the chain where it was born. A chain hunts, grazes, and flees by its whole mass, not by any single cell's. It is not invulnerable: a hard bite at one of its cells can tear a link, deep toxin burns a bond loose, and a link stretched too far snaps, and the pieces swim on as shorter chains or singles. Ride any cell of a chain and you drive it from its head.</p>
       <p>Every division also rolls the mutation dice, and the water loads them: toxin hanging over the parent and charge in the field both make mutation likelier. A mutated daughter may come out a <b>bacterium</b>: far smaller, dividing fast at a low mass, drifting into loose colonies. Photosynthetic bacteria drink the light and shed plant motes around themselves; inert bacteria are plain food that multiplies; toxic bacteria poison whatever eats them, laying on a sickness that burns energy and locks division until it passes. Or the mutation sheds <b>viruses</b> instead: spiked motes that are not alive at all, drifting until they decay or find a cell. A virus inside a cell incubates, the membrane sliding toward magenta under a dark speckle, and the sickness can walk the links of a chain from cell to cell. At the end of it the cell either throws the infection off, and is immune for good, or bursts into the next crop of viruses. A world's Disease ledger reads all of it: the bacteria in its water and the viruses riding its cells press on its civilizations like any other sickness.</p>
-      <p>The Cell Creator (the button appears in Cellular view) is where evolution is designed. Every cell's eating banks evolution points into one pool for the medium, and the pool is the creator's budget: on the bench, a top-down membrane disc, you place organelles positionally, and placement is real: flagella thrust from the rear arc, the jaw bites from the front, spikes defend on the rim, linkers bind strongest on the rim, and cilia, chloroplasts, mitochondria, vacuoles, and membrane work anywhere. Each organelle is real in the water too: flagella swim faster, cilia steer and pull food in on a feeding current, chloroplasts photosynthesize, mitochondria convert food better and burn slower, spikes wound whatever crowds the cell, a jaw bites prey even larger than the biter, vacuoles store against famine, a tough membrane shrugs off damage, and linkers leave a cell's daughters bound to it as a living chain. The tank reports the build's chain tendency beside its other scores: the share of its divisions whose daughters stay bound. Test the build in the tank, paint it, name the lineage, and release it: the spend lands at release, the design files itself in the library for reuse, and the cell lives and divides by the same rules as every wild cell, its daughters inheriting the build. Any living cell can be taken as a template. No menu asks a diet: build teeth and the cell is a carnivore, build leaves and it is a herbivore, and the water can tell the difference.</p>
+      <p>The Cell Synthesis (the button appears in Cellular view) is where evolution is designed. Every cell's eating banks evolution points into one pool for the medium, and the pool is the creator's budget: on the bench, a top-down membrane disc, you place organelles positionally, and placement is real: flagella thrust from the rear arc, the jaw bites from the front, spikes defend on the rim, linkers bind strongest on the rim, and cilia, chloroplasts, mitochondria, vacuoles, and membrane work anywhere. Each organelle is real in the water too: flagella swim faster, cilia steer and pull food in on a feeding current, chloroplasts photosynthesize, mitochondria convert food better and burn slower, spikes wound whatever crowds the cell, a jaw bites prey even larger than the biter, vacuoles store against famine, a tough membrane shrugs off damage, and linkers leave a cell's daughters bound to it as a living chain. The tank reports the build's chain tendency beside its other scores: the share of its divisions whose daughters stay bound. Test the build in the tank, paint it, name the lineage, and release it: the spend lands at release, the design files itself in the library for reuse, and the cell lives and divides by the same rules as every wild cell, its daughters inheriting the build. Any living cell can be taken as a template. No menu asks a diet: build teeth and the cell is a carnivore, build leaves and it is a herbivore, and the water can tell the difference.</p>
       <p>A saved design can also be released far from home: the library's Release target dropdown names every world whose depths you have visited, and a design released there enters that world's Cellular medium as a new lineage. One warning, and it is written on the tank: a build whose spikes give it contact damage of 1.6 or more wounds whatever bites it, the toxic bacterium's own bargain, and a world reads such a release as an invasion. The organism is named in that world's ledger as an invasive, its arrival spikes the world's disease pressure, and if an outbreak follows, the sickness carries the design's name. Release thorns with intent.</p>
       <p>In Story, the Cellular chapter waits between the molecules and the world: the primordial pool of your home world, where some organism, any organism, grows to true multicellular size: a colony of bound daughters, or a chain of linked cells at least four strong, led by a cell carrying at least two organelles. When it specializes, the organism emerges, and Macro view, and everything after, begins with what that winning organism's head was: a carnivore's legacy leans the first creatures toward the hunt, a herbivore's toward the graze and the drink, and a photosynthesizer's legacy enriches the garden that follows.</p>
+      <h3>Synthesis: Designing Life</h3>
+      <p>Three benches design life, one per kingdom, and all three work the same way: design, test, release, library. The Cell Synthesis designs cells. Plant Synthesis (in Macro view) designs a vegetation species in the vegetation genome's own terms: the growth form its branching rule draws, height, sprawl, foliage, colors, water need, which substrates it roots in, the band of light it wants, how it seeds itself, and what it is worth to the creatures that eat from it or shelter in it. The preview grows the design at three ages before anything is planted, and the trial plot scores forty seeded trials against the current world's sky, germination, survival to maturity, and seed return, with every failure named. Release registers the species as player-authored, plants it through the seed door, and files the design in the library and the species in the Saved Player Asset Bank. Creature Synthesis (also in Macro view) designs a creature in the creature genome's own terms: body plan, limbs, mouth, skin, and a sense budget of exactly one hundred points divided across vision, scent, sound, touch, and the electromagnetic sense, each point buying the range its channel's physics gives it. Dimensions, weight, strength, metabolism, and appetite are computed from the build exactly as the generator computes them. The limb law runs live on the bench: claim a domain the body has no limb for and the surface refuses, naming why; build a winged thing too heavy to fly and it is a legal design, a flightless aviator, with its efficiency gradient printed beside it. The trial enclosure runs the design for six hundred steps against staged food, water, and threat, and release checks the food web against the world as it stands: a carnivore designed for a world without lawful prey is refused, with the missing prey named.</p>
+      <p>In Story the benches open as the world earns them: Cell Synthesis when the Cellular chapter completes, Creature Synthesis when the Chain of Life completes, and Plant Synthesis when the Fruits of Life completes. Until then each stands dark, with its condition named. In Freeplay all three stand open from the first minute: freeplay has no walls.</p>
+      <h3>Unlock All</h3>
+      <p>Game Settings carries a Freeplay-only option, Unlock All. Turning it on takes two presses, and the cost is written on the toggle before the second: achievements are disabled for this instance while Unlock All is on. While it is on, every gated feature for that save stands open, the Macro commands gain an instant action, Seed a perfect ecosphere, which authors a complete dawn-ready world on the current planet in one press: soil and water placed, climates earned, vegetation stands mature, and all six creature niches filled through the vacancy author so the food web is lawful and the dawn of sentience is one step away. Nothing earned while it is on is recorded: no achievement, milestone, or badge progress lands, the save's card and your profile carry the flag in plain sight, and anything saved into the Asset Bank from such an instance is stamped tainted, barred from multiplayer import. Turning it off records again from that moment; what passed while it was on stays unrecorded, never backfilled. Unlock All is not offered in Story and does nothing there.</p>
       <h3>Every World Has Its Own Depths</h3>
       <p>Quantum, Atomic, Molecular, and Cellular are not one shared deep: every planet and moon owns its own stack of the four, seeded from what that world is. A dry world seeds a sparse medium and a thin mix of gases; a hot world an excited atomic field; a world under a closing Dyson sphere a calmer sky. Choose a world, by the Macro planet dropdown, by a Discoveries jump, or in Planetary, and the whole ladder beneath it changes: descend on any world and you are working that world's matter. The rail names the stack you stand in. Worlds you have never descended into keep no particles at all: their depths are summarized, and drift with their character, until your first visit seeds them for real.</p>
       <p>Each stack keeps four ledgers, and the planet card's World data names them: Biosphere (the living web of its Cellular medium), Disease pressure (toxin load and cell mortality, and now the bacteria and viruses the water breeds), Chemistry (its compounds, and how much of its air is oxygen), and Radiation (the excitation and ionization of its small fields, and the sky events it remembers). The coupling runs both ways. Downward: the sol moves the current stack's atomic heat and quantum drift, a flare raises a world's radiation, Dyson shading calms it, and Atmosphere Work breathes on a visited world's molecular mix. Upward: a civilization feels its home stack in its settlement, a thriving biosphere enriching production, disease pressing growth and compliance, radiation weighing on fortitude, oxygen carrying growth and toxins pressing it, and every colony reads its own world's ledger, never Home's. The civ card prints each term by name, the same numbers the settlement used.</p>
@@ -1354,7 +1489,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.46.0-gen2",
+    version: "1.47.0-synth1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1368,6 +1503,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.46.0-gen2"></script>
+<script src="game.js?v=1.47.0-synth1"></script>
 </body>
 </html>

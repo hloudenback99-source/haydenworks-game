@@ -1933,6 +1933,10 @@ let visitedViews = new Set(["particle"]);
 try { const vv = JSON.parse(localStorage.getItem("hwgame_views_v2") || "[\"particle\"]"); if (Array.isArray(vv) && vv.length) visitedViews = new Set(vv); } catch (e) { visitedViews = new Set(["particle"]); }
 life.viewsVisited = visitedViews.size;
 function unlock(id) {
+  // Unlock All (v48): while it is on for this save, nothing is
+  // recorded: no achievement, and so no milestone toast, no
+  // instance earn, no sync. The moment passes unrecorded.
+  if (typeof unlockAllActive === "function" && unlockAllActive()) return;
   if (ach[id]) return;
   ach[id] = Date.now();
   // The Achievement Explorer's instance layer (v22): an unlock
@@ -8711,6 +8715,9 @@ const BADGE_BY_ID = {};
 for (const b of BADGES) BADGE_BY_ID[b.id] = b;
 function hasBadge(civ, id) { return !!(civ && civ.badges && civ.badges[id] !== undefined); }
 function awardBadge(civ, id) {
+  // Unlock All (v48): badges are recorded progress, and none
+  // is recorded while it is on for this save.
+  if (typeof unlockAllActive === "function" && unlockAllActive()) return false;
   if (!civ || civ.extinct || !BADGE_BY_ID[id]) return false;
   if (!civ.badges) civ.badges = {};
   if (civ.badges[id] !== undefined) return false;
@@ -12258,7 +12265,7 @@ function renderWorldData(p) {
    the ledger alone, eats its own fuel, and leaves a
    history line on the planet card.
 
-   INVASIVE RELEASES. The Cell Creator's library can
+   INVASIVE RELEASES. The Cell Synthesis's library can
    release a saved design into any VISITED world's
    Cellular stack. The toxic profile is read off the
    Creator's own test tank: a design whose build carries
@@ -16601,7 +16608,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.46.0-gen2",
+    version: "1.47.0-synth1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -17295,7 +17302,11 @@ registerVignetteKind({ id: "volcano", name: "The Mountain Answers", caption: "An
 function renderSaves() {
   const box = el("savesList");
   if (!box) return;
-  let html = "<div class='save-row'><div><b>Freeplay</b><div class='sm'>Progress, journey, and scenes save automatically on this device as you play.</div></div></div>";
+  let html = "<div class='save-row'><div><b>Freeplay</b><div class='sm'>Progress, journey, and scenes save automatically on this device as you play." +
+    (unlockAllActive()
+      ? "</div><div class='sm' style='color:var(--gold)'><b>Unlock All is ON for this save.</b> Achievements are disabled for this instance while it is on."
+      : "") +
+    "</div></div></div>";
   if (!storySaves.length) {
     html += "<p style='color:var(--muted);font-size:14px'>No story saves yet. Story saves happen at milestone checkpoints, so nothing is saved mid-phase.</p>";
   }
@@ -17573,7 +17584,7 @@ function updateStoryCard() {
     g.innerHTML = "Cellular: before the world, the cell. The water wakes, eats, grows, becomes many.<br>" +
       "Strongest colony: mass " + (best ? Math.round(best.mass) : 0) + " - Organelles evolved: " + Math.min(evolved, 2) + "/2 - Daughters bound: " +
       (best ? (best.colony || 0) : 0) + "/" + CELL_RULES.colonyNeed +
-      ".<br>Click a cell to mark it; possess it to swim it yourself. Cells eat plant matter and protein to grow; every stretch of growth, by any cell, banks evolution points in the shared pool, and the Cell Creator (in the controls) spends them when a designed build is released into the water. Divide at mass " + CELL_RULES.divideMass +
+      ".<br>Click a cell to mark it; possess it to swim it yourself. Cells eat plant matter and protein to grow; every stretch of growth, by any cell, banks evolution points in the shared pool, and the Cell Synthesis (in the controls) spends them when a designed build is released into the water. Divide at mass " + CELL_RULES.divideMass +
       " and the daughters stay bound: at " + CELL_RULES.colonyNeed + " bound, the colony specializes, and the organism emerges onto the land.";
   }
   else if (story.phase === 4) g.innerHTML = "Shape a world: bodies " + Math.min(storyWorldInfo.bodies, 25) + "/25, tallest standing stack " + Math.min(storyWorldInfo.stack, 4) + "/4, held " + Math.min(storyWorldTimer, 3).toFixed(1) + "s / 3s.";
@@ -17824,7 +17835,12 @@ function apiFetch(path, method, body) {
   return fetch(API + path, { method: method || "GET", headers: { "Authorization": "Bearer " + (session && session.access_token), "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined })
     .then(r => r.json().then(j => ({ ok: r.ok, status: r.status, body: j })).catch(() => ({ ok: r.ok, status: r.status, body: {} })));
 }
-function serverCounters() {
+/* The raw counters, straight off the life record. What the
+   server ever sees is serverCounters() below, which passes
+   these through the Unlock All drift (v48): progress made
+   while Unlock All is on is subtracted back out, so it is
+   absent from the record forever, never backfilled. */
+function rawServerCounters() {
   return {
     spawned: life.spawned, collisions: life.collisions, annihilations: life.annihilations,
     eaten: life.eaten, maxOnScreen: life.maxOnScreen, maxPhotons: life.maxPhotons,
@@ -17897,8 +17913,30 @@ function serverCounters() {
     flag_first_contact: life.flag_first_contact, flag_long_watch: life.flag_long_watch
   };
 }
+/* What the record shows: the raw counters with the Unlock
+   All drift removed. While Unlock All is on, the values are
+   frozen at the moment it was armed on; after it is turned
+   off, counting resumes from those same values, and the
+   stretch in between simply does not exist in the record. */
+function serverCounters() {
+  const raw = rawServerCounters();
+  const rec = typeof unlockAllRecord === "function" ? unlockAllRecord() : null;
+  if (!rec) return raw;
+  const drift = rec.drift || {};
+  const out = {};
+  for (const k of Object.keys(raw)) {
+    const d = drift[k] || 0;
+    out[k] = rec.on && rec.startRaw && typeof rec.startRaw[k] === "number"
+      ? rec.startRaw[k] - d
+      : raw[k] - d;
+  }
+  return out;
+}
 let syncTimer = null, syncBusy = false;
 function applyServerJourney(data) {
+  // Unlock All (v48): server-confirmed earnings are recorded
+  // progress too; while it is on for this save they do not land.
+  if (typeof unlockAllActive === "function" && unlockAllActive()) return;
   if (!data || !Array.isArray(data.achievements)) return;
   serverJourneySeen = data;
   let changed = false;
@@ -17914,6 +17952,10 @@ function applyServerJourney(data) {
   }
 }
 function syncProgress() {
+  // Unlock All (v48): no progress leaves the device while it
+  // is on. serverCounters is frozen at the activation values
+  // in any case; not sending at all is the cleaner silence.
+  if (typeof unlockAllActive === "function" && unlockAllActive()) return;
   if (!session || syncBusy || !DEPLOY.live) return;
   syncBusy = true;
   apiFetch("/api/progress", "POST", { counters: serverCounters() })
@@ -18198,6 +18240,8 @@ function techEvent(planetId, msg) {
   drakeEvent(who + ": " + msg, true);
 }
 function awardTechBadge(planetId, id) {
+  // Unlock All (v48): tech badges are recorded progress too.
+  if (typeof unlockAllActive === "function" && unlockAllActive()) return false;
   const tech = techForPlanet(planetId);
   if (!tech || tech.badges[id]) return false;
   tech.badges[id] = currentRev(planetId);
@@ -21941,7 +21985,7 @@ function cellFlowAt(x, y) {
   };
 }
 
-/* Organelles: priced in evolution points in the Cell Creator,
+/* Organelles: priced in evolution points in the Cell Synthesis,
    worn on the body, and read by every system the cell touches.
    Diet is not chosen; it EMERGES from the build. */
 const ORGANELLES = [
@@ -23037,7 +23081,7 @@ function gustCellular(p, dvx, dvy) {
   return { gustX: cellMeta.gustX, gustY: cellMeta.gustY };
 }
 
-/* ---------- The Cell Creator (v23 redesign) ----------
+/* ---------- The Cell Synthesis (v23 redesign) ----------
    The old Cell Editor, which spent points to mutate one
    designated cell in place, is RETIRED: there is no
    designated cell anymore. In its place, a CREATOR in the
@@ -23060,6 +23104,10 @@ function syncCellUI() {
 }
 function openCellEditor() {
   if (view !== "cellular") return;
+  // The Synthesis gate (v48): in Story the surface opens when
+  // its chapter completes; Freeplay has no walls.
+  const gate = typeof synthesisGate === "function" ? synthesisGate("cell") : { ok: true };
+  if (!gate.ok) { showToast(gate.reason); return; }
   const ov = document.getElementById("cellOverlay");
   if (ov) ov.classList.add("open");
   renderCellEditor();
@@ -23789,7 +23837,7 @@ const cellEditorBtnEl = document.getElementById("cellEditorBtn");
 if (cellEditorBtnEl) cellEditorBtnEl.addEventListener("click", openCellEditor);
 const cellExitEl = document.getElementById("cellExit");
 if (cellExitEl) cellExitEl.addEventListener("click", closeCellEditor);
-/* Cell Creator wiring (v23): the bench canvas takes taps to
+/* Cell Synthesis wiring (v23): the bench canvas takes taps to
    place and drags to move; the buttons run the tank, the
    release, the template, and the library. */
 function cellBenchPoint(e) {
@@ -24478,8 +24526,26 @@ function wingLiftOf(g, dims) {
 }
 /* The sense ratio: five channels, percentages summing to
    exactly 100, derived from the parts that sense (eyes,
-   antennae, glow, limbs, skin) with the species' own jitter. */
+   antennae, glow, limbs, skin) with the species' own jitter.
+   A designer-authored genome (Creature Synthesis, v48) may
+   carry its own split explicitly in g.senseSplit: the
+   player's distribution, normalized by the same
+   largest-remainder discipline, so the sheet reads exactly
+   what the designer allocated. Generated genomes never
+   carry the field and derive theirs as they always have. */
 function senseSplitOf(g) {
+  if (g.senseSplit) {
+    const rawD = SENSE_CHANNELS.map(ch => Math.max(0, g.senseSplit[ch] || 0));
+    const totD = rawD.reduce((s, v) => s + v, 0) || 1;
+    const exD = rawD.map(v => v / totD * 100);
+    const outD = exD.map(v => Math.floor(v));
+    let restD = 100 - outD.reduce((s, v) => s + v, 0);
+    const byFracD = exD.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0]);
+    for (let k = 0; k < byFracD.length && restD > 0; k++, restD--) outD[byFracD[k][1]]++;
+    const splitD = {};
+    SENSE_CHANNELS.forEach((ch, i) => { splitD[ch] = outD[i]; });
+    return splitD;
+  }
   const jit = g.senseJitter || [1, 1, 1, 1, 1];
   const legacyLimbs = g.locomotion === "legs" ? (g.biped ? 2 : 4)
     : g.locomotion === "burrow" ? 4 : 2;
@@ -27372,15 +27438,35 @@ function viewCommands(ctx) {
   const bank = cmd("Open Bank", () => openBank());
   if (ctx === "quantum" || ctx === "particle") return [bank, accelDoorCommand()];
   if (ctx === "molecular") return [bank];
-  if (ctx === "cellular") return [
-    cmd("Cell Creator", () => openCellEditor(), { sub: "Design a cell" }),
-    bank
-  ];
+  if (ctx === "cellular") {
+    const cg = typeof synthesisGate === "function" ? synthesisGate("cell") : { ok: true };
+    return [
+      cmd("Cell Synthesis", cg.ok ? () => openCellEditor() : null,
+        cg.ok ? { sub: "Design a cell" } : { sub: "Design a cell", dark: cg.reason }),
+      bank
+    ];
+  }
   if (ctx === "macro") {
     const out = [
       cmd("Ecosphere", () => { macroEcoCard = !macroEcoCard; renderConsole(); }, { sub: macroEcoCard ? "Showing the report" : "Score this world" }),
       cmd("Field Guide", () => { const g = czEl("guidePanel"); if (g) { g.classList.add("open"); if (typeof renderGuide === "function") renderGuide(); } })
     ];
+    // Synthesis (v48): one design surface per kingdom. In
+    // Story each opens when its chapter completes and stands
+    // Dark with the condition named until then; in Freeplay
+    // both stand open, per the no-walls rule.
+    const pg = typeof synthesisGate === "function" ? synthesisGate("plant") : { ok: true };
+    out.push(pg.ok
+      ? cmd("Plant Synthesis", () => openPlantSynthesis(), { sub: "Design a plant species" })
+      : cmd("Plant Synthesis", null, { sub: "Design a plant species", dark: pg.reason }));
+    const kg = typeof synthesisGate === "function" ? synthesisGate("creature") : { ok: true };
+    out.push(kg.ok
+      ? cmd("Creature Synthesis", () => openCreatureSynthesis(), { sub: "Design a creature species" })
+      : cmd("Creature Synthesis", null, { sub: "Design a creature species", dark: kg.reason }));
+    // Unlock All's instant action (v48): present only while
+    // Unlock All is on for this save.
+    if (typeof unlockAllActive === "function" && unlockAllActive())
+      out.push(cmd("Seed Perfect Ecosphere", () => { seedPerfectEcosphere(); }, { sub: "Unlock All: a dawn-ready world, authored whole", primary: true }));
     if (discoveriesAccess()) out.push(cmd("Discoveries", () => openDiscoveries(), { sub: "Known worlds and peoples" }));
     out.push(bank);
     return out;
@@ -27478,9 +27564,12 @@ function selectionCommands(ctx, sel) {
     }
     case "cell": {
       const c = sel.ref;
+      const cg = typeof synthesisGate === "function" ? synthesisGate("cell") : { ok: true };
       return [
         cmd("Take Possession", () => { selectEntity("cell", c); takePossession(); }, { primary: true }),
-        cmd("Cell Creator", () => { selectEntity("cell", c); openCellEditor(); const t = cellTemplateFromMarked(); if (t) renderCellEditor(); }, { sub: "From this cell" }),
+        cg.ok
+          ? cmd("Cell Synthesis", () => { selectEntity("cell", c); openCellEditor(); const t = cellTemplateFromMarked(); if (t) renderCellEditor(); }, { sub: "From this cell" })
+          : cmd("Cell Synthesis", null, { sub: "From this cell", dark: cg.reason }),
         focus(c.x, c.y)
       ];
     }
@@ -28404,7 +28493,7 @@ function renderCreations() {
     return;
   }
   if (!creationsState.items.length) {
-    list.innerHTML = "<div class='ms'>Nothing uploaded yet. Design a cell in the Cell Creator, grow a civilization to its height, or invent something in the Workshop, and upload it from there: it will stand here, ready to share.</div>";
+    list.innerHTML = "<div class='ms'>Nothing uploaded yet. Design a cell in the Cell Synthesis, grow a civilization to its height, or invent something in the Workshop, and upload it from there: it will stand here, ready to share.</div>";
     return;
   }
   let h = "";
@@ -28566,10 +28655,12 @@ function copyProfileLink() {
 
    ORIGIN. Every asset is stamped at save time with the mode
    it was saved from (story or freeplay), the save's name and
-   id, and a taint flag. The flag is written false by the one
-   save door and no code path in this build can set it true:
-   it exists so the future Unlock All feature has somewhere
-   to write, and so the future multiplayer import rule (Story
+   id, and a taint flag. The flag is written by the one save
+   door and reads exactly one thing: whether Unlock All is
+   on for this save at the moment of the save (v48). Assets
+   saved while it is off are untainted, assets saved while
+   it is on are tainted, and no other code path writes the
+   flag, so the future multiplayer import rule (Story
    origin, untainted, nothing else crosses) reads clean data.
 
    LOADING. An asset loads only into a save of the same mode
@@ -28640,13 +28731,17 @@ function persistAssetBank() { try { localStorage.setItem(ASSET_BANK_KEY, JSON.st
 let assetSeq = 0;
 /* The one save door. Every asset in the Bank arrives through
    here, which is what makes the origin stamp and the taint
-   flag trustworthy: both are written in this one place, and
-   the taint flag is written false, always, in this build. */
+   flag trustworthy: both are written in this one place. The
+   taint flag reads the Unlock All state of this save at the
+   moment of the save (v48): on means tainted, off means
+   clean, and this line is the only write of the flag in the
+   game. unlockAllActive is a hoisted function declaration
+   in the v48 section below, so this door can read it. */
 function saveAsset(kind, name, payload, opts) {
   opts = opts || {};
   const rec = normalizeAsset({ id: "asset-" + Date.now().toString(36) + "-" + (++assetSeq),
     kind, name: String(name == null ? "" : name).slice(0, 80) || "Untitled",
-    payload: payload || {}, origin: assetOriginNow(), tainted: false,
+    payload: payload || {}, origin: assetOriginNow(), tainted: unlockAllActive(),
     sourceId: opts.sourceId || null, createdAt: Date.now() });
   assetBank.unshift(rec);
   persistAssetBank();
@@ -28762,7 +28857,7 @@ function assetDetailHTML(a) {
     cardMeter("Atmosphere", p.atmosphere || 0, 0, 1, Math.round((p.atmosphere || 0) * 100) + "%");
   return cardShell({ glyph: glyphs[a.kind] || "&#9679;", title: escHTML(a.name),
     kind: (ASSET_KIND_NOUN[a.kind] || "Asset") + " - Saved Player Asset",
-    desc: assetOriginLine(a) + ".",
+    desc: assetOriginLine(a) + (a.tainted ? ". Saved under Unlock All: tainted, and barred from multiplayer import." : "."),
     meters, extra: inner });
 }
 
@@ -28886,7 +28981,7 @@ function loadAssetCell(a) {
   const list = cellDesignLibrary();
   list.push(rec);
   writeCellLibrary(list);
-  showToast("Loaded \"" + a.name + "\" into the Cell Creator library.");
+  showToast("Loaded \"" + a.name + "\" into the Cell Synthesis library.");
   return { ok: true, design: rec };
 }
 function loadAssetCreature(a) {
@@ -29055,7 +29150,7 @@ function renderAssetBank() {
   if (!assetBank.length) {
     list.innerHTML = "<div class='ms'>The Bank is empty. Save a creature species from its card or the Field Guide, " +
       "a world from its planet card, a civilization from its card, an artifact from the Tech Bank, or a design in the " +
-      "Cell Creator, and it stands here, ready to load into another save of the same mode.</div>";
+      "Cell Synthesis, and it stands here, ready to load into another save of the same mode.</div>";
     return;
   }
   const rows = assetBankFiltered();
@@ -29146,6 +29241,931 @@ function renderAssetBank() {
     const ba = t.closest("[data-bank-art]");
     if (ba && wsSession) { saveTechToBank(wsSession.planetId, ba.getAttribute("data-bank-art")); return; }
   });
+})();
+
+/* ================= v48: Synthesis and Unlock All =================
+   Three design surfaces, one per kingdom, all following the
+   Cell Synthesis discipline: design, test, release, library.
+   Cell Synthesis is the renamed cell designer (the v23
+   surface, mechanics untouched). Plant Synthesis designs a vegetation
+   species against the shipped trait vector. Creature
+   Synthesis designs a creature against the v47 genome, with
+   the limb law validated live in the surface. In Story each
+   surface opens when its chapter completes and stands Dark
+   with the condition named until then; in Freeplay all three
+   stand open, per the no-walls rule.
+
+   Unlock All is a Freeplay-only Game Settings option. While
+   it is on for a save: every gate stands open, the Seed
+   Perfect Ecosphere action stands in the Macro commands, no
+   achievement, milestone, or badge progress is recorded
+   (the recording paths check unlockAllActive, and
+   serverCounters subtracts the on-period back out, so the
+   stretch is absent from the record forever, never
+   backfilled), the save carries the flag visibly in the
+   Saves screen and the profile, and assets saved through
+   the Bank's one door carry the taint. It is not
+   offered in Story and does nothing there. */
+
+/* ----- Unlock All: the per-save record -----
+   One record per freeplay universe, keyed by the same world
+   seed the Asset Bank's origin stamp uses to name a freeplay
+   save. drift holds the counter growth of finished on-periods
+   (subtracted forever); startRaw holds the raw counters at
+   the moment the current on-period began (the freeze line). */
+const UNLOCK_ALL_KEY = "hwgame_unlockall_v1";
+function unlockAllStore() {
+  try { const o = JSON.parse(localStorage.getItem(UNLOCK_ALL_KEY) || "{}");
+    return o && typeof o === "object" ? o : {}; } catch (e) { return {}; }
+}
+function unlockAllRecord() {
+  if (storyMode) return null;
+  const store = unlockAllStore();
+  // An empty store means no save has ever armed Unlock All:
+  // answer without touching soundSeed, whose first call
+  // persists the world seed (a write the Living Menu's
+  // isolation law would rightly count).
+  if (!Object.keys(store).length) return null;
+  const rec = store[soundSeed()];
+  return rec && typeof rec === "object" ? rec : null;
+}
+function unlockAllActive() {
+  if (storyMode) return false;
+  const rec = unlockAllRecord();
+  return !!(rec && rec.on);
+}
+function persistUnlockAllRecord(rec) {
+  const store = unlockAllStore();
+  store[soundSeed()] = rec;
+  try { localStorage.setItem(UNLOCK_ALL_KEY, JSON.stringify(store)); } catch (e) {}
+}
+let unlockAllArm = false;
+/* The toggle: turning ON is a two-step arm (the game's own
+   confirm discipline, never window.confirm); turning OFF is
+   one press, and folds the on-period's counter growth into
+   the drift before the record closes. */
+function toggleUnlockAll() {
+  if (storyMode) return { ok: false, reason: "Unlock All is a Freeplay option. It is not offered in Story." };
+  const rec = unlockAllRecord() || { on: false, drift: {}, startRaw: null };
+  if (rec.on) {
+    const raw = rawServerCounters();
+    const drift = Object.assign({}, rec.drift || {});
+    if (rec.startRaw) for (const k of Object.keys(raw)) {
+      const d = raw[k] - (rec.startRaw[k] || 0);
+      if (d > 0) drift[k] = (drift[k] || 0) + d;
+    }
+    persistUnlockAllRecord({ on: false, drift, startRaw: null });
+    unlockAllArm = false;
+    updateUnlockAllMarks();
+    showToast("Unlock All is off. Achievements record again from here; what passed while it was on stays unrecorded.");
+    return { ok: true, on: false };
+  }
+  if (!unlockAllArm) {
+    unlockAllArm = true;
+    renderUnlockAllSettings();
+    return { ok: false, armed: true,
+      reason: "Armed. Press again to turn Unlock All on: achievements are disabled for this instance while Unlock All is on." };
+  }
+  unlockAllArm = false;
+  persistUnlockAllRecord({ on: true, drift: rec.drift || {}, startRaw: rawServerCounters() });
+  updateUnlockAllMarks();
+  showToast("Unlock All is on for this save. Every gate stands open, and achievements are disabled for this instance while it lasts.");
+  return { ok: true, on: true };
+}
+/* The flag, visible where the save is seen: the settings
+   section, the Saves screen's Freeplay card (renderSaves
+   reads unlockAllActive itself), and the profile line. */
+function updateUnlockAllMarks() {
+  renderUnlockAllSettings();
+  if (typeof renderSaves === "function") renderSaves();
+  const line = document.getElementById("profUnlockLine");
+  if (line) {
+    line.style.display = unlockAllActive() ? "" : "none";
+    line.textContent = unlockAllActive()
+      ? "Unlock All is ON for this save: achievements are disabled for this instance while it is on."
+      : "";
+  }
+}
+function renderUnlockAllSettings() {
+  const st = czEl("uaStatus"), btn = czEl("uaToggleBtn");
+  if (st) {
+    st.textContent = storyMode
+      ? "Unlock All is a Freeplay option. It is not offered in Story."
+      : unlockAllActive()
+        ? "Unlock All is ON for this save. Every gate stands open, the Seed Perfect Ecosphere action stands in the Macro commands, and nothing is recorded."
+        : "Unlock All is off for this save. Turning it on opens every gated feature for this save and adds the Seed Perfect Ecosphere action.";
+  }
+  if (btn) {
+    btn.style.display = storyMode ? "none" : "";
+    btn.textContent = unlockAllActive() ? "Turn Unlock All off"
+      : unlockAllArm ? "Press again to turn Unlock All on" : "Turn Unlock All on";
+  }
+}
+
+/* ----- The Synthesis gates -----
+   Story only, read off the same story state the chapters
+   themselves read: the Cellular chapter's own completion
+   marker, and the checkpoint counts that close the Chain of
+   Life (7) and Fruits of Life (8). No new counters. Freeplay
+   has no walls: every gate reads open there. */
+function synthesisGate(kind) {
+  if (!storyMode) return { ok: true, state: "available", reason: "" };
+  if (kind === "cell") {
+    if (story.cellular && story.cellular.complete) return { ok: true, state: "available", reason: "" };
+    return { ok: false, state: "dark",
+      reason: "Cell Synthesis opens when the Story's Cellular chapter completes, in the water of Phase 4." };
+  }
+  if (kind === "plant") {
+    if (story.checkpoints >= 8) return { ok: true, state: "available", reason: "" };
+    return { ok: false, state: "dark",
+      reason: "Plant Synthesis opens when the Fruits of Life chapter completes." };
+  }
+  if (kind === "creature") {
+    if (story.checkpoints >= 7) return { ok: true, state: "available", reason: "" };
+    return { ok: false, state: "dark",
+      reason: "Creature Synthesis opens when the Chain of Life chapter completes." };
+  }
+  return { ok: true, state: "available", reason: "" };
+}
+
+/* ----- Plant Synthesis -----
+   The designer works in the vegetation genome's own terms:
+   every control writes a field of the trait vector the
+   generator itself uses, and the release plants that vector
+   through the same seed door wild species use. The shipped
+   vector has no reproduction-factor or seed-longevity trait
+   (the v47 queue holds those for a later build), so the
+   surface designs against the vector as it stands and does
+   not invent fields. */
+const PLANT_LIB_KEY = "hwgame_plant_designs_v1";
+const PLANT_PAINTS = [
+  { name: "Fern", hue: 110 }, { name: "Algae", hue: 150 }, { name: "Reed", hue: 78 },
+  { name: "Ember", hue: 24 }, { name: "Orchid", hue: 185 }, { name: "Frost", hue: 200 }
+];
+/* A design vector, whole and in range: every field of the
+   shipped genome present, clamped to the same ranges
+   inheritance enforces, soil always among the substrates (a
+   design must be able to root where release plants it). */
+function normalizePlantDesign(t0) {
+  const t = JSON.parse(JSON.stringify(t0 || {}));
+  const base = basePlantTraits("synthesis:blank", { water: 0.4, arid: 0.6, heat: 0.4, ice: 0.1, sol: 0.5 });
+  for (const k of PLANT_NUMERIC) if (typeof t[k] !== "number" || !isFinite(t[k])) t[k] = base[k];
+  if (typeof t.hueA !== "number") t.hueA = base.hueA;
+  if (typeof t.hueB !== "number") t.hueB = base.hueB;
+  t.edibility = Object.assign({}, base.edibility, t.edibility || {});
+  t.habitat = Object.assign({}, base.habitat, t.habitat || {});
+  t.substrate = Object.assign({}, base.substrate, t.substrate || {});
+  t.substrate.soil = true;
+  for (const k of ["seedRatio", "clusterDensity", "sprawl", "vineMix", "foliage", "waterNeed", "glow", "spore"])
+    t[k] = Math.max(0, Math.min(1, t[k]));
+  t.growthRate = Math.max(0.25, Math.min(2.2, t.growthRate));
+  t.height = Math.max(0.25, Math.min(2.6, t.height));
+  t.waterReq = Math.max(0, Math.min(0.8, t.waterReq));
+  t.precipReq = Math.max(0, Math.min(0.7, t.precipReq));
+  t.solMin = Math.max(0, Math.min(80, Math.round(t.solMin)));
+  t.solMax = Math.max(t.solMin + 12, Math.min(100, Math.round(t.solMax)));
+  t.hueA = Math.max(20, Math.min(200, Math.round(t.hueA)));
+  t.hueB = Math.max(20, Math.min(200, Math.round(t.hueB)));
+  t.stackLimit = Math.max(1, Math.min(9, Math.round(t.stackLimit)));
+  t.seedYield = Math.max(1, Math.min(8, Math.round(t.seedYield)));
+  t.selfSeedChance = Math.max(0, Math.min(1, t.selfSeedChance));
+  t.deathSeedChance = Math.max(0, Math.min(1, t.deathSeedChance));
+  t.harvestYield = Math.max(0.2, Math.min(3, t.harvestYield));
+  for (const n of PLANT_NICHES_ALL) {
+    t.edibility[n] = Math.max(0, Math.min(1, t.edibility[n] || 0));
+    t.habitat[n] = Math.max(0, Math.min(1, t.habitat[n] || 0));
+  }
+  return t;
+}
+let plantBench = null;
+function freshPlantBench() {
+  const cond = planetConditions();
+  const t = normalizePlantDesign(basePlantTraits("synthesis:bench", cond));
+  // The bench opens on a design this sky can grow: its sol
+  // band starts centered on the world's own light. The
+  // player narrows it from there, and the trial plot names
+  // the miss when they do.
+  const sol = Math.round(cond.sol * 100);
+  t.solMin = Math.max(0, sol - 22);
+  t.solMax = Math.min(100, sol + 22);
+  return { name: "", traits: t, result: null, designId: null, edNiche: "grazer" };
+}
+if (!plantBench) plantBench = freshPlantBench();
+function plantDesignName(t) {
+  const tall = t.height >= 1.6 ? "High" : t.height <= 0.6 ? "Low" : "Green";
+  const form = t.vineMix >= 0.65 ? "Vine" : t.spore >= 0.5 ? "Sporecap" : t.glow >= 0.5 ? "Glowbloom" : "Stand";
+  return tall + " " + form;
+}
+/* The trial plot: forty seeded seed trials against the
+   current planet's climate, run off the trait vector alone.
+   Germination reads the seedling's own requirements (the
+   same gates germinationFit reads), survival reads thirst
+   against the world's water, and seed return reads the
+   seeding traits. Failure causes are named, never implied. */
+function testPlantDesign(traitsIn, condIn) {
+  const t = normalizePlantDesign(traitsIn || plantBench.traits);
+  const cond = condIn || planetConditions();
+  const sol = Math.round(cond.sol * 100);
+  const rng = genAlea("planttest:" + genHashStr(JSON.stringify(t).slice(0, 160)));
+  const TRIALS = 40;
+  let germ = 0, mature = 0, seedMass = 0;
+  const solFit = sol >= t.solMin && sol <= t.solMax;
+  for (let i = 0; i < TRIALS; i++) {
+    const nearPool = rng() < 0.25 + cond.water * 0.6;
+    const fit = solFit && !(t.waterReq > 0.55 && !nearPool) && !(t.precipReq > 0.6 && !nearPool);
+    if (!fit) continue;
+    germ++;
+    const thirst = t.waterNeed - (cond.water * 0.8 + (nearPool ? 0.35 : 0));
+    const bandMid = (t.solMin + t.solMax) / 2, bandHalf = Math.max(6, (t.solMax - t.solMin) / 2);
+    const offBand = Math.max(0, Math.abs(sol - bandMid) - bandHalf);
+    const pSurvive = Math.max(0.05, Math.min(0.97, 0.92 - Math.max(0, thirst) * 1.1 - offBand * 0.004));
+    if (rng() < pSurvive) { mature++; seedMass += seedYieldOf(t) * selfSeedChanceOf(t) * t.seedRatio * 4; }
+  }
+  const germination = Math.round(germ / TRIALS * 100);
+  const survival = germ ? Math.round(mature / germ * 100) : 0;
+  const seedReturn = Math.round(Math.min(100, seedMass / TRIALS * 100));
+  const causes = [];
+  if (!solFit) causes.push("The light misses it: this design wants sol " + t.solMin + " to " + t.solMax + ", and this sky gives " + sol + ".");
+  if (t.waterReq > 0.55) causes.push("It germinates only at a pool's edge: most of the plot is too dry for its seed.");
+  if (t.waterNeed > cond.water + 0.45) causes.push("Too thirsty for this world: its water need outruns what this climate offers.");
+  if (solFit && germ > 0 && survival < 40) causes.push("Seedlings fade before maturity in this climate.");
+  if (!germ) causes.push("Nothing germinated in the trial plot.");
+  else if (!mature) causes.push("Seeds woke, but none lived to maturity.");
+  return { pass: germ > 0 && mature > 0, germination, survival, seedReturn,
+    composite: Math.round((germination + survival + seedReturn) / 3), causes, trials: TRIALS };
+}
+function runPlantTest() {
+  plantBench.result = testPlantDesign();
+  renderPlantSynthesis();
+  return plantBench.result;
+}
+/* Release: the design is registered as a player-authored
+   species, then planted through the seed door on the
+   world's soil, pool-edge soil first when the design drinks
+   at germination. The design files into the library, and
+   the species files into the Asset Bank through the same
+   save action the Field Guide uses. */
+function releasePlantDesign(name) {
+  const gate = synthesisGate("plant");
+  if (!gate.ok) return { ok: false, reason: gate.reason };
+  if (view !== "macro") return { ok: false, reason: "Plant Synthesis plants on the land: open the Macro view first." };
+  const t = normalizePlantDesign(plantBench.traits);
+  const sol = getSol();
+  if (sol < t.solMin || sol > t.solMax)
+    return { ok: false, reason: "The seeds would not take under this sky: the design wants sol " + t.solMin + " to " + t.solMax + ", and this world gives " + Math.round(sol) + "." };
+  const soils = bodies.filter(b => b.mat === "soil");
+  if (!soils.length) return { ok: false, reason: "There is no soil on this world to plant in. Lay soil first." };
+  const nm = (name != null ? String(name) : plantBench.name || "").trim() || plantDesignName(t);
+  const speciesId = "pl-" + genHashStr("synth:" + JSON.stringify(t).slice(0, 140));
+  if (!speciesRegistry[speciesId]) {
+    registerSpecies({ id: speciesId, kind: "plant", name: nm,
+      homePlanetId: currentMacroPlanetId, niche: null,
+      traits: JSON.parse(JSON.stringify(t)), parentSpeciesId: null, generation: 0,
+      playerAuthored: true,
+      summary: "height x" + t.height.toFixed(1) + ", foliage " + Math.round(t.foliage * 100) +
+        "%, water need " + Math.round(t.waterNeed * 100) + "% - designed in Plant Synthesis" });
+  }
+  const fresh = bodies.filter(b => poolIsFresh(b));
+  const nearFresh = s => fresh.some(p => Math.hypot(p.x - s.x, p.y - s.y) <= 170);
+  const ordered = soils.slice().sort((a, b) => (nearFresh(b) ? 1 : 0) - (nearFresh(a) ? 1 : 0));
+  const picks = [];
+  for (const s of ordered) {
+    if (picks.length >= 3) break;
+    if (picks.some(p => Math.hypot(p.x - s.x, p.y - s.y) < 44)) continue;
+    picks.push(s);
+  }
+  const plantedTrees = [];
+  for (const s of picks) {
+    const sb = spawnBody("seed", s.x, s.y - 12, 0, 0);
+    if (!sb) continue;
+    sb.plantTraits = JSON.parse(JSON.stringify(t));
+    sb.plantSpeciesId = speciesId;
+    sb.plantMutated = false;
+    const before = trees.length;
+    plantSeed(sb, s);
+    if (trees.length > before) plantedTrees.push(trees[trees.length - 1]);
+  }
+  if (!plantedTrees.length)
+    return { ok: false, reason: "The seeds would not take on this soil: germination refused them where they landed." };
+  savePlantDesign(nm, true);
+  saveSpeciesToBank(speciesId);
+  showToast(nm + " is planted: a designed species, growing by the same rules as every wild one.");
+  renderPlantSynthesis();
+  return { ok: true, speciesId, name: nm, planted: plantedTrees };
+}
+/* The plant design library: per-save, in the device store,
+   the cell library's discipline exactly. */
+function plantDesignLibrary() {
+  try { const l = JSON.parse(localStorage.getItem(PLANT_LIB_KEY)); return Array.isArray(l) ? l : []; }
+  catch (e) { return []; }
+}
+function writePlantLibrary(list) { try { localStorage.setItem(PLANT_LIB_KEY, JSON.stringify(list)); } catch (e) {} }
+function savePlantDesign(name, silent) {
+  const nm = (name != null ? String(name) : plantBench.name || "").trim() || plantDesignName(plantBench.traits);
+  const list = plantDesignLibrary();
+  const rec = { id: "pd" + Date.now().toString(36) + Math.floor(Math.random() * 999), name: nm,
+    traits: normalizePlantDesign(plantBench.traits) };
+  list.push(rec);
+  writePlantLibrary(list);
+  plantBench.designId = rec.id;
+  plantBench.name = nm;
+  if (!silent) renderPlantSynthesis();
+  return { ok: true, design: rec };
+}
+function loadPlantDesign(id) {
+  const rec = plantDesignLibrary().find(d => d.id === id);
+  if (!rec) return { ok: false, reason: "No such design in the library." };
+  plantBench.traits = normalizePlantDesign(rec.traits);
+  plantBench.name = rec.name;
+  plantBench.designId = rec.id;
+  plantBench.result = null;
+  renderPlantSynthesis();
+  return { ok: true, design: rec };
+}
+function deletePlantDesign(id) {
+  const list = plantDesignLibrary();
+  const next = list.filter(d => d.id !== id);
+  if (next.length === list.length) return { ok: false };
+  writePlantLibrary(next);
+  if (plantBench.designId === id) plantBench.designId = null;
+  renderPlantSynthesis();
+  return { ok: true };
+}
+function openPlantSynthesis() {
+  const gate = synthesisGate("plant");
+  if (!gate.ok) { showToast(gate.reason); return false; }
+  const ov = document.getElementById("plantOverlay");
+  if (ov) ov.classList.add("open");
+  renderPlantSynthesis();
+  return true;
+}
+function closePlantSynthesis() {
+  const ov = document.getElementById("plantOverlay");
+  if (ov) ov.classList.remove("open");
+}
+/* The preview: the design's own L-system form, drawn at
+   three ages in a row, so the adult shape is on the table
+   before anything is released. The form is plantFormFor's,
+   the same record the living tree grows by. */
+function drawPlantPreview() {
+  const cv = document.getElementById("plantCanvas");
+  if (!cv || !cv.getContext) return;
+  const g = cv.getContext("2d");
+  const t = plantBench.traits;
+  const form = plantFormFor("synth-preview", t);
+  g.clearRect(0, 0, cv.width, cv.height);
+  let maxY = 1, maxX = 1;
+  for (const s of form.segs) { maxY = Math.max(maxY, -s[1], -s[3]); maxX = Math.max(maxX, Math.abs(s[0]), Math.abs(s[2])); }
+  const ages = [[0.35, "Young"], [0.7, "Half grown"], [1, "Adult"]];
+  ages.forEach((pair, i) => {
+    const age = pair[0];
+    const cx = cv.width * (i + 0.5) / 3, ground = cv.height - 24;
+    const scale = Math.min((cv.height - 52) / maxY, (cv.width / 3 - 26) / Math.max(1, maxX * 2)) * (0.45 + age * 0.55);
+    g.strokeStyle = "rgba(214,178,110,0.35)";
+    g.beginPath(); g.moveTo(cx - cv.width / 6 + 8, ground); g.lineTo(cx + cv.width / 6 - 8, ground); g.stroke();
+    const n = Math.max(1, Math.floor(form.segs.length * age));
+    g.strokeStyle = "hsl(" + t.hueA + ",38%,42%)"; g.lineWidth = 1.6;
+    g.beginPath();
+    for (let k = 0; k < n; k++) { const s = form.segs[k]; g.moveTo(cx + s[0] * scale, ground + s[1] * scale); g.lineTo(cx + s[2] * scale, ground + s[3] * scale); }
+    g.stroke();
+    const cn = Math.ceil(form.canopy.length * age);
+    g.fillStyle = "hsl(" + t.hueB + ",52%,46%)";
+    for (let k = 0; k < cn; k++) { const c = form.canopy[k]; g.beginPath(); g.arc(cx + c.x * scale, ground + c.y * scale, Math.max(1.5, c.r * scale * 0.8), 0, 6.29); g.fill(); }
+    g.fillStyle = "#eafff2"; g.font = "10px system-ui"; g.textAlign = "center";
+    g.fillText(pair[1], cx, cv.height - 8);
+  });
+}
+/* Plant bench controls: each slider is [element id, trait
+   key, min, max] over a 0..1000 track; each select writes
+   its field directly. One binder serves both surfaces'
+   slider rows. */
+const PLANT_SLIDERS = [
+  ["psHeight", "height", 0.25, 2.6], ["psGrowth", "growthRate", 0.25, 2.2],
+  ["psSeedRatio", "seedRatio", 0, 1], ["psCluster", "clusterDensity", 0, 1],
+  ["psSprawl", "sprawl", 0, 1], ["psVine", "vineMix", 0, 1],
+  ["psFoliage", "foliage", 0, 1], ["psWaterNeed", "waterNeed", 0, 1],
+  ["psWaterReq", "waterReq", 0, 0.8], ["psPrecipReq", "precipReq", 0, 0.7],
+  ["psGlow", "glow", 0, 1], ["psSpore", "spore", 0, 0.8],
+  ["psSelfSeed", "selfSeedChance", 0, 1], ["psDeathSeed", "deathSeedChance", 0, 1],
+  ["psHarvest", "harvestYield", 0.2, 3]
+];
+function plantReadoutHTML() {
+  const t = plantBench.traits;
+  const rule = plantRuleRecord(t);
+  const quals = PLANT_NICHES.filter(n => plantNicheQualifies(t, n.id)).map(n => n.name);
+  let h = "<p style='color:var(--cyan);font-size:12px;margin:0 0 8px'>Growth form: branch angle " + Math.round(rule.angle) +
+    " degrees, internode " + rule.internode.toFixed(1) + ", canopy radius " + rule.canopyR.toFixed(1) +
+    ". Edibility to grazers " + Math.round((t.edibility.grazer || 0) * 100) + "%." +
+    (quals.length ? " Its build qualifies for: " + quals.join(", ") + "." : " Its build claims no Fruits niche.") + "</p>";
+  const res = plantBench.result;
+  if (res) {
+    h += "<p style='font-size:13px;margin:8px 0 0;color:" + (res.pass ? "var(--gold)" : "#ff9d9d") + "'>Trial plot (" + res.trials +
+      " seeded trials): germination " + res.germination + "%, survival to maturity " + res.survival +
+      "%, seed return " + res.seedReturn + "% - composite " + res.composite + "." +
+      (res.causes.length ? " " + res.causes.join(" ") : " It establishes cleanly here.") + "</p>";
+  }
+  return h;
+}
+function renderPlantSynthesis() {
+  const box = document.getElementById("plantReadout");
+  if (box) box.innerHTML = plantReadoutHTML();
+  const nm = document.getElementById("plantName");
+  if (nm && nm.value !== plantBench.name) nm.value = plantBench.name;
+  for (const [id, key, mn, mx] of PLANT_SLIDERS) {
+    const elx = document.getElementById(id);
+    if (elx) elx.value = String(Math.round((plantBench.traits[key] - mn) / (mx - mn) * 1000));
+  }
+  const setSel = (id, v) => { const s = document.getElementById(id); if (s) s.value = String(v); };
+  setSel("psSolMin", plantBench.traits.solMin); setSel("psSolMax", plantBench.traits.solMax);
+  setSel("psHueA", plantBench.traits.hueA); setSel("psHueB", plantBench.traits.hueB);
+  setSel("psStack", plantBench.traits.stackLimit); setSel("psSeedYield", plantBench.traits.seedYield);
+  setSel("psSubRock", plantBench.traits.substrate.rock ? "yes" : "no");
+  setSel("psSubSand", plantBench.traits.substrate.sand ? "yes" : "no");
+  setSel("psSubWater", plantBench.traits.substrate.water ? "yes" : "no");
+  setSel("psEdNiche", plantBench.edNiche);
+  const ed = document.getElementById("psEdibility");
+  if (ed) ed.value = String(Math.round((plantBench.traits.edibility[plantBench.edNiche] || 0) * 1000));
+  const hb = document.getElementById("psHabitat");
+  if (hb) hb.value = String(Math.round((plantBench.traits.habitat[plantBench.edNiche] || 0) * 1000));
+  const lib = document.getElementById("plantLibSel");
+  if (lib) {
+    const list = plantDesignLibrary();
+    lib.innerHTML = list.length
+      ? list.map(d => "<option value='" + d.id + "'>" + escHTML(d.name) + "</option>").join("")
+      : "<option value=''>No saved designs yet</option>";
+    if (plantBench.designId) lib.value = plantBench.designId;
+  }
+  const rel = document.getElementById("plantReleaseBtn");
+  if (rel) rel.disabled = !(plantBench.result && plantBench.result.pass);
+  drawPlantPreview();
+}
+function setPlantTrait(key, value) {
+  plantBench.traits[key] = value;
+  plantBench.traits = normalizePlantDesign(plantBench.traits);
+  plantBench.result = null;
+  renderPlantSynthesis();
+  return plantBench.traits;
+}
+
+/* ----- Creature Synthesis -----
+   The designer works in the v47 genome's own terms. Body
+   plan fields write gen fields directly; the sense split is
+   the player's own 100 points, stored on the genome and
+   honored by the sheet (senseSplitOf); the thermal band is
+   the generator's own band for the chosen skin, fitted to
+   this world's heat. Dimensions and derived stats are the
+   generator's math, read off the sheet the world itself
+   will use. The limb law runs live: a claimed domain with
+   no limb to serve it is refused with the reason named,
+   while legal oddities (the flightless aviator, the
+   amphibian) pass with their efficiency gradient shown. */
+const CREATURE_LIB_KEY = "hwgame_creature_designs_v1";
+const CREATURE_PAINTS = [
+  { name: "Verdant", hue: 100 }, { name: "Rust", hue: 24 }, { name: "Ocean", hue: 205 },
+  { name: "Sand", hue: 45 }, { name: "Rose", hue: 330 }, { name: "Stone", hue: 210 }
+];
+function creatureThermoFor(g) {
+  const widths = { membrane: 26, hide: 36, fur: 46, scales: 40, chitin: 34, plates: 44 };
+  const width = Math.max(12, (widths[g.skin] || 36) + g.size * 8);
+  const mid = Math.round(planetConditions().heat * 100);
+  return { min: Math.max(0, Math.round(mid - width / 2)), max: Math.min(100, Math.round(mid + width / 2)) };
+}
+function freshCreatureBench() {
+  const gen = {
+    generated: true, biped: false, segments: 3, symmetry: "bilateral", size: 0.6,
+    locomotion: "legs", limbLen: 1.0, mouth: "grazer", eyes: 2, antennae: false,
+    skin: "hide", pattern: "spots", skinHue: 100, claws: 1, shell: 0, spikes: 0,
+    glow: 0, storage: 0, litter: 2, social: "pair", temperament: "wary",
+    cycle: "diurnal", extraWings: false, amphibious: false,
+    senseJitter: [1, 1, 1, 1, 1], thermo: null, speciesId: null
+  };
+  gen.thermo = creatureThermoFor(gen);
+  return { name: "", niche: "", claim: "auto",
+    senses: { vision: 40, scent: 20, sound: 15, touch: 15, em: 10 },
+    gen: normalizeGen2(gen), result: null, designId: null };
+}
+let creatureBench = freshCreatureBench();
+function creatureBenchGen() {
+  const g = normalizeGen2(JSON.parse(JSON.stringify(creatureBench.gen)));
+  g.senseSplit = Object.assign({}, creatureBench.senses);
+  if (!g.thermo) g.thermo = creatureThermoFor(g);
+  return g;
+}
+function creatureBenchSheet() { return sheetFromGen(creatureBenchGen()); }
+/* The claim check: the designer names the domain the body
+   is built for (or lets the sheet decide), and a claim with
+   no domain behind it is refused by name. Flightlessness
+   names its reason exactly: wings that cannot lift, or no
+   wings at all. */
+function creatureClaimCheck(g, claim) {
+  const sh = sheetFromGen(g);
+  const want = claim && claim !== "auto" ? claim : null;
+  if (!want) return { ok: true, notes: [], sheet: sh };
+  const domainFor = { ground: "ground", water: "aquatic", sky: "aviation", underground: "underground" };
+  const dom = domainFor[want];
+  if (sh.domains[dom] > 0) return { ok: true, notes: [], sheet: sh };
+  let reason = "";
+  if (want === "sky") {
+    const plan = limbPlanOf(g);
+    if (!plan.some(l => l.type === "wing")) reason = "It cannot claim the sky: the body carries no wings.";
+    else {
+      const lift = wingLiftOf(g, sh.dims);
+      reason = "It cannot claim the sky: its wings lift " + lift.toFixed(1) +
+        " against a weight of " + sh.dims.weight.toFixed(1) + ", so the sky stays closed to it. Such aviators are legal designs; the claim is not.";
+    }
+  } else if (want === "water") reason = "It cannot claim the water: no fins or paddle limbs carry it there.";
+  else if (want === "underground") reason = "It cannot claim the underground: no digging limbs open the soil.";
+  else reason = "It cannot claim the ground: its limbs give it no way to walk.";
+  return { ok: false, reason, notes: [], sheet: sh };
+}
+function creatureDesignCheck() {
+  const g = creatureBenchGen();
+  const total = SENSE_CHANNELS.reduce((s, ch) => s + (creatureBench.senses[ch] || 0), 0);
+  if (total !== 100)
+    return { ok: false, reason: "The senses must total exactly 100 points: they stand at " + total + "." };
+  const v = validateBuild(g);
+  if (v.violations.length) return { ok: false, reason: v.violations[0], violations: v.violations };
+  const cc = creatureClaimCheck(g, creatureBench.claim);
+  if (!cc.ok) return { ok: false, reason: cc.reason };
+  return { ok: true, sheet: cc.sheet, notes: v.notes };
+}
+/* The trial enclosure: a bounded, deterministic energy
+   ledger off the sheet, the cell test tank's spirit. Six
+   hundred steps of metabolism against feeding the food web
+   allows, movement in the primary domain, and a liability
+   threat. Causes are named with their numbers. */
+function testCreatureDesign() {
+  const g = creatureBenchGen();
+  const sh = sheetFromGen(g);
+  const check = creatureDesignCheck();
+  if (!check.ok) return { pass: false, survival: 0, feeding: 0, movement: 0, causes: [check.reason], sheet: sh };
+  const est = speciesCanEstablish(sh, foodWebOf());
+  const rng = genAlea("creaturetest:" + genHashStr(genCanonical(g)));
+  const STEPS = 600;
+  let energy = sh.healthBulk * 0.6;
+  let fed = 0, moved = 0, hits = 0;
+  const drain = sh.metabolism / STEPS * 6;
+  const gain = est.ok ? sh.appetite / STEPS * 6 * 0.9 : 0;
+  const eff = Math.max(0.05, sh.efficiency);
+  for (let s = 0; s < STEPS; s++) {
+    energy -= drain;
+    if (rng() < 0.55) { energy += gain; fed++; }
+    if (rng() < eff) moved++;
+    if (rng() < sh.liability * 0.012) { hits++; energy -= 0.6; }
+    if (energy <= 0) break;
+    energy = Math.min(sh.healthBulk, energy);
+  }
+  const survival = Math.max(0, Math.min(100, Math.round(energy / sh.healthBulk * 100)));
+  const feeding = Math.round(fed / STEPS * 100);
+  const movement = Math.round(moved / STEPS * 100);
+  const causes = [];
+  if (!est.ok) causes.push("It cannot establish here: " + est.reason);
+  if (energy <= 0) causes.push("It starved in the enclosure: metabolism outran what it could take in.");
+  if (movement < 25) causes.push("It moves poorly in its element: " + movement + "% of steps at full stride.");
+  if (sh.liability >= 0.6) causes.push("Its limbs are a liability (" + Math.round(sh.liability * 100) + "%): predators will take them, and it with them.");
+  const pass = energy > 0 && est.ok;
+  return { pass, survival, feeding, movement, causes, sheet: sh };
+}
+function runCreatureTest() {
+  creatureBench.result = testCreatureDesign();
+  renderCreatureSynthesis();
+  return creatureBench.result;
+}
+/* Release: the food web law is checked against the CURRENT
+   world, and a refusal names the missing prey or plant in
+   the generator's own words. The species registers as
+   player-authored with its genome stored, arrives by the
+   same spawn door wild arrivals use, and the design files
+   into the library and the Asset Bank. */
+function releaseCreatureDesign(name) {
+  const gate = synthesisGate("creature");
+  if (!gate.ok) return { ok: false, reason: gate.reason };
+  if (view !== "macro") return { ok: false, reason: "Creature Synthesis releases onto the land: open the Macro view first." };
+  const check = creatureDesignCheck();
+  if (!check.ok) return { ok: false, reason: check.reason };
+  const g = creatureBenchGen();
+  const sh = check.sheet;
+  const est = speciesCanEstablish(sh, foodWebOf());
+  if (!est.ok) return { ok: false, reason: "It cannot establish here: " + est.reason };
+  if (creatureBench.niche && !nicheQualifies(sh, creatureBench.niche))
+    return { ok: false, reason: "Its build does not qualify for the " + NICHE_BY_ID[creatureBench.niche].name + " niche it was aimed at." };
+  if (creatures.length >= LIFE_RULES.creatureMax)
+    return { ok: false, reason: "This world already carries its full count of creatures (" + LIFE_RULES.creatureMax + ")." };
+  g.generated = true;
+  g.playerAuthored = true;
+  const speciesId = "sp-" + genHashStr(genCanonical(g) + ":synth:" +
+    SENSE_CHANNELS.map(ch => g.senseSplit[ch]).join(","));
+  g.speciesId = speciesId;
+  const nm = (name != null ? String(name) : creatureBench.name || "").trim() || (speciesNameFor(g) || "Designed Creature");
+  const legacy = legacyFromGen2(g, genAlea("legacy:" + speciesId));
+  legacy.gen = g;
+  const diet = sh.diet === "carnivore" ? "B" : "A";
+  const c = spawnCreature(Math.round(macroWorldW() * 0.5), diet, legacy);
+  if (!c) return { ok: false, reason: "The release found no room on this world." };
+  const entry = speciesRegistry[speciesId];
+  if (entry) {
+    entry.playerAuthored = true;
+    entry.name = nm;
+    persistSpeciesRegistry();
+  }
+  if (creatureBench.niche) claimNiche(c, creatureBench.niche);
+  saveCreatureDesign(nm, true);
+  saveSpeciesToBank(speciesId);
+  unlock("first-arrival");
+  showToast(nm + " has arrived: a designed species, living by the same rules as every wild one.");
+  renderCreatureSynthesis();
+  return { ok: true, speciesId, name: nm, creature: c };
+}
+function creatureDesignLibrary() {
+  try { const l = JSON.parse(localStorage.getItem(CREATURE_LIB_KEY)); return Array.isArray(l) ? l : []; }
+  catch (e) { return []; }
+}
+function writeCreatureLibrary(list) { try { localStorage.setItem(CREATURE_LIB_KEY, JSON.stringify(list)); } catch (e) {} }
+function saveCreatureDesign(name, silent) {
+  const g = creatureBenchGen();
+  const nm = (name != null ? String(name) : creatureBench.name || "").trim() || (speciesNameFor(g) || "Designed Creature");
+  const rec = { id: "cd" + Date.now().toString(36) + Math.floor(Math.random() * 999), name: nm,
+    gen: g, senses: Object.assign({}, creatureBench.senses),
+    niche: creatureBench.niche, claim: creatureBench.claim };
+  const list = creatureDesignLibrary();
+  list.push(rec);
+  writeCreatureLibrary(list);
+  creatureBench.designId = rec.id;
+  creatureBench.name = nm;
+  if (!silent) renderCreatureSynthesis();
+  return { ok: true, design: rec };
+}
+function loadCreatureDesign(id) {
+  const rec = creatureDesignLibrary().find(d => d.id === id);
+  if (!rec) return { ok: false, reason: "No such design in the library." };
+  creatureBench.gen = normalizeGen2(JSON.parse(JSON.stringify(rec.gen)));
+  creatureBench.senses = Object.assign({}, rec.senses || creatureBench.senses);
+  creatureBench.niche = rec.niche || "";
+  creatureBench.claim = rec.claim || "auto";
+  creatureBench.name = rec.name;
+  creatureBench.designId = rec.id;
+  creatureBench.result = null;
+  renderCreatureSynthesis();
+  return { ok: true, design: rec };
+}
+function deleteCreatureDesign(id) {
+  const list = creatureDesignLibrary();
+  const next = list.filter(d => d.id !== id);
+  if (next.length === list.length) return { ok: false };
+  writeCreatureLibrary(next);
+  if (creatureBench.designId === id) creatureBench.designId = null;
+  renderCreatureSynthesis();
+  return { ok: true };
+}
+function openCreatureSynthesis() {
+  const gate = synthesisGate("creature");
+  if (!gate.ok) { showToast(gate.reason); return false; }
+  const ov = document.getElementById("creatureOverlay");
+  if (ov) ov.classList.add("open");
+  renderCreatureSynthesis();
+  return true;
+}
+function closeCreatureSynthesis() {
+  const ov = document.getElementById("creatureOverlay");
+  if (ov) ov.classList.remove("open");
+}
+function creatureReadoutHTML() {
+  const g = creatureBenchGen();
+  const sh = sheetFromGen(g);
+  const d = sh.dims;
+  const check = creatureDesignCheck();
+  const domTxt = ["ground", "aquatic", "aviation", "underground"]
+    .filter(k => sh.domains[k] > 0).map(k => k + " " + Math.round(sh.domains[k] * 100) + "%").join(", ") || "none";
+  let h = "<p style='color:var(--cyan);font-size:12px;margin:0 0 8px'>Body " + d.length.toFixed(0) + " long, " +
+    d.width.toFixed(0) + " wide, " + d.height.toFixed(0) + " tall; weight " + d.weight.toFixed(1) +
+    ", strength " + sh.strength.toFixed(1) + ", metabolism " + sh.metabolism.toFixed(2) +
+    "/step, appetite " + sh.appetite.toFixed(2) + ", health " + Math.round(sh.healthBulk) +
+    ". Domains: " + domTxt + ". Efficiency " + Math.round(sh.efficiency * 100) +
+    "%, limb liability " + Math.round(sh.liability * 100) + "%." +
+    " Senses: " + SENSE_CHANNELS.map(ch => ch + " " + sh.senses[ch]).join(", ") + "." +
+    (check.notes && check.notes.length ? " " + check.notes.join(" ") : "") + "</p>";
+  if (!check.ok) h += "<p style='color:#ff9d9d;font-size:13px;margin:8px 0 0'>" + escHTML(check.reason) + "</p>";
+  const res = creatureBench.result;
+  if (res) {
+    h += "<p style='font-size:13px;margin:8px 0 0;color:" + (res.pass ? "var(--gold)" : "#ff9d9d") +
+      "'>Trial enclosure (600 steps): survival " + res.survival + "%, feeding " + res.feeding +
+      "%, movement " + res.movement + "%." +
+      (res.causes.length ? " " + res.causes.join(" ") : " It lives, feeds, and moves well.") + "</p>";
+  }
+  const tot = SENSE_CHANNELS.reduce((s, ch) => s + (creatureBench.senses[ch] || 0), 0);
+  h += "<p style='font-size:12px;margin:8px 0 0'>Sense points: " + tot + " of 100 allocated." +
+    (tot === 100 ? "" : " Adjust until the total is exactly 100.") + "</p>";
+  return h;
+}
+function renderCreatureSynthesis() {
+  const box = document.getElementById("creatureReadout");
+  if (box) box.innerHTML = creatureReadoutHTML();
+  const nm = document.getElementById("creatureName");
+  if (nm && nm.value !== creatureBench.name) nm.value = creatureBench.name;
+  const g = creatureBench.gen;
+  const setSel = (id, v) => { const s = document.getElementById(id); if (s) s.value = String(v); };
+  setSel("csSegments", g.segments); setSel("csLoco", g.locomotion); setSel("csMouth", g.mouth);
+  setSel("csSkin", g.skin); setSel("csPattern", g.pattern); setSel("csHue", g.skinHue);
+  setSel("csEyes", g.eyes); setSel("csAntennae", g.antennae ? "yes" : "no");
+  setSel("csClaws", g.claws); setSel("csShell", g.shell ? "yes" : "no");
+  setSel("csSpikes", g.spikes); setSel("csGlow", g.glow ? "yes" : "no");
+  setSel("csStorage", g.storage); setSel("csExtraWings", g.extraWings ? "yes" : "no");
+  setSel("csAmphibious", g.amphibious ? "yes" : "no"); setSel("csSocial", g.social);
+  setSel("csTemperament", g.temperament); setSel("csCycle", g.cycle); setSel("csLitter", g.litter);
+  setSel("csNiche", creatureBench.niche); setSel("csClaim", creatureBench.claim);
+  const sz = document.getElementById("csSize");
+  if (sz) sz.value = String(Math.round(g.size * 100));
+  const ll = document.getElementById("csLimbLen");
+  if (ll) ll.value = String(Math.round(g.limbLen * 100));
+  for (const ch of SENSE_CHANNELS) {
+    const elx = document.getElementById("csSense" + ch[0].toUpperCase() + ch.slice(1));
+    if (elx) elx.value = String(creatureBench.senses[ch] || 0);
+  }
+  const lib = document.getElementById("creatureLibSel");
+  if (lib) {
+    const list = creatureDesignLibrary();
+    lib.innerHTML = list.length
+      ? list.map(dd => "<option value='" + dd.id + "'>" + escHTML(dd.name) + "</option>").join("")
+      : "<option value=''>No saved designs yet</option>";
+    if (creatureBench.designId) lib.value = creatureBench.designId;
+  }
+  const rel = document.getElementById("creatureReleaseBtn");
+  if (rel) rel.disabled = !(creatureBench.result && creatureBench.result.pass);
+}
+/* Bench setters used by the surface wiring. */
+function setCreatureField(key, value) {
+  creatureBench.gen[key] = value;
+  creatureBench.gen = normalizeGen2(creatureBench.gen);
+  creatureBench.result = null;
+  renderCreatureSynthesis();
+  return creatureBench.gen;
+}
+function setCreatureSense(channel, value) {
+  creatureBench.senses[channel] = Math.max(0, Math.min(100, Math.round(value) || 0));
+  creatureBench.result = null;
+  renderCreatureSynthesis();
+  return creatureBench.senses;
+}
+
+/* ----- Seed a Perfect Ecosphere -----
+   One press authors a complete, dawn-ready ecosphere on
+   the current planet: soil and water placed, three climate
+   bands earned, five mature designed stands, all six
+   creature niches filled through the v47 vacancy author so
+   the food web is lawful, rain witnessed, and the world
+   left one step from the lock-in. The niches' plants are
+   authored stands whose Fruits kinds are set directly, the
+   same simplification the seed pass has always used. */
+function authorPoolBody(x, volume, freshAge) {
+  const y = groundY(x);
+  const p = spawnBody("water", x, y - 6, 0, 0);
+  if (!p) return null;
+  p.volume = volume;
+  p.form = "pool";
+  p.r = MATERIALS.water.r * Math.sqrt(Math.max(1, volume));
+  p.mass = MATERIALS.water.mass * volume;
+  p.freshAge = freshAge;
+  p.stillAge = 0;
+  return p;
+}
+function seedPerfectEcosphere() {
+  if (!unlockAllActive()) return { ok: false, reason: "Seeding a perfect ecosphere is an Unlock All action." };
+  const planet = currentMacroPlanet();
+  if (!planet) return { ok: false, reason: "No planet to seed." };
+  setMacroPlanet(planet.id);
+  if (view !== "macro") switchView("macro", true);
+  const W = macroWorldW(), cond = planetConditions();
+  const soilXs = [0.16, 0.30, 0.46, 0.60, 0.74, 0.86];
+  for (const fx of soilXs) {
+    const x = Math.round(W * fx);
+    const sb = spawnBody("soil", x, groundY(x) - 6, 0, 0);
+    if (sb) sb.y = groundY(x) - 6;
+  }
+  authorPoolBody(Math.round(W * 0.08), 6, 0);
+  for (let i = 0; i < 7; i++) spawnBody("water", Math.round(W * (0.24 + i * 0.02)), groundY(Math.round(W * (0.24 + i * 0.02))) - 8, 0, 0);
+  authorPoolBody(Math.round(W * 0.93), 3, LIFE_RULES.stagnantAge + 600);
+  spawnBody("meat", Math.round(W * 0.55), groundY(Math.round(W * 0.55)) - 8, 0, 0);
+  const stands = [
+    { kind: "berry-bush", ed: { grazer: 0.8 }, spore: 0, glow: 0 },
+    { kind: "sporecap", ed: { grazer: 0.4 }, spore: 0.7, glow: 0 },
+    { kind: "glowbloom", ed: { grazer: 0.4 }, spore: 0, glow: 0.7 },
+    { kind: null, ed: { grazer: 0.8 }, spore: 0, glow: 0 },
+    { kind: null, ed: { grazer: 0.8 }, spore: 0, glow: 0 }
+  ];
+  const soilBodies = bodies.filter(b => b.mat === "soil");
+  stands.forEach((st, i) => {
+    const soil = soilBodies[Math.min(i, soilBodies.length - 1)];
+    if (!soil) return;
+    const traits = normalizePlantDesign(Object.assign({}, basePlantTraits("ecosphere:" + i, cond), {
+      solMin: 0, solMax: 100, waterReq: 0.2, precipReq: 0.2, waterNeed: 0.3,
+      edibility: Object.assign({}, st.ed), spore: st.spore, glow: st.glow,
+      substrate: { soil: true, rock: true, sand: true, water: true }
+    }));
+    const sb = spawnBody("seed", soil.x, soil.y - 12, 0, 0);
+    if (!sb) return;
+    sb.plantTraits = traits;
+    sb.plantMutated = false;
+    const before = trees.length;
+    plantSeed(sb, soil);
+    if (trees.length > before) {
+      const tree = trees[trees.length - 1];
+      if (st.kind) tree.kind = st.kind;
+      tree.growth = 1; tree.stage = 2; tree.mature = true;
+    }
+  });
+  refreshClimates();
+  if (new Set(terrain.climates.filter(Boolean)).size < 3)
+    terrain.climates = ["coastal", "humid", "temperate", "temperate", "arid"];
+  formCloud(Math.round(W / 2));
+  if (!terrain.weather || terrain.weather.kind === "none") startWeatherEvent("rain", { force: true });
+  const order = ["grazer", "drinker", "burrower", "scavenger", "hardy", "apex"];
+  const filled = [];
+  for (const nid of order) {
+    if (nicheHolder(nid)) { filled.push(nid); continue; }
+    const authored = authorSpeciesFor(nid, "perfect:" + planet.id + ":" + nid, cond, foodWebOf(), null);
+    if (!authored) continue;
+    const count = nid === "grazer" ? 2 : 1;
+    let first = null;
+    for (let i = 0; i < count; i++) {
+      const legacy = JSON.parse(JSON.stringify(authored.legacy));
+      const diet = authored.sheet.diet === "carnivore" ? "B" : "A";
+      const c = spawnCreature(Math.round(W * (0.3 + Math.random() * 0.4)), diet, legacy);
+      if (c && !first) first = c;
+    }
+    if (first) { claimNiche(first, nid); filled.push(nid); }
+  }
+  const scene = sceneForPlanet(planet.id);
+  const ready = sentienceReady(scene);
+  showToast(ready
+    ? "A perfect ecosphere stands ready: every niche filled, the dawn one step away."
+    : "The ecosphere is seeded, but the dawn meter is not yet ready.");
+  return { ok: true, niches: filled, creatures: creatures.length, ready, conditions: sentienceConditions(scene) };
+}
+
+/* ----- Synthesis and Unlock All wiring ----- */
+(function wireSynthesis() {
+  const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+  const intSel = (el) => parseInt(el.value, 10);
+  for (const [id, key, mn, mx] of PLANT_SLIDERS) {
+    on(id, "input", (e) => setPlantTrait(key, mn + (parseInt(e.target.value, 10) || 0) / 1000 * (mx - mn)));
+  }
+  on("psSolMin", "change", (e) => setPlantTrait("solMin", intSel(e.target)));
+  on("psSolMax", "change", (e) => setPlantTrait("solMax", intSel(e.target)));
+  on("psHueA", "change", (e) => setPlantTrait("hueA", intSel(e.target)));
+  on("psHueB", "change", (e) => setPlantTrait("hueB", intSel(e.target)));
+  on("psStack", "change", (e) => setPlantTrait("stackLimit", intSel(e.target)));
+  on("psSeedYield", "change", (e) => setPlantTrait("seedYield", intSel(e.target)));
+  on("psSubRock", "change", (e) => setPlantTrait("substrate", Object.assign({}, plantBench.traits.substrate, { rock: e.target.value === "yes" })));
+  on("psSubSand", "change", (e) => setPlantTrait("substrate", Object.assign({}, plantBench.traits.substrate, { sand: e.target.value === "yes" })));
+  on("psSubWater", "change", (e) => setPlantTrait("substrate", Object.assign({}, plantBench.traits.substrate, { water: e.target.value === "yes" })));
+  on("psEdNiche", "change", (e) => { plantBench.edNiche = e.target.value; renderPlantSynthesis(); });
+  on("psEdibility", "input", (e) => setPlantTrait("edibility",
+    Object.assign({}, plantBench.traits.edibility, { [plantBench.edNiche]: (parseInt(e.target.value, 10) || 0) / 1000 })));
+  on("psHabitat", "input", (e) => setPlantTrait("habitat",
+    Object.assign({}, plantBench.traits.habitat, { [plantBench.edNiche]: (parseInt(e.target.value, 10) || 0) / 1000 })));
+  on("plantName", "input", (e) => { plantBench.name = e.target.value; });
+  on("plantTestBtn", "click", () => runPlantTest());
+  on("plantReleaseBtn", "click", () => { const r = releasePlantDesign(); if (!r.ok) showToast(r.reason); });
+  on("plantSaveBtn", "click", () => { savePlantDesign(); showToast("Design saved to the library."); });
+  on("plantLoadBtn", "click", () => { const s = document.getElementById("plantLibSel"); if (s && s.value) loadPlantDesign(s.value); });
+  on("plantDeleteBtn", "click", () => { const s = document.getElementById("plantLibSel"); if (s && s.value) deletePlantDesign(s.value); });
+  on("plantExit", "click", () => closePlantSynthesis());
+  on("csSegments", "change", (e) => setCreatureField("segments", intSel(e.target)));
+  on("csLoco", "change", (e) => setCreatureField("locomotion", e.target.value));
+  on("csMouth", "change", (e) => setCreatureField("mouth", e.target.value));
+  on("csSkin", "change", (e) => { setCreatureField("skin", e.target.value);
+    creatureBench.gen.thermo = creatureThermoFor(creatureBenchGen()); renderCreatureSynthesis(); });
+  on("csPattern", "change", (e) => setCreatureField("pattern", e.target.value));
+  on("csHue", "change", (e) => setCreatureField("skinHue", intSel(e.target)));
+  on("csEyes", "change", (e) => setCreatureField("eyes", intSel(e.target)));
+  on("csAntennae", "change", (e) => setCreatureField("antennae", e.target.value === "yes"));
+  on("csClaws", "change", (e) => setCreatureField("claws", intSel(e.target)));
+  on("csShell", "change", (e) => setCreatureField("shell", e.target.value === "yes" ? 1 : 0));
+  on("csSpikes", "change", (e) => setCreatureField("spikes", intSel(e.target)));
+  on("csGlow", "change", (e) => setCreatureField("glow", e.target.value === "yes" ? 1 : 0));
+  on("csStorage", "change", (e) => setCreatureField("storage", intSel(e.target)));
+  on("csExtraWings", "change", (e) => setCreatureField("extraWings", e.target.value === "yes"));
+  on("csAmphibious", "change", (e) => setCreatureField("amphibious", e.target.value === "yes"));
+  on("csSocial", "change", (e) => setCreatureField("social", e.target.value));
+  on("csTemperament", "change", (e) => setCreatureField("temperament", e.target.value));
+  on("csCycle", "change", (e) => setCreatureField("cycle", e.target.value));
+  on("csLitter", "change", (e) => setCreatureField("litter", intSel(e.target)));
+  on("csNiche", "change", (e) => { creatureBench.niche = e.target.value; creatureBench.result = null; renderCreatureSynthesis(); });
+  on("csClaim", "change", (e) => { creatureBench.claim = e.target.value; creatureBench.result = null; renderCreatureSynthesis(); });
+  on("csSize", "input", (e) => setCreatureField("size", (parseInt(e.target.value, 10) || 60) / 100));
+  on("csLimbLen", "input", (e) => setCreatureField("limbLen", (parseInt(e.target.value, 10) || 100) / 100));
+  for (const ch of SENSE_CHANNELS) {
+    const id = "csSense" + ch[0].toUpperCase() + ch.slice(1);
+    on(id, "input", (e) => setCreatureSense(ch, parseInt(e.target.value, 10) || 0));
+  }
+  on("creatureName", "input", (e) => { creatureBench.name = e.target.value; });
+  on("creatureTestBtn", "click", () => runCreatureTest());
+  on("creatureReleaseBtn", "click", () => { const r = releaseCreatureDesign(); if (!r.ok) showToast(r.reason); });
+  on("creatureSaveBtn", "click", () => { saveCreatureDesign(); showToast("Design saved to the library."); });
+  on("creatureLoadBtn", "click", () => { const s = document.getElementById("creatureLibSel"); if (s && s.value) loadCreatureDesign(s.value); });
+  on("creatureDeleteBtn", "click", () => { const s = document.getElementById("creatureLibSel"); if (s && s.value) deleteCreatureDesign(s.value); });
+  on("creatureExit", "click", () => closeCreatureSynthesis());
+  on("uaToggleBtn", "click", () => { const r = toggleUnlockAll(); if (!r.ok && !r.armed) showToast(r.reason); });
 })();
 
 /* Node smoke-test exports (no effect in the browser). */
@@ -36082,6 +37102,7 @@ function openSettings(open) {
   const pl = czEl("gsParticleLimitSel"); if (pl && typeof particleLimit === "function") pl.value = String(particleLimit() === Infinity ? 0 : particleLimit());
   const li = czEl("gsLightingSel"); if (li && typeof lightingStyle === "function") li.value = lightingStyle();
   const mb = czEl("gsMenuBackdropSel"); if (mb && typeof menuBackdropMode === "function") mb.value = menuBackdropMode();
+  if (typeof renderUnlockAllSettings === "function") renderUnlockAllSettings();
   return want;
 }
 function wireGui() {
@@ -36158,7 +37179,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.46.0-gen2",
+    version: "1.47.0-synth1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -36216,4 +37237,53 @@ if (typeof module !== "undefined" && module.exports) {
     tickMenuVignette, drawMenuVignette, __hwMenuProbe,
     getMenuVignette: () => menuVignette
   });
+}
+
+/* v48 smoke-test exports: appended at the end of the file
+   because the main exports block above replaces
+   module.exports wholesale; property assignments here land
+   on the final object. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.synthesisGate = synthesisGate;
+  module.exports.normalizePlantDesign = normalizePlantDesign;
+  module.exports.freshPlantBench = freshPlantBench;
+  module.exports.setPlantTrait = setPlantTrait;
+  module.exports.testPlantDesign = testPlantDesign;
+  module.exports.releasePlantDesign = releasePlantDesign;
+  module.exports.plantDesignLibrary = plantDesignLibrary;
+  module.exports.savePlantDesign = savePlantDesign;
+  module.exports.loadPlantDesign = loadPlantDesign;
+  module.exports.deletePlantDesign = deletePlantDesign;
+  module.exports.drawPlantPreview = drawPlantPreview;
+  Object.defineProperty(module.exports, "plantBench", { get: () => plantBench });
+  module.exports.creatureThermoFor = creatureThermoFor;
+  module.exports.freshCreatureBench = freshCreatureBench;
+  module.exports.creatureBenchGen = creatureBenchGen;
+  module.exports.creatureBenchSheet = creatureBenchSheet;
+  module.exports.creatureClaimCheck = creatureClaimCheck;
+  module.exports.creatureDesignCheck = creatureDesignCheck;
+  module.exports.testCreatureDesign = testCreatureDesign;
+  module.exports.releaseCreatureDesign = releaseCreatureDesign;
+  module.exports.creatureDesignLibrary = creatureDesignLibrary;
+  module.exports.saveCreatureDesign = saveCreatureDesign;
+  module.exports.loadCreatureDesign = loadCreatureDesign;
+  module.exports.deleteCreatureDesign = deleteCreatureDesign;
+  module.exports.setCreatureField = setCreatureField;
+  module.exports.setCreatureSense = setCreatureSense;
+  Object.defineProperty(module.exports, "creatureBench", { get: () => creatureBench });
+  module.exports.UNLOCK_ALL_KEY = UNLOCK_ALL_KEY;
+  module.exports.unlockAllRecord = unlockAllRecord;
+  module.exports.unlockAllActive = unlockAllActive;
+  module.exports.toggleUnlockAll = toggleUnlockAll;
+  module.exports.rawServerCounters = rawServerCounters;
+  module.exports.seedPerfectEcosphere = seedPerfectEcosphere;
+  module.exports.authorPoolBody = authorPoolBody;
+  module.exports.openPlantSynthesis = openPlantSynthesis;
+  module.exports.openCreatureSynthesis = openCreatureSynthesis;
+  module.exports.renderPlantSynthesis = renderPlantSynthesis;
+  module.exports.renderCreatureSynthesis = renderCreatureSynthesis;
+  module.exports.resetUnlockAllForTest = function () {
+    try { localStorage.removeItem(UNLOCK_ALL_KEY); } catch (e) {}
+    unlockAllArm = false;
+  };
 }
