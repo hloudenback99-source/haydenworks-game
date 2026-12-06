@@ -4833,6 +4833,10 @@ function findWater(c) {
 function findSoil(c) { return nearestOf(c, bodies.filter(b => b.mat === "soil" || b.mat === "sand"), 2400); }
 function thinkCreature(c) {
   if (c.burrowed) { c.state = "burrow"; return c.state; }
+  // Breath (v50) outranks every want below: while the
+  // breath clock owns the animal, thinking does not
+  // second-guess it.
+  if (c.state === "panic" || c.state === "seekbreath") return c.state;
   // Weather danger (v9): while a blizzard, tornado, or hurricane
   // works the world, shelter outranks every other need. A creature
   // with soil to dive into heads for it before food, water, or war.
@@ -4930,6 +4934,26 @@ function thinkCreature(c) {
       if (s) c.wanderX = Math.max(24, Math.min(macroWorldW() - 24, s.x + (Math.random() - 0.5) * 80));
     }
   }
+  // Band keeping (v50): a generated swimmer's wander leans
+  // toward its depth band when water is near; a generated
+  // land animal's, toward its altitude band. The bands are
+  // kept the way territory is kept: by where the animal
+  // chooses to be, not by any wall.
+  if (sheet) {
+    if (sheet.depthBand && waterColumnAt(c.x)) {
+      const band = DEPTH_BANDS[sheet.depthBand];
+      for (const cand of [c.wanderX, c.x - 65, c.x + 65, c.x - 130, c.x + 130, c.x - 195, c.x + 195, c.x - 260, c.x + 260]) {
+        const col = waterColumnAt(wrapWorldX(cand));
+        if (col && col.frac >= band.lo && col.frac <= band.hi) { c.wanderX = wrapWorldX(cand); break; }
+      }
+    } else if (sheet.altitudeBand) {
+      const band = ALT_BANDS[sheet.altitudeBand];
+      for (const cand of [c.wanderX, c.x - 75, c.x + 75, c.x - 150, c.x + 150, c.x - 225, c.x + 225, c.x - 300, c.x + 300]) {
+        const a = altitudeAt(wrapWorldX(cand));
+        if (a >= band.lo && a <= band.hi) { c.wanderX = wrapWorldX(cand); break; }
+      }
+    }
+  }
   c.target = null;
   return c.state;
 }
@@ -4976,6 +5000,25 @@ function eatTreeTick(c, tree) {
 }
 function actCreature(c, dt, deaths) {
   const st = c.state;
+  // Breath steering (v50): seekbreath walks for the
+  // nearest breathable ground; panic runs for it. With no
+  // breathable ground in reach, the animal feels along
+  // the water for a better share of itself under (a fish
+  // out of its depth) or out (a swimmer out of its air).
+  if (st === "seekbreath" || st === "panic") {
+    const mul = st === "panic" ? 1.5 : 1.15;
+    if (c.breathTx != null) moveToward(c, c.breathTx, dt, mul);
+    else {
+      const sheet = creatureSheet(c);
+      if (sheet) {
+        const here = breathSubFracAt(c, c.x);
+        const lf = breathSubFracAt(c, c.x - 70), rt = breathSubFracAt(c, c.x + 70);
+        if (sheet.breath === "water") { if (Math.max(lf, rt) > here) moveToward(c, rt >= lf ? c.x + 70 : c.x - 70, dt, mul); }
+        else if (Math.min(lf, rt) < here) moveToward(c, rt <= lf ? c.x + 70 : c.x - 70, dt, mul);
+      }
+    }
+    return;
+  }
   if (st === "wander") { moveToward(c, c.wanderX, dt, 0.55); return; }
   if (st === "flee") {
     const t = c.target;
@@ -5145,6 +5188,15 @@ function stepCreatures(dt) {
       const solNow = getSol(), th = c.genome.gen.thermo;
       if (solNow < th.min - 15 || solNow > th.max + 15) c.energy = Math.max(0, c.energy - 0.01 * dt);
     }
+    // Breathing (v50): the medium takes its due before any
+    // other system speaks. The sheet is read once here and
+    // shared with the band stress; the drowning damage it
+    // lands is collected by the death check just below.
+    const sheet50 = c.genome.gen ? creatureSheet(c) : null;
+    breathTick(c, dt, sheet50);
+    // Band comfort (v50): a generated body outside its
+    // depth or altitude band pays energy at the thermo rate.
+    if (sheet50 && c.genome.gen.generated) bandStressTick(c, sheet50, dt);
     if (c.food <= 0 || c.water <= 0) c.health -= 0.05 * dt;
     else {
       // The Hardy tolerates poor conditions: it starts recovering
@@ -6405,6 +6457,11 @@ function stepSentients(dt) {
     if (c.sickT > 0) { c.sickT -= dt; c.health -= 0.045 * dt; }
     // The wound clock (v47) runs for the dawn kind too.
     if (c.wound) woundTick(c, dt);
+    // Breathing (v50): the dawn kind breathes under the
+    // same law as every animal. While breath owns the
+    // animal it steers for breathable ground, below, and
+    // nothing else in this pass speaks.
+    const breathState = breathTick(c, dt);
     if (c.food <= 0 || c.water <= 0) c.health -= 0.05 * dt;
     else if (c.food > 50 && c.water > 50 && c.sickT <= 0) c.health = Math.min(100, c.health + 0.02 * dt);
     if (c.health <= 0 || c.ageSec > (c.genome.lifespan || 480)) { deaths.push(c); continue; }
@@ -6412,6 +6469,20 @@ function stepSentients(dt) {
     // Possession (v22): a possessed sentient is driven by the
     // player; its needs drained above still tick.
     if (isPossessed(c)) { c.x = wrapWorldX(c.x); continue; }
+    // Breath steering (v50): a sentient out of its medium
+    // walks (or runs) for breathable ground, thinking of
+    // nothing else until it can breathe.
+    if (breathState === "seeking" || breathState === "panic") {
+      if (c.breathTx != null) moveToward(c, c.breathTx, dt, breathState === "panic" ? 1.5 : 1.15);
+      c.x = wrapWorldX(c.x);
+      continue;
+    }
+    // Band comfort (v50) for the dawn kind too, on the
+    // generated-bodies gate the thermo discipline uses.
+    if (c.genome.gen && c.genome.gen.generated) {
+      const sheetS = creatureSheet(c);
+      if (sheetS) bandStressTick(c, sheetS, dt);
+    }
     c.thinkT -= dt;
     if (c.thinkT <= 0) { thinkSentient(c); c.thinkT = 16 + Math.random() * 10; }
     actSentient(c, dt, deaths);
@@ -14695,6 +14766,20 @@ function drawCreature(c) {
   const g = c.genome;
   const scale = c.ageSec < LIFE_RULES.adultAge ? 0.55 + 0.45 * (c.ageSec / LIFE_RULES.adultAge) : 1;
   const r = c.r * scale, legLen = 9 * g.limbLen * scale;
+  // Bioluminescence (v50): in the dark, deep water or
+  // night, a glowing species wears its light openly: a
+  // soft halo in its own hue breathing slow under the
+  // body, and the dorsal lamps below burn brighter.
+  const glowOn = glowStateOf(c);
+  if (glowOn) {
+    const pulse = 0.78 + 0.22 * Math.sin(frame * 0.05 + c.id * 1.71);
+    const hr = r * 2.4 * pulse;
+    const hg = ctx.createRadialGradient(c.x, c.y, r * 0.3, c.x, c.y, hr);
+    hg.addColorStop(0, "hsla(" + ((g.hue + 40) % 360) + ",95%,72%," + (0.42 * pulse).toFixed(3) + ")");
+    hg.addColorStop(1, "hsla(" + ((g.hue + 40) % 360) + ",95%,72%,0)");
+    ctx.fillStyle = hg;
+    ctx.beginPath(); ctx.arc(c.x, c.y, hr, 0, 6.29); ctx.fill();
+  }
   // Legs: two-segment chains swinging with the walk phase.
   // A lost limb (v47) is simply not drawn: the body on screen
   // is the body the sheet describes.
@@ -14729,8 +14814,8 @@ function drawCreature(c) {
     }
   }
   if (g2 && g2.glow) {
-    ctx.fillStyle = "hsla(" + ((g.hue + 40) % 360) + ",90%,72%,0.85)";
-    for (let k = 0; k < (g2.segments || 3); k++) { ctx.beginPath(); ctx.arc(c.x - r * 0.5 + k * r * 0.5, c.y - r * 0.55, r * 0.13, 0, 6.29); ctx.fill(); }
+    ctx.fillStyle = "hsla(" + ((g.hue + 40) % 360) + ",90%,72%," + (glowOn ? "0.98" : "0.85") + ")";
+    for (let k = 0; k < (g2.segments || 3); k++) { ctx.beginPath(); ctx.arc(c.x - r * 0.5 + k * r * 0.5, c.y - r * 0.55, r * 0.13 * (glowOn ? 1.5 : 1), 0, 6.29); ctx.fill(); }
   }
   if (g2 && g2.shell) {
     ctx.strokeStyle = "hsl(" + g.hue + ",35%,30%)"; ctx.lineWidth = 2.4;
@@ -14775,6 +14860,17 @@ function drawSentient(c) {
   const hipY = gy - legLen, shoulderY = hipY - torsoLen, headY = shoulderY - headR * 0.95;
   const dark = "hsl(" + g.hue + ",45%,32%)", mid = "hsl(" + g.hue + ",55%,55%)";
   ctx.lineWidth = 2.4; ctx.lineCap = "round";
+  // Bioluminescence (v50): the dawn kind glows under the
+  // same law as every other animal.
+  if (glowStateOf(c)) {
+    const pulse = 0.78 + 0.22 * Math.sin(frame * 0.05 + c.id * 1.71);
+    const hr = r * 2.6 * pulse, cy = shoulderY + torsoLen * 0.35;
+    const hg = ctx.createRadialGradient(c.x, cy, r * 0.3, c.x, cy, hr);
+    hg.addColorStop(0, "hsla(" + ((g.hue + 40) % 360) + ",95%,72%," + (0.42 * pulse).toFixed(3) + ")");
+    hg.addColorStop(1, "hsla(" + ((g.hue + 40) % 360) + ",95%,72%,0)");
+    ctx.fillStyle = hg;
+    ctx.beginPath(); ctx.arc(c.x, cy, hr, 0, 6.29); ctx.fill();
+  }
   // Lost limbs (v47) are not drawn on the dawn kind either.
   const lostArmS = (c.lostLimbs || []).some(l => l.type === "arm");
   const lostLegSent = (c.lostLimbs || []).some(l => l.type === "leg");
@@ -16980,7 +17076,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.48.0-strata1",
+    version: "1.49.0-breath1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -25048,6 +25144,18 @@ function sheetFromGen(g0, opts) {
   const seeking = diet === "herbivore" ? (g.mouth === "filter" ? "filter" : "roam")
     : diet === "carnivore" ? ((g.temperament === "fierce" || g.temperament === "bold") && (domains.ground || 0) >= 0.6 ? "pursuit" : "ambush")
     : "roam";
+  // Breathing, depth, and altitude (v50): what the body can
+  // breathe and where in the world it is at home, derived
+  // from the same build as everything above. The reserve is
+  // sized by weight against metabolism: the bigger and
+  // slower-burning the body, the longer it lasts out of
+  // its medium. The altitude band reads the same thermo
+  // center the sheet prints, so a creature's comforts agree.
+  const breath = breathOf(g);
+  const breathReserve = Math.round(120 * Math.sqrt(dims.weight) / (0.8 + Math.sqrt(metabolism)));
+  const thermoCenter = g.thermo ? Math.round((g.thermo.min + g.thermo.max) / 2) : 50;
+  const depthBand = domains.aquatic ? depthBandOf(g, breath, dims) : null;
+  const altitudeBand = domains.ground ? altitudeBandOf(thermoCenter) : null;
   const sheet = {
     speciesId: g.speciesId || null, generated: !!g.generated, biped: !!g.biped,
     dims, strength, metabolism, appetite, healthBulk, groundSpeed, swimSpeed,
@@ -25063,6 +25171,7 @@ function sheetFromGen(g0, opts) {
     mult: { litter, cycle: cycleDays, maturation, factor: mult },
     social: g.social || "pair", temperament: g.temperament || "wary", cycle: g.cycle || "diurnal",
     senses, senseDominant, hardiness, liability, seeking,
+    breath, breathReserve, depthBand, altitudeBand, burrowBreather: !!domains.underground,
     limbs: plan,
     domains, flightless,
     nicheProps: opts.niche ? (NICHE_PROPS[opts.niche] || []) : [],
@@ -25125,6 +25234,22 @@ function validateBuild(g0) {
   if (sheet.flightless) notes.push("flightless aviator: wings carried, flight not claimed");
   if (g.amphibious) notes.push("amphibious: two domains, each proven by its own limbs");
   if (g.locomotion === "none") notes.push("unique mover: slithering, no limbs to prove");
+  // The breath law (v50): a breath claim written on the
+  // record itself (an import, a designer's annotation) is
+  // judged against what the body supports. The sheet makes
+  // no such claim: it derives its medium from the body, so
+  // a sheet can never be illegal, only a record can.
+  if (g0 && g0.breath) {
+    const sup = breathSupportOf(g);
+    const claimOk = g0.breath === "none" ? sup.none
+      : g0.breath === "both" ? (sup.air && sup.water)
+      : g0.breath === "air" ? sup.air
+      : g0.breath === "water" ? sup.water : false;
+    if (!claimOk) violations.push("claims to breathe " + g0.breath + " with a body that cannot");
+  }
+  if (sheet.breath === "both") notes.push("amphibious breather: air and water both serve it");
+  if (sheet.breath === "none") notes.push("sealed drifter: it breathes nothing, and needs nothing");
+  if (sheet.burrowBreather) notes.push("burrow breather: soil is no drowning medium to it");
   return { ok: violations.length === 0, violations, notes, sheet };
 }
 /* ----- Senses at work: detection -----
@@ -25147,6 +25272,12 @@ function detectionRange(sheet, channel, ctx) {
       : sheet.cycle === "crepuscular" ? 0.45 + 0.55 * (1 - Math.abs(light - 0.5) * 1.2)
       : 0.12 + 0.88 * light;
     f *= Math.max(0.08, lf);
+    // A glowing target is a signal in the dark (v50):
+    // senseCtxFor sets ctx.glow only when the target's
+    // light is actually showing, which happens only in
+    // deep water or at night, so the bonus lives exactly
+    // where the dark is, and only on this channel.
+    if (ctx.glow) f *= 1 + GLOW_RULES.visionBonus * ctx.glow;
   } else if (channel === "scent") {
     f *= ctx.windFromTarget ? 1.7 : 0.35;
     if (ctx.trail) f *= 1.3;
@@ -25177,6 +25308,7 @@ function senseCtxFor(hunter, target) {
   return { light: lightLevelNow(),
            windFromTarget: target ? (hunter.x - target.x) * wdir > 0 : false,
            medium: target && target.burrowed ? "underground" : "air",
+           glow: target ? (glowStateOf(target) ? 1 : 0) : 0,
            trail: target ? target.state !== "burrow" && target.state !== "rest" : false };
 }
 /* ----- Niche properties (v47) -----
@@ -25228,24 +25360,46 @@ function foodWebOf(lists) {
   }
   const remains = (lists && lists.bodyList ? lists.bodyList : bodies)
     .filter(b => b.mat === "meat" || b.mat === "sinew").length;
-  return { species, plants, remains, living: cs.filter(c => c.kind !== "sentient").length };
+  // The habitat reading (v50): the deepest water and the
+  // height of the ground, so establishment can judge the
+  // sheet's depth and altitude bands against this world.
+  return { species, plants, remains, living: cs.filter(c => c.kind !== "sentient").length,
+           habitat: habitatOf(lists && lists.bodyList) };
 }
 function speciesCanEstablish(sheet, world) {
   if (!sheet || !world) return { ok: false, reason: "no world to read" };
+  // Habitat bands (v50): a world that cannot hold the
+  // sheet's depth or altitude band refuses it, in words,
+  // after the food web has had its say. Worlds described
+  // by hand (partial lists, older tests) carry no habitat
+  // reading and are not judged by it.
+  const okRes = (res) => {
+    if (!res.ok || !world.habitat) return res;
+    const hab = world.habitat;
+    if (sheet.depthBand === "deep" && hab.maxWaterDepth < HABITAT_RULES.deepNeed)
+      return { ok: false, reason: "no water deep enough: a deep-band life needs a true deep pool, and the deepest water here runs " + Math.round(hab.maxWaterDepth) + " deep" };
+    if (sheet.depthBand === "midwater" && hab.maxWaterDepth < HABITAT_RULES.midNeed)
+      return { ok: false, reason: "the water here is too shallow for a midwater life: it runs " + Math.round(hab.maxWaterDepth) + " deep at most" };
+    if (sheet.altitudeBand === "highland" && hab.maxAltitude <= ALT_BANDS.highland.lo)
+      return { ok: false, reason: "no high ground: this world tops out at " + Math.round(hab.maxAltitude) + " m, below the highland band" };
+    if (sheet.altitudeBand === "lowland" && hab.minAltitude > ALT_BANDS.lowland.hi)
+      return { ok: false, reason: "no low ground: this world never comes down to the lowland band" };
+    return res;
+  };
   const diet = sheet.digestion.diet;
   if (diet === "carnivore" || diet === "omnivore") {
     const prey = world.species.filter(s => s.id !== sheet.speciesId &&
       s.weight >= sheet.dims.weight * 0.02 && s.weight <= sheet.dims.weight * 1.6);
     if (diet === "carnivore") {
-      return prey.length ? { ok: true, reason: "prey within its band: " + prey.length + " species" }
+      return prey.length ? okRes({ ok: true, reason: "prey within its band: " + prey.length + " species" })
                          : { ok: false, reason: "no huntable species within its size band" };
     }
-    if (prey.length) return { ok: true, reason: "prey within its band" };
+    if (prey.length) return okRes({ ok: true, reason: "prey within its band" });
   }
   if (diet === "herbivore" || diet === "omnivore") {
     const lean = sheet.biped ? "grazer" : "grazer";
     const edible = world.plants.filter(p => p.traits && ((p.traits.edibility || {})[lean] || 0) >= 0.35);
-    if (edible.length) return { ok: true, reason: "edible vegetation stands: " + edible.length + " species" };
+    if (edible.length) return okRes({ ok: true, reason: "edible vegetation stands: " + edible.length + " species" });
     if (diet === "herbivore") return { ok: false, reason: "no vegetation it can eat" };
     return { ok: false, reason: "nothing it can eat, plant or animal" };
   }
@@ -25427,6 +25581,286 @@ function woundTick(c, dt) {
     if (Math.random() < 0.3 + hardiness * 0.5) c.wound = null;
     else c.wound.rate = Math.min(0.05, c.wound.rate * 1.1);
   }
+}
+
+/* ----- Breathing, depth, and altitude (v50) -----
+   The last of the sheet's derivations, and the first that
+   can kill by geography alone. What a creature breathes is
+   read off its body, never rolled loose: the fin body
+   carries gills, every other body carries lungs, the
+   amphibious body carries both, and one sealed shape
+   carries neither and breathes nothing at all. Out of its
+   medium a creature spends a breath reserve sized by its
+   weight against its metabolism; while the reserve lasts
+   it can function (divers dive, swimmers cross); at the
+   low line breath outranks every other want, and at empty
+   the animal panics toward breathable ground while the
+   medium it cannot breathe does its work against
+   hardiness, on the same numbers in both directions: a
+   fish suffocates on land exactly as a land animal drowns
+   under water. Where a creature lives in the water column
+   and on the land's height are bands of the same kind:
+   derived, kept in ordinary movement, and costing
+   comfort, never instant harm, outside them. */
+const BREATH_RULES = {
+  headClear: 0.75,     // an air breather breathes while less than this share of it is under
+  gillDip: 0.35,       // a water breather breathes once this share of it is under
+  lowFrac: 0.35,       // at this share of the reserve left, breath outranks every other want
+  caughtFrac: 0.6,     // the seeking state clears only once this share of the reserve is back
+  refill: 0.06,        // share of the reserve regained per step while breathing
+  drownDamage: 0.05    // health per step at an empty reserve, thinned by hardiness
+};
+const BREATH_LABELS = { air: "Air", water: "Water, through gills", both: "Air and water", none: "Nothing: it does not breathe" };
+const DEPTH_BANDS = { surface: { lo: 0, hi: 0.45 }, midwater: { lo: 0.3, hi: 0.8 }, deep: { lo: 0.65, hi: 1 } };
+const ALT_BANDS = { lowland: { lo: -80, hi: 18 }, midland: { lo: 18, hi: 55 }, highland: { lo: 55, hi: 200 } };
+const HABITAT_RULES = { deepNeed: 30, midNeed: 12 };   // px of water column a band needs to exist at all
+/* What the body supports, stated as law before any sheet
+   reads it: gills belong to the fin body, lungs to every
+   other, the amphibious body holds both sets, and a sealed
+   drifter (shell, no limbs at all, living on its stores)
+   holds neither and needs neither. */
+function breathSupportOf(g) {
+  if (!g) return { air: true, water: false, none: false };
+  if (g.shell && g.locomotion === "none" && (g.storage || 0) >= 0.4)
+    return { air: false, water: false, none: true };
+  return { air: g.locomotion !== "fins" || !!g.amphibious,
+           water: g.locomotion === "fins" || !!g.amphibious, none: false };
+}
+function breathOf(g) {
+  const sup = breathSupportOf(g);
+  if (sup.none) return "none";
+  if (sup.air && sup.water) return "both";
+  if (sup.water) return "water";
+  return "air";
+}
+/* The depth band of an aquatic sheet: breath first (an
+   air breather's water is a place it visits at the top),
+   then the filter mouth (a surface feeder), then bulk
+   (heavy gilled bodies hold the deep). */
+function depthBandOf(g, breath, dims) {
+  if (breath === "air" || breath === "both") return "surface";
+  if (g.mouth === "filter") return "surface";
+  if (dims.weight >= 55) return "deep";
+  return "midwater";
+}
+/* The altitude band of a land sheet, read off the
+   thermoregulation center so the creature's comforts
+   agree: the heat-fitted body keeps the warm low ground,
+   the cold-fitted body climbs to where the lapse rate
+   cools the air back into its band. The cuts sit at the
+   extremes, deliberately: a species fitted to an
+   ordinary cold world is a midland animal there (its
+   band was written for that world's ground), and only
+   the deep-cold specialists, whose whole band lies in
+   the cold, are highland, as only the heavy gilled are
+   deep. */
+function altitudeBandOf(thermoCenter) {
+  if (thermoCenter >= 58) return "lowland";
+  if (thermoCenter <= 14) return "highland";
+  return "midland";
+}
+/* The water column at x, read off the live bodies: the
+   local surface, the depth of water over the ground where
+   something stands, and the pool's own greatest depth, so
+   a position can be stated as a fraction of its pool.
+   Depth pool records (v49) read in as their stored
+   volume's worth of extra depth. Falling rain is not a
+   surface: only clustered, banked, or resting water
+   counts. */
+function waterColumnAt(x) {
+  let surfY = null, poolSurf = null, depthMax = 0, any = false;
+  for (const b of bodies) {
+    if (b.mat !== "water") continue;
+    const dx = Math.abs(b.x - x);
+    if (dx > 150) continue;
+    const resting = (b.clusterId && b.clusterSize >= 2) || macroBodyVolume(b) > 1 || Math.abs(b.vy || 0) < 0.6;
+    if (!resting) continue;
+    const top = b.y - (b.r || 3);
+    if (poolSurf === null || top < poolSurf) poolSurf = top;
+    const d = groundY(b.x) - top;
+    if (d > depthMax) depthMax = d;
+    // At its feet: water counts as the creature's medium
+    // only where water actually stands under it. A drinker
+    // at a pool's edge is beside the water, not in it.
+    if (dx <= (b.r || 3) + 10) { any = true; if (surfY === null || top < surfY) surfY = top; }
+  }
+  const rec = typeof depthPoolAt === "function" ? depthPoolAt(x) : null;
+  if (rec) {
+    any = true;
+    if (poolSurf === null || rec.surfY < poolSurf) poolSurf = rec.surfY;
+    if (surfY === null) surfY = rec.surfY;
+    const rd = (rec.floorY - rec.surfY) + rec.volume * 9 / Math.max(24, rec.w);
+    if (rd > depthMax) depthMax = rd;
+  }
+  if (!any || poolSurf === null) return null;
+  const depthHere = Math.max(0, groundY(x) - (surfY !== null ? surfY : poolSurf));
+  return { surfY: surfY !== null ? surfY : poolSurf, depthHere,
+           depthMax: Math.max(depthMax, depthHere),
+           frac: depthMax > 0 ? Math.min(1, depthHere / Math.max(depthMax, depthHere)) : 0 };
+}
+/* The single breath judgment: can this sheet breathe with
+   this share of its body under water? */
+function canBreatheIn(sheet, subFrac, inWater) {
+  if (!sheet) return true;
+  switch (sheet.breath) {
+    case "none": return true;
+    case "air": return subFrac < BREATH_RULES.headClear;
+    case "water": return !!inWater && subFrac >= BREATH_RULES.gillDip;
+    case "both": return true;
+    default: return true;
+  }
+}
+/* How much of a creature standing at x is under water. */
+function breathSubFracAt(c, x) {
+  const col = waterColumnAt(x);
+  return col ? Math.min(1, Math.max(0, col.depthHere / (2 * c.r))) : 0;
+}
+/* The breath context of a creature where it stands.
+   Burrowed, the soil is its medium: an underground body
+   breathes through its burrow outright (the exemption the
+   sheet names), an air body breathes the burrow's air, and
+   a gilled body in soil is a fish out of water. */
+function breathContextOf(c, sheet) {
+  if (!sheet || sheet.breath === "none") return { can: true, medium: "none", subFrac: 0, col: null };
+  if (c.burrowed) {
+    return { can: !!sheet.domains.underground || sheet.breath !== "water",
+             medium: "burrow", subFrac: 0, col: null };
+  }
+  const col = waterColumnAt(c.x);
+  const subFrac = col ? Math.min(1, Math.max(0, col.depthHere / (2 * c.r))) : 0;
+  return { can: canBreatheIn(sheet, subFrac, !!col), medium: col ? "water" : "air", subFrac, col };
+}
+/* The nearest ground, either way, where this sheet can
+   breathe: the shore a drowning swimmer feels for, the
+   pool a stranded fish flops toward. */
+function findBreathX(c, sheet) {
+  for (let d = 0; d <= 780; d += 24) {
+    const cand = d === 0 ? [c.x] : [c.x + d, c.x - d];
+    for (const x0 of cand) {
+      const x = wrapWorldX(x0);
+      const col = waterColumnAt(x);
+      const sub = col ? Math.min(1, Math.max(0, col.depthHere / (2 * c.r))) : 0;
+      if (canBreatheIn(sheet, sub, !!col)) return x;
+    }
+  }
+  return null;
+}
+/* The breath clock, run inside both creature passes.
+   Returns "breathing", "holding" (out of its medium, the
+   reserve still healthy, nothing interrupted: the diver
+   mid-dive), "seeking", or "panic". Drowning damage lands
+   on the creature's health and the caller's own death
+   check collects it, so a drowning death is an ordinary
+   death: its remains follow the decay law like any
+   other's, through killCreature and the collapse. */
+function breathTick(c, dt, sheetIn) {
+  const sheet = sheetIn || creatureSheet(c);
+  if (!sheet) return "breathing";
+  if (c.breathMax == null) { c.breathMax = sheet.breathReserve; c.breath = c.breathMax; }
+  const ctx = breathContextOf(c, sheet);
+  if (ctx.can) {
+    c.breath = Math.min(c.breathMax, c.breath + c.breathMax * BREATH_RULES.refill * dt);
+    // The seeking state clears only once the animal has
+    // actually caught its breath (three-fifths back), not
+    // at the first gasp: a surfacing swimmer stays at the
+    // surface until it has air worth diving on.
+    if ((c.state === "seekbreath" || c.state === "panic") && c.breath >= c.breathMax * BREATH_RULES.caughtFrac) { c.state = "wander"; c.thinkT = 0; }
+    return "breathing";
+  }
+  c.breath = Math.max(0, c.breath - dt);
+  if (c.breathTx == null || c.breathScanT == null || frame - c.breathScanT > 40 || Math.abs(c.x - c.breathTx) < 10) {
+    c.breathTx = findBreathX(c, sheet);
+    c.breathScanT = frame;
+  }
+  if (c.breath <= 0) {
+    c.state = "panic";
+    c.health -= BREATH_RULES.drownDamage * dt * (1 - 0.5 * sheet.hardiness);
+    return "panic";
+  }
+  if (c.breath < c.breathMax * BREATH_RULES.lowFrac) { c.state = "seekbreath"; return "seeking"; }
+  return "holding";
+}
+/* Band comfort (v50): outside its depth or altitude band
+   a creature pays the thermo discipline's price, energy
+   at the same rate, never instant harm. The callers gate
+   this to generated bodies, as the thermo drain itself is
+   gated; legacy and hand-built bodies are exempt. */
+function bandStressTick(c, sheet, dt) {
+  if (!sheet || c.burrowed) return;
+  if (sheet.depthBand) {
+    const col = waterColumnAt(c.x);
+    if (col && col.depthHere > 2) {
+      const band = DEPTH_BANDS[sheet.depthBand];
+      if (band && (col.frac < band.lo || col.frac > band.hi)) c.energy = Math.max(0, c.energy - 0.01 * dt);
+    }
+  }
+  if (sheet.altitudeBand) {
+    const band = ALT_BANDS[sheet.altitudeBand];
+    const alt = altitudeAt(c.x);
+    if (band && (alt < band.lo || alt > band.hi)) c.energy = Math.max(0, c.energy - 0.01 * dt);
+  }
+}
+/* ----- Bioluminescence (v50): the glow trait's other
+   face -----
+   The genome's glow has always cost its carrier: it is
+   conspicuous, and the accident law charges for it
+   (liability, unchanged). This is what the cost buys.
+   In the dark a glowing species wears its light openly:
+   deep water, where the sun never reaches, and the
+   night are its lit hours, and the light is a signal:
+   a vision-led hunter reads a glowing target farther
+   in the dark than a dark one, on the vision channel
+   alone (see detectionRange). */
+const GLOW_RULES = { nightLight: 0.1, visionBonus: 0.5 };
+/* How far down the local water column the creature's
+   center rides: 0 at the surface skin, 1 at the floor. */
+function glowDepthFrac(c) {
+  const ctxB = breathContextOf(c, creatureSheet(c));
+  if (!ctxB.col || !(ctxB.col.depthHere > 0)) return 0;
+  return Math.max(0, Math.min(1, (c.y - ctxB.col.surfY) / ctxB.col.depthHere));
+}
+/* Is this creature's light showing right now? The trait
+   first: no glow in the genome, no light, ever. Then
+   the dark: the night itself, or water deep enough to
+   be its own night. A burrowed animal's light is under
+   the soil with the animal. */
+function glowStateOf(c) {
+  if (!c || !c.genome || !c.genome.gen || !c.genome.gen.glow) return false;
+  if (c.burrowed) return false;
+  if (lightLevelNow() <= GLOW_RULES.nightLight) return true;
+  return glowDepthFrac(c) >= DEPTH_BANDS.deep.lo;
+}
+/* The habitat a world offers, read live: the deepest
+   water column standing in it and the height of its
+   ground, so establishment can refuse a band the world
+   cannot hold. Water reads by cluster, one pass. */
+function habitatOf(bodyList) {
+  const src = bodyList || bodies;
+  let maxWaterDepth = 0;
+  const groups = new Map();
+  for (const b of src) {
+    if (b.mat !== "water") continue;
+    const key = b.clusterId || ("solo:" + Math.round(b.x / 60));
+    if (!groups.has(key)) groups.set(key, { surf: Infinity, floor: -Infinity });
+    const g = groups.get(key);
+    const top = b.y - (b.r || 3);
+    if (top < g.surf) g.surf = top;
+    const gy = groundY(b.x);
+    if (gy > g.floor) g.floor = gy;
+  }
+  for (const g of groups.values()) { const d = g.floor - g.surf; if (d > maxWaterDepth) maxWaterDepth = d; }
+  for (const rec of depthPoolsOf()) {
+    const rd = (rec.floorY - rec.surfY) + rec.volume * 9 / Math.max(24, rec.w);
+    if (rd > maxWaterDepth) maxWaterDepth = rd;
+  }
+  let maxAltitude = -Infinity, minAltitude = Infinity;
+  const W2 = macroWorldW();
+  for (let x = 0; x <= W2; x += 40) {
+    const a = altitudeAt(x);
+    if (a > maxAltitude) maxAltitude = a;
+    if (a < minAltitude) minAltitude = a;
+  }
+  return { maxWaterDepth, maxAltitude, minAltitude };
 }
 
 /* ---------- Workstream C: the vegetation generator ----------
@@ -26089,6 +26523,9 @@ function guideDetailHTML(e) {
     h += "<div>Limbs: " + limbLine + " - domains: " + domLine + (s.flightless ? " - a flightless aviator" : "") + "</div>";
     h += "<div>Multiplication x" + s.mult.factor + " (litter " + s.mult.litter + ", cycle " + s.mult.cycle +
       ") - hardiness " + s.hardiness + " - liability " + s.liability + "</div>";
+    h += "<div>Breathes: " + (BREATH_LABELS[s.breath] || s.breath) + " - reserve " + s.breathReserve + " steps" +
+      (s.depthBand ? " - depth band " + s.depthBand : "") + (s.altitudeBand ? " - altitude band " + s.altitudeBand : "") +
+      (s.burrowBreather ? " - breathes through its burrow" : "") + "</div>";
     if (s.nicheProps.length) h += "<div>Niche gifts: " + s.nicheProps.map(p => p.name).join(", ") + "</div>";
     if (s.sentient) h += "<div>The dawn layer: manipulation " + s.sentient.manipulation + ", cooperation " +
       s.sentient.cooperation + ", a language seeded in " + SENSE_LABELS[s.sentient.languageSeed] + "</div>";
@@ -27698,6 +28135,10 @@ const CREATURE_CARD_PROPS = [
   { id: "water", label: "Water", get: c => c.water, min: 0, max: 100 },
   { id: "health", label: "Health", get: c => c.health, min: 0, max: 100 },
   { id: "energy", label: "Energy", get: c => c.energy, min: 0, max: 100 },
+  // Breath (v50): the reserve as a meter, shown only while
+  // it is spent: a creature breathing easy has no meter to
+  // read, a creature spending its reserve does.
+  { id: "breath", label: "Breath", get: c => (c.breathMax && c.breath != null && c.breath < c.breathMax) ? c.breath / c.breathMax : null, min: 0, max: 1 },
   // The full property system (v47): the sheet's own numbers,
   // slotted into the same table the v43 comment promised.
   { id: "length", label: "Length", get: c => { const s = creatureSheet(c); return s ? s.dims.length : null; }, min: 0, max: 80 },
@@ -27742,6 +28183,11 @@ function creatureCardHTML(c, sentient) {
           statPair("Senses", senseLine) + statPair("Lead sense", SENSE_LABELS[s.senseDominant]) +
           statPair("Diet", s.digestion.diet) + statPair("Seeking", s.seeking) +
           statPair("Thermo band", s.thermo.min + " to " + s.thermo.max + " sol") +
+          statPair("Breathes", BREATH_LABELS[s.breath] || s.breath) +
+          statPair("Breath reserve", Math.round(s.breathReserve) + " steps") +
+          (s.depthBand ? statPair("Depth band", s.depthBand) : "") +
+          (s.altitudeBand ? statPair("Altitude band", s.altitudeBand) : "") +
+          (s.burrowBreather ? statPair("Burrow breath", "breathes through its burrow") : "") +
           statPair("Liability", s.liability.toFixed(2)) + propsLine + lostLine + sentLine; })(),
     extra: (sentient && c.task ? "<div class='card-sub'>Task: " + escHTML(c.task) + (c.buildKind ? " - building " + escHTML(c.buildKind) : "") + "</div>" : "") +
       // The Asset Bank (v45): a generated species can be
@@ -30433,6 +30879,14 @@ function creatureReadoutHTML() {
     ". Domains: " + domTxt + ". Efficiency " + Math.round(sh.efficiency * 100) +
     "%, limb liability " + Math.round(sh.liability * 100) + "%." +
     " Senses: " + SENSE_CHANNELS.map(ch => ch + " " + sh.senses[ch]).join(", ") + "." +
+    // The derived readouts (v50): what this body will
+    // breathe and where it will live, from the same sheet
+    // the world will use. The player shapes them by
+    // shaping the body, as with everything else here.
+    " It breathes " + (BREATH_LABELS[sh.breath] || sh.breath).toLowerCase() + ", on a reserve of " +
+    sh.breathReserve + " steps" +
+    (sh.depthBand ? "; in the water it will keep the " + sh.depthBand : "") +
+    (sh.altitudeBand ? "; on land it will keep the " + sh.altitudeBand : "") + "." +
     (check.notes && check.notes.length ? " " + check.notes.join(" ") : "") + "</p>";
   if (!check.ok) h += "<p style='color:#ff9d9d;font-size:13px;margin:8px 0 0'>" + escHTML(check.reason) + "</p>";
   const res = creatureBench.result;
@@ -33436,6 +33890,7 @@ for (const cls of ["leaf", "log", "meat", "sinew", "fruit", "berry", "cellfood",
   visRegister("decay:" + cls + ":4", "the " + cls + " at phase 4, gone: removed from the world, or become soil organic matter where it lay", "sprite");
 }
 visRegister("decay:diseased", "diseased matter, exempt from decay: it keeps its sickly read at every age, stays infectious, and never becomes nutrient", "sprite");
+visRegister("creature:bioluminescence", "a glowing species in the dark: a soft halo in its own hue around the body, breathing slow, its dorsal lamps burning bright, in deep water and at night alike", "fx");
 visRegister("phenomenon-hydro:geyser", "a geyser eruption: a white-blue column of water bursting from the ground at the cavern's mouth, spray and a falling curtain, with its own rushing sound", "fx");
 visRegister("hydro:cavern-pool", "subsurface water gathered in a void under permeable ground, counted in the planet's water table", "fx");
 visRegister("hydro:depth-haze", "a deep pool's stored volume drawn as blue haze darkening with depth under a skin of real particles", "sprite");
@@ -38191,7 +38646,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.48.0-strata1",
+    version: "1.49.0-breath1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -38298,4 +38753,30 @@ if (typeof module !== "undefined" && module.exports) {
     try { localStorage.removeItem(UNLOCK_ALL_KEY); } catch (e) {}
     unlockAllArm = false;
   };
+}
+
+/* v50 smoke-test exports: breathing, depth, and altitude.
+   Property assignments, like the v48 block above, because
+   the main exports block replaces module.exports wholesale. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.BREATH_RULES = BREATH_RULES;
+  module.exports.BREATH_LABELS = BREATH_LABELS;
+  module.exports.DEPTH_BANDS = DEPTH_BANDS;
+  module.exports.ALT_BANDS = ALT_BANDS;
+  module.exports.HABITAT_RULES = HABITAT_RULES;
+  module.exports.breathSupportOf = breathSupportOf;
+  module.exports.breathOf = breathOf;
+  module.exports.depthBandOf = depthBandOf;
+  module.exports.altitudeBandOf = altitudeBandOf;
+  module.exports.waterColumnAt = waterColumnAt;
+  module.exports.canBreatheIn = canBreatheIn;
+  module.exports.breathSubFracAt = breathSubFracAt;
+  module.exports.breathContextOf = breathContextOf;
+  module.exports.findBreathX = findBreathX;
+  module.exports.breathTick = breathTick;
+  module.exports.bandStressTick = bandStressTick;
+  module.exports.habitatOf = habitatOf;
+  module.exports.GLOW_RULES = GLOW_RULES;
+  module.exports.glowDepthFrac = glowDepthFrac;
+  module.exports.glowStateOf = glowStateOf;
 }
