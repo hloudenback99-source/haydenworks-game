@@ -244,6 +244,29 @@ const ATOMS = {
   Pu: { sym: "Pu", name: "Plutonium", z: 94, cat: "Actinides", color: "#006bff", r: 10, mass: 244, valence: 4, unstable: true },
 };
 const MAXA = 500;
+/* ----- Isotopes (v57, Physics Keystones) -----
+   An element's isotopes: the same chemistry wearing a
+   different nucleus. A small named set for the elements
+   the game already trades in (hydrogen for fusion, carbon
+   for the dating clock, uranium for fission). Stable
+   isotopes (life 0) simply weigh more; unstable ones run
+   their own decay clock on plutonium's discipline: hold
+   for life steps, then become the named daughter, throwing
+   off the named byproduct where one is written. Isotope
+   atoms ride the ordinary atom record as an iso field, so
+   every system that reads atoms reads them; the Molecular
+   census notes them as their own notables, distinct from
+   their element, and the Fusion keystone's prerequisite
+   reads exactly those notables. */
+const ISOTOPES = {
+  "H-2":   { id: "H-2",   elem: "H", name: "Deuterium",    glyph: "D",   mass: 2.0,  life: 0 },
+  "H-3":   { id: "H-3",   elem: "H", name: "Tritium",      glyph: "T",   mass: 3.0,  life: 900,  to: "He", byproduct: null },
+  "C-14":  { id: "C-14",  elem: "C", name: "Radiocarbon",  glyph: "C+",  mass: 14.0, life: 6000, to: "N",  byproduct: null },
+  "U-235": { id: "U-235", elem: "U", name: "Uranium-235",  glyph: "U5",  mass: 235,  life: 4000, to: "Th", byproduct: "He" },
+  "U-238": { id: "U-238", elem: "U", name: "Uranium-238",  glyph: "U8",  mass: 238,  life: 20000, to: "Th", byproduct: "He" }
+};
+function isotopeOf(id) { return ISOTOPES[id] || null; }
+function isotopesOfElement(sym) { return Object.keys(ISOTOPES).filter(k => ISOTOPES[k].elem === sym); }
 /* Known molecules keyed by composition signature (elements alphabetical
    with counts), because display order varies: salt is NaCl, not the
    Hill-ordered ClNa, and ammonia is NH3, not H3N. Value: [display, name]. */
@@ -1404,6 +1427,19 @@ function elementDetail(sym) {
       ? ": a noble gas, it never bonds, and drifts through the sim untouched by chemistry."
       : ": it bonds until its valence is full, and no further.");
   if (e.unstable) d += " It cannot stably exist in the sim's conditions: a placed atom holds a while, then decays to uranium with a helium flash.";
+  const isos = typeof ISOTOPES !== "undefined" ? isotopesOfElement(sym) : [];
+  if (isos.length) d += " Its isotopes stand in this tile's variant strip: " + isos.map(id => ISOTOPES[id].name + " (" + id + ")").join(", ") + ".";
+  return d;
+}
+function isotopeDetail(id) {
+  const iso = ISOTOPES[id];
+  if (!iso) return "";
+  const e = ATOMS[iso.elem];
+  let d = iso.name + " - the " + e.name.toLowerCase() + " isotope " + id + ", atomic mass " + iso.mass +
+    ": the same chemistry as " + e.name + ", a different nucleus.";
+  d += iso.life
+    ? " It is restless: a placed atom holds about " + iso.life + " steps, then decays to " + ATOMS[iso.to].name + (iso.byproduct ? ", throwing off a helium atom." : ".")
+    : " It is stable: it never decays, it only weighs more.";
   return d;
 }
 function buildMolecularBank() {
@@ -1412,12 +1448,20 @@ function buildMolecularBank() {
     id: sym, name: ATOMS[sym].name, cat: ATOMS[sym].cat, glyph: sym, color: ATOMS[sym].color,
     kind: "spawn", type: sym, elem: sym, desc: elementDetail(sym)
   }));
+  // Isotopes (v57) ride under their element as variants:
+  // the element tile opens its strip, and the isotope
+  // tiles live there, never loose in the category grid.
+  const isos = Object.keys(ISOTOPES).map(id => {
+    const iso = ISOTOPES[id];
+    return { id: "iso:" + id, name: iso.name, cat: ATOMS[iso.elem].cat, glyph: iso.glyph, color: ATOMS[iso.elem].color,
+      kind: "spawn", type: iso.elem, elem: iso.elem, iso: id, variantOf: iso.elem, desc: isotopeDetail(id) };
+  });
   const comps = Object.keys(KNOWN_MOLECULES).sort().map(sig => ({
     id: "cmp:" + sig, name: KNOWN_MOLECULES[sig][1], cat: "Compounds", glyph: KNOWN_MOLECULES[sig][0],
     color: "#8fd0ff", kind: "spawn", type: sig, compound: sig,
     desc: KNOWN_MOLECULES[sig][0] + ", " + KNOWN_MOLECULES[sig][1] + ": a bonded cluster, laid down whole exactly as its recipe meets under the valence rules."
   }));
-  return elems.concat(comps, tools);
+  return elems.concat(isos, comps, tools);
 }
 BANK.molecular = buildMolecularBank();
 /* Recents and Favorites, kept per view in one local record. */
@@ -1853,6 +1897,12 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // sale, sources learned through diffusion, and
              // currencies minted on an element standard.
              goodsExported: 0, goodsDiffused: 0, currenciesMinted: 0,
+             // Physics Keystones (v57): one counter per keystone
+             // catalogued, entangled pairs formed,
+             // isolation walls tunneled through, and isotope
+             // notables catalogued as their own findings.
+             keystoneFusion: 0, keystoneAntimatter: 0, keystoneQuantum: 0,
+             entangledPairs: 0, tunnelLeaks: 0, isotopesCatalogued: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -2516,10 +2566,14 @@ function burst(n, type, cx, cy, spread, speed) {
 function pickType() { const k = Object.keys(TYPES); return k[Math.floor(Math.random() * 4)]; }
 
 /* ---------- Spawning: Molecular view ---------- */
-function spawnAtom(elem, x, y, vx, vy) {
+function spawnAtom(elem, x, y, vx, vy, iso) {
   if (atoms.length >= MAXA) { const old = atoms.shift(); bonds = bonds.filter(b => b.a !== old && b.b !== old); }
   const t = ATOMS[elem];
   const a = { kind: "atom", elem, x, y, vx: vx || 0, vy: vy || 0, r: t.r, mass: t.mass, color: t.color, id: atomSeq++ };
+  // An isotope atom (v57) is its element wearing a heavier
+  // or restless nucleus: same chemistry, its own mass, and
+  // its own decay clock when the isotope is unstable.
+  if (iso && ISOTOPES[iso] && ISOTOPES[iso].elem === elem) { a.iso = iso; a.mass = ISOTOPES[iso].mass; a.isoDecayT = 0; }
   atoms.push(a);
   return a;
 }
@@ -2893,6 +2947,9 @@ function qpEntangle(list) {
     if (Math.hypot(a.x - b.x, a.y - b.y) <= 90) {
       const link = { a, b, avx: a.vx, avy: a.vy, bvx: b.vx, bvy: b.vy };
       qpLinks.push(link);
+      // The tandem counter (v57): entangled pairs formed,
+      // counted at the linking itself.
+      life.entangledPairs++;
       return { kind: "entanglement", link };
     }
   }
@@ -7311,6 +7368,20 @@ function planetEnergy(planetId, civ) {
    capacity first (fusion, then solar fields, then geothermal,
    then the ring), at most two structures per revolution per
    civilization, never past a planet's capacity. */
+/* The forecast (v57, Quantum Computing): a Governor whose
+   civ holds the quantum keystone builds against FORECAST
+   demand, not the demand on the table: the coming
+   settlement's demand, read as the current demand grown by
+   the civ's own growth terms and floored at
+   QC_RULES.forecastFloor. In the band between today's need
+   and tomorrow's, the forecasting Governor raises a
+   structure a settlement earlier than an identical Governor
+   without the keystone, and the shortage never lands. */
+function governorForecastDemand(civ, demand) {
+  if (!hasKeystone(civ, "quantum")) return demand;
+  const g = (typeof findingsTerms === "function" ? (findingsTerms(civ).growth || 0) : 0);
+  return demand * Math.max(QC_RULES.forecastFloor, 1 + g / 10);
+}
 function governorBuild(civ, accounts) {
   let builds = 0;
   const order = ["fusion", "solar", "geo", "ring"];
@@ -7320,7 +7391,8 @@ function governorBuild(civ, accounts) {
     const infra = ensureInfra(civ, acc.planetId);
     const cap = infraCapacity(planet, civ.stage);
     let gen = acc.gen, demand = acc.demand;
-    while (builds < 2 && gen < demand * 1.15 && infraUsed(infra) < cap) {
+    const target = governorForecastDemand(civ, demand);
+    while (builds < 2 && gen < target * 1.15 && infraUsed(infra) < cap) {
       let built = false;
       for (const key of order) {
         const item = INFRA_ITEMS[key];
@@ -7662,6 +7734,15 @@ function routeValue(civ, aId, bId) {
   if (typeof orbitalCountAt === "function") {
     if (orbitalCountAt(civ, aId, "station") + orbitalCountAt(civ, bId, "station") > 0) v *= 1 + ORBITAL_RULES.stationRouteBonus;
     if (orbitalCountAt(civ, aId, "relay") + orbitalCountAt(civ, bId, "relay") > 0) v *= 1 + ORBITAL_RULES.relayRouteBonus;
+  }
+  // Entanglement coordination (v57): a civ holding linked
+  // instruments coordinates the route instantly at any
+  // range: the distance falloff is blunted by the named
+  // term, so a far route keeps more of its worth. The term
+  // reads only through entangledLinked, the one predicate.
+  if (typeof entangledLinked === "function" && entangledLinked(civ) && dist > 0) {
+    const raw = 40 * (0.35 + hab) * (civ.traits.includes("Brokers") ? 1.15 : 1);
+    if (raw > v) v += (raw - v) * ENTANGLE_RULES.routeCoordination;
   }
   return Math.round(v * 10) / 10;
 }
@@ -8215,6 +8296,13 @@ function makeShip(civ, cls, fromId, toId, mission) {
   if (fd) {
     effDur = Math.max(5, Math.round(fd.stats.durability * (1 - (fd.wear || 0))));
     effSpeed = fd.stats.speed;
+  } else {
+    // The antimatter drive (v57) on the rolled-design path:
+    // a Factory design's stats already carry the factor from
+    // its build validation, so only the bare rolled design
+    // reads it here. Either way the ship that launches is
+    // the fastest drive class the civ can field.
+    effSpeed *= antimatterDriveFactor(civ);
   }
   const ship = { id: "ship" + (++shipSeq), civId: civ.id, cls, fromId, toId, t: 0,
     speed: effSpeed, durability: effDur, durabilityNow: effDur,
@@ -8681,14 +8769,16 @@ function conquestStrengths(civ, targetId, roll) {
   // side's strength (v23): each factor is exactly 1 until the
   // bank or the Factory gives it something to read.
   const atk = securityPop(civ) * orderSecMult(civ) * Math.max(1, civ.warTier) * (0.7 + civ.fortitude / 100) * (0.9 + r * 0.2)
-    * weaponDamageFactor(civ) * factoryWarFactor(civ) * deviceTargetingFactor(civ) * nuclearArmamentFactor(civ);
+    * weaponDamageFactor(civ) * factoryWarFactor(civ) * deviceTargetingFactor(civ) * warArmamentFactor(civ);
   let def = 0;
   if (defender) def = securityPop(defender) * orderSecMult(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2)
     * weaponDamageFactor(defender) * factoryWarFactor(defender) * deviceTargetingFactor(defender)
     // Nuclear armament and deterrence (v38): a nuclear
     // defender at tier 2 or better is weighed heavier in
     // every attacker's council, by both named factors.
-    * nuclearArmamentFactor(defender) * nuclearDeterrenceFactor(defender);
+    // Antimatter (v57) is the tier above: its factors read
+    // in the same slots through warArmamentFactor.
+    * warArmamentFactor(defender) * warDeterrenceFactor(defender);
   const recapture = !!(defender && defender.breakaway && !defender.sovereign && defender.parentCivId === civ.id);
   if (recapture) def *= BREAKAWAY_RULES.recaptureDefMult;
   // Defense platforms in orbit (v52) weigh for the defender
@@ -9385,6 +9475,8 @@ function drakePanelHTML(planetId) {
   if (civ.warTier > 0) h += "<div class='ms'>Weapons of War: <b>" + WAR_TIERS[civ.warTier] + "</b> (tier " + civ.warTier + " of 4)</div>";
   // The deterrent, named on the military line (v38).
   if (nuclearArmed(civ)) h += "<div class='ms'>Nuclear deterrent: this banner's warships burn nuclear fire, and every attacker's council weighs it at " + NUCLEAR_RULES.deterrence + "x before sailing.</div>";
+  // The tier above (v57): antimatter deterrence, named the same way.
+  if (antimatterArmed(civ)) h += "<div class='ms'>Antimatter deterrent: this banner's warships burn annihilation fire, a tier above nuclear, and every attacker's council weighs it at " + ANTIMATTER_RULES.deterrence + "x before sailing.</div>";
   if (civ.colonies.length) h += "<div class='ms'>Colonies: " + civ.colonies.map(c => worldName(c.planetId) + " (" + c.pop + ")").join(", ") + "</div>";
   if (civ.designs) {
     const lang = civ.designs.language;
@@ -9465,7 +9557,8 @@ function civCardHTML(planetId) {
     h += "<div class='card-warn'>On the path to extinction: compliance is failing, the working population thins, and births slow. Feed their world, their trade, and their sky.</div>";
   h += discHTML("civ-econ", "Economy and Energy", drakeFactorsHTML(civ) + energyLineHTML(civ) + dysonLineHTML(civ) +
     (civ.warTier > 0 ? "<div class='ms'>Weapons of War: <b>" + WAR_TIERS[civ.warTier] + "</b> (tier " + civ.warTier + " of 4)</div>" : "") +
-    (nuclearArmed(civ) ? "<div class='ms'>Nuclear deterrent: this banner's warships burn nuclear fire, and every attacker's council weighs it at " + NUCLEAR_RULES.deterrence + "x before sailing.</div>" : ""));
+    (nuclearArmed(civ) ? "<div class='ms'>Nuclear deterrent: this banner's warships burn nuclear fire, and every attacker's council weighs it at " + NUCLEAR_RULES.deterrence + "x before sailing.</div>" : "") +
+    (antimatterArmed(civ) ? "<div class='ms'>Antimatter deterrent: this banner's warships burn annihilation fire, a tier above nuclear, and every attacker's council weighs it at " + ANTIMATTER_RULES.deterrence + "x before sailing.</div>" : ""));
   const facAv = factoryAvailability(civ);
   h += discHTML("civ-tech", "Tech and the Cov'Tech Bank", techLineHTML(planetId) +
     "<div class='ms'>Auto-manage Tech Bank: <b>" + (techAutoEnabled(civ) ? "On" : "Off") + "</b> " +
@@ -9764,7 +9857,10 @@ function attemptContact(civ, targetId, roll) {
   if (!civ.designs) civ.designs = generateDesigns(civ);
   if (!civ.designs.classes.scout) rollClassDesign(civ, "scout");
   makeShip(civ, "scout", civ.homePlanetId, targetId, "signal");
-  const chance = 0.15 + (civ.stage >= 4 ? 0.10 : 0) + (civ.traits.includes("Brokers") ? 0.10 : 0) + FEATURE_RULES.xenoDiplomacyBonus;
+  const chance = 0.15 + (civ.stage >= 4 ? 0.10 : 0) + (civ.traits.includes("Brokers") ? 0.10 : 0) + FEATURE_RULES.xenoDiplomacyBonus +
+    // Entanglement diplomacy (v57): linked instruments answer
+    // instantly at any range; the named bonus joins the chance.
+    ((typeof entangledLinked === "function" && entangledLinked(civ)) ? ENTANGLE_RULES.diplomacyBonus : 0);
   const r = roll === undefined ? drakeRng() : roll;
   if (r < chance) {
     // The route opens the way first contact opens it: an entry
@@ -9961,6 +10057,16 @@ function revealHidden(def) {
   if (!TYPES[def.id]) TYPES[def.id] = { label: def.name, charge: def.charge, mass: def.mass, r: def.r, color: def.color, anti: null };
   if (!QCOMPONENTS[def.id]) QCOMPONENTS[def.id] = { name: def.name, glyph: def.glyph, color: def.color, r: def.r, mass: def.mass };
   buildBankCats();
+  // A hidden particle revealed is a notable of the world
+  // the Accelerator stands on (v57): the Quantum Computing
+  // keystone's second leg reads exactly this entry. The
+  // unlock itself stays session-only, as shipped; the
+  // NOTABLE is the world's record that it happened here.
+  try {
+    const pid = accelSession && accelSession.planetId ? accelSession.planetId : null;
+    if (pid && typeof stackLedger === "function" && typeof noteNotable === "function")
+      noteNotable(stackLedger(pid), pid, "phenomena", "hidden-" + def.id, def.name + " (revealed)", 1, true);
+  } catch (e) { /* the stacks are not born yet */ }
   return true;
 }
 function hiddenBankItems() {
@@ -13326,6 +13432,16 @@ function computeStackLedger(planetId, ctx) {
       const def = ATOMS[sym];
       if (def && (def.z > 26 || elCounts[sym] >= 8)) noteNotable(L, planetId, "elements", sym, def.name, elCounts[sym], false);
     }
+    // Isotope census (v57): isotope atoms are counted apart
+    // from their element and noted in their own book, so a
+    // finding can catalogue the isotope distinctly. Three
+    // standing atoms register: isotopes are a fraction of
+    // any element's presence, and three is a real find.
+    const isoCounts = {};
+    for (const a of at) if (a.iso && ISOTOPES[a.iso]) isoCounts[a.iso] = (isoCounts[a.iso] || 0) + 1;
+    for (const id of Object.keys(isoCounts)) {
+      if (isoCounts[id] >= 3) noteNotable(L, planetId, "isotopes", id, ISOTOPES[id].name, isoCounts[id], false);
+    }
   }
   const exc = rec.quantum && rec.quantum.field ? Math.max(0, fieldMean(rec.quantum.field, "t")) / FIELD_RULES.clamp.t : null;
   const ion = rec.particle && rec.particle.field ? Math.max(0, fieldMean(rec.particle.field, "q")) / FIELD_RULES.clamp.q : null;
@@ -14801,6 +14917,13 @@ const FINDING_EFFECTS = {
   "element:Co": { effect: "production", value: 0.05, label: "The catalyst metal" },
   "element:Ni": { effect: "production", value: 0.04, label: "The catalyst metal" },
   "phenomenon:tunneling": { effect: "research", value: 0.06, label: "Applied tunneling" },
+  // Isotopes (v57): catalogued distinctly from their
+  // element, in their own book, with their own terms.
+  "isotope:H-2": { effect: "research", value: 0.05, label: "Heavy hydrogen, the fusion seed" },
+  "isotope:H-3": { effect: "energyGen", value: 0.06, label: "The restless hydrogen" },
+  "isotope:C-14": { effect: "research", value: 0.05, label: "The clock in the carbon" },
+  "isotope:U-235": { effect: "energyGen", value: 0.10, label: "The fissile heart" },
+  "isotope:U-238": { effect: "energyGen", value: 0.06, label: "The patient uranium" },
   "phenomenon:entanglement": { effect: "research", value: 0.08, label: "The linked instruments" },
   "phenomenon:wormhole": { effect: "trade", value: 0.08, label: "The short road" },
   "phenomenon:superposition": { effect: "research", value: 0.05, label: "Both-ways reckoning" },
@@ -14827,7 +14950,8 @@ const FINDING_FALLBACKS = {
   element: { effect: "trade", value: 0.03, label: "A rare metal" },
   phenomenon: { effect: "research", value: 0.03, label: "A witnessed wonder" },
   legacy: { effect: "diseaseResist", value: 0.20, label: "Hard-won immunity" },
-  strain: { effect: "growth", value: 0.2, label: "A living strain" }
+  strain: { effect: "growth", value: 0.2, label: "A living strain" },
+  isotope: { effect: "research", value: 0.03, label: "A marked atom" }
 };
 const FINDING_CAPS = { production: 0.5, research: 0.5, energyGen: 0.6, trade: 0.5, growth: 1.5, storage: 0.75 };
 function findingSpecFor(kind, id) {
@@ -15007,7 +15131,14 @@ function findingsHTML(civ) {
    the world it holds as its home: the knowledge was won
    there, so it rides with that world (see maybeGoRogue). */
 const KEYSTONE_DEFS = {
-  nuclear: { id: "nuclear", name: "Nuclear Energy", badge: "nuclear-energy" }
+  nuclear: { id: "nuclear", name: "Nuclear Energy", badge: "nuclear-energy" },
+  // Physics Keystones (v57): the first keystone epic. No
+  // badges ride these three: the badge set is pinned by
+  // the client registry, and their server catalog entries
+  // ride the Consolidation push like the Trade Bank's did.
+  fusion: { id: "fusion", name: "Fusion" },
+  antimatter: { id: "antimatter", name: "Antimatter" },
+  quantum: { id: "quantum", name: "Quantum Computing" }
 };
 /* The fission notables: uranium or plutonium standing in a
    world's Atomic census (the v37 element book), or a
@@ -15022,6 +15153,147 @@ const FISSION_PHENOMENA = ["decay"];
 const NUCLEAR_RULES = { reactorGenPerScore: 0.35, radIncrement: 0.06,
   shipSpeed: 1.15, shipEndurance: 1.35, armament: 1.30, deterrence: 1.25,
   glowColor: "#5cff9d" };
+/* ----- Physics Keystones (v57) -----
+   Three more keystones on the v38 pattern: each is earned
+   in maybeDiscovery against its own prerequisite, consumes
+   its triggering notable, and pays out as named terms the
+   existing systems read through hasKeystone. The exact
+   prerequisites, stated once here and in the README:
+   FUSION: a seasoned hydrogen-isotope notable (Deuterium
+   H-2 or Tritium H-3, from the v57 isotope census) standing
+   on a world the civ holds whose water is at or above
+   FUSION_RULES.waterLine. Heavy hydrogen is only ever
+   separated out of water in real quantity, so the isotope
+   path is a water world's path by construction.
+   ANTIMATTER: a seasoned witnessed pair-production notable
+   (the Quantum layer's Virtual Pair Birth phenomenon,
+   "virtualpair", the one shipped phenomenon in which a
+   particle and its antiparticle spark out of empty space)
+   on a held world.
+   QUANTUM COMPUTING: both legs standing at once: a
+   device-tag Tech Bank best at or above QC_RULES.deviceBest
+   (the device tag is the game's computing-hardware tag,
+   banked through the Workshop's per-tag accounting), AND a
+   seasoned hidden-particle phenomena notable ("hidden-<id>",
+   noted when the Particle Accelerator reveals a hidden
+   particle during a session on that world) on a held world.
+   The keystone consumes the hidden-particle notable; the
+   device best is a standing capability and is not consumed. */
+const FUSION_RULES = { isotopes: ["H-2", "H-3"], waterLine: 0.30 };
+const ANTIMATTER_RULES = { phenomena: ["virtualpair"],
+  driveSpeed: 1.30, driveEndurance: 1.55, armament: 1.55, deterrence: 1.45,
+  glowColor: "#e9d5ff" };
+const QC_RULES = { deviceBest: 60, research: 1.35, forecastFloor: 1.10, foresight: 1.25 };
+const ENTANGLE_RULES = { phenomenon: "entanglement", routeCoordination: 0.55, diplomacyBonus: 0.10 };
+/* The standing fusion notable: a seasoned hydrogen-isotope
+   entry on a held world wet enough to separate it from. */
+function fusionNotableFor(civ) {
+  if (!civ) return null;
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  for (const pid of held) {
+    const w = findWorld(pid);
+    if (!w || (w.water || 0) < FUSION_RULES.waterLine) continue;
+    const L = stackLedger(pid), rev = currentRev(pid);
+    const nb = L.notables || {};
+    for (const id of FUSION_RULES.isotopes) {
+      const e = (nb.isotopes || {})[id];
+      if (e && e.firstRev < rev && (!e.foundBy || e.foundBy === civ.id))
+        return { planetId: pid, kind: "isotopes", id, entry: e };
+    }
+  }
+  return null;
+}
+/* The standing antimatter notable: witnessed pair
+   production, seasoned, on a held world. */
+function antimatterNotableFor(civ) {
+  if (!civ) return null;
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  for (const pid of held) {
+    if (!findWorld(pid)) continue;
+    const L = stackLedger(pid), rev = currentRev(pid);
+    const nb = L.notables || {};
+    for (const id of ANTIMATTER_RULES.phenomena) {
+      const e = (nb.phenomena || {})[id];
+      if (e && e.firstRev < rev && (!e.foundBy || e.foundBy === civ.id))
+        return { planetId: pid, kind: "phenomena", id, entry: e };
+    }
+  }
+  return null;
+}
+/* The civ's best device-tag work, read with the Tech
+   Score's own accounting: questline steps count their
+   banked score, customs count their novelty-counted score,
+   and only the single best per tag stands (v23's law). */
+function deviceBestOf(civ) {
+  const t = civ && typeof techOf === "function" ? techOf(civ) : null;
+  if (!t || !t.bank) return 0;
+  ensureTechShape(t);
+  let best = 0;
+  for (const id of Object.keys(t.bank)) {
+    const art = t.bank[id];
+    if (art && artifactTag(art) === "device") best = Math.max(best, art.score || 0);
+  }
+  for (const art of t.custom || []) {
+    if (art && artifactTag(art) === "device") best = Math.max(best, art.countedScore || 0);
+  }
+  return best;
+}
+/* The standing quantum-computing notable: a seasoned
+   hidden-particle phenomena entry on a held world, with
+   the device leg standing. Both legs or nothing. */
+function quantumNotableFor(civ) {
+  if (!civ) return null;
+  if (deviceBestOf(civ) < QC_RULES.deviceBest) return null;
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  for (const pid of held) {
+    if (!findWorld(pid)) continue;
+    const L = stackLedger(pid), rev = currentRev(pid);
+    const book = (L.notables || {}).phenomena || {};
+    for (const id of Object.keys(book)) {
+      if (!id.startsWith("hidden-")) continue;
+      const e = book[id];
+      if (e && e.firstRev < rev && (!e.foundBy || e.foundBy === civ.id))
+        return { planetId: pid, kind: "phenomena", id, entry: e };
+    }
+  }
+  return null;
+}
+const KEYSTONE_SOURCES = { nuclear: fissionNotableFor, fusion: fusionNotableFor, antimatter: antimatterNotableFor, quantum: quantumNotableFor };
+/* Antimatter arms (v57): the war tier above nuclear. A civ
+   is antimatter-armed at war tier 2 or beyond while it
+   holds the keystone; its factors stand above the nuclear
+   factors at every equal input, and where both could read,
+   antimatter is the term that reads (the hotter fire wins
+   the slot, the way the keystone itself is the greater
+   reading of its notable). */
+function antimatterArmed(civ) { return !!civ && (civ.warTier || 0) >= 2 && hasKeystone(civ, "antimatter"); }
+function antimatterArmamentFactor(civ) { return antimatterArmed(civ) ? ANTIMATTER_RULES.armament : 1; }
+function antimatterDeterrenceFactor(civ) { return antimatterArmed(civ) ? ANTIMATTER_RULES.deterrence : 1; }
+/* The war slot itself: antimatter is the tier ABOVE
+   nuclear, so where a civ could read either, the antimatter
+   term is the one that reads. A nuclear-only civ reads the
+   v38 factors exactly as shipped. */
+function warArmamentFactor(civ) { return antimatterArmed(civ) ? ANTIMATTER_RULES.armament : nuclearArmamentFactor(civ); }
+function warDeterrenceFactor(civ) { return antimatterArmed(civ) ? ANTIMATTER_RULES.deterrence : nuclearDeterrenceFactor(civ); }
+/* The antimatter drive: the fastest drive class in the
+   game, a named factor on ship speed and endurance, read
+   wherever the nuclear drive factor is read. */
+function antimatterDriveFactor(civ) { return hasKeystone(civ, "antimatter") ? ANTIMATTER_RULES.driveSpeed : 1; }
+function antimatterEnduranceFactor(civ) { return hasKeystone(civ, "antimatter") ? ANTIMATTER_RULES.driveEndurance : 1; }
+/* Quantum computing's research term: discovery odds scale
+   by QC_RULES.research for a holder, read inside
+   discoveryChance itself so every printed odd and every
+   rolled odd are the same number. */
+function qcResearchFactor(civ) { return hasKeystone(civ, "quantum") ? QC_RULES.research : 1; }
+/* Entanglement (v57): a civ that has catalogued the
+   entanglement phenomenon as a finding holds linked
+   instruments: its diplomacy and its trade coordination
+   read the link at any range. The terms are named in
+   ENTANGLE_RULES and read in attemptContact and routeValue. */
+function entangledLinked(civ) {
+  return !!(civ && Array.isArray(civ.findings) &&
+    civ.findings.some(f => f && f.kind === "phenomenon" && f.id === ENTANGLE_RULES.phenomenon && !f.cured));
+}
 /* Two-edged chemistry: the stimulant class is nitrous oxide,
    the laughing gas of the game's own compound library
    (KNOWN_MOLECULES), the one compound in the library whose
@@ -15081,7 +15353,8 @@ function catalogueKeystone(civ, id) {
   const def = KEYSTONE_DEFS[id];
   if (!def) return null;
   let src = null;
-  if (id === "nuclear") src = fissionNotableFor(civ);
+  const srcFn = KEYSTONE_SOURCES[id];
+  if (srcFn) src = srcFn(civ);
   if (!src) return null;
   const L = stackLedger(src.planetId);
   const entry = ((L.notables || {})[src.kind] || {})[src.id];
@@ -15097,6 +15370,11 @@ function catalogueKeystone(civ, id) {
     rev: currentRev(src.planetId), preColonial: !!(entry && entry.preColonial) };
   if (!Array.isArray(civ.findings)) civ.findings = [];
   civ.findings.push(finding);
+  // Physics Keystones (v57): the tandem counters, one per
+  // keystone, incremented at the cataloguing itself.
+  if (id === "fusion") life.keystoneFusion++;
+  else if (id === "antimatter") life.keystoneAntimatter++;
+  else if (id === "quantum") life.keystoneQuantum++;
   drakeEvent(civ.name + " stands on the edge of the atom and does not step back: the keystone " + def.name +
     " is catalogued on " + worldName(src.planetId) + ", from " + (entry ? entry.name : src.id) +
     ". Whole families of making open to them now.", true);
@@ -15143,7 +15421,7 @@ function discoveryCandidates(civ) {
   for (const pid of held) {
     if (!findWorld(pid)) continue;
     const L = stackLedger(pid), rev = currentRev(pid);
-    for (const kind of ["compounds", "elements", "phenomena", "strains"]) {
+    for (const kind of ["compounds", "elements", "phenomena", "strains", "isotopes"]) {
       const book = (L.notables || {})[kind] || {};
       for (const id of Object.keys(book)) {
         const e = book[id];
@@ -15158,7 +15436,7 @@ function discoveryChance(civ, entry) {
   const lvl = t ? (t.level || 0) : 0;
   const base = DISCOVERY_RULES.perStage * (civ.stage || 1) + DISCOVERY_RULES.perTech * lvl;
   const countFactor = DISCOVERY_RULES.countFloor + (1 - DISCOVERY_RULES.countFloor) * Math.min(1, (entry.count || 1) / DISCOVERY_RULES.countRef);
-  return Math.min(DISCOVERY_RULES.cap, base * countFactor);
+  return Math.min(DISCOVERY_RULES.cap, base * countFactor * qcResearchFactor(civ));
 }
 function catalogueNotable(civ, planetId, kindPlural, id) {
   if (!civ || civ.extinct) return null;
@@ -15167,7 +15445,7 @@ function catalogueNotable(civ, planetId, kindPlural, id) {
   const entry = book ? book[id] : null;
   if (!entry || entry.foundBy) return null;
   const kind = kindPlural === "compounds" ? "compound" : kindPlural === "elements" ? "element"
-    : kindPlural === "strains" ? "strain" : "phenomenon";
+    : kindPlural === "strains" ? "strain" : kindPlural === "isotopes" ? "isotope" : "phenomenon";
   const spec = findingSpecFor(kind, id);
   // Monopoly bookkeeping reads the world as it stands the
   // moment before this finding lands.
@@ -15195,6 +15473,7 @@ function catalogueNotable(civ, planetId, kindPlural, id) {
   }
   if (!Array.isArray(civ.findings)) civ.findings = [];
   civ.findings.push(finding);
+  if (kind === "isotope") life.isotopesCatalogued++;
   drakeEvent(civ.name + " catalogues a finding on " + worldName(planetId) + ": " + finding.name +
     " (" + findingEffectText(finding) + ")" + (finding.preColonial ? ". It was present before colonization." : "."), true);
   if (kind === "element") {
@@ -15229,6 +15508,16 @@ function maybeDiscovery(civ) {
   if (!hasKeystone(civ, "nuclear")) {
     const kn = fissionNotableFor(civ);
     if (kn && drakeRng() < discoveryChance(civ, kn.entry)) return catalogueKeystone(civ, "nuclear");
+  }
+  // Physics Keystones (v57): the same keystone-first
+  // discipline, in a stated order: fusion, antimatter,
+  // quantum computing. Each is offered the roll only while
+  // its own prerequisite stands; a failed roll falls
+  // through to the next, and then to the standard catalogue.
+  for (const kid of ["fusion", "antimatter", "quantum"]) {
+    if (hasKeystone(civ, kid)) continue;
+    const ks = KEYSTONE_SOURCES[kid](civ);
+    if (ks && drakeRng() < discoveryChance(civ, ks.entry)) return catalogueKeystone(civ, kid);
   }
   const cands = discoveryCandidates(civ);
   if (!cands.length) return null;
@@ -16323,6 +16612,15 @@ function drawMolecular() {
     else { ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, 6.29); ctx.fillStyle = a.color; ctx.fill(); }
     ctx.fillStyle = "rgba(4,10,20,0.8)"; ctx.font = "bold " + Math.max(8, a.r) + "px Inter,sans-serif";
     ctx.textAlign = "center"; ctx.fillText(a.elem, a.x, a.y + a.r * 0.38); ctx.textAlign = "left";
+    // An isotope atom (v57) wears a pale ring and its mass
+    // number over its element's face: same chemistry, a
+    // visibly different nucleus.
+    if (a.iso && ISOTOPES[a.iso]) {
+      ctx.beginPath(); ctx.arc(a.x, a.y, a.r + 2.5, 0, 6.29);
+      ctx.strokeStyle = "rgba(255,240,190,0.85)"; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.fillStyle = "#ffe9a8"; ctx.font = "bold 8px Inter,sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(String(Math.round(ISOTOPES[a.iso].mass)), a.x, a.y - a.r - 4); ctx.textAlign = "left";
+    }
     if (ui.labels.checked) { ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(ATOMS[a.elem].name, a.x + a.r + 4, a.y - 4); }
   }
   // Molecule name labels near each detected cluster. In a
@@ -17602,7 +17900,7 @@ function spawnDragAt(p, item, vx, vy, force) {
     // governs both: a bigger brush lays more of either.
     const nm = brushStampCount();
     if (item.compound) { for (let i = 0; i < nm; i++) { const bp = brushPoint(p); spawnMoleculeCluster(item.compound, bp.x, bp.y); } }
-    else { for (let i = 0; i < nm; i++) { const bp = brushPoint(p); spawnAtom(item.type, bp.x, bp.y, vx * 0.2, vy * 0.2); } }
+    else { for (let i = 0; i < nm; i++) { const bp = brushPoint(p); spawnAtom(item.type, bp.x, bp.y, vx * 0.2, vy * 0.2, item.iso || null); } }
     if (drag) drag.lastSpawn = p;
   } else if (view === "cellular") {
     // The living medium's bank (v20): food and toxins lay down
@@ -19376,7 +19674,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.55.0-trade1",
+    version: "1.56.0-physics1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -20670,6 +20968,13 @@ function rawServerCounters() {
     colonyStructures: life.colonyStructures, citycraftPeak: life.citycraftPeak,
     structuresRaised: life.structuresRaised, structuresCollapsed: life.structuresCollapsed,
     alloysKnown: life.alloysKnown,
+    // Physics Keystones v57 counters (additive keys, same
+    // whitelist pattern; the server catalog entries for any
+    // keystone milestones ride the Consolidation push)
+    keystoneFusion: life.keystoneFusion, keystoneAntimatter: life.keystoneAntimatter,
+    keystoneQuantum: life.keystoneQuantum,
+    entangledPairs: life.entangledPairs, tunnelLeaks: life.tunnelLeaks,
+    isotopesCatalogued: life.isotopesCatalogued,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -22719,20 +23024,28 @@ function factoryKindState(civ, kindId) {
    speed, endurance from the electric heart plus half the
    store's worth, firepower and cargo straight from their
    artifacts' banked scores. */
-function factoryStatsFor(def, arts) {
+function factoryStatsFor(def, arts, civ) {
   // A nuclear engine (v38): the fitted engine artifact was
   // banked with nuclear fuel in its materials. Its ships
   // fly faster and farther on the same frame, by the named
   // factors, through the same stat paths as every ship.
   const nuclear = !!(arts.engine && arts.engine.materials && (arts.engine.materials.nucfuel || 0) > 0);
+  // The antimatter drive (v57): the fastest drive class in
+  // the game, a property of the BUILDING civ's keystone,
+  // not of any fitted part. It multiplies over the nuclear
+  // factor where both stand: an antimatter civ flying a
+  // nuclear engine flies fastest of all.
+  const amSpeed = civ ? antimatterDriveFactor(civ) : 1;
+  const amEnd = civ ? antimatterEnduranceFactor(civ) : 1;
   return {
     durability: Math.round((arts.hull.durability || 0) * (1 + (arts.structure ? 0.25 : 0) + (arts.analog ? 0.05 : 0))),
-    speed: +(CLASS_BASE_SPEED[def.cls] * (0.7 + (arts.engine.score || 0) / 150) * (nuclear ? NUCLEAR_RULES.shipSpeed : 1)).toFixed(3),
-    endurance: Math.round(((arts.electric.score || 0) + (arts.storage ? (arts.storage.score || 0) * 0.5 : 0)) * (nuclear ? NUCLEAR_RULES.shipEndurance : 1)),
+    speed: +(CLASS_BASE_SPEED[def.cls] * (0.7 + (arts.engine.score || 0) / 150) * (nuclear ? NUCLEAR_RULES.shipSpeed : 1) * amSpeed).toFixed(3),
+    endurance: Math.round(((arts.electric.score || 0) + (arts.storage ? (arts.storage.score || 0) * 0.5 : 0)) * (nuclear ? NUCLEAR_RULES.shipEndurance : 1) * amEnd),
     firepower: arts.weapon ? (arts.weapon.score || 0) : 0,
     cargo: arts.storage ? (arts.storage.score || 0) : 0,
     device: arts.device ? (arts.device.score || 0) : 0,
-    nuclear
+    nuclear,
+    antimatter: amSpeed > 1
   };
 }
 /* Properly combined, or refused with the imbalance named:
@@ -22785,7 +23098,7 @@ function validateFactoryBuild(civ, kindId, comps) {
   if ((arts.engine.score || 0) < lift)
     return { ok: false, reason: "Too heavy to fly: the hull masses " + hullMass.toFixed(1) + ", and " + arts.engine.name +
       " lifts " + arts.engine.score + " against the " + lift + " this frame needs.", hullMass, lift };
-  return { ok: true, stats: factoryStatsFor(def, arts), arts, draw, output, hullMass };
+  return { ok: true, stats: factoryStatsFor(def, arts, civ), arts, draw, output, hullMass };
 }
 function factoryShipName(civ, kindId) {
   const def = SHIP_KINDS[kindId];
@@ -23207,6 +23520,9 @@ const ENERGY_TIERS = [
   { name: "Dyson Swarm", minStage: 4, surplus: 4, dyson: true },
   { name: "Dyson Sphere", minStage: 5, surplus: 5, sphere: true }
 ];
+/* The Fusion rung's place on the ladder (v57): this index
+   and every rung above it are keystone-gated. */
+const FUSION_TIER_INDEX = ENERGY_TIERS.findIndex(t => t.name === "Fusion");
 const DYSON_RULES = {
   tierGenStep: 0.12,        // generation gained per ladder tier, as a fraction
   contributionTier: 4,      // Fusion or better contributes to the sphere
@@ -23276,6 +23592,11 @@ function checkEnergyTier(civ) {
     const next = ENERGY_TIERS[civ.energyTier || 0];
     if (civ.stage < next.minStage) break;
     if ((civ.surplusRevs || 0) < next.surplus) break;
+    // The Fusion gate (v57): the Fusion rung and everything
+    // above it on the ladder open only to a civ holding the
+    // Fusion keystone, read through the one predicate. The
+    // rungs below Fusion keep their shipped gates exactly.
+    if ((civ.energyTier || 0) >= FUSION_TIER_INDEX && !hasKeystone(civ, "fusion")) break;
     if (next.dyson && !dysonWasActive) break;
     if (next.sphere && !dysonWasComplete) break;
     civ.energyTier = (civ.energyTier || 0) + 1;
@@ -23620,7 +23941,10 @@ function battleDamageFleet(b, fleet, amount, byCiv) {
     s.vent = Math.min(1, s.vent + 0.5);
     // A nuclear striker's hits flash brighter (v38): the
     // same hit flash family, flagged for the hot rendering.
-    b.fx.push({ kind: "hit", x: s.ox, y: s.oy, life: 1, nuclear: nuclearArmed(byCiv) || undefined });
+    // An antimatter striker (v57) flashes widest of all and
+    // sounds its own hit.
+    b.fx.push({ kind: "hit", x: s.ox, y: s.oy, life: 1, nuclear: nuclearArmed(byCiv) || undefined, antimatter: antimatterArmed(byCiv) || undefined });
+    if (antimatterArmed(byCiv)) soundEvent("battle:hit-antimatter", { battle: true });
     if (s.hp <= 0) battleKillShip(b, s);
   }
 }
@@ -23920,7 +24244,19 @@ function drawBattle(g) {
       g.fillStyle = "#7fd8ff";
       g.beginPath(); g.arc(e.x + f.x, e.y + f.y, 3 + (1 - f.life) * 8, 0, 6.29); g.fill();
     } else if (f.kind === "hit") {
-      if (f.nuclear) {
+      if (f.antimatter) {
+        // The antimatter flash (v57): a violet-white
+        // annihilation bloom, wider than the nuclear flash,
+        // with a hard white core: matter meeting its mirror
+        // reads hotter than any fire the atom can make.
+        g.globalAlpha = Math.max(0, f.life);
+        g.fillStyle = "#e9d5ff";
+        g.beginPath(); g.arc(e.x + f.x, e.y + f.y, 10, 0, 6.29); g.fill();
+        g.fillStyle = "#b388ff";
+        g.beginPath(); g.arc(e.x + f.x, e.y + f.y, 6, 0, 6.29); g.fill();
+        g.fillStyle = "#ffffff";
+        g.beginPath(); g.arc(e.x + f.x, e.y + f.y, 3.5, 0, 6.29); g.fill();
+      } else if (f.nuclear) {
         // The nuclear flash (v38): a white-hot core inside a
         // reactor-green halo, wider than any ordinary hit.
         g.globalAlpha = Math.max(0, f.life);
@@ -35816,6 +36152,26 @@ function stepElementDecay(dt) {
     spawnAtom(DECAY_RULES.byproduct, a.x + 12, a.y - 6, 0.8, -0.4);
     flashes.push({ x: a.x, y: a.y, r: 9, life: 1 });
   }
+  stepIsotopeDecay(dt);
+}
+/* Isotope decay (v57): an unstable isotope atom runs the
+   same hold-then-turn discipline on its own clock and its
+   own life. The turn keeps the atom (bonds broken, as with
+   plutonium) and makes it the daughter element; stable
+   isotopes (life 0) never turn. */
+function stepIsotopeDecay(dt) {
+  for (const a of [...atoms]) {
+    if (!a.iso) continue;
+    const iso = ISOTOPES[a.iso];
+    if (!iso || !iso.life) continue;
+    a.isoDecayT = (a.isoDecayT || 0) + dt;
+    if (a.isoDecayT < iso.life) continue;
+    breakBondsOf(a);
+    a.elem = iso.to; a.r = ATOMS[a.elem].r; a.mass = ATOMS[a.elem].mass; a.color = ATOMS[a.elem].color;
+    delete a.iso; delete a.isoDecayT;
+    if (iso.byproduct) spawnAtom(iso.byproduct, a.x + 12, a.y - 6, 0.8, -0.4);
+    flashes.push({ x: a.x, y: a.y, r: 9, life: 1 });
+  }
 }
 
 /* ----- B. The bank completeness audit -----
@@ -38382,6 +38738,36 @@ function stepField(f, dt) {
         f.wy[i] += (cal.wy - f.wy[i]) * ISO_DRIVE;
       }
     }
+    // The tunneling leak (v57): the calibration is not a
+    // perfect seal. Matter crossing the wall carries the
+    // field with it, so each calibrated interior also leans
+    // toward the exterior mean at its wall's expected leak:
+    // the same isoExpectedLeak term the Isolation Bank
+    // prints and the crossing roll uses. In a calm field
+    // the expected leak is exactly zero and the pocket
+    // holds its calibration exactly as it always has.
+    const extMean = { p: 0, t: 0, q: 0, m: 0, x: 0, wx: 0, wy: 0 };
+    let extN = 0;
+    for (let i = 0; i < n; i++) {
+      if (isoW.inside[i]) continue;
+      extN++;
+      for (const ch of FIELD_CHANNELS) extMean[ch] += f[ch][i];
+      extMean.wx += f.wx[i]; extMean.wy += f.wy[i];
+    }
+    if (extN > 0) {
+      for (const ch of Object.keys(extMean)) extMean[ch] /= extN;
+      for (const rec of isoW.list) {
+        const leak = typeof isoExpectedLeak === "function"
+          ? isoExpectedLeak(rec.iso, fieldExciteAt(rec.iso.x + rec.iso.size, rec.iso.y)) : 0;
+        if (leak <= 0) continue;
+        for (let k = 0; k < rec.cells.length; k++) {
+          const i = rec.cells[k];
+          for (const ch of FIELD_CHANNELS) f[ch][i] += (extMean[ch] - f[ch][i]) * leak;
+          f.wx[i] += (extMean.wx - f.wx[i]) * leak;
+          f.wy[i] += (extMean.wy - f.wy[i]) * leak;
+        }
+      }
+    }
   }
   // The painted wind itself diffuses a little and decays faster:
   // a gust front spends itself; a current settles.
@@ -38868,6 +39254,50 @@ const ISO_SHAPES = {
 };
 const ISO_RULES = { defaultSize: 92, minSize: 26, maxSize: 430, handleReach: 13, borderReach: 8 };
 const ISO_DRIVE = 0.22;
+/* ----- Tunneling (v57, Physics Keystones) -----
+   An isolation wall is a barrier, and barriers leak at
+   the quantum scale: a particle in the Quantum or Atomic
+   view whose step carries it across a wall occasionally
+   arrives on the far side instead of reflecting. The
+   chance is priced by the barrier's thickness, and the
+   wall's thickness is the shell the pocket seals with:
+   TUNNEL_RULES.shellFrac of its size, so a bigger pocket
+   stands behind a thicker shell and leaks rarer. It is
+   also priced by the field's excitation at the wall: a
+   calm field (excitation under the line) never tunnels at
+   all, the same energy gate the Quantum layer's own
+   tunneling phenomenon has always lived behind. No free
+   passes: the roll exists only in the Quantum and Atomic
+   steppers' containment path. Molecular atoms, cells, and
+   everything at Regional scale are never moved by it. */
+const TUNNEL_RULES = { base: 0.30, exciteLine: 0.35, exciteSpan: 0.65,
+  shellFrac: 0.12, scale: 6, leakShare: 0.2 };
+let tunnelFx = [];
+function isoWallThickness(iso) { return Math.max(1, (iso ? iso.size : ISO_RULES.defaultSize) * TUNNEL_RULES.shellFrac); }
+/* The field's excitation at a point, normalized: the
+   stronger of the temperature and charge channels against
+   their own clamps. */
+function fieldExciteAt(x, y) {
+  const t = typeof fieldTAt === "function" ? Math.abs(fieldTAt(x, y)) / FIELD_RULES.clamp.t : 0;
+  const q = typeof fieldQAt === "function" ? Math.abs(fieldQAt(x, y)) / FIELD_RULES.clamp.q : 0;
+  return Math.max(0, Math.min(1, Math.max(t, q)));
+}
+function isoTunnelChance(iso, excite) {
+  const e = excite === undefined ? 1 : excite;
+  if (e <= TUNNEL_RULES.exciteLine) return 0;
+  const heat = Math.min(1, (e - TUNNEL_RULES.exciteLine) / TUNNEL_RULES.exciteSpan);
+  return TUNNEL_RULES.base * heat * Math.exp(-isoWallThickness(iso) / TUNNEL_RULES.scale);
+}
+/* The leak a calibrated pocket of this wall is expected to
+   carry per field step: the tunnel chance at the field's
+   current excitation, shared into the field at
+   TUNNEL_RULES.leakShare. The calibration drive in
+   stepField reads exactly this number, and the Isolation
+   Bank prints it, so the UI, the drift, and the crossings
+   are three readings of one term. */
+function isoExpectedLeak(iso, excite) {
+  return isoTunnelChance(iso, excite) * TUNNEL_RULES.leakShare;
+}
 const ISO_CAL_CHANNELS = ["p", "t", "q", "m", "x", "wx", "wy"];
 let isoSeq = 1, isoDeleteArm = null;
 
@@ -39011,6 +39441,21 @@ function isoContainBody(b, r, prevX, prevY) {
     if (dc > iso.size + r + 72 && dp > iso.size + r + 72) continue;
     const gP = isoBoundary(iso, prevX, prevY), gN = isoBoundary(iso, b.x, b.y);
     if (gP.inside === gN.inside && gN.d >= r) continue;
+    // Tunneling (v57): a genuine crossing in the Quantum or
+    // Atomic view, in an excited field, rolls against the
+    // wall's thickness. A made roll means the piece arrives
+    // on the far side: no resolve, no reflection, a violet
+    // shimmer on the wall, and the leak counted.
+    if (gP.inside !== gN.inside && (view === "quantum" || view === "particle")) {
+      const p = isoTunnelChance(iso, fieldExciteAt(b.x, b.y));
+      if (p > 0 && Math.random() < p) {
+        life.tunnelLeaks++;
+        tunnelFx.push({ x: b.x, y: b.y, life: 1 });
+        soundEvent("isolation:tunneling");
+        hit = true;
+        continue;
+      }
+    }
     const res = isoResolvePoint(iso, b, r, gP.inside), g = res.g;
     if (res.hit) {
       // Any velocity still aimed at the wall from the
@@ -39296,6 +39741,22 @@ function drawIsolations() {
     }
     drawn++;
   }
+  // Tunnel shimmers (v57): each crossing that leaked
+  // through a wall leaves a brief violet bloom on the wall
+  // at the crossing point, fading as it is shown.
+  if (tunnelFx.length) {
+    g.save();
+    tunnelFx = tunnelFx.filter(f => f.life > 0.05);
+    for (const f of tunnelFx) {
+      g.globalAlpha = Math.max(0, f.life) * 0.9;
+      g.fillStyle = "#c9a7ff";
+      g.beginPath(); g.arc(f.x, f.y, 4 + (1 - f.life) * 9, 0, 6.2832); g.fill();
+      g.fillStyle = "#ffffff";
+      g.beginPath(); g.arc(f.x, f.y, 2, 0, 6.2832); g.fill();
+      f.life *= 0.88;
+    }
+    g.restore();
+  }
   return drawn;
 }
 
@@ -39318,9 +39779,17 @@ function closeIsoBank() {
 }
 function isoRowHTML(iso) {
   const armed = isoDeleteArm === iso.id;
+  // The expected leak (v57): the wall's tunneling terms at
+  // the field's current excitation, named on the row so the
+  // seal's honesty is printed where the wall is managed.
+  const exc = (typeof fieldExciteAt === "function") ? fieldExciteAt(iso.x + iso.size, iso.y) : 0;
+  const pCross = isoTunnelChance(iso, exc), leak = isoExpectedLeak(iso, exc);
+  const leakLine = "<div class='dr-state'>Wall " + Math.round(isoWallThickness(iso)) + " thick: tunneling " +
+    (pCross > 0 ? (pCross * 100).toFixed(1) + "% per crossing at this field's excitation, calibration leak " +
+      (leak * 100).toFixed(2) + "% per step" : "none at this field's excitation (a calm field never leaks)") + "</div>";
   return "<div class='disc-row'><div class='dr-head'>" +
     "<span class='dr-name'><input type='text' data-iso-name='" + iso.id + "' value='" + escHTML(iso.name) + "' size='14'></span>" +
-    "<span class='dr-state'>" + ISO_SHAPES[iso.shape].name + " - radius " + Math.round(iso.size) + "</span></div>" +
+    "<span class='dr-state'>" + ISO_SHAPES[iso.shape].name + " - radius " + Math.round(iso.size) + "</span></div>" + leakLine +
     "<div class='bank-controls'><div class='grp grow'><label>Atmos mode</label>" +
     "<select data-iso-mode='" + iso.id + "'><option value='environment'" + (iso.mode === "environment" ? " selected" : "") + ">Environment</option>" +
     "<option value='calibrated'" + (iso.mode === "calibrated" ? " selected" : "") + ">Calibrated</option></select></div>" +
@@ -39379,6 +39848,9 @@ function renderIsoBank() {
    player can raise is a system, and it is not invisible. */
 visRegister("isolation:border", "a luminous field-style outline in cyan (Environment) or gold (Calibrated) with a soft inner glow and a faint interior tint, drawn over the stage in the four stage views while the Isolate toggle is on", "fx");
 visRegister("ship:nuclear-glow", "the engine glow cells of a nuclear-fueled Factory design burn reactor green (#5cff9d) in the baked sprite, whatever the house paint scheme says, and its battle strikes flash white-hot over the standard hit flash", "sprite");
+visRegister("ship:antimatter-glow", "an antimatter drive's wake burns violet-white in the baked sprite's engine cells, and its battle strikes bloom as a violet-white annihilation flash, wider than the nuclear flash, with a hard white core (v57)", "sprite");
+visRegister("element:isotope-ring", "an isotope atom in the Molecular view wears a pale ring and its mass number over its element's face: same chemistry, a visibly different nucleus (v57)", "sprite");
+visRegister("isolation:tunneling", "a particle tunneling through an isolation wall: a brief violet shimmer on the wall at the crossing point as the piece appears on the far side, unreflected (v57)", "fx");
 visRegister("isolation:press-glow", "the border's segments brighten white where bodies press against the wall from either side, the press spent a little each frame so the glow is the contact itself, fading as the pressure leaves", "fx");
 
 /* ----- v27 exports ----- */
@@ -40500,7 +40972,7 @@ soundBankImpl = { event: soundEventImpl, stinger: soundStingerImpl, setBed: soun
    tables and fails on any gap. ----- */
 const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:birth", "life:death", "life:speciation",
   "life:sonar", "life:proto-tool",
-  "battle:hit-kinetic", "battle:hit-energy", "battle:explosion", "battle:laser",
+  "battle:hit-kinetic", "battle:hit-energy", "battle:explosion", "battle:laser", "battle:hit-antimatter",
   "civ:first-contact", "civ:victory", "civ:defeat", "civ:milestone", "civ:prestige",
   "star:solar-flare", "star:deep-freeze", "dyson:settle", "dyson:complete",
   "build:place", "build:finalize", "build:collapse",
@@ -40540,6 +41012,7 @@ const SOUND_REGISTRY = {};
     "life:birth": R("birth"), "life:death": R("death"), "life:speciation": R("speciation"),
     "life:sonar": R("sonar"), "life:proto-tool": R("proto-tool"),
     "battle:hit-kinetic": R("hit-kinetic"), "battle:hit-energy": R("hit-energy"), "battle:explosion": R("explosion"), "battle:laser": R("laser"),
+    "battle:hit-antimatter": R("annihilation"),
     "civ:first-contact": S("first-contact"), "civ:victory": S("victory"), "civ:defeat": S("defeat"),
     "civ:milestone": R("milestone"), "civ:prestige": S("prestige"),
     "star:solar-flare": R("solar-flare"), "star:deep-freeze": R("deep-freeze"),
@@ -40573,6 +41046,12 @@ const SOUND_REGISTRY = {};
      (they never were); this entry exists so the event key
      resolves to a real recipe instead of silence. */
   SOUND_REGISTRY["material:lava"] = R("lava");
+  /* v57: a particle tunneling through an isolation wall
+     sounds the quantum tunneling recipe at the crossing.
+     Isolations are not part of the sound audit's
+     enumeration; the entry exists so the event key resolves
+     to a real recipe instead of silence. */
+  SOUND_REGISTRY["isolation:tunneling"] = R("qp-tunneling");
 })();
 function soundAudit() {
   const types = [];
@@ -42138,7 +42617,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.55.0-trade1",
+    version: "1.56.0-physics1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -43697,11 +44176,43 @@ function goodDemand(buyer, good) {
   else if (good.cls === "vice") d += TRADE_RULES.needVice;
   return d;
 }
+/* Demand foresight (v57, Quantum Computing): the same
+   read run on the buyer's PROJECTED state, one settlement
+   ahead. Sickness spreads by the foresight factor, energy
+   demand grows by it while generation stands still, and a
+   growing city's craft thins by it. Performance and vice
+   needs are flat appetites; the projection changes nothing
+   there, and says so. */
+function goodDemandForecast(buyer, good) {
+  if (!buyer || !good) return TRADE_RULES.demandLacks;
+  if (tradeGoodsOf(buyer).some(g => g.key === good.key)) return TRADE_RULES.demandHolds;
+  let d = TRADE_RULES.demandLacks;
+  if (good.cls === "medicine") {
+    const ds = Math.min(1, diseaseScoreOf(stackLedger(buyer.homePlanetId)) * QC_RULES.foresight + 0.02);
+    const burning = !!pandemicTermsFor(buyer, buyer.homePlanetId);
+    if (ds > 0.05 || burning) d += TRADE_RULES.needMedicine * Math.min(1, ds + (burning ? 0.35 : 0));
+  } else if (good.cls === "fuel" || good.cls === "nuclear") {
+    const pe = planetEnergy(buyer.homePlanetId, buyer);
+    if (pe.gen - pe.demand * QC_RULES.foresight < 0) d += TRADE_RULES.needFuel;
+    if (good.cls === "nuclear" && !hasKeystone(buyer, "nuclear")) d += TRADE_RULES.needNuclear;
+  } else if (good.cls === "material") {
+    if (citycraftOf(buyer).score - (QC_RULES.foresight - 1) * 10 < 25) d += TRADE_RULES.needMaterial;
+  } else if (good.cls === "performance") d += TRADE_RULES.needPerformance;
+  else if (good.cls === "vice") d += TRADE_RULES.needVice;
+  return d;
+}
 /* The price of one good, from one seller to one buyer,
-   computed at the moment of trade and no other time. */
+   computed at the moment of trade and no other time. A
+   seller holding the Quantum Computing keystone prices
+   with foresight (v57): the demand it reads is the greater
+   of today's read and next settlement's projected read, so
+   a need the buyer is about to fall into is priced today. */
 function priceGood(seller, buyer, good) {
   if (!good) return 0;
-  return Math.max(1, Math.round(goodBaseValue(good) * goodRarity(good) * goodDemand(buyer, good)));
+  let demand = goodDemand(buyer, good);
+  if (seller && hasKeystone(seller, "quantum"))
+    demand = Math.max(demand, goodDemandForecast(buyer, good));
+  return Math.max(1, Math.round(goodBaseValue(good) * goodRarity(good) * demand));
 }
 /* The imports a buyer is currently living on. */
 function activeImports(civ) {
@@ -44048,4 +44559,41 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.renderBuildPanel = renderBuildPanel;
   module.exports.openBuildPanel = openBuildPanel;
   module.exports.drawBuildOverlay = drawBuildOverlay;
+}
+
+/* Physics Keystones (v57) exports, appended after the
+   final exports block above because the main block assigns
+   module.exports wholesale. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.ISOTOPES = ISOTOPES;
+  module.exports.isotopeOf = isotopeOf;
+  module.exports.isotopesOfElement = isotopesOfElement;
+  module.exports.isotopeDetail = isotopeDetail;
+  module.exports.stepIsotopeDecay = stepIsotopeDecay;
+  module.exports.FUSION_RULES = FUSION_RULES;
+  module.exports.ANTIMATTER_RULES = ANTIMATTER_RULES;
+  module.exports.QC_RULES = QC_RULES;
+  module.exports.ENTANGLE_RULES = ENTANGLE_RULES;
+  module.exports.TUNNEL_RULES = TUNNEL_RULES;
+  module.exports.FUSION_TIER_INDEX = FUSION_TIER_INDEX;
+  module.exports.fusionNotableFor = fusionNotableFor;
+  module.exports.antimatterNotableFor = antimatterNotableFor;
+  module.exports.quantumNotableFor = quantumNotableFor;
+  module.exports.deviceBestOf = deviceBestOf;
+  module.exports.antimatterArmed = antimatterArmed;
+  module.exports.antimatterArmamentFactor = antimatterArmamentFactor;
+  module.exports.antimatterDeterrenceFactor = antimatterDeterrenceFactor;
+  module.exports.warArmamentFactor = warArmamentFactor;
+  module.exports.warDeterrenceFactor = warDeterrenceFactor;
+  module.exports.antimatterDriveFactor = antimatterDriveFactor;
+  module.exports.antimatterEnduranceFactor = antimatterEnduranceFactor;
+  module.exports.qcResearchFactor = qcResearchFactor;
+  module.exports.goodDemandForecast = goodDemandForecast;
+  module.exports.governorForecastDemand = governorForecastDemand;
+  module.exports.entangledLinked = entangledLinked;
+  module.exports.isoWallThickness = isoWallThickness;
+  module.exports.isoTunnelChance = isoTunnelChance;
+  module.exports.isoExpectedLeak = isoExpectedLeak;
+  module.exports.fieldExciteAt = fieldExciteAt;
+  module.exports.getTunnelFx = () => tunnelFx;
 }
