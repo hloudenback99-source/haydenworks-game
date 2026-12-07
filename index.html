@@ -1338,6 +1338,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <option value="sentience">Sentience and Tech</option>
         <option value="civilizations">Civilizations</option>
         <option value="trade">The Trade Bank</option>
+        <option value="agency">Agency and Politics</option>
         <option value="keystones">Physics Keystones</option>
         <option value="biokeystones">Bio Keystones</option>
         <option value="cosmickeystones">Cosmic Keystones</option>
@@ -1469,6 +1470,13 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <p>Beside the Cov'Tech Bank and the Blueprint Bank, every civilization keeps a Trade Bank, and its goods are born only from sources the banner actually holds: the elements and compounds it catalogued as findings on worlds still under its flag, and the worked goods of the industry it has raised. A good stands as deep as its source stands in the world's own ledger. Lose the source world, and the good leaves the bank, and the loss is written down.</p>
       <p>There is no price list. A good is worth its rarity times the buyer's need, computed at the moment of trade: a sole holder prices at monopoly, while a buyer who already holds the good barely pays, a sick world pays dearly for medicine, an energy-poor world for fuel, a world of low Citycraft for worked materials. When a hauler completes its run to another banner's world, the buyer takes the seller's goods it lacks at that price; the money pays at the seller's next settlement as goods income, its own named line beside the routes. Imports act while they last: medicine holds a world's sickness down, nuclear fuel burns in reactors at a partial effect for a banner without the keystone, a performance compound runs the benches harder, and an imported vice can start a habit in a clean people. Every purchase also rolls diffusion: the buyer may learn the source itself, elements fastest and worked goods slowest, so monopolies decay through trade. And a banner of the Trade Web holding an element may mint its currency on that element's standard, its trust read from the backing's rarity and depth, until a Governor under pressure debases it and inflation takes its cut.</p>
       </div>
+      <div class="manual-section" data-manual="agency" hidden>
+      <h3>Agency and Politics</h3>
+      <p>Civilizations choose, promise, and steal, and every one of those acts is machinery, named and priced. Each banner steers its inquiry with a <b>research focus</b>, set from its card: discovery leans toward the chosen view, its finding classes weighing 1.6 times while the rest weigh 0.6. An unfocused banner's Governor names a focus from its situation: a burning world hunts cures in the Molecular view, a red energy ledger hunts fuel in the Atomic, war hunts the Quantum fire, and a quiet banner leans toward its richest seam.</p>
+      <p>Banners sign <b>treaties</b>, judged by the other banner's Governor on its order, its memory, their trade, and the hour. Under a <b>Nuclear Non-Proliferation</b> treaty the nuclear terms of war between the signatories stand at nothing, and a trust term rises between them instead. A <b>Research Pact</b> lifts both parties' discovery odds by a quarter. A <b>Quarantine Pact</b> seals the pair's worlds to each other's sickness: no haul between them carries a plague across. Any treaty can be broken, and the breaking is remembered, by the wronged party at full weight and by every witness at the witnessed weight.</p>
+      <p>A banner may lay an <b>embargo</b> on a good from its card: legal trade in it stops between the embargoer and its targets, its price in shadow rises to 1.8 times the legal price, and the ban itself feeds the embargoer's own criminality, two points a settlement per embargo standing. <b>Smuggling</b> hulls fly dark, with no wake in their banner's colors, and resolve at the embargoer's border against an interception chance read from the embargoer's security and its patrols. And when a making would diffuse through trade, its holder may <b>license</b> it instead: royalties every settlement at fifteen percent of the price, the monopoly intact, or sell outright and let the diffusion run. The holder's stance is set on its card; otherwise its Governor weighs the monopoly, its order, its patience, the work in the good, and any debt of gratitude.</p>
+      <p><b>Espionage</b> belongs to banners of stage four or better whose best device tag reaches forty: a covert operation lifts a rival's richest unheld finding, marked stolen in the thief's book, and discovery is its own chance with its own memory. <b>Sabotage</b> looses a designed blight on a rival's world under a plain name; untraced it reads as an ordinary invasive, traced it is remembered as sabotage. Underneath all of it stands the <b>memory</b>: cures given, vice sold, treaties broken, sabotage traced, gifts sent, each a named term that diplomacy, trade trust, and war targeting all read. A people whose plague you cured is measurably harder to make war on. The book stands on the civ card, in plain words.</p>
+      </div>
       <div class="manual-section" data-manual="keystones" hidden>
       <h3>Physics Keystones</h3>
       <p>A finding pays a term. A keystone opens a family of making, and a civilization earns one the way it earns findings: at settlement, when the right notable stands seasoned on a world it holds, the discovery roll is offered to the keystone first. Nuclear Energy came first, from uranium, plutonium, or a witnessed decay. The physics keystones stand beside it now.</p>
@@ -1574,7 +1582,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.61.0-unfold1",
+    version: "1.62.0-agency1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1588,6 +1596,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.61.0-unfold1"></script>
+<script src="game.js?v=1.62.0-agency1"></script>
 </body>
 </html>

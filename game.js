@@ -1939,6 +1939,18 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              systemsCreated: 0, starsDestroyed: 0, systemsScouted: 0,
              interstellarTransits: 0, interstellarColonies: 0, interstellarCivs: 0,
              flag_interstellar: 0,
+             // Agency and Politics (v63): treaties signed
+             // and broken, embargoes laid, smuggling runs
+             // flown and caught, licenses signed and
+             // royalty paid in, espionage run and caught,
+             // sabotage released and traced, gifts sent,
+             // and foreign plagues treated by nanite hands.
+             treatiesSigned: 0, treatiesBroken: 0, embargoesSet: 0,
+             smugglingRuns: 0, smugglingCaught: 0,
+             licensesSigned: 0, royaltiesPaid: 0,
+             espionageOps: 0, espionageCaught: 0,
+             sabotageOps: 0, sabotageTraced: 0,
+             giftsSent: 0, foreignCures: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -7148,6 +7160,16 @@ function normalizeCiv(civ) {
   // doctrine in force and no captured hulls.
   if (!("doctrine" in civ)) civ.doctrine = null;
   if (!Array.isArray(civ.capturedHulls)) civ.capturedHulls = [];
+  // Agency and Politics (v63): older records wake
+  // unfocused, unembargoed, unlicensed, unspied, and with
+  // no memory of anyone: the past starts now for them.
+  if (!("researchFocus" in civ)) civ.researchFocus = null;
+  if (!("focusLean" in civ)) civ.focusLean = null;
+  if (typeof civ.licenseStance !== "string") civ.licenseStance = "governor";
+  if (!Array.isArray(civ.embargoes)) civ.embargoes = [];
+  if (!Array.isArray(civ.licenses)) civ.licenses = [];
+  if (!Array.isArray(civ.covertOps)) civ.covertOps = [];
+  if (!civ.memory || typeof civ.memory !== "object") civ.memory = {};
   { const fs = (civ.factory.seq === null || civ.factory.seq === undefined || civ.factory.seq === "") ? NaN : Number(civ.factory.seq);
     civ.factory.seq = isFinite(fs) ? fs : civ.factory.designs.length; }
   num("techBaseline", () => techScoreOf(civ.tech));
@@ -7610,7 +7632,17 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            // doctrine this civ's fleets fight under (null
            // until the Governor adopts one or the player sets
            // one), and the hulls its prize crews have taken.
-           doctrine: null, capturedHulls: [] };
+           doctrine: null, capturedHulls: [],
+           // Agency and Politics (v63): the research focus
+           // steering discovery (null = Any, the Governor
+           // chooses), the embargoes this banner enforces,
+           // the licenses it holds over other banners'
+           // goods, the licensing stance the card sets, its
+           // covert operation record, and its memory of
+           // every other banner, keyed by their civ id:
+           // what they did, good and ill, is remembered.
+           researchFocus: null, focusLean: null, licenseStance: "governor",
+           embargoes: [], licenses: [], covertOps: [], memory: {} };
 }
 function civForHome(planetId) { return civs.find(c => !c.extinct && c.homePlanetId === planetId) || null; }
 function civForPlanet(planetId) {
@@ -7859,8 +7891,16 @@ function routesFor(civ) {
                value: routeValue(civ, nodes[i], nodes[j]), partnerKey: civ.id, foreign: false });
   }
   for (const f of civ.foreign || []) {
+    // Pair trust (v63): a foreign route is worth more
+    // between banners bound by a standing Non-Proliferation
+    // treaty, and more (or less) by what the two peoples
+    // remember of each other. The term is exactly 0 for a
+    // pair with no treaty and no memory, and the route
+    // keeps its shipped value.
+    const partner = civs.find(c => c.id === f.civId) || null;
+    const trust = (typeof pairTrustTerm === "function") ? pairTrustTerm(civ, partner) : 0;
     out.push({ key: "x:" + routeKey(civ.homePlanetId, f.planetId) + ":" + f.civId, a: civ.homePlanetId, b: f.planetId,
-               value: routeValue(civ, civ.homePlanetId, f.planetId), partnerKey: f.civId, foreign: true });
+               value: Math.round(routeValue(civ, civ.homePlanetId, f.planetId) * (1 + trust) * 10) / 10, partnerKey: f.civId, foreign: true });
   }
   return out;
 }
@@ -8140,6 +8180,10 @@ function settleCivRevolution(civ) {
   // always has: no notables matured, no roll; no disease
   // above the line, no step.
   maybeDiscovery(civ);
+  // The Governor's research counsel (v63): an unfocused
+  // banner's Governor names its focus here, from its
+  // situation, and a focused banner keeps its course.
+  if (typeof governorResearchFocus === "function") governorResearchFocus(civ);
   stepPlanetPandemic(civ.homePlanetId, false, true);
   for (const col of civ.colonies) stepPlanetPandemic(col.planetId, false, true);
   // Nanite medicine (v58): a holder of Nanotechnology
@@ -8150,6 +8194,9 @@ function settleCivRevolution(civ) {
   if (hasKeystone(civ, "nanotech")) {
     naniteTreatPandemic(civ, civ.homePlanetId);
     for (const col of civ.colonies) naniteTreatPandemic(civ, col.planetId);
+    // Foreign treatment (v63): the same hands, offered
+    // abroad under the stated rule, and remembered there.
+    if (typeof naniteTreatForeignWorlds === "function") naniteTreatForeignWorlds(civ);
   }
   // Self-repairing hulls (v58): the same settlement mends
   // the holder's wear at the named rate.
@@ -8575,6 +8622,16 @@ function arriveShip(ship) {
     }
     return null;
   }
+  if (ship.mission === "smuggle") {
+    // A smuggling run (v63): the dark hull reaches the
+    // embargoer's world and the run resolves there, on the
+    // embargoer's own security. The hull does not fly home:
+    // a covert run is struck from the board either way.
+    const out = (typeof resolveSmugglingRun === "function") ? resolveSmugglingRun(ship) : null;
+    removeShip(ship);
+    persistDrake();
+    return out ? out.outcome : null;
+  }
   removeShip(ship);
   return null;
 }
@@ -8916,7 +8973,7 @@ function conquestStrengths(civ, targetId, roll) {
   // Banked weapon tech and a player-built warship sharpen a
   // side's strength (v23): each factor is exactly 1 until the
   // bank or the Factory gives it something to read.
-  const atk = securityPop(civ) * orderSecMult(civ) * Math.max(1, civ.warTier) * (0.7 + civ.fortitude / 100) * (0.9 + r * 0.2)
+  let atk = securityPop(civ) * orderSecMult(civ) * Math.max(1, civ.warTier) * (0.7 + civ.fortitude / 100) * (0.9 + r * 0.2)
     * weaponDamageFactor(civ) * factoryWarFactor(civ) * deviceTargetingFactor(civ) * warArmamentFactor(civ);
   let def = 0;
   if (defender) def = securityPop(defender) * orderSecMult(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2)
@@ -8927,6 +8984,24 @@ function conquestStrengths(civ, targetId, roll) {
     // Antimatter (v57) is the tier above: its factors read
     // in the same slots through warArmamentFactor.
     * warArmamentFactor(defender) * warDeterrenceFactor(defender);
+  // Non-proliferation (v63): co-signatories of a standing
+  // Non-Proliferation treaty have forsworn the NUCLEAR
+  // terms between themselves: the nuclear armament and
+  // deterrence factors divide back out to exactly 1 on
+  // both sides of this pairing, and nothing else moves.
+  // Antimatter supersedes nuclear in these slots and is
+  // not a nuclear term: a holder of it keeps its tier.
+  if (defender && typeof nuclearForswornBetween === "function" && nuclearForswornBetween(civ, defender)) {
+    if (!antimatterArmed(civ)) atk /= nuclearArmamentFactor(civ);
+    if (!antimatterArmed(defender)) def /= nuclearArmamentFactor(defender) * nuclearDeterrenceFactor(defender);
+  }
+  // Diplomacy memory (v63): an attacker whose people were
+  // cured, gifted, or honored by the defender hesitates:
+  // its council weighs the debt, and the strength stands
+  // discounted by the named reluctance. No memory, the
+  // factor is exactly 1 and the comparison is the shipped
+  // number.
+  if (defender && typeof memoryAttackFactor === "function") atk *= memoryAttackFactor(civ, defender);
   const recapture = !!(defender && defender.breakaway && !defender.sovereign && defender.parentCivId === civ.id);
   if (recapture) def *= BREAKAWAY_RULES.recaptureDefMult;
   // Defense platforms in orbit (v52) weigh for the defender
@@ -9448,8 +9523,9 @@ function drawDrakeSpace(layout) {
     // A civ-colored trail (v26): a short luminous wake behind
     // the mote, in the civ's ramp glow channel. Presentation
     // only: the previous position rides on the ship record
-    // and is never saved.
-    if (civ && typeof ship._tx === "number" && Math.hypot(pos.x - ship._tx, pos.y - ship._ty) < 60) {
+    // and is never saved. A smuggling hull (v63) flies dark:
+    // no wake in its banner's glow, the whole point of her.
+    if (civ && ship.mission !== "smuggle" && typeof ship._tx === "number" && Math.hypot(pos.x - ship._tx, pos.y - ship._ty) < 60) {
       ctx.strokeStyle = civRampFor(civ).glow; ctx.globalAlpha = 0.45; ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.moveTo(ship._tx, ship._ty); ctx.lineTo(pos.x, pos.y); ctx.stroke();
       ctx.globalAlpha = 1;
@@ -9729,6 +9805,7 @@ function civCardHTML(planetId) {
     (civ.colonies.length ? "<div class='ms'>Colonies: " + civ.colonies.map(c => worldName(c.planetId) + " (" + c.pop + ")").join(", ") + "</div>" : "<div class='ms'>No colonies yet.</div>"));
   h += discHTML("civ-builds", "Blueprints and Citycraft", blueprintCardHTML(civ));
   h += discHTML("civ-trade", "The Trade Bank", tradeBankHTML(civ));
+  h += discHTML("civ-agency", "Agency and Politics", agencyCivHTML(civ));
   const cosmic = cosmicCivHTML(civ);
   if (cosmic) h += discHTML("civ-cosmic", "Cosmic Keystones", cosmic);
   const others = othersCivHTML(civ);
@@ -9831,7 +9908,12 @@ const BADGES = [
   // meeting a people who rose alone. Their server
   // catalog entries ride the Consolidation push.
   { id: "precursor-heir", name: "Precursor Heir", desc: "Excavated a precursor ruin to its deepest yield: the Precursor Frame, a keystone no discovery roll can catalogue and no living process can earn any other way." },
-  { id: "wild-contact", name: "Wild Contact", desc: "Made first contact with a wild-dawned civilization: a people who rose on their own world with no hand to raise them." }
+  { id: "wild-contact", name: "Wild Contact", desc: "Made first contact with a wild-dawned civilization: a people who rose on their own world with no hand to raise them." },
+  // Agency and Politics (v63): one badge earned by an
+  // act of statecraft, not by a holding: the first royalty
+  // a licensing holder actually collects. Its server
+  // catalog entry rides the Consolidation push.
+  { id: "tech-broker", name: "Tech Broker", desc: "Completed a licensing deal as its holder: kept the monopoly, and collected the first royalty another banner paid for the making." }
 ];
 const BADGE_BY_ID = {};
 for (const b of BADGES) BADGE_BY_ID[b.id] = b;
@@ -10028,7 +10110,12 @@ function attemptContact(civ, targetId, roll) {
   const chance = 0.15 + (civ.stage >= 4 ? 0.10 : 0) + (civ.traits.includes("Brokers") ? 0.10 : 0) + FEATURE_RULES.xenoDiplomacyBonus +
     // Entanglement diplomacy (v57): linked instruments answer
     // instantly at any range; the named bonus joins the chance.
-    ((typeof entangledLinked === "function" && entangledLinked(civ)) ? ENTANGLE_RULES.diplomacyBonus : 0);
+    ((typeof entangledLinked === "function" && entangledLinked(civ)) ? ENTANGLE_RULES.diplomacyBonus : 0) +
+    // Diplomacy memory (v63): a people who remember kindness
+    // from the signaler's banner answer reader, and a people
+    // who remember betrayal answer colder. No memory between
+    // the pair, the bonus is exactly 0.
+    ((owner && typeof diplomacyMemoryBonus === "function") ? diplomacyMemoryBonus(civ, owner) : 0);
   const r = roll === undefined ? drakeRng() : roll;
   if (r < chance) {
     // The route opens the way first contact opens it: an entry
@@ -17018,7 +17105,12 @@ function discoveryChance(civ, entry) {
   // settlement the odds multiply by the burst term; in
   // every quiet settlement the term is exactly 1.
   const burstFactor = (typeof chrononBurstActive === "function" && chrononBurstActive(civ)) ? CHRONON_RULES.burstFactor : 1;
-  return Math.min(DISCOVERY_RULES.cap, base * countFactor * qcResearchFactor(civ) * burstFactor);
+  // Research pacts (v63): a standing pact with any living
+  // banner multiplies the odds by the pact term; no pact,
+  // the term is exactly 1 and the chance is the shipped
+  // number.
+  const pactFactor = (typeof researchPactFactor === "function") ? researchPactFactor(civ) : 1;
+  return Math.min(DISCOVERY_RULES.cap, base * countFactor * qcResearchFactor(civ) * burstFactor * pactFactor);
 }
 function catalogueNotable(civ, planetId, kindPlural, id) {
   if (!civ || civ.extinct) return null;
@@ -17121,7 +17213,12 @@ function maybeDiscovery(civ) {
   if (!cands.length) return null;
   // The richest standing notable is the one a civilization
   // notices first. One catalogue per settlement, ever.
-  cands.sort((a, b) => (b.entry.count || 0) - (a.entry.count || 0));
+  // Research focus (v63): the pick is weighed by the
+  // civ's focus, a named multiplier on the focused view's
+  // classes and a named discount on the rest. Unfocused,
+  // every weight is exactly 1 and the richest still wins,
+  // the shipped order untouched.
+  cands.sort((a, b) => discoveryPickScore(civ, b) - discoveryPickScore(civ, a));
   const pick = cands[0];
   if (drakeRng() >= discoveryChance(civ, pick.entry)) return null;
   return catalogueNotable(civ, pick.planetId, pick.kind, pick.id);
@@ -17317,6 +17414,15 @@ function stepPlanetPandemic(planetId, force, viaSettlement) {
    end, no roll is drawn. */
 function pandemicSpreadCheck(ship) {
   if (!ship) return false;
+  // Quarantine pacts (v63): two banners bound by a standing
+  // Quarantine Pact honor each other's sealed worlds: no
+  // haul between their worlds carries the sickness across,
+  // and no roll is drawn. The Crisis systems to come read
+  // the same pact through quarantinePactBetween.
+  if (typeof quarantinePactBetween === "function") {
+    const ha = civForPlanet(ship.fromId), hb = civForPlanet(ship.toId);
+    if (ha && hb && ha !== hb && quarantinePactBetween(ha.id, hb.id)) return false;
+  }
   const aP = pandemicOf(ship.fromId), bP = pandemicOf(ship.toId);
   if (!aP && !bP) return false;
   if (aP && bP) return false;
@@ -21382,7 +21488,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.61.0-unfold1",
+    version: "1.62.0-agency1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -22720,6 +22826,17 @@ function rawServerCounters() {
     systemsScouted: life.systemsScouted, interstellarTransits: life.interstellarTransits,
     interstellarColonies: life.interstellarColonies, interstellarCivs: life.interstellarCivs,
     flag_interstellar: life.flag_interstellar,
+    // Agency and Politics v63 counters (additive keys,
+    // same whitelist pattern; the server catalog entry
+    // for the Tech Broker badge rides the Consolidation
+    // push, like the Trade Bank's badges did)
+    treatiesSigned: life.treatiesSigned, treatiesBroken: life.treatiesBroken,
+    embargoesSet: life.embargoesSet, smugglingRuns: life.smugglingRuns,
+    smugglingCaught: life.smugglingCaught, licensesSigned: life.licensesSigned,
+    royaltiesPaid: life.royaltiesPaid, espionageOps: life.espionageOps,
+    espionageCaught: life.espionageCaught, sabotageOps: life.sabotageOps,
+    sabotageTraced: life.sabotageTraced, giftsSent: life.giftsSent,
+    foreignCures: life.foreignCures,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -25232,6 +25349,26 @@ document.addEventListener("change", e => {
     if (r && !r.ok) showToast(r.reason);
     if (typeof renderPlanetInfo === "function") renderPlanetInfo();
   }
+  /* Agency and Politics (v63): the civ card's dropdowns, on
+     the same delegation. The focus and the licensing stance
+     act at once; the treaty and embargo dropdowns only stage
+     a selection their buttons then spend. */
+  if (t.dataset.focusCiv) {
+    const civ = civs.find(c => c.id === t.dataset.focusCiv);
+    if (civ) {
+      const r = setResearchFocus(civ, t.value || null);
+      if (r && !r.ok) showToast(r.reason);
+      if (typeof renderDrakePanel === "function") renderDrakePanel();
+    }
+  }
+  if (t.dataset.licenseStance) {
+    const civ = civs.find(c => c.id === t.dataset.licenseStance);
+    if (civ && ["governor", "license", "sell"].includes(t.value)) { civ.licenseStance = t.value; persistCivs(); }
+  }
+  if (t.dataset.treatyPartner) agencySelFor(t.dataset.treatyPartner).partner = t.value;
+  if (t.dataset.treatyKind) agencySelFor(t.dataset.treatyKind).kind = t.value;
+  if (t.dataset.embargoGood) { agencySelFor(t.dataset.embargoGood).good = t.value; if (typeof renderDrakePanel === "function") renderDrakePanel(); }
+  if (t.dataset.embargoTarget) { agencySelFor(t.dataset.embargoTarget).target = t.value || null; if (typeof renderDrakePanel === "function") renderDrakePanel(); }
 });
 /* The Others (v60): the Excavate action on the planet
    card, wired by delegation on the same pattern. A
@@ -34268,6 +34405,8 @@ function discCivs() {
     }
     return { id: c.id, name: c.name, stage: c.stage, stageName: DRAKE_STAGE_NAMES[c.stage],
       traits: c.traits.slice(), order: c.order || null, extinct: !!c.extinct,
+      focus: (typeof focusLabel === "function") ? focusLabel(c.researchFocus) : (c.researchFocus || "Any"),
+      treaties: (typeof treatiesFor === "function") ? treatiesFor(c.id).filter(t => !t.broken).length : 0,
       population: totalPop(c), resources: Math.round(c.resources * 100),
       compliance: Math.round(c.compliance), fortitude: Math.round(c.fortitude),
       techLevel: (techOf(c) || {}).level || 0, techScore: techScoreOf(techOf(c)), perTag,
@@ -34333,7 +34472,9 @@ function discCivDetail(r) {
     statPair("Traits", r.traits.join(", ")) + statPair("Population", r.population) +
     statPair("Resources", r.resources + "%") + statPair("Compliance", r.compliance) +
     statPair("Fortitude", r.fortitude) + statPair("Tech level", r.techLevel) +
-    statPair("Tech score", r.techScore) + statPair("Badges", r.badges.join(", ") || "none") +
+    statPair("Tech score", r.techScore) + statPair("Research focus", r.focus || "Any") +
+    statPair("Standing treaties", r.treaties || 0) +
+    statPair("Badges", r.badges.join(", ") || "none") +
     statPair("Designs", r.designs.concat(r.factoryDesigns).join(", ") || "none") +
     statPair("Worlds held", r.worlds.join(", ")) +
     statPair("Wars and relations", r.wars.join("; ") || "none recorded") + "</div>" +
@@ -39879,6 +40020,11 @@ function stepCriminality(civ) {
     const volume = routes.filter(r => r.a === pid || r.b === pid).reduce((s, r) => s + r.value, 0);
     growth += volume * CRIM_RULES.tradeFeed;
     if (viceActive) growth += VALENCE_RULES.crimGrowth;
+    // Embargoes feed the underworld (v63): every embargo
+    // this banner enforces teaches its own worlds that the
+    // banned goods move in shadow, by the named term, read
+    // through the same factored helper the civ card prints.
+    if (typeof embargoCrimGrowth === "function") growth += embargoCrimGrowth(civ);
     growth *= 1 + (planet.hosting || 0) / 20;   // the contagion: hosted pirates teach the trade
     if (growth > 0) planet.crim = Math.min(100, planet.crim + growth);
     else planet.crim = Math.max(0, planet.crim - CRIM_RULES.decay);
@@ -43057,7 +43203,8 @@ const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:b
   "civ:first-contact", "civ:victory", "civ:defeat", "civ:milestone", "civ:prestige",
   "star:solar-flare", "star:deep-freeze", "dyson:settle", "dyson:complete",
   "build:place", "build:finalize", "build:collapse",
-  "trade:sale", "trade:mint"];
+  "trade:sale", "trade:mint",
+  "agency:treaty", "agency:embargo", "agency:license", "agency:espionage", "agency:sabotage", "agency:smuggle", "agency:gift"];
 const SOUND_REGISTRY = {};
 (function buildSoundRegistry() {
   const R = (recipe) => ({ recipe }), S = (song) => ({ song }), SIL = (reason) => ({ silent: reason });
@@ -43106,7 +43253,17 @@ const SOUND_REGISTRY = {};
     "build:place": R("tool-apply"), "build:finalize": R("tech-bank"), "build:collapse": R("fracture"),
     // The Trade Bank (v56): a completed sale rings the
     // banking chime; a minting rings the milestone bell.
-    "trade:sale": R("tech-bank"), "trade:mint": R("milestone")
+    "trade:sale": R("tech-bank"), "trade:mint": R("milestone"),
+    // Agency and Politics (v63): a treaty seals with the
+    // milestone bell; an embargo lands on the banking
+    // chime's darker side, the deny; a license rings the
+    // bank; espionage whispers on the sonar ping; sabotage
+    // speciates in the dark; a smuggling run borrows the
+    // robbery's hush; a gift goes out with the proposal's
+    // open hand.
+    "agency:treaty": R("milestone"), "agency:embargo": R("deny"), "agency:license": R("tech-bank"),
+    "agency:espionage": R("sonar"), "agency:sabotage": R("speciation"), "agency:smuggle": R("robbery"),
+    "agency:gift": R("proposal")
   };
   for (const k of SOUND_EXTRA_TYPES) SOUND_REGISTRY[k] = extra[k];
   for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "menu"]) SOUND_REGISTRY["bed:" + v] = { bed: v };
@@ -44703,7 +44860,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.61.0-unfold1",
+    version: "1.62.0-agency1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -44716,7 +44873,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.61.0-unfold1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.62.0-agency1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -47413,6 +47570,15 @@ function maybeDiffuse(buyer, seller, good) {
   if (!buyer || !good) return false;
   const chance = TRADE_RULES.diffusionByComplexity[good.complexity] || 0.02;
   if (drakeRng() >= chance) return false;
+  // Licensing (v63): at the very moment the making would
+  // cross, the holder may keep it and license it instead:
+  // the buyer pays royalties per settlement and the
+  // monopoly survives. The decision is the holder's, by
+  // its stance and its Governor's named factors; where it
+  // does not reach the line, the sale proceeds outright
+  // and diffusion runs exactly as it always has.
+  if (seller && typeof licenseDecision === "function" && licenseDecision(seller, buyer, good) === "license")
+    return signLicense(seller, buyer, good);
   if (good.kind === "product") {
     const tb = tradeBankOf(buyer);
     if (tb.learnedProducts[good.key]) return false;
@@ -47458,6 +47624,10 @@ function completeGoodsHaul(ship, seller) {
   let total = 0;
   for (const g of sellerGoods) {
     if (buyerKeys.has(g.key)) continue;
+    // Embargoes (v63): a good under embargo between these
+    // two banners does not move on a legal haul, from
+    // either side's ban. It moves in shadow or not at all.
+    if (typeof embargoBlocks === "function" && embargoBlocks(seller, buyer, g)) continue;
     const price = priceGood(seller, buyer, g);
     sold.push({ good: g, price });
     total += price;
@@ -47473,6 +47643,16 @@ function completeGoodsHaul(ship, seller) {
   for (const s of sold) {
     addImport(buyer, s.good, seller);
     maybeDiffuse(buyer, seller, s.good);
+    // Diplomacy memory (v63): the buyer remembers who fed
+    // its hunger, and remembers medicine that arrived
+    // while its own world burned. The lines are written
+    // in the buyer's book, against the seller's name.
+    if (typeof recordMemory === "function") {
+      if (s.good.cls === "vice")
+        recordMemory(buyer, seller, "viceSold", seller.name + " sold us the bright hunger: " + s.good.name + ".");
+      if (s.good.cls === "medicine" && pandemicTermsFor(buyer, buyer.homePlanetId))
+        recordMemory(buyer, seller, "cured", seller.name + " sent medicine while our world burned: " + s.good.name + ".");
+    }
   }
   ship.cargoPips = sold.length; ship.cargoFade = 1;
   soundEvent("trade:sale", {});
@@ -47486,8 +47666,14 @@ function completeGoodsHaul(ship, seller) {
    and remembered as the last settlement's figure. */
 function bankGoodsIncome(civ) {
   const tb = tradeBankOf(civ);
-  const amt = tb.pendingIncome || 0;
+  // Licensing royalties (v63): the licenses this banner
+  // holds over other banners' goods pay here, inside the
+  // same settlement line as the haul money, with their
+  // own subtotal kept on the bank for the card to print.
+  const royalties = (typeof settleLicenseRoyalties === "function") ? settleLicenseRoyalties(civ) : 0;
+  const amt = (tb.pendingIncome || 0) + royalties;
   tb.lastGoodsIncome = amt;
+  tb.lastRoyaltyIncome = royalties;
   tb.pendingIncome = 0;
   return amt;
 }
@@ -47644,6 +47830,940 @@ function tradeBankHTML(civ) {
         ", inflation -" + Math.round(terms.inflation * 100) + "% on its trade" : "") + ".</div>";
   }
   return h;
+}
+
+/* ================================================================
+   AGENCY AND POLITICS (v63)
+   What civilizations choose, promise, and steal. Six parts:
+   research focus, treaties, embargoes and the black market,
+   licensing against diffusion, espionage and sabotage, and
+   the diplomacy memory every one of them writes into. The
+   hooks into the older machinery are small and named: the
+   discovery weighting reads the focus, the war factors read
+   the non-proliferation treaty and the memory, the spread
+   check reads the quarantine pact, the crime machinery
+   reads the embargo count, the trade routes read the pair
+   trust, and the diffusion moment reads the license.
+   ================================================================ */
+
+/* ----- Part 1. Research focus -----
+   The views a banner can lean its inquiry toward, by the
+   names the card prints. A focus weighs the discovery
+   candidates: the classes of the chosen view count
+   FOCUS_RULES.matchMult times, every other class counts
+   FOCUS_RULES.offMult times, and an unfocused banner weighs
+   every class at exactly 1, the shipped weighting. */
+const FOCUS_VIEWS = [
+  { id: "quantum", name: "Quantum" }, { id: "particle", name: "Atomic" },
+  { id: "molecular", name: "Molecular" }, { id: "cellular", name: "Cellular" },
+  { id: "macro", name: "Regional" }, { id: "planetary", name: "Planetary" }
+];
+const FOCUS_RULES = { matchMult: 1.6, offMult: 0.6 };
+function focusLabel(f) {
+  const v = FOCUS_VIEWS.find(x => x.id === f);
+  return v ? v.name : "Any";
+}
+/* Which view's classes a finding belongs to: elements and
+   isotopes are the Atomic view's matter, compounds the
+   Molecular, living strains the Cellular; among phenomena,
+   the quantum processes and the hidden worlds are the
+   Quantum view's, the weather of a region is the Regional
+   view's, and the sky's great witnesses (flares, anomalies,
+   comets, ice ages) are the Planetary view's. The kind
+   arrives in two vocabularies and both are read: findings
+   speak singular (element, phenomenon), the census books
+   discoveryCandidates reads speak plural (elements,
+   phenomena). */
+function findingViewClass(kind, id) {
+  if (kind === "element" || kind === "elements" || kind === "isotope" || kind === "isotopes") return "particle";
+  if (kind === "compound" || kind === "compounds") return "molecular";
+  if (kind === "strain" || kind === "strains") return "cellular";
+  if (kind === "phenomenon" || kind === "phenomena") {
+    if (typeof id === "string" && id.indexOf("hidden-") === 0) return "quantum";
+    if (QP_DEFS.some(q => q.id === id)) return "quantum";
+    if (PHENOMENA.some(p => p.id === id)) return "macro";
+    return "planetary";
+  }
+  return null;
+}
+function focusWeightFor(civ, kind, id) {
+  if (!civ || !civ.researchFocus) return 1;
+  const cls = findingViewClass(kind, id);
+  if (!cls) return 1;
+  return cls === civ.researchFocus ? FOCUS_RULES.matchMult : FOCUS_RULES.offMult;
+}
+/* The score maybeDiscovery sorts by: the seam's richness
+   under the banner's focus. Unfocused, this is the raw
+   count, exactly the shipped ordering. */
+function discoveryPickScore(civ, cand) {
+  return (cand.entry.count || 0) * focusWeightFor(civ, cand.kind, cand.id);
+}
+function setResearchFocus(civ, focus) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner to counsel." };
+  if (focus !== null && focus !== undefined && focus !== "" && !FOCUS_VIEWS.some(v => v.id === focus))
+    return { ok: false, reason: "No such view of inquiry." };
+  civ.researchFocus = focus || null;
+  civ.focusLean = null;
+  persistCivs();
+  return { ok: true, focus: civ.researchFocus };
+}
+/* The Governor's rule, stated once and read by the
+   settlement: a banner with no chosen focus takes one from
+   its situation, in this order. A plague burning on a held
+   world, or a home medium already sick past the line,
+   sends it hunting the Molecular view for cure compounds.
+   An energy balance in the red sends it to the Atomic view
+   for fuel. War tier two or a tension past fifty sends it
+   to the Quantum view, where the pair-born fire waits.
+   Otherwise it leans toward the view of its richest
+   standing seam. Two disciplines govern the naming. The
+   counsel begins only once the banner has catalogued its
+   first finding: before that there is no inquiry to aim,
+   and the first finding is always the richest seam, the
+   primal act no counsel precedes. And a council does not
+   re-aim a people's whole inquiry on a single season's
+   pressure, so the same counsel must hold at two
+   settlements running before the focus is named; the
+   first season is recorded as the banner's lean. A banner
+   already focused keeps its course; the player may steer
+   it from the card at any time, and steering clears the
+   lean. */
+function governorResearchFocus(civ) {
+  if (!civ || civ.extinct || civ.researchFocus) return civ ? civ.researchFocus : null;
+  if (!civ.findings || !civ.findings.length) { civ.focusLean = null; return null; }
+  let pick = null;
+  const burning = !!pandemicTermsFor(civ, civ.homePlanetId);
+  const sick = diseaseScoreOf(stackLedger(civ.homePlanetId)) > 0.3;
+  if (burning || sick) pick = "molecular";
+  else if (civ.lastEnergy && civ.lastEnergy.balance < 0) pick = "particle";
+  else if ((civ.warTier || 0) >= 2 || (civ.tension || 0) >= 50) pick = "quantum";
+  else {
+    const cands = discoveryCandidates(civ);
+    if (cands.length) {
+      const best = cands.slice().sort((a, b) => (b.entry.count || 0) - (a.entry.count || 0))[0];
+      pick = findingViewClass(best.kind, best.id);
+    }
+  }
+  if (!pick) { civ.focusLean = null; return null; }
+  if (civ.focusLean === pick) {
+    civ.researchFocus = pick;
+    civ.focusLean = null;
+    persistCivs();
+  } else civ.focusLean = pick;
+  return pick;
+}
+
+/* ----- Part 6 (first, because everything reads it). Diplomacy memory -----
+   A per-pair book: civ.memory[otherId] holds the named
+   counts and the plain-words lines. The terms are derived,
+   never stored: trust feeds diplomacy and trade, reluctance
+   feeds war. A people who were cured remember it in both
+   currencies; a treaty-breaker pays with everyone who
+   witnessed the breaking, not only the wronged party. */
+const MEMORY_RULES = {
+  curedTrust: 0.06, giftTrust: 0.03, tributeTrust: 0.03, viceTrust: -0.03,
+  brokenTrust: -0.15, witnessedTrust: -0.08, sabotageTrust: -0.12, espionageTrust: -0.08,
+  curedReluctance: 0.22, giftReluctance: 0.04, sabotageReluctance: -0.05,
+  diplomacyPerTrust: 0.5, trustCap: 0.3, reluctanceCap: 0.6
+};
+function memoryOf(civ, otherId) {
+  if (!civ || !otherId) return null;
+  if (!civ.memory || typeof civ.memory !== "object" || Array.isArray(civ.memory)) civ.memory = {};
+  if (!civ.memory[otherId])
+    civ.memory[otherId] = { cured: 0, viceSold: 0, broken: 0, brokenWitnessed: 0, sabotage: 0, espionage: 0, gifts: 0, tribute: 0, lines: [] };
+  return civ.memory[otherId];
+}
+function recordMemory(civ, other, field, line) {
+  if (!civ || !other || civ === other || civ.extinct) return null;
+  const m = memoryOf(civ, other.id);
+  if (!m) return null;
+  if (field && typeof m[field] === "number") m[field]++;
+  if (line) {
+    if (!Array.isArray(m.lines)) m.lines = [];
+    m.lines.push({ rev: currentRev(civ.homePlanetId), text: line });
+    if (m.lines.length > 8) m.lines.splice(0, m.lines.length - 8);
+  }
+  persistCivs();
+  return m;
+}
+/* What the viewer remembers of the other, as two numbers:
+   trust (signed, capped) and reluctance (how much the
+   viewer's council hesitates to make war on the other).
+   Empty memory returns exact zeros, and every reader built
+   on it returns the shipped number. */
+function memoryTerms(viewer, other) {
+  const out = { trust: 0, reluctance: 0 };
+  if (!viewer || !other || viewer === other) return out;
+  const m = (viewer.memory && typeof viewer.memory === "object") ? viewer.memory[other.id] : null;
+  if (!m) return out;
+  out.trust = Math.max(-MEMORY_RULES.trustCap, Math.min(MEMORY_RULES.trustCap,
+    MEMORY_RULES.curedTrust * (m.cured || 0) + MEMORY_RULES.giftTrust * (m.gifts || 0) +
+    MEMORY_RULES.tributeTrust * (m.tribute || 0) + MEMORY_RULES.viceTrust * (m.viceSold || 0) +
+    MEMORY_RULES.brokenTrust * (m.broken || 0) + MEMORY_RULES.witnessedTrust * (m.brokenWitnessed || 0) +
+    MEMORY_RULES.sabotageTrust * (m.sabotage || 0) + MEMORY_RULES.espionageTrust * (m.espionage || 0)));
+  out.reluctance = Math.max(0, Math.min(MEMORY_RULES.reluctanceCap,
+    MEMORY_RULES.curedReluctance * (m.cured || 0) + MEMORY_RULES.giftReluctance * (m.gifts || 0) +
+    MEMORY_RULES.sabotageReluctance * (m.sabotage || 0)));
+  return out;
+}
+/* The war read: the attacker's strength stands multiplied
+   by one minus its reluctance toward the defender. */
+function memoryAttackFactor(attacker, defender) {
+  return 1 - memoryTerms(attacker, defender).reluctance;
+}
+/* The diplomacy read: the answering people's trust in the
+   signaler, at the named rate, joins the contact chance. */
+function diplomacyMemoryBonus(signaler, answerer) {
+  return memoryTerms(answerer, signaler).trust * MEMORY_RULES.diplomacyPerTrust;
+}
+/* The trade read between a pair: the non-proliferation
+   trust term plus the average of the two directions of
+   memory trust, clamped so a route's worth moves by at
+   most the named band. */
+function pairTrustTerm(a, b) {
+  if (!a || !b || a === b) return 0;
+  let t = 0;
+  if (treatyBetween(a.id, b.id, "nonproliferation")) t += TREATY_RULES.nonprolifTrust;
+  t += (memoryTerms(a, b).trust + memoryTerms(b, a).trust) / 2;
+  return Math.max(-0.3, Math.min(0.35, t));
+}
+/* Gifts: stored energy, freely given, remembered. */
+const GIFT_RULES = { energyCost: 20, complianceGain: 2 };
+function sendGift(giver, receiver) {
+  if (!giver || giver.extinct) return { ok: false, reason: "No living banner to give." };
+  if (!receiver || receiver.extinct || receiver === giver) return { ok: false, reason: "No other living banner to receive." };
+  if ((giver.energyStored || 0) < GIFT_RULES.energyCost)
+    return { ok: false, reason: giver.name + " has not " + GIFT_RULES.energyCost + " in stored energy to give." };
+  giver.energyStored -= GIFT_RULES.energyCost;
+  receiver.compliance = drakeClamp100((receiver.compliance || 0) + GIFT_RULES.complianceGain);
+  life.giftsSent++;
+  recordMemory(receiver, giver, "gifts", giver.name + " sent gifts: " + GIFT_RULES.energyCost + " in stored energy, freely given.");
+  soundEvent("agency:gift");
+  drakeEvent(giver.name + " sends gifts to " + receiver.name + ": " + GIFT_RULES.energyCost + " in stored energy, freely given, and remembered.", false);
+  persistCivs();
+  return { ok: true };
+}
+
+/* ----- Part 2. Treaties -----
+   Records stand in their own store beside the civs: the
+   parties, the kind, the revolution of the signing, and
+   the broken state. A treaty is proposed by one banner and
+   judged by the other's Governor on named factors; it is
+   broken by either party, and the breaking is remembered
+   by the wronged party at full weight and by every witness
+   in contact with the breaker at the witnessed weight. */
+const TREATY_KINDS = {
+  nonproliferation: { name: "Nuclear Non-Proliferation", terms: "Both banners forswear the nuclear terms of war between themselves; a trade trust term rises between them instead." },
+  research: { name: "Research Pact", terms: "Both banners share the labor of inquiry: each party's discovery odds carry the pact factor while the pact stands." },
+  quarantine: { name: "Quarantine Pact", terms: "Both banners honor each other's sealed worlds: no haul between their worlds carries sickness across." }
+};
+const TREATY_RULES = { acceptLine: 2, nonprolifTrust: 0.10, researchPactFactor: 1.25 };
+const TREATIES_KEY = "hwgame_treaties_v1";
+let treaties = [];
+let treatySeq = 0;
+let treatiesLoaded = false;
+function persistTreaties() {
+  try { localStorage.setItem(TREATIES_KEY, JSON.stringify({ treaties, seq: treatySeq })); } catch (e) {}
+}
+function ensureTreaties() {
+  if (treatiesLoaded) return;
+  treatiesLoaded = true;
+  try {
+    const raw = localStorage.getItem(TREATIES_KEY);
+    if (raw) {
+      const s = JSON.parse(raw);
+      if (s && Array.isArray(s.treaties)) { treaties = s.treaties; treatySeq = s.seq || treaties.length; }
+    }
+  } catch (e) {}
+}
+function resetTreatiesForTest() { treaties = []; treatySeq = 0; treatiesLoaded = true; }
+function treatiesFor(civId) {
+  ensureTreaties();
+  return treaties.filter(t => t.aId === civId || t.bId === civId);
+}
+function treatyBetween(aId, bId, kind) {
+  ensureTreaties();
+  return treaties.find(t => !t.broken && t.kind === kind &&
+    ((t.aId === aId && t.bId === bId) || (t.aId === bId && t.bId === aId))) || null;
+}
+function treatyPartnerId(t, civId) { return t.aId === civId ? t.bId : t.aId; }
+/* The other banner's Governor judges a proposal on named
+   factors: its order (a Guide signs reader, a Govern
+   harder), what it remembers of the proposer (its trust,
+   at ten to the point), whether the two banners already
+   trade, the heat of the hour, and the kind itself: a
+   nuclear banner parts with its fire hardest, a learned
+   banner signs a research pact reader, and a banner whose
+   world burns signs a quarantine pact fastest of all. */
+function treatyEvaluation(proposer, other, kind) {
+  const f = { base: 1, order: 0, memory: 0, trade: 0, war: 0, kind: 0 };
+  if (other.order === "guide") f.order = 1;
+  else if (other.order === "govern") f.order = -1;
+  f.memory = Math.round(memoryTerms(other, proposer).trust * 10);
+  const linked = (proposer.foreign || []).some(x => x.civId === other.id) ||
+                 (other.foreign || []).some(x => x.civId === proposer.id);
+  if (linked) f.trade = 1;
+  if ((other.tension || 0) >= 50 || (proposer.tension || 0) >= 50) f.war = -2;
+  if (kind === "nonproliferation" && nuclearArmed(other)) f.kind = -1;
+  if (kind === "research" && (other.stage || 1) >= 4) f.kind = 1;
+  if (kind === "quarantine" && pandemicTermsFor(other, other.homePlanetId)) f.kind = 2;
+  const score = f.base + f.order + f.memory + f.trade + f.war + f.kind;
+  return { score, factors: f, accept: score >= TREATY_RULES.acceptLine };
+}
+function proposeTreaty(proposer, other, kind) {
+  if (!proposer || proposer.extinct) return { ok: false, reason: "No living banner to propose." };
+  if (!other || other.extinct || other === proposer) return { ok: false, reason: "No other living banner to propose to." };
+  if (!TREATY_KINDS[kind]) return { ok: false, reason: "No such treaty." };
+  const linked = (proposer.foreign || []).some(x => x.civId === other.id) ||
+                 (other.foreign || []).some(x => x.civId === proposer.id);
+  if (!linked) return { ok: false, reason: "No contact stands between " + proposer.name + " and " + other.name + ": treaties are signed between banners who have met." };
+  if (treatyBetween(proposer.id, other.id, kind))
+    return { ok: false, reason: "A " + TREATY_KINDS[kind].name + " already stands between these banners." };
+  const ev = treatyEvaluation(proposer, other, kind);
+  if (!ev.accept)
+    return { ok: false, reason: other.name + " refuses the " + TREATY_KINDS[kind].name + ": its Governor's counsel weighs " + ev.score + " against the line of " + TREATY_RULES.acceptLine + ".", evaluation: ev };
+  const t = { id: "treaty" + (++treatySeq), aId: proposer.id, bId: other.id, kind,
+    signedRev: currentRev(proposer.homePlanetId), signedSettle: proposer.settleCount,
+    broken: false, brokenBy: null, brokenRev: 0 };
+  treaties.push(t);
+  life.treatiesSigned++;
+  soundEvent("agency:treaty");
+  drakeEvent(proposer.name + " and " + other.name + " sign the " + TREATY_KINDS[kind].name + ". " + TREATY_KINDS[kind].terms, true);
+  persistTreaties();
+  persistCivs();
+  return { ok: true, treaty: t, evaluation: ev };
+}
+function breakTreaty(civ, treatyId) {
+  ensureTreaties();
+  const t = treaties.find(x => x.id === treatyId && !x.broken && (x.aId === civ.id || x.bId === civ.id));
+  if (!t) return { ok: false, reason: "No standing treaty of yours by that name." };
+  t.broken = true;
+  t.brokenBy = civ.id;
+  t.brokenRev = currentRev(civ.homePlanetId);
+  life.treatiesBroken++;
+  const partner = civs.find(c => c.id === treatyPartnerId(t, civ.id)) || null;
+  if (partner)
+    recordMemory(partner, civ, "broken", civ.name + " broke the " + TREATY_KINDS[t.kind].name + " we signed with them.");
+  for (const w of civs) {
+    if (!w || w.extinct || w === civ || w === partner) continue;
+    if ((w.foreign || []).some(f => f.civId === civ.id))
+      recordMemory(w, civ, "brokenWitnessed", "We witnessed " + civ.name + " break the " + TREATY_KINDS[t.kind].name + " it signed with " + (partner ? partner.name : "another banner") + ".");
+  }
+  soundEvent("agency:treaty");
+  drakeEvent(civ.name + " breaks the " + TREATY_KINDS[t.kind].name + (partner ? " it signed with " + partner.name : "") + ". The breaking is remembered, by the wronged and by every witness.", true);
+  persistTreaties();
+  persistCivs();
+  return { ok: true, treaty: t };
+}
+/* The war read: co-signatories of a standing
+   Non-Proliferation treaty have forsworn the nuclear terms
+   between themselves, and conquestStrengths divides them
+   back out for exactly that pairing. */
+function nuclearForswornBetween(a, b) {
+  return !!(a && b && a !== b && treatyBetween(a.id, b.id, "nonproliferation"));
+}
+/* The spread read: the quarantine pact the pandemic check
+   honors, named so the Crisis systems to come read the
+   same term. */
+function quarantinePactBetween(aId, bId) {
+  return !!treatyBetween(aId, bId, "quarantine");
+}
+/* The discovery read: a banner holding any standing
+   Research Pact with a living partner carries the pact
+   factor on its discovery odds. */
+function researchPactFactor(civ) {
+  if (!civ || civ.extinct) return 1;
+  ensureTreaties();
+  const live = treaties.some(t => !t.broken && t.kind === "research" &&
+    (t.aId === civ.id || t.bId === civ.id) &&
+    civs.some(c => c.id === treatyPartnerId(t, civ.id) && !c.extinct));
+  return live ? TREATY_RULES.researchPactFactor : 1;
+}
+
+/* ----- Part 3. Embargoes and the black market -----
+   An embargo record stands on the embargoing banner: the
+   good, and the target (one banner, or every foreign
+   banner). Legal hauls between the embargoer and a target
+   skip the good from either side's ban. In shadow the good
+   still moves: at the black price, the legal price times
+   EMBARGO_RULES.blackFactor, and at an interception risk
+   read off the embargoer's own security. Every standing
+   embargo also teaches the embargoer's own worlds that
+   banned goods move in shadow: its criminality grows by
+   EMBARGO_RULES.crimPerEmbargo per settlement, read by the
+   shipped crime machinery. */
+const EMBARGO_RULES = { blackFactor: 1.8, crimPerEmbargo: 2.0, interceptBase: 0.15, interceptSecurity: 0.5, patrolBonus: 0.25 };
+function embargoesOf(civ) { return (civ && Array.isArray(civ.embargoes)) ? civ.embargoes : []; }
+function goodByKey(key) {
+  for (const c of civs) {
+    if (!c || c.extinct) continue;
+    const g = tradeGoodsOf(c).find(x => x.key === key);
+    if (g) return g;
+  }
+  return null;
+}
+function setEmbargo(civ, goodKey, targetId) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner to embargo." };
+  const good = goodByKey(goodKey);
+  if (!good) return { ok: false, reason: "No such good in any banner's bank." };
+  let target = null;
+  if (targetId) {
+    target = civs.find(c => c.id === targetId) || null;
+    if (!target || target.extinct || target === civ) return { ok: false, reason: "No other living banner to target." };
+  }
+  if (embargoesOf(civ).some(e => e.goodKey === goodKey && (e.targetId || null) === (targetId || null)))
+    return { ok: false, reason: civ.name + " already embargoes " + good.name + (target ? " against " + target.name : " against every banner") + "." };
+  if (!Array.isArray(civ.embargoes)) civ.embargoes = [];
+  civ.embargoes.push({ goodKey, goodName: good.name, targetId: targetId || null, sinceSettle: civ.settleCount, sinceRev: currentRev(civ.homePlanetId) });
+  life.embargoesSet++;
+  soundEvent("agency:embargo");
+  drakeEvent(civ.name + " lays an embargo on " + good.name + (target ? " against " + target.name : " against every foreign banner") + ": legal trade in it stops, and its price in shadow rises to " + EMBARGO_RULES.blackFactor + " times the legal price.", true);
+  persistCivs();
+  return { ok: true, good };
+}
+function liftEmbargo(civ, goodKey, targetId) {
+  if (!civ || !Array.isArray(civ.embargoes)) return { ok: false, reason: "No embargoes stand." };
+  const before = civ.embargoes.length;
+  civ.embargoes = civ.embargoes.filter(e => !(e.goodKey === goodKey && (e.targetId || null) === (targetId || null)));
+  if (civ.embargoes.length === before) return { ok: false, reason: "No such embargo stands." };
+  drakeEvent(civ.name + " lifts its embargo on " + goodKey + ": legal trade in it flows again.", false);
+  persistCivs();
+  return { ok: true };
+}
+/* The legal read, from either side: a haul between two
+   banners skips a good either of them embargoes against
+   the other (or against all). */
+function embargoBlocks(seller, buyer, good) {
+  if (!seller || !buyer || !good || seller === buyer) return false;
+  const hit = (holder, other) => embargoesOf(holder).some(e => e.goodKey === good.key && (!e.targetId || e.targetId === other.id));
+  return hit(seller, buyer) || hit(buyer, seller);
+}
+/* The crime read: the embargoer's standing embargoes,
+   at the named growth per embargo per settlement. */
+function embargoCrimGrowth(civ) {
+  return embargoesOf(civ).length * EMBARGO_RULES.crimPerEmbargo;
+}
+/* The shadow price of a good between two banners. */
+function blackPriceGood(seller, buyer, good) {
+  return Math.max(1, Math.round(priceGood(seller, buyer, good) * EMBARGO_RULES.blackFactor));
+}
+/* The interception read, off the embargoing banner's own
+   security: its security standing, plus a standing patrol
+   over its home world, read from the shipped police
+   machinery. */
+function smugglingInterceptChance(source) {
+  if (!source) return EMBARGO_RULES.interceptBase;
+  let c = EMBARGO_RULES.interceptBase + ((source.securityPct || 0) / 100) * EMBARGO_RULES.interceptSecurity;
+  if (typeof policePatrolAt === "function" && policePatrolAt(source, source.homePlanetId)) c += EMBARGO_RULES.patrolBonus;
+  return Math.min(0.85, c);
+}
+/* A smuggling run: a real hull, flown dark from the
+   runner's home to the embargoer's world, carrying the
+   run's papers on the ship record. The deal and the risk
+   both live at the embargoer's border; the return leg is
+   unopposed dark flying and is not flown. */
+function attemptSmuggling(runner, source, goodKey) {
+  if (!runner || runner.extinct) return { ok: false, reason: "No living banner to run the shadow." };
+  if (!source || source.extinct || source === runner) return { ok: false, reason: "No other living banner to run against." };
+  if ((runner.stage || 1) < 3) return { ok: false, reason: runner.name + " cannot fly yet: a banner that cannot fly cannot smuggle." };
+  const good = tradeGoodsOf(source).find(g => g.key === goodKey) || null;
+  if (!good) return { ok: false, reason: source.name + " holds no " + goodKey + " to move." };
+  if (!embargoBlocks(source, runner, good))
+    return { ok: false, reason: "No embargo stands between " + source.name + " and " + runner.name + " on " + good.name + ": trade it openly." };
+  if (tradeGoodsOf(runner).some(g => g.key === goodKey))
+    return { ok: false, reason: runner.name + " already holds the making of " + good.name + "." };
+  const ship = makeShip(runner, "hauler", runner.homePlanetId, source.homePlanetId, "smuggle");
+  if (!ship) return { ok: false, reason: "No hull could be spared for the run." };
+  ship.smuggle = { goodKey, sourceId: source.id };
+  ship.cargoPips = 1;
+  if (!Array.isArray(runner.covertOps)) runner.covertOps = [];
+  runner.covertOps.push({ kind: "smuggling", targetId: source.id, targetName: source.name, goodKey, goodName: good.name, outcome: "in flight", settle: runner.settleCount });
+  soundEvent("agency:smuggle");
+  persistCivs();
+  persistDrake();
+  return { ok: true, ship };
+}
+function resolveSmugglingRun(ship, roll) {
+  if (!ship || !ship.smuggle) return null;
+  const runner = civs.find(c => c.id === ship.civId) || null;
+  const source = civs.find(c => c.id === ship.smuggle.sourceId) || null;
+  if (!runner || !source) return null;
+  const good = tradeGoodsOf(source).find(g => g.key === ship.smuggle.goodKey) || null;
+  const chance = smugglingInterceptChance(source);
+  const r = roll === undefined ? drakeRng() : roll;
+  const op = (runner.covertOps || []).filter(o => o.kind === "smuggling" && o.outcome === "in flight").pop();
+  if (r < chance) {
+    life.smugglingCaught++;
+    source.compliance = drakeClamp100((source.compliance || 0) + POLICE_RULES.complianceGain);
+    runner.tension = Math.min(100, (runner.tension || 0) + 10);
+    if (op) op.outcome = "intercepted";
+    soundEvent("agency:smuggle");
+    drakeEvent("A dark hull is stopped at the border of " + worldName(source.homePlanetId) + ": " + (good ? good.name : "contraband") + " bound for " + runner.name + ", seized by " + source.name + "'s watch. The cargo is lost, and the runner's name is spoken in the embargoer's councils.", true);
+    persistCivs();
+    return { outcome: "intercepted", chance, roll: r };
+  }
+  const price = good ? blackPriceGood(source, runner, good) : 0;
+  if (good) {
+    tradeBankOf(source).pendingIncome += price;
+    addImport(runner, good, source);
+  }
+  life.smugglingRuns++;
+  if (op) op.outcome = "delivered";
+  soundEvent("agency:smuggle");
+  drakeEvent("A dark hull slips the watch of " + source.name + " and " + (good ? good.name : "the cargo") + " changes hands in shadow at " + price + ", the black price. No banner's colors were seen.", false);
+  persistCivs();
+  return { outcome: "delivered", price, chance, roll: r };
+}
+
+/* ----- Part 4. Licensing against diffusion -----
+   At the diffusion moment the holder chooses: license the
+   making (royalties per settlement, the monopoly intact,
+   the buyer never catalogues the source) or sell outright
+   (diffusion proceeds as shipped). The choice is the
+   holder's stance where the player has set one on the
+   card, and otherwise its Governor's, on named factors:
+   a sole holder guards its monopoly, a Guide licenses
+   reader than a Govern, a patient late banner can afford
+   the long rent, a worked product is worth renting, and a
+   holder who owes its life to the buyer's medicine sells
+   outright in gratitude. */
+const LICENSE_RULES = { royaltyRate: 0.15, licenseLine: 3 };
+function licenseScoreFor(holder, buyer, good) {
+  const f = { monopoly: 0, order: 0, patience: 0, complexity: 0, gratitude: 0 };
+  if (goodHolders(good).length <= 1) f.monopoly = 2;
+  if (holder.order === "guide") f.order = 1;
+  else if (holder.order === "govern") f.order = -1;
+  if ((holder.stage || 1) >= 5) f.patience = 1;
+  if ((good.complexity || 1) >= 3) f.complexity = 1;
+  const mem = (holder.memory && typeof holder.memory === "object") ? holder.memory[buyer.id] : null;
+  if (mem && (mem.cured || 0) > 0) f.gratitude = -3;
+  const score = f.monopoly + f.order + f.patience + f.complexity + f.gratitude;
+  return { score, factors: f };
+}
+function licenseDecision(holder, buyer, good) {
+  if (!holder || !buyer || !good) return "sell";
+  if (holder.licenseStance === "license") return "license";
+  if (holder.licenseStance === "sell") return "sell";
+  return licenseScoreFor(holder, buyer, good).score >= LICENSE_RULES.licenseLine ? "license" : "sell";
+}
+function signLicense(holder, buyer, good) {
+  if (!holder || !buyer || !good) return false;
+  if (!Array.isArray(holder.licenses)) holder.licenses = [];
+  if (holder.licenses.some(l => l.goodKey === good.key && l.buyerId === buyer.id)) return "licensed";
+  const rate = Math.max(1, Math.round(priceGood(holder, buyer, good) * LICENSE_RULES.royaltyRate));
+  holder.licenses.push({ goodKey: good.key, goodName: good.name, buyerId: buyer.id, buyerName: buyer.name,
+    rate, sinceSettle: holder.settleCount, paid: 0, paidCount: 0 });
+  life.licensesSigned++;
+  soundEvent("agency:license");
+  drakeEvent(holder.name + " licenses the making of " + good.name + " to " + buyer.name + " instead of selling it outright: " + rate + " in royalties every settlement, and the monopoly stands.", true);
+  persistCivs();
+  return "licensed";
+}
+/* Royalties settle inside the goods income line: every
+   standing license pays its rate once per settlement of
+   the holder. A license lapses when its buyer is gone,
+   when the holder has lost the source, or when the buyer
+   has come to hold the source itself, at which point no
+   rent is owed on a making the buyer owns. The first
+   royalty a holder ever collects earns it the Tech Broker
+   badge. */
+function settleLicenseRoyalties(civ) {
+  if (!civ || !Array.isArray(civ.licenses) || !civ.licenses.length) return 0;
+  let total = 0;
+  const keep = [];
+  for (const lic of civ.licenses) {
+    const buyer = civs.find(c => c.id === lic.buyerId) || null;
+    const good = tradeGoodsOf(civ).find(g => g.key === lic.goodKey) || null;
+    if (!buyer || buyer.extinct || !good) continue;
+    if (tradeGoodsOf(buyer).some(g => g.key === lic.goodKey)) {
+      drakeEvent("The license of " + lic.goodName + " to " + (buyer ? buyer.name : "a fallen banner") + " lapses: the buyer holds the source itself now, and no rent is owed on a making it owns.", false);
+      continue;
+    }
+    total += lic.rate;
+    lic.paid += lic.rate;
+    lic.paidCount++;
+    life.royaltiesPaid += lic.rate;
+    if (lic.paidCount === 1) awardBadge(civ, "tech-broker");
+    keep.push(lic);
+  }
+  civ.licenses = keep;
+  return total;
+}
+
+/* ----- Part 5. Espionage and sabotage -----
+   Espionage's capability threshold, stated from shipped
+   terms: a banner of stage four or better whose best
+   device tag reaches forty (the Quantum Computer's bar is
+   sixty; spying is cruder work than keystones). A covert
+   operation rolls against both banners' terms: the
+   agent's device edge and stage edge move the chance off
+   its base. Success copies the target's richest unheld
+   finding into the thief's book, marked stolen. Discovery
+   is its own chance, and a discovered agent is remembered
+   by its victim, at the espionage weight, with the
+   victim's tension raised. Sabotage flies the same gate
+   and needs an organism in stock: a strain finding. The
+   release writes the invasive ledger exactly as a designed
+   release does, under a plain blight name with no banner
+   attached; only the trace roll decides whether it is
+   remembered as sabotage or read as an ordinary invasive. */
+const ESPIONAGE_RULES = { stageMin: 4, deviceMin: 40, base: 0.45, deviceEdge: 200, stageStep: 0.03, discoveryChance: 0.30 };
+function espionageCapable(civ) {
+  return !!civ && !civ.extinct && (civ.stage || 1) >= ESPIONAGE_RULES.stageMin && deviceBestOf(civ) >= ESPIONAGE_RULES.deviceMin;
+}
+function espionageChance(agent, target) {
+  if (!agent || !target) return 0;
+  const raw = ESPIONAGE_RULES.base + (deviceBestOf(agent) - deviceBestOf(target)) / ESPIONAGE_RULES.deviceEdge +
+    ((agent.stage || 1) - (target.stage || 1)) * ESPIONAGE_RULES.stageStep;
+  return Math.max(0.1, Math.min(0.85, raw));
+}
+function attemptEspionage(agent, target, roll, discoveryRoll) {
+  if (!espionageCapable(agent))
+    return { ok: false, reason: "Espionage needs stage " + ESPIONAGE_RULES.stageMin + " and a best device tag of " + ESPIONAGE_RULES.deviceMin + ": " + (agent ? agent.name : "that banner") + " is not there." };
+  if (!target || target.extinct || target === agent) return { ok: false, reason: "No other living banner to spy on." };
+  const stealable = (target.findings || []).filter(f => f && !(agent.findings || []).some(x => x && x.kind === f.kind && x.id === f.id));
+  if (!stealable.length) return { ok: false, reason: target.name + " holds nothing " + agent.name + " does not already know." };
+  stealable.sort((a, b) => (b.value || 0) - (a.value || 0));
+  const pick = stealable[0];
+  const chance = espionageChance(agent, target);
+  const r = roll === undefined ? drakeRng() : roll;
+  const success = r < chance;
+  const op = { kind: "espionage", targetId: target.id, targetName: target.name, findingId: pick.id, findingName: pick.name,
+    success, discovered: false, settle: agent.settleCount };
+  life.espionageOps++;
+  if (success) {
+    const copy = JSON.parse(JSON.stringify(pick));
+    copy.stolen = true;
+    copy.stolenFrom = target.id;
+    copy.rev = currentRev(agent.homePlanetId);
+    agent.findings.push(copy);
+  }
+  const dr = discoveryRoll === undefined ? drakeRng() : discoveryRoll;
+  if (dr < ESPIONAGE_RULES.discoveryChance) {
+    op.discovered = true;
+    life.espionageCaught++;
+    recordMemory(target, agent, "espionage", agent.name + " was caught spying on us: their instruments were found in our " + pick.name + " work.");
+    target.tension = Math.min(100, (target.tension || 0) + 10);
+    drakeEvent(agent.name + " is caught spying on " + target.name + ": its instruments were found in the " + pick.name + " work, and the theft is remembered.", true);
+  } else if (success) {
+    drakeEvent(agent.name + " lifts the " + pick.name + " finding from " + target.name + " in silence: the copy in its book is marked stolen, and no alarm sounds.", false);
+  }
+  if (!Array.isArray(agent.covertOps)) agent.covertOps = [];
+  agent.covertOps.push(op);
+  if (agent.covertOps.length > 24) agent.covertOps.splice(0, agent.covertOps.length - 24);
+  soundEvent("agency:espionage");
+  persistCivs();
+  return { ok: true, success, discovered: op.discovered, finding: success ? pick : null, chance, op };
+}
+const SABOTAGE_RULES = { spikeProfile: 1.6, traceBase: 0.35, traceQuantumTarget: 0.15, traceQuantumAgent: -0.10 };
+const BLIGHT_NAMES = ["Pale Rot", "Grey Bloom", "Ash Mould", "Still Water", "Hollow Blight", "Quiet Fever"];
+function sabotageCapable(civ) {
+  return espionageCapable(civ) && (civ.findings || []).some(f => f && f.kind === "strain");
+}
+function sabotageTraceChance(agent, target) {
+  let c = SABOTAGE_RULES.traceBase;
+  if (target && hasKeystone(target, "quantum")) c += SABOTAGE_RULES.traceQuantumTarget;
+  if (agent && hasKeystone(agent, "quantum")) c += SABOTAGE_RULES.traceQuantumAgent;
+  return Math.max(0.05, Math.min(0.9, c));
+}
+function attemptSabotage(agent, targetPlanetId, roll) {
+  if (!agent || agent.extinct) return { ok: false, reason: "No living banner to loose the blight." };
+  if (!espionageCapable(agent))
+    return { ok: false, reason: "Sabotage needs the espionage gate: stage " + ESPIONAGE_RULES.stageMin + " and a best device tag of " + ESPIONAGE_RULES.deviceMin + "." };
+  if (!(agent.findings || []).some(f => f && f.kind === "strain"))
+    return { ok: false, reason: agent.name + " holds no organism in stock: sabotage needs a strain finding to seed the blight from." };
+  const holder = civForPlanet(targetPlanetId);
+  if (!holder || holder === agent || holder.extinct)
+    return { ok: false, reason: "Sabotage aims at a rival's held world: that world answers to no rival banner." };
+  const L = stackLedger(targetPlanetId);
+  const name = BLIGHT_NAMES[Math.floor(drakeSeededRng("blight:" + agent.seed + ":" + agent.settleCount + ":" + targetPlanetId)() * BLIGHT_NAMES.length)];
+  const spike = Math.min(0.45, 0.15 + SABOTAGE_RULES.spikeProfile * 0.1);
+  if (!Array.isArray(L.invasives)) L.invasives = [];
+  L.invasives.push({ name, origin: targetPlanetId, atRev: currentRev(targetPlanetId), spike: Math.round(spike * 100) / 100, covert: true, agentId: agent.id });
+  L.lastInvasive = { name, rev: currentRev(targetPlanetId) };
+  addDiseaseSpike(targetPlanetId, spike);
+  life.sabotageOps++;
+  const r = roll === undefined ? drakeRng() : roll;
+  const traced = r < sabotageTraceChance(agent, holder);
+  const op = { kind: "sabotage", targetId: holder.id, targetName: holder.name, planetId: targetPlanetId, organism: name, traced, settle: agent.settleCount };
+  if (!Array.isArray(agent.covertOps)) agent.covertOps = [];
+  agent.covertOps.push(op);
+  if (agent.covertOps.length > 24) agent.covertOps.splice(0, agent.covertOps.length - 24);
+  if (traced) {
+    life.sabotageTraced++;
+    recordMemory(holder, agent, "sabotage", agent.name + "'s hand was traced in the " + name + " blight loosed on " + worldName(targetPlanetId) + ".");
+    drakeEvent("The " + name + " blight on " + worldName(targetPlanetId) + " is traced: " + agent.name + " loosed it, and " + holder.name + " remembers the hand.", true);
+    soundEvent("agency:sabotage");
+  } else {
+    drakeEvent("An invasive organism takes hold in the medium of " + worldName(targetPlanetId) + ": " + name + ", out of parts unknown. The water there will sicken faster now.", true);
+  }
+  persistStacks();
+  persistCivs();
+  return { ok: true, traced, organism: name, spike, op };
+}
+/* Foreign treatment (v63): a holder of the Nanotech
+   keystone whose order is Guide, or whose people are
+   Brokers by trait, offers its medicine abroad: the first
+   burning world of a banner it has met is treated at
+   settlement, exactly as its own worlds are treated, and
+   the cure is written into the receiver's memory of the
+   giver, where it weighs on diplomacy, trade, and war. */
+function naniteTreatForeignWorlds(civ) {
+  if (!civ || civ.extinct || !hasKeystone(civ, "nanotech")) return null;
+  const generous = civ.order === "guide" || (civ.traits || []).includes("Brokers");
+  if (!generous) return null;
+  for (const f of civ.foreign || []) {
+    const other = civs.find(c => c.id === f.civId) || null;
+    if (!other || other.extinct) continue;
+    const worlds = [other.homePlanetId].concat((other.colonies || []).map(c => c.planetId));
+    for (const pid of worlds) {
+      if (!pandemicOf(pid)) continue;
+      endPandemic(pid, "treated");
+      life.foreignCures++;
+      awardBadge(other, "immune-lineage");
+      recordMemory(other, civ, "cured", civ.name + " sent its nanite medicine to our burning world, " + worldName(pid) + ", and the fever broke by treatment.");
+      soundEvent("event:nanite-cure");
+      drakeEvent(civ.name + " treats the plague of " + other.name + " on " + worldName(pid) + ": the nanites answer abroad as they do at home, and the kindness is remembered.", true);
+      persistCivs();
+      return { planetId: pid, civ: other };
+    }
+  }
+  return null;
+}
+
+/* ----- The civ card: Agency and Politics -----
+   The section renders only what the banner can use: the
+   focus dropdown always (every banner inquires), treaty
+   proposals once it has met another banner, embargoes once
+   any good exists to ban, licenses where they stand or a
+   stance to set, covert instruments once another banner
+   exists to aim them at, and the memory book wherever a
+   page has been written. Every switcher with more than one
+   option is a dropdown, per Hayden's law. */
+const agencyUiSel = {};
+let embargoArm = null;   // {key, until}: the two-step armed confirm for laying an embargo
+function agencySelFor(civId) {
+  if (!agencyUiSel[civId]) agencyUiSel[civId] = {};
+  return agencyUiSel[civId];
+}
+function agencyCivHTML(civ) {
+  if (!civ) return "";
+  let h = "";
+  const others = civs.filter(c => c && !c.extinct && c !== civ);
+  // Research focus: the dropdown steers the discovery weighting.
+  const fopts = ["<option value=''>Any: the Governor's counsel</option>"].concat(FOCUS_VIEWS.map(v =>
+    "<option value='" + v.id + "'" + (civ.researchFocus === v.id ? " selected" : "") + ">" + v.name + "</option>")).join("");
+  h += "<div class='ms'><b>Research focus</b> - discovery leans toward the chosen view: its classes weigh " +
+    FOCUS_RULES.matchMult + "x, the rest " + FOCUS_RULES.offMult + "x. " +
+    "<select data-focus-civ='" + civ.id + "'>" + fopts + "</select></div>";
+  if (civ.researchFocus)
+    h += "<div class='ms'>The inquiry leans " + focusLabel(civ.researchFocus) + ".</div>";
+  else
+    h += "<div class='ms'>Unfocused: the Governor names a focus from the banner's situation when the same counsel holds at two settlements running (a burning world hunts cures, a red energy ledger hunts fuel, war hunts the quantum fire, else the richest seam)." +
+      (civ.focusLean ? " The council currently leans " + focusLabel(civ.focusLean) + ": one more settlement of the same counsel names it the course." : "") + "</div>";
+  // Treaties standing, and the proposing hand.
+  for (const t of treatiesFor(civ.id)) {
+    const partner = civs.find(c => c.id === treatyPartnerId(t, civ.id));
+    const pname = partner ? partner.name : "a fallen banner";
+    if (t.broken)
+      h += "<div class='ms'><b>" + TREATY_KINDS[t.kind].name + "</b> with " + pname + " - BROKEN" +
+        (t.brokenBy === civ.id ? " by this banner" : " by " + pname) + ", revolution " + t.brokenRev + ".</div>";
+    else
+      h += "<div class='ms'><b>" + TREATY_KINDS[t.kind].name + "</b> with " + pname + ", signed revolution " + t.signedRev + ". " +
+        TREATY_KINDS[t.kind].terms + " <button type='button' class='feat-btn' data-treaty-break='" + t.id + "|" + civ.id + "'>Break it</button></div>";
+  }
+  const met = others.filter(o => (civ.foreign || []).some(f => f.civId === o.id) || (o.foreign || []).some(f => f.civId === civ.id));
+  if (met.length) {
+    const sel = agencySelFor(civ.id);
+    const popts = met.map(o => "<option value='" + o.id + "'" + (sel.partner === o.id ? " selected" : "") + ">" + o.name + "</option>").join("");
+    const kopts = Object.keys(TREATY_KINDS).map(k => "<option value='" + k + "'" + (sel.kind === k ? " selected" : "") + ">" + TREATY_KINDS[k].name + "</option>").join("");
+    h += "<div class='ms'><b>Propose a treaty</b> - the other banner's Governor judges it on its order, its memory of you, your trade, and the hour. " +
+      "<select data-treaty-partner='" + civ.id + "'>" + popts + "</select> " +
+      "<select data-treaty-kind='" + civ.id + "'>" + kopts + "</select> " +
+      "<button type='button' class='feat-btn' data-treaty-propose='" + civ.id + "'>Propose</button></div>";
+  }
+  // Embargoes standing, and the laying hand.
+  for (const e of embargoesOf(civ)) {
+    const tgt = e.targetId ? (civs.find(c => c.id === e.targetId) || {}).name || "a fallen banner" : "every foreign banner";
+    h += "<div class='ms'><b>Embargo</b> - " + e.goodName + " against " + tgt + ", since settlement " + e.sinceSettle +
+      ". Legal trade in it is stopped; in shadow it moves at " + EMBARGO_RULES.blackFactor + "x the legal price, and the ban feeds this banner's criminality by " +
+      EMBARGO_RULES.crimPerEmbargo + " a settlement. <button type='button' class='feat-btn' data-embargo-lift='" + civ.id + "|" + e.goodKey + "|" + (e.targetId || "") + "'>Lift it</button></div>";
+  }
+  const allGoods = [];
+  const seenGood = {};
+  for (const c of civs) {
+    if (!c || c.extinct) continue;
+    for (const g of tradeGoodsOf(c)) if (!seenGood[g.key]) { seenGood[g.key] = 1; allGoods.push(g); }
+  }
+  if (allGoods.length) {
+    const sel = agencySelFor(civ.id);
+    const gopts = allGoods.map(g => "<option value='" + g.key + "'" + (sel.good === g.key ? " selected" : "") + ">" + g.name + "</option>").join("");
+    const topts = ["<option value=''>Every foreign banner</option>"].concat(others.map(o =>
+      "<option value='" + o.id + "'" + (sel.target === o.id ? " selected" : "") + ">" + o.name + "</option>")).join("");
+    const armKey = civ.id + "|" + (sel.good || allGoods[0].key) + "|" + (sel.target || "");
+    const armed = embargoArm && embargoArm.key === armKey && Date.now() < embargoArm.until;
+    h += "<div class='ms'><b>Lay an embargo</b> - a harmful act, two steps: arm it, then confirm. " +
+      "<select data-embargo-good='" + civ.id + "'>" + gopts + "</select> " +
+      "<select data-embargo-target='" + civ.id + "'>" + topts + "</select> " +
+      "<button type='button' class='feat-btn' data-embargo-set='" + civ.id + "'>" + (armed ? "Confirm: lay the embargo" : "Lay embargo") + "</button></div>";
+  }
+  // Licenses standing, and the stance that governs new ones.
+  for (const lic of (civ.licenses || []))
+    h += "<div class='ms'><b>License</b> - " + lic.goodName + " to " + lic.buyerName + ": " + lic.rate +
+      " in royalties every settlement (" + lic.paid + " collected over " + lic.paidCount + "). The monopoly stands.</div>";
+  const lopts = [["governor", "The Governor decides"], ["license", "License, always"], ["sell", "Sell outright, always"]]
+    .map(x => "<option value='" + x[0] + "'" + (civ.licenseStance === x[0] ? " selected" : "") + ">" + x[1] + "</option>").join("");
+  h += "<div class='ms'><b>Licensing stance</b> - when a making would diffuse, this banner licenses it or sells it outright. " +
+    "<select data-license-stance='" + civ.id + "'>" + lopts + "</select></div>";
+  if (tbRoyaltyLine(civ)) h += tbRoyaltyLine(civ);
+  // Covert instruments and gifts, aimed per met banner.
+  if (met.length) {
+    h += "<div class='ms'><b>Covert and open hands</b> - espionage needs stage " + ESPIONAGE_RULES.stageMin +
+      " and a best device tag of " + ESPIONAGE_RULES.deviceMin + (espionageCapable(civ) ? " (met)" : " (not met)") +
+      "; sabotage also needs an organism in stock" + (sabotageCapable(civ) ? " (met)" : "") + ". A gift costs " + GIFT_RULES.energyCost + " stored energy.</div>";
+    for (const o of met) {
+      h += "<div class='ms'>" + o.name + ": " +
+        "<button type='button' class='feat-btn' data-espionage='" + civ.id + "|" + o.id + "'>Spy</button> " +
+        "<button type='button' class='feat-btn' data-sabotage='" + civ.id + "|" + o.homePlanetId + "'>Loose a covert blight on " + worldName(o.homePlanetId) + "</button> " +
+        "<button type='button' class='feat-btn' data-gift='" + civ.id + "|" + o.id + "'>Send gifts</button></div>";
+    }
+  }
+  // The memory book, in plain words.
+  h += memoryHTML(civ);
+  // Covert operations on record.
+  for (const op of (civ.covertOps || []).slice(-4)) {
+    if (op.kind === "espionage")
+      h += "<div class='ms'><i>Covert</i> - espionage against " + op.targetName + ": " + (op.success ? "the " + op.findingName + " finding lifted" : "the instruments came home empty") + (op.discovered ? ", and the theft was discovered" : "") + ".</div>";
+    else if (op.kind === "sabotage")
+      h += "<div class='ms'><i>Covert</i> - the " + op.organism + " blight loosed on " + worldName(op.planetId) + ": " + (op.traced ? "traced to this banner" : "never traced") + ".</div>";
+    else if (op.kind === "smuggling")
+      h += "<div class='ms'><i>Covert</i> - a smuggling run of " + op.goodName + " against " + op.targetName + ": " + op.outcome + ".</div>";
+  }
+  return h;
+}
+/* The royalty line of the settlement, named on the card. */
+function tbRoyaltyLine(civ) {
+  const tb = tradeBankOf(civ);
+  if (!tb.lastRoyaltyIncome) return "";
+  return "<div class='ms'><b>Royalties</b> - " + tb.lastRoyaltyIncome + " in license royalties joined the last settlement's goods income.</div>";
+}
+/* The pair history, in plain words: what this banner
+   remembers of each other banner, from its own book. */
+function memoryHTML(civ) {
+  if (!civ || !civ.memory || typeof civ.memory !== "object") return "";
+  let h = "";
+  for (const otherId of Object.keys(civ.memory)) {
+    const m = civ.memory[otherId];
+    if (!m) continue;
+    const other = civs.find(c => c.id === otherId);
+    const counts = (m.cured || 0) + (m.viceSold || 0) + (m.broken || 0) + (m.brokenWitnessed || 0) +
+      (m.sabotage || 0) + (m.espionage || 0) + (m.gifts || 0) + (m.tribute || 0);
+    if (!counts && !(m.lines || []).length) continue;
+    const terms = memoryTerms(civ, other || { id: otherId });
+    h += "<div class='ms'><b>Memory of " + (other ? other.name : "a fallen banner") + "</b> - trust " +
+      (terms.trust >= 0 ? "+" : "") + terms.trust.toFixed(2) + ", reluctance to make war " + terms.reluctance.toFixed(2) + ".";
+    for (const ln of (m.lines || [])) h += "<br><i>Rev " + ln.rev + "</i> - " + ln.text;
+    h += "</div>";
+  }
+  return h;
+}
+/* The smuggling hull's treatment (v63): she flies dark,
+   with no wake in her banner's glow color, where every
+   honest hull trails its banner's light. */
+visRegister("agency:smuggler", "a smuggling hull flies dark: no luminous wake in her banner's glow color trails her, where every honest hull trails its banner's light, until the run resolves at the embargoer's world", "fx");
+
+/* The card's agency controls: dropdowns steer through the
+   shared change delegation, and the buttons through this
+   click delegation, each answering with a toast and a
+   re-render, the game's discipline throughout. */
+document.addEventListener("click", (ev) => {
+  const t = ev.target;
+  if (!t || !t.closest) return;
+  const brk = t.closest("[data-treaty-break]");
+  if (brk) {
+    const parts = brk.getAttribute("data-treaty-break").split("|");
+    const breaker = civs.find(c => c.id === parts[1]);
+    const out = breaker ? breakTreaty(breaker, parts[0]) : { ok: false, reason: "No standing treaty by that name." };
+    showToast(out.ok ? "The treaty is broken, and remembered." : out.reason);
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+    return;
+  }
+  const prop = t.closest("[data-treaty-propose]");
+  if (prop) {
+    const civ = civs.find(c => c.id === prop.getAttribute("data-treaty-propose"));
+    const sel = civ ? agencySelFor(civ.id) : {};
+    const other = civs.find(c => c.id === (sel.partner || (civ && (civ.foreign || [])[0] && civ.foreign[0].civId)));
+    const out = civ && other ? proposeTreaty(civ, other, sel.kind || "research") : { ok: false, reason: "No banner to propose to." };
+    showToast(out.ok ? "Signed: the " + TREATY_KINDS[out.treaty.kind].name + " stands." : out.reason);
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+    return;
+  }
+  const es = t.closest("[data-embargo-set]");
+  if (es) {
+    const civ = civs.find(c => c.id === es.getAttribute("data-embargo-set"));
+    if (civ) {
+      const sel = agencySelFor(civ.id);
+      const goodKey = sel.good || allGoodsKeys()[0];
+      const targetId = sel.target || null;
+      const key = civ.id + "|" + goodKey + "|" + (targetId || "");
+      if (embargoArm && embargoArm.key === key && Date.now() < embargoArm.until) {
+        embargoArm = null;
+        const out = setEmbargo(civ, goodKey, targetId);
+        showToast(out.ok ? "The embargo stands." : out.reason);
+      } else {
+        embargoArm = { key, until: Date.now() + 8000 };
+        showToast("Embargoes starve legal trade and feed the underworld: press Confirm within eight seconds to lay it.");
+      }
+    }
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+    return;
+  }
+  const el = t.closest("[data-embargo-lift]");
+  if (el) {
+    const parts = el.getAttribute("data-embargo-lift").split("|");
+    const civ = civs.find(c => c.id === parts[0]);
+    const out = civ ? liftEmbargo(civ, parts[1], parts[2] || null) : { ok: false, reason: "No banner." };
+    showToast(out.ok ? "The embargo is lifted." : out.reason);
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+    return;
+  }
+  const esp = t.closest("[data-espionage]");
+  if (esp) {
+    const parts = esp.getAttribute("data-espionage").split("|");
+    const agent = civs.find(c => c.id === parts[0]);
+    const target = civs.find(c => c.id === parts[1]);
+    const out = agent && target ? attemptEspionage(agent, target) : { ok: false, reason: "No such banners." };
+    showToast(out.ok ? (out.success ? "Lifted: the " + out.finding.name + " finding, marked stolen." + (out.discovered ? " But the theft was discovered." : "") : "The instruments came home empty." + (out.discovered ? " And they were seen." : "")) : out.reason);
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+    return;
+  }
+  const sab = t.closest("[data-sabotage]");
+  if (sab) {
+    const parts = sab.getAttribute("data-sabotage").split("|");
+    const agent = civs.find(c => c.id === parts[0]);
+    const out = agent ? attemptSabotage(agent, parts[1]) : { ok: false, reason: "No banner." };
+    showToast(out.ok ? "The " + out.organism + " is loosed." + (out.traced ? " And traced to " + agent.name + "." : " No hand is seen in it.") : out.reason);
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+    return;
+  }
+  const gft = t.closest("[data-gift]");
+  if (gft) {
+    const parts = gft.getAttribute("data-gift").split("|");
+    const giver = civs.find(c => c.id === parts[0]);
+    const receiver = civs.find(c => c.id === parts[1]);
+    const out = giver && receiver ? sendGift(giver, receiver) : { ok: false, reason: "No such banners." };
+    showToast(out.ok ? "The gifts are sent, and remembered." : out.reason);
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+  }
+});
+function allGoodsKeys() {
+  const keys = [];
+  const seen = {};
+  for (const c of civs) {
+    if (!c || c.extinct) continue;
+    for (const g of tradeGoodsOf(c)) if (!seen[g.key]) { seen[g.key] = 1; keys.push(g.key); }
+  }
+  return keys;
 }
 
 if (typeof module !== "undefined" && module.exports) {
@@ -47899,7 +49019,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.61.0-unfold1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.62.0-agency1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -48894,4 +50014,65 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.attemptBoarding = attemptBoarding;
   module.exports.settleBattleCaptures = settleBattleCaptures;
   module.exports.battleshipCardHTML = function (sel) { return SELECTION_CARDS.battleship(sel); };
+}
+
+/* Agency and Politics exports (v63): appended after the
+   Unfolded Zoom block because the main block assigns
+   module.exports wholesale; later blocks only add. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.FOCUS_VIEWS = FOCUS_VIEWS;
+  module.exports.FOCUS_RULES = FOCUS_RULES;
+  module.exports.focusLabel = focusLabel;
+  module.exports.findingViewClass = findingViewClass;
+  module.exports.focusWeightFor = focusWeightFor;
+  module.exports.discoveryPickScore = discoveryPickScore;
+  module.exports.setResearchFocus = setResearchFocus;
+  module.exports.governorResearchFocus = governorResearchFocus;
+  module.exports.MEMORY_RULES = MEMORY_RULES;
+  module.exports.memoryOf = memoryOf;
+  module.exports.recordMemory = recordMemory;
+  module.exports.memoryTerms = memoryTerms;
+  module.exports.memoryAttackFactor = memoryAttackFactor;
+  module.exports.diplomacyMemoryBonus = diplomacyMemoryBonus;
+  module.exports.pairTrustTerm = pairTrustTerm;
+  module.exports.GIFT_RULES = GIFT_RULES;
+  module.exports.sendGift = sendGift;
+  module.exports.TREATY_KINDS = TREATY_KINDS;
+  module.exports.TREATY_RULES = TREATY_RULES;
+  module.exports.treatiesFor = treatiesFor;
+  module.exports.treatyBetween = treatyBetween;
+  module.exports.treatyEvaluation = treatyEvaluation;
+  module.exports.proposeTreaty = proposeTreaty;
+  module.exports.breakTreaty = breakTreaty;
+  module.exports.nuclearForswornBetween = nuclearForswornBetween;
+  module.exports.quarantinePactBetween = quarantinePactBetween;
+  module.exports.researchPactFactor = researchPactFactor;
+  module.exports.resetTreatiesForTest = resetTreatiesForTest;
+  module.exports.EMBARGO_RULES = EMBARGO_RULES;
+  module.exports.embargoesOf = embargoesOf;
+  module.exports.goodByKey = goodByKey;
+  module.exports.setEmbargo = setEmbargo;
+  module.exports.liftEmbargo = liftEmbargo;
+  module.exports.embargoBlocks = embargoBlocks;
+  module.exports.embargoCrimGrowth = embargoCrimGrowth;
+  module.exports.blackPriceGood = blackPriceGood;
+  module.exports.smugglingInterceptChance = smugglingInterceptChance;
+  module.exports.attemptSmuggling = attemptSmuggling;
+  module.exports.resolveSmugglingRun = resolveSmugglingRun;
+  module.exports.LICENSE_RULES = LICENSE_RULES;
+  module.exports.licenseScoreFor = licenseScoreFor;
+  module.exports.licenseDecision = licenseDecision;
+  module.exports.signLicense = signLicense;
+  module.exports.settleLicenseRoyalties = settleLicenseRoyalties;
+  module.exports.ESPIONAGE_RULES = ESPIONAGE_RULES;
+  module.exports.espionageCapable = espionageCapable;
+  module.exports.espionageChance = espionageChance;
+  module.exports.attemptEspionage = attemptEspionage;
+  module.exports.SABOTAGE_RULES = SABOTAGE_RULES;
+  module.exports.sabotageCapable = sabotageCapable;
+  module.exports.sabotageTraceChance = sabotageTraceChance;
+  module.exports.attemptSabotage = attemptSabotage;
+  module.exports.naniteTreatForeignWorlds = naniteTreatForeignWorlds;
+  module.exports.agencyCivHTML = agencyCivHTML;
+  module.exports.memoryHTML = memoryHTML;
 }
