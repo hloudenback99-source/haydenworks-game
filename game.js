@@ -2454,6 +2454,7 @@ function persistStorySaves() { try { localStorage.setItem(STORY_SAVES_KEY, JSON.
 function writeStorySave(checkpointName) {
   storySaves.unshift({ id: Date.now(), checkpoint: checkpointName, phase: story.phase, complete: !!story.complete, at: Date.now(), story: JSON.parse(JSON.stringify(story)) });
   if (typeof consolStampThumbnail === "function") consolStampThumbnail(storySaves[0]);
+  if (typeof tierDeviceStamp === "function") storySaves[0].device = tierDeviceStamp();
   persistStorySaves();
 }
 function storyMarkBuilt(kind) {
@@ -13074,7 +13075,7 @@ function jumpScaleToView(v) {
 }
 
 const PLANETS_KEY = "hwgame_planets_v1";
-const PLANET_MAX = 6;
+const PLANET_MAX = 6;   // retired as a creation door in v80: the device-tier budget (planetCapCheck) governs single-player creation now. Kept as the legacy constant the record cites.
 const PLANET_PROPS = ["water", "ice", "atmosphere", "heat"];
 const PLANET_DEFAULTS = { water: 0.25, ice: 0.1, atmosphere: 0.4, heat: 0.2 };
 const PLANET_NAMES = ["Home", "Planet II", "Planet III", "Planet IV", "Planet V", "Planet VI"];
@@ -13537,10 +13538,11 @@ function stepOrbits(dt) {
   for (let i = seeds.length - 1; i >= 0; i--) {
     const s = seeds[i];
     if (s.frozen || s.count < ORBIT_RULES.formSeeds) continue;
-    if (planets.length >= PLANET_MAX) {
+    const cap = planetCapCheck();
+    if (!cap.ok) {
       if (!s.capNoted) {
         s.capNoted = true;
-        showToast("Planet limit reached: " + PLANET_MAX + " planets is the most one system holds. The cluster drifts on, unformed.");
+        showToast(cap.reason + " The cluster drifts on, unformed.");
       }
       continue;
     }
@@ -13597,6 +13599,7 @@ function stepOrbits(dt) {
 function persistPlanets() {
   try { localStorage.setItem(PLANETS_KEY, JSON.stringify({ planets, selectedId: selectedPlanetId, seq: planetSeq })); } catch (e) {}
   persistOrbits();
+  if (typeof tierNoteFreeplayWrite === "function") tierNoteFreeplayWrite();
 }
 /* Seeds, clusters, and moons ride their own payload (v12): the
    planets key keeps its shape, the orbits key carries the rest
@@ -13717,10 +13720,15 @@ function selectPlanet(id) {
   renderPlanetInfo();
   return true;
 }
-function createPlanet() {
-  if (planets.length >= PLANET_MAX) return null;
-  const idx = Math.min(planets.length, PLANET_NAMES.length - 1);
-  const rec = makePlanetRecord("planet" + (++planetSeq), PLANET_NAMES[idx], PLANET_PALETTE[idx % PLANET_PALETTE.length]);
+function createPlanet(opts) {
+  // The one creation door (v80): single-player creation
+  // reads the device-tier budget through planetCapCheck.
+  // The Open Universe's own acts (its stand, its arena)
+  // pass { open: true }: their caps are universe rules,
+  // not device rules, and never route through this door.
+  if (!(opts && opts.open) && !planetCapCheck().ok) return null;
+  const idx = planets.length;
+  const rec = makePlanetRecord("planet" + (++planetSeq), planetNameFor(idx), PLANET_PALETTE[idx % PLANET_PALETTE.length]);
   if (typeof consolApplyTemplateAtCreation === "function") consolApplyTemplateAtCreation(rec);
   planets.push(rec);
   ensureOrbit(rec, planets.length - 1);
@@ -22384,7 +22392,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.78.0-surf1",
+    version: "1.79.0-tier1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23087,6 +23095,7 @@ function renderSaves() {
     (unlockAllActive()
       ? "</div><div class='sm' style='color:var(--gold)'><b>Unlock All is ON for this save.</b> Achievements are disabled for this instance while it is on."
       : "") +
+    (typeof tierFreeplayLineHtml === "function" ? tierFreeplayLineHtml() : "") +
     "</div></div></div>";
   if (!storySaves.length) {
     html += "<p style='color:var(--muted);font-size:14px'>No story saves yet. Story saves happen at milestone checkpoints, so nothing is saved mid-phase.</p>";
@@ -23109,7 +23118,7 @@ function renderSaves() {
     // A story that skipped Fruits can still take the Sentience
     // chapter straight from its whole world (v13).
     const sentBtn = fruitsWaits ? "<button type='button' data-sentience='" + sv.id + "'>Continue: Sentience</button>" : "";
-    return "<div class='save-row'><div>" + (sv.thumb ? "<img class='save-thumb' src='" + sv.thumb + "' alt=''> " : "") + "<b>" + sv.checkpoint + "</b><div class='sm'>" + reached + " - " + new Date(sv.at).toLocaleString() + "</div></div>" +
+    return "<div class='save-row'><div>" + (sv.thumb ? "<img class='save-thumb' src='" + sv.thumb + "' alt=''> " : "") + "<b>" + sv.checkpoint + "</b><div class='sm'>" + reached + " - " + new Date(sv.at).toLocaleString() + (typeof tierSaveLineHtml === "function" ? tierSaveLineHtml(sv) : "") + "</div></div>" +
       "<div class='save-actions'><button type='button' data-continue='" + sv.id + "'>" + btnLabel + "</button>" + sentBtn + "<button type='button' data-consol-fork='" + sv.id + "'>Fork branch</button><button type='button' data-delsave='" + sv.id + "'>Delete</button></div></div>";
   }).join("");
   box.innerHTML = html;
@@ -23526,6 +23535,9 @@ el("menuProfile").addEventListener("click", () => { hideMenu(); el("profilePanel
 el("menuProgression").addEventListener("click", () => { treeReturn = "menu"; showMenuPage("tree"); });
 document.querySelectorAll("[data-menuback]").forEach(b => b.addEventListener("click", () => showMenuPage("menu")));
 el("gmFreeplay").addEventListener("click", () => {
+  // The save-device gate (v80): a standing world born
+  // under a stronger tier stops at the warning first.
+  if (typeof tierGateFreeplay === "function" && !tierGateFreeplay(el("gmFreeplay"))) return;
   if (typeof consolApplySeedFromSurface === "function") consolApplySeedFromSurface();
   hideMenu();
   if (storyMode) exitStory(false);
@@ -23611,10 +23623,10 @@ el("savesList").addEventListener("click", e => {
   const del = e.target.closest ? e.target.closest("[data-delsave]") : null;
   if (sent) {
     const sv = storySaves.find(x => String(x.id) === sent.dataset.sentience);
-    if (sv) startStory(sv.story, "sentience");
+    if (sv) { if (typeof tierGateStoryLoad === "function") tierGateStoryLoad(sv, "sentience", sent); else startStory(sv.story, "sentience"); }
   } else if (cont) {
     const sv = storySaves.find(x => String(x.id) === cont.dataset.continue);
-    if (sv) startStory(sv.story);
+    if (sv) { if (typeof tierGateStoryLoad === "function") tierGateStoryLoad(sv, undefined, cont); else startStory(sv.story); }
   } else if (del) {
     storySaves = storySaves.filter(x => String(x.id) !== del.dataset.delsave);
     persistStorySaves();
@@ -36928,7 +36940,8 @@ function loadAssetPlant(a) {
 function loadAssetPlanet(a) {
   const p = a.payload || {};
   const rec = createPlanet();
-  if (!rec) return { ok: false, reason: "The system is full: a placed world needs a sky to join, and this one has no room." };
+  if (!rec) { const cap = (typeof planetCapCheck === "function") ? planetCapCheck() : null;
+    return { ok: false, reason: cap && !cap.ok ? cap.reason : "The system is full: a placed world needs a sky to join, and this one has no room." }; }
   rec.name = p.name || rec.name;
   rec.hue = p.hue || rec.hue;
   rec.baseHue = rec.hue;
@@ -44882,7 +44895,8 @@ const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:b
   "chatter:bubble", "chatter:feed",
   "legacy:market", "legacy:chronicle", "legacy:ending", "legacy:debt", "legacy:faith", "legacy:pilgrim",
   "open:enter", "open:civ", "open:copy", "open:link", "open:eco", "open:minigame",
-  "consol:photo", "consol:pin", "consol:replay", "consol:seed", "consol:fork"];
+  "consol:photo", "consol:pin", "consol:replay", "consol:seed", "consol:fork",
+  "tier:warning", "tier:safety"];
 const SOUND_REGISTRY = {};
 (function buildSoundRegistry() {
   const R = (recipe) => ({ recipe }), S = (song) => ({ song }), SIL = (reason) => ({ silent: reason });
@@ -45009,6 +45023,10 @@ const SOUND_REGISTRY = {};
     // the heightfield sounds as what it is, water finding
     // its way downhill, on the splash's own recipe.
     "surf:river": R("splash"),
+    // The Device-Tier Budget (v80): the save-device
+    // warning falls on the rogue's low alarm; the
+    // safety setting engages on the proposal's open hand.
+    "tier:warning": R("rogue"), "tier:safety": R("proposal"),
     "presence:attention": R("rogue"), "tips:show": R("milestone"),
     // Spiritual Ascension (v70): a Purpose derived seals
     // like a founding; a rite worked rings the milestone;
@@ -46655,7 +46673,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.78.0-surf1",
+    version: "1.79.0-tier1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -46668,7 +46686,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.78.0-surf1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.79.0-tier1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -50952,7 +50970,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.78.0-surf1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.79.0-tier1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -52030,7 +52048,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.78.0-surf1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.79.0-tier1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -53486,7 +53504,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.78.0-surf1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.79.0-tier1) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -57685,7 +57703,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.reproduce = reproduce;
 }
 
-/* ================= PLANETARY PRESENCE (v69, 1.78.0-surf1) =================
+/* ================= PLANETARY PRESENCE (v69, 1.79.0-tier1) =================
    The orrery learns to be a place. Three systems, one build.
 
    THE PLANET STAGE is the missing middle of the zoom ladder:
@@ -58599,7 +58617,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.resetPresenceForTest = resetPresenceForTest;
 }
 
-/* ================= SPIRITUAL ASCENSION (v70, 1.78.0-surf1) =================
+/* ================= SPIRITUAL ASCENSION (v70, 1.79.0-tier1) =================
    A species' perceived purpose defines its civilization.
    When a sentient species forms its first civilization,
    the civ gains a spirit: eight ratios leaned between
@@ -59922,7 +59940,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.spiritConsec
 if (typeof module !== "undefined" && module.exports) module.exports.consecrateHauntedWorld = consecrateHauntedWorld;
 if (typeof module !== "undefined" && module.exports) module.exports.spiritCivHTML = spiritCivHTML;
 
-/* ================= CONSCIOUS CHATTER (v71, 1.78.0-surf1) =================
+/* ================= CONSCIOUS CHATTER (v71, 1.79.0-tier1) =================
    Hayden's design: the player can hear thoughts. A creature,
    a ship, or a held planet surfaces a speech bubble of one
    or two sentences, generated from the speaker's REAL live
@@ -60737,7 +60755,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.buildChatter
 if (typeof module !== "undefined" && module.exports) module.exports.chatterWidgetEl = chatterWidgetEl;
 if (typeof module !== "undefined" && module.exports) module.exports.renderChatterWidget = renderChatterWidget;
 
-/* ================= LEGACY (v72, 1.78.0-surf1) =================
+/* ================= LEGACY (v72, 1.79.0-tier1) =================
    What a universe leaves behind, and what it owes while
    it lives. Five systems and three riders:
 
@@ -62097,7 +62115,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 
-/* ================= OPEN UNIVERSE (v73, 1.78.0-surf1) =================
+/* ================= OPEN UNIVERSE (v73, 1.79.0-tier1) =================
    The full multiplayer, as Hayden defined it (2026-12-07
    01:09 to 01:10 CT): the match modes are MINIGAMES, and
    the multiplayer itself is an MMO feature, the Open
@@ -62559,7 +62577,11 @@ function openStandOnWorld(openPlanetId) {
   let liveId = S.liveMap[openPlanetId];
   let rec = liveId ? findWorld(liveId) : null;
   if (!rec) {
-    rec = createPlanet();
+    // The Open door (v80): the stand creates through the
+    // universe's own rules, never the device budget, so
+    // standing here can no longer demand a home world
+    // be deleted to make room (the D7 fix).
+    rec = createPlanet({ open: true });
     if (!rec) return { ok: false, reason: "Your own system is full: a homeworld needs a sky to stand under, and this one has no room. Remove a world and return." };
     rec.name = found.planet.name; rec.hue = found.planet.hue; rec.baseHue = found.planet.hue;
     rec.water = found.planet.water; rec.ice = found.planet.ice;
@@ -62905,7 +62927,7 @@ function openPlayCosmicClash() {
   if (!entered.ok) return entered;
   const civ = openActiveCiv();
   if (!civ) return { ok: false, reason: "Cosmic Clash takes a banner: create a civilization in the Open Universe first, and its designs fly for you." };
-  const arena = createPlanet();
+  const arena = createPlanet({ open: true });   // the arena is an Open-surface world: the universe's rules govern it, not the device budget (v80)
   if (!arena) return { ok: false, reason: "Your own system is full: no sky for an arena world. Remove a world and return." };
   const S = ensureOpen();
   const roll = drakeSeededRng("open-clash:" + S.season + ":" + S.minigames.length)();
@@ -63280,7 +63302,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   CONSOLIDATION (v74, 1.78.0-surf1): the record-keeping build.
+   CONSOLIDATION (v74, 1.79.0-tier1): the record-keeping build.
    The Canon Timeline, the Findings and Phenomena registers,
    every remaining milestone wired to its real counter, the
    Naturalist's Journal, Photo Mode and Caption History,
@@ -64188,6 +64210,7 @@ function consolForkCheckpoint(saveId, name) {
     phase: sv.phase, complete: false, at: Date.now(), forkedFrom: sv.id,
     story: JSON.parse(JSON.stringify(sv.story)) };
   if (sv.thumb) fork.thumb = sv.thumb;
+  if (typeof tierDeviceStamp === "function") { fork.device = tierDeviceStamp(); fork.originDevice = sv.device || null; }
   storySaves.unshift(fork);
   persistStorySaves();
   if (typeof renderSaves === "function") renderSaves();
@@ -64579,7 +64602,7 @@ if (typeof module !== "undefined" && module.exports) {
   });
 }
 
-/* ================= THE VOXEL SKIN (v75, 1.78.0-surf1) =================
+/* ================= THE VOXEL SKIN (v75, 1.79.0-tier1) =================
    Hayden's ruling (2026-12-06 16:45 to 16:52 CT, scope
    extended 22:14 CT): the voxel treatment ships as a SKIN,
    a renderer over the existing simulation, never a
@@ -65688,9 +65711,9 @@ const PERF_KEY = "hwgame_perf_v1";
    temporal-dead-zone trap under the game's own boot. */
 function perfTierTable() {
   return {
-    desktop: { label: "Desktop", renderScale: 1,    spawnScale: 1,    bubbleCap: Infinity, fxCap: Infinity, voxelEdgeScale: 1,    voxelRemeshScale: 1 },
-    laptop:  { label: "Laptop",  renderScale: 0.85, spawnScale: 0.75, bubbleCap: 4,        fxCap: 18,       voxelEdgeScale: 1.25, voxelRemeshScale: 1.5 },
-    mobile:  { label: "Mobile",  renderScale: 0.65, spawnScale: 0.5,  bubbleCap: 3,        fxCap: 12,       voxelEdgeScale: 1.5,  voxelRemeshScale: 2 }
+    desktop: { label: "Desktop", planetBudget: 32, renderScale: 1,    spawnScale: 1,    bubbleCap: Infinity, fxCap: Infinity, voxelEdgeScale: 1,    voxelRemeshScale: 1 },
+    laptop:  { label: "Laptop",  planetBudget: 24, renderScale: 0.85, spawnScale: 0.75, bubbleCap: 4,        fxCap: 18,       voxelEdgeScale: 1.25, voxelRemeshScale: 1.5 },
+    mobile:  { label: "Mobile",  planetBudget: 16, renderScale: 0.65, spawnScale: 0.5,  bubbleCap: 3,        fxCap: 12,       voxelEdgeScale: 1.5,  voxelRemeshScale: 2 }
   };
 }
 const PERF_TIERS = perfTierTable();
@@ -65788,7 +65811,7 @@ function syncPerfTierUI() {
     if (sel) sel.value = perfTierSetting();
     const note = document.getElementById("gsTierNote");
     if (note) note.textContent = "Detected on this device: " + perfTierTable()[perfDetectedTier()].label +
-      ". The tier scales the population caps, the render resolution, and the effect budgets to the device. Auto follows the detection; a named tier holds everywhere.";
+      ". The tier scales the planet budget, the population caps, the render resolution, and the effect budgets to the device. Auto follows the detection; a named tier holds everywhere.";
   } catch (e) { /* no DOM in the harness */ }
   return perfTierSetting();
 }
@@ -65865,7 +65888,7 @@ if (typeof module !== "undefined") {
 }
 
 
-/* ================= THE VISUAL FEEL PASS (v77, 1.78.0-surf1) =================
+/* ================= THE VISUAL FEEL PASS (v77, 1.79.0-tier1) =================
    The last feature build before the Playthrough, and a
    PRESENTATION pass end to end: it changes how the game
    looks and moves, never what it simulates. Every system
@@ -67363,6 +67386,363 @@ if (typeof module !== "undefined") {
     surfSurveyGround, footprintBottomCells, footprintGroundDrops,
     applyFootprintToGhost, openFootprintEditor, renderFootprintEditor,
     saveFootprintEditor, buildGraceActive, buildGraceUntil, moveToward
+  });
+}
+
+/* ================= THE DEVICE-TIER PLANET BUDGET AND SAVE-DEVICE DISCLOSURE (v80, 1.79.0-tier1) =================
+   Hayden's rulings of 2026-12-07, closing the
+   Playthrough's defect D7. The old universal PLANET_MAX
+   of six was a multiplayer concept misplaced in the
+   single-player game: in Story and Freeplay the point is
+   to explore, colonize, conquer, create, and edit many
+   worlds across galaxies, so the cap moves to where it
+   belongs, the device. Single-player planet creation now
+   reads a DEVICE-TIER BUDGET from the Performance Pass
+   tiers (perfTierTable's planetBudget, calibrated in
+   this build's harness: systems staged at rising planet
+   counts on desktop, laptop-class, and mobile-class
+   profiles, the budget set at the largest staged count
+   whose Planetary frame median held at or under half
+   the frame guard's budget, so a system at its budget
+   leaves the guard its whole shed ladder in reserve;
+   the table and the method stand in the README's v80
+   section and build-v80's calibration results). Every
+   single-player creation door (seed formation, the
+   Create door the god tools and the World Seeder share,
+   placed bank worlds) reads the budget through the ONE
+   door, planetCapCheck. Open Universe keeps its own
+   rules exactly as shipped: its stand and its minigame
+   arena create through the Open door and never route
+   through the single-player budget, so standing on an
+   Open world can no longer demand deleting a home
+   world (the D7 fix).
+
+   Every save carries its device: story saves (the only
+   writer is writeStorySave), their forks, and the
+   standing Freeplay world are stamped at write time
+   with the device record they were born under (the
+   detected tier, the effective tier, the boot signals,
+   and the generation settings in force: the planet
+   budget and the render scale). The stamp shows on the
+   save in the saves list. A save opened on a device
+   whose effective tier is LESS performant than the
+   tier it was born under stops at a warning dialog
+   before the load proceeds, naming both devices and
+   offering Hayden's three roads: open anyway, open in
+   the SAFETY PERFORMANCE SETTING, or open the device
+   settings and raise the tier deliberately. The choice
+   is remembered per save for the session only. The
+   safety performance setting is a standing Game
+   Settings dropdown too (Off, On, Auto on a weaker
+   device): while it stands, the frame guard is pinned
+   at its deepest shed, the render scale reads at the
+   mobile tier's, and concurrent effects are capped at
+   the mobile tier's cap. It is presentation only: it
+   never alters a save's records, and a safety session
+   leaves the world's record hash exactly as it found
+   it. Old saves without a stamp load normally and are
+   labeled as predating device stamps, never blocked.
+
+   State discipline follows the Performance Pass's own
+   note: function declarations and var state, lazy
+   stores, so nothing here can temporal-dead-zone under
+   the game's boot. The guard, render-scale, effect-cap,
+   and tier-setter doors are wrapped, not edited: the
+   shipped functions keep their bodies, and the module
+   exports the suites hold still point at them. */
+
+const TIER_KEY = "hwgame_tier_v1";
+const TIER_RANKS = { mobile: 1, laptop: 2, desktop: 3 };
+var tierStore = null;
+var tierPendingLoad = null;
+var tierSessionOk = {};
+var tierFreeplayBorn = null;
+var tierFreeplayBornRead = false;
+var tierAutoRef = null;
+var tierSafetySession = false;
+
+function ensureTier() {
+  if (tierStore) return tierStore;
+  tierStore = { safety: "off", freeplayStamp: null };
+  try {
+    const raw = localStorage.getItem(TIER_KEY);
+    if (raw) {
+      const d = JSON.parse(raw);
+      if (d && typeof d === "object") {
+        if (["off", "on", "auto"].includes(d.safety)) tierStore.safety = d.safety;
+        if (d.freeplayStamp && typeof d.freeplayStamp === "object") tierStore.freeplayStamp = d.freeplayStamp;
+      }
+    }
+  } catch (e) { /* storage off: the defaults stand */ }
+  return tierStore;
+}
+function persistTier() {
+  try { localStorage.setItem(TIER_KEY, JSON.stringify(ensureTier())); } catch (e) { /* storage off */ }
+}
+function tierRank(t) { return TIER_RANKS[t] || 0; }
+function tierLabel(t) { const tab = perfTierTable(); return (tab[t] && tab[t].label) || "Desktop"; }
+
+/* ----- The stamp ----- */
+/* The device record a save is born under: the detected
+   tier, the effective tier after the player's override,
+   the signals the perf boot reads, and the generation
+   settings in force on this device right now. */
+function tierDeviceStamp() {
+  const s = perfBootSignals();
+  const b = perfBudgets();
+  return { v: 1, detected: perfDetectedTier(), effective: perfTier(), setting: perfTierSetting(),
+    cores: s.cores || 0, mem: s.mem || 0, dpr: s.dpr || 1, touch: !!s.touch, screenMin: s.screenMin || 0,
+    planetBudget: b.planetBudget, renderScale: b.renderScale, at: Date.now() };
+}
+function tierStampText(st) {
+  if (!st || !st.effective) return "Saved before device stamps: this save carries no device record.";
+  return "Born on a " + tierLabel(st.detected) + " device, under the " + tierLabel(st.effective) +
+    " tier (a budget of " + st.planetBudget + " worlds, render scale " + st.renderScale + ").";
+}
+function tierSaveLineHtml(sv) {
+  if (!sv) return "";
+  if (!sv.device || !sv.device.effective) return " - Saved before device stamps.";
+  return " - " + tierStampText(sv.device);
+}
+/* The standing Freeplay world's stamp. The born stamp
+   is captured at this session's first write, before
+   the write lands, so a weaker device's own autosave
+   can never overwrite the record the warning reads. */
+function tierFreeplayBornStamp() {
+  if (!tierFreeplayBornRead) {
+    tierFreeplayBornRead = true;
+    tierFreeplayBorn = ensureTier().freeplayStamp || null;
+  }
+  return tierFreeplayBorn;
+}
+function tierNoteFreeplayWrite() {
+  tierFreeplayBornStamp();
+  const st = tierDeviceStamp();
+  const sig = [st.detected, st.effective, st.planetBudget, st.renderScale].join("|");
+  if (tierNoteFreeplayWrite._sig === sig) return;
+  tierNoteFreeplayWrite._sig = sig;
+  ensureTier().freeplayStamp = st;
+  persistTier();
+}
+function tierFreeplayLineHtml() {
+  const st = tierFreeplayBornStamp() || ensureTier().freeplayStamp;
+  if (!st || !st.effective) return "<div class='sm'>This world predates device stamps: it carries no device record yet.</div>";
+  return "<div class='sm'>" + tierStampText(st) + "</div>";
+}
+
+/* ----- The one budget door ----- */
+function planetBudget() { return perfBudgets().planetBudget; }
+function planetCapCheck() {
+  const b = planetBudget();
+  if (planets.length < b) return { ok: true, budget: b };
+  return { ok: false, budget: b, tier: perfTier(),
+    reason: "Planet limit reached: this device, on the " + tierLabel(perfTier()) + " tier, holds a budget of " + b +
+      " planets in one system, and the system already holds " + planets.length +
+      ". Raise the tier in Game Settings, or remove a world, and the sky has room again." };
+}
+function tierRoman(n) {
+  const table = [[10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]];
+  let out = "";
+  for (const [v, r] of table) while (n >= v) { out += r; n -= v; }
+  return out;
+}
+function planetNameFor(idx) {
+  if (idx < PLANET_NAMES.length) return PLANET_NAMES[idx];
+  return "Planet " + tierRoman(idx + 1);
+}
+
+/* ----- The warning and its three roads ----- */
+function tierGateCheck(stamp) {
+  if (!stamp || !stamp.effective) return { warn: false, legacy: true };
+  return { warn: tierRank(stamp.effective) > tierRank(perfTier()), bornTier: stamp.effective, hereTier: perfTier() };
+}
+function tierShowWarning(stamp) {
+  life.tierWarnings = (life.tierWarnings || 0) + 1;
+  const txt = document.getElementById("tierWarnText");
+  if (txt) txt.textContent = "This save was made on a " + tierLabel(stamp.detected) + " device, under the " +
+    tierLabel(stamp.effective) + " tier, with a planet budget of " + stamp.planetBudget + " worlds and a render scale of " +
+    stamp.renderScale + ". This device reads as the " + tierLabel(perfTier()) + " tier. The save may only run properly back on " +
+    "the stronger device, because of the generation settings it was born under. Choose how to open it: the load waits here until you do.";
+  const ov = document.getElementById("tierWarnOverlay");
+  if (ov && ov.classList) ov.classList.add("open");
+  if (typeof soundEvent === "function") soundEvent("tier:warning");
+  return true;
+}
+function tierHideWarning() {
+  const ov = document.getElementById("tierWarnOverlay");
+  if (ov && ov.classList) ov.classList.remove("open");
+}
+function tierGateStoryLoad(sv, chapter, el) {
+  if (!sv) return false;
+  const chk = tierGateCheck(sv.device);
+  if (!chk.warn || tierSessionOk["story:" + sv.id]) {
+    if (tierPendingLoad && tierPendingLoad.kind === "story" && String(tierPendingLoad.sv.id) === String(sv.id)) tierPendingLoad = null;
+    if (sv.device) tierAutoRef = sv.device.effective;
+    startStory(sv.story, chapter);
+    return true;
+  }
+  tierPendingLoad = { kind: "story", sv, chapter, el: el || null };
+  tierShowWarning(sv.device);
+  return false;
+}
+function tierGateFreeplay(el) {
+  const born = tierFreeplayBornStamp();
+  const chk = tierGateCheck(born);
+  if (!chk.warn || tierSessionOk.freeplay) {
+    if (tierPendingLoad && tierPendingLoad.kind === "freeplay") tierPendingLoad = null;
+    if (born) tierAutoRef = born.effective;
+    return true;
+  }
+  tierPendingLoad = { kind: "freeplay", el: el || null };
+  tierShowWarning(born);
+  return false;
+}
+function tierResumePending(p) {
+  if (!p) return false;
+  if (p.kind === "story") {
+    if (p.sv.device) tierAutoRef = p.sv.device.effective;
+    startStory(p.sv.story, p.chapter);
+    return true;
+  }
+  const b = document.getElementById("gmFreeplay");
+  if (b && b.click) { b.click(); return true; }
+  return false;
+}
+function tierWarnChoose(route) {
+  const p = tierPendingLoad;
+  if (!p) { tierHideWarning(); return false; }
+  if (route === "settings") {
+    tierHideWarning();
+    if (typeof openSettings === "function") openSettings(true);
+    if (typeof showToast === "function") showToast("Raise the device tier in Game Settings, then close Settings: the load will be offered again.");
+    return true;
+  }
+  if (route === "safety") {
+    tierSafetySession = true;
+    life.tierSafetySessions = (life.tierSafetySessions || 0) + 1;
+    tierApplySafety();
+    if (typeof soundEvent === "function") soundEvent("tier:safety");
+  }
+  tierSessionOk[p.kind === "story" ? "story:" + p.sv.id : "freeplay"] = true;
+  tierPendingLoad = null;
+  tierHideWarning();
+  tierResumePending(p);
+  return true;
+}
+function tierPendingOf() { return tierPendingLoad; }
+
+/* ----- The safety performance setting ----- */
+function tierSafetySetting() { return ensureTier().safety; }
+function tierSetSafety(v) {
+  ensureTier().safety = ["off", "on", "auto"].includes(v) ? v : "off";
+  persistTier();
+  tierApplySafety();
+  syncTierSafetyUI();
+  return tierSafetySetting();
+}
+function tierSafetyActive() {
+  if (tierSafetySession) return true;
+  const s = tierSafetySetting();
+  if (s === "on") return true;
+  if (s === "auto" && tierAutoRef) return tierRank(perfTier()) < tierRank(tierAutoRef);
+  return false;
+}
+function tierApplySafety() {
+  if (tierSafetyActive() && typeof PERF_GUARD !== "undefined") PERF_GUARD.level = PERF_GUARD.names.length - 1;
+  try { if (typeof resize === "function") resize(); } catch (e) { /* no canvas in the harness */ }
+  syncTierSafetyUI();
+  return tierSafetyActive();
+}
+function syncTierSafetyUI() {
+  try {
+    const sel = document.getElementById("gsSafetySel");
+    if (sel) sel.value = tierSafetySetting();
+    const note = document.getElementById("gsSafetyNote");
+    if (note) note.textContent = tierSafetyActive()
+      ? "Safety performance is ON: the frame guard stands at its deepest shed, the render scale reads at the Mobile tier's, and effects are capped at the Mobile tier's cap. Presentation only: no save's records change."
+      : "A reduced-load mode for worlds born on stronger devices: the deepest shed, the Mobile render scale, capped effects. Auto wakes it when a save born under a stronger tier is opened on this device.";
+  } catch (e) { /* no DOM in the harness */ }
+  return tierSafetySetting();
+}
+
+/* The wrapped doors: the shipped functions keep their
+   bodies; the safety setting composes over them, and a
+   named tier chosen in Settings counts as an override. */
+const tierBaseGuardObserve = perfGuardObserve;
+perfGuardObserve = function (dtMs) {
+  const r = tierBaseGuardObserve(dtMs);
+  if (tierSafetyActive() && typeof PERF_GUARD !== "undefined") PERF_GUARD.level = PERF_GUARD.names.length - 1;
+  return typeof PERF_GUARD !== "undefined" ? PERF_GUARD.level : r;
+};
+const tierBaseRenderScale = perfRenderScale;
+perfRenderScale = function () {
+  const r = tierBaseRenderScale();
+  return tierSafetyActive() ? Math.min(r, perfTierTable().mobile.renderScale) : r;
+};
+const tierBaseFxCap = perfFxCap;
+perfFxCap = function () {
+  const r = tierBaseFxCap();
+  return tierSafetyActive() ? Math.min(r, perfTierTable().mobile.fxCap) : r;
+};
+const tierBaseSetTier = perfSetTier;
+perfSetTier = function (v) {
+  const r = tierBaseSetTier(v);
+  if (v && v !== "auto") life.tierOverrides = (life.tierOverrides || 0) + 1;
+  syncTierSafetyUI();
+  return r;
+};
+
+function resetTierForTest() {
+  tierStore = { safety: "off", freeplayStamp: null };
+  persistTier();
+  tierPendingLoad = null;
+  tierSessionOk = {};
+  tierFreeplayBorn = null;
+  tierFreeplayBornRead = false;
+  tierAutoRef = null;
+  tierSafetySession = false;
+  tierNoteFreeplayWrite._sig = null;
+  syncTierSafetyUI();
+  return ensureTier();
+}
+
+/* Settings and dialog wiring, at boot like the tier
+   dropdown's own wiring beside it. */
+(function wireTier() {
+  try {
+    const on = (id, ev, fn) => { const n = document.getElementById(id); if (n && n.addEventListener) n.addEventListener(ev, fn); };
+    on("gsSafetySel", "change", e => tierSetSafety(e.target.value));
+    on("tierWarnAnywayBtn", "click", () => tierWarnChoose("anyway"));
+    on("tierWarnSafetyBtn", "click", () => tierWarnChoose("safety"));
+    on("tierWarnSettingsBtn", "click", () => tierWarnChoose("settings"));
+    on("settingsClose", "click", () => {
+      // The settings road returns to the held load: once
+      // the sheet closes, the door is tried again with
+      // whatever tier the player left standing.
+      setTimeout(() => {
+        const p = tierPendingLoad;
+        if (!p) return;
+        if (p.kind === "story") tierGateStoryLoad(p.sv, p.chapter, p.el);
+        else { const b = document.getElementById("gmFreeplay"); if (b && b.click) b.click(); }
+      }, 0);
+    });
+    syncTierSafetyUI();
+    tierApplySafety();
+  } catch (e) { /* wiring never blocks the world */ }
+})();
+
+visRegister("tier:warning", "the save-device warning card: a center card naming the device a save was born on and this device's tier, with the three roads forward standing as its three buttons, holding the load until the player chooses", "ui");
+visRegister("tier:safety", "the safety performance setting's standing state: the frame guard pinned at its deepest shed, the render scale at the Mobile tier's, effects capped at the Mobile tier's cap, named in Game Settings beside the tier dropdown", "ui");
+
+if (typeof module !== "undefined") {
+  Object.assign(module.exports, {
+    TIER_KEY, TIER_RANKS, ensureTier, tierRank, tierLabel, tierDeviceStamp, tierStampText,
+    tierSaveLineHtml, tierFreeplayBornStamp, tierNoteFreeplayWrite, tierFreeplayLineHtml,
+    planetBudget, planetCapCheck, planetNameFor, tierRoman,
+    tierGateCheck, tierGateStoryLoad, tierGateFreeplay, tierShowWarning, tierHideWarning,
+    tierWarnChoose, tierPendingOf, tierResumePending,
+    tierSafetySetting, tierSetSafety, tierSafetyActive, tierApplySafety, syncTierSafetyUI,
+    tierStoreOf: ensureTier, resetTierForTest
   });
 }
 
