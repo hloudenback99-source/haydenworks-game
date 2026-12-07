@@ -1997,6 +1997,14 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // marks followed to their cause.
              stageArrivals: 0, stageRegionEntries: 0, tipsRetired: 0,
              attentionFollowed: 0,
+             // Spiritual Ascension (v70): purposes derived,
+             // phenomena witnessed by family, schisms split,
+             // prophets raised and answered, haunted regions
+             // cleansed, and haunted worlds consecrated.
+             spiritPurposes: 0, spiritPhenomena: 0, spiritPhenomenaRitual: 0,
+             spiritPhenomenaSituational: 0, spiritSchisms: 0, spiritProphets: 0,
+             spiritProphetEmbraced: 0, spiritProphetExiled: 0, spiritProphetExecuted: 0,
+             spiritCleansings: 0, spiritConsecrations: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -7813,6 +7821,12 @@ function foundCivilization(planetId) {
   // new civilization is the world's second story, not its echo.
   if (planet && planet.ruined) { planet.ruined = false; persistPlanets(); }
   civs.push(civ);
+  // A founding derives its spirit (v70): the eight ratios,
+  // the Purpose they name, and the motto in the people's
+  // voice, seeded from the species, its Being Type, and
+  // its home world. A people founded before this build
+  // derives theirs at first read instead, losing nothing.
+  if (typeof foundSpirit === "function") foundSpirit(civ);
   // A founding raises its seat of power (v64): the Leader
   // and Cabinet, or the Charter and Assembly Seat, derived
   // from the home world's history, plus its General. A
@@ -8167,7 +8181,8 @@ function settleCivRevolution(civ) {
   // no factor: the rolled fleet trades at par.
   civ.tradeIncome = Math.round(income * orderTradeMult(civ) * tradeQualityFactor(civ) * (1 + fTerms.trade) *
     (1 + tTerms.trust) * (1 - tTerms.inflation) *
-    (typeof ruledTradeFactor === "function" ? ruledTradeFactor(civ) : 1));
+    (typeof ruledTradeFactor === "function" ? ruledTradeFactor(civ) : 1) *
+    (typeof spiritTradeFactor === "function" ? spiritTradeFactor(civ) : 1));
   // Goods settle beside the routes (v56): what completed
   // hauls collected since the last settlement pays here as
   // its own named line, the exact amount the hauls took in,
@@ -8228,6 +8243,18 @@ function settleCivRevolution(civ) {
   if (typeof eventTermsFor === "function") {
     const evComp = eventTermsFor(civ).compliance;
     if (evComp) civ.compliance = drakeClamp100(civ.compliance + evComp);
+  }
+  // A people's spirit in the settlement (v70): while a
+  // crisis stands over the banner (a burning pandemic, a
+  // war, a blockade, a discharge), the Ritual and
+  // Tradition leans steady or unsteady the people's mood
+  // by their named stress term; a fresh festival and an
+  // embraced prophet's movement steady it in any weather
+  // by their flat terms. Exactly zero on every line for
+  // a balanced profile with nothing standing.
+  if (typeof spiritComplianceTerm === "function") {
+    const spComp = spiritComplianceTerm(civ);
+    if (spComp) civ.compliance = drakeClamp100(civ.compliance + spComp);
   }
   const trend = civ.lastTotal > 0 ? (pop0 - civ.lastTotal) / civ.lastTotal : 0;
   const threatLevel = clamp01(Math.max(civ.tension / 100, civ.recentDamage / 12));
@@ -8440,6 +8467,15 @@ function settleCivRevolution(civ) {
   // line roll their terrible chance. A people untouched by
   // any of it settles exactly as it always has.
   if (typeof stepCrisis === "function") stepCrisis(civ);
+  // Spiritual Ascension steps just before the events
+  // (v70): rites complete on their cadence, colonies drift
+  // and may split, prophets may arise, cleansings work,
+  // and the faith walks the trade roads, so a rite that
+  // completes this settlement can be answered by a
+  // phenomenon on this same settlement's event roll. A
+  // people with no spirit yet derives one here and steps
+  // untouched by everything else.
+  if (typeof stepSpirit === "function") stepSpirit(civ);
   // Civilization events roll on the same cadence (v66): the
   // engine reads live conditions, rolls its seeded chances,
   // and fires what the year has earned. A people and a sky
@@ -8951,8 +8987,19 @@ function foundColonyHere(civ, targetId) {
   // Control is by region (v52): a landing claims the first
   // region of the Governor's advance plan for this world;
   // the rest is won region by region from there.
-  if (typeof governorAdvancePlan === "function" && typeof regionCountFor === "function" && regionCountFor(targetRec) > 1)
-    colony.regions = [governorAdvancePlan(civ, targetId)[0]];
+  // Haunted ground refuses region claims (v70): the claim
+  // walks the plan to its first unhaunted region. A world
+  // haunted in every region still receives the ship that
+  // crossed the dark to reach it, but the colony grounds
+  // with NO region claimed, and the advance can claim
+  // ground only when the haunting lifts or is cleansed.
+  if (typeof governorAdvancePlan === "function" && typeof regionCountFor === "function" && regionCountFor(targetRec) > 1) {
+    const plan = governorAdvancePlan(civ, targetId);
+    const firstClear = plan.find(idx => !(typeof regionHaunted === "function" && regionHaunted(targetId, idx)));
+    colony.regions = firstClear !== undefined ? [firstClear] : [];
+    if (firstClear === undefined && typeof hauntedFactorOf === "function" && hauntedFactorOf(targetId) > 0)
+      drakeEvent("The colonists of " + civ.name + " ground on " + worldName(targetId) + " and claim nothing: every region of the world stands haunted, and the settlers will not take ground the dead still hold.", true);
+  }
   civ.colonies.push(colony);
   // The Governor's yard (v55): the civ's Blueprint Bank is
   // laid out on the new world as holograms, Residential
@@ -9308,6 +9355,9 @@ function resolveConquest(civ, targetId, roll, opts) {
   // events engine hears it and the quiet of the target's
   // system ends here.
   if (typeof noteEventWar === "function") noteEventWar(targetId);
+  // And the world's haunting hears it too (v70): every
+  // attempt leaves its named residue on the world.
+  if (typeof noteSpiritWar === "function") noteSpiritWar(targetId, SPIRIT_RULES.warAttemptWeight);
   const r = roll === undefined ? drakeRng() : roll;
   const S = conquestStrengths(civ, targetId, r);
   const defender = S.defender, recapture = S.recapture;
@@ -9345,6 +9395,9 @@ function resolveConquest(civ, targetId, roll, opts) {
       if (typeof firePresenceFX === "function") firePresenceFX("settle", targetId, civ.bannerColor || "#d7b36a");
       drakeEvent(civ.name + " recaptures " + worldName(targetId) + ": the breakaway ends, its fleet stands down, and its people are home again under one banner.", true);
       noteWar(civ, defender, true, atkCas, Math.round(homePop * 0.1 * casD));
+      // The dead of the recapture feed the haunting (v70).
+      if (typeof noteSpiritWar === "function")
+        noteSpiritWar(targetId, Math.round((atkCas + Math.round(homePop * 0.1 * casD)) / SPIRIT_RULES.warCasualtyDivisor));
       persistCivs();
       if (typeof syncProgress === "function") syncProgress();
       return "recapture";
@@ -9391,6 +9444,9 @@ function resolveConquest(civ, targetId, roll, opts) {
     soundEvent("event:conquest");
     soundStinger("victory", { seedStr: civ.seed });
     noteWar(civ, defender, true, atkCas, defCas);
+    // The dead of the conquest feed the haunting (v70).
+    if (typeof noteSpiritWar === "function")
+      noteSpiritWar(targetId, Math.round((atkCas + defCas) / SPIRIT_RULES.warCasualtyDivisor));
     // A fallen capital is a fallen seat (v64): the assets
     // standing on the world are lost with it, and a crisis
     // already standing compounds. Judged against the
@@ -9406,6 +9462,10 @@ function resolveConquest(civ, targetId, roll, opts) {
   drakeEvent(worldName(targetId) + " holds against the fleet of " + civ.name + ". The conquest fails, and the failure is remembered on both sides.", true);
   soundStinger("defeat", { seedStr: civ.seed });
   noteWar(civ, defender, false, Math.round(securityPop(civ) * 0.08 * casA), defender ? Math.round(securityPop(defender) * 0.03 * casD) : 0);
+  // Even a failed conquest's dead feed the haunting (v70).
+  if (typeof noteSpiritWar === "function")
+    noteSpiritWar(targetId, Math.round((Math.round(securityPop(civ) * 0.08 * casA) +
+      (defender ? Math.round(securityPop(defender) * 0.03 * casD) : 0)) / SPIRIT_RULES.warCasualtyDivisor));
   persistCivs();
   return "defender";
 }
@@ -10139,6 +10199,8 @@ function civCardHTML(planetId) {
   if (events) h += discHTML("civ-events", "Civilization Events", events);
   const ruled = (typeof ruledCivHTML === "function") ? ruledCivHTML(civ) : "";
   if (ruled) h += discHTML("civ-ruled", "Ruled From Above", ruled);
+  const spirit = (typeof spiritCivHTML === "function") ? spiritCivHTML(civ, planetId) : "";
+  if (spirit) h += discHTML("civ-spirit", "Spiritual Ascension", spirit);
   h += discHTML("civ-features", "Features", featureLinesHTML(civ, planetId));
   const law = planetLawHTML(planetId);
   if (law) h += discHTML("civ-law", "Law and the Underworld", law);
@@ -15279,7 +15341,12 @@ function governorRegionAdvance(civ) {
     const rng = stackMulberry(stackSeedFor(civ.id + ":" + col.planetId, "region-advance") + (civ.settleCount || 0));
     if (rng() > 0.65) continue;
     const plan = governorAdvancePlan(civ, col.planetId);
-    const next = plan.find(idx => !col.regions.includes(idx) && !regionHolder(col.planetId, idx));
+    // Haunted ground refuses settlers (v70): the advance
+    // walks past a haunted region exactly as it walks past
+    // a held one, and the refusal's reason stands in the
+    // colonization door for any hand that asks directly.
+    const next = plan.find(idx => !col.regions.includes(idx) && !regionHolder(col.planetId, idx) &&
+      !(typeof regionHaunted === "function" && regionHaunted(col.planetId, idx)));
     if (next === undefined) continue;
     col.regions.push(next);
     col.regions.sort((a, b) => a - b);
@@ -17502,7 +17569,13 @@ function discoveryChance(civ, entry) {
   // odds by their factored term; nothing standing, the
   // term is exactly 1 and the chance is the shipped number.
   const ruledFactor = (typeof ruledResearchFactor === "function") ? ruledResearchFactor(civ) : 1;
-  return Math.min(DISCOVERY_RULES.cap, base * countFactor * qcResearchFactor(civ) * burstFactor * pactFactor * eventFactor * ruledFactor);
+  // Spiritual Ascension (v70): a people's Experience lean
+  // deepens its questions and its Belief lean quiets them,
+  // by the factored spirit term; a standing discovery
+  // surge from a phenomenon rides the same factor. A
+  // balanced profile reads exactly 1.
+  const spiritFactor = (typeof spiritDiscoveryFactor === "function") ? spiritDiscoveryFactor(civ) : 1;
+  return Math.min(DISCOVERY_RULES.cap, base * countFactor * qcResearchFactor(civ) * burstFactor * pactFactor * eventFactor * ruledFactor * spiritFactor);
 }
 function catalogueNotable(civ, planetId, kindPlural, id) {
   if (!civ || civ.extinct) return null;
@@ -21973,7 +22046,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.68.0-presence1",
+    version: "1.69.0-spirit1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23361,6 +23434,17 @@ function rawServerCounters() {
     // catalog entries ride the Consolidation push).
     stageArrivals: life.stageArrivals, stageRegionEntries: life.stageRegionEntries,
     tipsRetired: life.tipsRetired, attentionFollowed: life.attentionFollowed,
+    // Spiritual Ascension (v70, additive; the server
+    // catalog entries ride the Consolidation push).
+    spiritPurposes: life.spiritPurposes, spiritPhenomena: life.spiritPhenomena,
+    spiritPhenomenaRitual: life.spiritPhenomenaRitual,
+    spiritPhenomenaSituational: life.spiritPhenomenaSituational,
+    spiritSchisms: life.spiritSchisms, spiritProphets: life.spiritProphets,
+    spiritProphetEmbraced: life.spiritProphetEmbraced,
+    spiritProphetExiled: life.spiritProphetExiled,
+    spiritProphetExecuted: life.spiritProphetExecuted,
+    spiritCleansings: life.spiritCleansings,
+    spiritConsecrations: life.spiritConsecrations,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -40920,7 +41004,8 @@ const VIS_EVENT_TYPES = ["combine", "annihilation", "electron-capture", "moon-ca
   "discharge", "occupation", "runaway", "band-rise",
   "golden-age", "comet-cult", "quiet-system", "founders-relic", "galactic-ghetto",
   "accession", "refusal",
-  "speciation", "genome-edit", "germline-take", "lineage-collapse"];
+  "speciation", "genome-edit", "germline-take", "lineage-collapse",
+  "spirit-omen", "spirit-rite-answer", "spirit-affliction-sign", "spirit-sky-sign"];
 const VIS_EVENT_FX = {
   "combine": "a binding flash and a chime-less pop of light at the join", "annihilation": "a white annihilation flash and a photon pair",
   "electron-capture": "the electron spirals in with a gold flash as hydrogen forms", "moon-capture": "a capture flash on the planet's rim and the moon's own orbit ring drawn in",
@@ -40981,7 +41066,11 @@ const VIS_EVENT_FX = {
   "speciation": "the fork flash: the child's lineage line drawn splitting from the parent's on the species card, and the new name spoken in the Chronicle",
   "genome-edit": "the lab's edit light: the sequence strip re-letters itself locus by locus in the Genome Lab, and the edited creatures' bake re-derives on the surface in the same breath",
   "germline-take": "the germline seal: a gold ring closes around the species' name in the lab and the Field Guide, and the lineage's future children are drawn from the new genome",
-  "lineage-collapse": "the collapse gutter: the region's edited line dims body by body on the surface, and the lab records the loss in the lineage's own entry"
+  "lineage-collapse": "the collapse gutter: the region's edited line dims body by body on the surface, and the lab records the loss in the lineage's own entry",
+  "spirit-omen": "the omen light: a slow brightening over the banner's capital world that no instrument on the world can source, named in the civ's record in its own reading of it",
+  "spirit-rite-answer": "the answered rite: the rite's own glyph flares gold over the world where it was worked, and the calendar marks the day answered",
+  "spirit-affliction-sign": "the affliction sign: a shadow crossing the afflicted world's disc in the orrery, read by its people as omen, promise, or weather according to their spirit",
+  "spirit-sky-sign": "the sky sign: a light standing in the world's sky at the hour of its crisis or its comet, drawn on the disc and named in the record"
 };
 for (const e of VIS_EVENT_TYPES) visRegister("event:" + e, VIS_EVENT_FX[e] || "a named event line and a flash at the site", "fx");
 /* No exemptions stand at this build: every enumerated
@@ -44292,7 +44381,9 @@ const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:b
   "crisis:blockade", "crisis:shortage", "crisis:depletion", "crisis:discharge", "crisis:occupation",
   "crisis:runaway", "crisis:band",
   "ruled:order", "ruled:toggle",
-  "presence:stage", "presence:region", "presence:attention", "tips:show"];
+  "presence:stage", "presence:region", "presence:attention", "tips:show",
+  "spirit:purpose", "spirit:rite", "spirit:phenomenon", "spirit:schism",
+  "spirit:prophet", "spirit:cleanse", "spirit:haunted"];
 const SOUND_REGISTRY = {};
 (function buildSoundRegistry() {
   const R = (recipe) => ({ recipe }), S = (song) => ({ song }), SIL = (reason) => ({ silent: reason });
@@ -44344,7 +44435,14 @@ const SOUND_REGISTRY = {};
     // soft key; the germline take seals like the accession;
     // the collapse breaks like a fracture.
     "speciation": R("speciation"), "genome-edit": R("tech-bank"),
-    "germline-take": S("founding"), "lineage-collapse": R("fracture")
+    "germline-take": S("founding"), "lineage-collapse": R("fracture"),
+    // Spiritual Ascension (v70): an omen sounds on the
+    // anomaly's own hum; an answered rite rings the
+    // milestone bell; an affliction's sign falls on the
+    // rogue's low alarm; a sky sign chimes like a find
+    // unearthed from the dark.
+    "spirit-omen": R("anomaly-pass"), "spirit-rite-answer": R("milestone"),
+    "spirit-affliction-sign": R("rogue"), "spirit-sky-sign": R("fossil-unearthed")
   };
   for (const t of VIS_EVENT_TYPES) SOUND_REGISTRY["event:" + t] = eventMap[t] || SIL("No sound mapping was authored for this event type.");
   for (const q of QP_DEFS) SOUND_REGISTRY["phenomenon-qp:" + q.id] = R("qp-" + q.id);
@@ -44407,7 +44505,17 @@ const SOUND_REGISTRY = {};
     // accepted, an attention mark rings the crisis alarm,
     // and a tip lands soft as a milestone's second note.
     "presence:stage": R("colonization"), "presence:region": R("proposal"),
-    "presence:attention": R("rogue"), "tips:show": R("milestone")
+    "presence:attention": R("rogue"), "tips:show": R("milestone"),
+    // Spiritual Ascension (v70): a Purpose derived seals
+    // like a founding; a rite worked rings the milestone;
+    // a phenomenon hums on the anomaly's note; a schism
+    // breaks on the rogue's alarm; a prophet rises on the
+    // wild dawn's pluck; a cleansing settles like a siege
+    // lifted; a haunting falls on the extinction's low note.
+    "spirit:purpose": S("founding"), "spirit:rite": R("milestone"),
+    "spirit:phenomenon": R("anomaly-pass"), "spirit:schism": R("rogue"),
+    "spirit:prophet": R("wild-dawn"), "spirit:cleanse": R("proposal"),
+    "spirit:haunted": R("extinction")
   };
   for (const k of SOUND_EXTRA_TYPES) SOUND_REGISTRY[k] = extra[k];
   for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "menu"]) SOUND_REGISTRY["bed:" + v] = { bed: v };
@@ -46013,7 +46121,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.68.0-presence1",
+    version: "1.69.0-spirit1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -46026,7 +46134,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.68.0-presence1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.69.0-spirit1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -48870,6 +48978,11 @@ function mintTrust(civ) {
   const holders = goodHolders(good).length;
   let trust = 0.04 + (holders <= 1 ? 0.05 : holders === 2 ? 0.02 : 0) + Math.min(0.03, (good.depth || 0) / 400);
   trust -= (tb.mint.debased || 0) * TRADE_RULES.debaseTrustLoss;
+  // Spiritual Ascension (v70): a Material people's coin
+  // rings a little truer and a Corporeal people's a little
+  // duller, by the factored spirit term; a balanced
+  // profile adds exactly nothing.
+  if (typeof spiritMintTerm === "function") trust += spiritMintTerm(civ);
   return Math.round(trust * 1000) / 1000;
 }
 function mintCurrency(civ, elementId) {
@@ -50189,7 +50302,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.68.0-presence1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.69.0-spirit1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -51264,7 +51377,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.68.0-presence1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.69.0-spirit1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -51359,7 +51472,7 @@ const DIPLO_KIND_LABEL = { leader: "Leader", cabinet: "Cabinet", charter: "First
   assembly: "Assembly Seat", general: "General", colonel: "Colonel", ace: "Ace",
   stockpile: "Arsenal Stockpile", dependency: "Strategic Dependency",
   "pirate-king": "Pirate King", guildmaster: "Guildmaster", "scavenger-guildmaster": "Scavenger Guildmaster",
-  relic: "Founder's Relic" };
+  relic: "Founder's Relic", prophet: "Prophet" };
 const DIPLO_ROLES = { shipyard: "Shipyard", arsenal: "Arsenal", breadbasket: "Breadbasket" };
 const DIPLO_PEOPLE_KINDS = ["leader", "cabinet", "general", "colonel", "ace",
   "pirate-king", "guildmaster", "scavenger-guildmaster"];
@@ -52717,7 +52830,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.68.0-presence1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.69.0-spirit1) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -53334,9 +53447,17 @@ function launchRefugeeFlow(civ, fromPlanetId, toPlanetId) {
 }
 function addMinority(planetId, fromCivId, count) {
   ensureCrisis();
-  const m = crisisStore.minorities.find(x => x.planetId === planetId && x.fromCivId === fromCivId);
+  let m = crisisStore.minorities.find(x => x.planetId === planetId && x.fromCivId === fromCivId);
   if (m) m.pop += count;
-  else crisisStore.minorities.push({ planetId, fromCivId, pop: count });
+  else { m = { planetId, fromCivId, pop: count }; crisisStore.minorities.push(m); }
+  // Spiritual Ascension (v70): a Proselytistic people's
+  // minorities carry their faith with them, marked on the
+  // record forever: the Purpose they walked away from
+  // their home under, standing in another banner's world.
+  if (typeof spiritFaithOf === "function") {
+    const faith = spiritFaithOf(fromCivId);
+    if (faith && !m.faith) { m.faith = faith.purpose; m.faithCivId = fromCivId; }
+  }
   persistCrisis();
 }
 function minoritiesAt(planetId) {
@@ -56504,7 +56625,15 @@ function applyGenomeEdit(genomeId, edits, opts) {
   pruneSomatic(rec, lin);
   const pv = previewGenomeEdit(rec, edits);
   if (!pv.ok) return { ok: false, reasons: pv.reasons, preview: pv };
-  const chance = germlineChanceFor(new Set(pv.lociChanged).size);
+  let chance = germlineChanceFor(new Set(pv.lociChanged).size);
+  // Spiritual Ascension (v70): a civilization writing with
+  // its own hands finds the permanence roll moved by its
+  // Body lean: a Modification people takes to the work and
+  // its edits likelier take root; a Preservation people's
+  // edits likelier fade with the generation. The god's own
+  // hand (no civ behind it) reads the shipped chance.
+  if (opts.civ && typeof spiritGermlineBonus === "function")
+    chance = Math.max(0.05, Math.min(0.85, chance + spiritGermlineBonus(opts.civ)));
   const germline = genAlea("dna-roll:" + rec.id + ":" + lin.editCount + ":" + currentRev(rec.planetId))() < chance;
   const stampBase = { rev: currentRev(rec.planetId), actor: opts.actor || (opts.civ ? opts.civ.name : "the god"),
     loci: pv.lociChanged.slice(), distance: pv.distance };
@@ -56899,7 +57028,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.reproduce = reproduce;
 }
 
-/* ================= PLANETARY PRESENCE (v69, 1.68.0-presence1) =================
+/* ================= PLANETARY PRESENCE (v69, 1.69.0-spirit1) =================
    The orrery learns to be a place. Three systems, one build.
 
    THE PLANET STAGE is the missing middle of the zoom ladder:
@@ -57028,7 +57157,11 @@ function stageRegionShapes(worldId) {
     return { planetId: worldId, idx: r.idx, name: regionDisplayName(worldId, r.idx),
       points: pts, cx: c.x + Math.cos(mid) * R * 0.62, cy: c.y + Math.sin(mid) * R * 0.62,
       a0, a1, color: stageRegionColor(world, r), holder,
-      occupied: !!(holder && holder.occupation), held: !!holder };
+      occupied: !!(holder && holder.occupation), held: !!holder,
+      // Haunted (v70): a region the dead still hold reads
+      // as haunted on the staged face, from the same record
+      // the colonization door refuses by.
+      haunted: typeof regionHaunted === "function" ? regionHaunted(worldId, r.idx) : false };
   });
 }
 function stagePointInPoly(x, y, pts) {
@@ -57197,7 +57330,7 @@ function stageDetentCrossing(curView, v) {
 /* The mark judges in this order: the gravest standing
    condition names the world's mark, and the card lists
    them all in the same order. */
-const ATTENTION_PRIORITY = ["discharge", "pandemic", "runaway", "blockade", "ecocide", "capital"];
+const ATTENTION_PRIORITY = ["discharge", "pandemic", "runaway", "blockade", "ecocide", "haunted", "capital"];
 function blockadeAgainst(holder) {
   if (!holder) return null;
   for (const c of civs) {
@@ -57220,6 +57353,8 @@ function attentionReasonsFor(planetId) {
   const cutter = blockadeAgainst(holder);
   if (cutter) byKind.blockade = holder.name + " stands blockaded by " + cutter.name + ": this world's routes are cut.";
   if (p.ecocide) byKind.ecocide = "Ecocide stands on this world: its industry is eating its ledgers.";
+  if (typeof hauntedRegionsOf === "function" && hauntedRegionsOf(planetId).length)
+    byKind.haunted = "This world is Haunted: " + hauntedRegionsOf(planetId).length + " of its regions stand closed to settlers under the weight of its wars.";
   if (typeof seatConvoyOf === "function") {
     /* Any banner's capital on the road touches both its
        worlds, whoever holds the destination: the scan is
@@ -57434,7 +57569,13 @@ function drawPlanetStage() {
         if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       });
       ctx.closePath();
-      if (s.occupied) {
+      if (s.haunted) {
+        // Haunted (v70): the ground the dead still hold
+        // reads pale and cold on the staged face, under
+        // whatever tint its holder would have worn.
+        ctx.fillStyle = hexLerp(s.color, "#cfd6de", 0.55);
+        ctx.globalAlpha = 0.5 * regT;
+      } else if (s.occupied) {
         ctx.fillStyle = hexLerp(s.color, "#26222c", 0.62);
         ctx.globalAlpha = 0.78 * regT;
       } else if (s.held) {
@@ -57472,6 +57613,17 @@ function drawPlanetStage() {
           ctx.lineTo(c.x + (s.cx - c.x) * k + 12, c.y + (s.cy - c.y) * k + hLine * 7 + 6);
           ctx.stroke();
         }
+      }
+      if (s.haunted) {
+        // Haunted (v70): a small pale cross stands at the
+        // region's heart, the mark of ground no settler
+        // will take while the haunting stands.
+        const hx = c.x + (s.cx - c.x) * k, hy = c.y + (s.cy - c.y) * k;
+        ctx.strokeStyle = "rgba(238,243,250,0.85)"; ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(hx, hy - 7); ctx.lineTo(hx, hy + 7);
+        ctx.moveTo(hx - 4.5, hy - 3); ctx.lineTo(hx + 4.5, hy - 3);
+        ctx.stroke();
       }
     }
     ctx.textAlign = "center";
@@ -57525,7 +57677,8 @@ function renderPresenceWidget(p) {
     h += "<div class='ms'><b>Needs attention</b></div>" + reasons.map(r => "<div class='pp-attn'>&#9888; " + r.label + "</div>").join("");
   h += "<div class='ms'><b>Regions</b> - " + shapes.length + (shapes.length === 1 ? " region" : " regions") + ". Choose one to stand in it, or take the Zoom to Regional View and pick it on the disc.</div>";
   h += shapes.map(s => {
-    const holderTxt = s.occupied ? "occupied by " + (s.holder.by || s.holder.kind)
+    const holderTxt = s.haunted ? "haunted: closed to settlers"
+      : s.occupied ? "occupied by " + (s.holder.by || s.holder.kind)
       : s.held ? "held by " + (s.holder.civ ? s.holder.civ.name : s.holder.kind) : "unheld";
     return "<button type='button' class='pp-region' data-presence-region='" + s.idx + "'><span>" + s.name + "</span><span>" + holderTxt + "</span></button>";
   }).join("");
@@ -57784,3 +57937,1325 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.tipsSessionResetForTest = tipsSessionResetForTest;
   module.exports.resetPresenceForTest = resetPresenceForTest;
 }
+
+/* ================= SPIRITUAL ASCENSION (v70, 1.69.0-spirit1) =================
+   A species' perceived purpose defines its civilization.
+   When a sentient species forms its first civilization,
+   the civ gains a spirit: eight ratios leaned between
+   named poles, derived and seeded from the species'
+   genome, its Being Type, and its home world, so the
+   same species on the same world leans the same way in
+   every save. The extremes of the profile generate the
+   civ's PURPOSE, one word or one sentence, and its
+   MOTTO. The profile resolves into a spiritual POWER
+   factor and named buffs and debuffs the standing
+   systems read as factored terms, never by reaching
+   into their internals: Ritual and Tradition into
+   compliance under stress, Proselytism into the faith
+   that walks trade routes and refugee roads, the Body
+   lean into the genome editor's permanence roll,
+   Material into trade and the mint's trust, Experience
+   into discovery and Belief against it.
+
+   SPIRITUAL PHENOMENA ride the events engine's open
+   door in Hayden's three families: RANDOM, scaled by
+   spiritual power alone; RITUAL, an answer to a rite
+   the civ itself worked; and SITUATIONAL, read off
+   live affliction and a speaking sky. Every witnessed
+   phenomenon is INTERPRETED through the witness's own
+   ratios, and the same light lands as omen, promise,
+   sign, or weather in different records. Some phenomena
+   no one can explain, and the record says so: a Belief
+   people's faith feeds on the mystery, and an
+   Experience people's thins a little in the explaining.
+
+   The RITUAL CALENDAR works on the settlement cadence:
+   rites that cost real energy and yield real power,
+   instituted or banned by the god's hand, by a Governed
+   decree, or by a Guided proposal the institutions
+   answer. Ratios DRIFT on far colonies, and a colony
+   whose local faith crosses the schism distance from
+   the founding profile may split away holding a
+   VARIANT Purpose. PROPHETS arise through the people
+   registry, and the seat may embrace, exile, or execute
+   them, each answer written into the world.
+
+   And war leaves a residue a world can measure: the
+   HAUNTED factor, accrued from the war record itself.
+   While it stands, a named share of the world's
+   regions are closed to settlers, read on the Planet
+   Stage's face and refused at the colonization door,
+   until a civ of the fitting spirit cleanses them
+   region by region, the generations quiet them, or a
+   darker spirit consecrates the silence and draws
+   power from it. */
+
+const SPIRIT_KEY = "hwgame_spirit_v1";
+/* The eight ratios, each a lean from 0 to 1 between two
+   named poles: the value is the lean toward the HIGH
+   pole, and the low pole's strength is its mirror. */
+const SPIRIT_AXES = [
+  { id: "belief", name: "Belief vs Experience", high: "Belief", low: "Experience" },
+  { id: "afterlife", name: "Afterlife vs Reincarnation", high: "Afterlife", low: "Reincarnation" },
+  { id: "material", name: "Material vs Corporeal", high: "Material", low: "Corporeal" },
+  { id: "tradition", name: "Tradition vs Progression", high: "Tradition", low: "Progression" },
+  { id: "ritual", name: "Ritual vs Sovereign", high: "Ritual", low: "Sovereign" },
+  { id: "righteous", name: "Righteous vs Inclusive", high: "Righteous", low: "Inclusive" },
+  { id: "proselytism", name: "Proselytistic vs Non-coercive", high: "Proselytistic", low: "Non-coercive" },
+  { id: "body", name: "Body Modification vs Body Preservation", high: "Body Modification", low: "Body Preservation" }
+];
+const SPIRIT_RULES = {
+  // Derivation: the base spread around the center, and
+  // the clamps a derived lean may never cross.
+  baseSpread: 0.44, leanFloor: 0.03, leanCeil: 0.97,
+  // Power: the factor's named inputs.
+  powerBase: 10, powerCoherence: 30, powerPopPer: 500, powerPopCap: 15,
+  powerWorlds: 3, powerWorldCap: 12, powerRiteStanding: 4, powerRiteCap: 12,
+  powerBankRate: 0.5, powerBankCap: 10, powerMovement: 6,
+  powerConsecration: 8, powerConsecrationCap: 16,
+  // Terms: the slopes the standing systems read.
+  stressComplianceMax: 4, discoverySlope: 0.08, tradeSlope: 0.10,
+  mintSlope: 0.04, germlineSlope: 0.20,
+  // Phenomena: the omen's power line and its power-scaled
+  // gate, the affliction's damage line, the sky's witness
+  // window, the unexplained share, and what an unexplained
+  // phenomenon does to the two great leans.
+  omenPowerLine: 25, omenGateBase: 0.03, omenGatePerPower: 0.0015, omenGateCap: 0.20,
+  afflictionDamageLine: 4, skyWitnessWindow: 3, phenomenonChance: 0.3,
+  unexplainedChance: 0.4, unexplainedBeliefGain: 3, unexplainedExperienceLoss: 2,
+  surgeAddend: 0.05, surgeSpan: 2,
+  // Rites: the answer a worked rite may draw.
+  riteAnswerChance: 0.45, riteAnswerYield: 3,
+  // Drift and schism: the per-settlement step and its
+  // inputs, the distance a colony's faith may wander
+  // before it may split, the people it must hold to
+  // split, its chance once it may, and the distance at
+  // which a wandering colony instead joins a banner
+  // whose faith already stands where it has wandered to.
+  driftRate: 0.004, driftAgeLine: 20, driftAgeFactor: 1.5,
+  driftMinorityFactor: 0.5, driftWarFactor: 0.5,
+  schismDistance: 0.20, schismMinPop: 400, schismChance: 0.25, schismJoinDistance: 0.08,
+  // Prophets: the arising odds and the martyr's weight.
+  prophetBase: 0.01, prophetPerPower: 0.0004, prophetDistressBonus: 0.03,
+  martyrPower: 10, martyrHaunt: 60, exileSouls: 120,
+  // Faith spread: the lean a people must hold to carry
+  // its faith abroad, and the road's own numbers.
+  spreadLeanLine: 0.60, spreadChance: 0.20, spreadSouls: 40,
+  // Haunted: the accrual weights, the threshold, the
+  // share of a world's regions the dead hold, the slow
+  // decay of generations, and the cleansing's span,
+  // cost, and relief.
+  warAttemptWeight: 6, warCasualtyDivisor: 25,
+  hauntThreshold: 60, hauntRegionShare: 0.34, hauntDecayPerRev: 0.99,
+  cleanseSpan: 3, cleanseCostPerSettle: 3, cleanseScoreRelief: 25,
+  cleanseRitual: 0.65, cleanseAfterlife: 0.60,
+  cleanseMercyRighteous: 0.35, cleanseMercyRitual: 0.50,
+  consecrateBelief: 0.65, consecrateRighteous: 0.60, consecrateRitual: 0.60
+};
+/* The Being Type's hand on the profile: a Machine
+   people's flesh is already an argument for Remaking,
+   a Reptilian people's scales for Keeping, and every
+   other format leans its own named way. The Body axis
+   carries the largest of these by design. */
+const SPIRIT_TYPE_SHIFTS = {
+  machine: { body: 0.42, belief: -0.10, ritual: -0.06 },
+  energy: { body: 0.18, material: -0.16, belief: 0.08 },
+  swarm: { body: -0.08, righteous: -0.10, ritual: 0.10 },
+  aquatic: { afterlife: -0.06, body: -0.04 },
+  avian: { tradition: -0.08, body: 0.08 },
+  amphibia: { body: 0.16, tradition: -0.04 },
+  entomologic: { body: 0.14, ritual: 0.08 },
+  reptilian: { body: -0.16, tradition: 0.08 },
+  mammalian: { body: 0.04, proselytism: 0.03 },
+  corporeal: {}
+};
+/* The Purpose's vocabulary: one word for an extreme
+   lean, one phrase for a strong one, per axis per pole. */
+const SPIRIT_PURPOSE_WORDS = {
+  belief: { high: "Faith", low: "Witness" },
+  afterlife: { high: "Eternity", low: "Return" },
+  material: { high: "Substance", low: "Embodiment" },
+  tradition: { high: "Continuance", low: "Becoming" },
+  ritual: { high: "The Rite", low: "Self-Rule" },
+  righteous: { high: "Judgment", low: "The Open Door" },
+  proselytism: { high: "The Telling", low: "Leave-Be" },
+  body: { high: "Remaking", low: "The Keeping" }
+};
+const SPIRIT_PURPOSE_PHRASES = {
+  belief: { high: "hold the faith", low: "trust only what is witnessed" },
+  afterlife: { high: "walk toward the far shore", low: "return, and return again" },
+  material: { high: "gather the world's substance", low: "honor the body's own form" },
+  tradition: { high: "keep what the founders kept", low: "become what has never been" },
+  ritual: { high: "keep the rite, always", low: "answer to no altar" },
+  righteous: { high: "judge the world rightly", low: "leave the door open to all" },
+  proselytism: { high: "carry the word to every shore", low: "let every shore keep its own word" },
+  body: { high: "remake the flesh toward the ideal", low: "keep the flesh as it was given" }
+};
+
+/* ----- The store: the world's own book -----
+   What a civilization carries, it carries on its own
+   record (civ.spirit). What belongs to worlds and to
+   colonies rather than to banners (the haunting, the
+   cleansings at work, the colonies' local drift) lives
+   here, in the spirit store. */
+let spiritStore = null;
+function freshSpiritStore() { return { haunt: {}, cleansing: {}, drift: {}, seq: 0 }; }
+function ensureSpirit() {
+  if (spiritStore) return spiritStore;
+  spiritStore = freshSpiritStore();
+  try {
+    const raw = localStorage.getItem(SPIRIT_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && p.haunt && typeof p.haunt === "object") {
+        const f = freshSpiritStore();
+        for (const k of Object.keys(f)) if (p[k] !== undefined) f[k] = p[k];
+        spiritStore = f;
+      }
+    }
+  } catch (e) {}
+  return spiritStore;
+}
+function persistSpirit() {
+  if (!spiritStore) return;
+  try { localStorage.setItem(SPIRIT_KEY, JSON.stringify(spiritStore)); } catch (e) {}
+}
+function resetSpiritForTest() { spiritStore = freshSpiritStore(); persistSpirit(); }
+function spiritStoreOf() { return ensureSpirit(); }
+
+/* ----- The profile: derivation, Purpose, motto ----- */
+/* The derivation itself: seeded from the civ's own seed
+   (which already carries its genome and its world), the
+   Being Type's shifts laid over the stream, the home
+   world's own weather laid over those, and the genome's
+   size the last word. Pure: the same civ record derives
+   the same ratios in every save, forever. */
+function deriveSpiritRatios(civ) {
+  const rng = drakeSeededRng("spirit:" + (civ.seed || civ.id) + ":" + civ.homePlanetId);
+  const ratios = {};
+  for (const ax of SPIRIT_AXES) ratios[ax.id] = 0.5 + (rng() - 0.5) * SPIRIT_RULES.baseSpread;
+  const shifts = SPIRIT_TYPE_SHIFTS[civ.beingType] || {};
+  for (const k of Object.keys(shifts)) ratios[k] = (ratios[k] || 0.5) + shifts[k];
+  const p = findWorld(civ.homePlanetId);
+  if (p) {
+    if ((p.heat || 0) >= 0.6) { ratios.ritual += 0.06; ratios.tradition += 0.05; }
+    if ((p.heat || 0) <= 0.25) ratios.belief -= 0.04;
+    if ((p.water || 0) >= 0.6) { ratios.afterlife -= 0.05; ratios.material -= 0.04; }
+    if ((p.atmosphere || 0) >= 0.6) ratios.proselytism += 0.04;
+  }
+  if (civ.genomeRef) {
+    if ((civ.genomeRef.size || 1) >= 1.2) ratios.material += 0.05;
+    if ((civ.genomeRef.size || 1) <= 0.8) ratios.material -= 0.04;
+  }
+  for (const ax of SPIRIT_AXES)
+    ratios[ax.id] = Math.round(Math.max(SPIRIT_RULES.leanFloor,
+      Math.min(SPIRIT_RULES.leanCeil, ratios[ax.id])) * 1000) / 1000;
+  return ratios;
+}
+/* A profile's leans, strongest first: each entry names
+   its axis, its pole, and how far the lean stands from
+   the balanced center. */
+function spiritTopLeans(ratios, n) {
+  const out = SPIRIT_AXES.map(ax => {
+    const v = ratios[ax.id] == null ? 0.5 : ratios[ax.id];
+    return { axis: ax.id, value: v, pole: v >= 0.5 ? "high" : "low", strength: Math.abs(v - 0.5) };
+  }).sort((a, b) => b.strength - a.strength);
+  return n ? out.slice(0, n) : out;
+}
+/* The Purpose, generated from the profile's extremes:
+   one overwhelming lean names it in a single word; a
+   profile of strong but lesser leans speaks it as a
+   sentence of its two strongest phrases. */
+function spiritPurposeFor(ratios) {
+  const top = spiritTopLeans(ratios, 2);
+  const first = top[0], second = top[1];
+  if (first && first.strength >= 0.30)
+    return { text: SPIRIT_PURPOSE_WORDS[first.axis][first.pole], word: true, leans: [first] };
+  const p1 = SPIRIT_PURPOSE_PHRASES[first.axis][first.pole];
+  let text = "To " + p1;
+  if (second && second.strength >= 0.08)
+    text += " and to " + SPIRIT_PURPOSE_PHRASES[second.axis][second.pole];
+  text += ".";
+  return { text: text.charAt(0).toUpperCase() + text.slice(1), word: false, leans: top };
+}
+/* The motto: the people's own short word for their
+   Purpose, in one of four frames, chosen by their seed. */
+function spiritMottoFor(civ, purpose) {
+  const top = spiritTopLeans(civ.spirit ? civ.spirit.ratios : deriveSpiritRatios(civ), 1)[0];
+  const word = SPIRIT_PURPOSE_WORDS[top.axis][top.pole];
+  const lower = word.charAt(0).toLowerCase() + word.slice(1);
+  const frames = [
+    word + " is enough.",
+    "We hold to " + lower + ".",
+    "By " + lower + ", we stand.",
+    word + ", always."
+  ];
+  const pick = Math.floor(drakeSeededRng("spirit-motto:" + (civ.seed || civ.id))() * frames.length);
+  return frames[Math.max(0, Math.min(frames.length - 1, pick))];
+}
+/* The civ's spirit record, read defensively: a civ
+   founded before this build, or a bare staged record,
+   derives its profile at first read and loses nothing.
+   Derivation is the founding act for the tandem record:
+   every profile derived is a Purpose witnessed. */
+function spiritOf(civ) {
+  if (!civ) return null;
+  if (!civ.spirit || typeof civ.spirit !== "object" || !civ.spirit.ratios) {
+    const ratios = deriveSpiritRatios(civ);
+    const purpose = spiritPurposeFor(ratios);
+    civ.spirit = { ratios, purpose: purpose.text, purposeWord: purpose.word,
+      motto: "", foundedSettle: civ.settleCount || 0,
+      powerDrift: 0, powerBank: 0, surgeAddend: 0, surgeUntilSettle: -1,
+      riteAnswered: null, prophet: null, movement: null,
+      rites: freshRiteBook(civ, ratios) };
+    civ.spirit.motto = spiritMottoFor(civ, purpose);
+    life.spiritPurposes++;
+    if (typeof syncProgress === "function") syncProgress();
+  }
+  if (!civ.spirit.rites) civ.spirit.rites = freshRiteBook(civ, civ.spirit.ratios);
+  return civ.spirit;
+}
+/* The founding door proper, called from the founding
+   itself: the profile derives, and the Chronicle hears
+   the Purpose spoken. */
+function foundSpirit(civ) {
+  if (!civ || civ.extinct) return null;
+  const sp = spiritOf(civ);
+  soundEvent("spirit:purpose");
+  drakeEvent(civ.name + " finds its Purpose: " + sp.purpose + " \"" + sp.motto + "\"", true);
+  return sp;
+}
+
+/* ----- Spiritual power ----- */
+/* The factor, from its named inputs: the coherence of
+   the leans, the people's number, the worlds held, the
+   ritual infrastructure standing over them, the power
+   banked by worked rites, a prophet's embraced movement,
+   the consecrated silences, and the drift that
+   phenomena and martyrs have written into it. */
+function spiritPower(civ) {
+  if (!civ || civ.extinct) return 0;
+  const sp = spiritOf(civ);
+  const r = sp.ratios;
+  let coherence = 0;
+  for (const ax of SPIRIT_AXES) coherence += Math.abs((r[ax.id] || 0.5) - 0.5) * 2;
+  coherence /= SPIRIT_AXES.length;
+  let standing = 0;
+  for (const id of Object.keys(sp.rites || {})) if (sp.rites[id].standing) standing++;
+  let consecration = 0;
+  const S = ensureSpirit();
+  for (const pid of Object.keys(S.haunt)) {
+    const h = S.haunt[pid];
+    if (h.consecratedBy === civ.id && hauntedActive(pid)) consecration += SPIRIT_RULES.powerConsecration;
+  }
+  const total = SPIRIT_RULES.powerBase + coherence * SPIRIT_RULES.powerCoherence +
+    Math.min(SPIRIT_RULES.powerPopCap, totalPop(civ) / SPIRIT_RULES.powerPopPer) +
+    Math.min(SPIRIT_RULES.powerWorldCap, heldWorldIds(civ).length * SPIRIT_RULES.powerWorlds) +
+    Math.min(SPIRIT_RULES.powerRiteCap, standing * SPIRIT_RULES.powerRiteStanding) +
+    Math.min(SPIRIT_RULES.powerBankCap, (sp.powerBank || 0) * SPIRIT_RULES.powerBankRate) +
+    (sp.movement ? SPIRIT_RULES.powerMovement : 0) +
+    Math.min(SPIRIT_RULES.powerConsecrationCap, consecration) +
+    (sp.powerDrift || 0);
+  return Math.max(0, Math.round(total * 10) / 10);
+}
+
+/* ----- The terms the standing systems read -----
+   One factored discipline, the findings pattern: every
+   reader returns its neutral value (0, or the factor 1)
+   for a perfectly balanced profile, so a people whose
+   spirit leans nowhere settles exactly as it always has. */
+function civStressStands(civ) {
+  if (!civ || civ.extinct) return false;
+  if ((civ.recentDamage || 0) > 0) return true;
+  if (typeof blockadeAgainst === "function" && blockadeAgainst(civ)) return true;
+  for (const pid of heldWorldIds(civ)) {
+    if (typeof pandemicOf === "function" && pandemicOf(pid)) return true;
+    if (typeof dischargeActiveAt === "function" && dischargeActiveAt(pid)) return true;
+  }
+  return false;
+}
+/* Ritual and Tradition under stress: the two leans
+   together steady the mood above the balanced line and
+   unsteady it below, by the named maximum. */
+function spiritStressTerm(civ) {
+  if (!civ || civ.extinct || !civStressStands(civ)) return 0;
+  const r = spiritOf(civ).ratios;
+  return Math.round(((r.ritual + r.tradition) - 1) * SPIRIT_RULES.stressComplianceMax * 10) / 10;
+}
+/* The flat steadiness: a fresh festival's glow and an
+   embraced prophet's movement, in any weather. */
+function spiritFlatTerm(civ) {
+  if (!civ || civ.extinct) return 0;
+  const sp = spiritOf(civ);
+  let t = 0;
+  if ((civ.settleCount || 0) < (sp.festivalUntil || -1)) t += 1;
+  if (sp.movement) t += 1;
+  return t;
+}
+function spiritComplianceTerm(civ) { return spiritStressTerm(civ) + spiritFlatTerm(civ); }
+/* Experience deepens the questions, Belief quiets them:
+   the discovery factor, with a phenomenon's surge riding
+   it while the surge stands. */
+function spiritDiscoveryFactor(civ) {
+  if (!civ || civ.extinct) return 1;
+  const sp = spiritOf(civ);
+  let f = 1 + (1 - 2 * sp.ratios.belief) * SPIRIT_RULES.discoverySlope;
+  if ((civ.settleCount || 0) < (sp.surgeUntilSettle || -1)) f += sp.surgeAddend || 0;
+  return Math.round(f * 1000) / 1000;
+}
+/* Material gathers, Corporeal suffices: the trade factor
+   and the mint's trust term read the same lean. */
+function spiritTradeFactor(civ) {
+  if (!civ || civ.extinct) return 1;
+  return Math.round((1 + (spiritOf(civ).ratios.material - 0.5) * SPIRIT_RULES.tradeSlope) * 1000) / 1000;
+}
+function spiritMintTerm(civ) {
+  if (!civ || civ.extinct) return 0;
+  return Math.round((spiritOf(civ).ratios.material - 0.5) * SPIRIT_RULES.mintSlope * 1000) / 1000;
+}
+/* The Body lean in the genome editor's permanence roll:
+   a Modification people's edits take root likelier, a
+   Preservation people's fade likelier, by the named slope. */
+function spiritGermlineBonus(civ) {
+  if (!civ || civ.extinct) return 0;
+  return Math.round((spiritOf(civ).ratios.body - 0.5) * SPIRIT_RULES.germlineSlope * 1000) / 1000;
+}
+/* The whole factored book, for the card: every term the
+   standing systems read, in one place, in the open. */
+function spiritTermsFor(civ) {
+  const t = { stressCompliance: 0, flatCompliance: 0, discoveryFactor: 1,
+    tradeFactor: 1, mint: 0, germlineBonus: 0, power: 0 };
+  if (!civ || civ.extinct) return t;
+  t.stressCompliance = spiritStressTerm(civ);
+  t.flatCompliance = spiritFlatTerm(civ);
+  t.discoveryFactor = spiritDiscoveryFactor(civ);
+  t.tradeFactor = spiritTradeFactor(civ);
+  t.mint = spiritMintTerm(civ);
+  t.germlineBonus = spiritGermlineBonus(civ);
+  t.power = spiritPower(civ);
+  return t;
+}
+/* The faith a people's minorities carry: their Purpose,
+   named on the record, when the people lean far enough
+   toward the Telling to carry it abroad at all. */
+function spiritFaithOf(civId) {
+  const civ = civs.find(c => c.id === civId) || null;
+  if (!civ || civ.extinct) return null;
+  const sp = spiritOf(civ);
+  if ((sp.ratios.proselytism || 0) < SPIRIT_RULES.spreadLeanLine) return null;
+  return { purpose: sp.purpose, civId: civ.id };
+}
+
+/* ----- Spiritual phenomena -----
+   Registered through the events engine's open door, in
+   three families. The engine rolls its own chance where
+   a chance is written on the def; the RANDOM family's
+   chance lives in its condition instead, because the
+   omen's odds are the civ's power itself and no fixed
+   number could say them. */
+const SPIRIT_PHENOMENA_FAMILY = {
+  "spirit-omen": "random", "spirit-rite-answer": "ritual",
+  "spirit-affliction-sign": "situational", "spirit-sky-sign": "situational"
+};
+/* The interpretation: one phenomenon, read through one
+   people's ratios. The reading names itself omen,
+   promise, sign, or weather; the unexplained flag is
+   the phenomenon's own seeded secret, the same for
+   every reader of the same firing. */
+function spiritInterpretation(civ, firing) {
+  const r = spiritOf(civ).ratios;
+  const rng = drakeSeededRng("spirit-interp:" + (firing ? firing.id : "none") + ":" + (firing ? firing.eventId : ""));
+  const unexplained = rng() < SPIRIT_RULES.unexplainedChance;
+  let reading = "sign";
+  if (r.belief >= 0.62) reading = "omen";
+  else if (r.afterlife >= 0.62) reading = "promise";
+  else if (r.belief <= 0.38) reading = "weather";
+  return { reading, unexplained };
+}
+function spiritPhenomenonLine(civ, firing, ctx, base) {
+  const interp = spiritInterpretation(civ, firing);
+  if (ctx) ctx.spiritInterp = interp;
+  let line = base;
+  if (interp.reading === "omen") line += " " + civ.name + " reads it as an omen: the Purpose is watching.";
+  else if (interp.reading === "promise") line += " " + civ.name + " reads it as a promise from the far side of death.";
+  else if (interp.reading === "weather") line += " " + civ.name + " reads it as weather of the spirit: noted, measured, and filed.";
+  else line += " " + civ.name + " reads it as a sign, and argues about what it means.";
+  if (interp.unexplained) {
+    line += " No one among them can say why it came.";
+    const belief = spiritOf(civ).ratios.belief;
+    if (belief >= 0.6) line += " The mystery feeds the faith.";
+    else if (belief <= 0.4) line += " The unexplained sits badly with them: scholars are assigned, and the faith thins a little in the arguing.";
+  }
+  return line;
+}
+/* The effects, applied in the firing's own pass: the
+   reading moves the people in its named way, the
+   unexplained moves the faith itself, and an omen over
+   a haunted holding deepens the silence there a little. */
+function applySpiritPhenomenon(civ, firing, ctx) {
+  if (!civ || civ.extinct) return;
+  const sp = spiritOf(civ);
+  const interp = (ctx && ctx.spiritInterp) || spiritInterpretation(civ, firing);
+  if (interp.reading === "omen") {
+    civ.compliance = drakeClamp100(civ.compliance + 2);
+    sp.powerDrift += 1;
+  } else if (interp.reading === "promise") {
+    sp.powerDrift += 2;
+    civ.fortitude = drakeClamp100((civ.fortitude || 50) + 2);
+  } else if (interp.reading === "weather") {
+    sp.surgeAddend = SPIRIT_RULES.surgeAddend;
+    sp.surgeUntilSettle = (civ.settleCount || 0) + SPIRIT_RULES.surgeSpan;
+  } else {
+    sp.powerDrift += 1;
+    civ.compliance = drakeClamp100(civ.compliance + 1);
+  }
+  if (interp.unexplained) {
+    if (sp.ratios.belief >= 0.6) sp.powerDrift += SPIRIT_RULES.unexplainedBeliefGain;
+    else if (sp.ratios.belief <= 0.4) sp.powerDrift -= SPIRIT_RULES.unexplainedExperienceLoss;
+  }
+  if (firing.eventId === "spirit-omen") {
+    const hauntedHeld = heldWorldIds(civ).find(pid => hauntedActive(pid));
+    if (hauntedHeld && drakeSeededRng("spirit-omen-haunt:" + firing.id)() < 0.5)
+      noteSpiritWar(hauntedHeld, 5);
+  }
+  const family = SPIRIT_PHENOMENA_FAMILY[firing.eventId];
+  if (family === "random") life.spiritPhenomena++;
+  else if (family === "ritual") life.spiritPhenomenaRitual++;
+  else if (family === "situational") life.spiritPhenomenaSituational++;
+  persistCivs();
+  if (typeof syncProgress === "function") syncProgress();
+}
+registerEvent({
+  id: "spirit-omen", name: "The Answering Dark", cls: "repeatable", scope: "civ", rarity: "rare",
+  chance: 1, sound: "spirit-omen",
+  fragment: "when a people's spirit burns bright enough, the dark sometimes answers with light",
+  condition(ctx) {
+    const civ = ctx.civ;
+    if (!civ || civ.extinct || !civ.spirit) return false;
+    const power = spiritPower(civ);
+    if (power < SPIRIT_RULES.omenPowerLine) return false;
+    const gate = Math.min(SPIRIT_RULES.omenGateCap,
+      SPIRIT_RULES.omenGateBase + power * SPIRIT_RULES.omenGatePerPower);
+    return drakeSeededRng("spirit-omen-gate:" + civ.id + ":" + (civ.settleCount || 0))() < gate;
+  },
+  line(f, ctx) {
+    return spiritPhenomenonLine(ctx.civ, f, ctx,
+      "A light stands over " + f.where + " that no instrument aboard or below can source.");
+  },
+  onFire(f, ctx) { applySpiritPhenomenon(ctx.civ, f, ctx); }
+});
+registerEvent({
+  id: "spirit-rite-answer", name: "The Answered Rite", cls: "repeatable", scope: "civ", rarity: "common",
+  chance: 1, sound: "spirit-rite-answer",
+  fragment: "a rite worked faithfully may, one day, be answered",
+  condition(ctx) {
+    const civ = ctx.civ;
+    return !!(civ && !civ.extinct && civ.spirit && civ.spirit.riteAnswered);
+  },
+  line(f, ctx) {
+    const rite = riteDef(ctx.civ.spirit.riteAnswered);
+    return spiritPhenomenonLine(ctx.civ, f, ctx,
+      "The " + (rite ? rite.name : "rite") + " of " + ctx.civ.name + " is answered at " + f.where +
+      ": the rite's own sign, in the rite's own hour, and the calendar marks the day.");
+  },
+  onFire(f, ctx) {
+    const sp = spiritOf(ctx.civ);
+    sp.riteAnswered = null;
+    sp.powerBank += SPIRIT_RULES.riteAnswerYield;
+    applySpiritPhenomenon(ctx.civ, f, ctx);
+  }
+});
+registerEvent({
+  id: "spirit-affliction-sign", name: "The Affliction Sign", cls: "repeatable", scope: "civ", rarity: "epic",
+  chance: SPIRIT_RULES.phenomenonChance, sound: "spirit-affliction-sign",
+  fragment: "in plague and in war, a spiritually awake people see signs in their suffering",
+  condition(ctx) {
+    const civ = ctx.civ;
+    if (!civ || civ.extinct || !civ.spirit) return false;
+    if ((civ.recentDamage || 0) >= SPIRIT_RULES.afflictionDamageLine) return true;
+    return heldWorldIds(civ).some(pid => typeof pandemicOf === "function" && !!pandemicOf(pid));
+  },
+  subjectFor(civ) {
+    const sick = heldWorldIds(civ).find(pid => typeof pandemicOf === "function" && !!pandemicOf(pid));
+    return sick || civ.homePlanetId;
+  },
+  line(f, ctx) {
+    return spiritPhenomenonLine(ctx.civ, f, ctx,
+      "A shadow crosses " + f.where + " in the hour of its affliction, long past any eclipse the almanacs keep.");
+  },
+  onFire(f, ctx) { applySpiritPhenomenon(ctx.civ, f, ctx); }
+});
+registerEvent({
+  id: "spirit-sky-sign", name: "The Sky Sign", cls: "repeatable", scope: "civ", rarity: "epic",
+  chance: SPIRIT_RULES.phenomenonChance, sound: "spirit-sky-sign",
+  fragment: "when the sky speaks over a throne in crisis, the faithful hear it first",
+  condition(ctx) {
+    const civ = ctx.civ;
+    if (!civ || civ.extinct || !civ.spirit) return false;
+    if (civ.diplo && civ.diplo.crisis) return true;
+    const S = typeof ensureEvents === "function" ? ensureEvents() : null;
+    if (!S) return false;
+    return heldWorldIds(civ).some(pid => {
+      const w = S.cometWitness[pid];
+      return w != null && currentRev(pid) - w <= SPIRIT_RULES.skyWitnessWindow && currentRev(pid) >= w;
+    });
+  },
+  line(f, ctx) {
+    return spiritPhenomenonLine(ctx.civ, f, ctx,
+      "A light stands in the sky over " + f.where + " while the throne's affairs hang unresolved below it.");
+  },
+  onFire(f, ctx) { applySpiritPhenomenon(ctx.civ, f, ctx); }
+});
+
+/* ----- The ritual calendar -----
+   Four rites stand in every calendar: the festival, the
+   mourning rite, the rite of passage, and the purpose
+   rite, whose name the civ's own Purpose generates.
+   Each works on its cadence, pays its cost out of the
+   banner's stored energy, and banks its yield as
+   spiritual power. A rite that cannot be paid for waits,
+   unpaid and unworked, until the stores allow it. */
+const RITE_DEFS = [
+  { id: "festival", name: "Festival of the Turn", cadence: 4, cost: 8, yieldBank: 3 },
+  { id: "mourning", name: "The Mourning Rite", cadence: 6, cost: 4, yieldBank: 2 },
+  { id: "passage", name: "Rite of Passage", cadence: 5, cost: 5, yieldBank: 2 },
+  { id: "purpose", name: "", cadence: 3, cost: 6, yieldBank: 4 }
+];
+function riteDef(id) { return RITE_DEFS.find(r => r.id === id) || null; }
+function riteNameFor(civ, id) {
+  if (id === "purpose") {
+    const top = spiritTopLeans(spiritOf(civ).ratios, 1)[0];
+    return "The Rite of " + SPIRIT_PURPOSE_WORDS[top.axis][top.pole];
+  }
+  const d = riteDef(id);
+  return d ? d.name : id;
+}
+function freshRiteBook(civ, ratios) {
+  const book = {};
+  for (const d of RITE_DEFS)
+    book[d.id] = { standing: true, lastSettle: civ.settleCount || 0 };
+  return book;
+}
+function spiritRitesOf(civ) {
+  if (!civ || civ.extinct) return [];
+  const sp = spiritOf(civ);
+  return RITE_DEFS.map(d => ({ id: d.id, name: riteNameFor(civ, d.id), cadence: d.cadence,
+    cost: d.cost, yieldBank: d.yieldBank, standing: !!sp.rites[d.id].standing,
+    lastSettle: sp.rites[d.id].lastSettle }));
+}
+/* The mantras: one line per standing rite, in the
+   people's own voice, woven from their Purpose word. */
+function spiritMantras(civ) {
+  if (!civ || civ.extinct) return [];
+  const sp = spiritOf(civ);
+  const top = spiritTopLeans(sp.ratios, 1)[0];
+  const word = SPIRIT_PURPOSE_WORDS[top.axis][top.pole];
+  const lines = {
+    festival: "At the turning, we feast: " + word + " is kept by full tables.",
+    mourning: "We name the dead aloud, and " + word + " carries them.",
+    passage: "Cross the threshold standing: " + word + " walks with you.",
+    purpose: word + ", spoken at the rite's own hour, is the whole law."
+  };
+  return spiritRitesOf(civ).filter(r => r.standing)
+    .map(r => ({ rite: r.id, name: r.name, line: lines[r.id] }));
+}
+/* The institute and ban doors, three of them by one
+   shape: the god's hand from the card ("god"), a
+   Governed ruler's decree ("decree", which stands at
+   once), and a Guided proposal ("proposal"), which the
+   civ's institutions answer by the shipped acceptance
+   read, remembered when refused. */
+function setRiteStanding(civ, riteId, standing, by, source) {
+  if (!civ || civ.extinct) return { ok: false, reason: "The banner is gone." };
+  const d = riteDef(riteId);
+  if (!d) return { ok: false, reason: "No such rite stands in any calendar." };
+  const sp = spiritOf(civ);
+  const rec = sp.rites[riteId];
+  if (!rec) return { ok: false, reason: "The calendar holds no such rite." };
+  if (rec.standing === standing)
+    return { ok: false, reason: "The " + riteNameFor(civ, riteId) + (standing ? " already stands." : " already lies banned.") };
+  if (by === "proposal") {
+    if (typeof isRuled !== "function" || !isRuled(civ) || civ.order !== "guide")
+      return { ok: false, reason: "Only a Guided banner answers proposals; a decree or the god's hand is needed here." };
+    const rng = drakeSeededRng("spirit-rite-proposal:" + civ.id + ":" + riteId + ":" + (civ.settleCount || 0));
+    if (rng() >= proposalChanceFor(civ, "rite")) {
+      if (typeof ruledRemember === "function") ruledRemember(civ,
+        "The institutions of " + civ.name + " refused the proposal to " +
+        (standing ? "institute" : "ban") + " the " + riteNameFor(civ, riteId) + ".");
+      return { ok: false, reason: "The institutions of " + civ.name + " refused the proposal; the calendar stands unchanged." };
+    }
+  } else if (by === "decree") {
+    if (typeof isRuled !== "function" || !isRuled(civ) || civ.order !== "govern")
+      return { ok: false, reason: "Only a Governed banner takes decrees; propose it, or use the god's hand." };
+  } else if (by !== "god") {
+    return { ok: false, reason: "No such door exists." };
+  }
+  rec.standing = standing;
+  if (standing) rec.lastSettle = civ.settleCount || 0;
+  const verb = standing ? "instituted" : "banned";
+  const line = "The " + riteNameFor(civ, riteId) + " of " + civ.name + " is " + verb + " by " +
+    (by === "god" ? "the hand above the world" : by === "decree" ? "decree from the throne" : "an answered proposal") + ".";
+  drakeEvent(line);
+  soundEvent("spirit:rite");
+  persistCivs();
+  return { ok: true, line };
+}
+function instituteRite(civ, riteId, by) { return setRiteStanding(civ, riteId, true, by); }
+function banRite(civ, riteId, by) { return setRiteStanding(civ, riteId, false, by); }
+/* The cadence work itself, inside the settlement step:
+   a standing rite whose cadence has come due and whose
+   cost the stores can pay works, banks its yield, and
+   may draw the calendar's rarest answer. */
+function stepRites(civ, sp) {
+  for (const d of RITE_DEFS) {
+    const rec = sp.rites[d.id];
+    if (!rec || !rec.standing) continue;
+    if ((civ.settleCount || 0) - rec.lastSettle < d.cadence) continue;
+    if ((civ.energyStored || 0) < d.cost) continue;
+    civ.energyStored -= d.cost;
+    rec.lastSettle = civ.settleCount || 0;
+    sp.powerBank += d.yieldBank;
+    if (d.id === "festival") sp.festivalUntil = (civ.settleCount || 0) + 2;
+    if (!sp.riteAnswered &&
+        drakeSeededRng("spirit-rite-answer-roll:" + civ.id + ":" + (civ.settleCount || 0) + ":" + d.id)() < SPIRIT_RULES.riteAnswerChance)
+      sp.riteAnswered = d.id;
+  }
+}
+
+/* ----- Drift and schism -----
+   A colony's faith is its own book in the spirit store:
+   founded in the parent's image, then wandered by the
+   named inputs (its age, the strangers it has taken in,
+   the wars fought on its ground), one seeded step a
+   settlement. The distance is the mean wander across
+   the eight axes. */
+function spiritDriftBook(civ, colony) {
+  const S = ensureSpirit();
+  let book = S.drift[colony.planetId];
+  if (!book || book.civId !== civ.id) {
+    book = { civId: civ.id, ratios: Object.assign({}, spiritOf(civ).ratios),
+      foundedSettle: civ.settleCount || 0 };
+    S.drift[colony.planetId] = book;
+  }
+  return book;
+}
+function spiritDriftOf(civ, planetId) {
+  const S = ensureSpirit();
+  const book = S.drift[planetId];
+  if (!book || book.civId !== (civ && civ.id)) return 0;
+  const founding = spiritOf(civ).ratios;
+  let sum = 0;
+  for (const ax of SPIRIT_AXES) sum += Math.abs((book.ratios[ax.id] || 0.5) - (founding[ax.id] || 0.5));
+  return Math.round((sum / SPIRIT_AXES.length) * 1000) / 1000;
+}
+function stepDrift(civ, sp) {
+  const S = ensureSpirit();
+  for (const col of (civ.colonies || []).slice()) {
+    const book = spiritDriftBook(civ, col);
+    const strangers = (typeof minoritiesAt === "function" ? minoritiesAt(col.planetId) : [])
+      .filter(m => m.fromCivId !== civ.id).length;
+    const wars = (S.haunt[col.planetId] && S.haunt[col.planetId].wars) || 0;
+    const age = (civ.settleCount || 0) - (book.foundedSettle || 0);
+    const mag = SPIRIT_RULES.driftRate *
+      (age > SPIRIT_RULES.driftAgeLine ? SPIRIT_RULES.driftAgeFactor : 1) *
+      (1 + SPIRIT_RULES.driftMinorityFactor * strangers + (wars > 0 ? SPIRIT_RULES.driftWarFactor : 0));
+    for (const ax of SPIRIT_AXES) {
+      const step = drakeSeededRng("spirit-drift:" + civ.id + ":" + col.planetId + ":" +
+        (civ.settleCount || 0) + ":" + ax.id)() - 0.5;
+      book.ratios[ax.id] = Math.max(SPIRIT_RULES.leanFloor, Math.min(SPIRIT_RULES.leanCeil,
+        (book.ratios[ax.id] || 0.5) + step * 2 * mag));
+    }
+    // The named systematic leans of distance itself: a
+    // far colony questions what it cannot watch (Belief
+    // thins) and outruns what it cannot consult
+    // (Tradition thins), a fraction of the step each.
+    book.ratios.belief = Math.max(SPIRIT_RULES.leanFloor, book.ratios.belief - mag * 0.25);
+    book.ratios.tradition = Math.max(SPIRIT_RULES.leanFloor, book.ratios.tradition - mag * 0.25);
+    const distance = spiritDriftOf(civ, col.planetId);
+    if (distance >= SPIRIT_RULES.schismDistance && (col.pop || 0) >= SPIRIT_RULES.schismMinPop &&
+        drakeSeededRng("spirit-schism:" + civ.id + ":" + col.planetId + ":" + (civ.settleCount || 0))() < SPIRIT_RULES.schismChance)
+      doSchism(civ, col, book);
+  }
+}
+/* The split itself: the colony takes its wandered
+   profile as its founding faith and generates a
+   VARIANT Purpose from it. Where a living banner's
+   faith already stands within the joining distance of
+   the variant, the colony goes to that banner instead
+   of standing alone. Either way both sides remember,
+   and the parent loses the colony, and with it the
+   colony's whole spiritual contribution, at once. */
+function doSchism(civ, colony, book) {
+  const variant = Object.assign({}, book.ratios);
+  const variantPurpose = spiritPurposeFor(variant);
+  const worldNameHere = worldName(colony.planetId);
+  let joinTarget = null, joinDist = Infinity;
+  for (const other of civs) {
+    if (!other || other.extinct || other.id === civ.id) continue;
+    const theirs = spiritOf(other).ratios;
+    let sum = 0;
+    for (const ax of SPIRIT_AXES) sum += Math.abs((variant[ax.id] || 0.5) - (theirs[ax.id] || 0.5));
+    const d = sum / SPIRIT_AXES.length;
+    if (d <= SPIRIT_RULES.schismJoinDistance && d < joinDist) { joinTarget = other; joinDist = d; }
+  }
+  const idx = civ.colonies.indexOf(colony);
+  if (idx < 0) return null;
+  civ.colonies.splice(idx, 1);
+  delete ensureSpirit().drift[colony.planetId];
+  life.spiritSchisms++;
+  if (joinTarget) {
+    joinTarget.colonies.push({ planetId: colony.planetId, pop: colony.pop || 0,
+      foundedRev: colony.foundedRev || 0, regions: colony.regions || [] });
+    recordMemory(civ, joinTarget, null,
+      "The colony at " + worldNameHere + " left " + civ.name + " over the faith, holding the variant Purpose \"" +
+      variantPurpose.text + "\", and now stands under " + joinTarget.name + ".");
+    recordMemory(joinTarget, civ, null,
+      "The colony at " + worldNameHere + " came over from " + civ.name + " in the schism, holding the variant Purpose \"" +
+      variantPurpose.text + "\".");
+    drakeEvent("SCHISM: the colony of " + civ.name + " at " + worldNameHere + " breaks away over the faith and joins " +
+      joinTarget.name + ", holding the variant Purpose: " + variantPurpose.text, true);
+    soundEvent("spirit:schism");
+    persistCivs(); persistSpirit();
+    if (typeof syncProgress === "function") syncProgress();
+    return joinTarget;
+  }
+  const identity = generateCivIdentity(colony.planetId, civ.genomeRef,
+    (civ.genomeRef && civ.genomeRef.scene) || sceneForPlanet(colony.planetId));
+  const child = freshCiv("civ" + (++civSeq), colony.planetId, identity, civ.genomeRef, currentRev(colony.planetId));
+  child.pop = colony.pop || 0;
+  child.stage = Math.max(2, (civ.stage || 3) - 1);
+  child.beingType = civ.beingType || child.beingType;
+  child.speciesId = civ.speciesId || child.speciesId;
+  child.tech = JSON.parse(JSON.stringify(civ.tech || {}));
+  child.designs = civ.designs ? JSON.parse(JSON.stringify(civ.designs)) : null;
+  child.parentCivId = civ.id;
+  child.spirit = { ratios: variant, purpose: variantPurpose.text, purposeWord: variantPurpose.word,
+    motto: "", foundedSettle: child.settleCount || 0,
+    powerDrift: 0, powerBank: 0, surgeAddend: 0, surgeUntilSettle: -1,
+    riteAnswered: null, prophet: null, movement: null, rites: freshRiteBook(child, variant) };
+  child.spirit.motto = spiritMottoFor(child, variantPurpose);
+  life.spiritPurposes++;
+  civs.push(child);
+  raiseBanner(child);
+  transferInfra(civ, child, colony.planetId);
+  recordMemory(civ, child, null,
+    "The colony at " + worldNameHere + " broke from " + civ.name + " over the faith, holding the variant Purpose \"" +
+    variantPurpose.text + "\". The parent remembers the split.");
+  recordMemory(child, civ, null,
+    child.name + " was born of the schism at " + worldNameHere + ": the colony left " + civ.name +
+    " holding the variant Purpose \"" + variantPurpose.text + "\". The child remembers the split.");
+  drakeEvent("SCHISM: " + child.name + " breaks from " + civ.name + " at " + worldNameHere +
+    ", holding the variant Purpose: " + variantPurpose.text + " \"" + child.spirit.motto + "\"", true);
+  soundEvent("spirit:schism");
+  persistCivs(); persistSpirit();
+  if (typeof syncProgress === "function") syncProgress();
+  return child;
+}
+
+/* ----- Prophets -----
+   A prophet is a person in the shipped registry, raised
+   under the civ's own banner with a movement named from
+   its Purpose. The arising odds are the banner's
+   spiritual power and its distress, rolled seeded per
+   settlement; the seat's answer is its own door, and
+   each answer lands its named terms. */
+function spiritProphetOf(civ) {
+  if (!civ || civ.extinct) return null;
+  const sp = spiritOf(civ);
+  if (!sp.prophet || sp.prophet.choice) return null;
+  return sp.prophet;
+}
+function stepProphet(civ, sp) {
+  if (sp.prophet && !sp.prophet.choice) return;
+  const distress = (civ.compliance || 0) < 40 || (civ.recentDamage || 0) > 0 ||
+    heldWorldIds(civ).some(pid => typeof pandemicOf === "function" && !!pandemicOf(pid));
+  const chance = SPIRIT_RULES.prophetBase + spiritPower(civ) * SPIRIT_RULES.prophetPerPower +
+    (distress ? SPIRIT_RULES.prophetDistressBonus : 0);
+  if (drakeSeededRng("spirit-prophet:" + civ.id + ":" + (civ.settleCount || 0))() >= chance) return;
+  const name = diploPersonName("prophet:" + civ.id + ":" + (civ.settleCount || 0));
+  const top = spiritTopLeans(sp.ratios, 1)[0];
+  const movement = "The " + SPIRIT_PURPOSE_WORDS[top.axis][top.pole] + " Movement";
+  const asset = raiseDiploAsset("civ", civ.id, "prophet", diploCapitalOf(civ), civ, { name });
+  sp.prophet = { assetId: asset.id, name, movement, aroseSettle: civ.settleCount || 0, choice: null };
+  life.spiritProphets++;
+  drakeEvent("A prophet arises in " + civ.name + ": " + name + ", preaching " + movement +
+    ". The seat must answer: embrace, exile, or execute.", true);
+  soundEvent("spirit:prophet");
+  persistCivs();
+  if (typeof syncProgress === "function") syncProgress();
+}
+/* The seat's three answers. Embrace: the movement's
+   terms join the civ (a standing flat steadiness and a
+   power term, read by the factored readers above) and
+   the prophet stands as a Guide-grade asset of the
+   banner. Exile: the prophet leaves, and the movement
+   walks out with refugees who land as a faith-marked
+   minority on a partner's world. Execute: the prophet
+   dies a martyr, the faith surges, and the world where
+   it happened takes a Haunting contribution. */
+function prophetChoice(civ, choice) {
+  if (!civ || civ.extinct) return { ok: false, reason: "The banner is gone." };
+  const sp = spiritOf(civ);
+  const rec = sp.prophet;
+  if (!rec || rec.choice) return { ok: false, reason: "No prophet stands unanswered in " + civ.name + "." };
+  if (["embrace", "exile", "execute"].indexOf(choice) < 0)
+    return { ok: false, reason: "The seat may only embrace, exile, or execute." };
+  const asset = typeof diploAssetById === "function" ? diploAssetById(rec.assetId) : null;
+  rec.choice = choice === "embrace" ? "embraced" : choice === "exile" ? "exiled" : "executed";
+  let line = "";
+  if (choice === "embrace") {
+    sp.movement = { name: rec.movement, sinceSettle: civ.settleCount || 0, prophet: rec.name };
+    life.spiritProphetEmbraced++;
+    line = civ.name + " embraces its prophet: " + rec.name + " stands as a guide of the banner, and " +
+      rec.movement + " joins the people's terms.";
+  } else if (choice === "exile") {
+    if (asset) { asset.dead = true; asset.deadCause = "exiled"; }
+    let dest = null;
+    if (typeof routesFor === "function") {
+      const mine = heldWorldIds(civ);
+      for (const r of routesFor(civ)) {
+        const pid = mine.indexOf(r.a) >= 0 ? r.b : (mine.indexOf(r.b) >= 0 ? r.a : null);
+        if (pid == null) continue;
+        const holder = civs.find(c => !c.extinct && c.id !== civ.id && heldWorldIds(c).indexOf(pid) >= 0);
+        if (holder) { dest = pid; break; }
+      }
+    }
+    if (dest == null) {
+      const other = civs.find(c => !c.extinct && c.id !== civ.id);
+      if (other) dest = other.homePlanetId;
+    }
+    if (dest != null && typeof addMinority === "function") {
+      addMinority(dest, civ.id, SPIRIT_RULES.exileSouls);
+      const ms = typeof minoritiesAt === "function" ? minoritiesAt(dest) : [];
+      const m = ms.find(x => x.fromCivId === civ.id);
+      if (m) { m.faith = sp.purpose; m.faithCivId = civ.id; }
+    }
+    life.spiritProphetExiled++;
+    line = civ.name + " exiles its prophet: " + rec.name + " walks out with " + rec.movement +
+      ", and the movement lands as refugees" + (dest != null ? " on " + worldName(dest) : "") + ", carrying the faith with it.";
+  } else {
+    if (asset) { asset.dead = true; asset.deadCause = "martyred"; }
+    sp.powerDrift += SPIRIT_RULES.martyrPower;
+    noteSpiritWar(civ.homePlanetId, SPIRIT_RULES.martyrHaunt, 0);
+    life.spiritProphetExecuted++;
+    line = civ.name + " executes its prophet: " + rec.name + " dies a martyr of " + rec.movement +
+      ". The faith surges, and " + worldName(civ.homePlanetId) + " takes a haunting for it.";
+  }
+  drakeEvent(line, true);
+  soundEvent("spirit:prophet");
+  persistCivs(); persistSpirit();
+  if (typeof persistDiplo === "function") persistDiplo();
+  if (typeof syncProgress === "function") syncProgress();
+  return { ok: true, line };
+}
+
+/* ----- HAUNTED -----
+   The flagship debuff. War writes on a world in two
+   shipped places (the attempt record and the conquest
+   resolution) and one new one (a martyr's death), and
+   every write lands here, in the world's own haunting
+   record, beside the regions where the fighting
+   happened. The factor decays on read: a record's score
+   is its score as of its last feeding, thinned by the
+   generations since, so no step anywhere has to walk
+   the quiet worlds to quiet them. */
+function hauntRecord(planetId, create) {
+  const S = ensureSpirit();
+  let h = S.haunt[planetId];
+  if (!h && create) {
+    h = { score: 0, atRev: currentRev(planetId), wars: 0, regionHits: [], cleansed: [], consecratedBy: null };
+    S.haunt[planetId] = h;
+  }
+  return h || null;
+}
+function hauntedRawScore(planetId) {
+  const h = hauntRecord(planetId, false);
+  if (!h) return 0;
+  const gap = Math.max(0, currentRev(planetId) - (h.atRev || 0));
+  return h.score * Math.pow(SPIRIT_RULES.hauntDecayPerRev, gap);
+}
+function hauntedFactorOf(planetId) { return Math.round(hauntedRawScore(planetId) * 10) / 10; }
+function hauntedActive(planetId) { return hauntedRawScore(planetId) >= SPIRIT_RULES.hauntThreshold; }
+/* The accrual door: every war weight in the game that
+   names a world lands here, with the region where the
+   fighting happened when the record knows it. */
+function noteSpiritWar(planetId, weight, regionIdx) {
+  if (planetId == null || !(weight > 0)) return;
+  const h = hauntRecord(planetId, true);
+  h.score = hauntedRawScore(planetId) + weight;
+  h.atRev = currentRev(planetId);
+  h.wars = (h.wars || 0) + 1;
+  if (regionIdx != null && h.regionHits.indexOf(regionIdx) < 0) h.regionHits.push(regionIdx);
+  persistSpirit();
+}
+/* The haunted regions, by the named rule: the regions
+   where the fighting happened first, in the order the
+   war record named them, then the world's earliest
+   regions by index, until the haunted share of the
+   world is filled; a cleansed region never counts. */
+function hauntedRegionsOf(planetId) {
+  if (!hauntedActive(planetId)) return [];
+  const h = hauntRecord(planetId, false);
+  const n = regionCountFor(planetId);
+  if (!n) return [];
+  const quota = Math.max(1, Math.round(n * SPIRIT_RULES.hauntRegionShare));
+  const cleansed = h ? h.cleansed : [];
+  const out = [];
+  const push = idx => { if (idx >= 0 && idx < n && cleansed.indexOf(idx) < 0 && out.indexOf(idx) < 0) out.push(idx); };
+  if (h) for (const idx of h.regionHits) { if (out.length >= quota) break; push(idx); }
+  for (let i = 0; i < n && out.length < quota; i++) push(i);
+  return out.sort((a, b) => a - b);
+}
+function regionHaunted(planetId, idx) { return hauntedRegionsOf(planetId).indexOf(idx) >= 0; }
+/* The colonization door's own read of the haunting,
+   named so every landing (the governor's advance, a
+   fresh colony's claim, the card's counsel) refuses
+   the same way, with the same reason. */
+function regionColonizeCheck(civ, planetId, idx) {
+  const regions = regionsOf(planetId);
+  if (!regions.length || idx < 0 || idx >= regions.length)
+    return { ok: false, reason: "No such region stands on " + worldName(planetId) + "." };
+  if (regionHaunted(planetId, idx))
+    return { ok: false, reason: worldName(planetId) + "'s " + regions[idx].name +
+      " stands haunted: the dead of its wars still hold it, and no settler will take that ground while the haunting stands. Cleanse it with a fitting spirit, or wait for the generations to quiet it." };
+  return { ok: true };
+}
+/* The cleansing fit, named in the open: the rite-and-
+   beyond profile (a strong Ritual lean AND a strong
+   Afterlife lean), or the merciful profile (a strong
+   Inclusive lean, which is the Righteous axis read low,
+   with a real Ritual lean beneath it). A civ without
+   either fit cannot cleanse at all. */
+function spiritCleanseFit(civ) {
+  if (!civ || civ.extinct) return { ok: false, reason: "The banner is gone." };
+  const r = spiritOf(civ).ratios;
+  if (r.ritual >= SPIRIT_RULES.cleanseRitual && r.afterlife >= SPIRIT_RULES.cleanseAfterlife)
+    return { ok: true, profile: "the rite-and-beyond profile" };
+  if (r.righteous <= SPIRIT_RULES.cleanseMercyRighteous && r.ritual >= SPIRIT_RULES.cleanseMercyRitual)
+    return { ok: true, profile: "the merciful profile" };
+  return { ok: false, reason: civ.name + " holds neither cleansing fit: neither the rite-and-beyond profile (strong Ritual and strong Afterlife) nor the merciful profile (strong Inclusive with a real Ritual lean). Its spirit cannot lift a haunting." };
+}
+/* The cleansing at work: a fitting civ that holds the
+   world sets its people to the work; each settlement
+   of the work costs its energy, and each full span of
+   settlements lifts one region, in the haunted order,
+   and eases the factor by its named relief. */
+function startCleansing(civ, planetId) {
+  const fit = spiritCleanseFit(civ);
+  if (!fit.ok) return fit;
+  if (heldWorldIds(civ).indexOf(planetId) < 0)
+    return { ok: false, reason: civ.name + " does not hold " + worldName(planetId) + "; a cleansing is worked by the world's own holder." };
+  if (!hauntedActive(planetId))
+    return { ok: false, reason: worldName(planetId) + " carries no standing haunting to cleanse." };
+  const S = ensureSpirit();
+  if (S.cleansing[planetId])
+    return { ok: false, reason: "A cleansing already stands at work on " + worldName(planetId) + "." };
+  S.cleansing[planetId] = { civId: civ.id, progress: 0, startedSettle: civ.settleCount || 0 };
+  persistSpirit();
+  drakeEvent(civ.name + " begins the cleansing of " + worldName(planetId) + " under " + fit.profile + ".");
+  soundEvent("spirit:cleanse");
+  return { ok: true, profile: fit.profile };
+}
+function stepCleansing(civ) {
+  const S = ensureSpirit();
+  for (const pid of Object.keys(S.cleansing)) {
+    const rec = S.cleansing[pid];
+    if (!rec || rec.civId !== civ.id) continue;
+    const haunted = hauntedRegionsOf(pid);
+    if (!haunted.length) { delete S.cleansing[pid]; continue; }
+    if ((civ.energyStored || 0) < SPIRIT_RULES.cleanseCostPerSettle) continue;
+    civ.energyStored -= SPIRIT_RULES.cleanseCostPerSettle;
+    rec.progress++;
+    if (rec.progress < SPIRIT_RULES.cleanseSpan) continue;
+    rec.progress = 0;
+    const h = hauntRecord(pid, true);
+    const idx = haunted[0];
+    if (h.cleansed.indexOf(idx) < 0) h.cleansed.push(idx);
+    h.score = Math.max(0, hauntedRawScore(pid) - SPIRIT_RULES.cleanseScoreRelief);
+    h.atRev = currentRev(pid);
+    life.spiritCleansings++;
+    const regions = regionsOf(pid);
+    drakeEvent(civ.name + " cleanses " + worldName(pid) + "'s " + (regions[idx] ? regions[idx].name : "a region") +
+      ": the dead are named, the ground is spoken over, and settlers may come again.", true);
+    soundEvent("spirit:cleanse");
+    if (!hauntedRegionsOf(pid).length) {
+      delete S.cleansing[pid];
+      drakeEvent(worldName(pid) + " stands cleansed: no region of it is closed to settlers any longer.", true);
+    }
+    if (typeof syncProgress === "function") syncProgress();
+  }
+  persistSpirit();
+}
+/* The darker answer: the consecration fit, named in the
+   open (a strong Belief lean, a low Inclusive lean read
+   off the Righteous axis, and a strong Ritual lean).
+   While the haunting stands, the consecrating banner
+   draws its power term from the silence; when the
+   haunting lapses, the consecration lapses with it. */
+function spiritConsecrateFit(civ) {
+  if (!civ || civ.extinct) return { ok: false, reason: "The banner is gone." };
+  const r = spiritOf(civ).ratios;
+  if (r.belief >= SPIRIT_RULES.consecrateBelief && r.righteous >= SPIRIT_RULES.consecrateRighteous &&
+      r.ritual >= SPIRIT_RULES.consecrateRitual)
+    return { ok: true, profile: "the consecrating profile" };
+  return { ok: false, reason: civ.name + " does not hold the consecrating profile: a strong Belief lean, a low Inclusive lean, and a strong Ritual lean, all three." };
+}
+function consecrateHauntedWorld(civ, planetId) {
+  const fit = spiritConsecrateFit(civ);
+  if (!fit.ok) return fit;
+  if (!hauntedActive(planetId))
+    return { ok: false, reason: worldName(planetId) + " carries no standing haunting to consecrate." };
+  const h = hauntRecord(planetId, true);
+  if (h.consecratedBy)
+    return { ok: false, reason: worldName(planetId) + " already stands consecrated by another banner's silence." };
+  h.consecratedBy = civ.id;
+  life.spiritConsecrations++;
+  persistSpirit();
+  drakeEvent(civ.name + " consecrates haunted " + worldName(planetId) +
+    ": the silence is declared sacred, and the banner draws power from it while it stands.", true);
+  soundEvent("spirit:haunted");
+  if (typeof syncProgress === "function") syncProgress();
+  return { ok: true, profile: fit.profile };
+}
+function stepConsecrationLapse(civ) {
+  const S = ensureSpirit();
+  let changed = false;
+  for (const pid of Object.keys(S.haunt)) {
+    const h = S.haunt[pid];
+    if (h.consecratedBy === civ.id && !hauntedActive(pid)) {
+      h.consecratedBy = null;
+      changed = true;
+      drakeEvent("The consecration of " + worldName(pid) + " lapses: the haunting has quieted below its standing, and " +
+        civ.name + " draws no more power from it.");
+    }
+  }
+  if (changed) persistSpirit();
+}
+
+/* ----- Faith on the roads -----
+   A people leaning far enough toward the Telling
+   carries its faith abroad without being asked: along
+   its trade routes, a seeded share of settlements plant
+   or grow a faith-marked minority on the partner's home
+   world, and the refugee roads stamp the same marker
+   where the crisis store takes people in. */
+function stepFaithSpread(civ, sp) {
+  if ((sp.ratios.proselytism || 0) < SPIRIT_RULES.spreadLeanLine) return;
+  if (typeof routesFor !== "function" || typeof addMinority !== "function") return;
+  const seen = {};
+  for (const r of routesFor(civ)) {
+    const mine = heldWorldIds(civ);
+    const pid = mine.indexOf(r.a) >= 0 ? r.b : (mine.indexOf(r.b) >= 0 ? r.a : null);
+    if (pid == null || seen[pid]) continue;
+    seen[pid] = true;
+    const partner = civs.find(c => !c.extinct && c.id !== civ.id && heldWorldIds(c).indexOf(pid) >= 0);
+    if (!partner) continue;
+    if (drakeSeededRng("spirit-faith:" + civ.id + ":" + partner.id + ":" + (civ.settleCount || 0))() >= SPIRIT_RULES.spreadChance) continue;
+    addMinority(partner.homePlanetId, civ.id, SPIRIT_RULES.spreadSouls);
+  }
+}
+
+/* ----- The settlement step -----
+   Called from the settlement hub immediately before the
+   events step, so a rite worked this settlement can be
+   answered by its phenomenon in the same one. The order
+   inside: the calendar's cadence work, the colonies'
+   drift and any schism it ripens into, a prophet's
+   arising, the cleansings at work, the faith on the
+   roads, and the consecrations' lapses. */
+function stepSpirit(civ) {
+  if (!civ || civ.extinct) return;
+  const sp = spiritOf(civ);
+  stepRites(civ, sp);
+  stepDrift(civ, sp);
+  if (!civ.extinct) stepProphet(civ, sp);
+  stepCleansing(civ);
+  stepFaithSpread(civ, sp);
+  stepConsecrationLapse(civ);
+  persistSpirit();
+}
+
+/* ----- The civ card's spirit face -----
+   The Purpose and its motto, the power and its inputs,
+   the eight leans, the factored terms, the calendar
+   with its mantras and its doors, the prophet awaiting
+   the seat's answer, and, on a haunted world, the
+   haunting's own counsel with the cleansing and
+   consecration doors the holder's fit allows. */
+function spiritTermsLine(civ) {
+  const t = spiritTermsFor(civ);
+  const bits = [];
+  bits.push("stress steadiness " + (t.stressCompliance > 0 ? "+" : "") + t.stressCompliance);
+  bits.push("discovery x" + t.discoveryFactor.toFixed(2));
+  bits.push("trade x" + t.tradeFactor.toFixed(2));
+  bits.push("mint " + (t.mint > 0 ? "+" : "") + t.mint.toFixed(3));
+  bits.push("germline " + (t.germlineBonus > 0 ? "+" : "") + Math.round(t.germlineBonus * 100) + "%");
+  return bits.join(" / ");
+}
+function spiritCivHTML(civ, planetId) {
+  if (!civ) return "";
+  const sp = spiritOf(civ);
+  const r = sp.ratios;
+  let h = statPair("Purpose", "<b>" + escHTML(sp.purpose) + "</b>");
+  h += statPair("Motto", "\"" + escHTML(sp.motto) + "\"");
+  h += statPair("Spiritual power", "<b>" + spiritPower(civ) + "</b>");
+  for (const ax of SPIRIT_AXES) {
+    const v = r[ax.id] || 0.5;
+    const pole = v >= 0.5 ? ax.high : ax.low;
+    const pct = Math.round((v >= 0.5 ? v : 1 - v) * 100);
+    h += statPair(ax.name, pole + " " + pct);
+  }
+  h += statPair("Terms", spiritTermsLine(civ));
+  const rites = spiritRitesOf(civ);
+  h += "<div class=\"mini\" style=\"margin-top:6px\"><b>The ritual calendar</b></div>";
+  for (const rt of rites) {
+    h += statPair(rt.name, rt.standing
+      ? "standing, every " + rt.cadence + " settlements, " + rt.cost + " energy"
+      : "banned");
+  }
+  const mantras = spiritMantras(civ);
+  if (mantras.length) {
+    h += "<div class=\"mini\">Mantras: " + mantras.map(m => "\"" + escHTML(m.line) + "\"").join(" ") + "</div>";
+  }
+  h += "<div style=\"margin-top:6px\"><label class=\"mini\">Rite " +
+    "<select id=\"spiritRiteSel-" + civ.id + "\">" +
+    rites.map(rt => "<option value=\"" + rt.id + "\">" + escHTML(rt.name) + "</option>").join("") +
+    "</select></label> " +
+    "<button class=\"btn small\" data-spirit-rite=\"institute\" data-civ=\"" + civ.id + "\">Institute</button> " +
+    "<button class=\"btn small\" data-spirit-rite=\"ban\" data-civ=\"" + civ.id + "\">Ban</button></div>";
+  const prophet = spiritProphetOf(civ);
+  if (prophet) {
+    h += "<div class=\"mini\" style=\"margin-top:6px\"><b>A prophet stands unanswered:</b> " +
+      escHTML(prophet.name) + ", preaching " + escHTML(prophet.movement) + ".</div>" +
+      "<div style=\"margin-top:4px\">" +
+      "<button class=\"btn small\" data-spirit-prophet=\"embrace\" data-civ=\"" + civ.id + "\">Embrace</button> " +
+      "<button class=\"btn small\" data-spirit-prophet=\"exile\" data-civ=\"" + civ.id + "\">Exile</button> " +
+      "<button class=\"btn small danger\" data-spirit-prophet=\"execute\" data-civ=\"" + civ.id + "\">Execute</button></div>";
+  } else if (sp.movement) {
+    h += statPair("Movement", escHTML(sp.movement.name) + ", embraced: its prophet guides the banner");
+  }
+  if (planetId != null) {
+    const haunted = hauntedRegionsOf(planetId);
+    if (haunted.length) {
+      const regions = regionsOf(planetId);
+      const names = haunted.map(i => regions[i] ? regions[i].name : "region " + (i + 1)).join(", ");
+      h += "<div class=\"mini\" style=\"margin-top:6px\"><b>Haunted:</b> " + worldName(planetId) +
+        " stands haunted (factor " + hauntedFactorOf(planetId) + "); " + haunted.length +
+        " of its regions are closed to settlers: " + escHTML(names) + ".</div>";
+      if (heldWorldIds(civ).indexOf(planetId) >= 0) {
+        const fit = spiritCleanseFit(civ);
+        if (fit.ok) h += "<div style=\"margin-top:4px\"><button class=\"btn small\" data-spirit-cleanse data-civ=\"" + civ.id +
+          "\" data-planet=\"" + planetId + "\">Begin the cleansing</button></div>";
+        else h += "<div class=\"mini\">" + escHTML(fit.reason) + "</div>";
+      }
+      const cfit = spiritConsecrateFit(civ);
+      if (cfit.ok && !(hauntRecord(planetId, false) || {}).consecratedBy)
+        h += "<div style=\"margin-top:4px\"><button class=\"btn small\" data-spirit-consecrate data-civ=\"" + civ.id +
+          "\" data-planet=\"" + planetId + "\">Consecrate the silence</button></div>";
+    }
+  }
+  return h;
+}
+/* The card's spirit doors, wired once, delegated, in
+   the presence pattern: every answer lands through the
+   named doors above, and the panel redraws behind it. */
+let spiritWired = false;
+function wireSpiritUI() {
+  if (spiritWired || typeof document === "undefined" || !document.addEventListener) return;
+  spiritWired = true;
+  document.addEventListener("click", ev => {
+    try {
+      const t = ev.target;
+      if (!t || !t.closest) return;
+      const riteBtn = t.closest("[data-spirit-rite]");
+      const prophetBtn = t.closest("[data-spirit-prophet]");
+      const cleanseBtn = t.closest("[data-spirit-cleanse]");
+      const consecrateBtn = t.closest("[data-spirit-consecrate]");
+      if (!riteBtn && !prophetBtn && !cleanseBtn && !consecrateBtn) return;
+      const btn = riteBtn || prophetBtn || cleanseBtn || consecrateBtn;
+      const civ = civs.find(c => c.id === btn.getAttribute("data-civ"));
+      if (!civ) return;
+      if (riteBtn) {
+        const sel = document.getElementById("spiritRiteSel-" + civ.id);
+        const riteId = sel ? sel.value : "festival";
+        const res = riteBtn.getAttribute("data-spirit-rite") === "institute"
+          ? instituteRite(civ, riteId, "god") : banRite(civ, riteId, "god");
+        if (!res.ok) drakeEvent(res.reason);
+      } else if (prophetBtn) {
+        prophetChoice(civ, prophetBtn.getAttribute("data-spirit-prophet"));
+      } else if (cleanseBtn) {
+        const res = startCleansing(civ, +cleanseBtn.getAttribute("data-planet"));
+        if (!res.ok) drakeEvent(res.reason);
+      } else if (consecrateBtn) {
+        const res = consecrateHauntedWorld(civ, +consecrateBtn.getAttribute("data-planet"));
+        if (!res.ok) drakeEvent(res.reason);
+      }
+      if (typeof renderDrakePanel === "function") renderDrakePanel();
+    } catch (e) {}
+  });
+}
+if (typeof document !== "undefined" && document.addEventListener) wireSpiritUI();
+
+visRegister("spirit:purpose",
+  "the Purpose spoken: at a people's first founding its Purpose and motto print on its card in full, and the Chronicle carries the line",
+  ["civ-card", "chronicle"]);
+visRegister("spirit:phenomenon",
+  "the phenomenon's own light: an omen brightens unsourced over the capital, an answered rite flares its glyph gold, an affliction's shadow crosses the disc, a sky sign stands in the sky, and the record names the reading the witness gave it",
+  ["orrery", "civ-card", "chronicle"]);
+visRegister("spirit:rite",
+  "the calendar at work: each rite's standing, cadence, and cost print on the card, its mantra beneath it, and a worked rite's day is marked in the record",
+  ["civ-card", "chronicle"]);
+visRegister("spirit:schism",
+  "the split drawn whole: the colony's banner changes on the orrery, the variant Purpose prints on both cards, and both sides carry the memory line of the parting",
+  ["orrery", "civ-card", "chronicle"]);
+visRegister("spirit:prophet",
+  "the prophet named: the person stands in the registry under the banner, the movement's name prints on the card, and the seat's answer (embrace, exile, or the martyr's pyre) writes its line",
+  ["civ-card", "chronicle", "orrery"]);
+visRegister("spirit:haunted",
+  "the haunting shown: haunted regions wear the pale cold fill and the small cross on the Planet Stage, the region list reads haunted and closed, the card names the closed regions, and the attention system raises the world for it",
+  ["planet-stage", "region-list", "civ-card"]);
+visRegister("spirit:cleanse",
+  "the cleansing at work: a region's pale fill lifts as its cleansing completes, the factor eases on the card, and the record names the ground spoken over",
+  ["planet-stage", "civ-card", "chronicle"]);
+
+if (typeof module !== "undefined" && module.exports) module.exports.SPIRIT_RULES = SPIRIT_RULES;
+if (typeof module !== "undefined" && module.exports) module.exports.SPIRIT_AXES = SPIRIT_AXES;
+if (typeof module !== "undefined" && module.exports) module.exports.SPIRIT_PHENOMENA_FAMILY = SPIRIT_PHENOMENA_FAMILY;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritStoreOf = spiritStoreOf;
+if (typeof module !== "undefined" && module.exports) module.exports.resetSpiritForTest = resetSpiritForTest;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritOf = spiritOf;
+if (typeof module !== "undefined" && module.exports) module.exports.foundSpirit = foundSpirit;
+if (typeof module !== "undefined" && module.exports) module.exports.deriveSpiritRatios = deriveSpiritRatios;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritTopLeans = spiritTopLeans;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritPurposeFor = spiritPurposeFor;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritMottoFor = spiritMottoFor;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritPower = spiritPower;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritTermsFor = spiritTermsFor;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritStressTerm = spiritStressTerm;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritComplianceTerm = spiritComplianceTerm;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritDiscoveryFactor = spiritDiscoveryFactor;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritTradeFactor = spiritTradeFactor;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritMintTerm = spiritMintTerm;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritGermlineBonus = spiritGermlineBonus;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritFaithOf = spiritFaithOf;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritInterpretation = spiritInterpretation;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritRitesOf = spiritRitesOf;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritMantras = spiritMantras;
+if (typeof module !== "undefined" && module.exports) module.exports.instituteRite = instituteRite;
+if (typeof module !== "undefined" && module.exports) module.exports.banRite = banRite;
+if (typeof module !== "undefined" && module.exports) module.exports.stepSpirit = stepSpirit;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritDriftOf = spiritDriftOf;
+if (typeof module !== "undefined" && module.exports) module.exports.doSchism = doSchism;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritProphetOf = spiritProphetOf;
+if (typeof module !== "undefined" && module.exports) module.exports.prophetChoice = prophetChoice;
+if (typeof module !== "undefined" && module.exports) module.exports.noteSpiritWar = noteSpiritWar;
+if (typeof module !== "undefined" && module.exports) module.exports.hauntedFactorOf = hauntedFactorOf;
+if (typeof module !== "undefined" && module.exports) module.exports.hauntedActive = hauntedActive;
+if (typeof module !== "undefined" && module.exports) module.exports.hauntedRegionsOf = hauntedRegionsOf;
+if (typeof module !== "undefined" && module.exports) module.exports.regionHaunted = regionHaunted;
+if (typeof module !== "undefined" && module.exports) module.exports.regionColonizeCheck = regionColonizeCheck;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritCleanseFit = spiritCleanseFit;
+if (typeof module !== "undefined" && module.exports) module.exports.startCleansing = startCleansing;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritConsecrateFit = spiritConsecrateFit;
+if (typeof module !== "undefined" && module.exports) module.exports.consecrateHauntedWorld = consecrateHauntedWorld;
+if (typeof module !== "undefined" && module.exports) module.exports.spiritCivHTML = spiritCivHTML;
