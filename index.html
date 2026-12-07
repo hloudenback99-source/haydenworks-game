@@ -34,6 +34,8 @@ header h1{font-size:18px;margin:0}.hud{color:var(--muted);font-size:13px;margin-
 .controls{display:flex;gap:14px;align-items:end;padding:0 14px 10px;flex-wrap:wrap}
 .controls .grp{display:flex;flex-direction:column}
 .stage-wrap{flex:1;position:relative;margin:0 14px 10px;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+#voxelStage{position:absolute;inset:0;width:100%;height:100%;display:none;z-index:3;touch-action:none}
+#voxelStage.on{display:block}
 #terrainReadout{color:var(--muted);font-size:11px;min-height:14px}
 canvas{display:block;touch-action:none;cursor:crosshair}
 /* Caption queue stack: the current message full-bright at the
@@ -734,6 +736,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <div id="gameView">
   <div class="stage-wrap" id="stageWrap">
     <canvas id="stage"></canvas>
+    <canvas id="voxelStage"></canvas>
     <div id="surfaceLabel"></div>
     <div id="storyBar"><span class="sb-label" id="storyPhaseLabel">Story</span><span class="sb-btns"><button id="storyTreeBtn2" type="button">Progression</button><button id="storyExitBtn" type="button">Exit Story</button></span></div>
     <div id="storyCard"><div class="sc-title">STORY GOAL</div><div id="storyGoalText"></div></div>
@@ -998,6 +1001,8 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
           <div class="grp grow"><label for="facDeviceSel">Device (optional)</label><select id="facDeviceSel"></select></div>
         </div>
         <canvas id="facCanvas" width="280" height="120" style="display:block;margin:10px auto;background:#05080f;border:1px solid var(--line)"></canvas>
+        <canvas id="facVoxelCanvas" width="280" height="180" style="display:none;margin:0 auto;background:#05080f;border:1px solid var(--line)"></canvas>
+        <div id="facVoxelNote" style="display:none;color:var(--muted);font-size:12px;text-align:center;margin:4px 0 8px">The drydock model: the same assembled ship, raised as voxels from the same component bake.</div>
         <div id="facStats" style="color:var(--muted);font-size:13px;min-height:18px"></div>
         <div class="ws-btns">
           <button class="primary" id="facBuildBtn" type="button">Build her</button>
@@ -1345,6 +1350,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <select id="qualitySel"><option value="auto">Auto</option><option value="hd">HD</option><option value="balanced">Balanced</option><option value="classic">Classic</option></select></div>
         <div class="grp grow"><label for="gsParticleLimitSel">Visible particle limit</label><select id="gsParticleLimitSel"><option value="0">Unlimited</option><option value="4000">4,000</option><option value="2000">2,000</option><option value="1000">1,000</option><option value="500">500</option><option value="250">250</option></select><div style="color:var(--muted);font-size:11px;max-width:170px">Visual only: caps how many pieces are drawn in a view. The simulation still runs everything.</div></div>
         <div class="grp grow"><label for="gsLightingSel">Lighting style</label><select id="gsLightingSel"><option value="dynamic">Dynamic light field</option><option value="flat">Flat Classic</option></select></div>
+        <div class="grp grow"><label for="gsVoxelSel">Regional renderer</label><select id="gsVoxelSel"><option value="2d">Canvas 2D</option><option value="voxel">Voxel</option></select><div id="gsVoxelNote" style="color:var(--muted);font-size:11px;max-width:220px">The Voxel skin renders the Regional view as an orbitable voxel diorama over the same simulation, and carries voxel models to the Factory drydock, the Unfolded depth, and deep-space phenomena. Canvas 2D is the classic renderer and stays the default.</div></div>
       </div>
       <div class="settings-sec">ACCESSIBILITY</div>
       <div class="bank-controls">
@@ -1462,6 +1468,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <option value="chaos">Chaos and Order and Rogues</option>
         <option value="badges">Badges and Features</option>
         <option value="consolidation">Records, Journal, and Seeds</option>
+        <option value="voxel">The Voxel Skin</option>
         <option value="credits">Credits</option>
       </select></div>
       <div class="manual-section" data-manual="controls">
@@ -1752,6 +1759,17 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <li><b>Lifetime stats</b> stand on the profile layer of the Achievement Explorer: universes closed, endings taken, civilizations founded, findings catalogued, and instance time lived, counted in settlements, the game's own clock.</li>
       </ul>
       </div>
+      <div class="manual-section" data-manual="voxel" hidden>
+      <h3>The Voxel Skin</h3>
+      <p>The Voxel Skin is a second renderer for the Regional view, chosen in Game Settings under Graphics (Regional renderer: Canvas 2D or Voxel). It changes nothing underneath: the same simulation steps, the same tools land through the same doors, and a world saved under the skin loads byte-identical under either renderer. Canvas 2D stays the default, and if the voxel renderer cannot start on your device, the game falls back to Canvas 2D on its own and says so under the setting.</p>
+      <ul class="info-list">
+        <li><b>The diorama.</b> The region stands as a slab of voxels, ten world pixels to an edge and forty eight deep, extruded from the ground itself: each column's height is the heightfield's, and its colors are the deposit stack's own blended colors, the same ones the flat renderer paints. Standing water fills its pools as a translucent volume. Trees, industry, loose bodies, and creatures stand in the scene as voxel forms derived from the same records the flat renderer reads; creature figures are simple, readable stand-ins at this pass, built from the creature's own size and coat.</li>
+        <li><b>Working in the skin.</b> The hand in use is the hand that works: with a tool selected, press and drag on the diorama and the stroke lands where the ray falls, through every gate the flat view keeps (locks, fog, thrones, and eco-locks included). The Navigate hand owns the camera instead: drag to orbit, wheel to draw closer, right-drag or shift-drag to pan. Swipe and drag are the same gesture, as everywhere in the game.</li>
+        <li><b>Voxel bakes at depth.</b> With the skin chosen, the Factory drydock raises the assembled ship as a voxel model beside her flat bake, derived from the same component bake, cell for cell; ships at the Unfolded depth and in Planetary traffic fly voxel-baked sprites of the same models; orbital structures at depth stand as voxel forms of their own kinds. The Workshop, the Factory's fitting benches, and the Blueprint editor stay flat design spaces, exactly as shipped: designing stays two-dimensional, and the results stand in three.</li>
+        <li><b>Phenomena at depth.</b> A standing Dyson swarm gathers as a shell of voxels around its star; a solar flare throws a front of voxels across the Solar view while its heat stands; a hull venting at the Unfolded depth wears an annihilation bloom. Each is a treatment of the real state, present exactly while the state stands.</li>
+        <li><b>Rest.</b> Under Reduced Motion the skin stands down and the Regional view renders flat, as it does whenever the skin is not chosen. The skin also keeps to the game's performance budgets: its geometry is merged and instanced, never a draw call per voxel, and its measured costs stand in the build record beside the budgets it is judged against.</li>
+      </ul>
+      </div>
       <div class="manual-section" data-manual="credits" hidden>
       <h3>Credits</h3>
       <p>OddOdyssey stands on open-source work, credited here as their licenses require. Adopted code is vendored into the game with its license header intact, behind the game's own interfaces.</p>
@@ -1764,6 +1782,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <li>pixelship, a seeded spaceship sprite baker, whose lab pipeline (shape, mounts, shading, palette, bank) this game's ship baker adapts behind its own interface (MIT License).</li>
         <li>lindenmayer, an L-system engine (MIT License).</li>
         <li>tween.js, whose Easing functions (the Penner equations) drive the cinematic zoom through the game's own retargeting runner (MIT License).</li>
+        <li>three.js, the WebGL renderer behind the Voxel Skin, vendored byte-identical with its license (MIT License, copyright the three.js authors).</li>
         <li>chroma.js, adopted for perceptual palette and ramp generation: the game's color adapter speaks its API and runs a local LCH interpolation until a faithful vendor copy of the library (BSD-3-Clause; its ColorBrewer data Apache License 2.0) can be captured, at which point it takes over with no call-site changes.</li>
         <li>ZzFX, a tiny sound effect synthesizer by Frank Force (MIT License), whose twenty-parameter recipe format this game's sound bank speaks.</li>
         <li>ZzFXM, a tiny tracker music renderer by Keith Clark (MIT License), whose song format (instruments, patterns, sequence, tempo) this game's beds and stingers are written in. As with chroma.js, the published source of both audio libraries reached this workspace only in corrupted captures, so no upstream code ships: the engine behind the game's audio adapter is the game's own, written to their documented formats, and a faithful vendor copy can take over later with no call-site changes.</li>
@@ -1793,7 +1812,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.73.0-consol1",
+    version: "1.74.0-voxel1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1807,6 +1826,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.73.0-consol1"></script>
+<script src="game.js?v=1.74.0-voxel1"></script>
 </body>
 </html>

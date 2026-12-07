@@ -2045,6 +2045,10 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              consolTimelineFilters: 0, consolJournalPins: 0, consolPhotos: 0,
              consolChallengeSeeds: 0, consolReplays: 0, consolNgPlus: 0,
              consolCollections: 0, consolArbVolume: 0,
+             // The Voxel Skin (v75): scenes rendered through
+             // the skin, tool strokes landed through its
+             // picking, and drydock models viewed.
+             voxelScenes: 0, voxelStrokes: 0, voxelDrydock: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -10004,6 +10008,7 @@ function drawDrakeSpace(layout) {
     // simplified bake (v23): the same design, baked small.
     const fdShip = (civ && ship.factoryDesignId) ? factoryDesignById(civ, ship.factoryDesignId) : null;
     const bake = civ ? (fdShip ? bakeFactoryShip(civ, fdShip, false) : bakeForDesign(civ, ship.cls, "lod")) : null;
+    if (bake && typeof voxelPlanetaryShipDraw === "function" && voxelPlanetaryShipDraw(bake, pos)) continue;
     if (bake) { drawBakeGrid(ctx, bake, pos.x, pos.y, 1.15); continue; }
     ctx.beginPath();
     ctx.moveTo(pos.x + 5, pos.y); ctx.lineTo(pos.x, pos.y - 3.5);
@@ -12193,6 +12198,7 @@ function solExtremeState() {
    sheltered, burn. Counted among the weather events. */
 function solarFlare() {
   life.weatherEvents++;
+  if (typeof voxelNoteFlare === "function") voxelNoteFlare();
   soundEvent("star:solar-flare");
   // The flare lands in the stack's radiation memory (v33).
   stackNoteEvent(currentMacroPlanetId, "flare");
@@ -22168,7 +22174,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.73.0-consol1",
+    version: "1.74.0-voxel1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23606,6 +23612,9 @@ function rawServerCounters() {
     consolPhotos: life.consolPhotos, consolChallengeSeeds: life.consolChallengeSeeds,
     consolReplays: life.consolReplays, consolNgPlus: life.consolNgPlus,
     consolCollections: life.consolCollections, consolArbVolume: life.consolArbVolume,
+    // The Voxel Skin v75 counters (additive keys, same whitelist pattern)
+    voxelScenes: life.voxelScenes, voxelStrokes: life.voxelStrokes,
+    voxelDrydock: life.voxelDrydock,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -26057,6 +26066,7 @@ function renderFactoryPanel() {
       const bake = bakeFactoryShip(civ, pseudo, true);
       civ.factory.designs.splice(civ.factory.designs.indexOf(pseudo), 1);
       if (bake) drawBakeGrid(g, bake, cv.width / 2, cv.height / 2, 4);
+      if (bake && typeof voxelDrydockRender === "function") voxelDrydockRender(civ, bake);
     }
   }
   const roster = document.getElementById("facRoster");
@@ -27442,6 +27452,7 @@ function drawDysonSwarm() {
   }
   if (!dyson.active || dyson.progress <= 0) return;
   const R = st.r + 24;
+  if (typeof voxelSwarmShellDraw === "function" && voxelSwarmShellDraw(st, R)) return;
   const n = Math.round(dyson.progress * 1.4);
   ctx.fillStyle = dyson.contested ? "rgba(255,150,90,0.85)" : "rgba(190,225,255,0.85)";
   for (let i = 0; i < n; i++) {
@@ -44585,6 +44596,7 @@ const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:b
   "crisis:runaway", "crisis:band",
   "ruled:order", "ruled:toggle",
   "presence:stage", "presence:region", "presence:attention", "tips:show",
+  "voxel:toggle",
   "spirit:purpose", "spirit:rite", "spirit:phenomenon", "spirit:schism",
   "spirit:prophet", "spirit:cleanse", "spirit:haunted",
   "chatter:bubble", "chatter:feed",
@@ -44712,6 +44724,7 @@ const SOUND_REGISTRY = {};
     // accepted, an attention mark rings the crisis alarm,
     // and a tip lands soft as a milestone's second note.
     "presence:stage": R("colonization"), "presence:region": R("proposal"),
+    "voxel:toggle": R("proposal"),
     "presence:attention": R("rogue"), "tips:show": R("milestone"),
     // Spiritual Ascension (v70): a Purpose derived seals
     // like a founding; a rite worked rings the milestone;
@@ -45348,7 +45361,7 @@ function drawViewRaw() {
   if (view === "particle") drawParticle();
   else if (view === "molecular") drawMolecular();
   else if (view === "cellular") drawCellular();
-  else if (view === "macro") drawMacro();
+  else if (view === "macro") { if (typeof voxelDrawFrame === "function" && voxelDrawFrame()) { /* the Voxel Skin (v75) drew this frame on its own canvas */ } else drawMacro(); }
   else if (view === "planetary") drawPlanetary();
   else if (view === "unfolded") drawUnfolded();
   else if (view === "solar") drawSolar();
@@ -46358,7 +46371,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.73.0-consol1",
+    version: "1.74.0-voxel1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -46371,7 +46384,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.73.0-consol1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.74.0-voxel1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -47232,6 +47245,7 @@ function drawSolarField(galaxy) {
     ctx.restore();
   }
   for (const sys of allSystems()) drawSystemMarker(sys, layout[sys.id], galaxy);
+  if (typeof voxelFlareFrontDraw === "function") voxelFlareFrontDraw(home, galaxy);
   if (consoleSel && consoleSel.kind === "system" && consoleSel.ref) {
     const L = layout[consoleSel.ref.id];
     if (L) {
@@ -50541,7 +50555,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.73.0-consol1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.74.0-voxel1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -51105,6 +51119,7 @@ function drawUnfoldStar(g, e) {
   g.textAlign = "left";
 }
 function drawUnfoldStruct(g, e) {
+  if (typeof voxelUnfoldStructDraw === "function" && voxelUnfoldStructDraw(g, e)) return;
   const def = ORBITAL_DEFS[e.ref.kind] || {};
   g.save();
   g.translate(e.x, e.y);
@@ -51129,6 +51144,7 @@ function drawUnfoldStruct(g, e) {
   g.textAlign = "left";
 }
 function drawUnfoldShipSprite(g, civ, s, x, y) {
+  if (typeof voxelUnfoldShipDraw === "function" && voxelUnfoldShipDraw(g, civ, s, x, y)) return true;
   const bk = unfoldShipBake(civ, s);
   if (bk) { drawBakeGrid(g, bk, x, y, UNFOLD_RULES.shipCell); return true; }
   g.save();
@@ -51157,6 +51173,7 @@ function drawUnfoldBattle(g) {
     const s = e.ref;
     const civ = civs.find(c => c.id === (s.side === "attacker" ? b.attackerId : b.defenderId));
     drawUnfoldShipSprite(g, civ, s, e.x, e.y);
+    if (typeof voxelBloomDraw === "function") voxelBloomDraw(g, s, e.x, e.y);
     if (s.vent > 0.15 || s.hp < s.hpMax * 0.55) {
       g.save();
       g.globalAlpha = 0.5 * Math.max(s.vent, 0.3);
@@ -51616,7 +51633,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.73.0-consol1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.74.0-voxel1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -53072,7 +53089,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.73.0-consol1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.74.0-voxel1) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -57271,7 +57288,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.reproduce = reproduce;
 }
 
-/* ================= PLANETARY PRESENCE (v69, 1.73.0-consol1) =================
+/* ================= PLANETARY PRESENCE (v69, 1.74.0-voxel1) =================
    The orrery learns to be a place. Three systems, one build.
 
    THE PLANET STAGE is the missing middle of the zoom ladder:
@@ -58184,7 +58201,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.resetPresenceForTest = resetPresenceForTest;
 }
 
-/* ================= SPIRITUAL ASCENSION (v70, 1.73.0-consol1) =================
+/* ================= SPIRITUAL ASCENSION (v70, 1.74.0-voxel1) =================
    A species' perceived purpose defines its civilization.
    When a sentient species forms its first civilization,
    the civ gains a spirit: eight ratios leaned between
@@ -59507,7 +59524,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.spiritConsec
 if (typeof module !== "undefined" && module.exports) module.exports.consecrateHauntedWorld = consecrateHauntedWorld;
 if (typeof module !== "undefined" && module.exports) module.exports.spiritCivHTML = spiritCivHTML;
 
-/* ================= CONSCIOUS CHATTER (v71, 1.73.0-consol1) =================
+/* ================= CONSCIOUS CHATTER (v71, 1.74.0-voxel1) =================
    Hayden's design: the player can hear thoughts. A creature,
    a ship, or a held planet surfaces a speech bubble of one
    or two sentences, generated from the speaker's REAL live
@@ -60321,7 +60338,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.buildChatter
 if (typeof module !== "undefined" && module.exports) module.exports.chatterWidgetEl = chatterWidgetEl;
 if (typeof module !== "undefined" && module.exports) module.exports.renderChatterWidget = renderChatterWidget;
 
-/* ================= LEGACY (v72, 1.73.0-consol1) =================
+/* ================= LEGACY (v72, 1.74.0-voxel1) =================
    What a universe leaves behind, and what it owes while
    it lives. Five systems and three riders:
 
@@ -61681,7 +61698,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 
-/* ================= OPEN UNIVERSE (v73, 1.73.0-consol1) =================
+/* ================= OPEN UNIVERSE (v73, 1.74.0-voxel1) =================
    The full multiplayer, as Hayden defined it (2026-12-07
    01:09 to 01:10 CT): the match modes are MINIGAMES, and
    the multiplayer itself is an MMO feature, the Open
@@ -62864,7 +62881,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   CONSOLIDATION (v74, 1.73.0-consol1): the record-keeping build.
+   CONSOLIDATION (v74, 1.74.0-voxel1): the record-keeping build.
    The Canon Timeline, the Findings and Phenomena registers,
    every remaining milestone wired to its real counter, the
    Naturalist's Journal, Photo Mode and Caption History,
@@ -64161,4 +64178,1005 @@ if (typeof module !== "undefined" && module.exports) {
     renderConsol, setConsolSurface: (s) => { consolSurface = s || "journal"; },
     resetConsolForTest
   });
+}
+
+/* ================= THE VOXEL SKIN (v75, 1.74.0-voxel1) =================
+   Hayden's ruling (2026-12-06 16:45 to 16:52 CT, scope
+   extended 22:14 CT): the voxel treatment ships as a SKIN,
+   a renderer over the existing simulation, never a
+   simulation change. The research stands in
+   VOXEL-3D-RESEARCH.md (option A) and the mockup in
+   voxel-mockup/: the Regional view extruded from the
+   shipped strata and mixture records, colors cited from
+   the game's own depositColor and MIXTURE_COLORS palette.
+
+   The architecture follows the house rule for adopted
+   code: three.js (MIT, verified from its LICENSE file,
+   vendored byte-identical as vendor/three.module.js and
+   vendor/three.core.js) sits behind this adapter, and the
+   game logic never touches THREE outside it. The voxel
+   field, the mesher, and every model builder below are
+   pure data functions over the shipped records, testable
+   without a GPU. The module loads lazily, by dynamic
+   import, the first time the skin is switched on; if it
+   cannot load, or WebGL cannot start, the skin fails
+   silent to Canvas 2D with a note under the setting, and
+   the simulation never notices either way.
+
+   Scope, per the 22:14 ruling: the Regional diorama, voxel
+   bakes at depth (the Factory drydock model, voxel ships
+   and structures at the Unfolded depth, pre-baked voxel
+   sprites for Planetary traffic), and volumetric voxel
+   treatments for interstellar phenomena (swarm shells,
+   flare fronts, annihilation blooms). The Workshop, the
+   Factory fitting benches, and the Blueprint editor stay
+   2D design spaces exactly as shipped; only their results
+   stand in three dimensions.
+
+   The six kill criteria from the research are measured,
+   not assumed: VOXEL_RULES names the budgets, the probe
+   measures against them, and the README's v75 section
+   reports each criterion's result, pass or fail. The
+   default stays Canvas 2D regardless of the outcome. */
+
+const VOXEL_RULES = {
+  edge: 10,              // world px per voxel edge (the research yardstick)
+  depth: 48,             // the slab's depth, in voxels
+  floorBelowDatum: 64,   // world px of slab floor beneath the terrain datum
+  maxRows: 40,           // a column's voxel height cap
+  zUndulation: 2,        // voxels of deterministic relief across the slab's depth
+  frameBudgetX: 10,      // kill criterion (a): the skin's median frame may cost
+                         // at most this many times the 2D renderer's median
+                         // frame on the same scene
+  frameBudgetMs: 16.7,   // kill criterion (a): and never above this median
+  memoryBoundMB: 32,     // kill criterion (b): the derived skin's memory
+                         // bound for the largest region
+  remeshMs: 150,         // terrain remesh throttle while the world changes
+  spriteCacheMax: 96     // baked voxel sprites kept before the cache clears
+};
+const VOXEL_KEY = "hwgame_voxel_v1";
+let voxelStore = null;
+function ensureVoxel() {
+  if (voxelStore) return voxelStore;
+  voxelStore = { skin: "2d" };
+  try {
+    const raw = localStorage.getItem(VOXEL_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && (p.skin === "voxel" || p.skin === "2d")) voxelStore.skin = p.skin;
+    }
+  } catch (e) { /* storage off: the skin choice lives for the session */ }
+  return voxelStore;
+}
+function persistVoxel() {
+  if (!voxelStore) return;
+  try { localStorage.setItem(VOXEL_KEY, JSON.stringify(voxelStore)); } catch (e) { /* storage off */ }
+}
+function voxelSkinSetting() { return ensureVoxel().skin; }
+function voxelReducedMotion() {
+  return typeof consolMotionFactor === "function" && consolMotionFactor() < 1;
+}
+/* The skin stands only when it is chosen and motion is
+   full: under Reduced Motion it stands down at this door,
+   and the Regional view renders flat, per the brief. */
+function voxelSkinActive() {
+  return voxelSkinSetting() === "voxel" && !voxelReducedMotion();
+}
+function voxelNoteText() {
+  if (voxelSkinSetting() !== "voxel")
+    return "The Voxel skin renders the Regional view as an orbitable voxel diorama over the same simulation, and carries voxel models to the Factory drydock, the Unfolded depth, and deep-space phenomena. Canvas 2D is the classic renderer and stays the default.";
+  if (voxelReducedMotion())
+    return "The Voxel skin is chosen, and rests while Reduced Motion stands: the Regional view renders flat until motion returns to full.";
+  if (voxelThreeState === "failed")
+    return "The voxel renderer could not start on this device (" + voxelFailReason + "). Canvas 2D stands in its place, and the game is otherwise untouched.";
+  if (voxelThreeState === "ready") return "The Voxel skin is on: the Regional view stands as a voxel diorama, and voxel models ride the drydock, the Unfolded depth, and deep-space phenomena.";
+  return "The Voxel skin is loading: the flat renderer stands until the voxel scene is ready.";
+}
+function syncVoxelSetting() {
+  try {
+    const sel = document.getElementById("gsVoxelSel");
+    if (sel) sel.value = voxelSkinSetting();
+    const note = document.getElementById("gsVoxelNote");
+    if (note) note.textContent = voxelNoteText();
+  } catch (e) { /* a partial DOM leaves the setting unwired, never broken */ }
+}
+function setVoxelSkin(v) {
+  const s = ensureVoxel();
+  s.skin = v === "voxel" ? "voxel" : "2d";
+  persistVoxel();
+  if (s.skin === "voxel") { voxelEnsureThree(); soundEvent("voxel:toggle"); }
+  else voxelHideStage();
+  syncVoxelSetting();
+  return s.skin;
+}
+
+/* ----- The field: the region as voxel columns, derived
+   from the shipped records and nothing else. A column's
+   height is the heightfield's own groundY; its color bands
+   are the deposit stack's own blended colors, read through
+   depositColor exactly as the flat renderer reads them;
+   below the deposits, the bedrock the flat renderer fills,
+   with its banding. The depth axis is display depth: the
+   relief across it is a deterministic undulation, zero at
+   the front face so the face the player reads first is the
+   true profile, and it is disclosed as invented in the
+   build record, exactly as the mockup disclosed it. ----- */
+function voxelWorldKey() {
+  return (typeof currentMacroPlanetId !== "undefined" && currentMacroPlanetId ? currentMacroPlanetId : "world") +
+    ":" + (typeof currentRegionIdx !== "undefined" ? currentRegionIdx : 0);
+}
+/* The deposit stack as voxel bands, from the surface down.
+   Pure: layers in (the shipped deposit records for one
+   heightfield column), bands out. The flat renderer caps
+   the drawn stack near 28 px; the bands share that cap in
+   voxel rows, the top layer always keeping a row of its
+   own, so the surface voxel of a deposited column is the
+   top layer's own depositColor, byte for byte. */
+function voxelColumnBands(layers, tintGround) {
+  const bands = [];
+  if (layers && layers.length) {
+    const total = layers.reduce((s, l) => s + (l.depth || 0), 0);
+    if (total > 0) {
+      const stackPx = Math.min(28, 3 + total * 0.8);
+      const rowsTotal = Math.max(1, Math.min(3, Math.round(stackPx / VOXEL_RULES.edge)));
+      const shares = layers.map(l => ((l.depth || 0) / total) * rowsTotal);
+      const rows = shares.map(s => Math.floor(s));
+      let left = rowsTotal - rows.reduce((a, b) => a + b, 0);
+      const order = layers.map((l, i) => i).sort((a, b) => (shares[b] - Math.floor(shares[b])) - (shares[a] - Math.floor(shares[a])));
+      for (const i of order) { if (left <= 0) break; rows[i]++; left--; }
+      if (rows[rows.length - 1] < 1) {
+        // The top layer (last in the stack) always shows.
+        let donor = 0;
+        for (let i = 0; i < rows.length - 1; i++) if (rows[i] > rows[donor]) donor = i;
+        if (rows.length > 1 && rows[donor] > 1) { rows[donor]--; rows[rows.length - 1] = 1; }
+        else rows[rows.length - 1] = 1;
+      }
+      for (let li = layers.length - 1; li >= 0; li--)
+        if (rows[li] > 0) bands.push({ rows: rows[li], hex: depositColor(layers[li]) });
+    }
+  }
+  if (!bands.length) bands.push({ rows: 1, hex: tintGround });
+  return bands;
+}
+function voxelColumnColorAt(field, cx, depthBelow) {
+  const bands = field.colBands[cx] || [];
+  let d = depthBelow;
+  for (const b of bands) { if (d < b.rows) return b.hex; d -= b.rows; }
+  return (depthBelow % 3 === 2) ? field.bedrockDark : field.bedrock;
+}
+function voxelBuildField() {
+  const edge = VOXEL_RULES.edge, depth = VOXEL_RULES.depth;
+  const ww = Math.max(80, macroWorldW());
+  const cols = Math.max(8, Math.ceil(ww / edge));
+  const datum = macroDatumY();
+  const floorY = datum + VOXEL_RULES.floorBelowDatum;
+  const tint = planetGroundTint(currentMacroPlanet());
+  const heights = new Uint16Array(cols * depth);
+  const waterTop = new Int16Array(cols * depth).fill(-1);
+  const colBands = new Array(cols);
+  const key = voxelWorldKey();
+  let maxRows = 0;
+  for (let cx = 0; cx < cols; cx++) {
+    const wx = cx * edge + edge / 2;
+    const baseRows = Math.max(1, Math.min(VOXEL_RULES.maxRows, Math.round((floorY - groundY(wx)) / edge)));
+    const layers = (terrain.deposits && terrain.deposits[depositIndexAt(wx)]) || [];
+    colBands[cx] = voxelColumnBands(layers, tint.ground);
+    for (let cz = 0; cz < depth; cz++) {
+      const taper = Math.sin(Math.PI * (cz + 0.5) / depth);
+      const und = Math.round((hash01(key + ":voxund:" + cx + ":" + cz) - 0.5) * 2 * VOXEL_RULES.zUndulation * taper);
+      const h = Math.max(1, Math.min(VOXEL_RULES.maxRows, baseRows + und));
+      heights[cz * cols + cx] = h;
+      if (h > maxRows) maxRows = h;
+    }
+  }
+  // Standing water: the depth pools' own surfaces, filled
+  // as volume over the columns they span.
+  const pools = (typeof depthPoolsOf === "function") ? depthPoolsOf() : [];
+  for (const rec of pools) {
+    if (!rec || !(rec.volume > 0)) continue;
+    const topRow = Math.round((floorY - rec.surfY) / edge);
+    const cx0 = Math.max(0, Math.floor((rec.x - rec.w / 2) / edge));
+    const cx1 = Math.min(cols - 1, Math.ceil((rec.x + rec.w / 2) / edge));
+    for (let cx = cx0; cx <= cx1; cx++) for (let cz = 0; cz < depth; cz++) {
+      const i = cz * cols + cx;
+      if (topRow > heights[i]) waterTop[i] = Math.max(waterTop[i], topRow);
+    }
+  }
+  const field = { key, cols, depth, edge, floorY, datum, heights, waterTop, colBands, maxRows,
+    bedrock: hexLerp(tint.ground, "#0c0a09", 0.7), bedrockDark: hexLerp(tint.ground, "#000000", 0.55),
+    ground: tint.ground, waterHex: MATERIALS.water.color };
+  field.memoryBytes = voxelFieldMemory(field);
+  return field;
+}
+function voxelFieldMemory(field) {
+  let bytes = field.heights.byteLength + field.waterTop.byteLength;
+  for (const bands of field.colBands) bytes += (bands ? bands.length : 0) * 24;
+  return bytes;
+}
+/* A cheap signature of everything the field is derived
+   from: when it changes, the terrain mesh is stale. */
+function voxelFieldSignature() {
+  let s = voxelWorldKey() + "|" + Math.round(macroWorldW());
+  if (terrain.pts) {
+    s += "|n" + terrain.pts.length;
+    for (let i = 0; i < terrain.pts.length; i += 7) s += ":" + Math.round(terrain.pts[i] * 10);
+  }
+  if (terrain.deposits) {
+    let m = 0, n = 0;
+    for (const k of Object.keys(terrain.deposits)) {
+      const ls = terrain.deposits[k];
+      if (ls) { n++; for (const l of ls) m += l.depth || 0; }
+    }
+    s += "|d" + n + ":" + Math.round(m * 10);
+  }
+  const pools = (typeof depthPoolsOf === "function") ? depthPoolsOf() : [];
+  s += "|p" + pools.length;
+  for (const r of pools) s += ":" + Math.round(r.x) + "," + Math.round(r.surfY) + "," + Math.round(r.volume);
+  return s;
+}
+
+/* ----- The mesher: exposed faces only, merged into typed
+   arrays. Pure over the field: the same arrays feed the
+   Three adapter in the browser and the suite's counts in
+   Node. Side faces group rows by color run, so a cliff
+   face carries its strata bands as the flat renderer's
+   deposit stack draws them. ----- */
+function voxelMeshField(field) {
+  const cols = field.cols, depth = field.depth, heights = field.heights, waterTop = field.waterTop;
+  const rgbCache = new Map();
+  const rgb = hex => {
+    let c = rgbCache.get(hex);
+    if (!c) {
+      const n = parseInt(String(hex || "#888888").replace("#", ""), 16);
+      c = [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+      rgbCache.set(hex, c);
+    }
+    return c;
+  };
+  const H = (cx, cz) => (cx < 0 || cz < 0 || cx >= cols || cz >= depth) ? 0 : heights[cz * cols + cx];
+  const WT = (cx, cz) => (cx < 0 || cz < 0 || cx >= cols || cz >= depth) ? -1 : waterTop[cz * cols + cx];
+  function makeSink() { return { pos: [], nor: [], col: [], idx: [], faces: 0 }; }
+  function quad(s, n, hex, a, b, c, d) {
+    const base = s.pos.length / 3, cc = rgb(hex);
+    for (const p of [a, b, c, d]) { s.pos.push(p[0], p[1], p[2]); s.nor.push(n[0], n[1], n[2]); s.col.push(cc[0], cc[1], cc[2]); }
+    s.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    s.faces++;
+  }
+  const op = makeSink(), wa = makeSink();
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (let cz = 0; cz < depth; cz++) for (let cx = 0; cx < cols; cx++) {
+    const h = H(cx, cz);
+    if (h > 0) {
+      quad(op, [0, 1, 0], voxelColumnColorAt(field, cx, 0), [cx, h, cz], [cx + 1, h, cz], [cx + 1, h, cz + 1], [cx, h, cz + 1]);
+      for (const [dx, dz] of DIRS) {
+        const hn = H(cx + dx, cz + dz);
+        if (hn >= h) continue;
+        const n = [dx, 0, dz];
+        let row = hn;
+        while (row < h) {
+          const hex = voxelColumnColorAt(field, cx, h - 1 - row);
+          let run = 1;
+          while (row + run < h && voxelColumnColorAt(field, cx, h - 1 - (row + run)) === hex) run++;
+          const y0 = row, y1 = row + run;
+          if (dx === 1) quad(op, n, hex, [cx + 1, y0, cz], [cx + 1, y0, cz + 1], [cx + 1, y1, cz + 1], [cx + 1, y1, cz]);
+          else if (dx === -1) quad(op, n, hex, [cx, y0, cz + 1], [cx, y0, cz], [cx, y1, cz], [cx, y1, cz + 1]);
+          else if (dz === 1) quad(op, n, hex, [cx, y0, cz + 1], [cx + 1, y0, cz + 1], [cx + 1, y1, cz + 1], [cx, y1, cz + 1]);
+          else quad(op, n, hex, [cx + 1, y0, cz], [cx, y0, cz], [cx, y1, cz], [cx + 1, y1, cz]);
+          row += run;
+        }
+      }
+    }
+    const wt = WT(cx, cz);
+    if (wt > h) {
+      quad(wa, [0, 1, 0], field.waterHex, [cx, wt, cz], [cx + 1, wt, cz], [cx + 1, wt, cz + 1], [cx, wt, cz + 1]);
+      for (const [dx, dz] of DIRS) {
+        const nTop = Math.max(H(cx + dx, cz + dz), WT(cx + dx, cz + dz));
+        if (nTop >= wt) continue;
+        const y0 = Math.max(nTop, h), n = [dx, 0, dz];
+        if (dx === 1) quad(wa, n, field.waterHex, [cx + 1, y0, cz], [cx + 1, y0, cz + 1], [cx + 1, wt, cz + 1], [cx + 1, wt, cz]);
+        else if (dx === -1) quad(wa, n, field.waterHex, [cx, y0, cz + 1], [cx, y0, cz], [cx, wt, cz], [cx, wt, cz + 1]);
+        else if (dz === 1) quad(wa, n, field.waterHex, [cx, y0, cz + 1], [cx + 1, y0, cz + 1], [cx + 1, wt, cz + 1], [cx, wt, cz + 1]);
+        else quad(wa, n, field.waterHex, [cx + 1, y0, cz], [cx, y0, cz], [cx, wt, cz], [cx + 1, wt, cz]);
+      }
+    }
+  }
+  const pack = s => ({ positions: new Float32Array(s.pos), normals: new Float32Array(s.nor),
+    colors: new Float32Array(s.col), indices: new Uint32Array(s.idx), faces: s.faces, tris: s.faces * 2 });
+  const opaque = pack(op), water = pack(wa);
+  return { opaque, water, faces: op.faces + wa.faces, tris: (op.faces + wa.faces) * 2,
+    bytes: opaque.positions.byteLength + opaque.normals.byteLength + opaque.colors.byteLength + opaque.indices.byteLength +
+           water.positions.byteLength + water.normals.byteLength + water.colors.byteLength + water.indices.byteLength };
+}
+
+/* ----- Models at depth: voxel forms derived from the
+   same records the flat bakes derive from. A ship model is
+   its detail bake, extruded: every filled bake cell stands
+   as a column whose height is its channel's rank, colored
+   by bakeCellColor, so the model's filled-cell count IS
+   the bake's filled-cell count, and banks, saves, scores,
+   and fingerprints never learn the skin exists. ----- */
+const VOXEL_BAKE_HEIGHTS = { 1: 1, 2: 2, 3: 3, 4: 3, 5: 4, 6: 4 };
+function voxelModelFromBake(bake) {
+  if (!bake || !bake.cells || !bake.palette) return null;
+  const voxels = [];
+  let filled = 0;
+  for (let y = 0; y < bake.h; y++) for (let x = 0; x < bake.w; x++) {
+    const v = bake.cells[y * bake.w + x];
+    if (!v) continue;
+    filled++;
+    const hex = bakeCellColor(bake, v) || "#8899aa";
+    const hgt = VOXEL_BAKE_HEIGHTS[v] || 2;
+    for (let z = 0; z < hgt; z++) voxels.push({ x, y: z, z: bake.h - 1 - y, hex });
+  }
+  return { voxels, filled, w: bake.w, h: bake.h, hash: bake.hash || "" };
+}
+/* Orbital structures at depth: a block form per kind, in
+   the flat drawing's own palette (the gold ring, the dark
+   hull metal, the pale label grey turned solid). */
+function voxelModelForStruct(kind) {
+  const V = [];
+  const add = (x, y, z, hex) => V.push({ x, y, z, hex });
+  const steel = "#2a3242", gold = "#ffd76a", pale = "#9db0c6";
+  if (kind === "station" || kind === "habitat") {
+    for (let i = 0; i < 12; i++) {
+      const a = i / 12 * Math.PI * 2;
+      add(Math.round(Math.cos(a) * 4), 2, Math.round(Math.sin(a) * 4), i % 3 === 0 ? gold : steel);
+    }
+    for (let x = -5; x <= 5; x++) add(x, 2, 0, steel);
+    for (const sx of [-6, -5, 4, 5]) { add(sx, 1, 0, pale); add(sx, 3, 0, pale); }
+    add(0, 2, 0, gold); add(0, 3, 0, steel);
+  } else if (kind === "shipyard") {
+    for (let x = -5; x <= 5; x++) { add(x, 0, -3, steel); add(x, 4, -3, steel); add(x, 0, 3, steel); add(x, 4, 3, steel); if (x % 5 === 0) for (let y = 1; y < 4; y++) { add(x, y, -3, steel); add(x, y, 3, steel); } }
+    for (let x = -5; x <= 5; x += 2) add(x, 2, 0, gold);
+  } else if (kind === "defense") {
+    for (let x = -3; x <= 3; x++) for (let z = -2; z <= 2; z++) if (Math.abs(x) + Math.abs(z) <= 3) add(x, 0, z, steel);
+    for (let x = -2; x <= 2; x++) for (let z = -1; z <= 1; z++) if (Math.abs(x) + Math.abs(z) <= 2) add(x, 1, z, steel);
+    add(0, 2, 0, gold); add(0, 3, 0, gold);
+  } else {
+    for (let y = 0; y < 5; y++) add(0, y, 0, steel);
+    add(0, 5, 0, pale); add(1, 5, 0, pale); add(-1, 5, 0, pale); add(0, 5, 1, pale); add(0, 5, -1, pale);
+    add(0, 6, 0, gold);
+  }
+  return { voxels: V, filled: V.length, kind };
+}
+/* Interstellar phenomena as volumetric voxel models:
+   deterministic point shells and sheets in the
+   phenomenon's own palette, seeded per kind so every
+   player's sky agrees. */
+function voxelPhenomenonModel(kind) {
+  const rng = stackMulberry(stackSeedFor("voxel-phenomenon", kind));
+  const V = [];
+  const add = (x, y, z, hex) => V.push({ x: Math.round(x), y: Math.round(y), z: Math.round(z), hex });
+  if (kind === "swarm-shell") {
+    for (let i = 0; i < 300; i++) {
+      const u = rng() * 2 - 1, th = rng() * Math.PI * 2;
+      const rr = 10 + (rng() - 0.5) * 1.6, s = Math.sqrt(1 - u * u);
+      add(rr * s * Math.cos(th), rr * u, rr * s * Math.sin(th), rng() < 0.22 ? "#ffd76a" : (rng() < 0.5 ? "#bcd9f5" : "#5f7ea6"));
+    }
+  } else if (kind === "flare-front") {
+    for (let i = 0; i < 170; i++) {
+      const a = -0.95 + rng() * 1.9, rr = 7 + rng() * 7;
+      add(Math.cos(a) * rr, Math.sin(a) * rr * 0.7 + (rng() - 0.5) * 2, (rng() - 0.5) * 3, rng() < 0.3 ? "#ffe9a8" : (rng() < 0.65 ? "#ffb35e" : "#e06428"));
+    }
+  } else if (kind === "annihilation-bloom") {
+    for (let i = 0; i < 220; i++) {
+      const u = rng() * 2 - 1, th = rng() * Math.PI * 2;
+      const rr = 1.5 + Math.pow(rng(), 1.6) * 8, s = Math.sqrt(1 - u * u);
+      add(rr * s * Math.cos(th), rr * u, rr * s * Math.sin(th), rng() < 0.25 ? "#ffffff" : (rng() < 0.6 ? "#c9a2ff" : "#6a3fb5"));
+    }
+  } else return null;
+  return { voxels: V, filled: V.length, kind };
+}
+
+/* ----- The Three adapter: the only code in the game that
+   touches THREE. Everything above this line is data. ----- */
+let voxelThree = null;
+let voxelThreeState = "idle";   // idle | loading | ready | failed
+let voxelFailReason = "";
+function voxelFail(reason) {
+  voxelThreeState = "failed";
+  voxelFailReason = reason;
+  voxelHideStage();
+  syncVoxelSetting();
+}
+function voxelEnsureThree() {
+  if (voxelThreeState === "loading" || voxelThreeState === "ready" || voxelThreeState === "failed") return voxelThreeState;
+  voxelThreeState = "loading";
+  try {
+    if (typeof document === "undefined" || !document.baseURI) throw new Error("no document base for the module path");
+    const url = new URL("vendor/three.module.js", document.baseURI).href;
+    import(url).then(m => {
+      if (!m || !m.WebGLRenderer) { voxelFail("the three.js module loaded without its renderer"); return; }
+      voxelThree = m;
+      voxelThreeState = "ready";
+      syncVoxelSetting();
+    }).catch(e => voxelFail("the vendored three.js module did not load"));
+  } catch (e) {
+    voxelFail("the vendored three.js module could not be requested");
+  }
+  return voxelThreeState;
+}
+
+/* ----- The Regional scene ----- */
+const voxelScene = {
+  shown: false, renderer: null, scene: null, camera: null, canvas: null,
+  raycaster: null, terrainMesh: null, waterMesh: null,
+  bodiesMesh: null, waterMeshDyn: null, creatureMesh: null, treeMesh: null, structMesh: null,
+  field: null, fieldKey: "", lastBuildAt: 0, frameTimes: [], lastMs: 0, geometryBytes: 0,
+  cam: { yaw: -0.62, pitch: 0.82, dist: 0, tx: 0, ty: 0, tz: 0 }
+};
+function voxelHideStage() {
+  voxelScene.shown = false;
+  try {
+    const cv = document.getElementById("voxelStage");
+    if (cv) cv.classList.remove("on");
+  } catch (e) { /* no DOM: nothing to hide */ }
+}
+function voxelInitScene() {
+  if (voxelScene.renderer) return true;
+  const THREE = voxelThree;
+  if (!THREE) return false;
+  let cv = null;
+  try { cv = document.getElementById("voxelStage"); } catch (e) { /* no DOM */ }
+  if (!cv) return false;
+  try {
+    const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1));
+    const scene = new THREE.Scene();
+    let skyHex = "#5f9ec9";
+    try {
+      const spec = (typeof backgroundSpec === "function") ? backgroundSpec("macro") : null;
+      if (spec && Array.isArray(spec.stops) && spec.stops.length) skyHex = spec.stops[0];
+    } catch (e) { /* the flat sky stands */ }
+    scene.background = new THREE.Color(skyHex);
+    scene.add(new THREE.HemisphereLight(0xd8ecff, 0x4a3a26, 1.05));
+    const sun = new THREE.DirectionalLight(0xfff1d6, 1.35);
+    sun.position.set(60, 120, 45);
+    scene.add(sun);
+    const camera = new THREE.PerspectiveCamera(42, 1.6, 0.1, 4000);
+    const mkInst = (cap, opts) => {
+      const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(opts || {}), cap);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.count = 0;
+      m.frustumCulled = false;
+      scene.add(m);
+      return m;
+    };
+    voxelScene.bodiesMesh = mkInst(560, {});
+    voxelScene.waterMeshDyn = mkInst(560, { transparent: true, opacity: 0.66 });
+    voxelScene.creatureMesh = mkInst(900, {});
+    voxelScene.treeMesh = mkInst(1200, {});
+    voxelScene.structMesh = mkInst(300, {});
+    voxelScene.renderer = renderer;
+    voxelScene.scene = scene;
+    voxelScene.camera = camera;
+    voxelScene.canvas = cv;
+    voxelScene.raycaster = new THREE.Raycaster();
+    return true;
+  } catch (e) {
+    voxelFail("WebGL could not start a context for the voxel scene");
+    return false;
+  }
+}
+function voxelSetTerrainMeshes() {
+  const THREE = voxelThree;
+  const field = voxelScene.field;
+  const mesh = voxelMeshField(field);
+  const build = (data, opts) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
+    g.setAttribute("normal", new THREE.BufferAttribute(data.normals, 3));
+    g.setAttribute("color", new THREE.BufferAttribute(data.colors, 3));
+    g.setIndex(new THREE.BufferAttribute(data.indices, 1));
+    return new THREE.Mesh(g, new THREE.MeshLambertMaterial(Object.assign({ vertexColors: true, side: THREE.DoubleSide }, opts || {})));
+  };
+  if (voxelScene.terrainMesh) { voxelScene.scene.remove(voxelScene.terrainMesh); voxelScene.terrainMesh.geometry.dispose(); }
+  if (voxelScene.waterMesh) { voxelScene.scene.remove(voxelScene.waterMesh); voxelScene.waterMesh.geometry.dispose(); }
+  voxelScene.terrainMesh = build(mesh.opaque, {});
+  voxelScene.waterMesh = build(mesh.water, { transparent: true, opacity: 0.72 });
+  voxelScene.scene.add(voxelScene.terrainMesh);
+  voxelScene.scene.add(voxelScene.waterMesh);
+  voxelScene.geometryBytes = mesh.bytes;
+  if (!voxelScene.cam.dist) voxelScene.cam.dist = Math.max(field.cols, field.maxRows * 2, 60) * 1.02;
+}
+const voxelScratch = { obj: null, col: null };
+function voxelPutInstance(mesh, i, x, y, z, sx, sy, sz, hex) {
+  const THREE = voxelThree;
+  if (!voxelScratch.obj) { voxelScratch.obj = new THREE.Object3D(); voxelScratch.col = new THREE.Color(); }
+  const o = voxelScratch.obj;
+  o.position.set(x, y, z);
+  o.scale.set(sx, sy, sz);
+  o.rotation.set(0, 0, 0);
+  o.updateMatrix();
+  mesh.setMatrixAt(i, o.matrix);
+  try { voxelScratch.col.set(hex || "#888888"); } catch (e) { voxelScratch.col.set("#888888"); }
+  mesh.setColorAt(i, voxelScratch.col);
+}
+/* The living layer: bodies, creatures, trees, and industry
+   re-placed from the live arrays every frame, so the world
+   the skin shows is the world the simulation is stepping,
+   never a diorama of a moment ago. Z placement for loose
+   things is a per-entity deterministic hash: invented for
+   display, invented consistently, exactly as the research
+   prescribes for option A. */
+function voxelSyncDynamics() {
+  const field = voxelScene.field;
+  if (!field) return;
+  const edge = field.edge, floorY = field.floorY;
+  const yOf = y2d => (floorY - y2d) / edge;
+  let nb = 0, nw = 0;
+  for (const b of bodies) {
+    if (!b || b.x == null) continue;
+    const isWater = b.mat === "water" || b.mat === "oil";
+    const mesh = isWater ? voxelScene.waterMeshDyn : voxelScene.bodiesMesh;
+    const i = isWater ? nw : nb;
+    if (i >= mesh.instanceMatrix.count && i >= 560) continue;
+    if (isWater) nw++; else nb++;
+    if (i >= 560) continue;
+    const s = Math.max(0.3, (b.r || 4) * 2 / edge);
+    voxelPutInstance(mesh, i, b.x / edge, yOf(b.y), 7 + hash01("voxz:" + (b.id || 0)) * 34,
+      s, s, s, (MATERIALS[b.mat] && MATERIALS[b.mat].color) || "#888888");
+  }
+  voxelScene.bodiesMesh.count = Math.min(nb, 560);
+  voxelScene.waterMeshDyn.count = Math.min(nw, 560);
+  voxelScene.bodiesMesh.instanceMatrix.needsUpdate = true;
+  voxelScene.waterMeshDyn.instanceMatrix.needsUpdate = true;
+  if (voxelScene.bodiesMesh.instanceColor) voxelScene.bodiesMesh.instanceColor.needsUpdate = true;
+  if (voxelScene.waterMeshDyn.instanceColor) voxelScene.waterMeshDyn.instanceColor.needsUpdate = true;
+  let nc = 0;
+  for (const c of creatures) {
+    if (!c || c.x == null || c.burrowed) continue;
+    let coat = "#9a7b4f";
+    try { coat = (typeof texCoatBase === "function" && c.genome) ? texCoatBase(c.genome) : coat; } catch (e) { /* the hash coat stands */ }
+    if (typeof coat !== "string" || !coat) coat = "#9a7b4f";
+    const r = Math.max(0.5, (c.r || 6) / edge);
+    const cx = c.x / edge, cy = yOf(c.y || groundY(c.x)), cz = 10 + hash01("voxz:c" + c.id) * 28;
+    const dark = coat.charAt(0) === "#" ? hexLerp(coat, "#000000", 0.25) : coat;
+    if (nc + 3 <= 900) {
+      voxelPutInstance(voxelScene.creatureMesh, nc++, cx, cy + r * 0.9, cz, r * 2.1, r * 1.05, r * 1.1, coat);
+      voxelPutInstance(voxelScene.creatureMesh, nc++, cx + (c.dir || 1) * r * 1.15, cy + r * 1.55, cz, r * 0.85, r * 0.8, r * 0.85, coat);
+      voxelPutInstance(voxelScene.creatureMesh, nc++, cx, cy + r * 0.22, cz, r * 1.8, r * 0.45, r * 0.9, dark);
+    }
+  }
+  voxelScene.creatureMesh.count = nc;
+  voxelScene.creatureMesh.instanceMatrix.needsUpdate = true;
+  if (voxelScene.creatureMesh.instanceColor) voxelScene.creatureMesh.instanceColor.needsUpdate = true;
+  let nt = 0;
+  for (const t of trees) {
+    if (!t || t.x == null) continue;
+    const gy = groundY(t.x);
+    const base = yOf(gy);
+    const trunkH = 0.8 + (t.stage || 0) * 0.9 + (t.growth || 0) * 0.8;
+    const canS = 1.1 + (t.stage || 0) * 0.8 + (t.growth || 0) * 0.7;
+    const cz = 8 + hash01("voxz:t" + t.id) * 32;
+    if (nt + 2 <= 1200) {
+      voxelPutInstance(voxelScene.treeMesh, nt++, t.x / edge, base + trunkH / 2, cz, 0.42, trunkH, 0.42, MATERIALS.log.color);
+      voxelPutInstance(voxelScene.treeMesh, nt++, t.x / edge, base + trunkH + canS * 0.4, cz, canS, canS * 0.85, canS,
+        hexLerp(MATERIALS.leaf.color, "#c9a227", Math.max(0, Math.min(1, ((t.hue || 110) - 100) / 60))));
+    }
+  }
+  voxelScene.treeMesh.count = nt;
+  voxelScene.treeMesh.instanceMatrix.needsUpdate = true;
+  if (voxelScene.treeMesh.instanceColor) voxelScene.treeMesh.instanceColor.needsUpdate = true;
+  // Industry: the same records, at the same hashed places,
+  // the flat industry drawing reads.
+  let ns = 0;
+  const planet = (typeof currentMacroPlanet === "function") ? currentMacroPlanet() : null;
+  const civ = planet ? civForPlanet(planet.id) : null;
+  if (planet && civ && civ.infra && civ.infra[planet.id]) {
+    const infra = civ.infra[planet.id];
+    const ww = macroWorldW();
+    for (const [kind, count] of [["solar", infra.solar || 0], ["geo", infra.geo || 0], ["fusion", infra.fusion || 0]]) {
+      for (let i = 0; i < count && ns < 300; i++) {
+        const x = (0.08 + 0.84 * hash01(planet.id + ":ind:" + kind + ":" + i)) * ww;
+        const base = yOf(groundY(x));
+        const cz = 12 + hash01("voxz:i" + kind + i) * 24;
+        if (kind === "solar") voxelPutInstance(voxelScene.structMesh, ns++, x / edge, base + 0.35, cz, 1.7, 0.35, 1.0, "#2b5ea7");
+        else if (kind === "geo") voxelPutInstance(voxelScene.structMesh, ns++, x / edge, base + 0.9, cz, 0.6, 1.8, 0.6, "#5a4632");
+        else voxelPutInstance(voxelScene.structMesh, ns++, x / edge, base + 0.55, cz, 1.3, 1.1, 1.3, "#8abeeb");
+      }
+    }
+  }
+  voxelScene.structMesh.count = ns;
+  voxelScene.structMesh.instanceMatrix.needsUpdate = true;
+  if (voxelScene.structMesh.instanceColor) voxelScene.structMesh.instanceColor.needsUpdate = true;
+}
+function voxelSyncScene() {
+  const sig = voxelFieldSignature();
+  const now = (typeof performance !== "undefined" ? performance.now() : Date.now());
+  if (sig !== voxelScene.fieldKey && (!voxelScene.field || now - voxelScene.lastBuildAt >= VOXEL_RULES.remeshMs)) {
+    voxelScene.field = voxelBuildField();
+    voxelScene.fieldKey = sig;
+    voxelScene.lastBuildAt = now;
+    voxelSetTerrainMeshes();
+  }
+  if (!voxelScene.field) return;
+  voxelSyncDynamics();
+  const cv = voxelScene.canvas;
+  if (cv && cv.clientWidth && (voxelScene.renderer.domElement.width !== Math.round(cv.clientWidth * Math.min(2, window.devicePixelRatio || 1)))) {
+    voxelScene.renderer.setSize(cv.clientWidth, cv.clientHeight, false);
+    voxelScene.camera.aspect = cv.clientWidth / Math.max(1, cv.clientHeight);
+    voxelScene.camera.updateProjectionMatrix();
+  }
+}
+function voxelRenderScene() {
+  const f = voxelScene.field, c = voxelScene.cam, cam = voxelScene.camera;
+  if (!f || !cam) return;
+  const tx = f.cols / 2 + c.tx, ty = f.maxRows * 0.36 + c.ty, tz = f.depth / 2 + c.tz;
+  cam.position.set(
+    tx + Math.cos(c.pitch) * Math.sin(c.yaw) * c.dist,
+    ty + Math.sin(c.pitch) * c.dist,
+    tz + Math.cos(c.pitch) * Math.cos(c.yaw) * c.dist);
+  cam.lookAt(tx, ty, tz);
+  voxelScene.renderer.render(voxelScene.scene, cam);
+}
+/* The frame door, called from drawViewRaw's Regional
+   branch: true means the skin drew this frame and the flat
+   renderer stands down. Every failure path returns false,
+   and the flat renderer draws, so a broken skin can never
+   leave a broken screen. */
+function voxelDrawFrame() {
+  if (typeof view === "undefined" || view !== "macro" || !voxelSkinActive()) { voxelHideStage(); return false; }
+  if (voxelThreeState === "failed") { voxelHideStage(); return false; }
+  if (voxelThreeState !== "ready") { voxelEnsureThree(); voxelHideStage(); return false; }
+  if (!voxelInitScene()) { voxelHideStage(); return false; }
+  const t0 = (typeof performance !== "undefined" ? performance.now() : Date.now());
+  voxelSyncScene();
+  voxelRenderScene();
+  const ms = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+  voxelScene.lastMs = ms;
+  voxelScene.frameTimes.push(ms);
+  if (voxelScene.frameTimes.length > 180) voxelScene.frameTimes.shift();
+  if (!voxelScene.shown) {
+    voxelScene.shown = true;
+    if (voxelScene.canvas) voxelScene.canvas.classList.add("on");
+    life.voxelScenes = (life.voxelScenes || 0) + 1;
+    syncVoxelSetting();
+  }
+  return true;
+}
+function voxelMedianFrameMs() {
+  const a = voxelScene.frameTimes.slice().sort((x, y) => x - y);
+  return a.length ? a[Math.floor(a.length / 2)] : 0;
+}
+function voxelSkinStats() {
+  return { threeState: voxelThreeState, failReason: voxelFailReason,
+    setting: voxelSkinSetting(), active: voxelSkinActive(), shown: voxelScene.shown,
+    medianFrameMs: +voxelMedianFrameMs().toFixed(3), lastFrameMs: +voxelScene.lastMs.toFixed(3),
+    fieldMemoryBytes: voxelScene.field ? voxelScene.field.memoryBytes : 0,
+    geometryBytes: voxelScene.geometryBytes,
+    cols: voxelScene.field ? voxelScene.field.cols : 0,
+    depth: voxelScene.field ? voxelScene.field.depth : 0,
+    maxRows: voxelScene.field ? voxelScene.field.maxRows : 0 };
+}
+
+/* ----- Voxel models as baked sprites: one small offscreen
+   renderer turns any model (ship bake, structure, or
+   phenomenon) into a canvas the flat views can draw, at a
+   fixed three-quarter angle, cached by model identity.
+   This is how the Unfolded depth and the Planetary orrery
+   carry voxel forms without paying for live scenes. ----- */
+let voxelModelRT = null;
+const voxelSpriteCache = new Map();
+function voxelModelRendererSetup() {
+  if (voxelModelRT) return voxelModelRT;
+  const THREE = voxelThree;
+  if (!THREE || voxelThreeState !== "ready") return null;
+  try {
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    renderer.setSize(256, 256, false);
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xd8ecff, 0x4a3a26, 1.1));
+    const sun = new THREE.DirectionalLight(0xfff1d6, 1.4);
+    sun.position.set(40, 80, 30);
+    scene.add(sun);
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({}), 4096);
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 1000);
+    voxelModelRT = { renderer, scene, mesh, camera };
+    return voxelModelRT;
+  } catch (e) { return null; }
+}
+function voxelModelCanvas(key, model, size, angle) {
+  if (!model || !model.voxels || !model.voxels.length) return null;
+  const ck = key + ":" + size + ":" + Math.round((angle || 0) * 4);
+  if (voxelSpriteCache.has(ck)) return voxelSpriteCache.get(ck);
+  const RT = voxelModelRendererSetup();
+  if (!RT) return null;
+  const THREE = voxelThree;
+  try {
+    let mnx = 1e9, mxx = -1e9, mny = 1e9, mxy = -1e9, mnz = 1e9, mxz = -1e9;
+    for (const v of model.voxels) {
+      if (v.x < mnx) mnx = v.x; if (v.x > mxx) mxx = v.x;
+      if (v.y < mny) mny = v.y; if (v.y > mxy) mxy = v.y;
+      if (v.z < mnz) mnz = v.z; if (v.z > mxz) mxz = v.z;
+    }
+    const cx = (mnx + mxx) / 2, cy = (mny + mxy) / 2, cz = (mnz + mxz) / 2;
+    const radius = Math.max(1, Math.sqrt(Math.pow(mxx - mnx, 2) + Math.pow(mxy - mny, 2) + Math.pow(mxz - mnz, 2)) / 2);
+    const n = Math.min(model.voxels.length, 4096);
+    const o = new THREE.Object3D(), col = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      const v = model.voxels[i];
+      o.position.set(v.x - cx, v.y - cy, v.z - cz);
+      o.scale.set(1, 1, 1);
+      o.rotation.set(0, 0, 0);
+      o.updateMatrix();
+      RT.mesh.setMatrixAt(i, o.matrix);
+      try { col.set(v.hex || "#888888"); } catch (e) { col.set("#888888"); }
+      RT.mesh.setColorAt(i, col);
+    }
+    RT.mesh.count = n;
+    RT.mesh.instanceMatrix.needsUpdate = true;
+    if (RT.mesh.instanceColor) RT.mesh.instanceColor.needsUpdate = true;
+    const yaw = angle != null ? angle : -0.62, pitch = 0.62, dist = radius * 3.1;
+    RT.camera.position.set(Math.cos(pitch) * Math.sin(yaw) * dist, Math.sin(pitch) * dist, Math.cos(pitch) * Math.cos(yaw) * dist);
+    RT.camera.lookAt(0, 0, 0);
+    RT.renderer.render(RT.scene, RT.camera);
+    const out = document.createElement("canvas");
+    out.width = size; out.height = size;
+    const g = out.getContext("2d");
+    if (!g) return null;
+    g.drawImage(RT.renderer.domElement, 0, 0, size, size);
+    if (voxelSpriteCache.size > VOXEL_RULES.spriteCacheMax) voxelSpriteCache.clear();
+    voxelSpriteCache.set(ck, out);
+    return out;
+  } catch (e) { return null; }
+}
+
+/* ----- The drydock: the Factory's assembled ship as a
+   voxel model beside its flat bake. The panel re-renders
+   on every fitting change, and the model turns a step with
+   each render; the editing benches themselves are
+   untouched. ----- */
+function voxelDrydockRender(civ, bake) {
+  let cv = null, note = null;
+  try { cv = document.getElementById("facVoxelCanvas"); note = document.getElementById("facVoxelNote"); } catch (e) { return false; }
+  if (!cv) return false;
+  if (!voxelSkinActive() || !bake) { cv.style.display = "none"; if (note) note.style.display = "none"; return false; }
+  if (voxelThreeState !== "ready") { voxelEnsureThree(); cv.style.display = "none"; if (note) note.style.display = "none"; return false; }
+  const model = voxelModelFromBake(bake);
+  const angle = (Date.now() / 9000) % (Math.PI * 2);
+  const spr = voxelModelCanvas("dry:" + (bake.hash || ""), model, 256, angle);
+  if (!spr) { cv.style.display = "none"; if (note) note.style.display = "none"; return false; }
+  const g = cv.getContext ? cv.getContext("2d") : null;
+  if (!g) return false;
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.drawImage(spr, 0, 0, cv.width, cv.height);
+  cv.style.display = "block";
+  if (note) note.style.display = "block";
+  life.voxelDrydock = (life.voxelDrydock || 0) + 1;
+  return true;
+}
+
+/* ----- Ships and structures at the Unfolded depth, and
+   voxel sprites for Planetary traffic ----- */
+function voxelUnfoldShipDraw(g, civ, s, x, y) {
+  if (!voxelSkinActive() || voxelThreeState !== "ready") return false;
+  const bk = (typeof unfoldShipBake === "function") ? unfoldShipBake(civ, s) : null;
+  if (!bk) return false;
+  const spr = voxelModelCanvas("uship:" + bk.hash, voxelModelFromBake(bk), 128);
+  if (!spr) return false;
+  const S = Math.max(bk.w, bk.h) * UNFOLD_RULES.shipCell * 2.4;
+  g.drawImage(spr, x - S / 2, y - S / 2, S, S);
+  return true;
+}
+function voxelUnfoldStructDraw(g, e) {
+  if (!voxelSkinActive() || voxelThreeState !== "ready") return false;
+  const spr = voxelModelCanvas("ustruct:" + e.ref.kind, voxelModelForStruct(e.ref.kind), 128);
+  if (!spr) return false;
+  const S = e.r * 2 * 1.5;
+  g.drawImage(spr, e.x - S / 2, e.y - S / 2, S, S);
+  const def = ORBITAL_DEFS[e.ref.kind] || ORBITAL_DEFS.other;
+  g.font = "600 8px " + FONT_STACK;
+  g.textAlign = "center";
+  g.fillStyle = "rgba(220,232,245,0.85)";
+  g.fillText(def.name, e.x, e.y + e.r + 10);
+  return true;
+}
+function voxelPlanetaryShipDraw(bake, pos) {
+  if (!voxelSkinActive() || voxelThreeState !== "ready") return false;
+  const spr = voxelModelCanvas("pship:" + bake.hash, voxelModelFromBake(bake), 96);
+  if (!spr) return false;
+  const S = 34;
+  ctx.drawImage(spr, pos.x - S / 2, pos.y - S / 2, S, S);
+  return true;
+}
+
+/* ----- Phenomena at depth ----- */
+let voxelFlareUntil = 0;
+function voxelNoteFlare() { voxelFlareUntil = Date.now() + 6000; }
+function voxelSwarmShellDraw(st, R) {
+  if (!voxelSkinActive() || voxelThreeState !== "ready") return false;
+  const spr = voxelModelCanvas("phen:swarm-shell", voxelPhenomenonModel("swarm-shell"), 256);
+  if (!spr) return false;
+  const S = R * 2.75;
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = Math.max(0.15, Math.min(0.95, (st.dyson.progress || 0) / 100));
+  ctx.drawImage(spr, st.x - S / 2, st.y - S / 2, S, S);
+  ctx.globalAlpha = a;
+  return true;
+}
+function voxelFlareFrontDraw(home, galaxy) {
+  if (galaxy || !home || !voxelSkinActive() || voxelThreeState !== "ready") return false;
+  const left = voxelFlareUntil - Date.now();
+  if (left <= 0) return false;
+  const spr = voxelModelCanvas("phen:flare-front", voxelPhenomenonModel("flare-front"), 200);
+  if (!spr) return false;
+  const pulse = 1 + 0.12 * Math.sin(frame * 0.3);
+  const S = Math.max(60, (home.r || 12) * 6) * pulse;
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = Math.max(0.25, Math.min(0.9, left / 6000));
+  ctx.drawImage(spr, home.x - S / 2, home.y - S / 2, S, S);
+  ctx.globalAlpha = a;
+  return true;
+}
+function voxelBloomDraw(g, s, x, y) {
+  if (!voxelSkinActive() || voxelThreeState !== "ready") return false;
+  if (!(s.vent > 0.15)) return false;
+  const spr = voxelModelCanvas("phen:annihilation-bloom", voxelPhenomenonModel("annihilation-bloom"), 200);
+  if (!spr) return false;
+  const S = 46 + 26 * Math.min(1, s.vent);
+  const a = g.globalAlpha;
+  g.globalAlpha = 0.55 + 0.3 * Math.min(1, s.vent);
+  g.drawImage(spr, x - S / 2, y - S / 2, S, S);
+  g.globalAlpha = a;
+  return true;
+}
+
+/* ----- Picking: the voxel scene answers pointer work by
+   raycasting the terrain mesh and re-expressing the hit as
+   a pointer event on the main stage canvas, so every tool
+   lands through the shipped handler, with its locks, its
+   fog, its ruled and open-universe gates, exactly as a
+   flat stroke does. Tool parity is therefore structural,
+   not reimplemented. ----- */
+function voxelPick(clientX, clientY) {
+  if (!voxelScene.terrainMesh || !voxelScene.field || !voxelScene.canvas) return null;
+  const THREE = voxelThree;
+  if (!THREE) return null;
+  const r = voxelScene.canvas.getBoundingClientRect();
+  if (!r.width || !r.height) return null;
+  const v = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+  voxelScene.raycaster.setFromCamera(v, voxelScene.camera);
+  const targets = voxelScene.waterMesh ? [voxelScene.terrainMesh, voxelScene.waterMesh] : [voxelScene.terrainMesh];
+  const hits = voxelScene.raycaster.intersectObjects(targets, false);
+  if (!hits.length) return null;
+  const p = hits[0].point;
+  return { x: p.x * voxelScene.field.edge, y: voxelScene.field.floorY - p.y * voxelScene.field.edge };
+}
+function voxelForwardPointer(type, worldPt) {
+  const sp = worldToScreen(worldPt, "macro");
+  const r = canvas.getBoundingClientRect();
+  let ev = null;
+  try {
+    ev = new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 987001, pointerType: "mouse",
+      isPrimary: true, clientX: r.left + sp.x, clientY: r.top + sp.y, button: 0, buttons: type === "pointerup" ? 0 : 1 });
+  } catch (e) { return false; }
+  // The shipped handler captures the pointer for real
+  // strokes; a synthetic id has no capture to take, and a
+  // throw there would abort the stroke before any tool
+  // runs, so capture rests as a no-op for the dispatch.
+  const cap = canvas.setPointerCapture, rel = canvas.releasePointerCapture;
+  try { canvas.setPointerCapture = function () {}; } catch (e) { /* a sealed canvas keeps its capture */ }
+  try { canvas.releasePointerCapture = function () {}; } catch (e) { /* as above */ }
+  try { canvas.dispatchEvent(ev); }
+  catch (e) { return false; }
+  finally {
+    try { canvas.setPointerCapture = cap; canvas.releasePointerCapture = rel; } catch (e) { /* restored above */ }
+  }
+  return true;
+}
+const voxelPtr = { mode: null, lastX: 0, lastY: 0, forwarding: false, pointers: new Map(), lastWorld: null };
+function voxelOrbitBy(dx, dy) {
+  const c = voxelScene.cam;
+  c.yaw -= dx * 0.005;
+  c.pitch = Math.max(0.12, Math.min(1.35, c.pitch + dy * 0.005));
+}
+function voxelPanBy(dx, dy) {
+  const c = voxelScene.cam, f = voxelScene.field;
+  if (!f) return;
+  const scale = (c.dist || 100) / 900;
+  const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw);
+  c.tx = Math.max(-f.cols, Math.min(f.cols, c.tx + (-dx * cy) * scale));
+  c.tz = Math.max(-f.depth, Math.min(f.depth, c.tz + (dx * sy - dy * 0) * scale));
+  c.ty = Math.max(-f.maxRows, Math.min(f.maxRows, c.ty - dy * scale * 0.4));
+}
+function voxelStagePointerDown(e) {
+  if (!voxelScene.shown) return;
+  const tool = (typeof activeTool === "function") ? activeTool("macro") : "brush";
+  voxelPtr.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (voxelPtr.pointers.size >= 2) { voxelPtr.mode = "orbit"; voxelPtr.forwarding = false; voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY; return; }
+  if (tool === "navigate") { voxelPtr.mode = "orbit"; voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY; return; }
+  if (e.button === 2 || e.shiftKey) { voxelPtr.mode = "pan"; voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY; return; }
+  const pt = voxelPick(e.clientX, e.clientY);
+  if (!pt) { voxelPtr.mode = "orbit"; voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY; return; }
+  voxelPtr.mode = "tool";
+  voxelPtr.forwarding = true;
+  voxelPtr.lastWorld = pt;
+  if (voxelForwardPointer("pointerdown", pt)) life.voxelStrokes = (life.voxelStrokes || 0) + 1;
+}
+function voxelStagePointerMove(e) {
+  if (!voxelScene.shown || !voxelPtr.mode) return;
+  const dx = e.clientX - voxelPtr.lastX, dy = e.clientY - voxelPtr.lastY;
+  voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY;
+  if (voxelPtr.pointers.has(e.pointerId)) voxelPtr.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (voxelPtr.mode === "orbit") { voxelOrbitBy(dx, dy); return; }
+  if (voxelPtr.mode === "pan") { voxelPanBy(dx, dy); return; }
+  if (voxelPtr.forwarding) {
+    const pt = voxelPick(e.clientX, e.clientY);
+    if (pt) { voxelPtr.lastWorld = pt; voxelForwardPointer("pointermove", pt); }
+  }
+}
+function voxelStagePointerUp(e) {
+  if (!voxelScene.shown) return;
+  voxelPtr.pointers.delete(e.pointerId);
+  if (voxelPtr.forwarding && voxelPtr.lastWorld) voxelForwardPointer("pointerup", voxelPtr.lastWorld);
+  if (voxelPtr.pointers.size === 0) { voxelPtr.mode = null; voxelPtr.forwarding = false; }
+}
+function voxelStageWheel(e) {
+  if (!voxelScene.shown) return;
+  e.preventDefault();
+  const c = voxelScene.cam;
+  const f = voxelScene.field;
+  const maxD = f ? Math.max(f.cols, 60) * 2.4 : 400;
+  c.dist = Math.max(14, Math.min(maxD, (c.dist || 100) * (e.deltaY > 0 ? 1.12 : 0.89)));
+}
+
+/* ----- Wiring: the settings dropdown and the overlay
+   canvas's own pointer law. The wheel and gestures steer
+   the voxel camera only; the flat camera's state is never
+   touched, so toggling back shows the same flat world. ----- */
+(function wireVoxelUI() {
+  try {
+    const sel = document.getElementById("gsVoxelSel");
+    if (sel && !sel.dataset.voxelWired) {
+      sel.dataset.voxelWired = "1";
+      sel.addEventListener("change", () => setVoxelSkin(sel.value));
+    }
+    const cv = document.getElementById("voxelStage");
+    if (cv && !cv.dataset.voxelWired) {
+      cv.dataset.voxelWired = "1";
+      cv.addEventListener("pointerdown", voxelStagePointerDown);
+      cv.addEventListener("pointermove", voxelStagePointerMove);
+      cv.addEventListener("pointerup", voxelStagePointerUp);
+      cv.addEventListener("pointercancel", voxelStagePointerUp);
+      cv.addEventListener("wheel", voxelStageWheel, { passive: false });
+      cv.addEventListener("contextmenu", e => { if (voxelScene.shown) e.preventDefault(); });
+    }
+  } catch (e) { /* a partial DOM leaves the skin unwired, never broken */ }
+  syncVoxelSetting();
+})();
+
+/* ----- Registry treatments: the skin's visible things
+   carry entries like everything else in the game. ----- */
+visRegister("voxel:regional-skin", "The Regional view as an orbitable voxel diorama, extruded from the shipped strata, mixture, and water records in the game's own palette.", "fx");
+visRegister("voxel:creature-figure", "A creature as a small voxel figure, body and head and underbelly in its genome's coat, standing in the diorama where the flat renderer draws its sprite.", "fx");
+visRegister("voxel:drydock-model", "The Factory drydock's voxel model of the assembled ship, extruded from the same component bake the flat sprite derives from.", "fx");
+visRegister("voxel:unfolded-ship", "A ship at the Unfolded depth as a voxel model sprite, derived from its detail bake.", "fx");
+visRegister("voxel:unfolded-struct", "An orbital structure at the Unfolded depth as a voxel block form in the flat drawing's own palette.", "fx");
+visRegister("voxel:planetary-sprite", "Planetary traffic as pre-baked voxel sprites over the schematic orrery.", "fx");
+visRegister("voxel:swarm-shell", "A Dyson swarm as a volumetric voxel shell around its star.", "fx");
+visRegister("voxel:flare-front", "A solar flare's front as an arc of voxel fire crossing its home system.", "fx");
+visRegister("voxel:annihilation-bloom", "A venting hull's annihilation bloom as a burst cloud of violet voxels.", "fx");
+
+function resetVoxelForTest() {
+  voxelStore = { skin: "2d" };
+  persistVoxel();
+  voxelHideStage();
+  voxelSpriteCache.clear();
+  voxelScene.frameTimes = [];
+  voxelScene.fieldKey = "";
+  syncVoxelSetting();
+  return voxelSkinSetting();
+}
+
+if (typeof module !== "undefined") {
+  Object.assign(module.exports, {
+    VOXEL_RULES, voxelSkinSetting, setVoxelSkin, voxelSkinActive, voxelReducedMotion,
+    voxelBuildField, voxelColumnBands, voxelColumnColorAt, voxelMeshField, voxelFieldMemory,
+    voxelFieldSignature, voxelModelFromBake, voxelModelForStruct, voxelPhenomenonModel,
+    voxelSkinStats, voxelDrawFrame, voxelNoteText, resetVoxelForTest
+  });
+  Object.defineProperty(module.exports, "voxelThreeState", { enumerable: true, get: () => voxelThreeState });
 }
