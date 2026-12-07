@@ -203,8 +203,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 /* The feature sheets share ONE geometry and ONE panel class
    (GUI pass 4.9): a sheet anchored bottom-center of the stage,
    learned once and used by every feature surface. */
-#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
-#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open{display:block}
+#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay,#ruledOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
+#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open,#ruledOverlay.open{display:block}
 #possTouch[hidden]{display:none}
 #possName{font-weight:700;color:var(--gold)}
 #possMissionLine{color:var(--muted);font-size:13px}
@@ -358,8 +358,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
    The overlay spans the stage inset so a tall panel anchors
    to the bottom and scrolls inside itself instead of
    clipping its top off the stage. */
-#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay{top:10px;width:min(960px,96vw);z-index:12}
-#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open{display:flex;flex-direction:column;justify-content:flex-end}
+#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay,#ruledOverlay{top:10px;width:min(960px,96vw);z-index:12}
+#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open,#ruledOverlay.open{display:flex;flex-direction:column;justify-content:flex-end}
 .sheet-panel{max-width:min(960px,96vw);max-height:min(92dvh,100%);overflow-y:auto;overscroll-behavior:contain;min-height:0}
 /* Layering (v31): the sheet layer (bank, panels, feature
    sheets) sits strictly above the console and stage chrome,
@@ -963,6 +963,14 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <p class="bank-hint">The Workshop invents; the Factory multiplies. A ship is drawn from her fitted components: the hull artifact frames her, the engine drives her, the electric heart powers her, and every fitting shows on her bake. Planetary flies the simplified bake of the same design. One weapon hardpoint per hull. A combination that does not balance does not fly.</p>
       </div>
     </div>
+    <div id="ruledOverlay">
+      <div class="accel-panel sheet-panel">
+        <div class="bank-head"><h2 id="ruledTitle">Ruled From Above</h2><button class="x" id="ruledExit" type="button">Return to god view</button></div>
+        <div id="ruledBody"></div>
+        <div id="ruledMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:10px"></div>
+        <p class="bank-hint">The god's hand does not reach here: no brush, no spawning, no possession while the ruled view stands. The toggle on this panel's head steps between the god's view and the ruler's, both directions, with the ruling and the universe exactly as they stood. The banner's own benches open in its own context from inside.</p>
+      </div>
+    </div>
     <div class="panel" id="journeyPanel">
       <button class="x" data-close="journeyPanel">Close</button>
       <h2>Journey</h2><div id="pointsLine" style="color:var(--gold)"></div>
@@ -1342,6 +1350,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <option value="diplo">Diplomatic Importance</option>
         <option value="crisis">Crisis and Consequence</option>
         <option value="events">Civilization Events</option>
+        <option value="ruled">Ruled From Above</option>
         <option value="keystones">Physics Keystones</option>
         <option value="biokeystones">Bio Keystones</option>
         <option value="cosmickeystones">Cosmic Keystones</option>
@@ -1503,6 +1512,12 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <p>The <b>Events register</b> stands in the Discoveries panel, its own entry in the Register dropdown. An event your worlds have witnessed stands in full: what it was, where it happened, and when, in the instance's own time. An event not yet witnessed stands as a <b>silhouette</b>: its rarity, and a cryptic fragment of the shape of its coming, enough to hunt by and never enough to farm by. The conditions themselves are written nowhere in any menu: they are discoverable by playing, the way history is. The <b>Achievement Explorer</b> keeps the collection in its two layers: the instance layer shows this save's firings, and the profile layer keeps the lifetime collection across every save on the account. Collection milestones mark the road: a first Ultra Rare, a full class set with one firing of each class, and lifetime count tiers as the firings accumulate.</p>
       <p>The first catalog is already written into the world. A <b>Golden Age</b> is a passive flowering: while it lasts, its people's production and compliance read its terms, and it ends when the contentment that feeds it breaks. <b>The Comet Cult</b> is one-time per civilization: a witnessed comet leaves a permanent following and a small standing research term. <b>The Quiet System</b> is repeatable: a system long at peace blooms research for every banner holding in it, while the quiet lasts. A <b>Founder's Relic</b> is permanent: a capital of great age raises a physical relic into the diplomacy registry, its seat terms gain the relic's term, and the relic can be lost with the capital, the way every asset can. And the flagship: the <b>Galactic Ghetto</b>, one-time per system, ultra rare, written when piracy overruns a system and a Pirate Planet Union stands in it. One pirate planet of the union takes the tag and the name; the tag feeds pirate strength, pirate income, and ladder recruitment across the system, and writes a deterrence into war targeting that turns offensive Governors toward softer systems. The tag can be taken only by conquest in force, and losing it is remembered. The registry stays <b>open</b>: later ages of the world will register their own events through the same door.</p>
       </div>
+      <div class="manual-section" data-manual="ruled" hidden>
+      <h3>Ruled From Above</h3>
+      <p>Every civilization in this game is played by its Governor, until you take its throne. The door stands on the civ card: <b>Rule this civilization</b>. From that moment you play <b>as</b> the banner, in a second interface built on the strategy and city games' oldest principles: orders and queues under one path, counsel and consent under the other. The interface <b>forks on the banner's Chaos &amp; Order path</b>, the choice the banner made for itself and no player controls. A <b>Governed</b> banner takes <b>directives</b>: a production queue at its Factory, worked in order by its own yard, one completion a settlement, fitted from its best banked components; <b>draft orders</b> that march its security share to a named level by a named settlement; and <b>zone mandates</b>, a first work for each region of each world it holds, read by the settlement as named terms on production, research, growth, and nerve. A <b>Guided</b> banner takes <b>influence</b>: <b>proposals</b> for the same instruments, each carrying a cost in stored energy and a chance read off the people's compliance, the standing seat's disposition, and the treasury's depth; <b>budgets</b> that spread the treasury's intent across the four works as softer terms; and <b>charters</b>, standing rules adopted by proposal and law until revoked. A refused proposal is not forgotten: the institution writes it into its <b>memory</b>, and that kind of proposal faces a cooler house for a span of settlements.</p>
+      <p>While you rule, the banner's <b>Governor stands down</b> from exactly three offices: the draft, the Factory yard, and the zones. It keeps everything else, and goes on keeping it in plain sight: energy infrastructure, diplomacy, defense, research counsel, the regional advance, and the orbital yards. The <b>god tools are absent</b> in this mode: no brush touches the canvas, nothing spawns, and no possession begins while the ruled view stands; the Hand itself leaves the stage. One toggle, the panel's own head, steps between the god's view and the ruler's in both directions, and the ruling, its standing orders, and the universe persist across it untouched. The banner's own systems open <b>as the banner</b> from inside: its Factory and Workshop on its own worlds, its Blueprints, Build works, Tech Bank, and Trade Bank on its card, all in their civ context. Two kinds of banner cannot be ruled at all, and the card says why: a <b>rogue</b> banner, which broke away to rule itself, and a banner flying the <b>black flag</b> from its home world. One throne at a time, in Story and in Freeplay alike; if the ruled banner dies, by conquest, collapse, or absorption, the <b>succession</b> opens in the ruled interface: a dropdown of the surviving banners the rule may lawfully pass to, or the road back to the god's view.</p>
+      <p>Chaos &amp; Order carries <b>edicts</b> now: standing laws a civilization lives under, granted by the god's hand from the card, decreed from the throne under Governed, or adopted as charters under Guided, and revocable by the hand that the card and the panel offer. The first catalog holds four. <b>Open Borders</b> pays trade a tenth richer and lets the refugee road carry half again as many of the banner's people. <b>War Economy</b> runs the benches richer and marches draft orders faster. The <b>Research Charter</b> deepens every discovery roll. <b>Standing Quarantine</b> seals the banner's borders in law: no haul touching its worlds carries sickness across, and a sick refugee flow turns back at its worlds, the crisis machinery reading the edict exactly as it reads a seal. Edicts are the banner's own law: they stand on after a throne is released, while mandates, budgets, queues, and draft orders are the throne's instruments and lapse with the rule. The milestones of the interface are counted as they land: thrones taken up, proposals refused, draft orders fulfilled, charters stood through their span, and first launches between the stars made under a ruler's hand.</p>
+      </div>
       <div class="manual-section" data-manual="keystones" hidden>
       <h3>Physics Keystones</h3>
       <p>A finding pays a term. A keystone opens a family of making, and a civilization earns one the way it earns findings: at settlement, when the right notable stands seasoned on a world it holds, the discovery roll is offered to the keystone first. Nuclear Energy came first, from uranium, plutonium, or a witnessed decay. The physics keystones stand beside it now.</p>
@@ -1608,7 +1623,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.65.0-events1",
+    version: "1.66.0-ruled1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1622,6 +1637,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.65.0-events1"></script>
+<script src="game.js?v=1.66.0-ruled1"></script>
 </body>
 </html>

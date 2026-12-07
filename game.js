@@ -1979,6 +1979,13 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // event kinds witnessed in this save.
              eventsFired: 0, eventUltraRares: 0, eventClassSets: 0,
              eventKindsWitnessed: 0,
+             // Ruled From Above (v67): civilizations taken
+             // up in rule, proposals an institution refused,
+             // draft orders fulfilled under a player's hand,
+             // charters that stood their named span, and
+             // first interstellar launches made under rule.
+             ruledTaken: 0, ruledRefusals: 0, ruledDraftsDone: 0,
+             ruledChartersStood: 0, ruledLaunches: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -8065,6 +8072,15 @@ function settleCivRevolution(civ) {
     const evTerms = eventTermsFor(civ);
     if (evTerms.production || evTerms.research) civ.production = Math.round(civ.production * (1 + evTerms.production + evTerms.research));
   }
+  // Ruled From Above works the same benches (v67): a ruled
+  // banner's zone mandates, its Guided budget, and its
+  // standing edicts fold through the same factored reader.
+  // Exactly zero while the banner stands unruled and
+  // unedicted, so an untouched people settles untouched.
+  if (typeof ruledTermsFor === "function") {
+    const rTerms = ruledTermsFor(civ);
+    if (rTerms.production || rTerms.research) civ.production = Math.round(civ.production * (1 + rTerms.production + rTerms.research));
+  }
   // Industry (v55): completed Industrial structures feed
   // the benches, through the same factored term the civ
   // card prints (blueprintTerms).
@@ -8103,7 +8119,8 @@ function settleCivRevolution(civ) {
   // read off the design the player fitted. No player design,
   // no factor: the rolled fleet trades at par.
   civ.tradeIncome = Math.round(income * orderTradeMult(civ) * tradeQualityFactor(civ) * (1 + fTerms.trade) *
-    (1 + tTerms.trust) * (1 - tTerms.inflation));
+    (1 + tTerms.trust) * (1 - tTerms.inflation) *
+    (typeof ruledTradeFactor === "function" ? ruledTradeFactor(civ) : 1));
   // Goods settle beside the routes (v56): what completed
   // hauls collected since the last settlement pays here as
   // its own named line, the exact amount the hauls took in,
@@ -8190,6 +8207,13 @@ function settleCivRevolution(civ) {
   // flat bonus with barely a tremor. The rolls run through
   // drakeRng, so fate stays testable.
   if (civ.order) civ.fortitude = drakeClamp100(civ.fortitude + orderFortitudeAdjust(civ));
+  // A ruled banner's security mandates and budget stand
+  // behind its nerve (v67): the factored fortitude term,
+  // exactly zero while nothing of the kind stands.
+  if (typeof ruledTermsFor === "function") {
+    const rFort = ruledTermsFor(civ).fortitude;
+    if (rFort) civ.fortitude = drakeClamp100(civ.fortitude + rFort);
+  }
   let growth = (civ.fortitude - 45) * 0.06 + (civ.compliance - 50) * 0.03;
   if (civ.compliance < 25) { civ.workingPct = Math.max(15, civ.workingPct - 3); growth -= 3; }
   // The home stack breathes on growth (v33): disease presses
@@ -8205,6 +8229,10 @@ function settleCivRevolution(civ) {
   // factored terms the civ card prints (blueprintTerms).
   const bpTerms = blueprintTerms(civ);
   growth += bpTerms.housingGrowth;
+  // A ruled banner's fields feed its people (v67): the
+  // agriculture terms of its mandates and its budget join
+  // the same clamp, exactly zero while none stand.
+  if (typeof ruledTermsFor === "function") growth += ruledTermsFor(civ).growth;
   growth = Math.max(-6, Math.min(5, growth));
   civ.lastGrowth = growth;
   if (bpTerms.housingCompliance) civ.compliance = drakeClamp100(civ.compliance + bpTerms.housingCompliance);
@@ -8279,8 +8307,14 @@ function settleCivRevolution(civ) {
   const draftCap = civ.order === "govern" ? ORDER_RULES.governDraftCap : civ.order === "guide" ? ORDER_RULES.guideDraftCap : 45;
   const targetSec = Math.min(draftCap, Math.round(threatLevel * (civ.order === "govern" ? ORDER_RULES.governDraftCap : 45)));
   const floorSec = Math.max(5, targetSec);
-  if (civ.securityPct < targetSec) civ.securityPct = Math.min(targetSec, civ.securityPct + 6);
-  else if (civ.securityPct > floorSec) civ.securityPct = Math.max(floorSec, civ.securityPct - 3);
+  // The Governor stands down from the draft (v67): while a
+  // player rules this banner, its security share moves only
+  // under the player's draft orders, worked in stepRuled.
+  // Every other banner's Governor drafts exactly as before.
+  if (!(typeof ruledOwns === "function" && ruledOwns(civ, "drafts"))) {
+    if (civ.securityPct < targetSec) civ.securityPct = Math.min(targetSec, civ.securityPct + 6);
+    else if (civ.securityPct > floorSec) civ.securityPct = Math.max(floorSec, civ.securityPct - 3);
+  }
   if (civ.compliance >= 25 && civ.workingPct < 62) civ.workingPct = Math.min(62, civ.workingPct + 3);
   civ.tension = Math.max(0, civ.tension - 4);
   civ.recentDamage = Math.max(0, civ.recentDamage - 3);
@@ -8364,13 +8398,22 @@ function settleCivRevolution(civ) {
   // and fires what the year has earned. A people and a sky
   // untouched by any event settle exactly as they always have.
   if (typeof stepEvents === "function") stepEvents(civ);
+  // Ruled From Above steps with the year (v67): the ruled
+  // banner's draft orders march, its production queue works
+  // the yard, its charters are counted against their span,
+  // and a throne left empty by a death is named. A banner
+  // no one rules steps exactly as it always has.
+  if (typeof stepRuled === "function") stepRuled(civ);
   // The tech bank settles with the year (v18): a civ set to
   // auto-manage works its own bank here, one step or upgrade.
   autoManageTech(civ);
   // The Factory settles with the bank (v23): a civ set to
   // auto-manage designs ships for the kinds whose need has
-  // arrived, from its best banked components.
-  autoManageFactory(civ);
+  // arrived, from its best banked components. The Governor
+  // stands down here too while a player rules (v67): the
+  // player's queue, worked in stepRuled above, is the yard's
+  // only orders for a ruled banner.
+  if (!(typeof ruledOwns === "function" && ruledOwns(civ, "production"))) autoManageFactory(civ);
   // A breakaway's own year closes the rogue lifecycle (v19):
   // steadied, joined, or decayed, read after everything else
   // in its settlement has landed.
@@ -8394,6 +8437,10 @@ function settleCivRevolution(civ) {
 function civExtinction(civ, cause) {
   if (!civ || civ.extinct) return;
   civ.extinct = true; civ.pop = 0; civ.colonies = [];
+  // A throne left empty is named at once (v67): the ruled
+  // interface opens its succession the moment the death is
+  // written, not at some later settlement's convenience.
+  if (typeof noteRuledCivDied === "function") noteRuledCivDied(civ);
   drakeEvent(civ.name + (cause === "conquest" ? " is destroyed by conquest. Its banner comes down." : " has gone extinct. Its worlds fall silent, and the equation forgets its name."), true);
   const scene = sceneForPlanet(civ.homePlanetId);
   if (scene && scene.sentience && scene.sentience.dawned) {
@@ -9979,6 +10026,10 @@ function civCardHTML(planetId) {
   h += "<div class='stage-bar'>" + [1, 2, 3, 4, 5].map(i => "<span class='" + (i <= civ.stage ? "on" : "") + "'></span>").join("") + "</div>";
   h += badgeRowHTML(civ);
   h += "<div class='ms'><button type='button' class='feat-btn' data-bank-civ='" + civ.id + "'>Save civilization to Bank</button></div>";
+  // Ruled From Above (v67): the door into the second
+  // interface stands on the card itself. A banner that
+  // cannot be ruled says why, in words, beside the door.
+  if (typeof ruledCardLineHTML === "function") h += ruledCardLineHTML(civ);
   h += "<div class='stat-grid'>" +
     statPair("Population", totalPop(civ)) + statPair("Working", Math.round(civ.workingPct) + "%") +
     statPair("Security", Math.round(civ.securityPct) + "%") + statPair("Compliance", Math.round(civ.compliance)) +
@@ -10019,6 +10070,8 @@ function civCardHTML(planetId) {
   if (others) h += discHTML("civ-others", "The Others", others);
   const events = (typeof eventsCivHTML === "function") ? eventsCivHTML(civ) : "";
   if (events) h += discHTML("civ-events", "Civilization Events", events);
+  const ruled = (typeof ruledCivHTML === "function") ? ruledCivHTML(civ) : "";
+  if (ruled) h += discHTML("civ-ruled", "Ruled From Above", ruled);
   h += discHTML("civ-features", "Features", featureLinesHTML(civ, planetId));
   const law = planetLawHTML(planetId);
   if (law) h += discHTML("civ-law", "Law and the Underworld", law);
@@ -17357,7 +17410,12 @@ function discoveryChance(civ, entry) {
   // their factored term; no event standing, the term is
   // exactly 1 and the chance is the shipped number.
   const eventFactor = (typeof eventResearchFactor === "function") ? eventResearchFactor(civ) : 1;
-  return Math.min(DISCOVERY_RULES.cap, base * countFactor * qcResearchFactor(civ) * burstFactor * pactFactor * eventFactor);
+  // Ruled From Above (v67): a ruled banner's research
+  // mandates, budget, and research charter multiply the
+  // odds by their factored term; nothing standing, the
+  // term is exactly 1 and the chance is the shipped number.
+  const ruledFactor = (typeof ruledResearchFactor === "function") ? ruledResearchFactor(civ) : 1;
+  return Math.min(DISCOVERY_RULES.cap, base * countFactor * qcResearchFactor(civ) * burstFactor * pactFactor * eventFactor * ruledFactor);
 }
 function catalogueNotable(civ, planetId, kindPlural, id) {
   if (!civ || civ.extinct) return null;
@@ -17681,6 +17739,15 @@ function pandemicSpreadCheck(ship) {
   // as a Quarantine Pact does between its signatories.
   if (typeof crisisQuarantined === "function" &&
       (crisisQuarantined(ship.fromId) || crisisQuarantined(ship.toId))) return false;
+  // A Standing Quarantine edict (v67) seals a banner's
+  // borders the same way in law: a haul touching a world of
+  // a banner living under the edict carries no sickness
+  // across, before any roll is drawn.
+  if (typeof edictStands === "function") {
+    const ha2 = civForPlanet(ship.fromId), hb2 = civForPlanet(ship.toId);
+    if ((ha2 && edictStands(ha2, "standing-quarantine")) ||
+        (hb2 && edictStands(hb2, "standing-quarantine"))) return false;
+  }
   const aP = pandemicOf(ship.fromId), bP = pandemicOf(ship.toId);
   if (!aP && !bP) return false;
   if (aP && bP) return false;
@@ -19957,6 +20024,11 @@ canvas.addEventListener("pointerdown", e => {
   // The accelerator view is a console, not a canvas sandbox:
   // the ring takes no brush.
   if (view === "accelerator") return;
+  // The ruled view is a throne room, not a sandbox (v67):
+  // while the player sits in a civilization's seat, the
+  // god's hand does not touch the canvas at all. No brush,
+  // no spawn, no possession begins here.
+  if (typeof ruledViewActive === "function" && ruledViewActive()) return;
   // The Workshop (v18) works its own bench: parts are placed,
   // dragged, and bound there, in raw stage coordinates.
   if (view === "workshop") {
@@ -21751,7 +21823,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.65.0-events1",
+    version: "1.66.0-ruled1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23122,6 +23194,12 @@ function rawServerCounters() {
     // Civilization Events (v66, additive).
     eventsFired: life.eventsFired, eventUltraRares: life.eventUltraRares,
     eventClassSets: life.eventClassSets, eventKindsWitnessed: life.eventKindsWitnessed,
+    // Ruled From Above (v67, additive; the server catalog
+    // entries for the ruling milestones ride the
+    // Consolidation push, like the events counters before).
+    ruledTaken: life.ruledTaken, ruledRefusals: life.ruledRefusals,
+    ruledDraftsDone: life.ruledDraftsDone, ruledChartersStood: life.ruledChartersStood,
+    ruledLaunches: life.ruledLaunches,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -25616,6 +25694,48 @@ wireFeatureButton("facBuildBtn", () => buildFromFactoryPanel());
 document.addEventListener("click", e => {
   const f = e.target && e.target.closest ? e.target.closest("[data-factory]") : null;
   if (f) enterFactory(f.getAttribute("data-factory"));
+});
+/* Ruled From Above (v67): the civ card's own doors, wired
+   by the same delegation so a re-render never unwires
+   them. Taking up a rule, granting an edict from the god's
+   seat, and revoking one all land here; a refusal says
+   why, in words, on the card itself. */
+document.addEventListener("click", e => {
+  const t = e.target && e.target.closest ? e.target : null;
+  if (!t || !t.closest) return;
+  const rule = t.closest("[data-ruled]");
+  if (rule) {
+    const civ = civs.find(c => c.id === rule.getAttribute("data-ruled"));
+    if (civ) {
+      const out = enterRuled(civ.id);
+      if (out.ok) { enterRuledView(); }
+      else showToast(out.reason);
+      renderDrakePanel();
+    }
+    return;
+  }
+  const grant = t.closest("[data-edict-grant]");
+  if (grant) {
+    const civ = civs.find(c => c.id === grant.getAttribute("data-edict-grant"));
+    const sel = civ ? document.querySelector("select[data-edict-sel='" + civ.id + "']") : null;
+    if (civ && sel && sel.value) {
+      const out = grantEdict(civ, sel.value, "god");
+      showToast(out.ok ? out.line : out.reason);
+    }
+    renderDrakePanel();
+    return;
+  }
+  const revoke = t.closest("[data-edict-revoke]");
+  if (revoke) {
+    const parts = (revoke.getAttribute("data-edict-revoke") || "").split(":");
+    const civ = civs.find(c => c.id === parts[0]);
+    if (civ && parts[1]) {
+      const out = revokeEdict(civ, parts[1]);
+      showToast(out.ok ? out.line : out.reason);
+    }
+    renderDrakePanel();
+    if (typeof renderRuledPanel === "function") renderRuledPanel();
+  }
 });
 /* The cosmic dropdowns (v59): the dominion band on the civ
    card and the terraforming and orbit targets on the
@@ -32365,6 +32485,10 @@ function defaultFeaturesFor(kind) {
 function takePossession(kind, ref) {
   if (!kind && selectedEntity) { kind = selectedEntity.kind; ref = selectedEntity.ref; }
   if (!kind || !ref) return null;
+  // No possession from the throne (v67): while the ruled
+  // view stands, the player wears a civilization, and does
+  // not also wear a body inside it.
+  if (typeof ruledViewActive === "function" && ruledViewActive()) return null;
   if (possession) releasePossession();
   possession = { kind, ref, mode: "resume", features: defaultFeaturesFor(kind), mission: null, startedAt: frame };
   if (kind === "ship") {
@@ -37788,8 +37912,22 @@ function lightStepFrame() {
       lightEmitterUpsert(b.x, b.y, (b.r || 4) * 3, b.color || "#ffb36b", 0.55, false);
     }
   }
-  if ((view === "particle" || view === "quantum") && typeof particles !== "undefined") {
+  if (view === "particle" && typeof particles !== "undefined") {
     for (const p of particles) if (p.type === "photon" || p.type === "antimatter") {
+      lightDeposit(p.x, p.y, 0.30, p.color);
+      lightEmitterUpsert(p.x, p.y, (p.r || 3) * 3, p.color || "#ffe9a8", 0.4, false);
+    }
+  }
+  if (view === "quantum" && typeof qparts !== "undefined") {
+    // Quantum light comes from the quantum scene's own
+    // photons, and only them (v67 fold-in fix): this
+    // block once read the parked atomic scene in
+    // Quantum view, and since that scene does not step
+    // while Quantum is active, its photons deposited at
+    // the same coordinates every frame and froze into
+    // large static glowing blobs. Quantum has no
+    // antimatter type; its photon is the qphoton.
+    for (const p of qparts) if (p.type === "qphoton") {
       lightDeposit(p.x, p.y, 0.30, p.color);
       lightEmitterUpsert(p.x, p.y, (p.r || 3) * 3, p.color || "#ffe9a8", 0.4, false);
     }
@@ -40217,7 +40355,8 @@ const VIS_EVENT_TYPES = ["combine", "annihilation", "electron-capture", "moon-ca
   "nanite-cure", "fossil-unearthed", "deextinction", "iceage", "wild-dawn", "excavation",
   "quarantine", "cull-waters", "inoculation", "ecocide", "refugees", "blockade", "shortage", "depletion",
   "discharge", "occupation", "runaway", "band-rise",
-  "golden-age", "comet-cult", "quiet-system", "founders-relic", "galactic-ghetto"];
+  "golden-age", "comet-cult", "quiet-system", "founders-relic", "galactic-ghetto",
+  "accession", "refusal"];
 const VIS_EVENT_FX = {
   "combine": "a binding flash and a chime-less pop of light at the join", "annihilation": "a white annihilation flash and a photon pair",
   "electron-capture": "the electron spirals in with a gold flash as hydrogen forms", "moon-capture": "a capture flash on the planet's rim and the moon's own orbit ring drawn in",
@@ -40272,7 +40411,9 @@ const VIS_EVENT_FX = {
   "comet-cult": "the comet's tail drawn lingering over the world that witnessed it, and the first shrine mark on the civ card: a following is born under a falling star",
   "quiet-system": "a hush drawn over the system's orrery: the peace named on the register, and the research bloom read in the holders' discovery odds while the quiet lasts",
   "founders-relic": "the relic raised at the capital: a small bright reliquary on the seat's card, an asset in the registry that can be lost with the capital it blesses",
-  "galactic-ghetto": "the black flag's harbor lit in harbor-light over the tagged world: the name Galactic Ghetto written on the planet, and every Governor's targeting reading its deterrence"
+  "galactic-ghetto": "the black flag's harbor lit in harbor-light over the tagged world: the name Galactic Ghetto written on the planet, and every Governor's targeting reading its deterrence",
+  "accession": "the throne taken up: the banner's seat drawn in its ruler's color on the civ card, and the ruled panel opening on the civilization's own terms, its path's controls standing ready",
+  "refusal": "an institution's closed door: the proposal struck from the table in the ruled panel, the refusal written into the institution's memory where the next proposal will feel its coolness"
 };
 for (const e of VIS_EVENT_TYPES) visRegister("event:" + e, VIS_EVENT_FX[e] || "a named event line and a flash at the site", "fx");
 /* No exemptions stand at this build: every enumerated
@@ -43581,7 +43722,8 @@ const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:b
   "diplo:capital", "diplo:summit", "diplo:crisis", "diplo:audit", "diplo:strike", "diplo:dependency",
   "crisis:quarantine", "crisis:cull", "crisis:inoculation", "crisis:ecocide", "crisis:refugee",
   "crisis:blockade", "crisis:shortage", "crisis:depletion", "crisis:discharge", "crisis:occupation",
-  "crisis:runaway", "crisis:band"];
+  "crisis:runaway", "crisis:band",
+  "ruled:order", "ruled:toggle"];
 const SOUND_REGISTRY = {};
 (function buildSoundRegistry() {
   const R = (recipe) => ({ recipe }), S = (song) => ({ song }), SIL = (reason) => ({ silent: reason });
@@ -43623,7 +43765,11 @@ const SOUND_REGISTRY = {};
     // close; the relic rises on the unearthed find's chime;
     // the ghetto raises the black flag's own drum.
     "golden-age": R("celebration"), "comet-cult": R("wild-dawn"), "quiet-system": R("proposal"),
-    "founders-relic": R("fossil-unearthed"), "galactic-ghetto": R("pirate-fall")
+    "founders-relic": R("fossil-unearthed"), "galactic-ghetto": R("pirate-fall"),
+    // Ruled From Above (v67): a throne taken up seals
+    // like a founding; an institution's refusal lands on
+    // the deny's hard stop.
+    "accession": S("founding"), "refusal": R("deny")
   };
   for (const t of VIS_EVENT_TYPES) SOUND_REGISTRY["event:" + t] = eventMap[t] || SIL("No sound mapping was authored for this event type.");
   for (const q of QP_DEFS) SOUND_REGISTRY["phenomenon-qp:" + q.id] = R("qp-" + q.id);
@@ -43675,7 +43821,12 @@ const SOUND_REGISTRY = {};
     "crisis:quarantine": R("deny"), "crisis:cull": R("fracture"), "crisis:inoculation": R("nanite-cure"),
     "crisis:ecocide": R("extinction"), "crisis:refugee": R("colonization"), "crisis:blockade": R("deny"),
     "crisis:shortage": R("robbery"), "crisis:depletion": R("fracture"), "crisis:discharge": R("rogue"),
-    "crisis:occupation": R("conquest"), "crisis:runaway": R("iceage"), "crisis:band": R("pirate-fall")
+    "crisis:occupation": R("conquest"), "crisis:runaway": R("iceage"), "crisis:band": R("pirate-fall"),
+    // Ruled From Above (v67): an order given from the
+    // throne rings the milestone bell; the toggle between
+    // the god's view and the ruler's answers with the
+    // proposal's open hand.
+    "ruled:order": R("milestone"), "ruled:toggle": R("proposal")
   };
   for (const k of SOUND_EXTRA_TYPES) SOUND_REGISTRY[k] = extra[k];
   for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "menu"]) SOUND_REGISTRY["bed:" + v] = { bed: v };
@@ -45272,7 +45423,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.65.0-events1",
+    version: "1.66.0-ruled1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -45285,7 +45436,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.65.0-events1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.66.0-ruled1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -45802,6 +45953,7 @@ function dispatchInterstellarColony(civ, targetWorldId) {
     drive: gate.drive || "generation", revsLeft: revs, totalRevs: revs };
   interstellarTransits.push(t);
   life.interstellarTransits++;
+  if (typeof noteRuledInterstellarLaunch === "function") noteRuledInterstellarLaunch(civ);
   drakeEvent(civ.name + " launches a " + (t.drive === "antimatter" ? "crossing fleet" : "generation ship") +
     " toward " + target.name + ". The dark will hold it for " + revs + (revs === 1 ? " revolution." : " revolutions."), false);
   persistSystems();
@@ -45823,6 +45975,7 @@ function dispatchInterstellarTrade(civ, targetWorldId) {
     drive: "trade", revsLeft: revs, totalRevs: revs };
   interstellarTransits.push(t);
   life.interstellarTransits++;
+  if (typeof noteRuledInterstellarLaunch === "function") noteRuledInterstellarLaunch(civ);
   persistSystems();
   return { ok: true, transit: t, revs };
 }
@@ -49445,7 +49598,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.65.0-events1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.66.0-ruled1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -50520,7 +50673,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.65.0-events1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.66.0-ruled1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -51973,7 +52126,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.65.0-events1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.66.0-ruled1) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -52561,7 +52714,12 @@ function launchRefugeeFlow(civ, fromPlanetId, toPlanetId) {
   const distress = refugeeDistressOf(civ, fromPlanetId);
   if (distress.factor <= 0) return null;
   const pop = crisisWorldPop(civ, fromPlanetId);
-  const count = Math.max(1, Math.round(pop * CRISIS_RULES.refugeeShare * (1 + distress.factor)));
+  let count = Math.max(1, Math.round(pop * CRISIS_RULES.refugeeShare * (1 + distress.factor)));
+  // Open Borders (v67): a banner living under the edict
+  // moves its people freely, and the road carries more of
+  // them. The factor is exactly 1 while no edict stands.
+  if (typeof ruledRefugeeFlowFactor === "function")
+    count = Math.max(1, Math.round(count * ruledRefugeeFlowFactor(civ)));
   if (count <= 0 || pop - count < 0) return null;
   crisisAddWorldPop(civ, fromPlanetId, -count);
   ensureCrisis();
@@ -52599,7 +52757,11 @@ function arriveRefugeeFlow(flow) {
   // walk home; the sickness never lands.
   if (flow.carriesDisease) {
     const pact = srcCiv && destCiv && typeof quarantinePactBetween === "function" && quarantinePactBetween(srcCiv.id, destCiv.id);
-    if (crisisQuarantined(flow.toPlanetId) || pact) {
+    // The destination's Standing Quarantine edict (v67)
+    // turns the sick back at the border in law, exactly as
+    // its own seal or a pact does.
+    const edictSeal = destCiv && typeof edictStands === "function" && edictStands(destCiv, "standing-quarantine");
+    if (crisisQuarantined(flow.toPlanetId) || pact || edictSeal) {
       if (srcCiv && holdsWorld(srcCiv, flow.fromPlanetId)) crisisAddWorldPop(srcCiv, flow.fromPlanetId, flow.count);
       drakeEvent("The refugee road from " + worldName(flow.fromPlanetId) + " is turned back at " + worldName(flow.toPlanetId) +
         ": the flow carries sickness, and the seal holds. The people walk home unlanded.", true);
@@ -54193,4 +54355,1072 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.eventRarityRank = eventRarityRank;
   module.exports.EVENTS_KEY = EVENTS_KEY;
   module.exports.EVENTS_PROFILE_KEY = EVENTS_PROFILE_KEY;
+}
+
+
+/* ============================================================
+   RULED FROM ABOVE (v67): the Colony Management second
+   interface, and the Path Edicts of Chaos & Order.
+
+   The premise: a second way to play, in which the player
+   plays AS one civilization instead of as the god. The
+   door stands on the civ card ("Rule this
+   civilization"), and the interface FORKS on the civ's
+   Chaos & Order path, the choice the banner made for
+   itself in v19 and no player controls:
+
+   GOVERNED (the directive path): the player issues
+   binding orders. A production queue per world, worked
+   by the Factory's own yard at settlement. Draft orders
+   that march the security share to a named level by a
+   named settlement. Zone mandates per region, read by
+   the settlement as named terms.
+
+   GUIDED (the influence path): the player proposes, and
+   the civ's institutions answer. Proposals carry a cost
+   drawn from the treasury and a seeded acceptance read
+   off live state: the people's compliance, the standing
+   seat's disposition, and the treasury's depth. A
+   refusal is remembered in the institution's own memory
+   lines and cools the institution toward that kind of
+   proposal for a span. Budgets allocate the treasury's
+   intent across the same four priorities, read as
+   softer terms. Charters are standing rules adopted by
+   proposal, each a named term, until revoked.
+
+   THE GOVERNOR STANDS DOWN, exactly and only here:
+   while a player rules a banner, its Governor no longer
+   drafts (the security share moves only under draft
+   orders) and no longer works the Factory (the player's
+   queue is the yard's only orders), and zone priorities
+   are the player's alone to set. The Governor keeps
+   everything else: energy infrastructure, diplomacy,
+   defense reactions, research counsel, the regional
+   advance, and the orbital yards.
+
+   HARD LAW: the god tools are absent while the ruled
+   view stands. The canvas takes no brush there, no
+   possession begins there, and the Hand cluster leaves
+   the stage. ONE TOGGLE moves between the god's view
+   and the ruler's, both directions, state intact: the
+   ruling itself, and every standing order under it,
+   persists across the toggle. Rogue and pirate banners
+   cannot be ruled, and the refusal says why. One banner
+   at a time, in Story and Freeplay alike; when the
+   ruled banner dies, the succession offers the surviving
+   ruleable banners in a dropdown, or the road back to
+   the god's view.
+
+   PATH EDICTS: standing laws a civilization lives
+   under, granted by the god from the card, decreed
+   under Governed, chartered under Guided, each with
+   named terms the standing systems read: Open Borders
+   by trade and the refugee road, War Economy by the
+   benches and the draft, the Research Charter by the
+   discovery odds, and the Standing Quarantine by the
+   crisis machinery's borders. Edicts persist past the
+   ruling that made them; mandates, budgets, queues,
+   and draft orders are the throne's, and lapse when
+   the throne is released.
+
+   LAZY LAW, as everywhere since v63: a banner no one
+   rules and no edict touches settles exactly as it
+   always has. Every term reader returns its neutral
+   value (0, or the factor 1) while nothing stands.
+   ============================================================ */
+const RULED_KEY = "hwgame_ruled_v1";
+const RULED_RULES = {
+  // Zone mandates: the per-region terms, and their caps.
+  zoneAgriGrowth: 0.4, zoneIndustry: 0.03, zoneResearch: 0.03, zoneSecurityFort: 1,
+  zoneGrowthCap: 2, zoneTermCap: 0.15, zoneFortCap: 5,
+  // Guided budgets: the full-allocation terms, softer
+  // than a mandate set by design.
+  budgetIndustry: 0.06, budgetResearch: 0.06, budgetAgri: 1.2, budgetSecurity: 3,
+  // Draft orders: the march rate per settlement, and the
+  // War Economy edict's addition to it.
+  draftStep: 6, warEconomyDraftStep: 3,
+  // The production queue: hulls the yard completes per
+  // settlement for a ruled banner.
+  queuePerSettlement: 1,
+  // Proposals: the treasury costs by kind, the base
+  // acceptance, and the reads that move it.
+  proposalCost: { mandate: 10, draft: 15, production: 10, charter: 20 },
+  proposalBase: 0.55, proposalComplianceSlope: 0.004,
+  proposalSeatClean: 0.05, proposalSeatDark: -0.10,
+  proposalCostSlope: 0.002, proposalCooldownFactor: 0.5,
+  proposalCooldownRevs: 3, proposalFloor: 0.05, proposalCap: 0.95,
+  // Charters: the span of settlements a charter must
+  // stand before it is counted as stood.
+  charterSpan: 5,
+  // Edict terms.
+  openBordersTrade: 0.10, openBordersFlow: 1.5,
+  warEconomyProduction: 0.08, researchCharterTerm: 0.10
+};
+const RULED_PRIORITIES = ["agriculture", "industry", "research", "security"];
+const RULED_PRIORITY_LABEL = { agriculture: "Agriculture", industry: "Industry",
+  research: "Research", security: "Security" };
+/* The first edict catalog: four standing laws, each with
+   the systems that read it named in its own words. */
+const EDICT_DEFS = [
+  { id: "open-borders", name: "Open Borders",
+    terms: "Trade pays a tenth richer on every route, and the refugee road carries half again as many souls when this banner's people take it.",
+    readBy: "the Trade Bank's settlement line and the refugee road of Crisis and Consequence" },
+  { id: "war-economy", name: "War Economy",
+    terms: "The benches run eight percent richer, and draft orders march three points faster a settlement while it stands.",
+    readBy: "the settlement's production line and the draft orders of the ruled interface" },
+  { id: "research-charter", name: "Research Charter",
+    terms: "The banner's discovery odds run a tenth richer on every notable it weighs.",
+    readBy: "the discovery roll at settlement" },
+  { id: "standing-quarantine", name: "Standing Quarantine",
+    terms: "The banner's borders stand sealed in law: no haul touching its worlds carries sickness across, and a sick refugee flow is turned back at its worlds.",
+    readBy: "the pandemic spread check and the refugee border of Crisis and Consequence" }
+];
+const EDICT_BY_ID = {};
+for (const d of EDICT_DEFS) EDICT_BY_ID[d.id] = d;
+function edictDef(id) { return EDICT_BY_ID[id] || null; }
+
+/* ----- The store ----- */
+let ruledStore = null;
+function freshRuledStore() {
+  return { ruledCivId: null, viewing: false, awaitingReplacement: false,
+    deadCivId: null, deadCivName: "", seq: 0, civs: {} };
+}
+function freshRuledBook() {
+  return { mandates: {}, draftOrders: [], queue: [], proposals: [],
+    budget: { agriculture: 0, industry: 0, research: 0, security: 0 },
+    edicts: {}, cooldowns: {}, memory: [], ruledSinceSettle: 0,
+    launchCounted: false };
+}
+function ensureRuled() {
+  if (ruledStore) return ruledStore;
+  ruledStore = freshRuledStore();
+  try {
+    const raw = localStorage.getItem(RULED_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && typeof p === "object" && p.civs && typeof p.civs === "object") {
+        const f = freshRuledStore();
+        for (const k of Object.keys(f)) if (p[k] !== undefined) f[k] = p[k];
+        ruledStore = f;
+      }
+    }
+  } catch (e) {}
+  return ruledStore;
+}
+function persistRuled() {
+  if (!ruledStore) return;
+  try { localStorage.setItem(RULED_KEY, JSON.stringify(ruledStore)); } catch (e) {}
+}
+function resetRuledForTest() { ruledStore = freshRuledStore(); persistRuled(); }
+function ruledBook(civ) {
+  if (!civ) return null;
+  const S = ensureRuled();
+  if (!S.civs[civ.id]) S.civs[civ.id] = freshRuledBook();
+  return S.civs[civ.id];
+}
+function ruledCiv() {
+  const S = ensureRuled();
+  if (!S.ruledCivId) return null;
+  return civs.find(c => c.id === S.ruledCivId) || null;
+}
+function isRuled(civ) {
+  if (!civ) return false;
+  return ensureRuled().ruledCivId === civ.id;
+}
+/* The institution's memory: lines the banner's own
+   councils keep, newest last, capped like every memory
+   in this game. */
+function ruledRemember(civ, text) {
+  const book = ruledBook(civ);
+  if (!book) return;
+  book.memory.push({ settle: civ.settleCount || 0, text });
+  if (book.memory.length > 12) book.memory.splice(0, book.memory.length - 12);
+  persistRuled();
+}
+
+/* ----- Entry, refusal, and the toggle ----- */
+/* Why a banner cannot be ruled, in words, or null when
+   the throne stands open. Rogue and pirate banners are
+   refused by Hayden's law; a banner that has not chosen
+   its Chaos & Order path has no fork to rule it by. */
+function ruledRefusal(civ) {
+  if (!civ || civ.extinct) return "That civilization is gone: there is no throne to take.";
+  if (civ.rogue) return civ.name + " is a rogue banner: it broke away to rule itself, and no throne may be taken over it.";
+  const home = findWorld(civ.homePlanetId);
+  if (home && home.pirate) return civ.name + " flies the black flag from its home world: pirates take their orders from no throne.";
+  if (!civ.order) return civ.name + " has not yet chosen its way under Chaos and Order: there is no path to rule it by until it does.";
+  return null;
+}
+function enterRuled(civId) {
+  const S = ensureRuled();
+  const civ = civs.find(c => c.id === civId) || null;
+  const refusal = ruledRefusal(civ);
+  if (refusal) return { ok: false, reason: refusal };
+  if (S.ruledCivId && S.ruledCivId !== civId) {
+    const other = civs.find(c => c.id === S.ruledCivId);
+    return { ok: false, reason: "You already rule " + (other ? other.name : "another banner") +
+      ": one throne at a time. Release that rule before taking up another." };
+  }
+  const first = S.ruledCivId !== civId;
+  S.ruledCivId = civId;
+  S.awaitingReplacement = false; S.deadCivId = null; S.deadCivName = "";
+  const book = ruledBook(civ);
+  if (first) {
+    book.ruledSinceSettle = civ.settleCount || 0;
+    life.ruledTaken++;
+    drakeEvent("The throne of " + civ.name + " is taken up: from this settlement its " +
+      (civ.order === "govern" ? "orders are yours to give, binding and direct" :
+       "counsels are yours to offer, and its institutions answer as they will") +
+      ", and its Governor stands down from the draft, the yard, and the zones.", true);
+    soundEvent("event:accession");
+    if (typeof syncProgress === "function") syncProgress();
+  }
+  persistRuled();
+  return { ok: true, civ, first };
+}
+/* Release the throne entirely: the Governor resumes its
+   three offices, and the throne's own instruments (the
+   queue, the draft orders, the mandates, the budget)
+   lapse with the rule. Edicts and charters are the
+   banner's own law and stand on without the throne. */
+function releaseRule() {
+  const S = ensureRuled();
+  const civ = ruledCiv();
+  if (civ) {
+    const book = ruledBook(civ);
+    book.queue = []; book.draftOrders = []; book.mandates = {};
+    book.budget = { agriculture: 0, industry: 0, research: 0, security: 0 };
+    drakeEvent("The throne of " + civ.name + " is released: its Governor takes up the draft, " +
+      "the yard, and the zones again, and the standing orders lapse. Its edicts stand on as its own law.", true);
+  }
+  S.ruledCivId = null; S.viewing = false;
+  S.awaitingReplacement = false; S.deadCivId = null; S.deadCivName = "";
+  persistRuled();
+  exitRuledView();
+  return { ok: true };
+}
+/* The ONE TOGGLE: the ruled view stands or falls, and
+   nothing else changes. The ruling, its orders, and the
+   universe's state persist across it in both directions. */
+function ruledViewActive() {
+  const S = ensureRuled();
+  return !!(S.viewing && (S.ruledCivId || S.awaitingReplacement));
+}
+function enterRuledView() {
+  const S = ensureRuled();
+  if (!S.ruledCivId && !S.awaitingReplacement) return { ok: false, reason: "No throne is held." };
+  S.viewing = true;
+  persistRuled();
+  const ov = document.getElementById("ruledOverlay");
+  if (ov) ov.classList.add("open");
+  const hand = document.getElementById("clusterHand");
+  if (hand) hand.style.display = "none";
+  const chip = document.getElementById("parentHand");
+  if (chip) chip.style.display = "none";
+  soundEvent("ruled:toggle");
+  renderRuledPanel();
+  return { ok: true };
+}
+function exitRuledView() {
+  const S = ensureRuled();
+  S.viewing = false;
+  persistRuled();
+  const ov = document.getElementById("ruledOverlay");
+  if (ov) ov.classList.remove("open");
+  const hand = document.getElementById("clusterHand");
+  if (hand) hand.style.display = "";
+  const chip = document.getElementById("parentHand");
+  if (chip) chip.style.display = "";
+  if (typeof renderDrakePanel === "function") renderDrakePanel();
+  return { ok: true };
+}
+/* The god's hand, answered plainly: while the ruled view
+   stands, every god verb is out of reach. The canvas
+   guard and the possession door read the same predicate
+   as the palette assertion. */
+function ruledGodBlocked() { return ruledViewActive(); }
+/* What the player owns while ruling: the Governor's
+   stand-down list, named exactly. */
+function ruledOwns(civ, what) {
+  if (!civ || !isRuled(civ)) return false;
+  return what === "production" || what === "drafts" || what === "zones";
+}
+
+/* ----- The terms the standing systems read ----- */
+/* One factored reader, the findings discipline: zone
+   mandates and the Guided budget speak only while the
+   throne stands over this banner; edicts speak for as
+   long as they stand, ruled or not. Exactly zero on
+   every line while nothing stands. */
+function ruledTermsFor(civ) {
+  const t = { production: 0, research: 0, growth: 0, fortitude: 0, trade: 0 };
+  if (!civ || civ.extinct) return t;
+  const S = ensureRuled();
+  const book = S.civs[civ.id];
+  if (!book) return t;
+  if (S.ruledCivId === civ.id) {
+    let agri = 0, ind = 0, res = 0, sec = 0;
+    for (const k of Object.keys(book.mandates)) {
+      const p = book.mandates[k];
+      if (p === "agriculture") agri++; else if (p === "industry") ind++;
+      else if (p === "research") res++; else if (p === "security") sec++;
+    }
+    t.growth += Math.min(RULED_RULES.zoneGrowthCap, agri * RULED_RULES.zoneAgriGrowth);
+    t.production += Math.min(RULED_RULES.zoneTermCap, ind * RULED_RULES.zoneIndustry);
+    t.research += Math.min(RULED_RULES.zoneTermCap, res * RULED_RULES.zoneResearch);
+    t.fortitude += Math.min(RULED_RULES.zoneFortCap, sec * RULED_RULES.zoneSecurityFort);
+    const b = book.budget || {};
+    t.production += ((b.industry || 0) / 100) * RULED_RULES.budgetIndustry;
+    t.research += ((b.research || 0) / 100) * RULED_RULES.budgetResearch;
+    t.growth += ((b.agriculture || 0) / 100) * RULED_RULES.budgetAgri;
+    t.fortitude += Math.round(((b.security || 0) / 100) * RULED_RULES.budgetSecurity);
+  }
+  if (book.edicts["war-economy"]) t.production += RULED_RULES.warEconomyProduction;
+  if (book.edicts["research-charter"]) t.research += RULED_RULES.researchCharterTerm;
+  if (book.edicts["open-borders"]) t.trade += RULED_RULES.openBordersTrade;
+  return t;
+}
+function ruledTradeFactor(civ) { return 1 + ruledTermsFor(civ).trade; }
+function ruledResearchFactor(civ) { return 1 + ruledTermsFor(civ).research; }
+function ruledRefugeeFlowFactor(civ) {
+  if (!civ || civ.extinct) return 1;
+  return edictStands(civ, "open-borders") ? RULED_RULES.openBordersFlow : 1;
+}
+function edictStands(civ, edictId) {
+  if (!civ || civ.extinct) return false;
+  const book = ensureRuled().civs[civ.id];
+  return !!(book && book.edicts[edictId]);
+}
+
+/* ----- Governed: the directive instruments ----- */
+function ruledSetMandate(civ, planetId, regionIdx, priority) {
+  if (!isRuled(civ)) return { ok: false, reason: "You do not rule this banner." };
+  if (civ.order !== "govern") return { ok: false, reason: civ.name + " is Guided: its zones answer proposals and budgets, not mandates." };
+  if (!holdsWorld(civ, planetId)) return { ok: false, reason: civ.name + " does not hold that world." };
+  if (!RULED_PRIORITIES.includes(priority)) return { ok: false, reason: "No such priority." };
+  const regs = regionsOf(planetId);
+  if (!regs.some(r => r.idx === regionIdx)) return { ok: false, reason: "No such region on that world." };
+  const book = ruledBook(civ);
+  book.mandates[planetId + ":" + regionIdx] = priority;
+  persistRuled();
+  soundEvent("ruled:order");
+  return { ok: true, line: "Mandate set: " + (regs.find(r => r.idx === regionIdx) || {}).name +
+    " works to " + RULED_PRIORITY_LABEL[priority] + " first." };
+}
+function ruledClearMandate(civ, key) {
+  if (!isRuled(civ)) return { ok: false, reason: "You do not rule this banner." };
+  const book = ruledBook(civ);
+  if (!book.mandates[key]) return { ok: false, reason: "No mandate stands there." };
+  delete book.mandates[key];
+  persistRuled();
+  return { ok: true, line: "The mandate is lifted." };
+}
+/* A draft order: march the security share to a named
+   level by a named settlement. Worked in stepRuled at
+   the Governor's own march rate, plus the War Economy
+   edict's term while it stands. */
+function issueDraftOrder(civ, target, span) {
+  if (!isRuled(civ)) return { ok: false, reason: "You do not rule this banner." };
+  if (civ.order !== "govern") return { ok: false, reason: civ.name + " is Guided: a draft here is a proposal, not an order." };
+  target = Math.max(0, Math.min(90, Math.round(target || 0)));
+  span = Math.max(1, Math.min(24, Math.round(span || 4)));
+  const book = ruledBook(civ);
+  const order = { id: "draft" + (++ensureRuled().seq), target,
+    deadlineSettle: (civ.settleCount || 0) + span,
+    issuedSettle: civ.settleCount || 0, done: false, fulfilled: false };
+  book.draftOrders.push(order);
+  persistRuled();
+  soundEvent("ruled:order");
+  drakeEvent("A draft order goes out over " + civ.name + ": the guard is to stand at " + target +
+    " percent by settlement " + order.deadlineSettle + ", at the march rate of the old Governor's own drafts.", false);
+  return { ok: true, order };
+}
+/* The production queue: the yard's only orders while
+   the throne stands. Entries are worked in order, one
+   completion a settlement, fitted from the banner's
+   best banked components by the yard's own hand. */
+function ruledQueueAdd(civ, kindId, planetId) {
+  if (!isRuled(civ)) return { ok: false, reason: "You do not rule this banner." };
+  if (civ.order !== "govern") return { ok: false, reason: civ.name + " is Guided: its yard answers proposals, not orders." };
+  if (!SHIP_KINDS[kindId]) return { ok: false, reason: "No such ship kind." };
+  if (!holdsWorld(civ, planetId)) return { ok: false, reason: civ.name + " does not hold that world." };
+  const book = ruledBook(civ);
+  book.queue.push({ kindId, planetId });
+  persistRuled();
+  soundEvent("ruled:order");
+  return { ok: true, line: SHIP_KINDS[kindId].name + " stands ordered at " + worldName(planetId) +
+    ": position " + book.queue.length + " in the yard's queue." };
+}
+function ruledQueueRemove(civ, idx) {
+  if (!isRuled(civ)) return { ok: false, reason: "You do not rule this banner." };
+  const book = ruledBook(civ);
+  if (!book.queue[idx]) return { ok: false, reason: "No such entry in the queue." };
+  const gone = book.queue.splice(idx, 1)[0];
+  persistRuled();
+  return { ok: true, line: "The order for a " + SHIP_KINDS[gone.kindId].name + " is struck from the queue." };
+}
+function ruledQueueMove(civ, idx, dir) {
+  if (!isRuled(civ)) return { ok: false, reason: "You do not rule this banner." };
+  const book = ruledBook(civ);
+  const j = idx + (dir < 0 ? -1 : 1);
+  if (!book.queue[idx] || !book.queue[j]) return { ok: false, reason: "The queue ends there." };
+  const tmp = book.queue[idx]; book.queue[idx] = book.queue[j]; book.queue[j] = tmp;
+  persistRuled();
+  return { ok: true, line: "The queue is reordered: " + SHIP_KINDS[book.queue[j].kindId].name + " now stands at position " + (j + 1) + "." };
+}
+/* The yard's hand for one queue entry: the same best-by-
+   tag fitting the auto-managed yard uses, validated the
+   same way, built through buildFactoryShip itself. A
+   head entry that cannot be built yet waits at the head:
+   order is order. */
+function ruledYardBuild(civ, entry) {
+  if (!entry || !SHIP_KINDS[entry.kindId]) return { ok: false, reason: "No such ship kind." };
+  const av = factoryAvailability(civ);
+  if (!av.open) return { ok: false, reason: av.reason };
+  const need = factoryKindNeed(civ, entry.kindId);
+  if (!need.met) return { ok: false, reason: need.reason };
+  if (!civ.tech) return { ok: false, reason: "The banner has no Cov'Tech Bank." };
+  ensureTechShape(civ.tech);
+  const def = SHIP_KINDS[entry.kindId];
+  const pick = tag => {
+    let bestE = null;
+    for (const e of bankEntries(civ.tech)) {
+      if (artifactTag(e.art) !== tag) continue;
+      if (!bestE || artifactCountedScore(e.art) > artifactCountedScore(bestE.art)) bestE = e;
+    }
+    return bestE ? bestE.key : null;
+  };
+  const comps = { hull: pick("hull"), engine: pick("engine"), electric: pick("electric"),
+    storage: def.needs.includes("storage") ? pick("storage") : null,
+    weapon: def.needs.includes("weapon") ? pick("weapon") : null,
+    structure: pick("structure"), analog: pick("analog"), device: pick("device") };
+  if (!comps.hull || !comps.engine || !comps.electric)
+    return { ok: false, reason: "The bank lacks a fitted hull, engine, or electric heart for her." };
+  if (def.needs.includes("storage") && !comps.storage)
+    return { ok: false, reason: "The bank holds no storage artifact for her hold." };
+  if (def.needs.includes("weapon") && !comps.weapon)
+    return { ok: false, reason: "The bank holds no weapon artifact for her hardpoint." };
+  return buildFactoryShip(entry.planetId || civ.homePlanetId, entry.kindId, comps, null, { auto: true });
+}
+
+/* ----- Guided: proposals, budgets, charters ----- */
+/* The standing seat's disposition toward counsel, read
+   off its derived traits (v64): a clean seat leans
+   toward its ruler's voice; every dark trait on the
+   seat (decadent, cruel, venal, cowardly) leans away,
+   at the named rate, floored. No seat, no lean. */
+const RULED_SEAT_DARK = ["decadent", "cruel", "venal", "cowardly"];
+function ruledSeatDisposition(civ) {
+  if (!civ || typeof seatStanding !== "function") return 0;
+  const seat = seatStanding(civ);
+  if (!seat) return 0;
+  const dark = (seat.traits || []).filter(t => RULED_SEAT_DARK.includes(t)).length;
+  if (!dark) return RULED_RULES.proposalSeatClean;
+  return Math.max(-0.3, dark * RULED_RULES.proposalSeatDark);
+}
+/* The acceptance a proposal faces, printed before it is
+   made: the base, the people's mood, the seat's lean,
+   the cost's weight against the treasury that carries
+   it, and the institution's coolness toward the kind
+   while a refusal still stands in its memory. */
+function proposalChanceFor(civ, kind, cost) {
+  if (!civ) return 0;
+  const book = ruledBook(civ);
+  let chance = RULED_RULES.proposalBase +
+    ((civ.compliance || 0) - 50) * RULED_RULES.proposalComplianceSlope +
+    ruledSeatDisposition(civ) -
+    (cost || 0) * RULED_RULES.proposalCostSlope;
+  const coolUntil = book && book.cooldowns ? (book.cooldowns[kind] || 0) : 0;
+  if (book && (civ.settleCount || 0) < coolUntil) chance *= RULED_RULES.proposalCooldownFactor;
+  return Math.max(RULED_RULES.proposalFloor, Math.min(RULED_RULES.proposalCap, chance));
+}
+function ruledApplyAccepted(civ, proposal) {
+  const book = ruledBook(civ);
+  const d = proposal.detail || {};
+  if (proposal.kind === "mandate") {
+    book.mandates[d.planetId + ":" + d.regionIdx] = d.priority;
+    return "the mandate stands: " + worldName(d.planetId) + " works to " + RULED_PRIORITY_LABEL[d.priority] + " first";
+  }
+  if (proposal.kind === "draft") {
+    book.draftOrders.push({ id: "draft" + (++ensureRuled().seq), target: d.target,
+      deadlineSettle: (civ.settleCount || 0) + (d.span || 4),
+      issuedSettle: civ.settleCount || 0, done: false, fulfilled: false, proposed: true });
+    return "the draft is voted: the guard marches to " + d.target + " percent";
+  }
+  if (proposal.kind === "production") {
+    book.queue.push({ kindId: d.kindId, planetId: d.planetId || civ.homePlanetId });
+    return "the yard takes the order: a " + (SHIP_KINDS[d.kindId] ? SHIP_KINDS[d.kindId].name : d.kindId) + " joins the queue";
+  }
+  if (proposal.kind === "charter") {
+    book.edicts[d.edictId] = { by: "charter", bornSettle: civ.settleCount || 0, stoodCounted: false };
+    return "the charter is adopted: " + (edictDef(d.edictId) ? edictDef(d.edictId).name : d.edictId) + " is law here now";
+  }
+  return "it is done";
+}
+function propose(civ, proposal) {
+  if (!isRuled(civ)) return { ok: false, reason: "You do not rule this banner." };
+  if (civ.order !== "guide") return { ok: false, reason: civ.name + " is Governed: its ruler gives orders, and needs no one's leave." };
+  if (!proposal || !RULED_RULES.proposalCost[proposal.kind])
+    return { ok: false, reason: "No such proposal: the kinds are mandate, draft, production, and charter." };
+  const kind = proposal.kind;
+  const cost = RULED_RULES.proposalCost[kind];
+  if ((civ.energyStored || 0) < cost)
+    return { ok: false, reason: "The treasury cannot carry it: the proposal costs " + cost +
+      " stored energy and the banner holds " + Math.floor(civ.energyStored || 0) + "." };
+  const d = proposal.detail || {};
+  if (kind === "mandate" && (!holdsWorld(civ, d.planetId) || !RULED_PRIORITIES.includes(d.priority)))
+    return { ok: false, reason: "That mandate names no held world or no true priority." };
+  if (kind === "production" && !SHIP_KINDS[d.kindId])
+    return { ok: false, reason: "No such ship kind." };
+  if (kind === "charter" && (!edictDef(d.edictId) || edictStands(civ, d.edictId)))
+    return { ok: false, reason: "That charter names no edict this banner lacks." };
+  const book = ruledBook(civ);
+  const chance = proposalChanceFor(civ, kind, cost);
+  const roll = drakeSeededRng("ruled-proposal:" + civ.id + ":" + ((book.proposals.length || 0) + 1))();
+  const rec = { id: "prop" + (++ensureRuled().seq), kind, detail: d, cost,
+    settle: civ.settleCount || 0, chance: Math.round(chance * 100) / 100, accepted: roll < chance };
+  book.proposals.push(rec);
+  if (book.proposals.length > 24) book.proposals.splice(0, book.proposals.length - 24);
+  if (rec.accepted) {
+    civ.energyStored = Math.max(0, (civ.energyStored || 0) - cost);
+    const line = ruledApplyAccepted(civ, rec);
+    ruledRemember(civ, "The institutions accepted the " + kind + " proposal: " + line + ".");
+    drakeEvent(civ.name + " hears its ruler's counsel and accepts: " + line + ".", false);
+    soundEvent("ruled:order");
+    persistRuled(); persistCivs();
+    return { ok: true, accepted: true, chance: rec.chance, line: "Accepted: " + line + "." };
+  }
+  book.cooldowns[kind] = (civ.settleCount || 0) + RULED_RULES.proposalCooldownRevs;
+  life.ruledRefusals++;
+  ruledRemember(civ, "The institutions refused the " + kind + " proposal" +
+    (d.priority ? " (" + RULED_PRIORITY_LABEL[d.priority] + ")" : "") +
+    (d.edictId ? " (" + (edictDef(d.edictId) || {}).name + ")" : "") +
+    ": the matter is closed, and the house is cool to " + kind + " proposals for a span.");
+  drakeEvent(civ.name + " hears its ruler's counsel and refuses: the " + kind +
+    " proposal is struck from the table, and the refusal is remembered.", false);
+  soundEvent("event:refusal");
+  persistRuled();
+  if (typeof syncProgress === "function") syncProgress();
+  return { ok: true, accepted: false, chance: rec.chance,
+    line: "Refused. The institution remembers, and " + kind + " proposals face a cooler house for " +
+      RULED_RULES.proposalCooldownRevs + " settlements." };
+}
+/* The budget: the treasury's intent across the four
+   priorities, shares of a hundred. Read as softer terms
+   than any mandate, in ruledTermsFor. */
+function setBudget(civ, alloc) {
+  if (!isRuled(civ)) return { ok: false, reason: "You do not rule this banner." };
+  if (civ.order !== "guide") return { ok: false, reason: civ.name + " is Governed: its ruler mandates zones directly, and keeps no budget of intent." };
+  alloc = alloc || {};
+  const out = {};
+  let total = 0;
+  for (const p of RULED_PRIORITIES) {
+    out[p] = Math.max(0, Math.min(100, Math.round(alloc[p] || 0)));
+    total += out[p];
+  }
+  if (total > 100) return { ok: false, reason: "The shares run past a hundred: the treasury's intent is one purse, not four." };
+  ruledBook(civ).budget = out;
+  persistRuled();
+  soundEvent("ruled:order");
+  return { ok: true, line: "The budget stands: " + RULED_PRIORITIES.map(p =>
+    RULED_PRIORITY_LABEL[p] + " " + out[p]).join(", ") + "." };
+}
+
+/* ----- Path Edicts ----- */
+/* One door for all three grants: the god's hand from
+   the card, a Governed decree, a Guided charter (which
+   arrives only through an accepted proposal; the direct
+   charter call is the proposal's own landing). */
+function grantEdict(civ, edictId, by) {
+  const def = edictDef(edictId);
+  if (!civ || civ.extinct) return { ok: false, reason: "That civilization is gone." };
+  if (!def) return { ok: false, reason: "No such edict in the first catalog." };
+  if (edictStands(civ, edictId)) return { ok: false, reason: def.name + " already stands over " + civ.name + "." };
+  if (by === "decree") {
+    if (!isRuled(civ) || civ.order !== "govern")
+      return { ok: false, reason: "A decree is a Governed ruler's act, from the throne." };
+  }
+  if (by === "charter") {
+    if (!isRuled(civ) || civ.order !== "guide")
+      return { ok: false, reason: "A charter is a Guided banner's own adoption, from the throne." };
+  }
+  const book = ruledBook(civ);
+  book.edicts[edictId] = { by: by || "god", bornSettle: civ.settleCount || 0, stoodCounted: false };
+  persistRuled();
+  drakeEvent(def.name + " is law over " + civ.name + ": " + def.terms, false);
+  soundEvent("ruled:order");
+  return { ok: true, line: def.name + " stands over " + civ.name + "." };
+}
+function revokeEdict(civ, edictId) {
+  const def = edictDef(edictId);
+  if (!def) return { ok: false, reason: "No such edict in the first catalog." };
+  const book = ruledBook(civ);
+  if (!book || !book.edicts[edictId]) return { ok: false, reason: def.name + " does not stand over " + (civ ? civ.name : "that banner") + "." };
+  delete book.edicts[edictId];
+  persistRuled();
+  drakeEvent(def.name + " is revoked over " + civ.name + ": its terms fall silent the same settlement.", false);
+  return { ok: true, line: def.name + " is revoked: its terms fall silent." };
+}
+
+/* ----- The settlement step ----- */
+/* The death of the ruled banner, whenever and however
+   it lands: the throne stands empty, and the succession
+   opens. Called from civExtinction at once, and polled
+   from stepRuled for the deaths written by other hands
+   (conquest, absorption, the join). */
+function noteRuledCivDied(civ) {
+  const S = ensureRuled();
+  if (!civ || S.ruledCivId !== civ.id) return;
+  S.deadCivId = civ.id; S.deadCivName = civ.name;
+  S.ruledCivId = null;
+  S.awaitingReplacement = true;
+  drakeEvent("The throne stands empty: " + civ.name + " is gone, and the rule must pass to another " +
+    "banner or return to the god's hand. The succession waits in the ruled interface.", true);
+  persistRuled();
+  if (S.viewing) renderRuledPanel();
+}
+function checkRuledStanding() {
+  const S = ensureRuled();
+  if (!S.ruledCivId) return;
+  const civ = civs.find(c => c.id === S.ruledCivId);
+  if (!civ || civ.extinct) noteRuledCivDied(civ || { id: S.ruledCivId, name: S.deadCivName || "The ruled banner" });
+}
+/* The succession's offer: the surviving banners a
+   throne may lawfully pass to, and no others. */
+function ruledReplacementOptions() {
+  return civs.filter(c => c && !c.extinct && !ruledRefusal(c));
+}
+function chooseReplacement(civId) {
+  const S = ensureRuled();
+  if (!S.awaitingReplacement) return { ok: false, reason: "No succession stands open." };
+  const civ = civs.find(c => c.id === civId) || null;
+  const refusal = ruledRefusal(civ);
+  if (refusal) return { ok: false, reason: refusal };
+  const out = enterRuled(civId);
+  if (out.ok) {
+    drakeEvent("The succession is settled: the rule passes to " + civ.name + ".", true);
+    renderRuledPanel();
+  }
+  return out;
+}
+/* A launch under rule, counted once per banner: the
+   tandem milestone of the ruled interface, read by the
+   interstellar dispatch doors themselves. */
+function noteRuledInterstellarLaunch(civ) {
+  if (!civ || !isRuled(civ)) return;
+  const book = ruledBook(civ);
+  if (!book || book.launchCounted) return;
+  book.launchCounted = true;
+  life.ruledLaunches++;
+  drakeEvent("Under its ruler's hand, " + civ.name + " makes its first launch between the stars.", true);
+  persistRuled();
+  if (typeof syncProgress === "function") syncProgress();
+}
+/* The ruled banner's year: its draft orders march, its
+   yard works the queue's head, its charters are weighed
+   against their span. Runs for the settling banner only,
+   after Events, exactly where the Governor's own yard
+   used to stand in the order of the year. */
+function stepRuled(civ) {
+  checkRuledStanding();
+  if (!civ || civ.extinct || !isRuled(civ)) return;
+  const book = ruledBook(civ);
+  if (!book) return;
+  // Draft orders march at the named rate.
+  const draftStep = RULED_RULES.draftStep +
+    (edictStands(civ, "war-economy") ? RULED_RULES.warEconomyDraftStep : 0);
+  for (const o of book.draftOrders) {
+    if (o.done) continue;
+    if (civ.securityPct < o.target) civ.securityPct = Math.min(o.target, civ.securityPct + draftStep);
+    else if (civ.securityPct > o.target) civ.securityPct = Math.max(o.target, civ.securityPct - draftStep);
+    if (civ.securityPct === o.target) {
+      o.done = true; o.fulfilled = true;
+      life.ruledDraftsDone++;
+      ruledRemember(civ, "The draft order stands fulfilled: the guard holds at " + o.target + " percent.");
+      drakeEvent(civ.name + " fulfills its draft order: the guard stands at " + o.target +
+        " percent, as commanded, by settlement " + (civ.settleCount || 0) + ".", false);
+      if (typeof syncProgress === "function") syncProgress();
+    } else if ((civ.settleCount || 0) >= o.deadlineSettle) {
+      o.done = true; o.fulfilled = false;
+      ruledRemember(civ, "The draft order lapsed unfulfilled at its deadline: the guard stands at " +
+        Math.round(civ.securityPct) + " percent against the ordered " + o.target + ".");
+      drakeEvent(civ.name + " lets a draft order lapse: the deadline passed with the guard at " +
+        Math.round(civ.securityPct) + " percent against the ordered " + o.target + ".", false);
+    }
+  }
+  // The yard works the queue's head.
+  let built = 0;
+  while (book.queue.length && built < RULED_RULES.queuePerSettlement) {
+    const out = ruledYardBuild(civ, book.queue[0]);
+    if (!out || !out.ok) { book.queueWait = out ? out.reason : "The yard cannot work."; break; }
+    book.queue.shift();
+    built++;
+    book.queueWait = "";
+  }
+  // Charters are weighed against their span.
+  for (const id of Object.keys(book.edicts)) {
+    const rec = book.edicts[id];
+    if (rec.by === "charter" && !rec.stoodCounted &&
+        (civ.settleCount || 0) - (rec.bornSettle || 0) >= RULED_RULES.charterSpan) {
+      rec.stoodCounted = true;
+      life.ruledChartersStood++;
+      ruledRemember(civ, "The charter of " + (edictDef(id) || {}).name + " has stood its span of " +
+        RULED_RULES.charterSpan + " settlements, unrevoked.");
+      drakeEvent("The charter of " + (edictDef(id) || {}).name + " has stood its span over " + civ.name +
+        ": adopted law, now proven law.", false);
+      if (typeof syncProgress === "function") syncProgress();
+    }
+  }
+  persistRuled();
+}
+
+/* ----- The interface itself ----- */
+const ruledUi = { propKind: "mandate", msg: "" };
+function ruledTermsLine(civ) {
+  const t = ruledTermsFor(civ);
+  const parts = [];
+  if (t.production) parts.push("production +" + Math.round(t.production * 100) + "%");
+  if (t.research) parts.push("research +" + Math.round(t.research * 100) + "%");
+  if (t.growth) parts.push("growth +" + (Math.round(t.growth * 10) / 10));
+  if (t.fortitude) parts.push("fortitude +" + t.fortitude);
+  if (t.trade) parts.push("trade +" + Math.round(t.trade * 100) + "%");
+  return parts.length ? parts.join(", ") : "no standing terms";
+}
+function ruledRegionOptions(civ) {
+  const out = [];
+  for (const pid of heldWorldIds(civ))
+    for (const r of regionsOf(pid))
+      out.push({ value: pid + ":" + r.idx, label: worldName(pid) + " - " + r.name });
+  return out;
+}
+function ruledEdictRowsHTML(civ, book) {
+  const ids = Object.keys(book.edicts);
+  if (!ids.length) return "<div class='ms'>No edict stands over this banner.</div>";
+  return ids.map(id => {
+    const def = edictDef(id), rec = book.edicts[id];
+    return "<div class='ms'><b>" + def.name + "</b> (" +
+      (rec.by === "god" ? "granted by the god's hand" : rec.by === "decree" ? "decreed from the throne" : "adopted as a charter") +
+      ") - " + def.terms + " <button type='button' class='feat-btn' data-edict-revoke='" + civ.id + ":" + id + "'>Revoke</button></div>";
+  }).join("");
+}
+function ruledPanelHTML() {
+  const S = ensureRuled();
+  if (S.awaitingReplacement) {
+    const opts = ruledReplacementOptions();
+    let h = "<p style='color:var(--muted);font-size:13px;margin:0 0 10px'>The throne of " +
+      escHTML(S.deadCivName || "the ruled banner") + " stands empty: the banner is gone. " +
+      "Choose the banner the rule passes to, or return to the god's view and let the age go on without a throne.</p>";
+    if (opts.length) {
+      h += "<div class='bank-controls'><div class='grp grow'><label for='ruledReplaceSel'>The succession</label>" +
+        "<select id='ruledReplaceSel'>" + opts.map(c =>
+          "<option value='" + c.id + "'>" + escHTML(c.name) + " (" + (c.order === "govern" ? "Governed" : "Guided") + ")</option>").join("") +
+        "</select></div></div>" +
+        "<div class='ws-btns'><button class='primary' id='ruledReplaceBtn' type='button'>Take up the rule of the chosen banner</button>" +
+        "<button id='ruledAbandonBtn' type='button'>Return to god view</button></div>";
+    } else {
+      h += "<div class='ms'>No living banner can lawfully take the rule.</div>" +
+        "<div class='ws-btns'><button id='ruledAbandonBtn' type='button'>Return to god view</button></div>";
+    }
+    return h;
+  }
+  const civ = ruledCiv();
+  if (!civ) return "<div class='ms'>No throne is held. Take one up from a civilization's card.</div>";
+  const book = ruledBook(civ);
+  const governed = civ.order === "govern";
+  let h = "<p style='color:var(--muted);font-size:13px;margin:0 0 10px'>" +
+    escHTML(civ.name) + " is " + (governed
+      ? "Governed: your word here is law. Orders bind, drafts march, and the yard works your queue."
+      : "Guided: your word here is counsel. The banner's institutions answer your proposals as they will, and remember their refusals.") +
+    " Its Governor keeps the energy yards, diplomacy, defense, research counsel, and the regional advance; the draft, the Factory queue, and the zones are yours. " +
+    "Standing terms: " + ruledTermsLine(civ) + ".</p>";
+  if (governed) {
+    h += "<h3 style='margin:10px 0 4px'>The Yard's Queue</h3>";
+    h += "<div class='bank-controls'>" +
+      "<div class='grp grow'><label for='ruledKindSel'>Ship kind</label><select id='ruledKindSel'>" +
+      Object.keys(SHIP_KINDS).map(k => "<option value='" + k + "'>" + SHIP_KINDS[k].name + "</option>").join("") + "</select></div>" +
+      "<div class='grp grow'><label for='ruledQueueWorldSel'>Built at</label><select id='ruledQueueWorldSel'>" +
+      heldWorldIds(civ).map(pid => "<option value='" + pid + "'>" + escHTML(worldName(pid)) + "</option>").join("") + "</select></div></div>" +
+      "<div class='ws-btns'><button class='primary' id='ruledQueueAddBtn' type='button'>Order her built</button></div>";
+    if (book.queue.length) {
+      h += book.queue.map((q, i) => "<div class='ms'>" + (i + 1) + ". " + SHIP_KINDS[q.kindId].name + " at " +
+        escHTML(worldName(q.planetId)) +
+        " <button type='button' class='feat-btn' data-rq='up' data-idx='" + i + "'>Earlier</button>" +
+        " <button type='button' class='feat-btn' data-rq='del' data-idx='" + i + "'>Strike</button></div>").join("");
+      if (book.queueWait) h += "<div class='ms' style='color:var(--gold)'>The yard waits on the head order: " + escHTML(book.queueWait) + "</div>";
+    } else h += "<div class='ms'>The queue stands empty: the yard idles, and no auto-managed designs are made while you rule.</div>";
+    h += "<h3 style='margin:12px 0 4px'>Draft Orders</h3>" +
+      "<div class='bank-controls'>" +
+      "<div class='grp grow'><label for='ruledDraftTarget'>Security share (percent)</label><input type='number' id='ruledDraftTarget' min='0' max='90' value='30'></div>" +
+      "<div class='grp grow'><label for='ruledDraftSpan'>Settlements to stand it in</label><input type='number' id='ruledDraftSpan' min='1' max='24' value='4'></div></div>" +
+      "<div class='ws-btns'><button class='primary' id='ruledDraftBtn' type='button'>Issue the draft order</button></div>";
+    const open = book.draftOrders.filter(o => !o.done);
+    if (open.length) h += open.map(o => "<div class='ms'>Draft to " + o.target + " percent by settlement " +
+      o.deadlineSettle + ": the guard stands at " + Math.round(civ.securityPct) + ".</div>").join("");
+    else h += "<div class='ms'>No draft order stands: the guard holds at " + Math.round(civ.securityPct) +
+      " percent, where you left it. The Governor does not touch it while you rule.</div>";
+    h += "<h3 style='margin:12px 0 4px'>Zone Mandates</h3>" +
+      "<div class='bank-controls'>" +
+      "<div class='grp grow'><label for='ruledMandRegionSel'>Region</label><select id='ruledMandRegionSel'>" +
+      ruledRegionOptions(civ).map(o => "<option value='" + o.value + "'>" + escHTML(o.label) + "</option>").join("") + "</select></div>" +
+      "<div class='grp grow'><label for='ruledMandPriSel'>First work</label><select id='ruledMandPriSel'>" +
+      RULED_PRIORITIES.map(p => "<option value='" + p + "'>" + RULED_PRIORITY_LABEL[p] + "</option>").join("") + "</select></div></div>" +
+      "<div class='ws-btns'><button class='primary' id='ruledMandBtn' type='button'>Set the mandate</button></div>";
+    const mk = Object.keys(book.mandates);
+    if (mk.length) h += mk.map(k => {
+      const [pid, idx] = k.split(":");
+      const reg = regionsOf(pid).find(r => r.idx === Number(idx));
+      return "<div class='ms'>" + escHTML(worldName(pid)) + " - " + escHTML(reg ? reg.name : "region " + idx) +
+        ": " + RULED_PRIORITY_LABEL[book.mandates[k]] +
+        " <button type='button' class='feat-btn' data-rm='" + k + "'>Lift</button></div>";
+    }).join("");
+    else h += "<div class='ms'>No mandates stand: every region works the banner's ordinary year.</div>";
+    h += "<h3 style='margin:12px 0 4px'>Decrees</h3>" +
+      "<div class='bank-controls'><div class='grp grow'><label for='ruledEdictSel'>Edict</label><select id='ruledEdictSel'>" +
+      EDICT_DEFS.filter(d => !book.edicts[d.id]).map(d => "<option value='" + d.id + "'>" + d.name + "</option>").join("") +
+      "</select></div></div>" +
+      "<div class='ws-btns'><button class='primary' id='ruledDecreeBtn' type='button'>Decree it</button></div>" +
+      ruledEdictRowsHTML(civ, book);
+  } else {
+    const kind = ruledUi.propKind;
+    h += "<h3 style='margin:10px 0 4px'>Proposals</h3>" +
+      "<div class='bank-controls'>" +
+      "<div class='grp grow'><label for='ruledPropKindSel'>Kind</label><select id='ruledPropKindSel'>" +
+      ["mandate", "draft", "production", "charter"].map(k =>
+        "<option value='" + k + "'" + (k === kind ? " selected" : "") + ">" +
+        { mandate: "A zone mandate", draft: "A draft", production: "A yard order", charter: "A charter" }[k] +
+        "</option>").join("") + "</select></div>";
+    if (kind === "mandate") {
+      h += "<div class='grp grow'><label for='ruledPropTargetSel'>Region</label><select id='ruledPropTargetSel'>" +
+        ruledRegionOptions(civ).map(o => "<option value='" + o.value + "'>" + escHTML(o.label) + "</option>").join("") + "</select></div>" +
+        "<div class='grp grow'><label for='ruledPropPriSel'>First work</label><select id='ruledPropPriSel'>" +
+        RULED_PRIORITIES.map(p => "<option value='" + p + "'>" + RULED_PRIORITY_LABEL[p] + "</option>").join("") + "</select></div>";
+    } else if (kind === "draft") {
+      h += "<div class='grp grow'><label for='ruledPropTargetSel'>Security share (percent)</label><select id='ruledPropTargetSel'>" +
+        [20, 30, 40, 50].map(n => "<option value='" + n + "'>" + n + " percent</option>").join("") + "</select></div>";
+    } else if (kind === "production") {
+      h += "<div class='grp grow'><label for='ruledPropTargetSel'>Ship kind</label><select id='ruledPropTargetSel'>" +
+        Object.keys(SHIP_KINDS).map(k => "<option value='" + k + "'>" + SHIP_KINDS[k].name + "</option>").join("") + "</select></div>";
+    } else {
+      h += "<div class='grp grow'><label for='ruledPropTargetSel'>Edict</label><select id='ruledPropTargetSel'>" +
+        EDICT_DEFS.filter(d => !book.edicts[d.id]).map(d => "<option value='" + d.id + "'>" + d.name + "</option>").join("") +
+        "</select></div>";
+    }
+    h += "</div>";
+    const cost = RULED_RULES.proposalCost[kind];
+    const chance = proposalChanceFor(civ, kind, cost);
+    const coolUntil = book.cooldowns[kind] || 0;
+    h += "<div class='ms'>The proposal costs " + cost + " stored energy (the treasury holds " +
+      Math.floor(civ.energyStored || 0) + "). The house accepts at about " + Math.round(chance * 100) + " percent" +
+      ((civ.settleCount || 0) < coolUntil ? "; it is still cool to " + kind + " proposals from its last refusal" : "") + ".</div>" +
+      "<div class='ws-btns'><button class='primary' id='ruledProposeBtn' type='button'>Lay the proposal</button></div>";
+    h += "<h3 style='margin:12px 0 4px'>The Budget of Intent</h3>" +
+      "<div class='bank-controls'>" + RULED_PRIORITIES.map(p =>
+        "<div class='grp grow'><label for='ruledBud-" + p + "'>" + RULED_PRIORITY_LABEL[p] + " (share)</label>" +
+        "<input type='number' id='ruledBud-" + p + "' min='0' max='100' value='" + (book.budget[p] || 0) + "'></div>").join("") +
+      "</div><div class='ws-btns'><button class='primary' id='ruledBudgetBtn' type='button'>Set the budget</button></div>" +
+      "<div class='ms'>Shares of a hundred across the four works, read as softer terms than any mandate: the treasury's intent, not its orders.</div>";
+    h += "<h3 style='margin:12px 0 4px'>Charters and Edicts</h3>" + ruledEdictRowsHTML(civ, book);
+    h += "<h3 style='margin:12px 0 4px'>The Institution's Memory</h3>" +
+      (book.memory.length ? book.memory.slice(-6).map(m => "<div class='ms'>Settlement " + m.settle + ": " + escHTML(m.text) + "</div>").join("")
+        : "<div class='ms'>Nothing stands in the memory yet.</div>");
+  }
+  h += "<h3 style='margin:12px 0 4px'>The Banner's Own Benches</h3>" +
+    "<div class='ws-btns'>" +
+    "<button id='ruledFactoryBtn' type='button'>Open the Factory as " + escHTML(civ.name) + "</button>" +
+    "<button id='ruledWorkshopBtn' type='button'>Open the Workshop as " + escHTML(civ.name) + "</button>" +
+    "<button id='ruledReleaseBtn' type='button'>Release this civilization</button></div>" +
+    "<div class='ms'>The Factory and the Workshop open on this banner's own worlds, in its own context: its bank, its yard, its roster. " +
+    "Its Blueprints, Build works, Tech Bank, and Trade Bank stand on its card, where they have always stood. Releasing the throne returns the draft, the yard, and the zones to its Governor; its edicts stand on as its own law.</div>";
+  return h;
+}
+function renderRuledPanel() {
+  const ov = document.getElementById("ruledOverlay");
+  if (!ov) return;
+  const S = ensureRuled();
+  const civ = ruledCiv();
+  const title = document.getElementById("ruledTitle");
+  if (title) title.textContent = S.awaitingReplacement ? "Ruled From Above: The Succession"
+    : civ ? "Ruled From Above: " + civ.name + " (" + (civ.order === "govern" ? "Governed" : "Guided") + ")"
+    : "Ruled From Above";
+  const body = document.getElementById("ruledBody");
+  if (body) body.innerHTML = ruledPanelHTML();
+  const msg = document.getElementById("ruledMsg");
+  if (msg) msg.textContent = ruledUi.msg || "";
+}
+/* The card's door line, beside the Rule button: what the
+   throne offers this banner, or why it stands shut. */
+function ruledCardLineHTML(civ) {
+  if (!civ) return "";
+  const S = ensureRuled();
+  if (S.ruledCivId === civ.id)
+    return "<div class='ms'><button type='button' class='feat-btn' data-ruled='" + civ.id + "'>Resume the rule of " +
+      escHTML(civ.name) + "</button> The throne stands: you rule this banner, and its Governor keeps only what the throne leaves it.</div>";
+  const refusal = ruledRefusal(civ);
+  if (refusal)
+    return "<div class='ms'><button type='button' class='feat-btn' disabled>Rule this civilization</button> " + escHTML(refusal) + "</div>";
+  if (S.ruledCivId) {
+    const other = civs.find(c => c.id === S.ruledCivId);
+    return "<div class='ms'><button type='button' class='feat-btn' disabled>Rule this civilization</button> You already rule " +
+      escHTML(other ? other.name : "another banner") + ": one throne at a time.</div>";
+  }
+  return "<div class='ms'><button type='button' class='feat-btn' data-ruled='" + civ.id + "'>Rule this civilization</button> Play as this banner: " +
+    (civ.order === "govern" ? "give its orders directly, and they bind." : "guide it by counsel its institutions may refuse.") + "</div>";
+}
+/* The civ card's ruled section: the throne's standing
+   over this banner, its edicts with the god's grant and
+   every revoke, and its institution's memory. Empty
+   while nothing of the kind stands. */
+function ruledCivHTML(civ) {
+  if (!civ) return "";
+  const S = ensureRuled();
+  const book = S.civs[civ.id];
+  const lines = [];
+  if (S.ruledCivId === civ.id)
+    lines.push("<div class='ms'><b>Ruled from above.</b> You hold this throne: its draft, its Factory queue, and its zones are yours; its Governor keeps the rest. Standing terms: " + ruledTermsLine(civ) + ".</div>");
+  if (book && Object.keys(book.edicts).length)
+    lines.push(ruledEdictRowsHTML(civ, book));
+  const ungranted = EDICT_DEFS.filter(d => !(book && book.edicts[d.id]));
+  if (!civ.extinct && ungranted.length) {
+    lines.push("<div class='ms'><label for='edictSel-" + civ.id + "'>Grant an edict (the god's hand)</label> " +
+      "<select data-edict-sel='" + civ.id + "' id='edictSel-" + civ.id + "'>" +
+      ungranted.map(d => "<option value='" + d.id + "'>" + d.name + "</option>").join("") + "</select> " +
+      "<button type='button' class='feat-btn' data-edict-grant='" + civ.id + "'>Grant</button></div>");
+  }
+  if (book && book.memory.length)
+    lines.push(book.memory.slice(-3).map(m => "<div class='ms'>The institution remembers (settlement " + m.settle + "): " + escHTML(m.text) + "</div>").join(""));
+  return lines.join("");
+}
+visRegister("ruled:panel", "the ruled interface itself: the throne room panel over the stage, its fork standing in the banner's path, directive controls under Governed and proposal controls under Guided, the Hand cluster gone from the stage while it stands", "ruled panel");
+visRegister("ruled:civ-card", "the ruled section on the civ card: the throne's standing, the edicts with their grant dropdown and revokes, and the institution's memory lines", "civ card");
+/* The panel's own wiring: one delegated pair of ears on
+   the overlay, so a re-render never unwires it. Every
+   control is a dropdown, an input, or a button, per the
+   interface law. */
+(function wireRuledUI() {
+  try {
+    const ex = document.getElementById("ruledExit");
+    if (ex && ex.addEventListener) ex.addEventListener("click", () => exitRuledView());
+    const ov = document.getElementById("ruledOverlay");
+    if (!ov || !ov.addEventListener) return;
+    ov.addEventListener("change", e => {
+      const t = e.target;
+      if (t && t.id === "ruledPropKindSel") { ruledUi.propKind = t.value; renderRuledPanel(); }
+    });
+    ov.addEventListener("click", e => {
+      const t = e.target;
+      if (!t) return;
+      const civ = ruledCiv();
+      const val = id => { const el = document.getElementById(id); return el ? el.value : ""; };
+      const done = out => {
+        ruledUi.msg = out && (out.line || out.reason) ? (out.line || out.reason) : "";
+        renderRuledPanel();
+        if (typeof renderDrakePanel === "function") renderDrakePanel();
+      };
+      if (t.id === "ruledReplaceBtn") {
+        const sel = document.getElementById("ruledReplaceSel");
+        if (sel) done(chooseReplacement(sel.value));
+        return;
+      }
+      if (t.id === "ruledAbandonBtn") {
+        ensureRuled().awaitingReplacement = false;
+        ensureRuled().deadCivId = null; ensureRuled().deadCivName = "";
+        persistRuled(); exitRuledView();
+        return;
+      }
+      if (!civ) return;
+      if (t.id === "ruledQueueAddBtn") { done(ruledQueueAdd(civ, val("ruledKindSel"), val("ruledQueueWorldSel"))); return; }
+      if (t.id === "ruledDraftBtn") {
+        done(issueDraftOrder(civ, Number(val("ruledDraftTarget")), Number(val("ruledDraftSpan")))); return;
+      }
+      if (t.id === "ruledMandBtn") {
+        const parts = (val("ruledMandRegionSel") || "").split(":");
+        done(ruledSetMandate(civ, parts[0], Number(parts[1]), val("ruledMandPriSel"))); return;
+      }
+      if (t.id === "ruledDecreeBtn") {
+        const id = val("ruledEdictSel");
+        done(id ? grantEdict(civ, id, "decree") : { ok: false, reason: "Every edict already stands." }); return;
+      }
+      if (t.id === "ruledProposeBtn") {
+        const kind = ruledUi.propKind;
+        const target = val("ruledPropTargetSel");
+        let detail = {};
+        if (kind === "mandate") {
+          const parts = (target || "").split(":");
+          detail = { planetId: parts[0], regionIdx: Number(parts[1]), priority: val("ruledPropPriSel") };
+        } else if (kind === "draft") detail = { target: Number(target), span: 4 };
+        else if (kind === "production") detail = { kindId: target, planetId: civ.homePlanetId };
+        else if (kind === "charter") detail = { edictId: target };
+        done(propose(civ, { kind, detail })); return;
+      }
+      if (t.id === "ruledBudgetBtn") {
+        const alloc = {};
+        for (const p of RULED_PRIORITIES) alloc[p] = Number(val("ruledBud-" + p));
+        done(setBudget(civ, alloc)); return;
+      }
+      if (t.id === "ruledFactoryBtn") { exitRuledView(); enterFactory(civ.homePlanetId); return; }
+      if (t.id === "ruledWorkshopBtn") { exitRuledView(); enterWorkshop(civ.homePlanetId); return; }
+      if (t.id === "ruledReleaseBtn") { releaseRule(); ruledUi.msg = ""; return; }
+      const rq = t.closest ? t.closest("[data-rq]") : null;
+      if (rq) {
+        const idx = Number(rq.getAttribute("data-idx"));
+        done(rq.getAttribute("data-rq") === "del" ? ruledQueueRemove(civ, idx) : ruledQueueMove(civ, idx, -1));
+        return;
+      }
+      const rm = t.closest ? t.closest("[data-rm]") : null;
+      if (rm) { done(ruledClearMandate(civ, rm.getAttribute("data-rm"))); }
+    });
+  } catch (e) { /* headless contexts pass through untouched */ }
+})();
+
+/* Ruled From Above exports (v67): appended after the
+   Civilization Events block; later blocks only add. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.RULED_RULES = RULED_RULES;
+  module.exports.RULED_PRIORITIES = RULED_PRIORITIES;
+  module.exports.EDICT_DEFS = EDICT_DEFS;
+  module.exports.edictDef = edictDef;
+  module.exports.ensureRuled = ensureRuled;
+  module.exports.persistRuled = persistRuled;
+  module.exports.resetRuledForTest = resetRuledForTest;
+  module.exports.ruledBook = ruledBook;
+  module.exports.ruledCiv = ruledCiv;
+  module.exports.isRuled = isRuled;
+  module.exports.ruledRefusal = ruledRefusal;
+  module.exports.enterRuled = enterRuled;
+  module.exports.releaseRule = releaseRule;
+  module.exports.ruledViewActive = ruledViewActive;
+  module.exports.enterRuledView = enterRuledView;
+  module.exports.exitRuledView = exitRuledView;
+  module.exports.ruledGodBlocked = ruledGodBlocked;
+  module.exports.ruledOwns = ruledOwns;
+  module.exports.ruledTermsFor = ruledTermsFor;
+  module.exports.ruledTradeFactor = ruledTradeFactor;
+  module.exports.ruledResearchFactor = ruledResearchFactor;
+  module.exports.ruledRefugeeFlowFactor = ruledRefugeeFlowFactor;
+  module.exports.edictStands = edictStands;
+  module.exports.ruledSetMandate = ruledSetMandate;
+  module.exports.ruledClearMandate = ruledClearMandate;
+  module.exports.issueDraftOrder = issueDraftOrder;
+  module.exports.ruledQueueAdd = ruledQueueAdd;
+  module.exports.ruledQueueRemove = ruledQueueRemove;
+  module.exports.ruledQueueMove = ruledQueueMove;
+  module.exports.ruledYardBuild = ruledYardBuild;
+  module.exports.ruledSeatDisposition = ruledSeatDisposition;
+  module.exports.proposalChanceFor = proposalChanceFor;
+  module.exports.propose = propose;
+  module.exports.setBudget = setBudget;
+  module.exports.grantEdict = grantEdict;
+  module.exports.revokeEdict = revokeEdict;
+  module.exports.stepRuled = stepRuled;
+  module.exports.noteRuledCivDied = noteRuledCivDied;
+  module.exports.checkRuledStanding = checkRuledStanding;
+  module.exports.ruledReplacementOptions = ruledReplacementOptions;
+  module.exports.chooseReplacement = chooseReplacement;
+  module.exports.noteRuledInterstellarLaunch = noteRuledInterstellarLaunch;
+  module.exports.ruledPanelHTML = ruledPanelHTML;
+  module.exports.renderRuledPanel = renderRuledPanel;
+  module.exports.ruledCardLineHTML = ruledCardLineHTML;
+  module.exports.ruledCivHTML = ruledCivHTML;
+  module.exports.ruledTermsLine = ruledTermsLine;
+  module.exports.RULED_KEY = RULED_KEY;
 }
