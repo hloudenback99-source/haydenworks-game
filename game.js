@@ -1973,6 +1973,12 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              refugeeFindings: 0, blockadesSet: 0, shortagesStood: 0,
              notablesDepleted: 0, discharges: 0, bandsRisen: 0,
              regionsOccupied: 0, pirateUnions: 0, runawayWorlds: 0,
+             // Civilization Events (v66): events fired on the
+             // settlement cadence, ultra rare firings among
+             // them, full class sets completed, and distinct
+             // event kinds witnessed in this save.
+             eventsFired: 0, eventUltraRares: 0, eventClassSets: 0,
+             eventKindsWitnessed: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -8050,6 +8056,15 @@ function settleCivRevolution(civ) {
   // catalysts and witnessed wonders raise production, and
   // a pandemic on the home world sags it.
   if (fTerms.production || fTerms.research) civ.production = Math.round(civ.production * (1 + fTerms.production + fTerms.research));
+  // Civilization events work the same benches (v66): a
+  // Golden Age's production term and the standing research
+  // terms of the Comet Cult and the Quiet System fold
+  // through the same factored line. Exactly zero while no
+  // event stands, so an uneventful people settles untouched.
+  if (typeof eventTermsFor === "function") {
+    const evTerms = eventTermsFor(civ);
+    if (evTerms.production || evTerms.research) civ.production = Math.round(civ.production * (1 + evTerms.production + evTerms.research));
+  }
   // Industry (v55): completed Industrial structures feed
   // the benches, through the same factored term the civ
   // card prints (blueprintTerms).
@@ -8142,6 +8157,13 @@ function settleCivRevolution(civ) {
   if (typeof diploSeatComplianceTerm === "function") {
     const seatTerm = diploSeatComplianceTerm(civ);
     if (seatTerm) civ.compliance = drakeClamp100(civ.compliance + seatTerm);
+  }
+  // A Golden Age lifts the people's mood by its named term
+  // (v66), through the same clamp. Exactly zero while no
+  // golden age stands.
+  if (typeof eventTermsFor === "function") {
+    const evComp = eventTermsFor(civ).compliance;
+    if (evComp) civ.compliance = drakeClamp100(civ.compliance + evComp);
   }
   const trend = civ.lastTotal > 0 ? (pop0 - civ.lastTotal) / civ.lastTotal : 0;
   const threatLevel = clamp01(Math.max(civ.tension / 100, civ.recentDamage / 12));
@@ -8337,6 +8359,11 @@ function settleCivRevolution(civ) {
   // line roll their terrible chance. A people untouched by
   // any of it settles exactly as it always has.
   if (typeof stepCrisis === "function") stepCrisis(civ);
+  // Civilization events roll on the same cadence (v66): the
+  // engine reads live conditions, rolls its seeded chances,
+  // and fires what the year has earned. A people and a sky
+  // untouched by any event settle exactly as they always have.
+  if (typeof stepEvents === "function") stepEvents(civ);
   // The tech bank settles with the year (v18): a civ set to
   // auto-manage works its own bank here, one step or upgrade.
   autoManageTech(civ);
@@ -9179,6 +9206,10 @@ function resolveConquest(civ, targetId, roll, opts) {
   // every banner that witnessed the parley (v64), win or
   // lose: the attempt itself is the offense.
   if (typeof diploOnSummitStruck === "function") diploOnSummitStruck(civ, targetId);
+  // A conquest attempt is war, win or lose (v66): the
+  // events engine hears it and the quiet of the target's
+  // system ends here.
+  if (typeof noteEventWar === "function") noteEventWar(targetId);
   const r = roll === undefined ? drakeRng() : roll;
   const S = conquestStrengths(civ, targetId, r);
   const defender = S.defender, recapture = S.recapture;
@@ -9242,6 +9273,11 @@ function resolveConquest(civ, targetId, roll, opts) {
     } else {
       civ.colonies.push({ planetId: targetId, pop: Math.max(10, Math.round(civ.pop * 0.05)), foundedRev: currentRev(targetId), foundedSettle: civ.settleCount, regions: takenRegions });
     }
+    // A pirate world taken in force loses its regime
+    // (v66): the black flag comes down under the victor's
+    // banner, the same clearing the Peaceful Proposal
+    // writes when a pirate world joins without a shot.
+    if (planet && planet.pirate) { planet.pirate = null; planet.crim = 20; planet.hosting = 0; }
     if (!(opts && opts.draftAttack)) civ.compliance = drakeClamp100(civ.compliance - 12);
     awardBadge(civ, "warmonger");
     civ.tension = Math.min(100, civ.tension + 20);
@@ -9307,6 +9343,10 @@ function spawnComet(targetId, roll) {
   const target = targetId ? findWorld(targetId) : targets[Math.floor(drakeRng() * targets.length)];
   if (!target || target.moonOf) return null;
   const owner = civForPlanet(target.id);
+  // A comet bound for a world is witnessed by that world
+  // (v66), whether its sky-watch stops it or it falls: the
+  // sighting is what the Comet Cult is born of.
+  if (typeof noteEventCometWitness === "function") noteEventCometWitness(target.id);
   const stage = owner ? owner.stage : 0;
   // The defending civilization's own sky-watch answers first:
   // a shield burns some comets up, a fleet intercepts more, and
@@ -9977,6 +10017,8 @@ function civCardHTML(planetId) {
   if (cosmic) h += discHTML("civ-cosmic", "Cosmic Keystones", cosmic);
   const others = othersCivHTML(civ);
   if (others) h += discHTML("civ-others", "The Others", others);
+  const events = (typeof eventsCivHTML === "function") ? eventsCivHTML(civ) : "";
+  if (events) h += discHTML("civ-events", "Civilization Events", events);
   h += discHTML("civ-features", "Features", featureLinesHTML(civ, planetId));
   const law = planetLawHTML(planetId);
   if (law) h += discHTML("civ-law", "Law and the Underworld", law);
@@ -17310,7 +17352,12 @@ function discoveryChance(civ, entry) {
   // the term is exactly 1 and the chance is the shipped
   // number.
   const pactFactor = (typeof researchPactFactor === "function") ? researchPactFactor(civ) : 1;
-  return Math.min(DISCOVERY_RULES.cap, base * countFactor * qcResearchFactor(civ) * burstFactor * pactFactor);
+  // Civilization events (v66): the research terms of the
+  // Comet Cult and the Quiet System multiply the odds by
+  // their factored term; no event standing, the term is
+  // exactly 1 and the chance is the shipped number.
+  const eventFactor = (typeof eventResearchFactor === "function") ? eventResearchFactor(civ) : 1;
+  return Math.min(DISCOVERY_RULES.cap, base * countFactor * qcResearchFactor(civ) * burstFactor * pactFactor * eventFactor);
 }
 function catalogueNotable(civ, planetId, kindPlural, id) {
   if (!civ || civ.extinct) return null;
@@ -21704,7 +21751,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.64.0-crisis1",
+    version: "1.65.0-events1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23072,6 +23119,9 @@ function rawServerCounters() {
     discharges: life.discharges, bandsRisen: life.bandsRisen,
     regionsOccupied: life.regionsOccupied, pirateUnions: life.pirateUnions,
     runawayWorlds: life.runawayWorlds,
+    // Civilization Events (v66, additive).
+    eventsFired: life.eventsFired, eventUltraRares: life.eventUltraRares,
+    eventClassSets: life.eventClassSets, eventKindsWitnessed: life.eventKindsWitnessed,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -26658,6 +26708,9 @@ function resolveSwarmWar(attacker, defenderId, roll, opts) {
   if (!attacker || attacker.extinct || !dyson.active || dyson.progress <= 0 || !dyson.contested) return null;
   const defender = civs.find(c => c.id === defenderId && !c.extinct);
   if (!defender || defender.id === attacker.id) return null;
+  // A swarm war is war (v66): the quiet of the defender's
+  // home system ends with the attempt.
+  if (typeof noteEventWar === "function") noteEventWar(defender.homePlanetId);
   const r = roll === undefined ? drakeRng() : roll;
   const SS = swarmStrengths(attacker, defender, r);
   const atk = SS.atk * (opts && opts.atkMult ? opts.atkMult : 1);
@@ -32202,6 +32255,11 @@ function explorerHTML(layer, filter) {
         "<div style='color:var(--muted);font-size:12px'>" + (isEarned ? "Earned." : m[3]) + "</div></div>";
     }
   }
+  // Civilization Events (v66): the events collection rides
+  // the same two layers. The instance layer shows this
+  // save's firings and silhouettes for the rest; the profile
+  // layer shows the lifetime collection across every save.
+  if (typeof eventExplorerSection === "function") h += eventExplorerSection(layer, filter);
   return h;
 }
 function renderExplorer() {
@@ -34681,15 +34739,32 @@ function discFilterOptions(register) {
     for (const p of discPlanets()) for (const cl of p.climates) if (!seen.has(cl)) { seen.add(cl); opts.push(["climate:" + cl, "Climate: " + cl]); }
     return opts;
   }
+  if (register === "events") {
+    return [["all", "All events"], ["witnessed", "Witnessed"], ["unwitnessed", "Unwitnessed"],
+      ["passive", "Passive"], ["permanent", "Permanent"], ["one-time", "One-time"], ["repeatable", "Repeatable"],
+      ["ultra", "Ultra Rare"]];
+  }
   return [["all", "All known civilizations"], ["living", "Living"], ["extinct", "Extinct"], ["govern", "Govern"], ["guide", "Guide"],
     ["stage1", "Stage 1"], ["stage2", "Stage 2"], ["stage3", "Stage 3"], ["stage4", "Stage 4"], ["stage5", "Stage 5"]];
 }
 function discSortOptions(register) {
+  if (register === "events") return [["name", "Sort: Name"], ["rarity", "Sort: Rarity"], ["recent", "Sort: Most recent"]];
   return register === "planets"
     ? [["name", "Sort: Name"], ["size", "Sort: Size"], ["distance", "Sort: Distance"]]
     : [["name", "Sort: Name"], ["stage", "Sort: Stage"], ["population", "Sort: Population"]];
 }
 function discFiltered() {
+  if (discRegister === "events") {
+    let rows = (typeof eventRegisterRows === "function") ? eventRegisterRows() : [];
+    if (discFilter === "witnessed") rows = rows.filter(r => r.witnessed);
+    else if (discFilter === "unwitnessed") rows = rows.filter(r => !r.witnessed);
+    else if (discFilter === "ultra") rows = rows.filter(r => r.rarity === "ultra");
+    else if (["passive", "permanent", "one-time", "repeatable"].includes(discFilter)) rows = rows.filter(r => r.cls === discFilter);
+    rows.sort((a, b) => discSort === "rarity" ? eventRarityRank(b.rarity) - eventRarityRank(a.rarity)
+      : discSort === "recent" ? (b.lastRev == null ? -1 : b.lastRev) - (a.lastRev == null ? -1 : a.lastRev)
+      : a.name.localeCompare(b.name));
+    return rows;
+  }
   if (discRegister === "planets") {
     let rows = discPlanets();
     if (discFilter === "inhabited") rows = rows.filter(r => r.civId);
@@ -34754,9 +34829,13 @@ function renderDisc() {
     const open = discExpanded.has(discRegister + ":" + r.id);
     const head = discRegister === "planets"
       ? "<span class='dr-name'>" + r.name + (r.moon ? " (moon)" : "") + "</span><span class='dr-state'>" + (r.civName ? "Held by " + r.civName : "Unclaimed") + " - eco " + r.ecoScore + " - biosphere " + r.bioWord + " " + r.bio + "%" + (r.civName ? " - findings " + (r.findings || 0) : "") + "</span>"
+      : discRegister === "events"
+      ? (r.witnessed
+          ? "<span class='dr-name'>" + r.name + "</span><span class='dr-state'>" + r.rarityLabel + " - witnessed at " + r.where + ", revolution " + r.rev + "</span>"
+          : "<span class='dr-name'>An unwitnessed event</span><span class='dr-state'>" + r.rarityLabel + " - " + r.fragment + "</span>")
       : "<span class='dr-name'>" + r.name + "</span><span class='dr-state'>Stage " + r.stage + (r.extinct ? " - extinct" : "") + "</span>";
     return "<div class='disc-row'><div class='dr-head' data-expand='" + r.id + "'>" + head + "</div>" +
-      (open ? "<div class='disc-detail'>" + (discRegister === "planets" ? discPlanetDetail(r) : discCivDetail(r)) + "</div>" : "") + "</div>";
+      (open ? "<div class='disc-detail'>" + (discRegister === "planets" ? discPlanetDetail(r) : discRegister === "events" ? discEventDetail(r) : discCivDetail(r)) + "</div>" : "") + "</div>";
   }).join("");
 }
 function openDiscoveries() {
@@ -40137,7 +40216,8 @@ const VIS_EVENT_TYPES = ["combine", "annihilation", "electron-capture", "moon-ca
   "celebration", "tech-bank", "badge-award", "pirate-fall", "robbery", "interception", "military-draft", "peaceful-proposal", "barter", "geyser", "eruption", "wildfire", "endosymbiosis",
   "nanite-cure", "fossil-unearthed", "deextinction", "iceage", "wild-dawn", "excavation",
   "quarantine", "cull-waters", "inoculation", "ecocide", "refugees", "blockade", "shortage", "depletion",
-  "discharge", "occupation", "runaway", "band-rise"];
+  "discharge", "occupation", "runaway", "band-rise",
+  "golden-age", "comet-cult", "quiet-system", "founders-relic", "galactic-ghetto"];
 const VIS_EVENT_FX = {
   "combine": "a binding flash and a chime-less pop of light at the join", "annihilation": "a white annihilation flash and a photon pair",
   "electron-capture": "the electron spirals in with a gold flash as hydrogen forms", "moon-capture": "a capture flash on the planet's rim and the moon's own orbit ring drawn in",
@@ -40187,7 +40267,12 @@ const VIS_EVENT_FX = {
   "discharge": "the garrison walks out under no banner: the guard posts stand empty in order, weapons grounded, and the turned companies march for the hills as the Unanimous",
   "occupation": "a band's mark raised over a region the banner thought its own: the tax begins the same settlement, and the border on the region map redraws itself",
   "runaway": "the sky escapes: the world's heat climbs past its makers' instruments, its air thins at the top, and the runaway is named on its card while the ground bakes",
-  "band-rise": "a band outgrows its name: the lone become a gang, the gang a guild, and the guild's mark is spoken in more harbors than the law would like"
+  "band-rise": "a band outgrows its name: the lone become a gang, the gang a guild, and the guild's mark is spoken in more harbors than the law would like",
+  "golden-age": "a golden wash over the banner's worlds at the settlement line: the age named in gold on the civ card for as long as the people's contentment holds it",
+  "comet-cult": "the comet's tail drawn lingering over the world that witnessed it, and the first shrine mark on the civ card: a following is born under a falling star",
+  "quiet-system": "a hush drawn over the system's orrery: the peace named on the register, and the research bloom read in the holders' discovery odds while the quiet lasts",
+  "founders-relic": "the relic raised at the capital: a small bright reliquary on the seat's card, an asset in the registry that can be lost with the capital it blesses",
+  "galactic-ghetto": "the black flag's harbor lit in harbor-light over the tagged world: the name Galactic Ghetto written on the planet, and every Governor's targeting reading its deterrence"
 };
 for (const e of VIS_EVENT_TYPES) visRegister("event:" + e, VIS_EVENT_FX[e] || "a named event line and a flash at the site", "fx");
 /* No exemptions stand at this build: every enumerated
@@ -43531,7 +43616,14 @@ const SOUND_REGISTRY = {};
     "quarantine": R("deny"), "cull-waters": R("fracture"), "inoculation": R("nanite-cure"),
     "ecocide": R("extinction"), "refugees": R("colonization"), "blockade": R("deny"),
     "shortage": R("robbery"), "depletion": R("fracture"), "discharge": R("rogue"),
-    "occupation": R("conquest"), "runaway": R("iceage"), "band-rise": R("pirate-fall")
+    "occupation": R("conquest"), "runaway": R("iceage"), "band-rise": R("pirate-fall"),
+    // Civilization Events (v66): the golden age swells on
+    // the celebration; the cult is born under the wild
+    // dawn's pluck; the quiet hushes on the proposal's soft
+    // close; the relic rises on the unearthed find's chime;
+    // the ghetto raises the black flag's own drum.
+    "golden-age": R("celebration"), "comet-cult": R("wild-dawn"), "quiet-system": R("proposal"),
+    "founders-relic": R("fossil-unearthed"), "galactic-ghetto": R("pirate-fall")
   };
   for (const t of VIS_EVENT_TYPES) SOUND_REGISTRY["event:" + t] = eventMap[t] || SIL("No sound mapping was authored for this event type.");
   for (const q of QP_DEFS) SOUND_REGISTRY["phenomenon-qp:" + q.id] = R("qp-" + q.id);
@@ -45180,7 +45272,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.64.0-crisis1",
+    version: "1.65.0-events1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -45193,7 +45285,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.64.0-crisis1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.65.0-events1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -49353,7 +49445,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.64.0-crisis1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.65.0-events1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -50428,7 +50520,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.64.0-crisis1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.65.0-events1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -50522,7 +50614,8 @@ const DIPLO_RULES = {
 const DIPLO_KIND_LABEL = { leader: "Leader", cabinet: "Cabinet", charter: "First Charter",
   assembly: "Assembly Seat", general: "General", colonel: "Colonel", ace: "Ace",
   stockpile: "Arsenal Stockpile", dependency: "Strategic Dependency",
-  "pirate-king": "Pirate King", guildmaster: "Guildmaster", "scavenger-guildmaster": "Scavenger Guildmaster" };
+  "pirate-king": "Pirate King", guildmaster: "Guildmaster", "scavenger-guildmaster": "Scavenger Guildmaster",
+  relic: "Founder's Relic" };
 const DIPLO_ROLES = { shipyard: "Shipyard", arsenal: "Arsenal", breadbasket: "Breadbasket" };
 const DIPLO_PEOPLE_KINDS = ["leader", "cabinet", "general", "colonel", "ace",
   "pirate-king", "guildmaster", "scavenger-guildmaster"];
@@ -50823,6 +50916,10 @@ function diploSeatComplianceTerm(civ) {
   if (civDiploState(civ).crisis) return 0;
   let term = DIPLO_RULES.seatCompliance;
   if (seat.traits.includes("decadent") && (civ.compliance || 0) > DIPLO_RULES.decadentLine) term = -term;
+  // A Founder's Relic standing at the capital (v66) adds its
+  // named term to the seat's word, through the same factor.
+  // No relic in the registry, the term is exactly the shipped one.
+  if (typeof eventRelicSeatTerm === "function") term += eventRelicSeatTerm(civ);
   return Math.round(term * diploNetworkFactor(civ));
 }
 /* The capital term on production (read by the settlement):
@@ -51381,6 +51478,11 @@ function diploTargetScore(attacker, planetId) {
   const ex = exposureAt(planetId);
   if (ex && ex.civ.id === owner.id) score += DIPLO_RULES.exposureWeight;
   if (typeof memoryTerms === "function") score -= memoryTerms(attacker, owner).reluctance * 40;
+  // The Galactic Ghetto's deterrence (v66): a target inside
+  // a system the tag deters reads softer by the named term,
+  // so an offensive Governor usually picks another system.
+  // No tag standing anywhere, the score is the shipped one.
+  if (typeof eventDeterrenceAt === "function") score -= eventDeterrenceAt(attacker, planetId);
   return score;
 }
 function diploChooseTarget(civ, candidateIds) {
@@ -51871,7 +51973,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.64.0-crisis1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.65.0-events1) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -52940,6 +53042,14 @@ function stepBand(band, planet) {
   if (!band || band.absorbed || !planet) return;
   const rng = drakeSeededRng("band:" + band.id + ":" + currentRev(planet.id));
   band.strength += Math.floor(rng() * 4);
+  // The Galactic Ghetto feeds its own (v66): a pirate band
+  // standing in the tagged system grows by the named
+  // strength drip and draws the named recruits each step.
+  // No tag standing in the system, no term at all.
+  if (band.kind === "pirate" && typeof eventGhettoTermsAt === "function") {
+    const gt = eventGhettoTermsAt(planet.id);
+    if (gt) { band.strength += gt.strengthDrip + (gt.grudgeStrength || 0); band.members = (band.members || 0) + gt.recruitment; }
+  }
   if (band.kind === "scavenger" && isDerelict(planet)) {
     band.wealth += CRISIS_RULES.scavYieldWealth;
     band.strength += CRISIS_RULES.scavYieldStrength;
@@ -52989,7 +53099,16 @@ function stepCrisisOccupationTax(civ) {
       const band = bandById(h.by);
       const paid = Math.min(CRISIS_RULES.occupyTaxEnergy, Math.max(0, civ.energyStored || 0));
       civ.energyStored = Math.round(((civ.energyStored || 0) - paid) * 100) / 100;
-      if (band) { band.wealth += paid; band.strength += 1; }
+      if (band) {
+        band.wealth += paid; band.strength += 1;
+        // The Galactic Ghetto skims its own harbors (v66):
+        // a pirate band taxing inside the tagged system
+        // keeps the named extra share on top of the tax.
+        if (h.kind === "pirate" && typeof eventGhettoTermsAt === "function") {
+          const gt = eventGhettoTermsAt(pid);
+          if (gt) band.wealth += Math.round(paid * gt.incomeShare * 100) / 100;
+        }
+      }
     }
   }
   persistCrisis();
@@ -53358,4 +53477,720 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.diploCivHTML = diploCivHTML;
   module.exports.assetCardHTML = assetCardHTML;
   module.exports.assetLocationWords = assetLocationWords;
+}
+
+
+/* ============================================================
+   CIVILIZATION EVENTS (v66): the event engine, its first
+   catalog, and the events achievements layer.
+
+   The engine: every event is a registry entry with four
+   fields. CONDITIONS, a predicate read off live state.
+   CHANCE, rolled on the settlement cadence while the
+   conditions hold, seeded the way every seeded thing in
+   this game is seeded. CLASS: passive (a modifier with a
+   lifespan), permanent (a tag or change that never lapses),
+   one-time (fires once per civilization, per system, or
+   per universe, the scope named per event), repeatable
+   (can recur). EFFECTS, written as named terms the existing
+   systems read: eventTermsFor feeds the settlement's
+   production and compliance lines and the discovery odds,
+   eventRelicSeatTerm feeds the seat's compliance term,
+   eventDeterrenceAt feeds war targeting, and the ghetto
+   terms feed the pirate ladder's strength, income, and
+   recruitment. No event reaches into a system's internals.
+
+   Every firing lands in the Chronicle-grade event lines
+   (drakeEvent) and derives its achievement in the SAME
+   pass (the tandem rule): the instance collection lives in
+   this build's store, the lifetime collection in the
+   profile store the Achievement Explorer's profile layer
+   reads. A save holds exactly ONE universe-unique firing:
+   the cap is enforced in fireEvent itself.
+
+   The registry stays OPEN: registerEvent is the one door,
+   and later builds (Ruled From Above, Legacy) register
+   their own events through it. Conditions are discoverable
+   by playing and are listed in no menu: the Events register
+   shows witnessed events in full and the rest as
+   silhouettes carrying only a rarity and a cryptic
+   fragment, authored per event with no operative numbers.
+
+   LAZY LAW, as everywhere since v63: a banner, a world,
+   and a sky with no event standing settle exactly as they
+   always have. Every term reader returns its neutral value
+   (0, or the factor 1) while nothing stands.
+   ============================================================ */
+const EVENTS_KEY = "hwgame_events_v1";
+const EVENTS_PROFILE_KEY = "hwgame_events_profile_v1";
+const EVENT_RULES = {
+  // A Golden Age: the compliance line a people's worlds
+  // must all hold, the span of settlements it must hold
+  // for, the chance per settlement once it holds, the
+  // lifespan in settlements, and its two named terms.
+  goldenComplianceLine: 80, goldenSpan: 5, goldenChance: 0.4, goldenLifespan: 5,
+  goldenProduction: 0.08, goldenComplianceTerm: 2,
+  // The Comet Cult: the chance per settlement while a
+  // witnessed comet stands over a held world, and its
+  // permanent research term.
+  cometChance: 0.35, cometResearch: 0.03,
+  // The Quiet System: the peace span in revolutions, the
+  // chance per evaluation once the span stands, and the
+  // research bloom for banners holding in the system.
+  quietPeaceSpan: 6, quietChance: 0.5, quietResearch: 0.06,
+  // A Founder's Relic: the capital age in revolutions,
+  // the chance per settlement once it stands, and the
+  // relic's term on the seat's compliance word.
+  relicAge: 25, relicChance: 0.5, relicSeatTerm: 1,
+  // The Galactic Ghetto: the pirate planets that overrun
+  // a system, the chance per evaluation, and its terms:
+  // the strength drip and recruitment the ladder reads,
+  // the income share the occupation tax reads, the
+  // deterrence war targeting reads, and the grudge the
+  // former holder's underworld keeps, in revolutions.
+  ghettoPiratePlanets: 3, ghettoChance: 0.3,
+  ghettoStrengthDrip: 2, ghettoRecruitment: 12, ghettoIncomeShare: 0.25,
+  ghettoDeterrence: 60, ghettoGrudgeStrength: 1, ghettoGrudgeRevs: 10,
+  // The lifetime count tiers of the collection.
+  lifetimeTiers: [10, 25, 50]
+};
+const EVENT_RARITIES = [
+  { id: "common", label: "Common" }, { id: "rare", label: "Rare" },
+  { id: "epic", label: "Epic" }, { id: "legendary", label: "Legendary" },
+  { id: "ultra", label: "Ultra Rare" }
+];
+const EVENT_CLASSES = ["passive", "permanent", "one-time", "repeatable"];
+function eventRarityLabel(id) {
+  const r = EVENT_RARITIES.find(x => x.id === id);
+  return r ? r.label : id;
+}
+function eventRarityRank(id) {
+  return EVENT_RARITIES.findIndex(x => x.id === id);
+}
+
+/* ----- The stores ----- */
+let eventsStore = null;
+function freshEventsStore() {
+  return { firings: [], firedOnce: {}, active: [], golden: {}, quiet: {},
+    ghetto: {}, ghettoGrudge: {}, cometWitness: {}, lastWar: {}, civBook: {},
+    achievements: [], seq: 0 };
+}
+function ensureEvents() {
+  if (eventsStore) return eventsStore;
+  eventsStore = freshEventsStore();
+  try {
+    const raw = localStorage.getItem(EVENTS_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && Array.isArray(p.firings)) {
+        const f = freshEventsStore();
+        for (const k of Object.keys(f)) if (p[k] !== undefined) f[k] = p[k];
+        eventsStore = f;
+      }
+    }
+  } catch (e) {}
+  return eventsStore;
+}
+function persistEvents() {
+  if (!eventsStore) return;
+  try { localStorage.setItem(EVENTS_KEY, JSON.stringify(eventsStore)); } catch (e) {}
+}
+function resetEventsForTest() { eventsStore = freshEventsStore(); persistEvents(); }
+let eventsProfile = null;
+function freshEventsProfile() {
+  return { witnessed: {}, totalFirings: 0, ultraRares: 0, classSets: 0 };
+}
+function ensureEventsProfile() {
+  if (eventsProfile) return eventsProfile;
+  eventsProfile = freshEventsProfile();
+  try {
+    const raw = localStorage.getItem(EVENTS_PROFILE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && p.witnessed && typeof p.witnessed === "object") {
+        const f = freshEventsProfile();
+        for (const k of Object.keys(f)) if (p[k] !== undefined) f[k] = p[k];
+        eventsProfile = f;
+      }
+    }
+  } catch (e) {}
+  return eventsProfile;
+}
+function persistEventsProfile() {
+  if (!eventsProfile) return;
+  try { localStorage.setItem(EVENTS_PROFILE_KEY, JSON.stringify(eventsProfile)); } catch (e) {}
+}
+function resetEventsProfileForTest() { eventsProfile = freshEventsProfile(); persistEventsProfile(); }
+/* The lifetime count tier the profile collection has
+   reached: how many of the named tiers its total firings
+   stand at or past. */
+function eventLifetimeTier() {
+  const P = ensureEventsProfile();
+  return EVENT_RULES.lifetimeTiers.filter(t => P.totalFirings >= t).length;
+}
+
+/* ----- The registry: one open door ----- */
+const EVENT_DEFS = [];
+const EVENT_DEF_BY_ID = {};
+function registerEvent(def) {
+  if (!def || !def.id || EVENT_DEF_BY_ID[def.id]) return null;
+  if (!EVENT_CLASSES.includes(def.cls)) return null;
+  const d = {
+    id: def.id, name: def.name || def.id, cls: def.cls,
+    scope: def.scope || "civ", rarity: def.rarity || "common",
+    fragment: def.fragment || "", chance: def.chance == null ? 0.5 : def.chance,
+    lifespan: def.lifespan || 0, sound: def.sound || def.id,
+    condition: def.condition || null, systemCondition: def.systemCondition || null,
+    subjectFor: def.subjectFor || null, systemSubjectFor: def.systemSubjectFor || null,
+    onFire: def.onFire || null, line: def.line || null
+  };
+  EVENT_DEFS.push(d);
+  EVENT_DEF_BY_ID[d.id] = d;
+  return d;
+}
+
+/* ----- Small live-state readers ----- */
+function systemRevOf(sysId) {
+  const sys = sysId ? systemById(sysId) : null;
+  if (!sys) return 0;
+  let rev = 0;
+  for (const w of systemWorlds(sys)) rev = Math.max(rev, currentRev(w.id));
+  return rev;
+}
+function systemLabelOf(sysId) {
+  const sys = sysId ? systemById(sysId) : null;
+  return sys && sys.name ? sys.name : "the system";
+}
+function eventCivById(id) { return civs.find(c => c.id === id) || null; }
+
+/* ----- The hooks other systems call -----
+   A conquest attempt or a swarm war is war, win or lose:
+   the target system's peace clock restarts, and a standing
+   Quiet System epoch ends where the war was attempted. */
+function noteEventWar(planetId) {
+  if (!planetId) return;
+  const sysId = typeof systemOfWorld === "function" ? systemOfWorld(planetId) : null;
+  if (!sysId) return;
+  const S = ensureEvents();
+  S.lastWar[sysId] = systemRevOf(sysId);
+  if (S.quiet[sysId]) {
+    delete S.quiet[sysId];
+    drakeEvent("War ends the quiet of " + systemLabelOf(sysId) +
+      ": the bloom of thought that grew in the peace scatters to the guns.", false);
+  }
+  persistEvents();
+}
+/* A comet bound for a world is witnessed by that world,
+   whether its sky-watch stops it or it falls. */
+function noteEventCometWitness(planetId) {
+  if (!planetId) return;
+  const S = ensureEvents();
+  if (S.cometWitness[planetId] == null) {
+    S.cometWitness[planetId] = currentRev(planetId);
+    persistEvents();
+  }
+}
+
+/* ----- The firing -----
+   One door every firing passes through. The one-time
+   scope key is marked before anything else reads the
+   store; a universe-scope one-time event additionally
+   answers to the save's single universe-unique firing,
+   spent by whichever universe event fires first. The
+   achievement derives in the same pass, below. */
+function fireEvent(def, ctx) {
+  if (!def) return null;
+  ctx = ctx || {};
+  const S = ensureEvents();
+  if (def.cls === "one-time") {
+    const scopeKey = def.scope === "system" ? (ctx.systemId || "")
+      : def.scope === "universe" ? "universe" : (ctx.civ ? ctx.civ.id : "");
+    const key = def.id + "@" + scopeKey;
+    if (S.firedOnce[key]) return null;
+    if (def.scope === "universe") {
+      for (const k of Object.keys(S.firedOnce)) if (k.endsWith("@universe")) return null;
+    }
+    S.firedOnce[key] = true;
+  }
+  const firing = {
+    id: "ev" + (++S.seq), eventId: def.id, name: def.name, cls: def.cls,
+    rarity: def.rarity, scope: def.scope,
+    civId: ctx.civ ? ctx.civ.id : null, systemId: ctx.systemId || null,
+    planetId: ctx.planetId || null, where: ctx.where || "", rev: ctx.rev || 0
+  };
+  const firstKind = !S.firings.some(f => f.eventId === def.id);
+  S.firings.push(firing);
+  life.eventsFired++;
+  if (def.rarity === "ultra") life.eventUltraRares++;
+  if (firstKind) life.eventKindsWitnessed++;
+  drakeEvent(def.line ? def.line(firing, ctx)
+    : def.name + " comes to pass at " + (firing.where || "the world") + ".", true);
+  soundEvent("event:" + (def.sound || def.id));
+  if (def.onFire) def.onFire(firing, ctx);
+  if (def.cls === "passive" && ctx.civ)
+    S.active.push({ eventId: def.id, civId: ctx.civ.id,
+      expiresSettle: (ctx.civ.settleCount || 0) + (def.lifespan || EVENT_RULES.goldenLifespan) });
+  deriveEventAchievement(firing);
+  persistEvents();
+  persistEventsProfile();
+  if (typeof syncProgress === "function") syncProgress();
+  return firing;
+}
+/* The tandem derivation: a firing and its achievement are
+   one act. The instance collection counts this save's
+   firings per kind; the profile collection counts the
+   account's lifetime. The full class set completes the
+   first time one firing of each class stands witnessed,
+   on each layer in its own book. */
+function deriveEventAchievement(firing) {
+  const S = ensureEvents();
+  let a = S.achievements.find(x => x.eventId === firing.eventId);
+  if (!a) {
+    a = { eventId: firing.eventId, name: firing.name, rarity: firing.rarity,
+      cls: firing.cls, count: 0, firstRev: firing.rev };
+    S.achievements.push(a);
+  }
+  a.count++;
+  const P = ensureEventsProfile();
+  let pa = P.witnessed[firing.eventId];
+  if (!pa) pa = P.witnessed[firing.eventId] = { count: 0, firstRev: firing.rev };
+  pa.count++;
+  P.totalFirings++;
+  if (firing.rarity === "ultra") P.ultraRares++;
+  const classOf = id => { const d = EVENT_DEF_BY_ID[id]; return d ? d.cls : null; };
+  const instanceClasses = new Set(S.achievements.map(x => x.cls));
+  if (EVENT_CLASSES.every(c => instanceClasses.has(c)) && life.eventClassSets === 0) life.eventClassSets = 1;
+  const profileClasses = new Set(Object.keys(P.witnessed).map(classOf).filter(Boolean));
+  if (EVENT_CLASSES.every(c => profileClasses.has(c)) && P.classSets === 0) P.classSets = 1;
+}
+
+/* ----- The terms the standing systems read ----- */
+/* The settlement's factored terms: a Golden Age's
+   production and compliance while it stands, the Comet
+   Cult's permanent research, and the Quiet System's
+   research bloom for a banner holding in a quiet system.
+   Exactly zero on every line while nothing stands. */
+function eventTermsFor(civ) {
+  const t = { production: 0, compliance: 0, research: 0 };
+  if (!civ || civ.extinct) return t;
+  const S = ensureEvents();
+  if (S.active.some(a => a.eventId === "golden-age" && a.civId === civ.id)) {
+    t.production += EVENT_RULES.goldenProduction;
+    t.compliance += EVENT_RULES.goldenComplianceTerm;
+  }
+  const book = S.civBook[civ.id];
+  if (book && book.cometCult) t.research += EVENT_RULES.cometResearch;
+  for (const pid of heldWorldIds(civ)) {
+    const sysId = systemOfWorld(pid);
+    if (sysId && S.quiet[sysId]) { t.research += EVENT_RULES.quietResearch; break; }
+  }
+  return t;
+}
+/* The discovery odds read the same research terms as a
+   factor: exactly 1 while no research term stands. */
+function eventResearchFactor(civ) { return 1 + eventTermsFor(civ).research; }
+/* A Founder's Relic standing at the capital adds its term
+   to the seat's compliance word, read inside
+   diploSeatComplianceTerm. No relic, exactly 0. The relic
+   is a physical asset in the diplomacy registry: it is
+   lost with the capital the way every asset is, through
+   diploOnWorldFalls, and then this reader goes quiet. */
+function eventRelicSeatTerm(civ) {
+  if (!civ || civ.extinct || typeof diploAssetsOf !== "function") return 0;
+  const capital = typeof diploCapitalOf === "function" ? diploCapitalOf(civ) : null;
+  if (!capital) return 0;
+  const relic = diploAssetsOf(civ).find(a => a.kind === "relic" && !a.dead && a.location === capital);
+  return relic ? EVENT_RULES.relicSeatTerm : 0;
+}
+/* The Galactic Ghetto's terms at a world: any world inside
+   the tagged system reads them. The strength drip and the
+   grudge rally feed the pirate ladder's step; the income
+   share feeds the occupation tax; the recruitment feeds
+   the ladder's muster. Null while no tag stands there. */
+function eventGhettoTermsAt(planetId) {
+  if (!planetId) return null;
+  const sysId = systemOfWorld(planetId);
+  if (!sysId) return null;
+  const S = ensureEvents();
+  const rec = S.ghetto[sysId];
+  if (!rec) return null;
+  const p = findWorld(rec.planetId);
+  if (!p || !p.ghetto) return null;
+  const grudge = S.ghettoGrudge[sysId];
+  const grudgeActive = !!(grudge && systemRevOf(sysId) < grudge.untilRev);
+  return { strengthDrip: EVENT_RULES.ghettoStrengthDrip,
+    recruitment: EVENT_RULES.ghettoRecruitment,
+    incomeShare: EVENT_RULES.ghettoIncomeShare,
+    grudgeStrength: grudgeActive && grudge.holderKey === "pirates" ? EVENT_RULES.ghettoGrudgeStrength : 0,
+    holderKey: rec.holderKey, planetId: rec.planetId };
+}
+/* The deterrence war targeting reads: a target inside a
+   system the tag deters scores softer by the named term,
+   unless the attacker is the banner that holds the tag.
+   Exactly 0 while no tag stands in the target's system. */
+function eventDeterrenceAt(attacker, planetId) {
+  if (!planetId) return 0;
+  const sysId = systemOfWorld(planetId);
+  if (!sysId) return 0;
+  const S = ensureEvents();
+  const rec = S.ghetto[sysId];
+  if (!rec) return 0;
+  if (attacker && rec.holderKey === "civ:" + attacker.id) return 0;
+  return EVENT_RULES.ghettoDeterrence;
+}
+
+/* ----- The engine step -----
+   Rolled on the settlement cadence from settleCivRevolution,
+   after Crisis. Passive lifespans are honored first, then
+   the settling banner's own events, then the sky's: every
+   system's events, evaluated against live state, with the
+   ghetto's standing re-judged before any new firing. */
+function eventRoll(def, key, civ) {
+  const salt = civ ? civ.id + ":" + (civ.settleCount || 0) : "nosettle";
+  return drakeSeededRng("eventroll:" + def.id + ":" + key + ":" + salt)() <
+    (def.chance == null ? 0.5 : def.chance);
+}
+function expirePassiveEvents(S) {
+  if (!S.active.length) return;
+  S.active = S.active.filter(a => {
+    const owner = eventCivById(a.civId);
+    return owner && !owner.extinct && (owner.settleCount || 0) < a.expiresSettle;
+  });
+}
+function trackGoldenStreak(civ, S) {
+  const held = heldWorldIds(civ);
+  const high = held.length > 0 &&
+    held.every(pid => planetCompliance(pid) >= EVENT_RULES.goldenComplianceLine);
+  const g = S.golden[civ.id] || (S.golden[civ.id] = { streak: 0 });
+  g.streak = high ? g.streak + 1 : 0;
+  // The age ends when the span breaks: a single settlement
+  // under the line ends a standing Golden Age on the spot.
+  if (!high) S.active = S.active.filter(a => !(a.eventId === "golden-age" && a.civId === civ.id));
+  return g.streak;
+}
+function stepEvents(civ) {
+  const S = ensureEvents();
+  expirePassiveEvents(S);
+  if (civ && !civ.extinct) {
+    trackGoldenStreak(civ, S);
+    for (const def of EVENT_DEFS) {
+      if (!def.condition) continue;
+      if (def.cls === "passive" && S.active.some(a => a.eventId === def.id && a.civId === civ.id)) continue;
+      let ok = false;
+      try { ok = !!def.condition({ civ }); } catch (e) { ok = false; }
+      if (!ok) continue;
+      if (!eventRoll(def, "civ:" + civ.id, civ)) continue;
+      const pid = def.subjectFor ? def.subjectFor(civ) : civ.homePlanetId;
+      fireEvent(def, { civ, planetId: pid, where: pid ? worldName(pid) : civ.name,
+        rev: pid ? currentRev(pid) : 0 });
+    }
+  }
+  for (const sys of allSystems()) {
+    checkGhettoStanding(sys, S);
+    for (const def of EVENT_DEFS) {
+      if (!def.systemCondition) continue;
+      let ok = false;
+      try { ok = !!def.systemCondition(sys); } catch (e) { ok = false; }
+      if (!ok) continue;
+      if (!eventRoll(def, "sys:" + sys.id, civ)) continue;
+      const pid = def.systemSubjectFor ? def.systemSubjectFor(sys) : null;
+      fireEvent(def, { civ: null, systemId: sys.id, planetId: pid,
+        where: pid ? worldName(pid) : systemLabelOf(sys.id), rev: systemRevOf(sys.id) });
+    }
+  }
+  persistEvents();
+}
+/* The ghetto's standing, re-judged every settlement: the
+   tag follows its world. Conquest in force moves it to
+   the victor and writes the grudge for the former holder;
+   a world left to no one takes the tag down with it. The
+   loss is remembered either way: a Chronicle line here,
+   and the grudge term the underworld reads while it
+   stands. */
+function ghettoHolderKey(planet) {
+  if (!planet) return "none";
+  if (planet.pirate) return "pirates";
+  const owner = civForPlanet(planet.id);
+  return owner ? "civ:" + owner.id : "none";
+}
+function checkGhettoStanding(sys, S) {
+  const rec = S.ghetto[sys.id];
+  if (!rec) return;
+  const p = findWorld(rec.planetId);
+  if (!p || !p.ghetto) { delete S.ghetto[sys.id]; return; }
+  const holder = ghettoHolderKey(p);
+  if (holder === rec.holderKey) return;
+  const former = rec.holderKey;
+  S.ghettoGrudge[sys.id] = { holderKey: former,
+    untilRev: systemRevOf(sys.id) + EVENT_RULES.ghettoGrudgeRevs };
+  if (holder === "none") {
+    p.name = p.ghetto.prevName || p.name;
+    delete p.ghetto;
+    delete S.ghetto[sys.id];
+    drakeEvent("The Galactic Ghetto falls silent: the world that bore the name stands under no banner, " +
+      "and the name goes back into the dark it came from. The loss is remembered in every harbor that fed it.", true);
+    if (typeof persistPlanets === "function") persistPlanets();
+    return;
+  }
+  rec.holderKey = holder;
+  const taker = holder === "pirates" ? "The black flag"
+    : (eventCivById(holder.slice(4)) || {}).name || "A new banner";
+  drakeEvent(taker + " takes the Galactic Ghetto in force: the tag passes by conquest, as it only ever can, " +
+    "and the former holder's grudge is written into the system's memory.", true);
+}
+
+/* ----- The first catalog ----- */
+registerEvent({
+  id: "golden-age", name: "A Golden Age", cls: "passive", scope: "civ", rarity: "rare",
+  chance: EVENT_RULES.goldenChance, lifespan: EVENT_RULES.goldenLifespan, sound: "golden-age",
+  fragment: "when a people's contentment holds high and unbroken, the years themselves turn generous",
+  condition(ctx) {
+    const S = ensureEvents();
+    const g = S.golden[ctx.civ.id];
+    return !!g && g.streak >= EVENT_RULES.goldenSpan;
+  },
+  line(f, ctx) {
+    return ctx.civ.name + " enters a Golden Age: the people's long contentment flowers at once into richer work " +
+      "and a steadier mood, for as long as the contentment holds.";
+  }
+});
+registerEvent({
+  id: "comet-cult", name: "The Comet Cult", cls: "one-time", scope: "civ", rarity: "epic",
+  chance: EVENT_RULES.cometChance, sound: "comet-cult",
+  fragment: "a falling star, watched by a whole people, is never only a falling star",
+  condition(ctx) {
+    const S = ensureEvents();
+    const book = S.civBook[ctx.civ.id];
+    if (book && book.cometCult) return false;
+    return heldWorldIds(ctx.civ).some(pid => S.cometWitness[pid] != null);
+  },
+  subjectFor(civ) {
+    const S = ensureEvents();
+    return heldWorldIds(civ).find(pid => S.cometWitness[pid] != null) || civ.homePlanetId;
+  },
+  onFire(firing, ctx) {
+    const S = ensureEvents();
+    const book = S.civBook[ctx.civ.id] || (S.civBook[ctx.civ.id] = {});
+    book.cometCult = { planetId: firing.planetId, rev: firing.rev,
+      following: "The Falling Star Following of " + ctx.civ.name };
+  },
+  line(f, ctx) {
+    return "The comet over " + f.where + " becomes a faith: the Falling Star Following rises among " +
+      ctx.civ.name + ", and its star-watchers turn their patience to the banner's questions from now on.";
+  }
+});
+registerEvent({
+  id: "quiet-system", name: "The Quiet System", cls: "repeatable", scope: "system", rarity: "common",
+  chance: EVENT_RULES.quietChance, sound: "quiet-system",
+  fragment: "where no war has sounded for a long while, thought itself grows louder",
+  systemCondition(sys) {
+    const S = ensureEvents();
+    if (S.quiet[sys.id]) return false;
+    const worlds = systemWorlds(sys);
+    if (!worlds.length) return false;
+    const held = worlds.some(w => { const c = civForPlanet(w.id); return c && !c.extinct; });
+    if (!held) return false;
+    const rev = systemRevOf(sys.id);
+    const last = S.lastWar[sys.id];
+    return (last == null ? rev : rev - last) >= EVENT_RULES.quietPeaceSpan;
+  },
+  onFire(firing, ctx) {
+    ensureEvents().quiet[firing.systemId] = { sinceRev: firing.rev };
+  },
+  line(f) {
+    return "The Quiet System: " + f.where + " has known no war for a long span, and in the hush the holders' " +
+      "research blooms, for as long as the quiet lasts.";
+  }
+});
+registerEvent({
+  id: "founders-relic", name: "A Founder's Relic", cls: "permanent", scope: "civ", rarity: "legendary",
+  chance: EVENT_RULES.relicChance, sound: "founders-relic",
+  fragment: "an old capital keeps what its founders touched, and the keeping becomes a power",
+  condition(ctx) {
+    if (typeof diploCapitalOf !== "function" || typeof diploAssetsOf !== "function") return false;
+    const capital = diploCapitalOf(ctx.civ);
+    if (!capital) return false;
+    if (diploAssetsOf(ctx.civ).some(a => a.kind === "relic" && !a.dead)) return false;
+    return currentRev(capital) >= EVENT_RULES.relicAge;
+  },
+  subjectFor(civ) { return diploCapitalOf(civ); },
+  onFire(firing, ctx) {
+    const S = ensureEvents();
+    const book = S.civBook[ctx.civ.id] || (S.civBook[ctx.civ.id] = {});
+    book.relicCapital = firing.planetId;
+    if (typeof raiseDiploAsset === "function")
+      raiseDiploAsset("civ", ctx.civ.id, "relic", firing.planetId, ctx.civ,
+        { name: "The Founder's Relic of " + ctx.civ.name });
+  },
+  line(f, ctx) {
+    return "A Founder's Relic is raised at " + f.where + ": the capital of " + ctx.civ.name + " has stood so long " +
+      "that what its founders touched is carried in procession now, and the seat's word carries the further for it.";
+  }
+});
+registerEvent({
+  id: "galactic-ghetto", name: "Galactic Ghetto", cls: "one-time", scope: "system", rarity: "ultra",
+  chance: EVENT_RULES.ghettoChance, sound: "galactic-ghetto",
+  fragment: "where the black flag holds whole worlds and speaks with one voice, a harbor takes a name the fleets learn to avoid",
+  systemCondition(sys) {
+    const S = ensureEvents();
+    if (S.ghetto[sys.id]) return false;
+    const worlds = systemWorlds(sys);
+    const pirates = worlds.filter(w => w.pirate);
+    if (pirates.length < EVENT_RULES.ghettoPiratePlanets) return false;
+    return pirates.some(w => bandsAt(w.id).some(b => b.kind === "pirate" && (b.tier || 0) >= 4));
+  },
+  systemSubjectFor(sys) {
+    const worlds = systemWorlds(sys);
+    for (const w of worlds) {
+      if (!w.pirate) continue;
+      if (bandsAt(w.id).some(b => b.kind === "pirate" && (b.tier || 0) >= 4)) return w.id;
+    }
+    return null;
+  },
+  onFire(firing, ctx) {
+    const p = firing.planetId ? findWorld(firing.planetId) : null;
+    if (!p) return;
+    const S = ensureEvents();
+    S.ghetto[firing.systemId] = { planetId: p.id, holderKey: "pirates", sinceRev: firing.rev };
+    p.ghetto = { sinceRev: firing.rev, prevName: p.name };
+    p.name = "Galactic Ghetto";
+    if (typeof persistPlanets === "function") persistPlanets();
+  },
+  line(f) {
+    return "The Galactic Ghetto: piracy overruns " + systemLabelOf(f.systemId) + ", the Union speaks for it, and " +
+      "one of its worlds takes the name the fleets learn to avoid. Its harbors feed the black flag on every front, " +
+      "and Governors with wars to make will look for softer systems.";
+  }
+});
+
+/* ----- The Events register -----
+   One row per registered event. A witnessed event stands
+   in full: what, where, when in instance time. An
+   unwitnessed event is a silhouette: its rarity and its
+   cryptic fragment, and nothing else. The fragment is
+   authored per event and carries no operative numbers;
+   the conditions themselves are written nowhere here. */
+function eventRegisterRows() {
+  const S = ensureEvents();
+  return EVENT_DEFS.map(def => {
+    const mine = S.firings.filter(f => f.eventId === def.id);
+    const last = mine[mine.length - 1] || null;
+    return { id: def.id, name: def.name, cls: def.cls, scope: def.scope,
+      rarity: def.rarity, rarityLabel: eventRarityLabel(def.rarity),
+      witnessed: mine.length > 0, count: mine.length,
+      where: last ? last.where : "", rev: last ? last.rev : null,
+      lastRev: last ? last.rev : null, fragment: def.fragment };
+  });
+}
+function discEventDetail(r) {
+  if (!r.witnessed) {
+    return "<div class='stat-grid'>" + statPair("Rarity", r.rarityLabel) +
+      statPair("Standing", "Unwitnessed") + "</div>" +
+      "<div class='ms'>" + r.fragment + "</div>";
+  }
+  return "<div class='stat-grid'>" + statPair("Event", r.name) + statPair("Rarity", r.rarityLabel) +
+    statPair("Class", r.cls) + statPair("Scope", r.scope) +
+    statPair("Where", r.where) + statPair("When", "Revolution " + r.rev) +
+    statPair("Firings", r.count) + statPair("Achievement", "Derived with the firing") + "</div>";
+}
+/* The civ card's events section: only what stands for
+   this banner, in plain words. Empty while nothing does. */
+function eventsCivHTML(civ) {
+  if (!civ) return "";
+  const S = ensureEvents();
+  const lines = [];
+  const golden = S.active.find(a => a.eventId === "golden-age" && a.civId === civ.id);
+  if (golden) lines.push("<div class='ms'>A Golden Age stands: production +" +
+    Math.round(EVENT_RULES.goldenProduction * 100) + "%, compliance +" + EVENT_RULES.goldenComplianceTerm +
+    " a settlement, for " + Math.max(0, golden.expiresSettle - (civ.settleCount || 0)) +
+    " more settlements while the people's contentment holds.</div>");
+  const book = S.civBook[civ.id];
+  if (book && book.cometCult) lines.push("<div class='ms'>" + book.cometCult.following +
+    ": a permanent following from the witnessed comet, its star-watchers lending the banner research +" +
+    Math.round(EVENT_RULES.cometResearch * 100) + "%.</div>");
+  if (book && book.relicCapital && typeof diploAssetsOf === "function") {
+    const relic = diploAssetsOf(civ).find(a => a.kind === "relic" && !a.dead);
+    if (relic) lines.push("<div class='ms'>The Founder's Relic stands at " + worldName(relic.location) +
+      ": the seat's compliance word carries +" + EVENT_RULES.relicSeatTerm + " for it, while the capital stands.</div>");
+  }
+  const quietSys = heldWorldIds(civ).map(pid => systemOfWorld(pid)).find(sid => sid && S.quiet[sid]);
+  if (quietSys) lines.push("<div class='ms'>The Quiet System: this banner holds in " + systemLabelOf(quietSys) +
+    ", and its research blooms +" + Math.round(EVENT_RULES.quietResearch * 100) + "% while the quiet lasts.</div>");
+  return lines.join("");
+}
+/* The Achievement Explorer's events section, on both of
+   its layers: the instance layer reads this save's
+   collection, the profile layer the lifetime collection
+   across every save. Earned events stand named; the rest
+   stand as silhouettes, rarity and fragment only. */
+function eventExplorerSection(layer, filter) {
+  const S = ensureEvents();
+  const P = ensureEventsProfile();
+  const rows = EVENT_DEFS.map(def => {
+    const earned = layer === "profile" ? !!P.witnessed[def.id]
+      : S.achievements.some(a => a.eventId === def.id);
+    return { def, earned };
+  }).filter(r => {
+    if (filter === "unlocked" && !r.earned) return false;
+    if (filter === "locked" && r.earned) return false;
+    return true;
+  });
+  if (!rows.length) return "";
+  const earnedCount = layer === "profile"
+    ? Object.keys(P.witnessed).length : S.achievements.length;
+  let h = "<h3 style='margin:12px 0 4px'>Civilization Events <span style='color:var(--muted);font-size:12px'>" +
+    earnedCount + " witnessed" +
+    (layer === "profile" ? " across every save; " + P.totalFirings + " lifetime firings, " +
+      P.ultraRares + " ultra rare, lifetime tier " + eventLifetimeTier() : " in this save") +
+    "</span></h3>";
+  for (const r of rows) {
+    if (r.earned) {
+      h += "<div class='ach-tile'><b>" + r.def.name + "</b>" +
+        "<div style='color:var(--muted);font-size:12px'>" + eventRarityLabel(r.def.rarity) +
+        " - " + r.def.cls + ". Witnessed.</div></div>";
+    } else {
+      h += "<div class='ach-tile locked'><b>An unwitnessed event</b>" +
+        "<div style='color:var(--muted);font-size:12px'>" + eventRarityLabel(r.def.rarity) +
+        " - " + r.def.fragment + "</div></div>";
+    }
+  }
+  return h;
+}
+visRegister("events:register", "the Events register in the Discoveries panel: witnessed events in full with their where and when, the rest as silhouettes carrying a rarity and a cryptic fragment", "discoveries panel");
+visRegister("events:civ-card", "the events section on the civ card: a standing Golden Age, a Comet Cult following, a Founder's Relic, and a Quiet System bloom, each in plain words with its terms", "civ card");
+
+/* Civilization Events exports (v66): appended after the
+   Diplomatic Importance block; later blocks only add. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.EVENT_RULES = EVENT_RULES;
+  module.exports.EVENT_RARITIES = EVENT_RARITIES;
+  module.exports.EVENT_CLASSES = EVENT_CLASSES;
+  module.exports.EVENT_DEFS = EVENT_DEFS;
+  module.exports.EVENT_DEF_BY_ID = EVENT_DEF_BY_ID;
+  module.exports.registerEvent = registerEvent;
+  module.exports.ensureEvents = ensureEvents;
+  module.exports.persistEvents = persistEvents;
+  module.exports.resetEventsForTest = resetEventsForTest;
+  module.exports.ensureEventsProfile = ensureEventsProfile;
+  module.exports.resetEventsProfileForTest = resetEventsProfileForTest;
+  module.exports.eventLifetimeTier = eventLifetimeTier;
+  module.exports.fireEvent = fireEvent;
+  module.exports.deriveEventAchievement = deriveEventAchievement;
+  module.exports.stepEvents = stepEvents;
+  module.exports.eventTermsFor = eventTermsFor;
+  module.exports.eventResearchFactor = eventResearchFactor;
+  module.exports.eventRelicSeatTerm = eventRelicSeatTerm;
+  module.exports.eventGhettoTermsAt = eventGhettoTermsAt;
+  module.exports.eventDeterrenceAt = eventDeterrenceAt;
+  module.exports.noteEventWar = noteEventWar;
+  module.exports.noteEventCometWitness = noteEventCometWitness;
+  module.exports.systemRevOf = systemRevOf;
+  module.exports.eventRegisterRows = eventRegisterRows;
+  module.exports.discEventDetail = discEventDetail;
+  module.exports.eventsCivHTML = eventsCivHTML;
+  module.exports.eventExplorerSection = eventExplorerSection;
+  module.exports.eventRarityLabel = eventRarityLabel;
+  module.exports.eventRarityRank = eventRarityRank;
+  module.exports.EVENTS_KEY = EVENTS_KEY;
+  module.exports.EVENTS_PROFILE_KEY = EVENTS_PROFILE_KEY;
 }

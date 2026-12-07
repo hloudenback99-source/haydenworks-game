@@ -1010,7 +1010,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <button class="x" data-close="discPanel">Close</button>
       <h2>Discoveries</h2>
       <div class="bank-controls">
-        <div class="grp grow"><label for="discRegisterSel">Register</label><select id="discRegisterSel"><option value="planets">Known Planets</option><option value="civs">Known Civilizations</option></select></div>
+        <div class="grp grow"><label for="discRegisterSel">Register</label><select id="discRegisterSel"><option value="planets">Known Planets</option><option value="civs">Known Civilizations</option><option value="events">Events</option></select></div>
       </div>
       <div class="bank-controls">
         <div class="grp grow"><label for="discFilterSel">Filter</label><select id="discFilterSel"></select></div>
@@ -1341,6 +1341,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <option value="agency">Agency and Politics</option>
         <option value="diplo">Diplomatic Importance</option>
         <option value="crisis">Crisis and Consequence</option>
+        <option value="events">Civilization Events</option>
         <option value="keystones">Physics Keystones</option>
         <option value="biokeystones">Bio Keystones</option>
         <option value="cosmickeystones">Cosmic Keystones</option>
@@ -1495,6 +1496,13 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <p>At the bottom of a people's patience stands the <b>Dishonored Discharge</b>. A world at compliance 45 or below, in a banner the Ultimate Loyalty badge does not exempt, rolls each settlement: a 10 percent chance at the line, plus 2 percent per point below it. At compliance 15 or below a second roll opens, 2 percent, for the ENTIRE garrison to turn at once. What turns becomes <b>Unanimous</b>, unaffiliated: a quarter to a half of the garrison walks off as pirates, scavengers, or refugees of another civilization. Corruption is no second trigger: leaked quiet funds and a deep underworld erode compliance only while it stands above 45, pulling it toward the line and never below. And while the debuff stands, compliance can never rise above 45 at all, until the banner rebuilds its security share to 15 and the garrison is re-officered.</p>
       <p>The turned climb ladders. Pirates rise <b>Lone Pirate</b> to <b>Pirate Gang</b> at strength 40, to <b>Pirate Guild</b> at 90, to <b>Pirate Planet</b> at 160 with every region of a world under pirate occupation, to a <b>Pirate Planet Union</b> at 220 while two pirate worlds stand in one system. Scavengers rise the same road but stop at Guild: no planet is theirs, for they live on the ruined and the lost, robbing trade vessels and outrunning the law's cutters through the same police terms that guard any route. Gangs and Guilds of both kinds occupy regions of held worlds, taxing the holder 4 energy a settlement per region and striking at adjacent held regions at band scale, and a planet never hosts both kinds of occupation: the first holder excludes the other, in both directions, without exception. When pirates hold every region of a world, the world itself falls to the black flag. Small scavengers turn pirate where piracy is thick; pirates fall on scavengers they meet; and the scavengers yield and join without a fight while their assets, wealth plus strength, stand below 120, and fight for them at or above it. Ruined worlds, the derelict fields, seed new Lone Scavengers from the wrecks. And a terraforming project whose world falls a full quarter of habitability below where the project found it has not failed politely: the world goes <b>runaway</b>, its heat climbing 0.05 and its air thinning 0.04 a revolution with habitability reading a 0.30 flight term, and the only road home is a completed terraforming aimed back at temperate targets, heat 0.60 or below. There is no other.</p>
       </div>
+      <div class="manual-section" data-manual="events" hidden>
+      <h3>Civilization Events</h3>
+      <p>History does not only accumulate; sometimes it <b>happens</b>. The world carries an <b>event engine</b>: a registry of happenings, each with conditions written in the state of the world itself, a chance rolled on the settlement cadence while those conditions hold, and effects written as named terms the standing systems read, the same discipline as findings and diplomacy. No event reaches into a system's internals; systems read terms, and events write them. Every firing lands in the Chronicle-grade event lines, and every firing carries its <b>achievement</b> with it, derived in the same pass: there is no event without its laurel, and no laurel without its event.</p>
+      <p>Events come in four <b>classes</b>. A <b>passive</b> event is a modifier with a lifespan: it stands for its span of settlements and lapses. A <b>permanent</b> event is a tag or a change that never lapses while its bearer stands. A <b>one-time</b> event fires once at its named scope, per civilization, per system, or per universe, and never again at that scope; a save can hold exactly <b>one</b> universe-unique firing, ever. A <b>repeatable</b> event can recur whenever its conditions and its chance agree again. Each event also carries a <b>rarity</b>, in five tiers: Common, Rare, Epic, Legendary, and Ultra Rare. The rarest are the hunt.</p>
+      <p>The <b>Events register</b> stands in the Discoveries panel, its own entry in the Register dropdown. An event your worlds have witnessed stands in full: what it was, where it happened, and when, in the instance's own time. An event not yet witnessed stands as a <b>silhouette</b>: its rarity, and a cryptic fragment of the shape of its coming, enough to hunt by and never enough to farm by. The conditions themselves are written nowhere in any menu: they are discoverable by playing, the way history is. The <b>Achievement Explorer</b> keeps the collection in its two layers: the instance layer shows this save's firings, and the profile layer keeps the lifetime collection across every save on the account. Collection milestones mark the road: a first Ultra Rare, a full class set with one firing of each class, and lifetime count tiers as the firings accumulate.</p>
+      <p>The first catalog is already written into the world. A <b>Golden Age</b> is a passive flowering: while it lasts, its people's production and compliance read its terms, and it ends when the contentment that feeds it breaks. <b>The Comet Cult</b> is one-time per civilization: a witnessed comet leaves a permanent following and a small standing research term. <b>The Quiet System</b> is repeatable: a system long at peace blooms research for every banner holding in it, while the quiet lasts. A <b>Founder's Relic</b> is permanent: a capital of great age raises a physical relic into the diplomacy registry, its seat terms gain the relic's term, and the relic can be lost with the capital, the way every asset can. And the flagship: the <b>Galactic Ghetto</b>, one-time per system, ultra rare, written when piracy overruns a system and a Pirate Planet Union stands in it. One pirate planet of the union takes the tag and the name; the tag feeds pirate strength, pirate income, and ladder recruitment across the system, and writes a deterrence into war targeting that turns offensive Governors toward softer systems. The tag can be taken only by conquest in force, and losing it is remembered. The registry stays <b>open</b>: later ages of the world will register their own events through the same door.</p>
+      </div>
       <div class="manual-section" data-manual="keystones" hidden>
       <h3>Physics Keystones</h3>
       <p>A finding pays a term. A keystone opens a family of making, and a civilization earns one the way it earns findings: at settlement, when the right notable stands seasoned on a world it holds, the discovery roll is offered to the keystone first. Nuclear Energy came first, from uranium, plutonium, or a witnessed decay. The physics keystones stand beside it now.</p>
@@ -1600,7 +1608,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.64.0-crisis1",
+    version: "1.65.0-events1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1614,6 +1622,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.64.0-crisis1"></script>
+<script src="game.js?v=1.65.0-events1"></script>
 </body>
 </html>
