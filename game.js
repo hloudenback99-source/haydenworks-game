@@ -2025,6 +2025,13 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              legacyEndingsTaken: 0, legacyEndingAscension: 0, legacyEndingHegemony: 0,
              legacyEndingWealth: 0, legacyEndingKnowledge: 0, legacyDefaults: 0,
              legacyFaithAdoptions: 0, legacyPilgrimRoutes: 0, legacyDriftLines: 0,
+             // Open Universe (v73): civilizations created
+             // and copied into the shared universe, third
+             // seats filled, Story benefit links drawn,
+             // eco-lock terrain edits worked, and minigame
+             // entries taken at the arena doors.
+             openCivsCreated: 0, openCivsCopied: 0, openThirdSlot: 0,
+             openBenefitLinks: 0, openEcoEdits: 0, openMinigames: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -8520,6 +8527,13 @@ function settleCivRevolution(civ) {
   // debt, and no ending standing settles exactly as it
   // always has.
   if (typeof stepLegacy === "function") stepLegacy(civ);
+  // The Open Universe steps with the year (v73): its
+  // seasons count the living universe's settlements, and
+  // on the named cadence the Story benefit links refresh
+  // against the saved records as they now stand. A
+  // universe with no links standing settles exactly as
+  // it always has.
+  if (typeof stepOpenUniverse === "function") stepOpenUniverse(civ);
   // The tech bank settles with the year (v18): a civ set to
   // auto-manage works its own bank here, one step or upgrade.
   autoManageTech(civ);
@@ -16637,6 +16651,10 @@ function stepTerraformProject(civ, planet) {
     // a runaway world back under its makers' hands. The
     // hook reads the standing project before it clears.
     if (typeof crisisOnTerraformComplete === "function") crisisOnTerraformComplete(planet);
+    // A completed project on a world standing for an
+    // Open Universe planet is a stabilization (v73):
+    // the Open record notes the eco-lock there.
+    if (typeof openOnTerraformComplete === "function") openOnTerraformComplete(planet);
     planet.terraform = null;
     planet.terraformed = true;
     life.terraformProjects++;
@@ -20270,6 +20288,16 @@ canvas.addEventListener("pointerdown", e => {
   // god's hand does not touch the canvas at all. No brush,
   // no spawn, no possession begins here.
   if (typeof ruledViewActive === "function" && ruledViewActive()) return;
+  // The Open Universe (v73): while the player stands in
+  // the shared universe, the Intelligent Creator works
+  // only on worlds their civilization occupies, and
+  // terrain answers only after eco-lock. Navigation is
+  // never gated: looking is free in every mode, and Story
+  // and Freeplay never see this door at all.
+  if (typeof openModeActive === "function" && openModeActive() && activeTool(view) !== "navigate") {
+    const og = openToolGateHere(view);
+    if (!og.ok) { showToast(og.reason); return; }
+  }
   // The Workshop (v18) works its own bench: parts are placed,
   // dragged, and bound there, in raw stage coordinates.
   if (view === "workshop") {
@@ -22092,7 +22120,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.71.0-legacy1",
+    version: "1.72.0-open1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23247,6 +23275,14 @@ el("gmFreeplay").addEventListener("click", () => {
   showToast("Freeplay. Every view is open.");
 });
 el("gmStory").addEventListener("click", () => showMenuPage("story"));
+el("gmOpen").addEventListener("click", () => {
+  // The Open Universe (v73): the shared world is a mode
+  // of its own, entered beside Story and Freeplay. The
+  // sandbox universe stays exactly as it was left; the
+  // Open record stands apart, under its own rules.
+  hideMenu();
+  if (typeof enterOpenUniverse === "function") enterOpenUniverse();
+});
 /* The Planetary World row (v52): Back returns to the region
    climbed from; Galaxy names its condition until the Solar
    build brings the view itself. The region dropdown on the
@@ -23507,6 +23543,11 @@ function rawServerCounters() {
     legacyEndingWealth: life.legacyEndingWealth, legacyEndingKnowledge: life.legacyEndingKnowledge,
     legacyDefaults: life.legacyDefaults, legacyFaithAdoptions: life.legacyFaithAdoptions,
     legacyPilgrimRoutes: life.legacyPilgrimRoutes, legacyDriftLines: life.legacyDriftLines,
+    // Open Universe (v73, additive; the server catalog
+    // entries ride the Consolidation push).
+    openCivsCreated: life.openCivsCreated, openCivsCopied: life.openCivsCopied,
+    openThirdSlot: life.openThirdSlot, openBenefitLinks: life.openBenefitLinks,
+    openEcoEdits: life.openEcoEdits, openMinigames: life.openMinigames,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -44476,7 +44517,8 @@ const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:b
   "spirit:purpose", "spirit:rite", "spirit:phenomenon", "spirit:schism",
   "spirit:prophet", "spirit:cleanse", "spirit:haunted",
   "chatter:bubble", "chatter:feed",
-  "legacy:market", "legacy:chronicle", "legacy:ending", "legacy:debt", "legacy:faith", "legacy:pilgrim"];
+  "legacy:market", "legacy:chronicle", "legacy:ending", "legacy:debt", "legacy:faith", "legacy:pilgrim",
+  "open:enter", "open:civ", "open:copy", "open:link", "open:eco", "open:minigame"];
 const SOUND_REGISTRY = {};
 (function buildSoundRegistry() {
   const R = (recipe) => ({ recipe }), S = (song) => ({ song }), SIL = (reason) => ({ silent: reason });
@@ -44621,7 +44663,16 @@ const SOUND_REGISTRY = {};
     // swell, as every road in this game does.
     "legacy:market": R("tech-bank"), "legacy:chronicle": R("milestone"),
     "legacy:ending": S("founding"), "legacy:debt": R("deny"),
-    "legacy:faith": R("proposal"), "legacy:pilgrim": R("colonization")
+    "legacy:faith": R("proposal"), "legacy:pilgrim": R("colonization"),
+    // Open Universe (v73): the shared universe opens on
+    // the founding song; a civilization created or copied
+    // answers on the milestone bell and the colonization
+    // swell; a Story link draws on the bank's soft key; an
+    // eco-lock settles on the proposal's open hand; a
+    // minigame door rings the prestige chime.
+    "open:enter": S("founding"), "open:civ": R("milestone"),
+    "open:copy": R("colonization"), "open:link": R("tech-bank"),
+    "open:eco": R("proposal"), "open:minigame": S("prestige")
   };
   for (const k of SOUND_EXTRA_TYPES) SOUND_REGISTRY[k] = extra[k];
   for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "menu"]) SOUND_REGISTRY["bed:" + v] = { bed: v };
@@ -46227,7 +46278,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.71.0-legacy1",
+    version: "1.72.0-open1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -46240,7 +46291,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.71.0-legacy1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.72.0-open1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -50408,7 +50459,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.71.0-legacy1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.72.0-open1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -51483,7 +51534,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.71.0-legacy1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.72.0-open1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -52939,7 +52990,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.71.0-legacy1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.72.0-open1) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -57137,7 +57188,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.reproduce = reproduce;
 }
 
-/* ================= PLANETARY PRESENCE (v69, 1.71.0-legacy1) =================
+/* ================= PLANETARY PRESENCE (v69, 1.72.0-open1) =================
    The orrery learns to be a place. Three systems, one build.
 
    THE PLANET STAGE is the missing middle of the zoom ladder:
@@ -58047,7 +58098,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.resetPresenceForTest = resetPresenceForTest;
 }
 
-/* ================= SPIRITUAL ASCENSION (v70, 1.71.0-legacy1) =================
+/* ================= SPIRITUAL ASCENSION (v70, 1.72.0-open1) =================
    A species' perceived purpose defines its civilization.
    When a sentient species forms its first civilization,
    the civ gains a spirit: eight ratios leaned between
@@ -59369,7 +59420,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.spiritConsec
 if (typeof module !== "undefined" && module.exports) module.exports.consecrateHauntedWorld = consecrateHauntedWorld;
 if (typeof module !== "undefined" && module.exports) module.exports.spiritCivHTML = spiritCivHTML;
 
-/* ================= CONSCIOUS CHATTER (v71, 1.71.0-legacy1) =================
+/* ================= CONSCIOUS CHATTER (v71, 1.72.0-open1) =================
    Hayden's design: the player can hear thoughts. A creature,
    a ship, or a held planet surfaces a speech bubble of one
    or two sentences, generated from the speaker's REAL live
@@ -60183,7 +60234,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.buildChatter
 if (typeof module !== "undefined" && module.exports) module.exports.chatterWidgetEl = chatterWidgetEl;
 if (typeof module !== "undefined" && module.exports) module.exports.renderChatterWidget = renderChatterWidget;
 
-/* ================= LEGACY (v72, 1.71.0-legacy1) =================
+/* ================= LEGACY (v72, 1.72.0-open1) =================
    What a universe leaves behind, and what it owes while
    it lives. Five systems and three riders:
 
@@ -61537,4 +61588,1187 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.openMarketBoard = openMarketBoard;
   module.exports.openChroniclePanel = openChroniclePanel;
   module.exports.legacyExplorerSection = legacyExplorerSection;
+}
+
+
+/* ================= OPEN UNIVERSE (v73, 1.72.0-open1) =================
+   The full multiplayer, as Hayden defined it (2026-12-07
+   01:09 to 01:10 CT): the match modes are MINIGAMES, and
+   the multiplayer itself is an MMO feature, the Open
+   Universe, sixteen galaxies under one sky, opening in
+   SEVEN PHASES. This build ships PHASE 1, honestly
+   scoped: everything one player's client can truly hold
+   is built for real, and everything that needs live
+   networking between players is built as its local,
+   rule-true form and STATED as such, in the manual and
+   here. No simulated presence is ever presented as
+   another player: in Phase 1, no other player is in this
+   universe yet but you.
+
+   THE UNIVERSE: sixteen named galaxies, six systems
+   each, ninety-six systems in all, and a hard cap of
+   320 planets over the whole rollout, the caps written
+   in OPEN_RULES where anyone can read them. Phase 1
+   opens two galaxies; their first three systems each
+   are the STARTER systems, six in all, holding eighteen
+   starter planets. Later phases open more galaxies on
+   the written table, and locked galaxies and systems
+   render locked with their phase named: the shape of
+   the whole universe is visible from the first day.
+   The phase stands on the universe record; later
+   phases will drive it from the server, and every gate
+   in this build reads the record, never a constant.
+
+   THE ROSTER: before playing, the player creates a
+   civilization on the creation screen: a name, a
+   homeworld among the starter planets, and a people
+   shaped through the shipped species generator, the
+   dawn's own author, with the genome shown and the
+   Being Type derived from the body it builds. The
+   spiritual profile derives through the shipped spirit
+   machinery, Purpose and motto included. Three
+   civilizations at most. An empty seat may instead
+   take a COPY of a saved Story civilization: a snapshot
+   at copy time, after which the multiplayer version is
+   separate from the Story original forever, in both
+   directions, and the copy carries its provenance.
+
+   THE RULES OF THE SHARED WORLD, binding in this mode
+   only: the INTELLIGENT CREATOR, the god tools, works
+   only on planets the player's active civilization
+   occupies; anywhere else the hand refuses at the tool
+   door and says why, and the mode's palette surface
+   reads the same gate live. TERRAIN EDIT inside a
+   planet's regions opens only after ECO-LOCK, the
+   stabilization a civilization works on its own world,
+   and then region by region. Story and Freeplay never
+   see these doors: their law is unchanged, no walls.
+
+   THE STORY BENEFIT: an Open civilization may draw a
+   benefit link from one saved Story civilization. The
+   link reads the Story record as it stands, its worlds,
+   its discoveries, and its spiritual power, and yields
+   named terms, a trade income and a discovery factor,
+   which land in the Open civilization's own accounts.
+   The flow is one-directional and never writes into
+   the Story save. The link refreshes on the named
+   cadence of three seasons, a season counted in the
+   living universe's settlements, against the Story
+   record as it then stands.
+
+   THE MINIGAMES: the Cellular Arena (cell designs head
+   to head through the shipped test tank), the Test Tank
+   Trials (creature designs through the shipped trial
+   enclosure), and Cosmic Clash (ship designs through
+   the shipped battle machinery, fought whole over an
+   arena world and cleaned up after). In Phase 1 they
+   are played locally, against generated opponents or
+   designs imported across the player's own table. Live
+   matchmaking rides a later phase.
+
+   THE PROFILE: the player's public profile showcases
+   the Saved Player Assets, every kind the Bank keeps,
+   with share links where an asset has been uploaded
+   through the shipped Creations machinery. Only
+   Story-mode assets may be imported into the
+   multiplayer surfaces; the import door checks the
+   asset's origin and refuses Freeplay work by name.
+
+   LAZY LAW, as everywhere since v63: a player who
+   never enters the Open Universe plays a game that
+   settles, renders, and saves exactly as it always
+   has. Every hook this build lays into shipped code
+   is a typeof-guarded one-liner that reads neutral
+   while the mode stands closed. */
+const OPEN_KEY = "hwgame_open_v1";
+const OPEN_RULES = {
+  // The universe's shape: sixteen galaxies, six systems
+  // in each, and the caps the whole rollout may never
+  // pass. The phase table is cumulative: phase N opens
+  // this many galaxies in all.
+  galaxies: 16, systemsPerGalaxy: 6,
+  capSystems: 96, capPlanets: 320,
+  phaseGalaxies: [2, 4, 7, 10, 12, 14, 16],
+  // Phase 1's settled ground: the first three systems
+  // of each open galaxy are starter systems.
+  starterSystemsPerGalaxy: 3,
+  // The roster: three seats, no more, enforced at the
+  // creation and copy doors alike.
+  maxCivs: 3,
+  // Creation: how many generator rolls a stated Being
+  // Type preference may spend before the generator's
+  // own word stands.
+  typePrefRolls: 12,
+  // The Story benefit: the saved record's power, read
+  // as worlds and findings at these weights over its
+  // derived spiritual power, and the terms the power
+  // buys, refreshed every this many seasons.
+  powerPerWorld: 12, powerPerFinding: 3,
+  benefitTradePerPower: 0.5, benefitDiscoveryPerPower: 0.002,
+  benefitDiscoveryCap: 0.25, benefitRefreshSeasons: 3
+};
+const OPEN_GALAXY_NAMES = [
+  "Vesper Reach", "The Hollow Crown", "Aurel Expanse", "Sable Drift",
+  "Cinder Verge", "The Pale Choir", "Ondo Basin", "Threnody Deep",
+  "Glass Meridian", "Umbral Garden", "The Ninth Lantern", "Corvid Expanse",
+  "Selene Marches", "The Quiet Anvil", "Rune Shoals", "First Silence"
+];
+const OPEN_PLANET_HUES = ["#7fb069", "#5b8e7d", "#bc4b51", "#8a8b6c", "#6a8eae", "#c08552", "#7d6b91", "#4f772d"];
+const OPEN_MINIGAMES = [
+  { id: "cell-arena", name: "Cellular Arena",
+    blurb: "Cell designs, head to head: your banked lineage against a generated rival, judged by the shipped test tank's own scores." },
+  { id: "test-tank", name: "Test Tank Trials",
+    blurb: "Creature designs in the trial enclosure: your active civilization's genome runs the shipped trial against a generated rival kind." },
+  { id: "cosmic-clash", name: "Cosmic Clash",
+    blurb: "Ship designs at war: two staged banners fight a real battle under the shipped battle machinery over an arena world." }
+];
+function openMinigameDef(id) { return OPEN_MINIGAMES.find(m => m.id === id) || null; }
+
+/* ----- The universe's geography: generated once from
+   its seed, the same on every device, because a shared
+   universe cannot have a different shape per player.
+   The record the player changes (occupancy, eco-lock,
+   the roster, the links) lives in the store below;
+   geography itself is never stored, only derived. ----- */
+let openUniverseCache = null;
+function openGalaxyPhase(gi) {
+  for (let p = 0; p < OPEN_RULES.phaseGalaxies.length; p++)
+    if (gi < OPEN_RULES.phaseGalaxies[p]) return p + 1;
+  return OPEN_RULES.phaseGalaxies.length;
+}
+function buildOpenUniverse() {
+  const rng = drakeSeededRng("open-universe:v1");
+  const galaxies = [];
+  let planetTotal = 0;
+  for (let gi = 0; gi < OPEN_RULES.galaxies; gi++) {
+    const gname = OPEN_GALAXY_NAMES[gi];
+    const stem = gname.replace(/^The /, "").split(" ")[0];
+    const systems = [];
+    for (let si = 0; si < OPEN_RULES.systemsPerGalaxy; si++) {
+      const sname = stem + " " + ["I", "II", "III", "IV", "V", "VI"][si];
+      const starter = gi < OPEN_RULES.phaseGalaxies[0] && si < OPEN_RULES.starterSystemsPerGalaxy;
+      // Three planets stand in every system before any
+      // system is granted a fourth, so the cap is met
+      // exactly and no system stands empty.
+      const planets = [];
+      const n = starter ? 3 : 3;
+      for (let pi = 0; pi < n; pi++) {
+        planets.push({ id: "ou-p" + (planetTotal + 1), name: sname + " " + ["b", "c", "d", "e"][pi],
+          hue: OPEN_PLANET_HUES[Math.floor(rng() * OPEN_PLANET_HUES.length)],
+          water: Math.round(rng() * 100) / 100, ice: Math.round(rng() * 60) / 100,
+          atmosphere: Math.round(rng() * 100) / 100, heat: Math.round(rng() * 100) / 100 });
+        planetTotal++;
+      }
+      systems.push({ id: "ou-s" + (gi * OPEN_RULES.systemsPerGalaxy + si + 1),
+        name: sname, galaxyId: "ou-g" + (gi + 1), starter, planets });
+    }
+    galaxies.push({ id: "ou-g" + (gi + 1), name: gname, phase: openGalaxyPhase(gi), systems });
+  }
+  // The fourth planets, dealt by the same stream until
+  // the cap stands exactly met.
+  const allSystems = [];
+  for (const g of galaxies) for (const s of g.systems) allSystems.push(s);
+  let si2 = 0;
+  const dealFourth = s => {
+    s.planets.push({ id: "ou-p" + (planetTotal + 1), name: s.name + " e",
+      hue: OPEN_PLANET_HUES[Math.floor(rng() * OPEN_PLANET_HUES.length)],
+      water: Math.round(rng() * 100) / 100, ice: Math.round(rng() * 60) / 100,
+      atmosphere: Math.round(rng() * 100) / 100, heat: Math.round(rng() * 100) / 100 });
+    planetTotal++;
+  };
+  while (planetTotal < OPEN_RULES.capPlanets && si2 < allSystems.length * 4) {
+    const s = allSystems[Math.floor(rng() * allSystems.length)];
+    if (!s.starter && s.planets.length < 4) dealFourth(s);
+    si2++;
+  }
+  for (const s of allSystems) {
+    if (planetTotal >= OPEN_RULES.capPlanets) break;
+    if (!s.starter && s.planets.length < 4) dealFourth(s);
+  }
+  return { galaxies, systems: allSystems,
+    planetCount: planetTotal, systemCount: allSystems.length };
+}
+function openUniverse() {
+  if (!openUniverseCache) openUniverseCache = buildOpenUniverse();
+  return openUniverseCache;
+}
+function openGalaxyById(id) { return openUniverse().galaxies.find(g => g.id === id) || null; }
+function openSystemById(id) { return openUniverse().systems.find(s => s.id === id) || null; }
+function openPlanetById(id) {
+  for (const s of openUniverse().systems) {
+    const p = s.planets.find(x => x.id === id);
+    if (p) return { planet: p, system: s, galaxy: openGalaxyById(s.galaxyId) };
+  }
+  return null;
+}
+function openStarterSystems() { return openUniverse().systems.filter(s => s.starter); }
+function openStarterPlanets() {
+  const out = [];
+  for (const s of openStarterSystems()) for (const p of s.planets) out.push({ planet: p, system: s });
+  return out;
+}
+function openGalaxyOpen(gi) { return openGalaxyPhase(gi) <= ensureOpen().phase; }
+function openUniverseStats() {
+  const U = openUniverse();
+  const S = ensureOpen();
+  let openSystems = 0;
+  for (const g of U.galaxies) if (g.phase <= S.phase) openSystems += g.systems.length;
+  return { galaxies: U.galaxies.length, systems: U.systemCount, planets: U.planetCount,
+    capSystems: OPEN_RULES.capSystems, capPlanets: OPEN_RULES.capPlanets,
+    phase: S.phase, phases: OPEN_RULES.phaseGalaxies.length,
+    openGalaxies: OPEN_RULES.phaseGalaxies[S.phase - 1], openSystems,
+    starterSystems: openStarterSystems().length, starterPlanets: openStarterPlanets().length };
+}
+
+/* ----- The store: the player's standing in the
+   shared universe. Geography is derived; this is
+   everything the player has done in it. ----- */
+let openStore = null;
+let openActive = false;
+function freshOpenStore() {
+  return { entered: false, phase: 1, season: 0, seasonTick: 0, seq: 0,
+    civs: [], activeCivId: null, occupancy: {}, eco: {}, ecoArm: null,
+    liveMap: {}, links: {}, imports: [], showcase: [], minigames: [] };
+}
+function ensureOpen() {
+  if (openStore) return openStore;
+  openStore = freshOpenStore();
+  try {
+    const raw = localStorage.getItem(OPEN_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && typeof p === "object" && Array.isArray(p.civs)) {
+        const f = freshOpenStore();
+        for (const k of Object.keys(f)) if (p[k] !== undefined) f[k] = p[k];
+        openStore = f;
+      }
+    }
+  } catch (e) {}
+  return openStore;
+}
+function persistOpen() {
+  if (!openStore) return;
+  try { localStorage.setItem(OPEN_KEY, JSON.stringify(openStore)); } catch (e) {}
+}
+function resetOpenForTest() { openStore = freshOpenStore(); openActive = false; persistOpen(); }
+function openStoreOf() { return ensureOpen(); }
+function openModeActive() { return !!openActive; }
+
+/* ----- Entering and leaving the mode ----- */
+function enterOpenUniverse() {
+  const S = ensureOpen();
+  S.entered = true; persistOpen();
+  openActive = true;
+  soundEvent("open:enter");
+  openPanelEl();
+  renderOpenPanel();
+  showToast("The Open Universe. Phase " + S.phase + " stands open: " +
+    OPEN_RULES.phaseGalaxies[S.phase - 1] + " of " + OPEN_RULES.galaxies + " galaxies.");
+  return { ok: true, phase: S.phase };
+}
+function exitOpenUniverse() {
+  openActive = false;
+  const p = document.getElementById("openPanel");
+  if (p) p.classList.remove("open");
+  if (typeof showMenuInstant === "function") showMenuInstant();
+  return { ok: true };
+}
+function openPanelEl() {
+  const p = document.getElementById("openPanel");
+  if (p) p.classList.add("open");
+  return p;
+}
+/* The phase door: the record's own field, which the
+   later server phases will drive. Every gate in this
+   build reads it through here. */
+function openSetPhase(n) {
+  const S = ensureOpen();
+  const v = Math.max(1, Math.min(OPEN_RULES.phaseGalaxies.length, Math.round(n) || 1));
+  S.phase = v; persistOpen();
+  return { ok: true, phase: v, openGalaxies: OPEN_RULES.phaseGalaxies[v - 1] };
+}
+
+
+/* ----- The roster: creation, copy, and the seats ----- */
+function openCivById(id) { return ensureOpen().civs.find(c => c.id === id) || null; }
+function openActiveCiv() {
+  const S = ensureOpen();
+  return S.civs.find(c => c.id === S.activeCivId) || S.civs[0] || null;
+}
+function openSetActiveCiv(id) {
+  const S = ensureOpen();
+  if (!S.civs.some(c => c.id === id)) return { ok: false, reason: "No such civilization stands in your Open roster." };
+  S.activeCivId = id; persistOpen(); renderOpenPanel();
+  return { ok: true, civ: openCivById(id) };
+}
+/* The species generator's conditions for a starter
+   world, read off the world's own template. */
+function openConditionsFor(planet) {
+  return { water: planet.water, arid: Math.round((1 - planet.water) * 100) / 100,
+    heat: planet.heat, ice: planet.ice, sol: 0.55 };
+}
+/* Shape a people for a starter world through the
+   shipped generator: the dawn's own author, rolled at
+   successive dawn indexes. A stated Being Type
+   preference spends up to the named rolls looking for
+   a body that derives to it; the generator's word
+   stands when the rolls run out. */
+function openGenerateSpecies(planet, roll, typePref) {
+  const cond = openConditionsFor(planet);
+  const pref = typePref && typePref !== "any" ? typePref : null;
+  const tries = pref ? OPEN_RULES.typePrefRolls : 1;
+  let last = null;
+  for (let i = 0; i < tries; i++) {
+    const cand = authorDawnSpecies(planet.id, (roll || 0) + i, cond);
+    last = cand;
+    if (!pref || cand.gen.beingType === pref) return { authored: cand, rollsUsed: i + 1, matched: true };
+  }
+  return { authored: last, rollsUsed: tries, matched: false };
+}
+/* The spiritual profile for an Open founding, derived
+   through the shipped spirit machinery on a staged
+   record: the same axes, the same Purpose and motto
+   generators. The staged record carries the species
+   and its format; the starter world's weather speaks
+   through the species the generator built for it. */
+function openDeriveSpirit(civLike) {
+  const ratios = deriveSpiritRatios(civLike);
+  const purpose = spiritPurposeFor(ratios);
+  civLike.spirit = { ratios };
+  const motto = spiritMottoFor(civLike, purpose);
+  return { ratios, purpose: purpose.text, purposeWord: purpose.word, motto };
+}
+function openCreateCiv(opts) {
+  opts = opts || {};
+  const S = ensureOpen();
+  if (S.civs.length >= OPEN_RULES.maxCivs)
+    return { ok: false, reason: "All " + OPEN_RULES.maxCivs + " seats of your Open roster stand filled: a player holds three civilizations in the shared universe, and no more." };
+  const name = String(opts.name == null ? "" : opts.name).trim().slice(0, 60);
+  if (!name) return { ok: false, reason: "A civilization needs a name before it can stand in the shared universe." };
+  const found = openPlanetById(opts.homePlanetId);
+  if (!found) return { ok: false, reason: "No such world stands in the Open Universe." };
+  if (!found.system.starter)
+    return { ok: false, reason: found.planet.name + " is not a starter world: Phase 1 foundings rise on the eighteen starter planets only." };
+  if (S.occupancy[found.planet.id])
+    return { ok: false, reason: found.planet.name + " is already the homeworld of " + (openCivById(S.occupancy[found.planet.id]) || {}).name + ": one civilization to a homeworld in the shared universe." };
+  const shaped = openGenerateSpecies(found.planet, opts.roll || 0, opts.typePref || "any");
+  const gen = shaped.authored.gen, legacy = shaped.authored.legacy;
+  const id = "ouciv" + (++S.seq);
+  const civLike = { id, seed: "open:" + id, homePlanetId: null,
+    beingType: gen.beingType,
+    genomeRef: { hue: isFinite(gen.hue) ? gen.hue : 40, size: legacy.stature || 1, diet: "plants" } };
+  const spirit = openDeriveSpirit(civLike);
+  const civ = { id, name, copiedFrom: null,
+    speciesName: (gen.genus || "") + " " + (gen.epithet || ""), beingType: gen.beingType,
+    genome: JSON.parse(JSON.stringify(gen)), genomeText: genCanonical(gen),
+    homePlanetId: found.planet.id, systemId: found.system.id, galaxyId: found.system.galaxyId,
+    spirit, treasury: 0, createdSeason: S.season, rollsUsed: shaped.rollsUsed };
+  S.civs.push(civ);
+  S.occupancy[civ.homePlanetId] = id;
+  if (!S.activeCivId) S.activeCivId = id;
+  life.openCivsCreated++;
+  if (S.civs.length === OPEN_RULES.maxCivs) life.openThirdSlot++;
+  persistOpen();
+  soundEvent("open:civ");
+  if (typeof syncProgress === "function") syncProgress();
+  renderOpenPanel();
+  return { ok: true, civ };
+}
+/* The saved Story civilizations a copy or a link may
+   draw from: the Bank's civ records whose origin is a
+   Story save. Freeplay records never stand here. */
+function openStoryCivAssets() {
+  return assetBank.filter(a => a.kind === "civ" && a.origin && a.origin.mode === "story");
+}
+/* Copy a saved Story civ into an empty seat. The
+   snapshot is a deep clone of the saved record at
+   copy time; the Open record is built from the clone
+   and shares nothing with the Bank's record, so
+   nothing either version does can ever reach the
+   other. The provenance rides on the copy forever. */
+function openCopyCiv(assetId, homePlanetId) {
+  const S = ensureOpen();
+  if (S.civs.length >= OPEN_RULES.maxCivs)
+    return { ok: false, reason: "All " + OPEN_RULES.maxCivs + " seats of your Open roster stand filled: a player holds three civilizations in the shared universe, and no more." };
+  const asset = assetBank.find(a => a.id === assetId);
+  if (!asset) return { ok: false, reason: "No such asset stands in the Bank." };
+  if (asset.kind !== "civ") return { ok: false, reason: "\"" + asset.name + "\" is not a civilization: only a saved civilization can be copied into a seat." };
+  if (!asset.origin || asset.origin.mode !== "story")
+    return { ok: false, reason: "\"" + asset.name + "\" was saved from Freeplay: a seat in the shared universe is filled by creation, or by a copy of a saved Story civilization." };
+  const found = openPlanetById(homePlanetId);
+  if (!found) return { ok: false, reason: "No such world stands in the Open Universe." };
+  if (!found.system.starter)
+    return { ok: false, reason: found.planet.name + " is not a starter world: Phase 1 foundings rise on the eighteen starter planets only." };
+  if (S.occupancy[found.planet.id])
+    return { ok: false, reason: found.planet.name + " is already the homeworld of " + (openCivById(S.occupancy[found.planet.id]) || {}).name + ": one civilization to a homeworld in the shared universe." };
+  const snapshot = JSON.parse(JSON.stringify(asset));
+  const p = snapshot.payload || {};
+  const id = "ouciv" + (++S.seq);
+  const civLike = { id, seed: "open-copy:" + asset.id, homePlanetId: null, beingType: null, genomeRef: null };
+  const spirit = openDeriveSpirit(civLike);
+  const civ = { id, name: p.name || snapshot.name || "Unnamed", copiedFrom: { assetId: asset.id,
+      saveName: asset.origin.saveName || "Story", civName: p.name || snapshot.name || "" },
+    speciesName: p.name || snapshot.name || "Unnamed", beingType: null,
+    genome: null, genomeText: null,
+    storySnapshot: { stage: p.stage != null ? p.stage : null, stageName: p.stageName || "",
+      orderWord: p.orderWord || "", worlds: (p.worlds || []).map(w => w.name),
+      findings: (p.findings || []).length, techScore: p.techScore || 0 },
+    homePlanetId: found.planet.id, systemId: found.system.id, galaxyId: found.system.galaxyId,
+    spirit, treasury: 0, createdSeason: S.season, rollsUsed: 0 };
+  S.civs.push(civ);
+  S.occupancy[civ.homePlanetId] = id;
+  if (!S.activeCivId) S.activeCivId = id;
+  life.openCivsCopied++;
+  if (S.civs.length === OPEN_RULES.maxCivs) life.openThirdSlot++;
+  persistOpen();
+  soundEvent("open:copy");
+  if (typeof syncProgress === "function") syncProgress();
+  renderOpenPanel();
+  return { ok: true, civ };
+}
+function openProvenanceLine(civ) {
+  if (!civ || !civ.copiedFrom) return "";
+  return "Copied from Story: " + civ.copiedFrom.civName + ", as saved in " + civ.copiedFrom.saveName +
+    ". The two are separate from the moment of the copy, forever.";
+}
+
+/* ----- Standing on a world: the Open homeworld takes
+   a live record in the player's own system, so the
+   player truly stands on it, tools and all, under the
+   shared world's rules. The live record is created
+   once and remembered; its nature is the template's. ----- */
+function openLiveIdFor(openPlanetId) { return ensureOpen().liveMap[openPlanetId] || null; }
+function openPlanetForLive(liveId) {
+  const S = ensureOpen();
+  for (const pid of Object.keys(S.liveMap)) if (S.liveMap[pid] === liveId) return openPlanetById(pid);
+  return null;
+}
+function openStandOnWorld(openPlanetId) {
+  const S = ensureOpen();
+  const civ = openActiveCiv();
+  if (!civ) return { ok: false, reason: "No civilization of yours stands in the Open Universe yet: create one before you can stand on its world." };
+  if (S.occupancy[openPlanetId] !== civ.id)
+    return { ok: false, reason: "Your active civilization, " + civ.name + ", does not occupy that world: a player stands only where their own people stand." };
+  const found = openPlanetById(openPlanetId);
+  let liveId = S.liveMap[openPlanetId];
+  let rec = liveId ? findWorld(liveId) : null;
+  if (!rec) {
+    rec = createPlanet();
+    if (!rec) return { ok: false, reason: "Your own system is full: a homeworld needs a sky to stand under, and this one has no room. Remove a world and return." };
+    rec.name = found.planet.name; rec.hue = found.planet.hue; rec.baseHue = found.planet.hue;
+    rec.water = found.planet.water; rec.ice = found.planet.ice;
+    rec.atmosphere = found.planet.atmosphere; rec.heat = found.planet.heat;
+    S.liveMap[openPlanetId] = rec.id; liveId = rec.id;
+    persistPlanets(); persistOpen();
+  }
+  selectPlanet(liveId);
+  setMacroPlanet(liveId);
+  const p = document.getElementById("openPanel");
+  if (p) p.classList.remove("open");
+  if (typeof switchView === "function") switchView("planetary", true);
+  showToast(civ.name + " stands on " + found.planet.name + ". The shared world's rules bind here: the Creator works on your own worlds, and terrain answers after eco-lock.");
+  return { ok: true, liveId, planet: found.planet };
+}
+
+/* ----- The gates of the shared world ----- */
+/* The Creator gate: in Open mode, the god tools work
+   only on a world the active civilization occupies.
+   Outside the mode the gate does not exist. */
+function openCreatorGate(livePlanetId) {
+  if (!openActive) return { ok: true };
+  const S = ensureOpen();
+  const civ = openActiveCiv();
+  if (!civ) return { ok: false, reason: "No civilization of yours stands in the Open Universe yet: create one on the Open Universe screen before the Intelligent Creator can work here." };
+  const found = livePlanetId ? openPlanetForLive(livePlanetId) : null;
+  if (!found) return { ok: false, reason: "The Intelligent Creator works only on worlds your civilization occupies in the Open Universe. This world is not one of " + civ.name + "'s." };
+  if (S.occupancy[found.planet.id] !== civ.id)
+    return { ok: false, reason: "The Intelligent Creator works only on worlds your civilization occupies: " + found.planet.name + " is not held by " + civ.name + "." };
+  return { ok: true, planet: found.planet, civ };
+}
+/* Eco-lock: the stabilization of a world by the
+   civilization that holds it. The Open record carries
+   it; a live record standing for the world that bears
+   the shipped ecosphere lock reads as locked too. */
+function openEcoLocked(openPlanetId) {
+  const S = ensureOpen();
+  if (S.eco[openPlanetId]) return true;
+  const liveId = S.liveMap[openPlanetId];
+  const rec = liveId ? findWorld(liveId) : null;
+  return !!(rec && rec.ecosphereLocked);
+}
+/* The two-step act, as the shipped lock taught: the
+   first call arms, the second locks. There is no
+   unlock in the shared universe either. */
+function openEcoLockWorld(openPlanetId) {
+  const S = ensureOpen();
+  const civ = openActiveCiv();
+  if (!civ) return { ok: false, reason: "No civilization of yours stands in the Open Universe yet." };
+  if (S.occupancy[openPlanetId] !== civ.id)
+    return { ok: false, reason: civ.name + " does not occupy that world: only the holding civilization can stabilize its own ground." };
+  if (openEcoLocked(openPlanetId)) return { ok: true, locked: true, already: true };
+  if (S.ecoArm !== openPlanetId) {
+    S.ecoArm = openPlanetId; persistOpen(); renderOpenPanel();
+    return { ok: false, armed: true, reason: "Armed: eco-lock is permanent in the shared universe. Work it again to lock the world." };
+  }
+  S.ecoArm = null; S.eco[openPlanetId] = true; persistOpen();
+  soundEvent("open:eco");
+  renderOpenPanel();
+  const found = openPlanetById(openPlanetId);
+  showToast((found ? found.planet.name : "The world") + " is eco-locked: its regions now answer " + civ.name + "'s terrain tools, region by region.");
+  return { ok: true, locked: true };
+}
+/* A completed terraforming project on a world that
+   stands for an Open planet is a stabilization too:
+   the shipped machinery's completion hook notes it
+   here, and the Open record carries the lock. */
+function openOnTerraformComplete(planet) {
+  if (!planet) return;
+  const found = openPlanetForLive(planet.id);
+  if (!found) return;
+  const S = ensureOpen();
+  if (!S.eco[found.planet.id]) { S.eco[found.planet.id] = true; persistOpen(); }
+}
+/* The terrain gate: occupancy first, then eco-lock,
+   and the answer is scoped to the one region the
+   player stands in. */
+function openTerrainGate(livePlanetId, regionIdx, countAct) {
+  if (!openActive) return { ok: true };
+  const g = openCreatorGate(livePlanetId);
+  if (!g.ok) return g;
+  if (!openEcoLocked(g.planet.id))
+    return { ok: false, reason: "Terrain answers only after eco-lock in the Open Universe: " + g.planet.name +
+      " has not been eco-locked by " + g.civ.name + ". Eco-lock it from the Open Universe screen, and its regions open to your hand." };
+  if (countAct) { life.openEcoEdits++; if (typeof syncProgress === "function") syncProgress(); }
+  return { ok: true, planet: g.planet, civ: g.civ, region: regionIdx | 0 };
+}
+/* The one door the canvas consults: which gate binds
+   this press, on the world under the player's hand. */
+const OPEN_TERRAIN_TOOLS = ["dig", "raiseland", "lowerland", "uproot"];
+function openToolGateHere(v) {
+  let liveId = null;
+  if (v === "planetary") liveId = selectedPlanetId;
+  else if (v === "solar" || v === "galaxy") liveId = null;
+  else liveId = currentStackPlanetId;
+  if (v === "macro" && OPEN_TERRAIN_TOOLS.includes(activeTool(v)))
+    return openTerrainGate(liveId, currentRegionIdx, true);
+  return openCreatorGate(liveId);
+}
+/* The palette's reading of the same gates, live: the
+   Open surface prints this beside every world it
+   lists, and it changes the moment occupancy or
+   eco-lock changes, because it is computed at render. */
+function openPaletteState(livePlanetId) {
+  if (!openActive) return { inMode: false };
+  const creator = openCreatorGate(livePlanetId);
+  const terrain = openTerrainGate(livePlanetId, currentRegionIdx);
+  return { inMode: true, creator, terrain };
+}
+
+
+/* ----- The Story benefit ----- */
+/* A saved Story civilization's power, read off its
+   record as it stands: the worlds it holds, the
+   findings it catalogued, and its spiritual power,
+   derived through the shipped spirit machinery from
+   the record's own seed. */
+function openStoryPower(asset) {
+  const p = (asset && asset.payload) || {};
+  const worlds = (p.worlds || []).length;
+  const findings = (p.findings || []).length;
+  const staged = { id: asset ? asset.id : "none", seed: "open-story:" + (asset ? asset.id : "none"),
+    homePlanetId: null, beingType: null, genomeRef: null };
+  const ratios = deriveSpiritRatios(staged);
+  let coherence = 0;
+  for (const ax of SPIRIT_AXES) coherence += Math.abs((ratios[ax.id] || 0.5) - 0.5) * 2;
+  coherence /= SPIRIT_AXES.length;
+  const spirit = Math.round(SPIRIT_RULES.powerBase + coherence * SPIRIT_RULES.powerCoherence);
+  const power = worlds * OPEN_RULES.powerPerWorld + findings * OPEN_RULES.powerPerFinding + spirit;
+  return { worlds, findings, spirit, power };
+}
+function openBenefitTermsFor(power) {
+  return { tradeTerm: Math.round(power * OPEN_RULES.benefitTradePerPower),
+    discoveryTerm: Math.round(Math.min(OPEN_RULES.benefitDiscoveryCap,
+      power * OPEN_RULES.benefitDiscoveryPerPower) * 1000) / 1000 };
+}
+/* Draw the link: one Open civilization, one saved
+   Story civilization. The terms are snapshotted from
+   the Story record at link time and refreshed on the
+   season cadence; the flow never writes back. */
+function openLinkBenefit(openCivId, assetId) {
+  const S = ensureOpen();
+  const civ = openCivById(openCivId);
+  if (!civ) return { ok: false, reason: "No such civilization stands in your Open roster." };
+  const asset = assetBank.find(a => a.id === assetId);
+  if (!asset) return { ok: false, reason: "No such asset stands in the Bank." };
+  if (asset.kind !== "civ" || !asset.origin || asset.origin.mode !== "story")
+    return { ok: false, reason: "A benefit link draws only from a saved Story civilization: \"" + asset.name + "\" does not stand in that record." };
+  const reading = openStoryPower(asset);
+  const terms = openBenefitTermsFor(reading.power);
+  S.links[openCivId] = { assetId, assetName: asset.name, power: reading.power,
+    worlds: reading.worlds, findings: reading.findings, spirit: reading.spirit,
+    tradeTerm: terms.tradeTerm, discoveryTerm: terms.discoveryTerm, season: S.season };
+  life.openBenefitLinks++;
+  persistOpen();
+  soundEvent("open:link");
+  if (typeof syncProgress === "function") syncProgress();
+  renderOpenPanel();
+  return { ok: true, link: S.links[openCivId] };
+}
+function openBenefitTerms(openCivId) { return ensureOpen().links[openCivId] || null; }
+/* The refresh: every standing link re-read against
+   the Story record as it now stands. A save that has
+   grown pays more; a save that is gone leaves its
+   last terms standing, marked stale, never silently
+   zeroed. The refresh also pays the season's trade
+   term into each linked civilization's treasury. */
+function openRefreshBenefits() {
+  const S = ensureOpen();
+  for (const civId of Object.keys(S.links)) {
+    const link = S.links[civId];
+    const asset = assetBank.find(a => a.id === link.assetId);
+    if (!asset) { link.stale = true; continue; }
+    const reading = openStoryPower(asset);
+    const terms = openBenefitTermsFor(reading.power);
+    link.power = reading.power; link.worlds = reading.worlds;
+    link.findings = reading.findings; link.spirit = reading.spirit;
+    link.tradeTerm = terms.tradeTerm; link.discoveryTerm = terms.discoveryTerm;
+    link.season = S.season; link.stale = false;
+    const civ = openCivById(civId);
+    if (civ) civ.treasury = Math.round(((civ.treasury || 0) + terms.tradeTerm) * 100) / 100;
+  }
+  persistOpen();
+  return S.links;
+}
+/* The season step, laid into the settlement cadence
+   by a guarded one-liner: seasons count the living
+   universe's settlements, and every third season the
+   links refresh. With nothing entered and nothing
+   linked, the step is a counter and nothing more. */
+function stepOpenUniverse(civ) {
+  const S = ensureOpen();
+  S.seasonTick++;
+  if (S.seasonTick >= OPEN_RULES.benefitRefreshSeasons) {
+    S.seasonTick = 0; S.season++;
+    if (Object.keys(S.links).length) openRefreshBenefits();
+    persistOpen();
+  }
+}
+
+/* ----- The import door and the public profile ----- */
+/* Only Story-mode assets cross into the multiplayer
+   surfaces. The door reads the asset's origin stamp,
+   the same stamp the Bank has always kept. */
+function openImportAsset(assetId) {
+  const S = ensureOpen();
+  const a = assetBank.find(x => x.id === assetId);
+  if (!a) return { ok: false, reason: "No such asset in the Bank." };
+  if (!a.origin || a.origin.mode !== "story")
+    return { ok: false, reason: "Only Story-mode assets may be imported into the Open Universe: \"" + a.name +
+      "\" was saved from Freeplay, and the shared world's record of what was honestly raised stays clean." };
+  if (!S.imports.includes(a.id)) { S.imports.push(a.id); persistOpen(); }
+  renderOpenPanel();
+  return { ok: true, asset: a };
+}
+function openIsImported(assetId) { return ensureOpen().imports.includes(assetId); }
+/* An asset's share link, through the shipped
+   Creations machinery: the uploaded creation whose
+   kind and name match the Bank record. An asset that
+   has not been uploaded carries no link yet, and the
+   profile says so rather than inventing one. */
+function openShareUrlFor(a) {
+  const items = (typeof creationsState !== "undefined" && creationsState && creationsState.items) || [];
+  const c = items.find(i => i.kind === a.kind && i.name === a.name && i.id);
+  return c ? shareUrlForCreation(c.id) : null;
+}
+function openToggleShowcase(assetId) {
+  const S = ensureOpen();
+  const a = assetBank.find(x => x.id === assetId);
+  if (!a) return { ok: false, reason: "No such asset in the Bank." };
+  const i = S.showcase.indexOf(assetId);
+  if (i >= 0) S.showcase.splice(i, 1); else S.showcase.push(assetId);
+  persistOpen(); renderOpenPanel();
+  return { ok: true, showcased: i < 0 };
+}
+/* The public profile, as data: the player's profile
+   link, and every Bank asset with its kind, its
+   origin line, whether it stands in the showcase,
+   whether the multiplayer door has admitted it, and
+   its share link where one exists. */
+function openProfileShowcase() {
+  const S = ensureOpen();
+  const uid = (typeof myUserId === "function") ? myUserId() : null;
+  return { profileUrl: uid ? shareUrlForProfile(uid) : null,
+    rows: assetBank.map(a => ({ assetId: a.id, kind: a.kind, name: a.name,
+      origin: assetOriginLine(a), originMode: a.origin ? a.origin.mode : "freeplay",
+      showcased: S.showcase.includes(a.id), imported: S.imports.includes(a.id),
+      shareUrl: openShareUrlFor(a) })) };
+}
+
+/* ----- The minigames: local, rule-true, and honest
+   about the networking that is not there yet ----- */
+function openEnterMinigame(id) {
+  const def = openMinigameDef(id);
+  if (!def) return { ok: false, reason: "No such minigame stands at the Open Universe's doors." };
+  life.openMinigames++;
+  soundEvent("open:minigame");
+  if (typeof syncProgress === "function") syncProgress();
+  return { ok: true, game: def };
+}
+function openRecordMinigame(mode, result, detail) {
+  const S = ensureOpen();
+  S.minigames.push({ mode, result, detail: detail || "", season: S.season });
+  while (S.minigames.length > 24) S.minigames.shift();
+  persistOpen();
+  renderOpenPanel();
+  return S.minigames[S.minigames.length - 1];
+}
+/* A generated rival cell design, seeded per match:
+   a handful of organelles placed by the stream. */
+function openGenerateCellDesign(seedKey) {
+  const rng = genAlea("open-arena:" + seedKey);
+  const parts = [];
+  const n = 5 + Math.floor(rng() * 4);
+  for (let i = 0; i < n; i++) {
+    const def = ORGANELLES[Math.floor(rng() * ORGANELLES.length)];
+    parts.push({ id: def.id, ang: Math.round(rng() * 628) / 100, rad: Math.round((0.15 + rng() * 0.8) * 100) / 100 });
+  }
+  return { name: "Rival lineage " + (1 + Math.floor(rng() * 90)), parts };
+}
+function openCellPartsOf(payload) {
+  const p = payload || {};
+  if (Array.isArray(p.parts) && p.parts.length) return p.parts;
+  return (p.placements || []).map(pl => ({ id: pl.part || pl.id,
+    ang: pl.angle != null ? pl.angle : (pl.ang || 0), rad: pl.radius != null ? pl.radius : (pl.rad || 0.5) }));
+}
+/* The Cellular Arena: your design against a generated
+   rival, both read by the shipped test tank. */
+function openPlayCellArena(assetId) {
+  const entered = openEnterMinigame("cell-arena");
+  if (!entered.ok) return entered;
+  let mine, myName;
+  if (assetId) {
+    const a = assetBank.find(x => x.id === assetId);
+    if (!a || a.kind !== "cell") return { ok: false, reason: "The Arena takes a banked cell design: no such design stands in the Bank." };
+    mine = openCellPartsOf(a.payload); myName = a.name;
+  } else {
+    mine = openGenerateCellDesign("house:" + ensureOpen().season).parts; myName = "House lineage";
+  }
+  if (!mine.length) return { ok: false, reason: "That design carries no placed organelles: the tank has nothing to judge." };
+  const S = ensureOpen();
+  const rival = openGenerateCellDesign("rival:" + S.season + ":" + S.minigames.length);
+  const myRes = testCellBuild(mine);
+  const rvRes = testCellBuild(rival.parts);
+  const won = myRes.composite > rvRes.composite;
+  const drawn = myRes.composite === rvRes.composite;
+  const rec = openRecordMinigame("cell-arena", drawn ? "drawn" : (won ? "won" : "lost"),
+    myName + " " + myRes.composite + " to " + rival.name + " " + rvRes.composite + " in the tank.");
+  return { ok: true, won, drawn, result: rec.result, mine: myRes, rival: rvRes, rivalName: rival.name, record: rec };
+}
+/* The Test Tank Trials: your genome against a
+   generated rival kind, both run through the shipped
+   trial enclosure, the bench restored after. */
+function openPlayTestTank(genome) {
+  const entered = openEnterMinigame("test-tank");
+  if (!entered.ok) return entered;
+  const civ = openActiveCiv();
+  const g = genome || (civ && civ.genome);
+  if (!g) return { ok: false, reason: "The Trials take a genome: enter with a created civilization, whose people are its entry, or pass a banked creature's genome." };
+  const S = ensureOpen();
+  const rival = authorDawnSpecies("ou-trials", S.minigames.length + 1,
+    { water: 0.5, arid: 0.5, heat: 0.5, ice: 0.2, sol: 0.55 });
+  const savedGen = creatureBench.gen, savedResult = creatureBench.result;
+  creatureBench.gen = normalizeGen2(JSON.parse(JSON.stringify(g)));
+  const mine = testCreatureDesign();
+  creatureBench.gen = normalizeGen2(JSON.parse(JSON.stringify(rival.gen)));
+  const theirs = testCreatureDesign();
+  creatureBench.gen = savedGen; creatureBench.result = savedResult;
+  const myScore = mine.survival + mine.feeding + mine.movement;
+  const rvScore = theirs.survival + theirs.feeding + theirs.movement;
+  const won = myScore > rvScore, drawn = myScore === rvScore;
+  const rec = openRecordMinigame("test-tank", drawn ? "drawn" : (won ? "won" : "lost"),
+    "Your kind endured " + mine.survival + " of the trial; the rival kind, " + theirs.survival + ".");
+  return { ok: true, won, drawn, result: rec.result, mine, theirs, record: rec };
+}
+/* Cosmic Clash: two staged banners, real designs,
+   a real battle under the shipped machinery over an
+   arena world raised for the match and removed after
+   it. The staged banners are struck from the rolls
+   when the day is decided: the arena keeps nothing. */
+function openPlayCosmicClash() {
+  const entered = openEnterMinigame("cosmic-clash");
+  if (!entered.ok) return entered;
+  const civ = openActiveCiv();
+  if (!civ) return { ok: false, reason: "Cosmic Clash takes a banner: create a civilization in the Open Universe first, and its designs fly for you." };
+  const arena = createPlanet();
+  if (!arena) return { ok: false, reason: "Your own system is full: no sky for an arena world. Remove a world and return." };
+  const S = ensureOpen();
+  const roll = drakeSeededRng("open-clash:" + S.season + ":" + S.minigames.length)();
+  const mkSide = (id, name, homeId, seedWord) => {
+    const ident = { name, bannerColor: "#8a8b6c", traits: [], seed: seedWord };
+    const c = freshCiv(id, homeId, ident, null, 0);
+    c.pop = 5000; c.population = 5000; c.compliance = 70; c.stage = 5;
+    c.workingPct = 50; c.securityPct = 25; c.fortitude = 60; c.warTier = 3;
+    c.designs = generateDesigns(c);
+    if (typeof rollClassDesign === "function") rollClassDesign(c, "warship");
+    return c;
+  };
+  const atk = mkSide("ou-clash-atk", civ.name, "home", "open-clash:" + civ.id);
+  const def = mkSide("ou-clash-def", "Rival of " + civ.name, arena.id, "open-clash:rival:" + S.minigames.length);
+  civs.push(atk, def);
+  let result = null, fleets = null;
+  try {
+    const b = beginBattle("conquest", atk, arena.id, def, roll);
+    if (b) {
+      fleets = { atk: b.atkFleet.length, def: b.defFleet.length };
+      for (let i = 0; i < 1500 && activeBattle() === b; i++) stepBattle(1);
+      result = b.result;
+      if (activeBattle() === b) battle = null;
+    }
+  } finally {
+    for (const c of [atk, def]) {
+      const i = civs.indexOf(c);
+      if (i >= 0) civs.splice(i, 1);
+    }
+    removePlanet(arena.id);
+    persistCivs();
+  }
+  if (result == null) return { ok: false, reason: "The Clash could not be staged: the battle machinery refused the arena." };
+  const won = result === "attacker";
+  const rec = openRecordMinigame("cosmic-clash", won ? "won" : "lost",
+    civ.name + "'s designs " + (won ? "took" : "lost") + " the arena world against the rival banner.");
+  return { ok: true, won, result, fleets, record: rec };
+}
+
+
+/* ----- The palette's reading for an Open planet:
+   occupancy and eco-lock read straight off the
+   record at render, so the surface's word changes
+   the moment the record does. ----- */
+function openPaletteStateForPlanet(openPlanetId) {
+  if (!openActive) return { inMode: false };
+  const S = ensureOpen();
+  const civ = openActiveCiv();
+  const occ = S.occupancy[openPlanetId] || null;
+  const mine = !!(civ && occ === civ.id);
+  const eco = openEcoLocked(openPlanetId);
+  return { inMode: true, occupiedBy: occ, ecoLocked: eco,
+    creator: mine ? { ok: true } : { ok: false, reason: civ
+      ? "The Intelligent Creator works only on worlds " + civ.name + " occupies."
+      : "No civilization of yours stands in the Open Universe yet." },
+    terrain: mine && eco ? { ok: true } : { ok: false, reason: !mine
+      ? "Terrain answers only on worlds your civilization occupies."
+      : "Terrain answers only after eco-lock on this world." } };
+}
+
+/* ----- The Open Universe surface ----- */
+let openUi = { galaxyId: "ou-g1", roll: 0, msg: "", name: "", homeId: "", typePref: "any" };
+const OPEN_TYPE_OPTIONS = [["any", "Any format the generator gives"],
+  ["aquatic", "Aquatic"], ["corporeal", "Corporeal"], ["mammalian", "Mammalian"],
+  ["reptilian", "Reptilian"], ["entomologic", "Entomologic"], ["avian", "Avian"], ["amphibia", "Amphibia"]];
+function openCivCardHTML(civ) {
+  const S = ensureOpen();
+  const found = openPlanetById(civ.homePlanetId);
+  const link = S.links[civ.id];
+  const active = S.activeCivId === civ.id;
+  let h = "<div class='disc-row'><div class='dr-head'><span class='dr-name'>" + escHTML(civ.name) + "</span>" +
+    "<span class='dr-state'>" + (active ? "Active" : "In roster") + " - homeworld " +
+    escHTML(found ? found.planet.name : "?") + ", " + escHTML(found ? found.galaxy.name : "") + "</span></div>";
+  h += "<div class='disc-detail'><div class='stat-grid'>" +
+    statPair("Species", escHTML(civ.speciesName || "")) +
+    statPair("Being Type", civ.beingType ? escHTML(beingTypeName(civ.beingType)) : "Carried from its Story") +
+    statPair("Purpose", escHTML(civ.spirit ? civ.spirit.purpose : "")) +
+    statPair("Motto", escHTML(civ.spirit ? civ.spirit.motto : "")) +
+    statPair("Treasury", String(Math.round(civ.treasury || 0))) +
+    statPair("Founded", "Season " + (civ.createdSeason || 0)) + "</div>";
+  if (civ.genomeText) h += "<div class='ms'>Genome: " + escHTML(civ.genomeText.slice(0, 90)) + "...</div>";
+  if (civ.copiedFrom) h += "<div class='ms'>" + escHTML(openProvenanceLine(civ)) + "</div>";
+  if (civ.storySnapshot) h += "<div class='ms'>As saved: stage " + escHTML(civ.storySnapshot.stageName || "") +
+    ", worlds " + (civ.storySnapshot.worlds || []).map(escHTML).join(", ") +
+    ", findings " + (civ.storySnapshot.findings || 0) + ", tech score " + (civ.storySnapshot.techScore || 0) + ".</div>";
+  if (link) h += "<div class='ms'>Story benefit: linked to " + escHTML(link.assetName) + " (power " + link.power +
+    "): trade income +" + link.tradeTerm + " a season, discovery +" + link.discoveryTerm +
+    (link.stale ? " (the saved record is gone; its last terms stand)" : "") + ".</div>";
+  h += "<div class='cre-controls'>";
+  if (!active) h += "<button type='button' class='feat-btn' data-open-active='" + civ.id + "'>Make active</button>";
+  h += "<button type='button' class='feat-btn' data-open-stand='" + civ.homePlanetId + "'>Stand on homeworld</button>";
+  h += "<button type='button' class='feat-btn' data-open-eco='" + civ.homePlanetId + "'>" +
+    (openEcoLocked(civ.homePlanetId) ? "Eco-locked" : (S.ecoArm === civ.homePlanetId ? "Confirm eco-lock" : "Eco-lock homeworld")) + "</button>";
+  h += "</div></div></div>";
+  return h;
+}
+function renderOpenPanel() {
+  const elx = document.getElementById("openList");
+  if (!elx) return;
+  const S = ensureOpen();
+  const stats = openUniverseStats();
+  const h = [];
+  if (openUi.msg) h.push("<div class='ms'>" + escHTML(openUi.msg) + "</div>");
+  h.push("<div class='ms'>Phase " + stats.phase + " of " + stats.phases + " stands open: " +
+    stats.openGalaxies + " of " + stats.galaxies + " galaxies, " + stats.openSystems + " systems. " +
+    "The whole universe will hold at most " + stats.capSystems + " systems and " + stats.capPlanets +
+    " planets. Season " + S.season + ". In Phase 1 no other player is in this universe yet but you: " +
+    "what needs other players rides a later phase, and says so.</div>");
+  /* The galaxy browser */
+  const gal = openGalaxyById(openUi.galaxyId) || openUniverse().galaxies[0];
+  openUi.galaxyId = gal.id;
+  h.push("<div class='disc-filters'><label>Galaxy <select id='openGalaxySel'>" +
+    openUniverse().galaxies.map(g => "<option value='" + g.id + "'" + (g.id === gal.id ? " selected" : "") + ">" +
+      escHTML(g.name) + (g.phase <= S.phase ? "" : " (Phase " + g.phase + ")") + "</option>").join("") +
+    "</select></label></div>");
+  if (gal.phase > S.phase) {
+    h.push("<div class='ms'>" + escHTML(gal.name) + " opens in Phase " + gal.phase + ". Its systems stand in the record, locked, until then.</div>");
+  } else {
+    for (const sys of gal.systems) {
+      h.push("<div class='cre-kind'>" + escHTML(sys.name) + (sys.starter ? " - starter system" : "") + "</div>");
+      for (const p of sys.planets) {
+        const occ = S.occupancy[p.id];
+        const occCiv = occ ? openCivById(occ) : null;
+        const pal = openPaletteStateForPlanet(p.id);
+        h.push("<div class='disc-row'><div class='dr-head'><span class='dr-name'>" + escHTML(p.name) + "</span>" +
+          "<span class='dr-state'>" + (occCiv ? "Homeworld of " + escHTML(occCiv.name) : "Unoccupied") +
+          (openEcoLocked(p.id) ? " - eco-locked" : "") + "</span></div>" +
+          "<div class='disc-detail'><div class='ms'>Water " + Math.round(p.water * 100) + ", atmosphere " +
+          Math.round(p.atmosphere * 100) + ", heat " + Math.round(p.heat * 100) + ", ice " + Math.round(p.ice * 100) + ".</div>" +
+          (pal.inMode ? "<div class='ms'>Creator: " + (pal.creator.ok ? "open to your hand" : escHTML(pal.creator.reason)) +
+            " Terrain: " + (pal.terrain.ok ? "open, region by region" : escHTML(pal.terrain.reason)) + "</div>" : "") +
+          "</div></div>");
+      }
+    }
+  }
+  /* The roster */
+  h.push("<div class='cre-kind'>Your civilizations (" + S.civs.length + " of " + OPEN_RULES.maxCivs + ")</div>");
+  for (const civ of S.civs) h.push(openCivCardHTML(civ));
+  if (S.civs.length < OPEN_RULES.maxCivs) {
+    const starters = openStarterPlanets().filter(x => !S.occupancy[x.planet.id]);
+    if (!starters.some(x => x.planet.id === openUi.homeId)) openUi.homeId = starters.length ? starters[0].planet.id : "";
+    const homeOpts = starters.map(x => "<option value='" + x.planet.id + "'" +
+      (x.planet.id === openUi.homeId ? " selected" : "") + ">" +
+      escHTML(x.planet.name) + " (" + escHTML(x.system.name) + ")</option>").join("");
+    const typeOpts = OPEN_TYPE_OPTIONS.map(o => "<option value='" + o[0] + "'" +
+      (o[0] === openUi.typePref ? " selected" : "") + ">" + o[1] + "</option>").join("");
+    let preview = "";
+    const chosenHome = starters.find(x => x.planet.id === openUi.homeId) || starters[0];
+    if (chosenHome) {
+      const shaped = openGenerateSpecies(chosenHome.planet, openUi.roll, openUi.typePref);
+      preview = "<div class='ms'>The generator's current word for " + escHTML(chosenHome.planet.name) + ": " +
+        escHTML((shaped.authored.gen.genus || "") + " " + (shaped.authored.gen.epithet || "")) + ", " +
+        escHTML(beingTypeName(shaped.authored.gen.beingType)) +
+        (openUi.typePref !== "any" && !shaped.matched ? " (the preference spent its rolls; the generator's word stands)" : "") +
+        ". Genome: " + escHTML(genCanonical(shaped.authored.gen).slice(0, 90)) + "...</div>";
+    }
+    h.push("<div class='disc-row'><div class='dr-head'><span class='dr-name'>Create a civilization</span></div>" +
+      "<div class='disc-detail'>" +
+      "<div class='disc-filters'><label>Name <input type='text' id='openNameInput' value='" + escHTML(openUi.name) + "'></label>" +
+      "<label>Homeworld <select id='openHomeSel'>" + homeOpts + "</select></label>" +
+      "<label>Being Type <select id='openTypeSel'>" + typeOpts + "</select></label></div>" +
+      preview +
+      "<div class='cre-controls'><button type='button' class='feat-btn' id='openRerollBtn'>Re-roll the people</button>" +
+      "<button type='button' class='feat-btn' id='openCreateBtn'>Create civilization</button></div>" +
+      "</div></div>");
+    const storyAssets = openStoryCivAssets();
+    if (storyAssets.length) {
+      h.push("<div class='disc-row'><div class='dr-head'><span class='dr-name'>Copy a saved Story civilization</span></div>" +
+        "<div class='disc-detail'><div class='ms'>A snapshot at copy time. From that moment the copy is separate from the Story original, forever, in both directions.</div>" +
+        "<div class='disc-filters'><label>Saved Story civ <select id='openCopySel'>" +
+        storyAssets.map(a => "<option value='" + a.id + "'>" + escHTML(a.name) + "</option>").join("") + "</select></label>" +
+        "<label>Homeworld <select id='openCopyHomeSel'>" + homeOpts + "</select></label></div>" +
+        "<div class='cre-controls'><button type='button' class='feat-btn' id='openCopyBtn'>Copy into this seat</button></div>" +
+        "</div></div>");
+    }
+  }
+  /* The benefit doors */
+  const storyAssets = openStoryCivAssets();
+  if (S.civs.length && storyAssets.length) {
+    h.push("<div class='cre-kind'>Story benefit</div>");
+    h.push("<div class='disc-filters'><label>Open civ <select id='openLinkCivSel'>" +
+      S.civs.map(c => "<option value='" + c.id + "'" + (openActiveCiv() && c.id === openActiveCiv().id ? " selected" : "") + ">" +
+        escHTML(c.name) + "</option>").join("") + "</select></label>" +
+      "<label>Saved Story civ <select id='openLinkSel'>" +
+      storyAssets.map(a => "<option value='" + a.id + "'>" + escHTML(a.name) + "</option>").join("") + "</select></label></div>" +
+      "<div class='cre-controls'><button type='button' class='feat-btn' id='openLinkBtn'>Draw the benefit link</button></div>");
+  }
+  /* The minigames */
+  h.push("<div class='cre-kind'>Minigames</div>");
+  for (const m of OPEN_MINIGAMES) {
+    h.push("<div class='disc-row'><div class='dr-head'><span class='dr-name'>" + escHTML(m.name) + "</span></div>" +
+      "<div class='disc-detail'><div class='ms'>" + escHTML(m.blurb) + " Played locally in Phase 1; live matchmaking rides a later phase.</div>" +
+      "<div class='cre-controls'><button type='button' class='feat-btn' data-open-play='" + m.id + "'>Play " + escHTML(m.name) + "</button></div></div></div>");
+  }
+  if (S.minigames.length) {
+    h.push("<div class='ms'>Latest at the doors: " + S.minigames.slice(-4).reverse().map(r =>
+      escHTML((openMinigameDef(r.mode) || {}).name || r.mode) + " - " + escHTML(r.result) +
+      (r.detail ? " (" + escHTML(r.detail) + ")" : "")).join("; ") + "</div>");
+  }
+  /* The public profile */
+  const prof = openProfileShowcase();
+  h.push("<div class='cre-kind'>Your public profile</div>");
+  h.push("<div class='ms'>" + (prof.profileUrl
+    ? "Profile: " + escHTML(prof.profileUrl)
+    : "Sign in and upload through Creations, and your profile link stands here.") + "</div>");
+  if (!prof.rows.length) h.push("<div class='ms'>The Bank is empty: nothing to showcase yet.</div>");
+  for (const row of prof.rows) {
+    h.push("<div class='disc-row'><div class='dr-head'><span class='dr-name'>" + escHTML(row.name) + "</span>" +
+      "<span class='dr-state'>" + escHTML(assetKindLabel(row.kind)) + " - " + escHTML(row.origin) + "</span></div>" +
+      "<div class='disc-detail'><div class='ms'>" +
+      (row.shareUrl ? "Share: " + escHTML(row.shareUrl) : "Not uploaded yet: no share link stands for this asset.") +
+      (row.imported ? " Imported into the Open Universe." : "") + "</div>" +
+      "<div class='cre-controls'>" +
+      "<button type='button' class='feat-btn' data-open-showcase='" + row.assetId + "'>" + (row.showcased ? "Remove from showcase" : "Showcase") + "</button>" +
+      "<button type='button' class='feat-btn' data-open-import='" + row.assetId + "'>Import to multiplayer</button>" +
+      "</div></div></div>");
+  }
+  h.push("<div class='cre-controls'><button type='button' class='feat-btn' id='openLeaveBtn'>Leave the Open Universe</button></div>");
+  elx.innerHTML = h.join("");
+}
+(function wireOpenPanel() {
+  const list = document.getElementById("openList");
+  if (!list) return;
+  list.addEventListener("change", e => {
+    const t = e.target;
+    if (!t || !t.id) return;
+    if (t.id === "openGalaxySel") { openUi.galaxyId = t.value; renderOpenPanel(); }
+    if (t.id === "openTypeSel") { openUi.typePref = t.value; renderOpenPanel(); }
+    if (t.id === "openHomeSel") { openUi.homeId = t.value; renderOpenPanel(); }
+  });
+  list.addEventListener("click", e => {
+    const t = e.target;
+    if (!t) return;
+    const fail = r => { if (r && !r.ok && r.reason) { openUi.msg = r.reason; renderOpenPanel(); showToast(r.reason); } };
+    if (t.id === "openRerollBtn") {
+      const nEl = document.getElementById("openNameInput");
+      if (nEl) openUi.name = nEl.value;
+      openUi.roll++; renderOpenPanel(); return;
+    }
+    if (t.id === "openCreateBtn") {
+      const nameEl = document.getElementById("openNameInput");
+      const homeEl = document.getElementById("openHomeSel");
+      const typeEl = document.getElementById("openTypeSel");
+      const r = openCreateCiv({ name: nameEl ? nameEl.value : "", homePlanetId: homeEl ? homeEl.value : "",
+        typePref: typeEl ? typeEl.value : "any", roll: openUi.roll });
+      if (r.ok) { openUi.msg = r.civ.name + " stands in the Open Universe: " + r.civ.spirit.purpose; openUi.roll = 0; openUi.name = ""; renderOpenPanel(); }
+      else fail(r);
+      return;
+    }
+    if (t.id === "openCopyBtn") {
+      const cEl = document.getElementById("openCopySel"), hEl = document.getElementById("openCopyHomeSel");
+      const r = openCopyCiv(cEl ? cEl.value : "", hEl ? hEl.value : "");
+      if (r.ok) { openUi.msg = openProvenanceLine(r.civ); renderOpenPanel(); } else fail(r);
+      return;
+    }
+    if (t.id === "openLinkBtn") {
+      const cEl = document.getElementById("openLinkCivSel"), lEl = document.getElementById("openLinkSel");
+      const r = openLinkBenefit(cEl ? cEl.value : "", lEl ? lEl.value : "");
+      if (r.ok) { openUi.msg = "The link stands: trade +" + r.link.tradeTerm + ", discovery +" + r.link.discoveryTerm + "."; renderOpenPanel(); }
+      else fail(r);
+      return;
+    }
+    if (t.id === "openLeaveBtn") { exitOpenUniverse(); return; }
+    if (!t.dataset) return;
+    if (t.dataset.openActive) { openSetActiveCiv(t.dataset.openActive); return; }
+    if (t.dataset.openStand) { const r = openStandOnWorld(t.dataset.openStand); fail(r); return; }
+    if (t.dataset.openEco) { const r = openEcoLockWorld(t.dataset.openEco); if (r && r.armed) { openUi.msg = r.reason; renderOpenPanel(); } else fail(r); return; }
+    if (t.dataset.openShowcase) { openToggleShowcase(t.dataset.openShowcase); return; }
+    if (t.dataset.openImport) { const r = openImportAsset(t.dataset.openImport); fail(r); return; }
+    if (t.dataset.openPlay) {
+      const mode = t.dataset.openPlay;
+      let r;
+      if (mode === "cell-arena") {
+        const cell = assetBank.find(a => a.kind === "cell");
+        r = openPlayCellArena(cell ? cell.id : null);
+      } else if (mode === "test-tank") r = openPlayTestTank(null);
+      else r = openPlayCosmicClash();
+      if (r && r.ok) { openUi.msg = "The " + ((openMinigameDef(mode) || {}).name || mode) + " is decided: " +
+        (r.drawn ? "drawn." : (r.won ? "yours." : "the rival's.")); renderOpenPanel(); }
+      else fail(r);
+      return;
+    }
+  });
+})();
+
+/* ----- Registry: the mode's visible things carry
+   treatments of their own ----- */
+visRegister("open:universe", { label: "Open Universe gate", draw(g, x, y, t, s) {
+  const a = 0.5 + 0.5 * Math.sin(t / 700);
+  g.strokeStyle = "rgba(160,200,255," + (0.4 + 0.5 * a).toFixed(3) + ")";
+  g.beginPath(); g.arc(x, y, s * (0.8 + 0.15 * a), 0, Math.PI * 2); g.stroke();
+  g.beginPath(); g.arc(x, y, s * 0.4, 0, Math.PI * 2); g.stroke();
+} });
+visRegister("open:civ", { label: "Open founding", draw(g, x, y, t, s) {
+  const a = 0.5 + 0.5 * Math.sin(t / 500);
+  g.fillStyle = "rgba(255,220,150," + (0.5 + 0.4 * a).toFixed(3) + ")";
+  g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s * 0.7, y + s * 0.7); g.lineTo(x - s * 0.7, y + s * 0.7); g.closePath(); g.fill();
+} });
+visRegister("open:eco", { label: "Eco-lock seal", draw(g, x, y, t, s) {
+  g.strokeStyle = "rgba(140,255,170,0.75)";
+  g.beginPath(); g.arc(x, y, s * 0.7, 0, Math.PI * 2); g.stroke();
+  g.beginPath(); g.moveTo(x - s * 0.4, y); g.lineTo(x - s * 0.1, y + s * 0.3); g.lineTo(x + s * 0.45, y - s * 0.3); g.stroke();
+} });
+visRegister("open:minigame", { label: "Minigame door", draw(g, x, y, t, s) {
+  const a = 0.5 + 0.5 * Math.sin(t / 400);
+  g.fillStyle = "rgba(255,170,220," + (0.45 + 0.45 * a).toFixed(3) + ")";
+  g.beginPath(); g.arc(x, y, 2.5 + a * 1.5, 0, Math.PI * 2); g.fill();
+} });
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.OPEN_KEY = OPEN_KEY;
+  module.exports.OPEN_RULES = OPEN_RULES;
+  module.exports.OPEN_GALAXY_NAMES = OPEN_GALAXY_NAMES;
+  module.exports.OPEN_MINIGAMES = OPEN_MINIGAMES;
+  module.exports.openMinigameDef = openMinigameDef;
+  module.exports.buildOpenUniverse = buildOpenUniverse;
+  module.exports.openUniverse = openUniverse;
+  module.exports.openUniverseStats = openUniverseStats;
+  module.exports.openGalaxyById = openGalaxyById;
+  module.exports.openSystemById = openSystemById;
+  module.exports.openPlanetById = openPlanetById;
+  module.exports.openGalaxyPhase = openGalaxyPhase;
+  module.exports.openGalaxyOpen = openGalaxyOpen;
+  module.exports.openStarterSystems = openStarterSystems;
+  module.exports.openStarterPlanets = openStarterPlanets;
+  module.exports.ensureOpen = ensureOpen;
+  module.exports.openStoreOf = openStoreOf;
+  module.exports.resetOpenForTest = resetOpenForTest;
+  module.exports.openModeActive = openModeActive;
+  module.exports.enterOpenUniverse = enterOpenUniverse;
+  module.exports.exitOpenUniverse = exitOpenUniverse;
+  module.exports.openSetPhase = openSetPhase;
+  module.exports.openCivById = openCivById;
+  module.exports.openActiveCiv = openActiveCiv;
+  module.exports.openSetActiveCiv = openSetActiveCiv;
+  module.exports.openGenerateSpecies = openGenerateSpecies;
+  module.exports.openDeriveSpirit = openDeriveSpirit;
+  module.exports.openCreateCiv = openCreateCiv;
+  module.exports.openCopyCiv = openCopyCiv;
+  module.exports.openStoryCivAssets = openStoryCivAssets;
+  module.exports.openProvenanceLine = openProvenanceLine;
+  module.exports.openLiveIdFor = openLiveIdFor;
+  module.exports.openPlanetForLive = openPlanetForLive;
+  module.exports.openStandOnWorld = openStandOnWorld;
+  module.exports.openCreatorGate = openCreatorGate;
+  module.exports.openTerrainGate = openTerrainGate;
+  module.exports.openToolGateHere = openToolGateHere;
+  module.exports.openPaletteState = openPaletteState;
+  module.exports.openPaletteStateForPlanet = openPaletteStateForPlanet;
+  module.exports.openEcoLocked = openEcoLocked;
+  module.exports.openEcoLockWorld = openEcoLockWorld;
+  module.exports.openOnTerraformComplete = openOnTerraformComplete;
+  module.exports.openStoryPower = openStoryPower;
+  module.exports.openBenefitTermsFor = openBenefitTermsFor;
+  module.exports.openLinkBenefit = openLinkBenefit;
+  module.exports.openBenefitTerms = openBenefitTerms;
+  module.exports.openRefreshBenefits = openRefreshBenefits;
+  module.exports.stepOpenUniverse = stepOpenUniverse;
+  module.exports.openImportAsset = openImportAsset;
+  module.exports.openIsImported = openIsImported;
+  module.exports.openShareUrlFor = openShareUrlFor;
+  module.exports.openToggleShowcase = openToggleShowcase;
+  module.exports.openProfileShowcase = openProfileShowcase;
+  module.exports.openEnterMinigame = openEnterMinigame;
+  module.exports.openGenerateCellDesign = openGenerateCellDesign;
+  module.exports.openCellPartsOf = openCellPartsOf;
+  module.exports.openPlayCellArena = openPlayCellArena;
+  module.exports.openPlayTestTank = openPlayTestTank;
+  module.exports.openPlayCosmicClash = openPlayCosmicClash;
+  module.exports.renderOpenPanel = renderOpenPanel;
+  module.exports.openCreationsItems = () => creationsState.items;
 }

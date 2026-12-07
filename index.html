@@ -1081,6 +1081,11 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <h2>The Chronicle</h2>
       <div id="chronicleList"></div>
     </div>
+    <div class="panel" id="openPanel">
+      <button class="x" data-close="openPanel">Close</button>
+      <h2>Open Universe</h2>
+      <div id="openList"></div>
+    </div>
     <div class="panel" id="isoPanel">
       <button class="x" data-close="isoPanel">Close</button>
       <h2>Isolation Bank</h2>
@@ -1377,6 +1382,11 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <button class="menu-btn primary-menu" id="gmFreeplay" type="button">Freeplay</button>
         <button class="menu-btn" id="gmStory" type="button">Story</button>
       </div>
+      <div class="gm-card">
+        <h3>Open Universe</h3>
+        <p>Sixteen galaxies, one shared universe, opening in seven phases. Phase 1 stands open: two galaxies, six starter systems, eighteen starter planets. You play as a civilization of your own making here, never as the god: the Intelligent Creator works only on worlds your civilization occupies, terrain answers only after eco-lock, and you may hold three civilizations at most. The match modes stand beside it as minigames.</p>
+        <button class="menu-btn" id="gmOpen" type="button">Open Universe</button>
+      </div>
       <button class="linkish" data-menuback type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenStory" hidden>
@@ -1417,6 +1427,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <option value="spirit">Spiritual Ascension</option>
         <option value="chatter">Conscious Chatter</option>
         <option value="legacy">Legacy</option>
+        <option value="openuniverse">Open Universe</option>
         <option value="keystones">Physics Keystones</option>
         <option value="biokeystones">Bio Keystones</option>
         <option value="cosmickeystones">Cosmic Keystones</option>
@@ -1624,6 +1635,15 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <p>A faith can outlive its banner: when a civ falls, its Purpose persists in the diaspora and the minorities who carry its marker, counted by its adherents and spoken of still. A living banner whose ground those adherents stand on may adopt the orphaned faith through the door on its card. Sacred sites rise where a great phenomenon was witnessed, where a prophet stood, or where a people was founded, and pilgrim roads run to the sites a banner honors, banking spiritual power and offerings on each completed journey, and cut by blockade or quarantine like any road.</p>
         <p>Over ages a civ's speech drifts: its motto is heard in new words, and the drift is written in its Chronicle. The market keeps its own book of names: Market Maker for the hand that captures spread at the board, Trade Baron for a lifetime of trade, Arms Dealer for weapons-grade volume, and Typhoid Merchant, no compliment, for the roads that carried sickness into clean worlds.</p>
       </div>
+      <div class="manual-section" data-manual="openuniverse" hidden>
+        <h3>Open Universe</h3>
+        <p>The Open Universe is the shared world: sixteen galaxies under one sky, opening in seven phases. The first phase stands open now, with two galaxies, six starter systems, and eighteen starter planets. The whole universe will never hold more than ninety-six systems and three hundred twenty planets: the caps are written into its founding rules, and the galaxies and systems of later phases stand visible and locked, each naming the phase that opens it, until their phase arrives.</p>
+        <p>You do not enter as the god. Before you play, you create a civilization on the creation screen: a name, a homeworld among the starter planets, and a people shaped through the same species generator the dawns use, its genome shown and its Being Type derived from the body the generator builds. Its spiritual profile derives as any founding's does, Purpose and motto included. You may hold three civilizations at most. An empty seat may instead take a copy of a civilization you saved from a Story save: the copy is a snapshot of that moment, and from then on the two are separate forever. Nothing either version does ever reaches the other.</p>
+        <p>The rules of the shared world are stricter than the sandbox, and they bind only here. The Intelligent Creator, the god tools, works only on planets your active civilization occupies: anywhere else the hand refuses, and says why. Terrain editing inside a planet's regions opens only after eco-lock: eco-lock your homeworld from the Open Universe screen, the two-step act by which your civilization stabilizes its world, and its regions answer your tools region by region. Story and Freeplay keep their own law untouched: there, there are no walls.</p>
+        <p>Your Open civilizations do not stand alone. Each may draw a benefit link from one of your saved Story civilizations: the stronger the Story civilization stands in its own record, its worlds, its discoveries, and its spiritual power, the greater the trade income and the keener the discovery the link yields. The benefit flows one way only, into the Open civilization, and the link refreshes every three seasons against the Story record as it then stands. A Story civilization you raised by hand pays rent here.</p>
+        <p>The match modes stand as minigames beside the universe: the Cellular Arena, where cell designs meet head to head; the Test Tank Trials, where creature designs run the trial enclosure; and Cosmic Clash, where ship designs fight a real battle under the battle machinery. In this first phase these are played locally, against generated or imported opponents across your own table. Live matchmaking against other players' designs rides a later phase, and nothing in this phase pretends otherwise: no other player is in this universe yet but you.</p>
+        <p>Your public profile showcases your saved assets, every kind the Bank keeps, with their share links where they have been uploaded. Only assets saved from Story may be imported into the multiplayer surfaces; a Freeplay asset is refused at that door, by name, so the shared world's record of what was honestly raised stays clean.</p>
+      </div>
       <div class="manual-section" data-manual="keystones" hidden>
       <h3>Physics Keystones</h3>
       <p>A finding pays a term. A keystone opens a family of making, and a civilization earns one the way it earns findings: at settlement, when the right notable stands seasoned on a world it holds, the discovery roll is offered to the keystone first. Nuclear Energy came first, from uranium, plutonium, or a witnessed decay. The physics keystones stand beside it now.</p>
@@ -1729,7 +1749,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.71.0-legacy1",
+    version: "1.72.0-open1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1743,6 +1763,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.71.0-legacy1"></script>
+<script src="game.js?v=1.72.0-open1"></script>
 </body>
 </html>
