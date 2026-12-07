@@ -1960,6 +1960,19 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              crisesWeathered: 0, auditsRun: 0, corruptionProven: 0,
              fundsLeaked: 0, diploAssetsLost: 0, acesMinted: 0,
              dependenciesCut: 0,
+             // Crisis and Consequence (v65): quarantines
+             // sealed, waters culled, inoculation programs
+             // completed, worlds fallen to ecocide, refugee
+             // flows walked and findings carried, blockades
+             // laid, shortages stood, notables depleted to
+             // nothing, garrisons turned Unanimous, bands
+             // risen and regions occupied, and worlds run
+             // away from their makers.
+             quarantinesSet: 0, watersCulled: 0, inoculationsDone: 0,
+             ecocideWorlds: 0, refugeeFlows: 0, refugeesMoved: 0,
+             refugeeFindings: 0, blockadesSet: 0, shortagesStood: 0,
+             notablesDepleted: 0, discharges: 0, bandsRisen: 0,
+             regionsOccupied: 0, pirateUnions: 0, runawayWorlds: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -7191,6 +7204,17 @@ function normalizeCiv(civ) {
   if (!Array.isArray(civ.diplo.complianceTrail)) civ.diplo.complianceTrail = [];
   if (!civ.diplo.importStreak || typeof civ.diplo.importStreak !== "object") civ.diplo.importStreak = {};
   if (!civ.diplo.dependencies || typeof civ.diplo.dependencies !== "object") civ.diplo.dependencies = {};
+  // Crisis and Consequence (v65): older records wake with
+  // no spread book, no blockades standing, no shortages
+  // read, and no leak baseline: every crisis term reads
+  // exactly neutral until the machinery writes one.
+  if (!civ.crisis || typeof civ.crisis !== "object" || Array.isArray(civ.crisis))
+    civ.crisis = { spreadWorlds: [], blockades: [], shortages: [], inoculated: [], lastLeakTotal: 0 };
+  if (!Array.isArray(civ.crisis.spreadWorlds)) civ.crisis.spreadWorlds = [];
+  if (!Array.isArray(civ.crisis.blockades)) civ.crisis.blockades = [];
+  if (!Array.isArray(civ.crisis.shortages)) civ.crisis.shortages = [];
+  if (!Array.isArray(civ.crisis.inoculated)) civ.crisis.inoculated = [];
+  if (typeof civ.crisis.lastLeakTotal !== "number") civ.crisis.lastLeakTotal = 0;
   { const fs = (civ.factory.seq === null || civ.factory.seq === undefined || civ.factory.seq === "") ? NaN : Number(civ.factory.seq);
     civ.factory.seq = isFinite(fs) ? fs : civ.factory.designs.length; }
   num("techBaseline", () => techScoreOf(civ.tech));
@@ -7622,6 +7646,13 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            // wildContacted stands once any banner's first
            // contact with it has been flagged as such.
            wild: false, wildContacted: false,
+           // Crisis and Consequence (v65): the worlds a
+           // banner's sickness has reached, the blockades it
+           // holds standing, the shortages its last settlement
+           // read, the worlds its inoculation programs ended,
+           // and the quiet-ledger baseline its corruption
+           // pressure is measured against.
+           crisis: { spreadWorlds: [], blockades: [], shortages: [], inoculated: [], lastLeakTotal: 0 },
            // The Dyson Accord, Chaos & Order, and the rogue
            // lifecycle (v19): the energy technology ladder and
            // its sustained-surplus clock; the permanent Govern or
@@ -7746,6 +7777,12 @@ function onPlanetRevolution(planet) {
   // into one book. Pirate worlds are rare and staged; every
   // other world passes untouched.
   if (planet.pirate && typeof ensurePirateAssets === "function") ensurePirateAssets(planet);
+  // The crisis world's own clock (v65): bands staged on
+  // this world grow, rob, occupy, and quarrel on its
+  // revolution cadence, derelict fields seed their first
+  // scavengers, and a runaway sky runs further from its
+  // makers. A world with none of it passes untouched.
+  if (typeof stepCrisisWorld === "function") stepCrisisWorld(planet);
   const scene = sceneForPlanet(planet.id);
   const st = scene && scene.sentience;
   if (st) {
@@ -7878,6 +7915,14 @@ function habitability(planetId) {
     score += 0.05 * clamp01(magma.pressure / MAGMA_RULES.warmthFull);
     score += 0.05 * clamp01(magma.volume / MAGMA_RULES.mineralFull);
   }
+  // The crisis terms (v65), named exactly: a world standing
+  // in the ECOCIDE state reads its ruin in the same score
+  // every other term feeds, and a RUNAWAY world, whose sky
+  // is escaping its makers, reads worse. Both terms are
+  // exactly zero on a world in neither state, so an
+  // untouched world scores precisely as it always has.
+  if (p.ecocide) score -= 0.25;
+  if (p.runaway) score -= 0.30;
   return clamp01(score);
 }
 
@@ -8028,6 +8073,12 @@ function settleCivRevolution(civ) {
   for (const r of routes) {
     if ((civ.routePaid[r.key] || 0) >= civ.settleCount) { income += r.value; anyPaid = true; }
   }
+  // Sealed and cut routes pay nothing (v65): a quarantined
+  // world's routes stand halted while its seal stands, and
+  // a blockaded route is cut at both ends. The cut reads
+  // exactly zero while no seal and no blockade stands.
+  if (typeof crisisRouteIncomeCut === "function")
+    income -= crisisRouteIncomeCut(civ, routes, civ.settleCount);
   // A rogue child raids the routes it was born on.
   if (civs.some(c => c.rogue && !c.extinct && c.parentCivId === civ.id)) income = Math.round(income * 0.8);
   // A Guide civilization trades richer (v19): its routes pay a
@@ -8279,6 +8330,13 @@ function settleCivRevolution(civ) {
   // are weighed. A people with no seat in the registry
   // settles exactly as it always has.
   if (typeof stepDiplo === "function") stepDiplo(civ);
+  // Crisis and Consequence steps with the year (v65):
+  // pandemic responses run their programs, industry presses
+  // and depletes, refugees walk the routes, shortages bite,
+  // corruption erodes toward the line, and garrisons at the
+  // line roll their terrible chance. A people untouched by
+  // any of it settles exactly as it always has.
+  if (typeof stepCrisis === "function") stepCrisis(civ);
   // The tech bank settles with the year (v18): a civ set to
   // auto-manage works its own bank here, one step or upgrade.
   autoManageTech(civ);
@@ -8623,7 +8681,12 @@ function stepShips(dt) {
 }
 function arriveShip(ship) {
   const civ = civs.find(c => c.id === ship.civId);
-  if (ship.mission === "trade") {
+  // A sealed or blockaded route is cut (v65): no pay stamp,
+  // no goods, and no sickness crosses a quarantined seal or
+  // a blockade line. The hull still flies and swaps ends;
+  // it simply carries nothing across.
+  if (ship.mission === "trade" &&
+      !(typeof crisisRouteCut === "function" && crisisRouteCut(ship.fromId, ship.toId))) {
     if (civ) { civ.routePaid[ship.routeKey] = civ.settleCount + 1; persistCivs(); }
     // A completed haul can carry a pandemic with it (v37):
     // the roll happens only while an outbreak burns at one
@@ -9749,6 +9812,10 @@ function drakeFactorsHTML(civ) {
     // on its worlds, factored by the same helpers the
     // settlement reads, printed in the same family.
     findingsHTML(civ) + pandemicCivHTML(civ) +
+    // Crisis and Consequence (v65): the banner's shortages,
+    // blockades, corruption, and garrison lines, printed by
+    // the same helpers its settlement reads.
+    (typeof crisisCivHTML === "function" ? crisisCivHTML(civ) : "") +
     // Deep discoveries (v38): the keystones stand on their
     // own line, in their own styling, after the findings.
     keystonesHTML(civ);
@@ -10013,7 +10080,17 @@ const BADGES = [
   // act of statecraft, not by a holding: the first royalty
   // a licensing holder actually collects. Its server
   // catalog entry rides the Consolidation push.
-  { id: "tech-broker", name: "Tech Broker", desc: "Completed a licensing deal as its holder: kept the monopoly, and collected the first royalty another banner paid for the making." }
+  { id: "tech-broker", name: "Tech Broker", desc: "Completed a licensing deal as its holder: kept the monopoly, and collected the first royalty another banner paid for the making." },
+  // Crisis and Consequence (v65): four badges earned by
+  // acts in the crisis systems, three of them grim: the
+  // spread of a sickness, a seal held to the end, a rescue
+  // by medicine, and a world ruined by its own industry.
+  // Their server catalog entries ride the Consolidation
+  // push, like every badge since the Trade Bank's.
+  { id: "plaguebringer", name: "Plaguebringer", desc: "Its sickness reached three other worlds: by hauler, by refugee road, by any road at all, the fever carried its banner's name." },
+  { id: "quarantine-keeper", name: "Quarantine Keeper", desc: "Held a world's quarantine seal standing through the whole end of its outbreak: nothing crossed, in either direction, until the burning stopped." },
+  { id: "savior", name: "Savior", desc: "Ended another civilization's pandemic with its own hands: nanite medicine sent abroad, and a foreign fever broken by its banner's mercy." },
+  { id: "ecocide", name: "Ecocide", desc: "Drove a world under its banner into the ecocide state: industry past the line until the biosphere and the chemistry themselves fell." }
 ];
 const BADGE_BY_ID = {};
 for (const b of BADGES) BADGE_BY_ID[b.id] = b;
@@ -13857,6 +13934,17 @@ function computeStackLedger(planetId, ctx) {
   // standing increment, and the world's own radiation terms
   // press back on the civ exactly as any hot field does.
   if (nuclearRadiationNote(planetId)) L.rad.score = clamp01(L.rad.score + NUCLEAR_RULES.radIncrement);
+  // The crisis wound (v65): a world's standing wounds, laid
+  // by the cull's price and by ecocide's grind, press on the
+  // biosphere and chemistry scores after every other term
+  // has spoken, so the fall reads identically in the fresh
+  // recompute and in the drifted aggregate. A world with no
+  // wound reads exactly as it always has.
+  const woundP = findWorld(planetId);
+  if (woundP && woundP.crisisWounds && (woundP.crisisWounds.bio > 0 || woundP.crisisWounds.chem > 0)) {
+    L.bio.score = clamp01(L.bio.score - (woundP.crisisWounds.bio || 0));
+    L.chem.score = clamp01(L.chem.score - (woundP.crisisWounds.chem || 0));
+  }
   return L;
 }
 /* Refresh a world's ledger from its scenes. The current stack
@@ -13910,6 +13998,13 @@ function tickStackLedger(planetId) {
   L.rad.excitation = drift(L.rad.excitation, base.raw.excitation);
   L.rad.ionization = drift(L.rad.ionization, base.raw.ionization);
   L.rad.phenomena = Math.max(0, L.rad.phenomena * 0.5 - 0.05);
+  // The crisis wound presses on the drifted aggregate too
+  // (v65): the same subtraction the fresh recompute lays,
+  // so a wounded world's ledgers read fallen on both paths.
+  if (p.crisisWounds && (p.crisisWounds.bio > 0 || p.crisisWounds.chem > 0)) {
+    L.bio.score = clamp01(L.bio.score - (p.crisisWounds.bio || 0));
+    L.chem.score = clamp01(L.chem.score - (p.crisisWounds.chem || 0));
+  }
   // A standing disease spike cools on the same cadence
   // (v37), and the world's unwitnessed depths go on
   // quietly accumulating what a future colony could find:
@@ -16249,6 +16344,11 @@ function stepTerraformProject(civ, planet) {
     settled = ["atmosphere", "water", "heat"].every(k => Math.abs(pr.targets[k] - planet[k]) <= 0.0015);
   }
   if (settled) {
+    // The hard road home (v65): a completed project aimed
+    // back at temperate targets is the one road that brings
+    // a runaway world back under its makers' hands. The
+    // hook reads the standing project before it clears.
+    if (typeof crisisOnTerraformComplete === "function") crisisOnTerraformComplete(planet);
     planet.terraform = null;
     planet.terraformed = true;
     life.terraformProjects++;
@@ -17415,6 +17515,7 @@ function endPandemic(planetId, how) {
   drakeEvent(P.name + " burns out on " + worldName(planetId) +
     (how === "recovery" ? ": the medium reads clean again."
       : how === "treated" ? ": the nanites answer, and the fever breaks by treatment."
+      : how === "inoculated" ? ": the inoculation program completes its course, and the fever breaks by prevention."
       : ": its course is run."), true);
   // The aftermath: every living civilization holding this
   // world lived through it. The badge is permanent under
@@ -17432,6 +17533,10 @@ function endPandemic(planetId, how) {
       drakeEvent(civ.name + " carries a hard-won immunity out of " + P.name + ".", true);
     }
   }
+  // The crisis book closes its own lines on the ending
+  // (v65): a seal held to this moment earns its keeper, and
+  // a finished inoculation program is struck from the book.
+  if (typeof crisisOnPandemicEnd === "function") crisisOnPandemicEnd(planetId, how);
   persistStacks();
   persistCivs();
   return P;
@@ -17523,6 +17628,12 @@ function pandemicSpreadCheck(ship) {
     const ha = civForPlanet(ship.fromId), hb = civForPlanet(ship.toId);
     if (ha && hb && ha !== hb && quarantinePactBetween(ha.id, hb.id)) return false;
   }
+  // A sealed world neither gives nor receives (v65): a
+  // standing quarantine on either end of the haul stops the
+  // sickness at the seal, before any roll is drawn, exactly
+  // as a Quarantine Pact does between its signatories.
+  if (typeof crisisQuarantined === "function" &&
+      (crisisQuarantined(ship.fromId) || crisisQuarantined(ship.toId))) return false;
   const aP = pandemicOf(ship.fromId), bP = pandemicOf(ship.toId);
   if (!aP && !bP) return false;
   if (aP && bP) return false;
@@ -17530,6 +17641,11 @@ function pandemicSpreadCheck(ship) {
   const srcName = (aP || bP).name;
   if (drakeRng() >= PANDEMIC_RULES.spreadChance) return false;
   addDiseaseSpike(dest, PANDEMIC_RULES.spreadSpike);
+  // The carrying is credited (v65): the banner whose world
+  // burned first counts the new world toward its grim
+  // tally, the count the Plaguebringer badge reads.
+  if (typeof crisisCreditSpread === "function")
+    crisisCreditSpread(aP ? ship.fromId : ship.toId, dest);
   drakeEvent("A hauler carries " + srcName + " to " + worldName(dest) + ": disease pressure spikes in its medium.", true);
   return true;
 }
@@ -21588,7 +21704,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.63.0-diplo1",
+    version: "1.64.0-crisis1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -22944,6 +23060,18 @@ function rawServerCounters() {
     auditsRun: life.auditsRun, corruptionProven: life.corruptionProven,
     fundsLeaked: life.fundsLeaked, diploAssetsLost: life.diploAssetsLost,
     acesMinted: life.acesMinted, dependenciesCut: life.dependenciesCut,
+    // Crisis and Consequence v65 counters (additive keys,
+    // same whitelist pattern; the server catalog entries
+    // for the Plaguebringer, Quarantine Keeper, Savior,
+    // and Ecocide badges ride the Consolidation push)
+    quarantinesSet: life.quarantinesSet, watersCulled: life.watersCulled,
+    inoculationsDone: life.inoculationsDone, ecocideWorlds: life.ecocideWorlds,
+    refugeeFlows: life.refugeeFlows, refugeesMoved: life.refugeesMoved,
+    refugeeFindings: life.refugeeFindings, blockadesSet: life.blockadesSet,
+    shortagesStood: life.shortagesStood, notablesDepleted: life.notablesDepleted,
+    discharges: life.discharges, bandsRisen: life.bandsRisen,
+    regionsOccupied: life.regionsOccupied, pirateUnions: life.pirateUnions,
+    runawayWorlds: life.runawayWorlds,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -33602,6 +33730,12 @@ function planetCardHTML(p, isMoon) {
   if (p.terraformed) chips.push({ text: "Terraformed", tier: 2, trait: true });
   if (p.ecosphereLocked) chips.push({ text: "Ecosphere locked", tier: 1 });
   if (p.ruined) chips.push({ text: "Ruined", tier: 3, trait: true });
+  // The crisis states stand as chips of their own (v65):
+  // a sealed world, a ruined-by-industry world, and a world
+  // whose sky is running away all say so on the card's face.
+  if (typeof crisisQuarantined === "function" && crisisQuarantined(p.id)) chips.push({ text: "Quarantined", tier: 3, trait: true });
+  if (p.ecocide) chips.push({ text: "Ecocide", tier: 3, trait: true });
+  if (p.runaway) chips.push({ text: "Runaway", tier: 3, trait: true });
   const propMeter = (label, key) => cardMeter(label, p[key] || 0, 0, 1, Math.round((p[key] || 0) * 100) + "%");
   return cardShell({
     glyph: "&#9679;", title: escHTML(p.name),
@@ -33643,7 +33777,12 @@ function planetCardHTML(p, isMoon) {
       // own catalogue has written into its ground, in
       // plain words, beside the water and magma ledgers.
       statPair("Soil chemistry", soilChemistryWords(p.id)),
-    extra: "<div class='ms'><button type='button' class='feat-btn' data-bank-world='" + p.id + "'>Save to Bank</button></div>"
+    extra: "<div class='ms'><button type='button' class='feat-btn' data-bank-world='" + p.id + "'>Save to Bank</button></div>" +
+      // Crisis and Consequence (v65): the world's crisis
+      // lines and its holder's response actions, rendered by
+      // the same helper the tests read, appended after the
+      // bank button so a quiet world gains nothing at all.
+      (typeof crisisPlanetHTML === "function" ? crisisPlanetHTML(p) : "")
   });
 }
 /* The creature card's property list (v43): every property the
@@ -35731,6 +35870,24 @@ function renderAssetBank() {
     if (bw) { saveWorldToBank(bw.getAttribute("data-bank-world")); return; }
     const bv = t.closest("[data-bank-civ]");
     if (bv) { saveCivToBank(bv.getAttribute("data-bank-civ")); return; }
+    // Crisis and Consequence (v65): the pandemic response
+    // buttons on the planet card and the blockade buttons on
+    // the civ card ride the same delegation. Each handler
+    // names its refusal in the event line when a gate fails,
+    // and the panels re-render so the new state stands.
+    const ca = t.closest("[data-crisis-act]");
+    if (ca && typeof crisisCardAction === "function") {
+      crisisCardAction(ca.getAttribute("data-crisis-act"), ca.getAttribute("data-planet"));
+      if (typeof renderDrakePanel === "function") renderDrakePanel();
+      if (typeof renderGameCards === "function") renderGameCards();
+      return;
+    }
+    const cb = t.closest("[data-crisis-blockade]");
+    if (cb && typeof crisisCardBlockade === "function") {
+      crisisCardBlockade(cb.getAttribute("data-crisis-civ"), cb.getAttribute("data-crisis-blockade"), cb.getAttribute("data-crisis-lift") === "1");
+      if (typeof renderDrakePanel === "function") renderDrakePanel();
+      return;
+    }
     const ba = t.closest("[data-bank-art]");
     if (ba && wsSession) { saveTechToBank(wsSession.planetId, ba.getAttribute("data-bank-art")); return; }
   });
@@ -39978,7 +40135,9 @@ const VIS_EVENT_TYPES = ["combine", "annihilation", "electron-capture", "moon-ca
   "splash", "creature-birth", "creature-death", "cell-division", "cell-lysis", "cell-infection", "germination", "dawn", "planet-founding", "civ-founding",
   "colonization", "conquest", "rogue", "sovereignty", "extinction", "lightning-strike", "anomaly-pass", "comet-impact",
   "celebration", "tech-bank", "badge-award", "pirate-fall", "robbery", "interception", "military-draft", "peaceful-proposal", "barter", "geyser", "eruption", "wildfire", "endosymbiosis",
-  "nanite-cure", "fossil-unearthed", "deextinction", "iceage", "wild-dawn", "excavation"];
+  "nanite-cure", "fossil-unearthed", "deextinction", "iceage", "wild-dawn", "excavation",
+  "quarantine", "cull-waters", "inoculation", "ecocide", "refugees", "blockade", "shortage", "depletion",
+  "discharge", "occupation", "runaway", "band-rise"];
 const VIS_EVENT_FX = {
   "combine": "a binding flash and a chime-less pop of light at the join", "annihilation": "a white annihilation flash and a photon pair",
   "electron-capture": "the electron spirals in with a gold flash as hydrogen forms", "moon-capture": "a capture flash on the planet's rim and the moon's own orbit ring drawn in",
@@ -40016,7 +40175,19 @@ const VIS_EVENT_FX = {
   "deextinction": "a returned kind steps onto ground its line last touched in another age: the generator's light at the world's edge, and the old name spoken again in the event line",
   "iceage": "the Long Winter's onset: the world's seas skin over with spreading ice, the light goes pale and flat, the water table falls on its card, and the growing things slow under a white hush that holds for whole revolutions",
   "wild-dawn": "a dawn no one staged: the wild world's own light rising over its surface at the revolution's turn, the bannerless kind standing up in a world that sealed itself, and the Chronicle line that names them unwitnessed",
-  "excavation": "the dig at work on the ruin: spoil heaps rising beside the cut with each settlement's digging, and at a yield the raised finding lifted into the light, named on its settlement line"
+  "excavation": "the dig at work on the ruin: spoil heaps rising beside the cut with each settlement's digging, and at a yield the raised finding lifted into the light, named on its settlement line",
+  "quarantine": "the seal comes down over the burning world: its routes go dark on the chart, its harbors close, and a ring of stillness stands where its traffic ran",
+  "cull-waters": "the cull fleet crosses the world's waters in a grey line: the medium reads emptier behind them, the living water thinned by the same stroke that thinned the sickness",
+  "inoculation": "the program's teams walk the world's settlements needle by needle: each district they finish stands a little quieter, and the fever's map shrinks on the card",
+  "ecocide": "the world's green dims at the edges of its industry: smog settles in its valleys, its chemistry sours on the ledger, and the ruin is named on its card in plain words",
+  "refugees": "a road of the displaced walks the route between worlds: small lights moving in convoy order, carrying what they could hold, toward a banner that is not theirs",
+  "blockade": "the blockade line drawn across the route on the chart: hulls turned back at the picket, and the blockader's name written into every witness's memory",
+  "shortage": "the empty shelf made visible: the missing good's name stands on the card in want, and the people's compliance pays its named term each settlement it stands",
+  "depletion": "the seam gives out: the mine head stands silent over a worked-out depth, and the good the seam fed vanishes from the bank's lists the same hour",
+  "discharge": "the garrison walks out under no banner: the guard posts stand empty in order, weapons grounded, and the turned companies march for the hills as the Unanimous",
+  "occupation": "a band's mark raised over a region the banner thought its own: the tax begins the same settlement, and the border on the region map redraws itself",
+  "runaway": "the sky escapes: the world's heat climbs past its makers' instruments, its air thins at the top, and the runaway is named on its card while the ground bakes",
+  "band-rise": "a band outgrows its name: the lone become a gang, the gang a guild, and the guild's mark is spoken in more harbors than the law would like"
 };
 for (const e of VIS_EVENT_TYPES) visRegister("event:" + e, VIS_EVENT_FX[e] || "a named event line and a flash at the site", "fx");
 /* No exemptions stand at this build: every enumerated
@@ -43322,7 +43493,10 @@ const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:b
   "build:place", "build:finalize", "build:collapse",
   "trade:sale", "trade:mint",
   "agency:treaty", "agency:embargo", "agency:license", "agency:espionage", "agency:sabotage", "agency:smuggle", "agency:gift",
-  "diplo:capital", "diplo:summit", "diplo:crisis", "diplo:audit", "diplo:strike", "diplo:dependency"];
+  "diplo:capital", "diplo:summit", "diplo:crisis", "diplo:audit", "diplo:strike", "diplo:dependency",
+  "crisis:quarantine", "crisis:cull", "crisis:inoculation", "crisis:ecocide", "crisis:refugee",
+  "crisis:blockade", "crisis:shortage", "crisis:depletion", "crisis:discharge", "crisis:occupation",
+  "crisis:runaway", "crisis:band"];
 const SOUND_REGISTRY = {};
 (function buildSoundRegistry() {
   const R = (recipe) => ({ recipe }), S = (song) => ({ song }), SIL = (reason) => ({ silent: reason });
@@ -43343,7 +43517,21 @@ const SOUND_REGISTRY = {};
     "geyser": R("geyser"), "eruption": R("eruption"), "wildfire": R("wildfire"),
     "endosymbiosis": R("endosymbiosis"),
     "nanite-cure": R("nanite-cure"), "fossil-unearthed": R("fossil-unearthed"), "deextinction": R("deextinction"),
-    "iceage": R("iceage"), "wild-dawn": R("wild-dawn"), "excavation": R("excavation")
+    "iceage": R("iceage"), "wild-dawn": R("wild-dawn"), "excavation": R("excavation"),
+    // Crisis and Consequence (v65): the seal lands on the
+    // deny's hard stop; the cull breaks like a fracture
+    // through water; the program answers with the nanites'
+    // own shimmer; ruin falls on the extinction's low note;
+    // the refugee road walks to the colonization swell; a
+    // blockade cuts on the deny; a shortage hushes like a
+    // robbery; a seam's end cracks like stone; the garrison
+    // turns on the rogue's alarm; an occupation lands with
+    // the conquest drum; a runaway sky freezes the ear like
+    // the Long Winter; a band's rise raises the black flag.
+    "quarantine": R("deny"), "cull-waters": R("fracture"), "inoculation": R("nanite-cure"),
+    "ecocide": R("extinction"), "refugees": R("colonization"), "blockade": R("deny"),
+    "shortage": R("robbery"), "depletion": R("fracture"), "discharge": R("rogue"),
+    "occupation": R("conquest"), "runaway": R("iceage"), "band-rise": R("pirate-fall")
   };
   for (const t of VIS_EVENT_TYPES) SOUND_REGISTRY["event:" + t] = eventMap[t] || SIL("No sound mapping was authored for this event type.");
   for (const q of QP_DEFS) SOUND_REGISTRY["phenomenon-qp:" + q.id] = R("qp-" + q.id);
@@ -43388,7 +43576,14 @@ const SOUND_REGISTRY = {};
     // lands on the bank's ring; a struck convoy hushes like
     // a robbery; a cut dependency falls on the deny.
     "diplo:capital": R("colonization"), "diplo:summit": R("milestone"), "diplo:crisis": R("rogue"),
-    "diplo:audit": R("tech-bank"), "diplo:strike": R("robbery"), "diplo:dependency": R("deny")
+    "diplo:audit": R("tech-bank"), "diplo:strike": R("robbery"), "diplo:dependency": R("deny"),
+    // Crisis and Consequence (v65): each crisis act sounds
+    // in its own register, borrowed from the recipes its
+    // event twin already rings.
+    "crisis:quarantine": R("deny"), "crisis:cull": R("fracture"), "crisis:inoculation": R("nanite-cure"),
+    "crisis:ecocide": R("extinction"), "crisis:refugee": R("colonization"), "crisis:blockade": R("deny"),
+    "crisis:shortage": R("robbery"), "crisis:depletion": R("fracture"), "crisis:discharge": R("rogue"),
+    "crisis:occupation": R("conquest"), "crisis:runaway": R("iceage"), "crisis:band": R("pirate-fall")
   };
   for (const k of SOUND_EXTRA_TYPES) SOUND_REGISTRY[k] = extra[k];
   for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "menu"]) SOUND_REGISTRY["bed:" + v] = { bed: v };
@@ -44985,7 +45180,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.63.0-diplo1",
+    version: "1.64.0-crisis1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -44998,7 +45193,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.63.0-diplo1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.64.0-crisis1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -47572,6 +47767,10 @@ function tradeGoodsOf(civ) {
     if (!held.has(f.planetId)) continue;
     const book = notablesOf(f.planetId)[f.kind === "element" ? "elements" : "compounds"];
     const entry = book ? book[f.id] : null;
+    // A depleted notable is gone (v65): the seam is worked
+    // out, and the good born from it dies with it, whatever
+    // the finding book still remembers of richer years.
+    if (entry && entry.depleted) continue;
     out.push({ key: f.kind + ":" + f.id, kind: f.kind, id: f.id, name: f.name || f.id, planetId: f.planetId,
       cls: goodClassOf(f), depth: entry ? (entry.count || 0) : 0,
       complexity: f.kind === "element" ? 1 : 2, value: f.value || 0, finding: f });
@@ -48652,6 +48851,9 @@ function naniteTreatForeignWorlds(civ) {
       if (!pandemicOf(pid)) continue;
       endPandemic(pid, "treated");
       life.foreignCures++;
+      // Savior (v65): a fever on another banner's world,
+      // ended by this banner's medicine, is the badge's act.
+      awardBadge(civ, "savior");
       awardBadge(other, "immune-lineage");
       recordMemory(other, civ, "cured", civ.name + " sent its nanite medicine to our burning world, " + worldName(pid) + ", and the fever broke by treatment.");
       soundEvent("event:nanite-cure");
@@ -49151,7 +49353,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.63.0-diplo1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.64.0-crisis1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -50226,7 +50428,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.63.0-diplo1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.64.0-crisis1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -51667,6 +51869,1441 @@ visRegister("diplo:summit", "two banners' seat markers share one world for the s
 visRegister("diplo:crisis", "the seat's chair stands empty on the card: the crisis is named with its terms, its compounding, and its remaining settlements", "civ card");
 visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name attached, an evidence count while an audit runs, and the four choices once proof lands", "civ card");
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
+
+
+/* ================= CRISIS & CONSEQUENCE (v65, 1.64.0-crisis1) =================
+   The endgame learns consequence. A pandemic is no longer
+   weather a banner merely suffers: its holder answers it,
+   with a seal, a cull, or a program of needles. Industry
+   past its line ruins the world that hosts it, in ledgers
+   anyone can read. The displaced walk the trade routes and
+   carry their old world's knowledge, and sometimes its
+   sickness, with them. Routes can be cut, and the cutting
+   is named: shortages with compliance teeth, and a trust
+   cost the witnesses remember. Mines run out. And at the
+   bottom of a people's patience stands Hayden's law of the
+   Dishonored Discharge: a garrison whose compliance sits
+   at or below 45, with no Ultimate Loyalty to exempt it,
+   rolls each settlement to turn Unanimous, in whole
+   companies or, at the very bottom, entire. The turned do
+   not vanish: they climb the ladders of the lawless, pirate
+   and scavenger, occupy regions, tax their holders, and
+   quarrel with each other by rules as named as any treaty.
+   Derelict fields seed scavengers. A terraforming project
+   whose world flees its targets can run away entirely.
+
+   Every rate below is named in CRISIS_RULES and printed
+   where it bites: on the planet card, on the civ card, or
+   in the Field Manual. The store is one registry,
+   hwgame_crisis_v1, holding the bands, the refugee flows,
+   the minority populations, the garrison debuffs, and the
+   terraforming watches. Per-civ bookkeeping rides the civ
+   record's crisis book (normalizeCiv migrates it). Per-
+   world wounds ride the planet record itself, and the
+   stack ledger's recompute and drift paths both read them,
+   so a wounded world's ledgers read fallen on either path.
+   LAZY LAW, as with the seats before it: a banner with no
+   seal, no industry past the line, no distress, no cut
+   supply, no corruption, and no garrison at the line
+   settles exactly as it did in 1.63. */
+const CRISIS_RULES = {
+  // Pandemic response (Part 1): the seal, the cull, the
+  // program. The cull cuts 60 percent of a world's standing
+  // disease load and lays a 0.15 biosphere wound on its
+  // ledger, and costs its holder 4 compliance of goodwill.
+  // The inoculation program runs 3 settlements at 10 energy
+  // each, cutting severity by 0.20 a settlement, and ends
+  // by driving the world's disease under the recovery line.
+  cullDiseaseCut: 0.6, cullBioWound: 0.15, cullComplianceCost: 4,
+  inocCostPerStep: 10, inocSteps: 3, inocSeverityCut: 0.20, inocDiseaseCut: 0.25,
+  plaguebringerWorlds: 3,
+  // Ecocide (Part 2): pressure is 0.30 per Industrial
+  // structure standing on the world, plus twice the civ's
+  // industry production term. At or above 1.0 for 3 straight
+  // settlements the world enters the state; while it stands,
+  // its wounds grow 0.05 a settlement to a 0.40 cap on each
+  // ledger. Recovery is standing down: pressure below 0.40
+  // for 3 straight settlements, wounds draining 0.05 a
+  // settlement, the state clearing only when both wounds
+  // reach zero. Habitability reads a flat 0.25 term while
+  // the state stands.
+  ecoPressurePerStructure: 0.30, ecoPressureIndustry: 2,
+  ecoThreshold: 1.0, ecoStrikesToEnter: 3,
+  ecoWoundPerSettlement: 0.05, ecoWoundCap: 0.40,
+  ecoRecoverLine: 0.40, ecoStrikesToRecover: 3, ecoHabitabilityTerm: 0.25,
+  // Refugees (Part 3): a flow carries 5 percent of the
+  // distressed world's people, scaled by one plus the
+  // distress factor (pandemic severity, or war damage over
+  // 12). Findings carry on a seeded half chance; disease
+  // carries on the pandemic spread chance itself.
+  refugeeShare: 0.05, refugeeLaunchChance: 0.6, refugeeFindingChance: 0.5,
+  // Blockades and shortages (Part 4): a standing shortage
+  // costs its holder 2 compliance a settlement, or 4 when
+  // the missing good is a strategic dependency (v64).
+  shortageCompliance: 2, dependencyShortageCompliance: 4,
+  // Depletion (Part 5): a world with 2 or more Industrial
+  // structures draws its richest element notable down by 1
+  // count a settlement, or 3 a settlement for the fission
+  // class (uranium, plutonium, thorium), the fastest drain
+  // in the book.
+  depleteHeavyIndustry: 2, depleteRate: 1, depleteFissionRate: 3,
+  // The Dishonored Discharge (Part 6): the line is 45. The
+  // chance is 0.10 at the line plus 0.02 per point below
+  // it. At or below 15, a separate 0.02 roll turns the
+  // ENTIRE garrison. A firing disbands 25 to 50 percent of
+  // the garrison; while the debuff stands, a further 10
+  // percent walks on a half chance each settlement, and
+  // compliance can never rise above 45. The debuff clears
+  // when the banner's security share is rebuilt to 15.
+  // Corruption is not a trigger: at pressure 0.35 or more
+  // (the underworld's depth, or fresh quiet-ledger leaks),
+  // compliance erodes by 3 times the pressure a settlement,
+  // only while above 45, and never below it.
+  dischargeLine: 45, dischargeBase: 0.10, dischargePerPoint: 0.02,
+  dischargeBottomLine: 15, dischargeWholeChance: 0.02,
+  dischargeShareMin: 0.25, dischargeShareSpan: 0.25,
+  dischargePeriodicChance: 0.5, dischargePeriodicShare: 0.10,
+  dischargeRebuildLine: 15,
+  corruptionLine: 0.35, corruptionErosion: 3, corruptionLeakTerm: 0.30,
+  // The ladders (Part 7): a Gang stands at strength 40, a
+  // Guild at 90. A pirate band becomes a Pirate Planet at
+  // strength 160 with every region of its world under
+  // pirate occupation, and a Pirate Planet Union at 220
+  // while two pirate worlds stand in its system. Scavengers
+  // cap at Guild: there is no scavenger planet. Occupation
+  // needs a Gang or better; the tax is 4 energy a settlement
+  // per occupied region, paid to the band. A scavenger band
+  // yields to pirates while its asset value (wealth plus
+  // strength) stands below 120, and fights at or above it.
+  bandGangStrength: 40, bandGuildStrength: 90,
+  bandPlanetStrength: 160, bandUnionStrength: 220,
+  occupyMinTier: 1, occupyTaxEnergy: 4,
+  scavYieldWealth: 6, scavYieldStrength: 1, scavRobWealth: 8,
+  turnPirateBase: 0.05, turnPiratePerPirate: 0.10,
+  pirateAttackChance: 0.5, yieldAssetLine: 120,
+  derelictSeedChance: 0.08,
+  // Runaway worlds (Part 8): a project whose world's
+  // habitability falls 0.25 or more below where the project
+  // found it has failed violently. The runaway then pushes
+  // heat up 0.05 and atmosphere down 0.04 a revolution, and
+  // habitability reads a flat 0.30 term while it stands.
+  // The one road back is a completed terraforming project
+  // aimed at heat 0.60 or below.
+  runawayHabDrop: 0.25, runawayHeatStep: 0.05, runawayAtmoStep: 0.04,
+  runawayHabitabilityTerm: 0.30
+};
+const DEPLETION_FISSION = ["U", "Pu", "Th"];
+const PIRATE_TIERS = ["Lone Pirate", "Pirate Gang", "Pirate Guild", "Pirate Planet", "Pirate Planet Union"];
+const SCAVENGER_TIERS = ["Lone Scavenger", "Scavenger Gang", "Scavenger Guild"];
+const CRISIS_KEY = "hwgame_crisis_v1";
+let crisisStore = null;
+function ensureCrisis() {
+  if (crisisStore) return crisisStore;
+  crisisStore = { bands: [], flows: [], minorities: [], discharge: {}, tfWatch: {}, seq: 0 };
+  try {
+    const raw = localStorage.getItem(CRISIS_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && Array.isArray(p.bands)) crisisStore = {
+        bands: p.bands, flows: Array.isArray(p.flows) ? p.flows : [],
+        minorities: Array.isArray(p.minorities) ? p.minorities : [],
+        discharge: p.discharge && typeof p.discharge === "object" ? p.discharge : {},
+        tfWatch: p.tfWatch && typeof p.tfWatch === "object" ? p.tfWatch : {},
+        seq: typeof p.seq === "number" ? p.seq : p.bands.length };
+    }
+  } catch (e) {}
+  return crisisStore;
+}
+function persistCrisis() {
+  if (!crisisStore) return;
+  try { localStorage.setItem(CRISIS_KEY, JSON.stringify(crisisStore)); } catch (e) {}
+}
+function resetCrisisForTest() {
+  crisisStore = { bands: [], flows: [], minorities: [], discharge: {}, tfWatch: {}, seq: 0 };
+  persistCrisis();
+}
+/* The per-civ crisis book, read defensively in the diplo
+   style: a record from before this build wakes with the
+   empty book rather than a missing one. */
+function civCrisisState(civ) {
+  if (!civ.crisis || typeof civ.crisis !== "object" || Array.isArray(civ.crisis))
+    civ.crisis = { spreadWorlds: [], blockades: [], shortages: [], inoculated: [], lastLeakTotal: 0 };
+  const cs = civ.crisis;
+  if (!Array.isArray(cs.spreadWorlds)) cs.spreadWorlds = [];
+  if (!Array.isArray(cs.blockades)) cs.blockades = [];
+  if (!Array.isArray(cs.shortages)) cs.shortages = [];
+  if (!Array.isArray(cs.inoculated)) cs.inoculated = [];
+  if (typeof cs.lastLeakTotal !== "number") cs.lastLeakTotal = 0;
+  return cs;
+}
+/* One world's people under one banner: the home crowd or a
+   colony's, read and written through one pair of hands so
+   the refugee and discharge arithmetic never forks. */
+function crisisWorldPop(civ, planetId) {
+  if (!civ) return 0;
+  if (civ.homePlanetId === planetId) return civ.pop || 0;
+  const col = (civ.colonies || []).find(c => c.planetId === planetId);
+  return col ? (col.pop || 0) : 0;
+}
+function crisisAddWorldPop(civ, planetId, n) {
+  if (!civ || !n) return 0;
+  if (civ.homePlanetId === planetId) { civ.pop = Math.max(0, (civ.pop || 0) + n); return n; }
+  const col = (civ.colonies || []).find(c => c.planetId === planetId);
+  if (col) { col.pop = Math.max(0, (col.pop || 0) + n); return n; }
+  return 0;
+}
+function crisisWounds(p) {
+  if (!p.crisisWounds || typeof p.crisisWounds !== "object") p.crisisWounds = { bio: 0, chem: 0 };
+  return p.crisisWounds;
+}
+
+/* ----- Part 1: pandemic response -----
+   The holder of a burning world answers it from the planet
+   card. The seal is a standing state on the world's stack
+   ledger, so every reader of the ledger (the spread check,
+   the refugee road, the card itself) sees the same seal. */
+function crisisQuarantined(planetId) {
+  if (!planetId) return false;
+  const L = stackLedger(planetId);
+  return !!(L && L.quarantine);
+}
+function setQuarantine(civ, planetId, on) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner answers for this world." };
+  if (!holdsWorld(civ, planetId)) return { ok: false, reason: civ.name + " does not hold " + worldName(planetId) + "." };
+  const L = stackLedger(planetId);
+  if (on) {
+    if (L.quarantine) return { ok: false, reason: worldName(planetId) + " already stands sealed." };
+    L.quarantine = { civId: civ.id, sinceRev: currentRev(planetId) };
+    life.quarantinesSet++;
+    drakeEvent(civ.name + " seals " + worldName(planetId) + " under quarantine: nothing spreads in or out, and its trade income stands halted while the seal stands.", true);
+    soundEvent("event:quarantine");
+  } else {
+    if (!L.quarantine) return { ok: false, reason: worldName(planetId) + " stands unsealed." };
+    delete L.quarantine;
+    drakeEvent(civ.name + " lifts the quarantine of " + worldName(planetId) + ": its routes open, and the world breathes the common air again.", true);
+    soundEvent("crisis:quarantine");
+  }
+  persistStacks(); persistCivs();
+  return { ok: true };
+}
+/* The drastic answer: the fleet crosses the waters and
+   kills the medium the sickness swims in. The load cut and
+   both prices are CRISIS_RULES, printed on the card beside
+   the button, and they land exactly as printed. */
+function cullTheWaters(civ, planetId) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner answers for this world." };
+  if (!holdsWorld(civ, planetId)) return { ok: false, reason: civ.name + " does not hold " + worldName(planetId) + "." };
+  const P = pandemicOf(planetId);
+  if (!P) return { ok: false, reason: "No pandemic burns on " + worldName(planetId) + ": there is nothing to cull against." };
+  const L = stackLedger(planetId);
+  const keep = 1 - CRISIS_RULES.cullDiseaseCut;
+  L.disease.toxin = clamp01((L.disease.toxin || 0) * keep);
+  L.disease.mortality = clamp01((L.disease.mortality || 0) * keep);
+  L.disease.bacteria = Math.round(Math.min(1, (L.disease.bacteria || 0) * keep) * 1000) / 1000;
+  L.disease.virus = Math.round(Math.min(1, (L.disease.virus || 0) * keep) * 1000) / 1000;
+  L.disease.score = clamp01((L.disease.score || 0) * keep);
+  L.disease.spike = 0;
+  const p = findWorld(planetId);
+  if (p) { const w = crisisWounds(p); w.bio = Math.min(0.5, w.bio + CRISIS_RULES.cullBioWound); persistPlanets(); }
+  civ.compliance = drakeClamp100(civ.compliance - CRISIS_RULES.cullComplianceCost);
+  life.watersCulled++;
+  drakeEvent(civ.name + " culls the waters of " + worldName(planetId) + ": the disease load falls by " +
+    Math.round(CRISIS_RULES.cullDiseaseCut * 100) + " percent at a stroke, the biosphere ledger takes a " +
+    CRISIS_RULES.cullBioWound + " wound, and the people's goodwill pays " + CRISIS_RULES.cullComplianceCost + " compliance.", true);
+  soundEvent("event:cull-waters");
+  persistStacks(); persistCivs();
+  return { ok: true };
+}
+/* The patient answer: medicine, organized. The gate is a
+   medicine finding catalogued from this very world, or a
+   standing medicine import; the program then runs on the
+   holder's settlements and ends the outbreak through the
+   recovery machinery's own terms: the disease driven under
+   the recovery line, the clean streak standing full, the
+   ending recorded as inoculated. */
+function medicineHeldForWorld(civ, planetId) {
+  if (!civ) return false;
+  if ((civ.findings || []).some(f => f && !f.cured && f.planetId === planetId && goodClassOf(f) === "medicine")) return true;
+  if (typeof activeImports === "function" && activeImports(civ).some(i => i && i.cls === "medicine")) return true;
+  return false;
+}
+function startInoculation(civ, planetId) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner answers for this world." };
+  if (!holdsWorld(civ, planetId)) return { ok: false, reason: civ.name + " does not hold " + worldName(planetId) + "." };
+  if (!pandemicOf(planetId)) return { ok: false, reason: "No pandemic burns on " + worldName(planetId) + ": there is nothing to inoculate against." };
+  if (!medicineHeldForWorld(civ, planetId))
+    return { ok: false, reason: "No medicine stands ready for " + worldName(planetId) + ": a medicine finding from this world, or a standing medicine import, opens the program." };
+  const L = stackLedger(planetId);
+  if (L.inoculation) return { ok: false, reason: "An inoculation program already runs on " + worldName(planetId) + "." };
+  if ((civ.energyStored || 0) < CRISIS_RULES.inocCostPerStep)
+    return { ok: false, reason: "The program prices at " + CRISIS_RULES.inocCostPerStep + " energy a settlement, and the bank cannot pay the first." };
+  L.inoculation = { civId: civ.id, stepsLeft: CRISIS_RULES.inocSteps };
+  drakeEvent(civ.name + " opens an inoculation program on " + worldName(planetId) + ": " + CRISIS_RULES.inocSteps +
+    " settlements of needles at " + CRISIS_RULES.inocCostPerStep + " energy each, driving " + pandemicOf(planetId).name + " toward its end.", true);
+  soundEvent("event:inoculation");
+  persistStacks(); persistCivs();
+  return { ok: true };
+}
+function stepCrisisInoculation(civ) {
+  const cs = civCrisisState(civ);
+  for (const pid of heldWorldIds(civ)) {
+    const L = stackLedger(pid);
+    const prog = L.inoculation;
+    if (!prog || prog.civId !== civ.id) continue;
+    const P = L.pandemic;
+    if (!P) { delete L.inoculation; persistStacks(); continue; }
+    if ((civ.energyStored || 0) < CRISIS_RULES.inocCostPerStep) continue;   // stalled, not cancelled
+    civ.energyStored = Math.round(((civ.energyStored || 0) - CRISIS_RULES.inocCostPerStep) * 100) / 100;
+    prog.stepsLeft--;
+    P.severity = Math.max(0.05, Math.round(((P.severity || 0.5) - CRISIS_RULES.inocSeverityCut) * 100) / 100);
+    const keep = 1 - CRISIS_RULES.inocDiseaseCut;
+    L.disease.toxin = clamp01((L.disease.toxin || 0) * keep);
+    L.disease.mortality = clamp01((L.disease.mortality || 0) * keep);
+    L.disease.score = clamp01((L.disease.score || 0) * keep);
+    if (prog.stepsLeft <= 0) {
+      // The final round: the load driven under the recovery
+      // line and the clean streak standing full, so the
+      // ending is the recovery machinery's own, recorded
+      // under the program's name.
+      L.disease.toxin = clamp01((L.disease.toxin || 0) * 0.3);
+      L.disease.mortality = clamp01((L.disease.mortality || 0) * 0.3);
+      L.disease.bacteria = Math.round(Math.min(1, (L.disease.bacteria || 0) * 0.3) * 1000) / 1000;
+      L.disease.virus = Math.round(Math.min(1, (L.disease.virus || 0) * 0.3) * 1000) / 1000;
+      L.disease.score = Math.min(L.disease.score || 0, PANDEMIC_RULES.recoverLine - 0.05);
+      L.disease.spike = 0;
+      P.cleanStreak = 2;
+      delete L.inoculation;
+      if (!cs.inoculated.includes(pid)) cs.inoculated.push(pid);
+      life.inoculationsDone++;
+      endPandemic(pid, "inoculated");
+    }
+    persistStacks();
+  }
+}
+/* The ending hook, called from endPandemic itself: a seal
+   that stood through the whole ending earns its keeper,
+   and a program that outlived its outbreak is struck from
+   the book. */
+function crisisOnPandemicEnd(planetId, how) {
+  const L = stackLedger(planetId);
+  if (L.inoculation) delete L.inoculation;
+  if (L.quarantine) {
+    const holder = civForPlanet(planetId);
+    if (holder) awardBadge(holder, "quarantine-keeper");
+  }
+}
+/* The grim tally: every world a banner's sickness reaches,
+   by hauler or by refugee road, is written in its book,
+   and the third earns the Plaguebringer badge. */
+function crisisCreditSpread(srcPlanetId, destPlanetId) {
+  const src = civForPlanet(srcPlanetId);
+  if (!src || src.extinct || srcPlanetId === destPlanetId) return;
+  const cs = civCrisisState(src);
+  if (cs.spreadWorlds.includes(destPlanetId)) return;
+  cs.spreadWorlds.push(destPlanetId);
+  if (cs.spreadWorlds.length >= CRISIS_RULES.plaguebringerWorlds) awardBadge(src, "plaguebringer");
+  persistCivs();
+}
+
+/* ----- Part 4: blockades and shortages -----
+   A blockade is a record on the blockader's book and a cut
+   in the route machinery: arrivals across a cut route pay
+   nothing and carry nothing, and the destination's missing
+   imports stand as named shortages with compliance teeth.
+   The price is memory: the wronged banner records the
+   breaking at full weight, and every banner that has met
+   either party records it witnessed, in the same book
+   diplomacy and trade trust already read (v63). */
+function crisisBlockadeBetweenCivs(a, b) {
+  if (!a || !b || a === b) return false;
+  const hit = (holder, other) => civCrisisState(holder).blockades.some(x => x.partnerId === other.id);
+  return hit(a, b) || hit(b, a);
+}
+function crisisBlockadeBetween(aId, bId) {
+  const ha = civForPlanet(aId) || civs.find(c => c.id === aId) || null;
+  const hb = civForPlanet(bId) || civs.find(c => c.id === bId) || null;
+  return crisisBlockadeBetweenCivs(ha, hb);
+}
+/* A route is cut when either end stands sealed or a
+   blockade stands between its holders: the one question
+   the arrival path and the settlement both ask. */
+function crisisRouteCut(aId, bId) {
+  if (crisisQuarantined(aId) || crisisQuarantined(bId)) return true;
+  return crisisBlockadeBetween(aId, bId);
+}
+/* The settlement's income cut, read in settleCivRevolution
+   where the route values are summed: exactly zero while no
+   seal and no blockade stands anywhere on the civ's chart. */
+function crisisRouteIncomeCut(civ, routes, settleCount) {
+  let cut = 0;
+  for (const r of routes || []) {
+    if ((civ.routePaid[r.key] || 0) < settleCount) continue;
+    if (crisisQuarantined(r.a) || crisisQuarantined(r.b)) { cut += r.value; continue; }
+    if (r.foreign && r.partnerKey && r.partnerKey !== civ.id) {
+      const partner = civs.find(c => c.id === r.partnerKey) || null;
+      if (partner && crisisBlockadeBetweenCivs(civ, partner)) cut += r.value;
+    }
+  }
+  return Math.round(cut * 100) / 100;
+}
+function setBlockade(civ, partnerId) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner blockades." };
+  const partner = civs.find(c => c.id === partnerId) || null;
+  if (!partner || partner.extinct || partner === civ) return { ok: false, reason: "No living rival banner to blockade." };
+  const cs = civCrisisState(civ);
+  if (cs.blockades.some(x => x.partnerId === partnerId)) return { ok: false, reason: "The blockade of " + partner.name + " already stands." };
+  cs.blockades.push({ partnerId, sinceSettle: civ.settleCount || 0, sinceRev: currentRev(civ.homePlanetId) });
+  life.blockadesSet++;
+  // The cost, in the open: the wronged banner remembers a
+  // breaking, and every witness remembers it witnessed.
+  if (typeof recordMemory === "function") {
+    recordMemory(partner, civ, "broken", civ.name + " laid a blockade on our routes: the hulls turn back at their pickets, and our shelves learn their names by absence.");
+    for (const w of civs) {
+      if (!w || w.extinct || w === civ || w === partner) continue;
+      const met = (w.foreign || []).some(f => f.civId === civ.id || f.civId === partner.id) ||
+                  (civ.foreign || []).some(f => f.civId === w.id) || (partner.foreign || []).some(f => f.civId === w.id);
+      if (met) recordMemory(w, civ, "brokenWitnessed", w.name + " watched " + civ.name + " blockade " + partner.name + ": a cut route, witnessed, and entered in the book against the cutter.");
+    }
+  }
+  drakeEvent(civ.name + " blockades " + partner.name + ": their shared routes are cut, the missing goods will stand as shortages, and every witness writes the cutting down.", true);
+  soundEvent("event:blockade");
+  persistCivs();
+  return { ok: true };
+}
+function liftBlockade(civ, partnerId) {
+  if (!civ) return { ok: false, reason: "No banner lifts this." };
+  const cs = civCrisisState(civ);
+  const i = cs.blockades.findIndex(x => x.partnerId === partnerId);
+  if (i < 0) return { ok: false, reason: "No blockade stands against that banner." };
+  cs.blockades.splice(i, 1);
+  const partner = civs.find(c => c.id === partnerId) || null;
+  drakeEvent(civ.name + " lifts its blockade of " + (partner ? partner.name : "a fallen banner") + ": the routes open, and supply walks home.", true);
+  soundEvent("crisis:blockade");
+  persistCivs();
+  return { ok: true };
+}
+/* The shortages a banner stands under right now: every
+   active import whose supply line is cut, by blockade in
+   either direction or by an embargo covering the good,
+   read fresh each settlement so a resumed supply ends the
+   want the same hour it resumes. */
+function shortagesFor(civ) {
+  if (!civ || civ.extinct || typeof activeImports !== "function") return [];
+  const deps = (civ.diplo && typeof civ.diplo === "object" && civ.diplo.dependencies) || {};
+  const out = [];
+  for (const imp of activeImports(civ)) {
+    if (!imp || !imp.key) continue;
+    const seller = civs.find(c => c && c.name === imp.fromName) || null;
+    if (!seller || seller === civ) continue;
+    const cut = crisisBlockadeBetweenCivs(civ, seller) ||
+      (typeof embargoBlocks === "function" && embargoBlocks(seller, civ, { key: imp.key }));
+    if (!cut) continue;
+    const dependency = !!deps[imp.key];
+    out.push({ key: imp.key, name: imp.name || imp.key, planetId: civ.homePlanetId, dependency,
+      term: dependency ? CRISIS_RULES.dependencyShortageCompliance : CRISIS_RULES.shortageCompliance });
+  }
+  return out;
+}
+function stepCrisisShortages(civ) {
+  const cs = civCrisisState(civ);
+  const now = shortagesFor(civ);
+  const before = cs.shortages || [];
+  for (const s of now) {
+    civ.compliance = drakeClamp100(civ.compliance - s.term);
+    if (!before.some(x => x.key === s.key)) {
+      drakeEvent(civ.name + " stands in shortage of " + s.name + ": the supply line is cut, and the want costs " +
+        s.term + " compliance a settlement" + (s.dependency ? ", doubled teeth for a strategic dependency" : "") + " while it stands.", true);
+      soundEvent("event:shortage");
+    }
+  }
+  for (const s of before)
+    if (!now.some(x => x.key === s.key))
+      drakeEvent("The shortage of " + s.name + " ends for " + civ.name + ": supply resumes, and the shelf fills.", true);
+  cs.shortages = now;
+  life.shortagesStood += now.length;
+}
+
+/* ----- Part 2: ecocide -----
+   Pressure is read from the world's own structures and the
+   holder's production, and it is printed on the card before
+   it bites. The fall lands as wounds on the planet record,
+   which both ledger paths subtract, and habitability reads
+   its flat term while the state stands. There is exactly
+   one road back: stand the industry down and wait. */
+function crisisIndustryAt(civ, planetId) {
+  if (!civ) return 0;
+  const all = readAllBuilds();
+  let n = 0;
+  for (const k of Object.keys(all)) for (const rec of (all[k] || []))
+    if (rec && rec.civStamp === civ.name && rec.planetId === planetId && rec.category === "Industrial") n++;
+  return n;
+}
+function industrialPressureOf(civ, planetId) {
+  if (!civ) return 0;
+  const ind = crisisIndustryAt(civ, planetId);
+  const bp = typeof blueprintTerms === "function" ? blueprintTerms(civ).industryProduction : 0;
+  return Math.round((ind * CRISIS_RULES.ecoPressurePerStructure + (bp || 0) * CRISIS_RULES.ecoPressureIndustry) * 100) / 100;
+}
+function stepCrisisEcocide(civ) {
+  for (const pid of heldWorldIds(civ)) {
+    const p = findWorld(pid);
+    if (!p) continue;
+    const w = crisisWounds(p);
+    const pressure = industrialPressureOf(civ, pid);
+    if (p.ecocide) {
+      if (pressure >= CRISIS_RULES.ecoThreshold) {
+        w.bio = Math.min(CRISIS_RULES.ecoWoundCap, w.bio + CRISIS_RULES.ecoWoundPerSettlement);
+        w.chem = Math.min(CRISIS_RULES.ecoWoundCap, w.chem + CRISIS_RULES.ecoWoundPerSettlement);
+        p.ecocide.recoveryClock = 0;
+      } else if (pressure < CRISIS_RULES.ecoRecoverLine) {
+        p.ecocide.recoveryClock = (p.ecocide.recoveryClock || 0) + 1;
+        w.bio = Math.max(0, Math.round((w.bio - CRISIS_RULES.ecoWoundPerSettlement) * 100) / 100);
+        w.chem = Math.max(0, Math.round((w.chem - CRISIS_RULES.ecoWoundPerSettlement) * 100) / 100);
+        if (p.ecocide.recoveryClock >= CRISIS_RULES.ecoStrikesToRecover && w.bio <= 0 && w.chem <= 0) {
+          p.ecocide = null;
+          drakeEvent(worldName(pid) + " climbs out of its ecocide: the industry stood down, the wounds drained, and the ledgers read the world whole again.", true);
+          soundEvent("crisis:ecocide");
+        }
+      } else p.ecocide.recoveryClock = 0;
+      persistPlanets();
+      continue;
+    }
+    // No state standing: the cull's scar fades slowly, and
+    // the strike clock counts toward the fall.
+    if (w.bio > 0 || w.chem > 0) {
+      w.bio = Math.max(0, Math.round((w.bio - 0.01) * 100) / 100);
+      w.chem = Math.max(0, Math.round((w.chem - 0.01) * 100) / 100);
+      persistPlanets();
+    }
+    if (pressure >= CRISIS_RULES.ecoThreshold) {
+      p.ecoClock = (p.ecoClock || 0) + 1;
+      if (p.ecoClock >= CRISIS_RULES.ecoStrikesToEnter) {
+        p.ecocide = { civId: civ.id, sinceRev: currentRev(pid), recoveryClock: 0 };
+        p.ecoClock = 0;
+        life.ecocideWorlds++;
+        awardBadge(civ, "ecocide");
+        drakeEvent(worldName(pid) + " falls into ecocide under " + civ.name + ": industry at pressure " + pressure +
+          " for " + CRISIS_RULES.ecoStrikesToEnter + " straight settlements has crashed its biosphere and chemistry ledgers, and habitability re-derives downward. Only standing the industry down brings it back.", true);
+        soundEvent("event:ecocide");
+      }
+    } else p.ecoClock = 0;
+    persistPlanets();
+  }
+}
+
+/* ----- Part 5: depletion -----
+   Heavy industry eats the world's surveyed wealth. The
+   richest element notable pays first, at the named rates,
+   and an exhausted notable is gone: its tombstone stands
+   in the ledger, its Trade Bank good dies with it, and the
+   card prints the seam's remaining count before it bites. */
+function depletionLineFor(planetId) {
+  const book = notablesOf(planetId).elements || {};
+  let richest = null;
+  for (const id of Object.keys(book)) {
+    const e = book[id];
+    if (!e || e.depleted || !(e.count > 0)) continue;
+    if (!richest || e.count > richest.count)
+      richest = { id, name: e.name || id, count: e.count,
+        rate: DEPLETION_FISSION.includes(id) ? CRISIS_RULES.depleteFissionRate : CRISIS_RULES.depleteRate,
+        fission: DEPLETION_FISSION.includes(id) };
+  }
+  const L = stackLedger(planetId);
+  return { richest, depleted: Array.isArray(L.depleted) ? L.depleted.slice() : [] };
+}
+function stepCrisisDepletion(civ) {
+  for (const pid of heldWorldIds(civ)) {
+    if (crisisIndustryAt(civ, pid) < CRISIS_RULES.depleteHeavyIndustry) continue;
+    const line = depletionLineFor(pid);
+    if (!line.richest) continue;
+    const book = notablesOf(pid).elements;
+    const entry = book[line.richest.id];
+    if (!entry) continue;
+    entry.count = (entry.count || 0) - line.richest.rate;
+    if (entry.count <= 0) {
+      entry.count = 0;
+      entry.depleted = true;
+      const L = stackLedger(pid);
+      if (!Array.isArray(L.depleted)) L.depleted = [];
+      L.depleted.push({ kind: "element", id: line.richest.id, name: line.richest.name, rev: currentRev(pid) });
+      life.notablesDepleted++;
+      drakeEvent("The " + line.richest.name + " seam of " + worldName(pid) + " is worked out: the notable is exhausted, " +
+        "and the " + line.richest.name + " good dies in the Trade Bank with it. The ground keeps the record.", true);
+      soundEvent("event:depletion");
+    }
+    persistStacks();
+  }
+}
+
+/* ----- Part 3: refugees -----
+   A flow is a record with a road: origin, destination along
+   an existing route, and a count read from the origin's
+   distress. The people leave at the launch and arrive one
+   settlement later on their own banner's road. Where the
+   destination flies the origin's banner they join its
+   people outright; anywhere else they stand as a minority
+   record on that world. They carry what a people carries:
+   sometimes a finding, marked refugee-borne forever, and
+   sometimes the sickness they fled, which the destination's
+   seal or a Quarantine Pact turns back at the border. */
+function refugeeDistressOf(civ, planetId) {
+  const P = pandemicOf(planetId);
+  if (P) return { factor: P.severity || 0.5, why: "pandemic" };
+  if ((civ.recentDamage || 0) > 0) return { factor: clamp01((civ.recentDamage || 0) / 12), why: "war" };
+  return { factor: 0, why: null };
+}
+function launchRefugeeFlow(civ, fromPlanetId, toPlanetId) {
+  if (!civ || civ.extinct || !holdsWorld(civ, fromPlanetId)) return null;
+  const route = routesFor(civ).find(r => (r.a === fromPlanetId && r.b === toPlanetId) || (r.a === toPlanetId && r.b === fromPlanetId));
+  if (!route) return null;
+  const distress = refugeeDistressOf(civ, fromPlanetId);
+  if (distress.factor <= 0) return null;
+  const pop = crisisWorldPop(civ, fromPlanetId);
+  const count = Math.max(1, Math.round(pop * CRISIS_RULES.refugeeShare * (1 + distress.factor)));
+  if (count <= 0 || pop - count < 0) return null;
+  crisisAddWorldPop(civ, fromPlanetId, -count);
+  ensureCrisis();
+  const flow = { id: "flow" + (++crisisStore.seq), fromCivId: civ.id, fromPlanetId, toPlanetId,
+    toCivId: (civForPlanet(toPlanetId) || {}).id || null, count,
+    carriesDisease: !!pandemicOf(fromPlanetId), why: distress.why,
+    bornSettle: civ.settleCount || 0, done: false };
+  crisisStore.flows.push(flow);
+  life.refugeeFlows++;
+  drakeEvent(count + " souls of " + civ.name + " take the road from " + worldName(fromPlanetId) + " to " + worldName(toPlanetId) +
+    ", fleeing the " + (distress.why === "pandemic" ? "sickness" : "war") + ": a refugee flow walks the trade route.", true);
+  soundEvent("event:refugees");
+  persistCrisis(); persistCivs();
+  return flow;
+}
+function addMinority(planetId, fromCivId, count) {
+  ensureCrisis();
+  const m = crisisStore.minorities.find(x => x.planetId === planetId && x.fromCivId === fromCivId);
+  if (m) m.pop += count;
+  else crisisStore.minorities.push({ planetId, fromCivId, pop: count });
+  persistCrisis();
+}
+function minoritiesAt(planetId) {
+  ensureCrisis();
+  return crisisStore.minorities.filter(m => m.planetId === planetId && m.pop > 0);
+}
+function arriveRefugeeFlow(flow) {
+  if (!flow || flow.done) return null;
+  flow.done = true;
+  const srcCiv = civs.find(c => c.id === flow.fromCivId) || null;
+  const destCiv = civForPlanet(flow.toPlanetId);
+  // The disease border: a sealed destination, or a
+  // Quarantine Pact between the two banners, turns a
+  // sickness-carrying flow back at the line. The people
+  // walk home; the sickness never lands.
+  if (flow.carriesDisease) {
+    const pact = srcCiv && destCiv && typeof quarantinePactBetween === "function" && quarantinePactBetween(srcCiv.id, destCiv.id);
+    if (crisisQuarantined(flow.toPlanetId) || pact) {
+      if (srcCiv && holdsWorld(srcCiv, flow.fromPlanetId)) crisisAddWorldPop(srcCiv, flow.fromPlanetId, flow.count);
+      drakeEvent("The refugee road from " + worldName(flow.fromPlanetId) + " is turned back at " + worldName(flow.toPlanetId) +
+        ": the flow carries sickness, and the seal holds. The people walk home unlanded.", true);
+      persistCrisis(); persistCivs();
+      return { arrived: false, refused: true };
+    }
+  }
+  if (destCiv && srcCiv && destCiv.id === srcCiv.id) crisisAddWorldPop(destCiv, flow.toPlanetId, flow.count);
+  else addMinority(flow.toPlanetId, flow.fromCivId, flow.count);
+  life.refugeesMoved += flow.count;
+  // Findings ride in memory: a seeded half chance the
+  // receiving banner catalogues one of the origin's, the
+  // copy marked refugee-borne in its book forever.
+  let carried = null;
+  if (destCiv && srcCiv && destCiv !== srcCiv) {
+    const roll = drakeSeededRng("refugee-finding:" + flow.id)();
+    if (roll < CRISIS_RULES.refugeeFindingChance) {
+      const cand = (srcCiv.findings || []).find(f => f && !f.cured &&
+        !(destCiv.findings || []).some(g => g && g.kind === f.kind && g.id === f.id));
+      if (cand) {
+        if (!Array.isArray(destCiv.findings)) destCiv.findings = [];
+        carried = Object.assign({}, cand, { planetId: flow.toPlanetId, refugeeBorne: true, rev: currentRev(flow.toPlanetId) });
+        destCiv.findings.push(carried);
+        life.refugeeFindings++;
+        drakeEvent("The refugees of " + srcCiv.name + " carry knowledge into " + destCiv.name + ": " + (cand.name || cand.id) +
+          " is catalogued from their testimony, marked refugee-borne in the book.", true);
+      }
+    }
+  }
+  // And sometimes the sickness rides too: the same spike
+  // the hauler path lays, credited to the origin banner.
+  let sickened = false;
+  if (flow.carriesDisease && pandemicOf(flow.fromPlanetId)) {
+    const roll = drakeSeededRng("refugee-disease:" + flow.id)();
+    if (roll < PANDEMIC_RULES.spreadChance) {
+      addDiseaseSpike(flow.toPlanetId, PANDEMIC_RULES.spreadSpike);
+      crisisCreditSpread(flow.fromPlanetId, flow.toPlanetId);
+      sickened = true;
+      drakeEvent("Sickness walks in with the refugees at " + worldName(flow.toPlanetId) + ": disease pressure spikes in its medium.", true);
+    }
+  }
+  drakeEvent(flow.count + " refugees of " + (srcCiv ? srcCiv.name : "a fallen banner") + " arrive at " + worldName(flow.toPlanetId) +
+    (destCiv && srcCiv && destCiv.id === srcCiv.id ? " and join their own banner's people." : ", and stand there as a minority people under another sky."), true);
+  persistCrisis(); persistCivs(); persistStacks();
+  return { arrived: true, carried, sickened };
+}
+function stepCrisisRefugees(civ) {
+  ensureCrisis();
+  // Arrivals first: flows born before this settlement land.
+  for (const flow of crisisStore.flows) {
+    if (flow.done || flow.fromCivId !== civ.id) continue;
+    if ((flow.bornSettle || 0) < (civ.settleCount || 0)) arriveRefugeeFlow(flow);
+  }
+  // Then new roads open from this banner's distressed
+  // worlds, one per world, along its first standing route.
+  for (const pid of heldWorldIds(civ)) {
+    if (crisisStore.flows.some(f => !f.done && f.fromPlanetId === pid)) continue;
+    const distress = refugeeDistressOf(civ, pid);
+    if (distress.factor <= 0) continue;
+    const route = routesFor(civ).find(r => r.a === pid || r.b === pid);
+    if (!route) continue;
+    const roll = drakeSeededRng("refugee-launch:" + civ.id + ":" + pid + ":" + (civ.settleCount || 0))();
+    if (roll < CRISIS_RULES.refugeeLaunchChance)
+      launchRefugeeFlow(civ, pid, route.a === pid ? route.b : route.a);
+  }
+}
+
+/* ----- Part 6: the Dishonored Discharge -----
+   Hayden's directive, whole. The trigger is one rule: a
+   world whose compliance stands at or below 45, in a civ
+   the Ultimate Loyalty badge does not exempt, rolls each
+   settlement at a chance that intensifies as compliance
+   falls. At the very bottom a second, ultra-rare roll can
+   turn the ENTIRE garrison. What turns does not vanish: it
+   becomes Unanimous, Hayden's word for the unaffiliated,
+   and walks off as pirates, scavengers, or refugees of
+   another civilization. Corruption is NOT a second
+   trigger: it only erodes compliance, only above the line,
+   only toward it. And while the debuff stands on a world,
+   its banner's compliance can never rise above 45: the
+   line is a ceiling until the force is rebuilt. */
+function dischargeChanceFor(compliance) {
+  if (compliance > CRISIS_RULES.dischargeLine) return 0;
+  return CRISIS_RULES.dischargeBase + (CRISIS_RULES.dischargeLine - compliance) * CRISIS_RULES.dischargePerPoint;
+}
+function dischargeActiveAt(planetId) {
+  ensureCrisis();
+  const d = crisisStore.discharge[planetId];
+  return !!(d && d.active);
+}
+/* The pure roll, separated from its application so the
+   distribution itself can be audited: refusal above the
+   line, refusal under the badge, the intensifying chance,
+   and the whole-force tail at the bottom. */
+function computeDischargeEvent(civ, planetId, settleCount) {
+  if (!civ || civ.extinct) return { fires: false, reason: "no living banner" };
+  if (hasBadge(civ, "ultimate-loyalty")) return { fires: false, reason: "Ultimate Loyalty exempts this banner" };
+  const pc = planetCompliance(planetId);
+  if (pc > CRISIS_RULES.dischargeLine) return { fires: false, reason: "compliance stands above the line", compliance: pc };
+  const rng = drakeSeededRng("discharge:" + civ.id + ":" + planetId + ":" + settleCount);
+  const r1 = rng();
+  if (pc <= CRISIS_RULES.dischargeBottomLine && r1 < CRISIS_RULES.dischargeWholeChance)
+    return { fires: true, whole: true, share: 1, compliance: pc };
+  if (r1 < dischargeChanceFor(pc))
+    return { fires: true, whole: false, compliance: pc,
+      share: CRISIS_RULES.dischargeShareMin + rng() * CRISIS_RULES.dischargeShareSpan };
+  return { fires: false, reason: "the garrison holds, this settlement", compliance: pc };
+}
+function applyDischarge(civ, planetId, ev) {
+  const pop = crisisWorldPop(civ, planetId);
+  const force = Math.round(pop * ((civ.securityPct || 0) / 100));
+  const count = ev.whole ? force : Math.round(force * (ev.share || 0));
+  if (count <= 0) return null;
+  const totalForce = Math.max(1, Math.round(totalPop(civ) * ((civ.securityPct || 0) / 100)));
+  crisisAddWorldPop(civ, planetId, -count);
+  civ.securityPct = Math.max(0, Math.round(((civ.securityPct || 0) * (1 - count / totalForce)) * 10) / 10);
+  ensureCrisis();
+  crisisStore.discharge[planetId] = { active: true, civId: civ.id, sinceRev: currentRev(planetId) };
+  life.discharges++;
+  // Each turned band chooses its road: pirate, scavenger,
+  // or refugee of another civilization.
+  const rng = drakeSeededRng("discharge-choice:" + civ.id + ":" + planetId + ":" + (civ.settleCount || 0));
+  const pick = rng();
+  const others = civs.filter(c => c && !c.extinct && c !== civ);
+  let choice = pick < 0.4 ? "pirate" : pick < 0.75 ? "scavenger" : "refugee";
+  if (choice === "refugee" && !others.length) choice = "pirate";
+  let band = null, host = null;
+  if (choice === "refugee") {
+    host = others[Math.floor(rng() * others.length)];
+    addMinority(host.homePlanetId, civ.id, count);
+  } else {
+    band = spawnBand(choice, planetId, { strength: Math.max(5, Math.round(Math.sqrt(count) * 2)), members: count });
+  }
+  drakeEvent("Dishonored Discharge on " + worldName(planetId) + ": " + count + " of " + civ.name + "'s garrison turns Unanimous" +
+    (ev.whole ? ", the ENTIRE security force at a stroke" : "") + ", and walks off " +
+    (choice === "refugee" ? "as refugees to " + host.name + "'s worlds." : "as a " + bandTierName(band) + " under no banner.") +
+    " While the debuff stands, compliance can never rise above " + CRISIS_RULES.dischargeLine + ".", true);
+  soundEvent("event:discharge");
+  persistCrisis(); persistCivs();
+  return { count, choice, band, host };
+}
+/* Corruption pressure, read from its two named sources:
+   the underworld's depth on the banner's worlds (the
+   criminality machinery's own number), and fresh leaks in
+   the quiet ledger since the last settlement (v64). The
+   read is pure: the settlement step advances the baseline. */
+function corruptionPressureOf(civ) {
+  if (!civ) return 0;
+  let maxCrim = 0;
+  for (const pid of heldWorldIds(civ)) {
+    const p = findWorld(pid);
+    if (p && (p.crim || 0) > maxCrim) maxCrim = p.crim || 0;
+  }
+  const cs = civCrisisState(civ);
+  const leakNow = (civ.diplo && typeof civ.diplo === "object" && typeof civ.diplo.leakTotal === "number") ? civ.diplo.leakTotal : 0;
+  const leakDelta = Math.max(0, leakNow - (cs.lastLeakTotal || 0));
+  return clamp01(maxCrim / 100 + (leakDelta > 0 ? CRISIS_RULES.corruptionLeakTerm : 0));
+}
+function stepCrisisDischarge(civ) {
+  const cs = civCrisisState(civ);
+  // Corruption erodes first, toward the line and never
+  // past it, and only while compliance stands above it.
+  const pressure = corruptionPressureOf(civ);
+  const leakNow = (civ.diplo && typeof civ.diplo === "object" && typeof civ.diplo.leakTotal === "number") ? civ.diplo.leakTotal : 0;
+  cs.lastLeakTotal = leakNow;
+  if (pressure >= CRISIS_RULES.corruptionLine && civ.compliance > CRISIS_RULES.dischargeLine) {
+    const before = civ.compliance;
+    civ.compliance = Math.max(CRISIS_RULES.dischargeLine,
+      Math.round((civ.compliance - CRISIS_RULES.corruptionErosion * pressure) * 10) / 10);
+    if (civ.compliance < before)
+      drakeEvent("Corruption gnaws at " + civ.name + ": compliance erodes from " + Math.round(before) + " to " + Math.round(civ.compliance) +
+        ", pulled toward the " + CRISIS_RULES.dischargeLine + " line and no further. What waits below the line is not corruption's doing.", true);
+  }
+  ensureCrisis();
+  for (const pid of heldWorldIds(civ)) {
+    const ev = computeDischargeEvent(civ, pid, civ.settleCount || 0);
+    let fired = false;
+    if (ev.fires) { applyDischarge(civ, pid, ev); fired = true; }
+    // While the debuff stands, the turning is periodic:
+    // smaller companies walk on their own cadence.
+    if (!fired && dischargeActiveAt(pid) && planetCompliance(pid) <= CRISIS_RULES.dischargeLine) {
+      const rng = drakeSeededRng("discharge-periodic:" + civ.id + ":" + pid + ":" + (civ.settleCount || 0));
+      if (rng() < CRISIS_RULES.dischargePeriodicChance)
+        applyDischarge(civ, pid, { fires: true, whole: false, share: CRISIS_RULES.dischargePeriodicShare });
+    }
+    // The clear condition, named: the security share
+    // rebuilt to the line ends the debuff.
+    const d = crisisStore.discharge[pid];
+    if (d && d.active && d.civId === civ.id && (civ.securityPct || 0) >= CRISIS_RULES.dischargeRebuildLine) {
+      d.active = false;
+      drakeEvent("The garrison of " + worldName(pid) + " is rebuilt under new officers: the Dishonored Discharge debuff clears, and compliance may rise past " +
+        CRISIS_RULES.dischargeLine + " again.", true);
+      soundEvent("crisis:discharge");
+    }
+  }
+  persistCrisis();
+}
+
+/* ----- Part 7: the ladders -----
+   Bands are records in the crisis store: kind, tier,
+   strength, membership, wealth, and a world they stage
+   from. Strength promotes; promotion past Guild is not a
+   number but an act, occupation completed or a union
+   formed. Gangs and Guilds raise their high-value assets
+   through the same registry doors the seats use (v64):
+   ensureGangAssets is called the settlement a band first
+   stands at Gang or better on a world. */
+function bandById(id) {
+  ensureCrisis();
+  return crisisStore.bands.find(b => b.id === id) || null;
+}
+function bandsAt(planetId) {
+  ensureCrisis();
+  return crisisStore.bands.filter(b => !b.absorbed && b.planetId === planetId);
+}
+function bandTierName(band) {
+  if (!band) return "band";
+  return (band.kind === "pirate" ? PIRATE_TIERS : SCAVENGER_TIERS)[band.tier] || "band";
+}
+function bandNameFor(band) {
+  return bandTierName(band) + " of " + worldName(band.planetId);
+}
+function bandTierFor(band) {
+  if (band.strength >= CRISIS_RULES.bandGuildStrength) return 2;
+  if (band.strength >= CRISIS_RULES.bandGangStrength) return 1;
+  return 0;
+}
+function bandAssetValue(band) {
+  if (!band) return 0;
+  return (band.wealth || 0) + (band.strength || 0);
+}
+function raiseBandAssets(band) {
+  const p = findWorld(band.planetId);
+  if (p && typeof ensureGangAssets === "function")
+    ensureGangAssets(p, band.kind === "scavenger" ? "scavenger" : "pirate");
+}
+function spawnBand(kind, planetId, opts) {
+  opts = opts || {};
+  ensureCrisis();
+  const band = { id: "band" + (++crisisStore.seq), kind, tier: 0, name: "",
+    planetId, strength: Math.max(1, Math.round(opts.strength || 10)),
+    members: Math.max(1, Math.round(opts.members || (opts.strength || 10) * 10)),
+    wealth: Math.round(opts.wealth || 0), bornRev: currentRev(planetId),
+    absorbed: false, planetBound: false };
+  band.tier = bandTierFor(band);
+  band.name = bandNameFor(band);
+  crisisStore.bands.push(band);
+  life.bandsRisen++;
+  if (band.tier >= CRISIS_RULES.occupyMinTier) raiseBandAssets(band);
+  drakeEvent("A " + band.name + " rises on " + worldName(planetId) + ": strength " + band.strength + ", " +
+    band.members + " souls under no banner.", true);
+  soundEvent("event:band-rise");
+  persistCrisis();
+  return band;
+}
+function refreshBandTier(band) {
+  if (!band || band.absorbed) return band;
+  const p = findWorld(band.planetId);
+  // A pirate band standing on a fallen pirate world at
+  // planet strength takes the planet tier in its own right.
+  if (band.kind === "pirate" && !band.planetBound && p && p.pirate &&
+      band.strength >= CRISIS_RULES.bandPlanetStrength) {
+    band.tier = 3; band.planetBound = true; band.name = bandNameFor(band);
+    drakeEvent(band.name + " stands as a Pirate Planet's own court: the ladder's fourth rung, claimed in strength.", true);
+    soundEvent("event:band-rise");
+  }
+  const base = bandTierFor(band);
+  if (base > band.tier && band.tier < 3) {
+    band.tier = base;
+    band.name = bandNameFor(band);
+    if (band.tier >= CRISIS_RULES.occupyMinTier) raiseBandAssets(band);
+    drakeEvent(band.name + " rises: the band outgrows its old name at strength " + band.strength + ".", true);
+    soundEvent("event:band-rise");
+  }
+  // The Union: two pirate worlds in one system, and a
+  // planet-tier band strong enough to speak for both.
+  if (band.kind === "pirate" && band.planetBound && band.tier < 4 &&
+      band.strength >= CRISIS_RULES.bandUnionStrength) {
+    const sys = typeof systemById === "function" ? systemById(systemOfWorld(band.planetId)) : null;
+    const worlds = sys && typeof systemWorlds === "function" ? systemWorlds(sys) : planets;
+    if (worlds.filter(w => w && w.pirate).length >= 2) {
+      band.tier = 4;
+      band.name = bandNameFor(band);
+      life.pirateUnions++;
+      drakeEvent(band.name + " is proclaimed: a Pirate Planet Union, two black flags in one system answering to one court.", true);
+      soundEvent("event:band-rise");
+    }
+  }
+  return band;
+}
+/* Pirate presence near a world: bands on it, its own black
+   flag, and pirate worlds in its system, the weight the
+   turning chance and the ladder's weather both read. */
+function piratePresenceAt(planetId) {
+  let n = bandsAt(planetId).filter(b => b.kind === "pirate").length;
+  const p = findWorld(planetId);
+  if (p && p.pirate) n += 1;
+  const sys = typeof systemById === "function" ? systemById(systemOfWorld(planetId)) : null;
+  const worlds = sys && typeof systemWorlds === "function" ? systemWorlds(sys) : planets;
+  n += worlds.filter(w => w && w.pirate && w.id !== planetId).length;
+  return n;
+}
+/* Occupation: data plus mechanics. The record rides the
+   shipped region occupation store (v52's data model named
+   these kinds in advance); the mechanics are the tax in
+   the holder's settlement and the attacks below. The
+   exclusivity law is absolute: a planet hosts pirate
+   occupation or scavenger occupation, never both, and the
+   first holder excludes the other in both directions. */
+function occupationKindOn(planetId) {
+  const n = regionCountFor(findWorld(planetId));
+  for (let i = 0; i < n; i++) {
+    const h = regionHolder(planetId, i);
+    if (h && h.occupation && (h.kind === "pirate" || h.kind === "scavenger")) return h.kind;
+  }
+  return null;
+}
+function occupyRegionByBand(band, planetId, idx) {
+  if (!band || band.absorbed) return { ok: false, reason: "No band stands to occupy." };
+  if (band.tier < CRISIS_RULES.occupyMinTier)
+    return { ok: false, reason: "A " + bandTierName(band) + " is too small to hold ground: a Gang or better occupies." };
+  const p = findWorld(planetId);
+  if (!p) return { ok: false, reason: "No such world." };
+  const standing = occupationKindOn(planetId);
+  if (standing && standing !== band.kind)
+    return { ok: false, reason: worldName(planetId) + " already hosts " + standing + " occupation: the first holder excludes the other, and no " +
+      band.kind + " band may take ground there." };
+  const holder = regionHolder(planetId, idx);
+  if (holder && holder.occupation) return { ok: false, reason: "That region already stands occupied." };
+  setRegionOccupation(planetId, idx, { kind: band.kind, by: band.id });
+  life.regionsOccupied++;
+  drakeEvent(band.name + " occupies a region of " + worldName(planetId) + ": the holder pays " + CRISIS_RULES.occupyTaxEnergy +
+    " energy a settlement in tax, and the band may strike at adjacent held regions.", true);
+  soundEvent("event:occupation");
+  persistCrisis();
+  checkPirateRegionFull(planetId);
+  return { ok: true };
+}
+/* A band-scale attack on an adjacent held region: the
+   band's strength against the holder's security strength
+   read at region scale, the same population and security
+   terms the conquest machinery weighs, rolled on a seeded
+   stream. Winning takes the region into occupation. */
+function bandAttackRegion(band, planetId, idx) {
+  if (!band || band.absorbed) return { ok: false, reason: "No band stands to attack." };
+  if (band.tier < CRISIS_RULES.occupyMinTier)
+    return { ok: false, reason: "A " + bandTierName(band) + " is too small to take ground by force." };
+  const holder = regionHolder(planetId, idx);
+  if (!holder) return { ok: false, reason: "No one holds that region to attack." };
+  if (holder.occupation) return { ok: false, reason: "That region stands occupied: bands settle those quarrels band to band, not by region assault." };
+  if (holder.kind !== "civ" || !holder.civ) return { ok: false, reason: "No banner holds that region." };
+  const standing = occupationKindOn(planetId);
+  if (standing && standing !== band.kind)
+    return { ok: false, reason: worldName(planetId) + " already hosts " + standing + " occupation: the first holder excludes the other." };
+  const n = Math.max(1, regionCountFor(findWorld(planetId)));
+  const att = band.strength;
+  const def = securityPop(holder.civ) / n + 25;
+  const rng = drakeSeededRng("bandattack:" + band.id + ":" + planetId + ":" + idx + ":" + currentRev(planetId));
+  const win = rng() < att / (att + def);
+  if (!win) {
+    band.strength = Math.max(1, Math.round(band.strength * 0.85));
+    drakeEvent(band.name + " strikes at a held region of " + worldName(planetId) + " and is beaten off: the band bleeds strength in the attempt.", true);
+    persistCrisis();
+    return { ok: true, won: false };
+  }
+  setRegionOccupation(planetId, idx, { kind: band.kind, by: band.id });
+  life.regionsOccupied++;
+  drakeEvent(band.name + " takes a region of " + worldName(planetId) + " from " + holder.civ.name + " at band scale: the occupation stands, and the tax begins.", true);
+  soundEvent("event:occupation");
+  persistCrisis();
+  checkPirateRegionFull(planetId);
+  return { ok: true, won: true };
+}
+/* When every region of a world stands under pirate
+   occupation, the world itself falls: the shipped pirate
+   world machinery takes it, and its strongest band is
+   crowned with the planet tier. */
+function checkPirateRegionFull(planetId) {
+  const p = findWorld(planetId);
+  if (!p || p.pirate) return false;
+  const n = regionCountFor(p);
+  if (!n) return false;
+  for (let i = 0; i < n; i++) {
+    const h = regionHolder(planetId, i);
+    if (!h || !h.occupation || h.kind !== "pirate") return false;
+  }
+  makePirateWorld(planetId);
+  const bands = bandsAt(planetId).filter(b => b.kind === "pirate").sort((a, b) => b.strength - a.strength);
+  if (bands[0]) { bands[0].tier = 3; bands[0].planetBound = true; bands[0].name = bandNameFor(bands[0]); }
+  drakeEvent(worldName(planetId) + " falls whole: pirates hold every region, and the world itself takes the black flag.", true);
+  soundEvent("event:pirate-fall");
+  persistCrisis();
+  return true;
+}
+/* The cross-dynamic, resolved band to band: below the
+   named asset line the scavengers yield and join without a
+   fight; at or above it they fight, and the fight is
+   strength against strength on a seeded roll, the loser
+   crippled and the winner paid in the loser's wealth. */
+function resolveBandEncounter(pirateBand, scavBand) {
+  if (!pirateBand || !scavBand || pirateBand.absorbed || scavBand.absorbed) return null;
+  const value = bandAssetValue(scavBand);
+  if (value < CRISIS_RULES.yieldAssetLine) {
+    pirateBand.strength += Math.round(scavBand.strength * 0.8);
+    pirateBand.wealth += scavBand.wealth || 0;
+    scavBand.absorbed = true;
+    drakeEvent(scavBand.name + " yields to " + pirateBand.name + " without a fight: its assets, valued at " + value +
+      ", stand below the " + CRISIS_RULES.yieldAssetLine + " line worth dying for, and its people join the black flag.", true);
+    soundEvent("crisis:band");
+    refreshBandTier(pirateBand);
+    persistCrisis();
+    return { outcome: "yielded", value };
+  }
+  const rng = drakeSeededRng("bandfight:" + pirateBand.id + ":" + scavBand.id + ":" + currentRev(scavBand.planetId));
+  const att = pirateBand.strength * (0.8 + rng() * 0.4);
+  const def = scavBand.strength * (0.8 + rng() * 0.4);
+  if (att >= def) {
+    pirateBand.wealth += scavBand.wealth || 0;
+    scavBand.strength = Math.max(1, Math.round(scavBand.strength * 0.3));
+    drakeEvent(scavBand.name + " stands and fights " + pirateBand.name + " for assets valued at " + value + ", and loses: the band is broken to a third of its strength, and its wealth sails under the black flag.", true);
+    soundEvent("event:occupation");
+    refreshBandTier(pirateBand);
+    persistCrisis();
+    return { outcome: "fought-pirates-won", value };
+  }
+  pirateBand.strength = Math.max(1, Math.round(pirateBand.strength * 0.7));
+  scavBand.wealth += Math.round((pirateBand.wealth || 0) * 0.25);
+  drakeEvent(pirateBand.name + " attacks " + scavBand.name + ", whose assets at " + value + " stand worth defending, and is beaten off: the pirates bleed, and the scavengers keep their ground and a share of the spoils.", true);
+  soundEvent("event:occupation");
+  persistCrisis();
+  return { outcome: "fought-scavengers-won", value };
+}
+/* One band's revolution, stepped from the world's own
+   clock: growth, the scavenger's living (yield from the
+   derelicts, robbery on the routes, the law's interception
+   read through the shipped police terms), the turning of
+   small scavengers toward piracy, and occupation tried
+   where a banner holds ground. */
+function stepBand(band, planet) {
+  if (!band || band.absorbed || !planet) return;
+  const rng = drakeSeededRng("band:" + band.id + ":" + currentRev(planet.id));
+  band.strength += Math.floor(rng() * 4);
+  if (band.kind === "scavenger" && isDerelict(planet)) {
+    band.wealth += CRISIS_RULES.scavYieldWealth;
+    band.strength += CRISIS_RULES.scavYieldStrength;
+  }
+  if (band.kind === "scavenger") {
+    const holder = civForPlanet(planet.id);
+    if (holder && routesFor(holder).length) {
+      const patrolled = typeof policePatrolAt === "function" && !!policePatrolAt(holder, planet.id);
+      if (patrolled && rng() < POLICE_RULES.interceptChance) {
+        band.strength = Math.max(1, Math.round(band.strength / 2));
+        drakeEvent(band.name + " is run down by the law's cutters at " + worldName(planet.id) + ": half its strength scatters in the chase.", true);
+        soundEvent("event:interception");
+      } else if (rng() < 0.5) {
+        band.wealth += CRISIS_RULES.scavRobWealth;
+        drakeEvent(band.name + " robs a trade vessel over " + worldName(planet.id) + " and is gone before the law assembles.", false);
+      }
+    }
+    // Small scavengers turn pirate where piracy is thick.
+    if (band.tier <= 1) {
+      const presence = piratePresenceAt(planet.id);
+      if (rng() < CRISIS_RULES.turnPirateBase + CRISIS_RULES.turnPiratePerPirate * Math.min(3, presence)) {
+        band.kind = "pirate";
+        band.name = bandNameFor(band);
+        drakeEvent(band.name + " turns pirate: the black flag's weather was stronger than the scavenger's patience.", true);
+        soundEvent("event:band-rise");
+      }
+    }
+  }
+  if (band.tier >= CRISIS_RULES.occupyMinTier && civForPlanet(planet.id) && rng() < 0.3) {
+    const n = regionCountFor(planet);
+    for (let i = 0; i < n; i++) {
+      const h = regionHolder(planet.id, i);
+      if (h && h.kind === "civ") { occupyRegionByBand(band, planet.id, i); break; }
+    }
+  }
+  refreshBandTier(band);
+  persistCrisis();
+}
+/* The occupation tax, collected in the holder's settlement:
+   4 energy a region, paid to the band, which fattens on it. */
+function stepCrisisOccupationTax(civ) {
+  for (const pid of heldWorldIds(civ)) {
+    const n = regionCountFor(findWorld(pid));
+    for (let i = 0; i < n; i++) {
+      const h = regionHolder(pid, i);
+      if (!h || !h.occupation || (h.kind !== "pirate" && h.kind !== "scavenger")) continue;
+      const band = bandById(h.by);
+      const paid = Math.min(CRISIS_RULES.occupyTaxEnergy, Math.max(0, civ.energyStored || 0));
+      civ.energyStored = Math.round(((civ.energyStored || 0) - paid) * 100) / 100;
+      if (band) { band.wealth += paid; band.strength += 1; }
+    }
+  }
+  persistCrisis();
+}
+
+/* ----- Part 8: derelict fields and runaway worlds -----
+   A derelict field is a ruined world: the wrecks of 1.18's
+   falls and every world that stands ruined since. They are
+   the scavenger ladder's birthplaces: an empty derelict
+   seeds a Lone Scavenger on a seeded chance each of its
+   revolutions, and standing scavengers grow fat on them. */
+function isDerelict(p) { return !!(p && p.ruined); }
+function derelictFields() {
+  const out = [];
+  for (const sys of allSystems()) for (const w of systemWorlds(sys)) if (isDerelict(w)) out.push(w);
+  for (const m of moons) if (isDerelict(m)) out.push(m);
+  return out;
+}
+/* A project's watch: the habitability the world stood at
+   when its project was first seen. When the standing
+   reading falls a full quarter below the watch, the
+   project has not merely failed: the world is running. */
+function stepCrisisRunawayWatch(civ) {
+  ensureCrisis();
+  for (const pid of heldWorldIds(civ)) {
+    const p = findWorld(pid);
+    if (!p) continue;
+    if (p.terraform) {
+      const watch = crisisStore.tfWatch[pid];
+      if (!watch) { crisisStore.tfWatch[pid] = { startHab: habitability(pid), civId: p.terraform.civId }; continue; }
+      if (!p.runaway && habitability(pid) <= watch.startHab - CRISIS_RULES.runawayHabDrop) {
+        p.runaway = { civId: p.terraform.civId, sinceRev: currentRev(pid) };
+        p.terraform = null;
+        delete crisisStore.tfWatch[pid];
+        life.runawayWorlds++;
+        drakeEvent(worldName(pid) + " RUNS AWAY from its makers: the terraforming's terms moved violently against their targets, habitability has fallen " +
+          CRISIS_RULES.runawayHabDrop + " below where the project found the world, and now its heat climbs and its air thins on their own. " +
+          "The one road back is a completed terraforming project aimed at heat 0.60 or below.", true);
+        soundEvent("event:runaway");
+        persistPlanets();
+      }
+    } else if (crisisStore.tfWatch[pid]) delete crisisStore.tfWatch[pid];
+  }
+  persistCrisis();
+}
+/* The completion hook, called from stepTerraformProject
+   while the finished project still stands on the record:
+   a temperate aim closes a runaway. Any other completion
+   leaves the sky as it found it. */
+function crisisOnTerraformComplete(planet) {
+  if (!planet || !planet.runaway || !planet.terraform) return;
+  if ((planet.terraform.targets || {}).heat <= 0.6) {
+    planet.runaway = null;
+    drakeEvent(planet.name + " is brought home: a completed terraforming, aimed back at temperate targets, closes the runaway. The sky answers its makers again.", true);
+    soundEvent("crisis:runaway");
+    persistPlanets();
+  }
+}
+/* The crisis world's own revolution clock, called from
+   onPlanetRevolution under a typeof guard: runaway skies
+   run, derelicts seed, bands live their lives, and bands
+   of opposite kinds settle their quarrels. */
+function stepCrisisWorld(planet) {
+  if (!planet) return;
+  ensureCrisis();
+  if (planet.runaway) {
+    planet.heat = Math.round(Math.min(0.98, (planet.heat || 0) + CRISIS_RULES.runawayHeatStep) * 10000) / 10000;
+    planet.atmosphere = Math.round(Math.max(0.03, (planet.atmosphere || 0) - CRISIS_RULES.runawayAtmoStep) * 10000) / 10000;
+    persistPlanets();
+  }
+  if (isDerelict(planet) && !bandsAt(planet.id).length) {
+    const rng = drakeSeededRng("derelict-seed:" + planet.id + ":" + currentRev(planet.id));
+    if (rng() < CRISIS_RULES.derelictSeedChance)
+      spawnBand("scavenger", planet.id, { strength: 8, members: 12 });
+  }
+  for (const band of bandsAt(planet.id)) stepBand(band, planet);
+  const pirates = bandsAt(planet.id).filter(b => b.kind === "pirate");
+  const scavs = bandsAt(planet.id).filter(b => b.kind === "scavenger");
+  if (pirates.length && scavs.length) {
+    const rng = drakeSeededRng("bandmeet:" + planet.id + ":" + currentRev(planet.id));
+    if (rng() < CRISIS_RULES.pirateAttackChance) resolveBandEncounter(pirates[0], scavs[0]);
+  }
+}
+
+/* ----- The settlement step -----
+   Called from settleCivRevolution under a typeof guard,
+   after Diplomatic Importance. The order is the brief's:
+   the responses run, industry presses and depletes, the
+   displaced walk, shortages bite, taxes are collected, the
+   terraforming watches read, corruption erodes, garrisons
+   roll, and the 45 ceiling closes over whatever the year
+   tried to raise. */
+function stepCrisis(civ) {
+  if (!civ || civ.extinct) return;
+  ensureCrisis();
+  stepCrisisInoculation(civ);
+  stepCrisisEcocide(civ);
+  stepCrisisDepletion(civ);
+  stepCrisisRefugees(civ);
+  stepCrisisShortages(civ);
+  stepCrisisOccupationTax(civ);
+  stepCrisisRunawayWatch(civ);
+  stepCrisisDischarge(civ);
+  // The ceiling stands last: while any of the banner's
+  // worlds carries the debuff, compliance can never rise
+  // above the line, whatever the year's drift argued.
+  if (heldWorldIds(civ).some(pid => dischargeActiveAt(pid)))
+    civ.compliance = Math.min(civ.compliance, CRISIS_RULES.dischargeLine);
+  persistCivs(); persistCrisis();
+}
+
+/* ----- The cards -----
+   The planet card carries the world's crisis states and,
+   for its holder, the response actions with their prices
+   printed beside them. The civ card carries the banner's
+   shortages, blockades, corruption, spread tally, and
+   garrison lines. Every number printed is the number the
+   settlement reads: one path, no hidden second set. */
+function crisisPlanetHTML(p) {
+  if (!p) return "";
+  let h = "";
+  const holder = civForPlanet(p.id);
+  const L = stackLedger(p.id);
+  if (L.quarantine)
+    h += "<div class='ms'><b>Quarantined</b> - sealed by " + escHTML((civs.find(c => c.id === L.quarantine.civId) || {}).name || "its holder") +
+      " since revolution " + L.quarantine.sinceRev + ": nothing spreads in or out, and this world's trade income stands halted while the seal stands.</div>";
+  if (p.ecocide) {
+    const w = crisisWounds(p);
+    h += "<div class='ms'><b>Ecocide</b> - this world's industry ran past the line: its biosphere ledger stands wounded by " + w.bio.toFixed(2) +
+      " and its chemistry by " + w.chem.toFixed(2) + ", and habitability reads the ruin at " + CRISIS_RULES.ecoHabitabilityTerm +
+      ". Recovery is standing the industry down: pressure below " + CRISIS_RULES.ecoRecoverLine + " for " + CRISIS_RULES.ecoStrikesToRecover +
+      " straight settlements, the wounds draining as it waits.</div>";
+  } else if (holder) {
+    const pressure = industrialPressureOf(holder, p.id);
+    if (pressure > 0)
+      h += "<div class='ms'>Industrial pressure: <b>" + pressure + "</b> of the " + CRISIS_RULES.ecoThreshold +
+        " ecocide line (" + CRISIS_RULES.ecoPressurePerStructure + " per Industrial structure here, plus the banner's industry term). Past the line for " +
+        CRISIS_RULES.ecoStrikesToEnter + " straight settlements, the world's ledgers fall.</div>";
+  }
+  if (p.runaway)
+    h += "<div class='ms'><b>Runaway</b> - this world's sky escaped its makers: heat climbs " + CRISIS_RULES.runawayHeatStep +
+      " and atmosphere thins " + CRISIS_RULES.runawayAtmoStep + " a revolution, and habitability reads the flight at " + CRISIS_RULES.runawayHabitabilityTerm +
+      ". The one road back is a completed terraforming project aimed at heat 0.60 or below; there is no other.</div>";
+  const dep = depletionLineFor(p.id);
+  if (dep.richest)
+    h += "<div class='ms'>Richest seam: <b>" + escHTML(dep.richest.name) + "</b>, " + dep.richest.count + " left" +
+      (crisisIndustryAt(holder, p.id) >= CRISIS_RULES.depleteHeavyIndustry
+        ? ", drawing down " + dep.richest.rate + " a settlement under heavy industry" + (dep.richest.fission ? " (uranium-class: the fastest drain in the book)" : "")
+        : ", untouched while industry here stays light") + ".</div>";
+  for (const d of dep.depleted)
+    h += "<div class='ms'>Worked out: the <b>" + escHTML(d.name) + "</b> seam was exhausted in revolution " + d.rev + ", and its Trade Bank good died with it.</div>";
+  const regs = typeof regionsOf === "function" ? regionsOf(p.id) : [];
+  for (let i = 0; i < regs.length; i++) {
+    const hldr = regionHolder(p.id, i);
+    if (hldr && hldr.occupation && (hldr.kind === "pirate" || hldr.kind === "scavenger")) {
+      const band = bandById(hldr.by);
+      h += "<div class='ms'><b>Occupied</b> - " + escHTML(regs[i].name || ("Region " + (i + 1))) + " is held by " +
+        escHTML(band ? band.name : ("a " + hldr.kind + " band")) + ": its holder pays " + CRISIS_RULES.occupyTaxEnergy + " energy a settlement in tax.</div>";
+    }
+  }
+  for (const m of minoritiesAt(p.id)) {
+    const from = civs.find(c => c.id === m.fromCivId);
+    h += "<div class='ms'><b>Refugee minority</b> - " + m.pop + " people of " + escHTML(from ? from.name : "a fallen banner") +
+      " live on this world under another sky, arrived by the refugee road.</div>";
+  }
+  if (dischargeActiveAt(p.id) && holder)
+    h += "<div class='ms'><b>Unanimous</b> - this world's garrison stands under the Dishonored Discharge: companies keep walking while compliance sits at the line, and compliance can never rise above " +
+      CRISIS_RULES.dischargeLine + " until the security share is rebuilt to " + CRISIS_RULES.dischargeRebuildLine + ".</div>";
+  // The responses: the holder's hands on a burning world.
+  if (holder && pandemicOf(p.id)) {
+    const P = pandemicOf(p.id);
+    h += "<div class='ms'><b>Pandemic response</b> - " + escHTML(P.name) + " burns here. The banner answers:</div>";
+    h += "<div class='ms'>" +
+      (L.quarantine
+        ? "<button type='button' class='feat-btn' data-crisis-act='lift-quarantine' data-planet='" + p.id + "'>Lift Quarantine</button> The seal stands: reopen the routes."
+        : "<button type='button' class='feat-btn' data-crisis-act='quarantine' data-planet='" + p.id + "'>Quarantine World</button> Seal it: no spread in or out, trade income halted, until lifted.") +
+      "</div>";
+    h += "<div class='ms'><button type='button' class='feat-btn' data-crisis-act='cull' data-planet='" + p.id + "'>Cull the Waters</button> Cut the disease load by " +
+      Math.round(CRISIS_RULES.cullDiseaseCut * 100) + " percent at a stroke, at a " + CRISIS_RULES.cullBioWound + " biosphere wound and " +
+      CRISIS_RULES.cullComplianceCost + " compliance of goodwill.</div>";
+    if (L.inoculation)
+      h += "<div class='ms'>Inoculation program running: " + L.inoculation.stepsLeft + " settlements of needles remain at " + CRISIS_RULES.inocCostPerStep + " energy each.</div>";
+    else if (medicineHeldForWorld(holder, p.id))
+      h += "<div class='ms'><button type='button' class='feat-btn' data-crisis-act='inoculate' data-planet='" + p.id + "'>Begin Inoculation Program</button> Medicine stands ready for this world: " +
+        CRISIS_RULES.inocSteps + " settlements at " + CRISIS_RULES.inocCostPerStep + " energy, driving the outbreak to its end.</div>";
+    else
+      h += "<div class='ms'>Inoculation stands dark: no medicine finding from this world, and no standing medicine import. Its condition is named, not hidden.</div>";
+  }
+  return h;
+}
+function crisisCivHTML(civ) {
+  if (!civ || civ.extinct) return "";
+  const cs = civCrisisState(civ);
+  let h = "";
+  for (const s of cs.shortages || [])
+    h += "<div class='ms'><b>Shortage</b> - " + escHTML(s.name) + " wants: the supply line is cut, costing " + s.term +
+      " compliance a settlement" + (s.dependency ? " (a strategic dependency: the teeth are doubled)" : "") + " while it stands.</div>";
+  const partners = [];
+  for (const f of civ.foreign || []) if (!partners.includes(f.civId)) partners.push(f.civId);
+  for (const pid2 of partners) {
+    const partner = civs.find(c => c.id === pid2);
+    if (!partner || partner.extinct) continue;
+    const standing = cs.blockades.some(x => x.partnerId === pid2);
+    h += "<div class='ms'>" + (standing
+      ? "<b>Blockade</b> - the routes to " + escHTML(partner.name) + " stand cut by your pickets. <button type='button' class='feat-btn' data-crisis-blockade='" + pid2 + "' data-crisis-civ='" + civ.id + "' data-crisis-lift='1'>Lift Blockade</button>"
+      : "Blockade: <button type='button' class='feat-btn' data-crisis-blockade='" + pid2 + "' data-crisis-civ='" + civ.id + "' data-crisis-lift='0'>Blockade " + escHTML(partner.name) + "</button> Cut the routes: their missing imports stand as shortages, and the witnesses remember the cutting.") + "</div>";
+  }
+  const pressure = corruptionPressureOf(civ);
+  if (pressure > 0)
+    h += "<div class='ms'>Corruption pressure: <b>" + Math.round(pressure * 100) + "%</b> (the underworld's depth and the quiet ledger's leaks). At " +
+      Math.round(CRISIS_RULES.corruptionLine * 100) + " percent it erodes compliance toward the " + CRISIS_RULES.dischargeLine +
+      " line, only while compliance stands above it, and never below it.</div>";
+  if (cs.spreadWorlds.length)
+    h += "<div class='ms'>Its sickness has reached <b>" + cs.spreadWorlds.length + "</b> other world" + (cs.spreadWorlds.length === 1 ? "" : "s") +
+      " (the Plaguebringer badge counts " + CRISIS_RULES.plaguebringerWorlds + ").</div>";
+  for (const pid of cs.inoculated || [])
+    h += "<div class='ms'>Inoculated: " + escHTML(worldName(pid)) + " was carried through its outbreak by this banner's program of needles.</div>";
+  for (const pid of heldWorldIds(civ))
+    if (dischargeActiveAt(pid))
+      h += "<div class='ms'><b>Unanimous</b> - the garrison of " + escHTML(worldName(pid)) + " is turning under the Dishonored Discharge: the debuff stands until the security share is rebuilt to " +
+        CRISIS_RULES.dischargeRebuildLine + ", and compliance can never rise above " + CRISIS_RULES.dischargeLine + " while it stands.</div>";
+  return h;
+}
+/* The card actions, ridden by the one delegated listener:
+   every refusal names itself in a toast, in the open. */
+function crisisCardAction(act, planetId) {
+  const civ = civForPlanet(planetId);
+  if (!civ) { if (typeof showToast === "function") showToast("No banner holds this world to answer for it."); return; }
+  let r = null;
+  if (act === "quarantine") r = setQuarantine(civ, planetId, true);
+  else if (act === "lift-quarantine") r = setQuarantine(civ, planetId, false);
+  else if (act === "cull") r = cullTheWaters(civ, planetId);
+  else if (act === "inoculate") r = startInoculation(civ, planetId);
+  if (r && !r.ok && typeof showToast === "function") showToast(r.reason);
+}
+function crisisCardBlockade(civId, partnerId, lift) {
+  const civ = civs.find(c => c.id === civId) || null;
+  if (!civ) return;
+  const r = lift ? liftBlockade(civ, partnerId) : setBlockade(civ, partnerId);
+  if (r && !r.ok && typeof showToast === "function") showToast(r.reason);
+}
+visRegister("crisis:responses", "the pandemic response block on the burning world's card: the seal, the cull, and the program, each with its price printed beside its button", "planet card");
+visRegister("crisis:shortages", "the shortage lines on the civ card: the missing good named, its compliance term printed, doubled and named for a strategic dependency", "civ card");
+visRegister("crisis:bands", "the occupation lines on the planet card: the occupying band named with its tier, and the tax it draws printed beside it", "planet card");
+visRegister("crisis:discharge", "the Unanimous lines on the planet and civ cards: the debuff named in Hayden's word, its ceiling and its clear condition printed where the garrison stands", "civ card");
+
+/* Crisis and Consequence exports (v65): appended after the
+   Diplomatic Importance block; later blocks only add. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.CRISIS_RULES = CRISIS_RULES;
+  module.exports.CRISIS_KEY = CRISIS_KEY;
+  module.exports.DEPLETION_FISSION = DEPLETION_FISSION;
+  module.exports.PIRATE_TIERS = PIRATE_TIERS;
+  module.exports.SCAVENGER_TIERS = SCAVENGER_TIERS;
+  module.exports.ensureCrisis = ensureCrisis;
+  module.exports.persistCrisis = persistCrisis;
+  module.exports.resetCrisisForTest = resetCrisisForTest;
+  module.exports.civCrisisState = civCrisisState;
+  module.exports.crisisWorldPop = crisisWorldPop;
+  module.exports.crisisAddWorldPop = crisisAddWorldPop;
+  module.exports.crisisWounds = crisisWounds;
+  module.exports.crisisQuarantined = crisisQuarantined;
+  module.exports.setQuarantine = setQuarantine;
+  module.exports.cullTheWaters = cullTheWaters;
+  module.exports.medicineHeldForWorld = medicineHeldForWorld;
+  module.exports.startInoculation = startInoculation;
+  module.exports.stepCrisisInoculation = stepCrisisInoculation;
+  module.exports.crisisOnPandemicEnd = crisisOnPandemicEnd;
+  module.exports.crisisCreditSpread = crisisCreditSpread;
+  module.exports.crisisBlockadeBetweenCivs = crisisBlockadeBetweenCivs;
+  module.exports.crisisBlockadeBetween = crisisBlockadeBetween;
+  module.exports.crisisRouteCut = crisisRouteCut;
+  module.exports.crisisRouteIncomeCut = crisisRouteIncomeCut;
+  module.exports.setBlockade = setBlockade;
+  module.exports.liftBlockade = liftBlockade;
+  module.exports.shortagesFor = shortagesFor;
+  module.exports.crisisIndustryAt = crisisIndustryAt;
+  module.exports.industrialPressureOf = industrialPressureOf;
+  module.exports.depletionLineFor = depletionLineFor;
+  module.exports.refugeeDistressOf = refugeeDistressOf;
+  module.exports.launchRefugeeFlow = launchRefugeeFlow;
+  module.exports.arriveRefugeeFlow = arriveRefugeeFlow;
+  module.exports.addMinority = addMinority;
+  module.exports.minoritiesAt = minoritiesAt;
+  module.exports.dischargeChanceFor = dischargeChanceFor;
+  module.exports.dischargeActiveAt = dischargeActiveAt;
+  module.exports.computeDischargeEvent = computeDischargeEvent;
+  module.exports.applyDischarge = applyDischarge;
+  module.exports.corruptionPressureOf = corruptionPressureOf;
+  module.exports.bandById = bandById;
+  module.exports.bandsAt = bandsAt;
+  module.exports.bandTierName = bandTierName;
+  module.exports.bandNameFor = bandNameFor;
+  module.exports.bandTierFor = bandTierFor;
+  module.exports.bandAssetValue = bandAssetValue;
+  module.exports.spawnBand = spawnBand;
+  module.exports.refreshBandTier = refreshBandTier;
+  module.exports.piratePresenceAt = piratePresenceAt;
+  module.exports.occupationKindOn = occupationKindOn;
+  module.exports.occupyRegionByBand = occupyRegionByBand;
+  module.exports.bandAttackRegion = bandAttackRegion;
+  module.exports.checkPirateRegionFull = checkPirateRegionFull;
+  module.exports.resolveBandEncounter = resolveBandEncounter;
+  module.exports.stepBand = stepBand;
+  module.exports.isDerelict = isDerelict;
+  module.exports.derelictFields = derelictFields;
+  module.exports.crisisOnTerraformComplete = crisisOnTerraformComplete;
+  module.exports.stepCrisisWorld = stepCrisisWorld;
+  module.exports.stepCrisis = stepCrisis;
+  module.exports.crisisPlanetHTML = crisisPlanetHTML;
+  module.exports.crisisCivHTML = crisisCivHTML;
+  module.exports.crisisCardAction = crisisCardAction;
+  module.exports.crisisCardBlockade = crisisCardBlockade;
+}
 
 /* Diplomatic Importance exports (v64): appended after the
    Agency and Politics block; later blocks only add. */
