@@ -1920,6 +1920,14 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              keystoneDominion: 0, keystoneTerraform: 0, keystoneChronon: 0, keystoneStellar: 0,
              terraformProjects: 0, starLiftRevs: 0, starLifts: 0, orbitShifts: 0,
              iceAges: 0, chrononBursts: 0,
+             // The Others (v60): the precursor keystone
+             // dug out of a ruin's deepest yield, the
+             // reverse-engineered findings raised beside
+             // it, ruins dug to exhaustion, wild dawns
+             // risen on unwatched worlds, and first
+             // contacts with the wild-born.
+             keystonePrecursor: 0, precursorFindings: 0, ruinsExcavated: 0,
+             wildDawns: 0, wildContacts: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -7549,6 +7557,13 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            // (v54): set properly at a real founding; a bare
            // record starts humanoid with no omens read.
            configuration: "humanoid", omens: [],
+           // The Others (v60): a wild-born civilization
+           // dawned on its own world with no hand to raise
+           // it (its sentience record carries the wild mark
+           // from the dawn, and the founding inherits it);
+           // wildContacted stands once any banner's first
+           // contact with it has been flagged as such.
+           wild: false, wildContacted: false,
            // The Dyson Accord, Chaos & Order, and the rogue
            // lifecycle (v19): the energy technology ladder and
            // its sustained-surplus clock; the permanent Govern or
@@ -7609,6 +7624,10 @@ function foundCivilization(planetId) {
   // that preceded the dawn ride into its history.
   civ.configuration = (genomeRef && genomeRef.gen && genomeRef.gen.configuration) || "humanoid";
   civ.omens = Array.isArray(st.omens) ? st.omens.slice() : [];
+  // The Others (v60): a dawn the world worked alone
+  // founds a wild-born civilization, marked at the
+  // founding from the sentience record's own mark.
+  if (st.wild) civ.wild = true;
   if (civ.tech.autoManage === null || civ.tech.autoManage === undefined)
     civ.tech.autoManage = storyMode ? false : true;
   civ.pop = Math.max(600, sentientCount(scene.creatures) * 120);
@@ -7650,6 +7669,13 @@ function onPlanetRevolution(planet) {
       if (st.dawnRevsAlive >= DRAKE_RULES.gateRevs && techStepBanked(tech, "power")) foundCivilization(planet.id);
     } else if (!alive) st.dawnRevsAlive = 0;
   }
+  // The Others (v60): a world no banner holds can still
+  // rise on its own: the wild dawn roll and the wild
+  // kind's lone climb up the Cov'Tech questline, both on
+  // this same revolution clock. Held worlds, the story
+  // home, and the world on screen in Regional (whose dawn
+  // belongs to the watched roll) are never touched by it.
+  stepWildRise(planet);
   for (const civ of [...civs]) {
     if (!civ.extinct && civ.homePlanetId === planet.id) settleCivRevolution(civ);
   }
@@ -8099,6 +8125,11 @@ function settleCivRevolution(civ) {
   // lifting draws, and orbit shifts creep, all inside the
   // same settlement that priced them.
   stepCosmicProjects(civ);
+  // The Others (v60): the Governor's excavation starts
+  // and every running dig steps on the civ's own worlds,
+  // inside the same settlement, on the same fair terms
+  // for every banner, wild-born or raised.
+  stepOthersProjects(civ);
   // The tech bank settles with the year (v18): a civ set to
   // auto-manage works its own bank here, one step or upgrade.
   autoManageTech(civ);
@@ -8295,6 +8326,13 @@ function rollClassDesign(civ, cls) {
   if (shipyardActive(civ)) {
     design.durability = Math.round(design.durability * FEATURE_RULES.shipyardDurabilityBonus);
     design.shipyard = true;
+  }
+  // The Precursor Frame (v60): a holder's rolled classes
+  // stand at the frame factor over the same numbers the
+  // stage, the bank, and the shipyard gave them.
+  if (hasKeystone(civ, "precursor")) {
+    design.durability = Math.round(design.durability * PRECURSOR_RULES.frameFactor);
+    design.precursor = true;
   }
   civ.designs.classes[cls] = design;
   return design;
@@ -8625,6 +8663,10 @@ function resolveColonyArrival(ship, roll) {
 function resolveFirstContact(civ, targetId, ownerCiv, roll) {
   civ.contactDone = true;
   if (!life.flag_first_contact) { life.flag_first_contact = 1; unlock("first-contact"); }
+  // The Others (v60): a first contact with a wild-born
+  // civilization is flagged as such, whichever way the
+  // meeting itself resolves: the meeting is the event.
+  if (ownerCiv) noteWildContact(civ, ownerCiv);
   // A built Xenolinguistics Array talks better (v17).
   const chance = 0.15 + (civ.stage >= 4 ? 0.10 : 0) + (civ.traits.includes("Brokers") ? 0.10 : 0) +
                  (xenoActive(civ) ? FEATURE_RULES.xenoDiplomacyBonus : 0);
@@ -9646,6 +9688,8 @@ function civCardHTML(planetId) {
   h += discHTML("civ-trade", "The Trade Bank", tradeBankHTML(civ));
   const cosmic = cosmicCivHTML(civ);
   if (cosmic) h += discHTML("civ-cosmic", "Cosmic Keystones", cosmic);
+  const others = othersCivHTML(civ);
+  if (others) h += discHTML("civ-others", "The Others", others);
   h += discHTML("civ-features", "Features", featureLinesHTML(civ, planetId));
   const law = planetLawHTML(planetId);
   if (law) h += discHTML("civ-law", "Law and the Underworld", law);
@@ -9738,7 +9782,13 @@ const BADGES = [
   // Cosmic Keystones (v59): one badge earned by an act,
   // not by holding a keystone: a completed star lifting.
   // Its server catalog entry rides the Consolidation push.
-  { id: "starlifter", name: "Starlifter", desc: "Completed a star lifting: drew mass off its own star for six whole revolutions and banked the light as energy." }
+  { id: "starlifter", name: "Starlifter", desc: "Completed a star lifting: drew mass off its own star for six whole revolutions and banked the light as energy." },
+  // The Others (v60): two badges earned by acts, not by
+  // holdings: digging a ruin to its deepest secret, and
+  // meeting a people who rose alone. Their server
+  // catalog entries ride the Consolidation push.
+  { id: "precursor-heir", name: "Precursor Heir", desc: "Excavated a precursor ruin to its deepest yield: the Precursor Frame, a keystone no discovery roll can catalogue and no living process can earn any other way." },
+  { id: "wild-contact", name: "Wild Contact", desc: "Made first contact with a wild-dawned civilization: a people who rose on their own world with no hand to raise them." }
 ];
 const BADGE_BY_ID = {};
 for (const b of BADGES) BADGE_BY_ID[b.id] = b;
@@ -9947,6 +9997,10 @@ function attemptContact(civ, targetId, roll) {
     } else if (!civ.foreign.some(f => f.planetId === targetId)) {
       civ.foreign.push({ civId: "wild:" + targetId, planetId: targetId });
     }
+    // The Others (v60): a deliberate signal answered by a
+    // wild-born civilization is a first contact with the
+    // wild-born, flagged the same way a landing's is.
+    if (owner && !owner.extinct) noteWildContact(civ, owner);
     civ.compliance = drakeClamp100(civ.compliance + 5);
     noteDiplomacy(civ);
     drakeEvent(civ.name + " signals " + worldName(targetId) + ", and something answers in kind. A route of words opens.", true);
@@ -12579,6 +12633,9 @@ function formPlanetFromCluster(seed) {
   rec.orbit = { a: Math.max(60, r), angle: Math.atan2(seed.y, seed.x),
                 ecc: Math.max(0, Math.min(0.3, Math.abs(radial) / Math.max(0.01, vCirc))),
                 peri: Math.atan2(seed.y, seed.x) };
+  // The Others (v60): the world's deep past is stamped
+  // at its formation, from the fields standing then.
+  ensurePrecursorRuin(rec);
   planets.push(rec);
   life.planetsCreated++;
   life.planetsFormed++;
@@ -12600,6 +12657,9 @@ function captureMoon(seed, planet) {
   rec.moonOf = planet.id;
   rec.seedCount = seed.count;
   rec.moonAngle = hash01(rec.id) * 6.283;
+  // The Others (v60): a moon's deep past is stamped at
+  // its capture, like a planet's at its formation.
+  ensurePrecursorRuin(rec);
   moons.push(rec);
   life.moonsFormed++;
   soundEvent("event:moon-capture");
@@ -13793,7 +13853,7 @@ function worldDataHTML(planetId) {
     "<div class='ms'><b>Disease pressure</b> - " + stackWord(dScore) + " (" + pct(dScore) + "): " + disLine + "</div>" + regionBlock +
     "<div class='ms'><b>Chemistry</b> - " + stackWord(L.chem.score) + " (" + pct(L.chem.score) + "): " + chemLine + "</div>" +
     "<div class='ms'><b>Radiation</b> - " + stackWord(L.rad.score) + " (" + pct(L.rad.score) + "): " + radLine + "</div>" +
-    notablesLine + invasiveLines + burnedLine + pandemicBlock + cosmicWorldHTML(planetId) +
+    notablesLine + invasiveLines + burnedLine + pandemicBlock + cosmicWorldHTML(planetId) + othersWorldHTML(planetId) +
     "<div class='ms'>" + (L.visited ? "Read from this world's own Quantum, Atomic, Molecular, and Cellular views."
                                     : "Not yet visited below the surface: read from the world's seeded character.") + "</div>";
   return discHTML("world-data", "World data: the small views of " + p.name, body);
@@ -15247,7 +15307,15 @@ const KEYSTONE_DEFS = {
   dominion: { id: "dominion", name: "Weather Dominion" },
   terraform: { id: "terraform", name: "Terraforming Mastery" },
   chronon: { id: "chronon", name: "Chronon Mastery" },
-  stellar: { id: "stellar", name: "Stellar Engineering" }
+  stellar: { id: "stellar", name: "Stellar Engineering" },
+  // The Others (v60): the one keystone no discovery
+  // roll can catalogue. It stands in no KEYSTONE_SOURCES
+  // entry and never enters maybeDiscovery's pools: it is
+  // the deepest yield of a precursor ruin, dug out by
+  // excavation, or it is not had at all. Its badge is
+  // earned by the digging (Precursor Heir), not by the
+  // holding, so no badge rides this def.
+  precursor: { id: "precursor", name: "Precursor Frame" }
 };
 /* The fission notables: uranium or plutonium standing in a
    world's Atomic census (the v37 element book), or a
@@ -16331,6 +16399,368 @@ function cosmicWorldHTML(planetId) {
       radii.map(r => "<option value='" + r + "'>" + r + "</option>").join("") + "</select></div>";
   }
   return h;
+}
+/* ---------- The Others (v60) ----------
+   Who was here before, and who rises without you.
+
+   PRECURSOR RUINS. Some worlds carry the remains of a
+   prior civilization: a seeded property of the planet
+   record, decided by the world's own stream (FNV of the
+   planet id under a precursor salt, through the game's
+   mulberry, the magma pattern) against a chance read off
+   the world's standing fields. The rule, stated exactly:
+   the roll is the first draw of that stream; the chance
+   is PRECURSOR_RULES.baseChance, plus
+   PRECURSOR_RULES.harshBonus on a HARSH world, where
+   harsh means any one of: heat at or above harshHeat,
+   ice at or above harshIce, water at or below
+   harshWater, atmosphere at or below harshAtmosphere.
+   Old, hard worlds keep their dead better. The outcome
+   is stamped onto the record the first time it is read
+   (formed planets and captured moons are stamped at
+   their formation) and never re-rolled afterward: a
+   world keeps the ruin it was born with, whatever is
+   later painted onto it. A ruin holds exactly
+   findingsPerRuin findings: two reverse-engineered
+   findings drawn from PRECURSOR_FINDINGS by the ruin's
+   own stream, and, deepest, the one keystone no living
+   process can catalogue.
+
+   EXCAVATION is a project on the cosmic pattern: a
+   record on the ruin itself, stepped at the holding
+   civ's settlement inside stepOthersProjects, priced at
+   costPerRev energy a settlement, one finding raised
+   per stepsPerFinding settlements of digging. The
+   Governor opens a dig on a held ruin world unasked,
+   the same Governor code for every banner, wild-born or
+   raised: the competition for the deep past is fair.
+   The yields are findings of kind "precursor" with term
+   bundles findingsTerms reads like any strain's; they
+   never enter maybeDiscovery's pools, because no living
+   process catalogues them. The deepest yield is the
+   PRECURSOR FRAME keystone (unless the digger already
+   holds it, in which case the deepest yield is another
+   precursor finding instead): its one term,
+   frameFactor, is a durability term no other keystone
+   grants, read by the two ship durability paths
+   (factoryStatsFor for fitted ships, rollClassDesign
+   for rolled classes). When the last finding is raised
+   the ruin stands exhausted: a monument, not a mine,
+   and the record says so.
+
+   WILD DAWNS. An uncolonized world with a living
+   ecosphere can dawn a civilization of its own, with no
+   player involvement, on the revolution clock in
+   onPlanetRevolution. The conditions are the shipped
+   dawn conditions (sentienceReady: all seven factors);
+   the roll is WILD_RULES.revChance per revolution on
+   the Drake stream. The lock gate of the watched roll
+   does not apply: no hand locked this world, so at the
+   dawn the world seals itself (ecosphereLocked stands
+   from the dawn on, and the Macro runs explore-only
+   there, as with any lock). The dawn itself is the
+   shipped dawnSentience, the shipped authoring, the
+   shipped configuration law; the sentience record is
+   marked wild, and the kind then climbs alone: one
+   Cov'Tech questline step a revolution (wheel, engine,
+   power, by the same auto builds the civs use) until
+   the shipped founding gate (three revolutions alive
+   and power banked) founds its civilization through
+   foundCivilization, which inherits the wild mark.
+   A wild dawn never fires on a world any living civ
+   holds, home or colony; the story home is the
+   player's charge and never rises wild; and the world
+   on screen in Regional is left to the watched roll.
+   A wild-born civ is an ordinary civ record from its
+   founding on: same Governor, same economy, same
+   discovery, keystone, and trade machinery, no
+   second-class simulation anywhere. First contact with
+   one is flagged as such, once, by noteWildContact. */
+const PRECURSOR_RULES = { baseChance: 0.16, harshBonus: 0.24,
+  harshHeat: 0.6, harshIce: 0.6, harshWater: 0.10, harshAtmosphere: 0.20,
+  findingsPerRuin: 3, stepsPerFinding: 2, costPerRev: 10, frameFactor: 1.25 };
+const PRECURSOR_FINDINGS = [
+  { id: "first-lattice", name: "Lattice of the First Builders", terms: { production: 0.10 },
+    label: "Frames within frames, still true after an age" },
+  { id: "choral-engine", name: "The Choral Engine", terms: { research: 0.10 },
+    label: "Many voices, one reckoning" },
+  { id: "deep-vaults", name: "The Deep Vaults", terms: { storage: 0.15 },
+    label: "Stores sealed against a winter that came anyway" },
+  { id: "sun-ledgers", name: "Ledgers of the Sun Court", terms: { trade: 0.10 },
+    label: "Accounts kept in a hand no living scribe writes" }
+];
+const PRECURSOR_ROOTS = ["Silent", "Hollow", "First", "Elder", "Veiled", "Patient", "Iron", "Glass"];
+const PRECURSOR_CROWNS = ["Accord", "Choir", "Lattice", "Throne", "Archive", "Engine", "Garden", "Watch"];
+const WILD_RULES = { revChance: 0.05, climbSteps: ["wheel", "engine", "power"] };
+/* The ruin seed stream: FNV of the planet id under a
+   precursor salt, the magma pattern, so a world's deep
+   past is a pure function of its id. */
+function precursorSeedFor(planetId) {
+  let h = 2166136261;
+  const s = "precursor:" + planetId;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) || 1;
+}
+/* The seeded roll itself, pure: the first draw of the
+   world's precursor stream. */
+function precursorRollFor(planet) {
+  if (!planet) return 1;
+  return stackMulberry(precursorSeedFor(planet.id))();
+}
+/* Harsh, stated exactly: any one standing extreme. */
+function ruinHarsh(planet) {
+  if (!planet) return false;
+  return (planet.heat || 0) >= PRECURSOR_RULES.harshHeat ||
+         (planet.ice || 0) >= PRECURSOR_RULES.harshIce ||
+         (planet.water || 0) <= PRECURSOR_RULES.harshWater ||
+         (planet.atmosphere || 0) <= PRECURSOR_RULES.harshAtmosphere;
+}
+function ruinChanceFor(planet) {
+  return PRECURSOR_RULES.baseChance + (ruinHarsh(planet) ? PRECURSOR_RULES.harshBonus : 0);
+}
+/* Stamp the world's deep past onto its record, once.
+   Returns the ruin record, or null where the roll left
+   the world clean. Restored records from before this
+   build carry no stamp and are read the same way: the
+   stamp is taken from the fields standing at first
+   read, and then it never moves. */
+function ensurePrecursorRuin(planet) {
+  if (!planet) return null;
+  if (planet.ruinSeeded) return planet.ruin || null;
+  planet.ruinSeeded = true;
+  if (precursorRollFor(planet) >= ruinChanceFor(planet)) { planet.ruin = null; return null; }
+  const rng = stackMulberry((precursorSeedFor(planet.id) ^ 0x9e3779b9) >>> 0);
+  const name = "The " + PRECURSOR_ROOTS[Math.floor(rng() * PRECURSOR_ROOTS.length)] + " " +
+               PRECURSOR_CROWNS[Math.floor(rng() * PRECURSOR_CROWNS.length)];
+  const pool = PRECURSOR_FINDINGS.map(f => f.id);
+  const yields = [];
+  for (let i = 0; i < PRECURSOR_RULES.findingsPerRuin - 1; i++)
+    yields.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+  yields.push("keystone");
+  planet.ruin = { name, yields, taken: 0,
+    findingsTotal: PRECURSOR_RULES.findingsPerRuin,
+    findingsLeft: PRECURSOR_RULES.findingsPerRuin,
+    project: null, exhausted: false, seededRev: currentRev(planet.id) };
+  return planet.ruin;
+}
+function precursorRuinFor(planetId) {
+  const p = findWorld(planetId);
+  return p ? ensurePrecursorRuin(p) : null;
+}
+/* Open a dig: the holding banner only, one dig at a
+   time, and every refusal in words. */
+function startExcavation(civ, planetId) {
+  const p = findWorld(planetId);
+  if (!p) return { ok: false, reason: "No such world stands in the system." };
+  if (!civ || civ.extinct) return { ok: false, reason: "No living civilization to dig." };
+  const ruin = ensurePrecursorRuin(p);
+  if (!ruin) return { ok: false, reason: "No precursor ruin stands on " + p.name + ": its ground keeps no elder stones, and no roll of the deep past put any there." };
+  if (ruin.exhausted || ruin.findingsLeft <= 0)
+    return { ok: false, reason: "The ruin on " + p.name + " stands exhausted: " + ruin.name + " gave up all its findings, and what is left is a monument, not a mine." };
+  if (!heldWorldIds(civ).includes(planetId))
+    return { ok: false, reason: p.name + " is not held by " + civ.name + ": a banner digs only the ruins of its own worlds." };
+  if (ruin.project)
+    return { ok: false, reason: ruin.project.civId === civ.id
+      ? civ.name + " already digs the ruin on " + p.name + ": one dig at a time, and it is under way."
+      : "Another banner already digs the ruin on " + p.name + ": one dig at a time on a ruin." };
+  ruin.project = { civId: civ.id, progress: 0, startedRev: currentRev(planetId) };
+  persistPlanets();
+  drakeEvent(civ.name + " opens an excavation on " + p.name + ": the ruin called " + ruin.name +
+    " will be dug one finding at a time, " + PRECURSOR_RULES.stepsPerFinding + " settlements of work and " +
+    PRECURSOR_RULES.costPerRev + " energy a settlement for each of its " + ruin.findingsLeft + " sleeping findings.", true);
+  return { ok: true, project: ruin.project };
+}
+/* Raise one yield of a dig whose work has come due:
+   a precursor finding, or, deepest, the Frame. */
+function grantPrecursorYield(civ, planet, ruin) {
+  const y = ruin.yields[ruin.taken];
+  ruin.taken++;
+  ruin.findingsLeft--;
+  soundEvent("event:excavation");
+  let granted = null;
+  if (y === "keystone" && !hasKeystone(civ, "precursor")) {
+    granted = { kind: "keystone", id: "precursor", tier: "keystone", planetId: planet.id,
+      name: KEYSTONE_DEFS.precursor.name, effect: null, value: 0, label: "Keystone",
+      rev: currentRev(planet.id), preColonial: true };
+    if (!Array.isArray(civ.findings)) civ.findings = [];
+    civ.findings.push(granted);
+    life.keystonePrecursor++;
+    drakeEvent("Deep in " + ruin.name + " on " + planet.name + ", the diggers of " + civ.name +
+      " raise the deepest secret of the ones who were here before: the Precursor Frame, a way of building no living process could have taught them. It is catalogued as a keystone, and it could have been earned no other way.", true);
+    awardBadge(civ, "precursor-heir");
+  } else {
+    let spec = PRECURSOR_FINDINGS.find(f => f.id === y);
+    if (!spec || (civ.findings || []).some(f => f && f.kind === "precursor" && f.id === spec.id))
+      spec = PRECURSOR_FINDINGS.find(f => !(civ.findings || []).some(x => x && x.kind === "precursor" && x.id === f.id)) || PRECURSOR_FINDINGS[0];
+    granted = { kind: "precursor", id: spec.id, planetId: planet.id, name: spec.name,
+      effect: null, value: 0, terms: Object.assign({}, spec.terms), label: spec.label,
+      rev: currentRev(planet.id), preColonial: true };
+    if (!Array.isArray(civ.findings)) civ.findings = [];
+    civ.findings.push(granted);
+    life.precursorFindings++;
+    drakeEvent(civ.name + " reverse-engineers a finding from " + ruin.name + " on " + planet.name + ": " +
+      spec.name + " (" + findingEffectText(granted) + "). No living process catalogues such a thing; it was dug, not discovered.", true);
+  }
+  if (ruin.findingsLeft <= 0) {
+    ruin.exhausted = true;
+    ruin.project = null;
+    life.ruinsExcavated++;
+    drakeEvent("The ruin on " + planet.name + " gives up its last finding: " + ruin.name +
+      " stands exhausted, its chambers empty and its record complete. A monument now, not a mine.", true);
+  }
+  persistPlanets(); persistCivs();
+  return granted;
+}
+/* One settlement of digging on one world. */
+function stepExcavation(civ, planet) {
+  const ruin = planet && planet.ruin;
+  const pr = ruin && ruin.project;
+  if (!pr || pr.civId !== civ.id) return null;
+  if ((civ.energyStored || 0) < PRECURSOR_RULES.costPerRev) return { stalled: true };
+  civ.energyStored = Math.round(((civ.energyStored || 0) - PRECURSOR_RULES.costPerRev) * 100) / 100;
+  pr.progress++;
+  if (pr.progress >= PRECURSOR_RULES.stepsPerFinding) {
+    pr.progress = 0;
+    const granted = grantPrecursorYield(civ, planet, ruin);
+    return { yielded: granted };
+  }
+  persistPlanets(); persistCivs();
+  return { dug: true, progress: pr.progress };
+}
+/* The Governor's own hand, the same for every banner:
+   a held ruin world with findings still sleeping and
+   no dig under way gets one. */
+function governorExcavation(civ) {
+  if (!civ || civ.extinct) return null;
+  for (const pid of heldWorldIds(civ)) {
+    const p = findWorld(pid);
+    if (p && p.ruin && p.ruin.project && p.ruin.project.civId === civ.id) return null;
+  }
+  for (const pid of heldWorldIds(civ)) {
+    const p = findWorld(pid);
+    if (!p) continue;
+    const ruin = ensurePrecursorRuin(p);
+    if (ruin && !ruin.exhausted && ruin.findingsLeft > 0 && !ruin.project) {
+      const r = startExcavation(civ, pid);
+      if (r.ok) return r.project;
+    }
+  }
+  return null;
+}
+/* One settlement of the Others' works, called from the
+   settlement itself beside the cosmic works: the
+   Governor's dig starts first, then every running dig
+   steps on the civ's own worlds. */
+function stepOthersProjects(civ) {
+  if (!civ || civ.extinct) return;
+  governorExcavation(civ);
+  for (const pid of heldWorldIds(civ)) {
+    const p = findWorld(pid);
+    if (p && p.ruin && p.ruin.project) stepExcavation(civ, p);
+  }
+}
+/* The Precursor Frame term: the durability factor a
+   holder's ships read, and exactly 1 for everyone else,
+   so every hull number in the game stands as it always
+   was for a banner without the Frame. */
+function precursorFrameFactor(civ) {
+  return civ && hasKeystone(civ, "precursor") ? PRECURSOR_RULES.frameFactor : 1;
+}
+/* The planet card's Others block: the ruin standing on
+   any world, in plain words, with the dig's standing
+   and the Excavate action where a banner holds it. */
+function othersWorldHTML(planetId) {
+  const p = findWorld(planetId);
+  if (!p) return "";
+  const ruin = precursorRuinFor(planetId);
+  if (!ruin) return "";
+  if (ruin.exhausted)
+    return "<div class='ms'><b>Precursor ruins (exhausted)</b> - " + ruin.name + " stood on this world and gave up all " +
+      ruin.findingsTotal + " of its findings to the diggers. What remains is a monument, not a mine.</div>";
+  if (ruin.project) {
+    const digger = civs.find(c => c.id === ruin.project.civId);
+    return "<div class='ms'><b>Excavation</b> - " + (digger ? digger.name : "a banner") + " digs " + ruin.name + " on this world: " +
+      ruin.taken + " of " + ruin.findingsTotal + " findings raised, the next " +
+      (PRECURSOR_RULES.stepsPerFinding - ruin.project.progress) + " settlement" +
+      (PRECURSOR_RULES.stepsPerFinding - ruin.project.progress === 1 ? "" : "s") + " of digging away.</div>";
+  }
+  const owner = civForPlanet(planetId);
+  return "<div class='ms'><b>Precursor ruins</b> - the remains of a prior civilization stand on this world: " + ruin.name + ". " +
+    ruin.findingsLeft + " finding" + (ruin.findingsLeft === 1 ? "" : "s") + " sleep in the ruin, unexcavated." +
+    (owner ? " <button type='button' class='feat-btn' data-excavate='" + planetId + "'>Excavate the ruin</button>"
+           : " No banner holds this world to dig them.") + "</div>";
+}
+/* The civ card's Others block: the wild-born mark and
+   the Frame's standing. Empty for a raised banner
+   without the keystone, so the card gains nothing it
+   cannot use. */
+function othersCivHTML(civ) {
+  if (!civ) return "";
+  let h = "";
+  if (civ.wild)
+    h += "<div class='ms'><b>Wild-born</b> - this civilization dawned on " + worldName(civ.homePlanetId) +
+      " with no hand to raise it: its world sealed itself, its kind climbed the long road alone, and it entered the equation unwitnessed" +
+      (civ.wildContacted ? ", since met in a first contact flagged as the Wild Contact" : ", and no banner has yet made contact with it") + ".</div>";
+  if (hasKeystone(civ, "precursor"))
+    h += "<div class='ms'><b>Precursor Frame</b> - the deepest secret of a precursor ruin stands in this banner's keeping: " +
+      "its ships' durability reads " + PRECURSOR_RULES.frameFactor + "x what the same design and materials would otherwise give.</div>";
+  return h;
+}
+/* First contact with a wild-born people, flagged once:
+   the wild record is marked, the counter stands, the
+   Chronicle line is written, and the banner that made
+   the meeting earns Wild Contact. */
+function noteWildContact(actor, wildCiv) {
+  if (!actor || !wildCiv || !wildCiv.wild || wildCiv.wildContacted) return false;
+  wildCiv.wildContacted = true;
+  life.wildContacts++;
+  drakeEvent("First contact with the wild-born: " + actor.name + " meets " + wildCiv.name +
+    ", a people who dawned on " + worldName(wildCiv.homePlanetId) +
+    " with no hand to raise them. The meeting is flagged in both peoples' memory as the Wild Contact.", true);
+  awardBadge(actor, "wild-contact");
+  persistCivs();
+  return true;
+}
+/* The wild rise, stepped from onPlanetRevolution: a
+   dawn for a ready world no banner holds, and the lone
+   climb for a wild kind already dawned. Returns what it
+   did, or null where the world is held, watched, the
+   story home, unready, or the roll went against it. */
+function stepWildRise(planet) {
+  if (!planet) return null;
+  if (civForPlanet(planet.id)) return null;
+  if (storyMode && planet.id === "home") return null;
+  const scene = sceneForPlanet(planet.id);
+  const st = scene.sentience || (scene.sentience = freshSentience());
+  if (st.dawned) {
+    if (!st.wild || civForHome(planet.id)) return null;
+    if (!scene.creatures.some(c => c.kind === "sentient")) return null;
+    const tech = techOf(st);
+    if ((tech.level || 0) < 1) return null;
+    for (const stepId of WILD_RULES.climbSteps) {
+      if (!techStepBanked(tech, stepId)) {
+        const art = autoBankStep(planet.id, stepId);
+        return art ? { climbed: stepId } : null;
+      }
+    }
+    return null;
+  }
+  if (planet.id === currentMacroPlanetId && view === "macro") return null;
+  // A locked world is a world a hand committed to: its
+  // dawn belongs to the watched roll, never the wild one.
+  if (planet.ecosphereLocked) return null;
+  if (!sentienceReady(scene)) return null;
+  if (drakeRng() >= WILD_RULES.revChance) return null;
+  if (!dawnSentience(planet.id, scene, st)) return null;
+  st.wild = true;
+  planet.ecosphereLocked = true;
+  life.wildDawns++;
+  soundEvent("event:wild-dawn");
+  drakeEvent("A wild dawn on " + planet.name + ": no hand locked this world and no hand raised its kind, yet something wakes there, and the world seals itself around the waking. They will climb alone, and enter the equation in their own time.", true);
+  persistPlanets();
+  if (typeof persistMacroScene === "function") persistMacroScene(planet.id);
+  if (typeof syncProgress === "function") syncProgress();
+  return { dawned: true };
 }
 /* Antimatter arms (v57): the war tier above nuclear. A civ
    is antimatter-armed at war tier 2 or beyond while it
@@ -20775,7 +21205,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.58.0-cosmic1",
+    version: "1.59.0-others1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -22092,6 +22522,13 @@ function rawServerCounters() {
     terraformProjects: life.terraformProjects, starLiftRevs: life.starLiftRevs,
     starLifts: life.starLifts, orbitShifts: life.orbitShifts,
     iceAges: life.iceAges, chrononBursts: life.chrononBursts,
+    // The Others v60 counters (additive keys, same
+    // whitelist pattern; the server catalog entries for
+    // the Precursor Heir and Wild Contact badges ride
+    // the Consolidation push)
+    keystonePrecursor: life.keystonePrecursor, precursorFindings: life.precursorFindings,
+    ruinsExcavated: life.ruinsExcavated, wildDawns: life.wildDawns,
+    wildContacts: life.wildContacts,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -24160,8 +24597,14 @@ function factoryStatsFor(def, arts, civ) {
   // over the nuclear factor and under the antimatter one.
   const chSpeed = civ ? chrononDriveFactor(civ) : 1;
   const chEnd = civ ? chrononEnduranceFactor(civ) : 1;
+  // The Precursor Frame (v60): a property of the building
+  // civ's keystone, read by this same stat path as the
+  // drives are: a holder's fitted hulls stand at the
+  // frame factor over the durability the same components
+  // would otherwise give. Exactly 1 for everyone else.
+  const pcFrame = civ ? precursorFrameFactor(civ) : 1;
   return {
-    durability: Math.round((arts.hull.durability || 0) * (1 + (arts.structure ? 0.25 : 0) + (arts.analog ? 0.05 : 0))),
+    durability: Math.round((arts.hull.durability || 0) * (1 + (arts.structure ? 0.25 : 0) + (arts.analog ? 0.05 : 0)) * pcFrame),
     speed: +(CLASS_BASE_SPEED[def.cls] * (0.7 + (arts.engine.score || 0) / 150) * (nuclear ? NUCLEAR_RULES.shipSpeed : 1) * amSpeed * chSpeed).toFixed(3),
     endurance: Math.round(((arts.electric.score || 0) + (arts.storage ? (arts.storage.score || 0) * 0.5 : 0)) * (nuclear ? NUCLEAR_RULES.shipEndurance : 1) * amEnd * chEnd),
     firepower: arts.weapon ? (arts.weapon.score || 0) : 0,
@@ -24169,7 +24612,8 @@ function factoryStatsFor(def, arts, civ) {
     device: arts.device ? (arts.device.score || 0) : 0,
     nuclear,
     antimatter: amSpeed > 1,
-    chronon: chSpeed > 1
+    chronon: chSpeed > 1,
+    precursor: pcFrame > 1
   };
 }
 /* Properly combined, or refused with the imbalance named:
@@ -24590,6 +25034,20 @@ document.addEventListener("change", e => {
     if (r && !r.ok) showToast(r.reason);
     if (typeof renderPlanetInfo === "function") renderPlanetInfo();
   }
+});
+/* The Others (v60): the Excavate action on the planet
+   card, wired by delegation on the same pattern. A
+   refused dig says why, in words. */
+document.addEventListener("click", e => {
+  const b = e.target && e.target.closest ? e.target.closest("[data-excavate]") : null;
+  if (!b) return;
+  const planetId = b.getAttribute("data-excavate");
+  const civ = civForPlanet(planetId);
+  const r = civ ? startExcavation(civ, planetId)
+    : { ok: false, reason: "No civilization holds this world: a ruin is dug by the banner whose world it sleeps in." };
+  if (r && !r.ok) showToast(r.reason);
+  if (typeof renderPlanetInfo === "function") renderPlanetInfo();
+  if (typeof renderDrakePanel === "function") renderDrakePanel();
 });
 
 /* ---------- The Dyson Accord, Chaos & Order, and the
@@ -38895,7 +39353,7 @@ const VIS_EVENT_TYPES = ["combine", "annihilation", "electron-capture", "moon-ca
   "splash", "creature-birth", "creature-death", "cell-division", "cell-lysis", "cell-infection", "germination", "dawn", "planet-founding", "civ-founding",
   "colonization", "conquest", "rogue", "sovereignty", "extinction", "lightning-strike", "anomaly-pass", "comet-impact",
   "celebration", "tech-bank", "badge-award", "pirate-fall", "robbery", "interception", "military-draft", "peaceful-proposal", "barter", "geyser", "eruption", "wildfire", "endosymbiosis",
-  "nanite-cure", "fossil-unearthed", "deextinction", "iceage"];
+  "nanite-cure", "fossil-unearthed", "deextinction", "iceage", "wild-dawn", "excavation"];
 const VIS_EVENT_FX = {
   "combine": "a binding flash and a chime-less pop of light at the join", "annihilation": "a white annihilation flash and a photon pair",
   "electron-capture": "the electron spirals in with a gold flash as hydrogen forms", "moon-capture": "a capture flash on the planet's rim and the moon's own orbit ring drawn in",
@@ -38931,7 +39389,9 @@ const VIS_EVENT_FX = {
   "nanite-cure": "a silver shimmer sweeping the world's surface as the nanites answer: the fever breaks, and the pandemic's hold dissolves in a fine bright mist",
   "fossil-unearthed": "the dig's spoil runs pale at one column: fossil flecks surface in the cuttings, and the lost kind's record comes up whole from the stone",
   "deextinction": "a returned kind steps onto ground its line last touched in another age: the generator's light at the world's edge, and the old name spoken again in the event line",
-  "iceage": "the Long Winter's onset: the world's seas skin over with spreading ice, the light goes pale and flat, the water table falls on its card, and the growing things slow under a white hush that holds for whole revolutions"
+  "iceage": "the Long Winter's onset: the world's seas skin over with spreading ice, the light goes pale and flat, the water table falls on its card, and the growing things slow under a white hush that holds for whole revolutions",
+  "wild-dawn": "a dawn no one staged: the wild world's own light rising over its surface at the revolution's turn, the bannerless kind standing up in a world that sealed itself, and the Chronicle line that names them unwitnessed",
+  "excavation": "the dig at work on the ruin: spoil heaps rising beside the cut with each settlement's digging, and at a yield the raised finding lifted into the light, named on its settlement line"
 };
 for (const e of VIS_EVENT_TYPES) visRegister("event:" + e, VIS_EVENT_FX[e] || "a named event line and a flash at the site", "fx");
 /* No exemptions stand at this build: every enumerated
@@ -41459,6 +41919,8 @@ const SOUND_RECIPES = {
   "solar-flare": soundRecipe("noise", 3, 2, .85, { shape: 2, noise: .4, slide: 4, repeatTime: .3, tremolo: .6, sustain: .3, decay: .4, release: .4 }, { deg: 5 }),
   "deep-freeze": soundRecipe("drone", 3, 2, .8, { slide: -1.5, sustain: .8, decay: .6, release: .8 }, { detunes: [0, -.006], deg: 0, oct: -1 }),
   "iceage": soundRecipe("drone", 3, 2, .8, { slide: -2, sustain: .7, decay: .6, release: .8 }, { detunes: [0, -.005], deg: 0, oct: -1 }),
+  "wild-dawn": soundRecipe("pluck", 3, 3, .8, { shape: 0, sustain: .12, decay: .35, release: .5 }, { notes: [0, 4, 7, 11] }),
+  "excavation": soundRecipe("noise", 1, 7, .55, { filter: 480, sustain: .04, decay: .13, release: .1, noise: .6 }, { deg: 1 }),
   "anomaly-electrostatic": soundRecipe("noise", 2, 4, .7, { bitCrush: .9, sustain: .05, decay: .2, release: .2 }, {}),
   "anomaly-magnetic": soundRecipe("drone", 2, 4, .6, { sustain: .5, decay: .3, release: .4, modulation: .4 }, { deg: 0, oct: -1 }),
   "comet": soundRecipe("noise", 2, 3, .7, { filter: 1200, slide: -1, sustain: .3, decay: .3, release: .3 }, {}),
@@ -42249,7 +42711,7 @@ const SOUND_REGISTRY = {};
     "geyser": R("geyser"), "eruption": R("eruption"), "wildfire": R("wildfire"),
     "endosymbiosis": R("endosymbiosis"),
     "nanite-cure": R("nanite-cure"), "fossil-unearthed": R("fossil-unearthed"), "deextinction": R("deextinction"),
-    "iceage": R("iceage")
+    "iceage": R("iceage"), "wild-dawn": R("wild-dawn"), "excavation": R("excavation")
   };
   for (const t of VIS_EVENT_TYPES) SOUND_REGISTRY["event:" + t] = eventMap[t] || SIL("No sound mapping was authored for this event type.");
   for (const q of QP_DEFS) SOUND_REGISTRY["phenomenon-qp:" + q.id] = R("qp-" + q.id);
@@ -43871,7 +44333,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.58.0-cosmic1",
+    version: "1.59.0-others1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -45913,5 +46375,22 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.iceAgeGrowthFactor = iceAgeGrowthFactor;
   module.exports.cosmicCivHTML = cosmicCivHTML;
   module.exports.cosmicWorldHTML = cosmicWorldHTML;
+  module.exports.PRECURSOR_RULES = PRECURSOR_RULES;
+  module.exports.PRECURSOR_FINDINGS = PRECURSOR_FINDINGS;
+  module.exports.WILD_RULES = WILD_RULES;
+  module.exports.precursorRollFor = precursorRollFor;
+  module.exports.ruinChanceFor = ruinChanceFor;
+  module.exports.ruinHarsh = ruinHarsh;
+  module.exports.ensurePrecursorRuin = ensurePrecursorRuin;
+  module.exports.precursorRuinFor = precursorRuinFor;
+  module.exports.startExcavation = startExcavation;
+  module.exports.stepExcavation = stepExcavation;
+  module.exports.governorExcavation = governorExcavation;
+  module.exports.stepOthersProjects = stepOthersProjects;
+  module.exports.precursorFrameFactor = precursorFrameFactor;
+  module.exports.othersWorldHTML = othersWorldHTML;
+  module.exports.othersCivHTML = othersCivHTML;
+  module.exports.stepWildRise = stepWildRise;
+  module.exports.noteWildContact = noteWildContact;
   module.exports.getSol = getSol;
 }
