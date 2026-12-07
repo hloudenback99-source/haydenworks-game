@@ -1911,6 +1911,15 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // catalogued.
              keystoneNanotech: 0, keystoneGenetic: 0, naniteCures: 0,
              fossilsUnearthed: 0, deextinctions: 0, speciesEngineered: 0, strainsCatalogued: 0,
+             // Cosmic Keystones (v59): one counter per cosmic
+             // keystone catalogued, terraforming projects
+             // completed, star lifting revolutions drawn and
+             // liftings completed, orbit shifts completed,
+             // ice ages entered, and chronon research bursts
+             // fired.
+             keystoneDominion: 0, keystoneTerraform: 0, keystoneChronon: 0, keystoneStellar: 0,
+             terraformProjects: 0, starLiftRevs: 0, starLifts: 0, orbitShifts: 0,
+             iceAges: 0, chrononBursts: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -4554,6 +4563,19 @@ function sceneClimateProfile() {
     const p = CLIMATE_TIMING[c] || CLIMATE_TIMING.temperate;
     for (const k in out) out[k] += p[k] / list.length;
   }
+  // Weather Dominion (v59): when the civilization whose
+  // capital this world is holds Weather Dominion and has
+  // chosen a band, the machine's target climate shifts
+  // toward that band by the dominion weight. The blend
+  // moves every term, extremes included, by the same
+  // fraction: an extreme chance is scaled, never zeroed,
+  // and the refractory and lifecycle machinery that prices
+  // extremes is untouched.
+  const dom = typeof dominionTermFor === "function" ? dominionTermFor(currentMacroPlanetId) : null;
+  if (dom) {
+    const bp = CLIMATE_TIMING[dom.band];
+    if (bp) for (const k in out) out[k] = out[k] * (1 - dom.weight) + bp[k] * dom.weight;
+  }
   return out;
 }
 /* Seasons (v53): the 1.51 year clock gains full expression.
@@ -6272,7 +6294,7 @@ function stepLife(dt) {
         const env = treeEnv(tr, bodies);
         if (env.fert) env.fert.nutri = Math.max(0, (env.fert.nutri || 0) - dt * 0.0012);
         growTree(tr, weather.deepFreeze ? 0 : dt * solFactor("growth", getSol()) *
-          climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x) * (tr.traits ? tr.traits.growthRate : 1) * soilGrowthFactor(), env);
+          climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x) * (tr.traits ? tr.traits.growthRate : 1) * soilGrowthFactor() * iceAgeGrowthFactor(), env);
       }
       continue;
     }
@@ -6292,7 +6314,7 @@ function stepLife(dt) {
       // trait scales the step here, at the call site, so the
       // pure growTree keeps its long-standing timing.
       growTree(tr, weather.deepFreeze ? 0 : dt * solFactor("growth", getSol()) *
-        climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x) * (tr.traits ? tr.traits.growthRate : 1) * soilGrowthFactor(), env);
+        climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x) * (tr.traits ? tr.traits.growthRate : 1) * soilGrowthFactor() * iceAgeGrowthFactor(), env);
     }
   }
   bodies = bodies.filter(b => b.mat !== "fertilizer" || (b.nutri || 0) > 0);
@@ -7638,6 +7660,10 @@ function onPlanetRevolution(planet) {
   // Pirate worlds and their contagion (v27) step on the
   // same revolution clock, each on its own count.
   stepPirateWorlds();
+  // Ice ages (v59): the world's own cold terms step on the
+  // same clock, for the planet and its moons alike.
+  stepIceAge(planet);
+  for (const m of moonsOf(planet.id)) stepIceAge(m);
   renderDrakePanel();
 }
 
@@ -8068,6 +8094,11 @@ function settleCivRevolution(civ) {
   // Self-repairing hulls (v58): the same settlement mends
   // the holder's wear at the named rate.
   stepNanotechRepair(civ);
+  // The cosmic works (v59): the Governor's terraforming
+  // starts, every running project steps, a standing star
+  // lifting draws, and orbit shifts creep, all inside the
+  // same settlement that priced them.
+  stepCosmicProjects(civ);
   // The tech bank settles with the year (v18): a civ set to
   // auto-manage works its own bank here, one step or upgrade.
   autoManageTech(civ);
@@ -8331,8 +8362,10 @@ function makeShip(civ, cls, fromId, toId, mission) {
     // a Factory design's stats already carry the factor from
     // its build validation, so only the bare rolled design
     // reads it here. Either way the ship that launches is
-    // the fastest drive class the civ can field.
+    // the fastest drive class the civ can field. The
+    // chronon drive (v59) reads here too, under antimatter.
     effSpeed *= antimatterDriveFactor(civ);
+    effSpeed *= chrononDriveFactor(civ);
   }
   const ship = { id: "ship" + (++shipSeq), civId: civ.id, cls, fromId, toId, t: 0,
     speed: effSpeed, durability: effDur, durabilityNow: effDur,
@@ -9611,6 +9644,8 @@ function civCardHTML(planetId) {
     (civ.colonies.length ? "<div class='ms'>Colonies: " + civ.colonies.map(c => worldName(c.planetId) + " (" + c.pop + ")").join(", ") + "</div>" : "<div class='ms'>No colonies yet.</div>"));
   h += discHTML("civ-builds", "Blueprints and Citycraft", blueprintCardHTML(civ));
   h += discHTML("civ-trade", "The Trade Bank", tradeBankHTML(civ));
+  const cosmic = cosmicCivHTML(civ);
+  if (cosmic) h += discHTML("civ-cosmic", "Cosmic Keystones", cosmic);
   h += discHTML("civ-features", "Features", featureLinesHTML(civ, planetId));
   const law = planetLawHTML(planetId);
   if (law) h += discHTML("civ-law", "Law and the Underworld", law);
@@ -9699,7 +9734,11 @@ const BADGES = [
   // survival. Their server catalog entries ride the
   // Consolidation push, like the Trade Bank's did.
   { id: "xenobiologist", name: "Xenobiologist", desc: "Catalogued three strain findings: a people who read living lineages the way others read stone." },
-  { id: "immune-lineage", name: "Immune Lineage", desc: "Its world survived a pandemic ended by nanite medicine: the fever broke by treatment, and the line carries the memory." }
+  { id: "immune-lineage", name: "Immune Lineage", desc: "Its world survived a pandemic ended by nanite medicine: the fever broke by treatment, and the line carries the memory." },
+  // Cosmic Keystones (v59): one badge earned by an act,
+  // not by holding a keystone: a completed star lifting.
+  // Its server catalog entry rides the Consolidation push.
+  { id: "starlifter", name: "Starlifter", desc: "Completed a star lifting: drew mass off its own star for six whole revolutions and banked the light as energy." }
 ];
 const BADGE_BY_ID = {};
 for (const b of BADGES) BADGE_BY_ID[b.id] = b;
@@ -13055,7 +13094,13 @@ function freshStackLedger(p) {
     // speciesId. Written at the death; read by the Dig's
     // unearthing, by de-extinction, and by the Genetic
     // Mastery lineage count.
-    extinctSpecies: {} };
+    extinctSpecies: {},
+    // Cosmic Keystones (v59): the counted volume of
+    // Atmosphere Work ever laid on this world, written by
+    // atmosphereWorkStep itself; Terraforming Mastery's
+    // prerequisite reads it. Restored ledgers that predate
+    // the field read as zero through the || 0 guards.
+    atmoWorkTotal: 0 };
 }
 /* The ledger of a world, created from its baselines on first
    ask. The bacteria and virus channels are written by the
@@ -13748,7 +13793,7 @@ function worldDataHTML(planetId) {
     "<div class='ms'><b>Disease pressure</b> - " + stackWord(dScore) + " (" + pct(dScore) + "): " + disLine + "</div>" + regionBlock +
     "<div class='ms'><b>Chemistry</b> - " + stackWord(L.chem.score) + " (" + pct(L.chem.score) + "): " + chemLine + "</div>" +
     "<div class='ms'><b>Radiation</b> - " + stackWord(L.rad.score) + " (" + pct(L.rad.score) + "): " + radLine + "</div>" +
-    notablesLine + invasiveLines + burnedLine + pandemicBlock +
+    notablesLine + invasiveLines + burnedLine + pandemicBlock + cosmicWorldHTML(planetId) +
     "<div class='ms'>" + (L.visited ? "Read from this world's own Quantum, Atomic, Molecular, and Cellular views."
                                     : "Not yet visited below the surface: read from the world's seeded character.") + "</div>";
   return discHTML("world-data", "World data: the small views of " + p.name, body);
@@ -15192,7 +15237,17 @@ const KEYSTONE_DEFS = {
   // acts (cataloguing strains; a treated survival), never
   // by the holding itself.
   nanotech: { id: "nanotech", name: "Nanotechnology" },
-  genetic: { id: "genetic", name: "Genetic Mastery" }
+  genetic: { id: "genetic", name: "Genetic Mastery" },
+  // Cosmic Keystones (v59): the third keystone epic, on
+  // the same pattern. No badges ride these four either:
+  // the Starlifter badge is earned by an act (completing
+  // a star lifting), never by the holding itself, and
+  // its server catalog entry rides the Consolidation
+  // push like the earlier epics' did.
+  dominion: { id: "dominion", name: "Weather Dominion" },
+  terraform: { id: "terraform", name: "Terraforming Mastery" },
+  chronon: { id: "chronon", name: "Chronon Mastery" },
+  stellar: { id: "stellar", name: "Stellar Engineering" }
 };
 /* The fission notables: uranium or plutonium standing in a
    world's Atomic census (the v37 element book), or a
@@ -15313,7 +15368,9 @@ function quantumNotableFor(civ) {
   return null;
 }
 const KEYSTONE_SOURCES = { nuclear: fissionNotableFor, fusion: fusionNotableFor, antimatter: antimatterNotableFor, quantum: quantumNotableFor,
-  nanotech: nanoNotableFor, genetic: geneticNotableFor };
+  nanotech: nanoNotableFor, genetic: geneticNotableFor,
+  dominion: dominionNotableFor, terraform: terraformNotableFor,
+  chronon: chrononNotableFor, stellar: stellarNotableFor };
 /* ----- Bio Keystones (v58) -----
    The second keystone epic, on the v38/v57 discipline:
    hasKeystone stays the single gating predicate, each
@@ -15657,6 +15714,624 @@ function soilChemistryWords(planetId) {
   return head + ": fertility " + (sc.fertility >= 0 ? "+" : "") + Math.round(sc.fertility * 100) +
     "%, growth x" + (Math.round(sc.growth * 100) / 100) + ". Written by: " + sc.sources.join(", ") + ".";
 }
+/* ----- Cosmic Keystones (v59) -----
+   The third keystone epic, on the v38/v57/v58 discipline:
+   hasKeystone stays the single gating predicate, each
+   prerequisite is built from shipped systems and stated
+   exactly, and each effect pays out as named terms the
+   existing systems read. Four keystones, in the order
+   maybeDiscovery offers them after the bio two:
+
+   WEATHER DOMINION. Prerequisite: the civ has catalogued
+   findings from DOMINION_RULES.phenomenaNeeded distinct
+   witnessed phenomena classes (its own findings of kind
+   "phenomenon": the 1.52 weather phenomena and the 1.36
+   notables are the substrate). Effect: the civ steers its
+   capital's climate band: sceneClimateProfile blends the
+   live world's climate timing toward the band the civ
+   chose on its card (a dropdown) by the dominion weight.
+   Extremes are scaled by the same blend, never abolished,
+   and the refractory and lifecycle machinery that prices
+   them is untouched.
+
+   TERRAFORMING MASTERY. Prerequisite: Weather Dominion
+   held, plus a counted volume of Atmosphere Work on one
+   held world: TERRAFORM_RULES.atmoWorkNeeded of the
+   record field, accumulated by atmosphereWorkStep itself
+   onto the world's stack ledger as worlds are worked.
+   Effect: the Governor runs terraforming projects: a
+   project record per world pursuing target atmosphere,
+   water, and heat through the shipped planet-record
+   fields, one step per settlement, priced in energy, and
+   reported in the settlement's event lines. The player
+   sets targets from the planet card's dropdowns.
+
+   CHRONON MASTERY. Prerequisite: a Chronon finding: the
+   Accelerator's hidden particle Chronon (1.16), revealed
+   through the shipped reveal path and standing seasoned
+   as the phenomena notable "hidden-chronon" on a held
+   world. Effects: time-dilated research bursts (every
+   CHRONON_RULES.burstEvery-th settlement of the holder
+   runs dilated: discoveryChance multiplies by the burst
+   term, and the burst stands named on the civ card), and
+   the chronon drive, the fastest drive short of
+   antimatter, read by the same ship stat path as 1.56.
+
+   STELLAR ENGINEERING. Prerequisite: Chronon Mastery
+   held, plus a standing Dyson structure: the civ holds
+   at least STELLAR_RULES.shareNeeded percent of the
+   shares in the Accord's swarm or sphere while it stands
+   active. Effects: STAR LIFTING (a project that draws
+   mass off the star: the system's sol steps down by the
+   named term each revolution of the drawing, the lifted
+   light banked as energy, priced in revolutions and
+   reported) and ORBIT SHIFTING (a planet's orbit radius
+   moves by project, and on arrival its formation band
+   position, sol exposure, and heat and ice terms
+   re-derive from the new radius through the shipped
+   formation math, never hand-set). Both are Governor or
+   player projects with records, costs, and settlement
+   reporting, and both refuse in words when their gates
+   are unmet.
+
+   ICE AGES ride along as a folded expansion: a world
+   whose effective sol and heat record sit cold long
+   enough enters the Long Winter, a named world state
+   with its own terms below. */
+const DOMINION_RULES = { phenomenaNeeded: 4, weight: 0.45 };
+const TERRAFORM_RULES = { atmoWorkNeeded: 0.2, stepPerRev: 0.03, costPerRev: 12,
+  governorLine: 0.6, garden: { atmosphere: 0.75, water: 0.45, heat: 0.35 } };
+const CHRONON_RULES = { driveSpeed: 1.22, driveEndurance: 1.45, burstEvery: 5, burstFactor: 2.5 };
+const STELLAR_RULES = { shareNeeded: 25, liftRevs: 6, liftSolPerRev: 1, liftSolFloor: 20,
+  liftEnergyPerRev: 30, liftCooldown: 12, shiftStep: 14, shiftCostPerRev: 15,
+  shiftMin: 60, shiftMax: 520 };
+const ICEAGE_RULES = { coldSol: 30, coldHeat: 0.15, revsToEnter: 3, revsToExit: 2,
+  lockRate: 0.05, iceCap: 0.85, growthFactor: 0.55, tableFall: 0.5, fightCost: 10,
+  warmBands: ["temperate", "humid", "coastal"], inviteBand: "alpine" };
+function heldWorldIds(civ) {
+  return [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+}
+/* Weather Dominion's prerequisite count: the distinct
+   witnessed phenomena classes among the civ's own
+   catalogued findings. */
+function distinctPhenomenaCount(civ) {
+  const seen = new Set();
+  for (const f of (civ && civ.findings) || []) if (f && f.kind === "phenomenon" && !f.cured) seen.add(f.id);
+  return seen.size;
+}
+function dominionNotableFor(civ) {
+  if (!civ) return null;
+  if (distinctPhenomenaCount(civ) < DOMINION_RULES.phenomenaNeeded) return null;
+  // The civ's own witnessed findings speak first: the
+  // keystone is catalogued from the richest of them.
+  for (const f of civ.findings || []) {
+    if (!f || f.kind !== "phenomenon" || f.cured) continue;
+    const e = ((stackLedger(f.planetId).notables || {}).phenomena || {})[f.id];
+    if (e) return { planetId: f.planetId, kind: "phenomena", id: f.id, entry: e };
+  }
+  // Otherwise the richest seasoned phenomena notable on a
+  // held world, the genetic pattern.
+  for (const pid of heldWorldIds(civ)) {
+    if (!findWorld(pid)) continue;
+    const L = stackLedger(pid), rev = currentRev(pid);
+    const book = (L.notables || {}).phenomena || {};
+    let best = null;
+    for (const id of Object.keys(book)) {
+      const e = book[id];
+      if (e && e.firstRev < rev && (!e.foundBy || e.foundBy === civ.id) &&
+          (!best || (e.count || 0) > (best.entry.count || 0)))
+        best = { planetId: pid, kind: "phenomena", id, entry: e };
+    }
+    if (best) return best;
+  }
+  return null;
+}
+/* The dominion term the pattern weather machine reads:
+   the living civ whose capital this world is, its chosen
+   band, and the blend weight. Null everywhere else, so an
+   unsteered world profiles exactly as it always has. */
+function dominionTermFor(planetId) {
+  const civ = civs.find(c => c && !c.extinct && c.homePlanetId === planetId);
+  if (!civ || !hasKeystone(civ, "dominion")) return null;
+  const band = civ.dominionBand;
+  if (!band || !CLIMATES[band]) return null;
+  return { band, weight: DOMINION_RULES.weight, civ };
+}
+function setDominionBand(civ, band) {
+  if (!civ || !hasKeystone(civ, "dominion"))
+    return { ok: false, reason: "Weather Dominion is not held by " + (civ ? civ.name : "this banner") + ": the sky cannot be steered until the keystone stands." };
+  if (band && !CLIMATES[band])
+    return { ok: false, reason: "\"" + band + "\" is not a climate band the game knows: the steering stands unchanged." };
+  civ.dominionBand = band || null;
+  persistCivs();
+  if (typeof renderDrakePanel === "function") renderDrakePanel();
+  return { ok: true, band: civ.dominionBand };
+}
+/* Terraforming Mastery's counted prerequisite: the total
+   volume of Atmosphere Work ever laid on a world. */
+function atmoWorkTotalOf(planetId) {
+  return (stackLedger(planetId).atmoWorkTotal || 0);
+}
+function terraformNotableFor(civ) {
+  if (!civ || !hasKeystone(civ, "dominion")) return null;
+  for (const pid of heldWorldIds(civ)) {
+    if (!findWorld(pid)) continue;
+    const total = atmoWorkTotalOf(pid);
+    if (total >= TERRAFORM_RULES.atmoWorkNeeded)
+      return { planetId: pid, kind: "phenomena", id: "Atmosphere Work",
+        entry: { count: Math.max(1, Math.round(total * 1000)), name: "Atmosphere Work upon " + worldName(pid) } };
+  }
+  return null;
+}
+function terraformProjectOf(planetId) {
+  const p = findWorld(planetId);
+  return p && p.terraform ? p.terraform : null;
+}
+function startTerraformProject(civ, planetId, targets) {
+  const p = findWorld(planetId);
+  if (!p) return { ok: false, reason: "No such world stands in the system." };
+  if (!civ || !hasKeystone(civ, "terraform"))
+    return { ok: false, reason: "Terraforming Mastery is not held by " + (civ ? civ.name : "this banner") + ": no Governor of theirs can run a terraforming project, and the planet card's target dropdowns stand dark until it is." };
+  if (!heldWorldIds(civ).includes(planetId))
+    return { ok: false, reason: p.name + " is not held by " + civ.name + ": a Governor terraforms only its own worlds." };
+  if (p.terraform)
+    return { ok: false, reason: "A terraforming project already runs on " + p.name + ": its targets can be reset from the planet card's dropdowns." };
+  const t = targets || {};
+  p.terraform = { civId: civ.id, startedRev: currentRev(planetId),
+    targets: { atmosphere: clamp01(t.atmosphere != null ? t.atmosphere : p.atmosphere),
+               water: clamp01(t.water != null ? t.water : p.water),
+               heat: clamp01(t.heat != null ? t.heat : p.heat) } };
+  persistPlanets();
+  drakeEvent(civ.name + " opens a terraforming project on " + p.name + ": atmosphere toward " +
+    Math.round(p.terraform.targets.atmosphere * 100) + ", water toward " + Math.round(p.terraform.targets.water * 100) +
+    ", heat toward " + Math.round(p.terraform.targets.heat * 100) + ", one step a settlement at " +
+    TERRAFORM_RULES.costPerRev + " energy a step.", true);
+  return { ok: true, project: p.terraform };
+}
+/* The player's target setting, from the planet card's
+   dropdowns: retargets the running project, or opens one
+   with the other fields aimed where the record stands. */
+function setTerraformTarget(planetId, field, value) {
+  const p = findWorld(planetId);
+  if (!p) return { ok: false, reason: "No such world stands in the system." };
+  if (!["atmosphere", "water", "heat"].includes(field))
+    return { ok: false, reason: "\"" + field + "\" is not a field a terraforming project pursues." };
+  const civ = civForPlanet(planetId);
+  if (!civ || !hasKeystone(civ, "terraform"))
+    return { ok: false, reason: "Terraforming Mastery is not held by the civilization of " + p.name + ": the target dropdowns stand dark until it is." };
+  const targets = p.terraform ? Object.assign({}, p.terraform.targets)
+    : { atmosphere: p.atmosphere, water: p.water, heat: p.heat };
+  targets[field] = clamp01(value);
+  if (p.terraform) { p.terraform.targets = targets; persistPlanets(); return { ok: true, updated: true }; }
+  return startTerraformProject(civ, planetId, targets);
+}
+function stepTerraformProject(civ, planet) {
+  const pr = planet && planet.terraform;
+  if (!pr || pr.civId !== civ.id) return null;
+  let moved = false, settled = true;
+  for (const k of ["atmosphere", "water", "heat"]) {
+    if (Math.abs(pr.targets[k] - planet[k]) > 0.0015) { settled = false; break; }
+  }
+  if (!settled) {
+    if ((civ.energyStored || 0) < TERRAFORM_RULES.costPerRev) return { stalled: true };
+    for (const k of ["atmosphere", "water", "heat"]) {
+      const d = pr.targets[k] - planet[k];
+      if (Math.abs(d) > 0.0001) {
+        planet[k] = Math.round((planet[k] + Math.sign(d) * Math.min(TERRAFORM_RULES.stepPerRev, Math.abs(d))) * 10000) / 10000;
+        moved = true;
+      }
+    }
+    if (moved) civ.energyStored = Math.round(((civ.energyStored || 0) - TERRAFORM_RULES.costPerRev) * 100) / 100;
+    settled = ["atmosphere", "water", "heat"].every(k => Math.abs(pr.targets[k] - planet[k]) <= 0.0015);
+  }
+  if (settled) {
+    planet.terraform = null;
+    planet.terraformed = true;
+    life.terraformProjects++;
+    drakeEvent(civ.name + "'s terraforming of " + planet.name + " stands complete: atmosphere " +
+      Math.round(planet.atmosphere * 100) + ", water " + Math.round(planet.water * 100) +
+      ", heat " + Math.round(planet.heat * 100) + ", as the project aimed them.", true);
+    persistPlanets(); persistCivs();
+    return { done: true };
+  }
+  persistPlanets(); persistCivs();
+  return { moved };
+}
+/* The Governor's own hand: a held world poorer than the
+   garden line, with no project running, gets one aimed at
+   the garden targets. */
+function governorTerraform(civ) {
+  if (!civ || !hasKeystone(civ, "terraform")) return null;
+  for (const pid of heldWorldIds(civ)) {
+    const p = findWorld(pid);
+    if (!p || p.terraform) continue;
+    if (habitability(pid) < TERRAFORM_RULES.governorLine)
+      return startTerraformProject(civ, pid, Object.assign({}, TERRAFORM_RULES.garden));
+  }
+  return null;
+}
+/* Chronon Mastery's prerequisite: the hidden particle
+   Chronon, revealed on the Accelerator's world through
+   the shipped reveal path and standing seasoned as the
+   phenomena notable "hidden-chronon" on a held world. */
+function chrononNotableFor(civ) {
+  if (!civ) return null;
+  for (const pid of heldWorldIds(civ)) {
+    if (!findWorld(pid)) continue;
+    const L = stackLedger(pid), rev = currentRev(pid);
+    const e = ((L.notables || {}).phenomena || {})["hidden-chronon"];
+    if (e && e.firstRev < rev && (!e.foundBy || e.foundBy === civ.id))
+      return { planetId: pid, kind: "phenomena", id: "hidden-chronon", entry: e };
+  }
+  return null;
+}
+/* The chronon drive terms, read by the same ship stat
+   path as the nuclear and antimatter terms: the fastest
+   drive short of antimatter at every equal input. */
+function chrononDriveFactor(civ) { return civ && hasKeystone(civ, "chronon") ? CHRONON_RULES.driveSpeed : 1; }
+function chrononEnduranceFactor(civ) { return civ && hasKeystone(civ, "chronon") ? CHRONON_RULES.driveEndurance : 1; }
+/* The burst cadence: every burstEvery-th settlement of a
+   holder runs dilated. settleCivRevolution increments
+   settleCount at its start and maybeDiscovery runs near
+   its end, so the burst lands on the settlements whose
+   standing count is a multiple of the cadence. */
+function chrononBurstActive(civ) {
+  return !!(civ && hasKeystone(civ, "chronon") && (civ.settleCount || 0) > 0 &&
+    (civ.settleCount % CHRONON_RULES.burstEvery) === 0);
+}
+function chrononBurstState(civ) {
+  if (!civ || !hasKeystone(civ, "chronon")) return null;
+  const n = civ.settleCount || 0;
+  const active = chrononBurstActive(civ);
+  return { active, in: active ? 0 : CHRONON_RULES.burstEvery - (n % CHRONON_RULES.burstEvery) };
+}
+/* Stellar Engineering's prerequisite: Chronon Mastery
+   plus a standing share of the Accord's structure at the
+   named level. The source is fabricated the way Genetic
+   Mastery's fossil path is: the shares themselves are
+   the evidence, and the count the roll reads is the
+   share standing. */
+function stellarNotableFor(civ) {
+  if (!civ || !hasKeystone(civ, "chronon")) return null;
+  if (typeof dyson === "undefined" || !dyson || !dyson.active) return null;
+  const share = (dyson.shares || {})[civ.id] || 0;
+  if (share < STELLAR_RULES.shareNeeded) return null;
+  return { planetId: civ.homePlanetId, kind: "dyson", id: "a standing share of the sphere",
+    entry: { count: Math.round(share), name: "A standing " + Math.round(share) + " percent share of the sphere" } };
+}
+/* The lifting state: one drawing at a time across the
+   whole system, since there is one star to draw. Kept in
+   its own small store beside the Dyson Accord's. */
+const STELLAR_KEY = "hwgame_stellar_v1";
+let stellar = { lift: null };
+function persistStellar() { try { localStorage.setItem(STELLAR_KEY, JSON.stringify(stellar)); } catch (e) {} }
+function restoreStellar() {
+  try {
+    const raw = localStorage.getItem(STELLAR_KEY);
+    if (raw) { const s = JSON.parse(raw); if (s && typeof s === "object") stellar = Object.assign({ lift: null }, s); }
+  } catch (e) {}
+}
+restoreStellar();
+function resetStellarForTest() {
+  stellar = { lift: null };
+  try { localStorage.removeItem(STELLAR_KEY); } catch (e) {}
+}
+function starLiftState() { return stellar.lift; }
+function startStarLift(civ) {
+  if (!civ || !hasKeystone(civ, "stellar"))
+    return { ok: false, reason: "Stellar Engineering is not held by " + (civ ? civ.name : "this banner") + ": the star cannot be drawn until the keystone stands." };
+  if (stellar.lift) {
+    const other = civs.find(c => c.id === stellar.lift.civId);
+    return { ok: false, reason: "A star lifting is already under way under " + (other ? other.name : "another banner") + ": one drawing at a time, on the one star." };
+  }
+  if (solValue <= STELLAR_RULES.liftSolFloor)
+    return { ok: false, reason: "The star already stands at the lifting floor of " + STELLAR_RULES.liftSolFloor + ": its output cannot be drawn lower." };
+  stellar.lift = { civId: civ.id, revsLeft: STELLAR_RULES.liftRevs };
+  persistStellar();
+  drakeEvent(civ.name + " begins a star lifting: mass will draw off the star for " + STELLAR_RULES.liftRevs +
+    " revolutions, the sol stepping down " + STELLAR_RULES.liftSolPerRev + " a revolution, the lifted light banked as " +
+    STELLAR_RULES.liftEnergyPerRev + " energy a revolution.", true);
+  return { ok: true, lift: stellar.lift };
+}
+function stepStarLift(civ) {
+  if (!stellar.lift || stellar.lift.civId !== civ.id) return null;
+  const before = solValue;
+  setSol(Math.max(STELLAR_RULES.liftSolFloor, solValue - STELLAR_RULES.liftSolPerRev));
+  civ.energyStored = Math.min(energyBankCap(civ),
+    Math.round(((civ.energyStored || 0) + STELLAR_RULES.liftEnergyPerRev) * 100) / 100);
+  life.starLiftRevs++;
+  stellar.lift.revsLeft--;
+  let done = false;
+  if (stellar.lift.revsLeft <= 0) {
+    stellar.lift = null;
+    civ.lastLiftSettle = civ.settleCount || 0;
+    life.starLifts++;
+    awardBadge(civ, "starlifter");
+    drakeEvent(civ.name + " completes its star lifting: the star stands drawn down to sol " + Math.round(solValue) +
+      ", and the banner earns the name Starlifter.", true);
+    done = true;
+  }
+  persistStellar(); persistCivs();
+  return { solBefore: before, solAfter: solValue, done };
+}
+/* The Governor lifts on its own when the keystone stands,
+   no drawing is under way, the cooldown since the last
+   completed lifting has passed, and the star stands high
+   enough to draw the full course without hitting the
+   floor mid-project. */
+function governorStellar(civ) {
+  if (!civ || !hasKeystone(civ, "stellar") || stellar.lift) return null;
+  const since = civ.lastLiftSettle == null ? Infinity : (civ.settleCount || 0) - civ.lastLiftSettle;
+  if (since < STELLAR_RULES.liftCooldown) return null;
+  if (solValue <= STELLAR_RULES.liftSolFloor + STELLAR_RULES.liftRevs) return null;
+  return startStarLift(civ);
+}
+/* Orbit shifting's shipped math: the formation band is a
+   function of the sol (formationBand), and a world's
+   exposure reads its radius against that band. On a
+   shift's arrival the record's heat and ice re-derive
+   from the exposure at the new radius: nothing about the
+   destination is hand-set, here or anywhere. */
+function orbitExposureFor(a) {
+  const band = formationBand(solValue);
+  return clamp01((band.outer - a) / Math.max(1, band.outer - band.inner));
+}
+function orbitBandPosition(a) {
+  const band = formationBand(solValue);
+  if (a < band.inner) return "inside the inner edge, in the glare";
+  if (a > band.outer) return "beyond the outer edge, in the freeze";
+  return "within the formation band";
+}
+function deriveOrbitTerms(p) {
+  if (!p || !p.orbit) return null;
+  const exp = orbitExposureFor(p.orbit.a);
+  p.heat = Math.round(clamp01(0.05 + 0.9 * exp) * 10000) / 10000;
+  p.ice = Math.round(clamp01((0.3 - exp) * 0.9) * 10000) / 10000;
+  return exp;
+}
+function startOrbitShift(civ, planetId, targetA) {
+  const p = findWorld(planetId);
+  if (!p) return { ok: false, reason: "No such world stands in the system." };
+  if (!civ || !hasKeystone(civ, "stellar"))
+    return { ok: false, reason: "Stellar Engineering is not held by " + (civ ? civ.name : "this banner") + ": no orbit can be shifted until the keystone stands." };
+  if (!heldWorldIds(civ).includes(planetId))
+    return { ok: false, reason: p.name + " is not held by " + civ.name + ": a banner shifts only its own worlds' orbits." };
+  const t = Math.round(Number(targetA) || 0);
+  if (t < STELLAR_RULES.shiftMin || t > STELLAR_RULES.shiftMax)
+    return { ok: false, reason: "A shift must aim between " + STELLAR_RULES.shiftMin + " and " + STELLAR_RULES.shiftMax + ": " + t + " is not a radius the works can reach." };
+  ensureOrbit(p, 0);
+  if (p.orbitShift && p.orbitShift.civId !== civ.id)
+    return { ok: false, reason: "Another banner's shift already moves " + p.name + ": one hand on an orbit at a time." };
+  p.orbitShift = { civId: civ.id, targetA: t };
+  persistPlanets();
+  drakeEvent(civ.name + " sets " + p.name + " walking: its orbit will creep from " + Math.round(p.orbit.a) +
+    " toward " + t + ", " + STELLAR_RULES.shiftStep + " a settlement at " + STELLAR_RULES.shiftCostPerRev +
+    " energy a settlement, and its heat and ice will re-derive from the new radius on arrival.", true);
+  return { ok: true, shift: p.orbitShift };
+}
+function stepOrbitShift(civ, planet) {
+  const sh = planet && planet.orbitShift;
+  if (!sh || sh.civId !== civ.id) return null;
+  ensureOrbit(planet, 0);
+  if ((civ.energyStored || 0) < STELLAR_RULES.shiftCostPerRev) return { stalled: true };
+  civ.energyStored = Math.round(((civ.energyStored || 0) - STELLAR_RULES.shiftCostPerRev) * 100) / 100;
+  const d = sh.targetA - planet.orbit.a;
+  if (Math.abs(d) <= STELLAR_RULES.shiftStep) {
+    planet.orbit.a = sh.targetA;
+    planet.orbitShift = null;
+    const exp = deriveOrbitTerms(planet);
+    life.orbitShifts++;
+    drakeEvent(planet.name + " settles into its new orbit at " + Math.round(planet.orbit.a) + ", " +
+      orbitBandPosition(planet.orbit.a) + ": heat " + Math.round(planet.heat * 100) + ", ice " +
+      Math.round(planet.ice * 100) + ", re-derived from the radius by the formation math.", true);
+    persistPlanets(); persistCivs();
+    return { done: true, exposure: exp };
+  }
+  planet.orbit.a += Math.sign(d) * STELLAR_RULES.shiftStep;
+  persistPlanets(); persistCivs();
+  return { moved: true };
+}
+/* One settlement of the cosmic works, called from the
+   settlement itself: the Governor's starts first, then
+   every running project steps on the civ's own worlds,
+   then a standing lifting draws. */
+function stepCosmicProjects(civ) {
+  if (!civ || civ.extinct) return;
+  governorTerraform(civ);
+  governorStellar(civ);
+  for (const pid of heldWorldIds(civ)) {
+    const p = findWorld(pid);
+    if (!p) continue;
+    if (p.terraform) stepTerraformProject(civ, p);
+    if (p.orbitShift) stepOrbitShift(civ, p);
+  }
+  if (stellar.lift && stellar.lift.civId === civ.id) stepStarLift(civ);
+}
+/* ----- Ice Ages (v59) -----
+   The Long Winter: a named world state, stepped on the
+   planet revolution clock beside the stack tick. A world
+   is cold when its effective sol (the Dyson-diminished
+   reading where a sphere stands) and its heat record both
+   sit under the named lines. Cold held for revsToEnter
+   consecutive revolutions takes the world: the entry is
+   witnessed as a phenomenon (the iceage notable on the
+   world's own ledger, so it counts among the witnessed
+   classes Weather Dominion reads), announced, and sounded.
+   While it holds, open water locks into ice at the named
+   rate each revolution, the water table reads fallen by
+   its term, tree growth slows by its factor, and
+   habitability re-derives from the moved record fields
+   through the shipped reader. Warm revolutions at
+   revsToExit end it, and the locked water thaws back over
+   the revolutions after. A Weather Dominion holder can
+   fight the cold on its capital by steering a warm band
+   (priced per revolution from its treasury; an empty
+   treasury lets the cold through) or invite it with the
+   alpine band (the cold gathers twice as fast, and warm
+   revolutions never gather while the invitation stands).
+   Stated simplification: there is no separate creature
+   term; creatures answer through the growth factor, the
+   habitability re-derivation, and the shipped temperature
+   rules over frozen surface water. */
+function iceAgeActive(planetId) {
+  const p = findWorld(planetId);
+  return !!(p && p.iceAge && p.iceAge.active);
+}
+function iceAgeColdOf(planet) {
+  return !!planet && effectiveSol(planet.id) <= ICEAGE_RULES.coldSol && (planet.heat || 0) <= ICEAGE_RULES.coldHeat;
+}
+function iceAgeGrowthFactor() {
+  return iceAgeActive(currentMacroPlanetId) ? ICEAGE_RULES.growthFactor : 1;
+}
+function stepIceAge(planet) {
+  if (!planet) return null;
+  if (!planet.iceAge || typeof planet.iceAge !== "object") {
+    // A warm world with no Winter standing is left exactly
+    // as it was: the state is born only when the cold does.
+    if (!iceAgeColdOf(planet)) return null;
+    planet.iceAge = { active: false, cold: 0, warm: 0, locked: 0, sinceRev: null };
+  }
+  const st = planet.iceAge;
+  const capCiv = civForHome(planet.id);
+  const dom = capCiv && hasKeystone(capCiv, "dominion") ? capCiv : null;
+  const band = dom ? dom.dominionBand : null;
+  const cold = iceAgeColdOf(planet);
+  if (!st.active) {
+    if ((st.locked || 0) > 0) {
+      // The thaw: locked water returns to the seas at the
+      // same rate it locked, once the Winter has lifted.
+      const back = Math.min(st.locked, ICEAGE_RULES.lockRate, planet.ice || 0);
+      if (back > 0) {
+        planet.ice = Math.round(((planet.ice || 0) - back) * 10000) / 10000;
+        planet.water = Math.round(((planet.water || 0) + back) * 10000) / 10000;
+        st.locked = Math.round((st.locked - back) * 10000) / 10000;
+      }
+      if (st.locked <= 0) planet.iceAge = null;
+      persistPlanets();
+      return { thawing: true };
+    }
+    if (!cold) { if (st.cold) { st.cold = 0; persistPlanets(); } return null; }
+    if (band && ICEAGE_RULES.warmBands.includes(band)) {
+      // Fighting the cold is priced honestly, per
+      // revolution, from the capital's treasury.
+      if ((dom.energyStored || 0) >= ICEAGE_RULES.fightCost) {
+        dom.energyStored = Math.round(((dom.energyStored || 0) - ICEAGE_RULES.fightCost) * 100) / 100;
+        persistCivs();
+        return { heldOff: true };
+      }
+    }
+    st.cold = (st.cold || 0) + (band === ICEAGE_RULES.inviteBand ? 2 : 1);
+    if (st.cold >= ICEAGE_RULES.revsToEnter) {
+      st.active = true; st.sinceRev = currentRev(planet.id); st.cold = 0; st.warm = 0;
+      life.iceAges++;
+      noteNotable(stackLedger(planet.id), planet.id, "phenomena", "iceage", "The Long Winter", 1, true);
+      soundEvent("event:iceage");
+      drakeEvent("The Long Winter takes " + planet.name + ": its water locks into ice, its table falls, and its growing things slow under the white. It will hold until the world's terms lift.", true);
+      persistStacks();
+    }
+    persistPlanets();
+    return st.active ? { entered: true } : { cold: st.cold };
+  }
+  const move = Math.min(Math.max(0, planet.water || 0), ICEAGE_RULES.lockRate,
+    Math.max(0, ICEAGE_RULES.iceCap - (planet.ice || 0)));
+  if (move > 0) {
+    planet.water = Math.round(((planet.water || 0) - move) * 10000) / 10000;
+    planet.ice = Math.round(((planet.ice || 0) + move) * 10000) / 10000;
+    st.locked = Math.round(((st.locked || 0) + move) * 10000) / 10000;
+  }
+  if (cold) { st.warm = 0; }
+  else {
+    let gain = 1;
+    if (band && ICEAGE_RULES.warmBands.includes(band) &&
+        (dom.energyStored || 0) >= ICEAGE_RULES.fightCost) {
+      dom.energyStored = Math.round(((dom.energyStored || 0) - ICEAGE_RULES.fightCost) * 100) / 100;
+      gain = 2;
+      persistCivs();
+    } else if (band === ICEAGE_RULES.inviteBand) gain = 0;
+    st.warm = (st.warm || 0) + gain;
+    if (st.warm >= ICEAGE_RULES.revsToExit) {
+      st.active = false; st.warm = 0;
+      soundEvent("event:iceage");
+      drakeEvent("The Long Winter lifts from " + planet.name + ": the locked water thaws back to its seas over the coming revolutions.", true);
+    }
+  }
+  persistPlanets();
+  return { active: st.active };
+}
+/* The civ card's cosmic disclosure: the dominion band
+   dropdown (Hayden's law: a switcher with more than one
+   option is a dropdown), the chronon burst standing, and
+   the lifting standing. Empty for a civ holding none of
+   the four, so the card gains nothing it cannot use. */
+function cosmicCivHTML(civ) {
+  if (!civ) return "";
+  let h = "";
+  if (hasKeystone(civ, "dominion")) {
+    const opts = ["<option value=''>No steering: the sky keeps its own counsel</option>"]
+      .concat(Object.keys(CLIMATES).map(id =>
+        "<option value='" + id + "'" + (civ.dominionBand === id ? " selected" : "") + ">" + CLIMATES[id].name + "</option>")).join("");
+    h += "<div class='ms'><b>Weather Dominion</b> - this banner steers its capital's climate band: " +
+      "<select data-dominion-band='" + civ.id + "'>" + opts + "</select></div>";
+  }
+  if (hasKeystone(civ, "terraform"))
+    h += "<div class='ms'><b>Terraforming Mastery</b> - its Governor runs terraforming projects on its worlds; targets are set from each planet card's dropdowns.</div>";
+  if (hasKeystone(civ, "chronon")) {
+    const bs = chrononBurstState(civ);
+    h += "<div class='ms'><b>Chronon Mastery</b> - research runs dilated: " +
+      (bs.active ? "a burst settlement is at hand, and discovery odds stand multiplied in it"
+                 : "the next burst lands in " + bs.in + " settlement" + (bs.in === 1 ? "" : "s")) +
+      "; its drives are the fastest short of antimatter.</div>";
+  }
+  if (hasKeystone(civ, "stellar"))
+    h += "<div class='ms'><b>Stellar Engineering</b> - " +
+      (stellar.lift
+        ? (stellar.lift.civId === civ.id
+            ? "a star lifting is under way: " + stellar.lift.revsLeft + " revolution" + (stellar.lift.revsLeft === 1 ? "" : "s") + " of drawing left"
+            : "another banner is drawing on the star")
+        : "no lifting under way") + ".</div>";
+  return h;
+}
+/* The planet card's cosmic block: the ice age standing on
+   any world, and, where the world's civilization holds
+   the keystones, the terraforming target dropdowns and
+   the orbit shift dropdown (Hayden's law again). */
+function cosmicWorldHTML(planetId) {
+  const p = findWorld(planetId);
+  if (!p) return "";
+  let h = "";
+  if (p.iceAge && p.iceAge.active)
+    h += "<div class='ms'><b>The Long Winter</b> - this world stands in an ice age: " +
+      Math.round((p.iceAge.locked || 0) * 100) + " of its water stands locked in ice, its table reads fallen, and its growth runs slow until its terms lift.</div>";
+  else if (p.iceAge && (p.iceAge.cold || 0) > 0)
+    h += "<div class='ms'><b>Cold gathers</b> - this world has stood cold for " + p.iceAge.cold + " of the " +
+      ICEAGE_RULES.revsToEnter + " revolutions a Long Winter asks.</div>";
+  const owner = civForPlanet(planetId);
+  if (owner && hasKeystone(owner, "terraform")) {
+    const pr = p.terraform;
+    const cur = pr ? pr.targets : { atmosphere: p.atmosphere, water: p.water, heat: p.heat };
+    const sel = (field, options) =>
+      "<select data-terraform-target='" + planetId + "' data-field='" + field + "'>" +
+      options.map(v => "<option value='" + v + "'" + (Math.abs(cur[field] - v) < 0.001 ? " selected" : "") + ">" + Math.round(v * 100) + "</option>").join("") + "</select>";
+    h += "<div class='ms'><b>Terraforming</b> - " +
+      (pr ? "a project runs under " + owner.name + ": one step a settlement at " + TERRAFORM_RULES.costPerRev + " energy."
+          : "no project runs; setting a target opens one under " + owner.name + ".") +
+      " Atmosphere " + sel("atmosphere", [0.25, 0.4, 0.6, 0.75, 0.9]) +
+      " Water " + sel("water", [0.15, 0.3, 0.45, 0.6]) +
+      " Heat " + sel("heat", [0.15, 0.25, 0.35, 0.5]) + "</div>";
+  }
+  if (p.orbitShift)
+    h += "<div class='ms'><b>Orbit shift</b> - this world walks from " + Math.round(p.orbit ? p.orbit.a : 0) +
+      " toward " + p.orbitShift.targetA + ", " + STELLAR_RULES.shiftStep + " a settlement; its heat and ice re-derive on arrival.</div>";
+  if (owner && hasKeystone(owner, "stellar")) {
+    const band = formationBand(solValue);
+    const radii = [Math.round(band.inner), Math.round((band.inner + band.outer) / 2), Math.round(band.outer)];
+    h += "<div class='ms'><b>Orbit</b> - this world stands at " + Math.round(p.orbit ? p.orbit.a : 0) + ", " +
+      orbitBandPosition(p.orbit ? p.orbit.a : 0) + ". Shift it: <select data-orbit-target='" + planetId + "'>" +
+      "<option value=''>Choose a new radius</option>" +
+      radii.map(r => "<option value='" + r + "'>" + r + "</option>").join("") + "</select></div>";
+  }
+  return h;
+}
 /* Antimatter arms (v57): the war tier above nuclear. A civ
    is antimatter-armed at war tier 2 or beyond while it
    holds the keystone; its factors stand above the nuclear
@@ -15775,6 +16450,10 @@ function catalogueKeystone(civ, id) {
   else if (id === "quantum") life.keystoneQuantum++;
   else if (id === "nanotech") life.keystoneNanotech++;
   else if (id === "genetic") life.keystoneGenetic++;
+  else if (id === "dominion") life.keystoneDominion++;
+  else if (id === "terraform") life.keystoneTerraform++;
+  else if (id === "chronon") life.keystoneChronon++;
+  else if (id === "stellar") life.keystoneStellar++;
   drakeEvent(civ.name + " stands on the edge of the atom and does not step back: the keystone " + def.name +
     " is catalogued on " + worldName(src.planetId) + ", from " + (entry ? entry.name : src.id) +
     ". Whole families of making open to them now.", true);
@@ -15836,7 +16515,11 @@ function discoveryChance(civ, entry) {
   const lvl = t ? (t.level || 0) : 0;
   const base = DISCOVERY_RULES.perStage * (civ.stage || 1) + DISCOVERY_RULES.perTech * lvl;
   const countFactor = DISCOVERY_RULES.countFloor + (1 - DISCOVERY_RULES.countFloor) * Math.min(1, (entry.count || 1) / DISCOVERY_RULES.countRef);
-  return Math.min(DISCOVERY_RULES.cap, base * countFactor * qcResearchFactor(civ));
+  // Chronon Mastery (v59): inside a dilated burst
+  // settlement the odds multiply by the burst term; in
+  // every quiet settlement the term is exactly 1.
+  const burstFactor = (typeof chrononBurstActive === "function" && chrononBurstActive(civ)) ? CHRONON_RULES.burstFactor : 1;
+  return Math.min(DISCOVERY_RULES.cap, base * countFactor * qcResearchFactor(civ) * burstFactor);
 }
 function catalogueNotable(civ, planetId, kindPlural, id) {
   if (!civ || civ.extinct) return null;
@@ -15909,6 +16592,10 @@ function catalogueNotable(civ, planetId, kindPlural, id) {
 }
 function maybeDiscovery(civ) {
   if (!civ || civ.extinct) return null;
+  // Chronon Mastery (v59): a settlement that lands on the
+  // burst cadence counts as a fired burst, whether or not
+  // anything is discovered in it.
+  if (typeof chrononBurstActive === "function" && chrononBurstActive(civ)) life.chrononBursts++;
   // Keystones check first (v38): when a keystone's
   // prerequisites stand on the civ's own worlds, the
   // settlement's discovery roll is offered to the keystone
@@ -15925,7 +16612,8 @@ function maybeDiscovery(civ) {
   // through to the next, and then to the standard catalogue.
   // Bio Keystones (v58) extend the same order after the
   // physics three: nanotechnology, then genetic mastery.
-  for (const kid of ["fusion", "antimatter", "quantum", "nanotech", "genetic"]) {
+  for (const kid of ["fusion", "antimatter", "quantum", "nanotech", "genetic",
+                     "dominion", "terraform", "chronon", "stellar"]) {
     if (hasKeystone(civ, kid)) continue;
     const ks = KEYSTONE_SOURCES[kid](civ);
     if (ks && drakeRng() < discoveryChance(civ, ks.entry)) return catalogueKeystone(civ, kid);
@@ -20087,7 +20775,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.57.0-bio1",
+    version: "1.58.0-cosmic1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -21396,6 +22084,14 @@ function rawServerCounters() {
     naniteCures: life.naniteCures, fossilsUnearthed: life.fossilsUnearthed,
     deextinctions: life.deextinctions, speciesEngineered: life.speciesEngineered,
     strainsCatalogued: life.strainsCatalogued,
+    // Cosmic Keystones v59 counters (additive keys, same
+    // whitelist pattern; the server catalog entry for the
+    // Starlifter badge rides the Consolidation push)
+    keystoneDominion: life.keystoneDominion, keystoneTerraform: life.keystoneTerraform,
+    keystoneChronon: life.keystoneChronon, keystoneStellar: life.keystoneStellar,
+    terraformProjects: life.terraformProjects, starLiftRevs: life.starLiftRevs,
+    starLifts: life.starLifts, orbitShifts: life.orbitShifts,
+    iceAges: life.iceAges, chrononBursts: life.chrononBursts,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -23458,15 +24154,22 @@ function factoryStatsFor(def, arts, civ) {
   // nuclear engine flies fastest of all.
   const amSpeed = civ ? antimatterDriveFactor(civ) : 1;
   const amEnd = civ ? antimatterEnduranceFactor(civ) : 1;
+  // The chronon drive (v59): the fastest drive short of
+  // antimatter, likewise a property of the building civ's
+  // keystone, read by this same stat path. It multiplies
+  // over the nuclear factor and under the antimatter one.
+  const chSpeed = civ ? chrononDriveFactor(civ) : 1;
+  const chEnd = civ ? chrononEnduranceFactor(civ) : 1;
   return {
     durability: Math.round((arts.hull.durability || 0) * (1 + (arts.structure ? 0.25 : 0) + (arts.analog ? 0.05 : 0))),
-    speed: +(CLASS_BASE_SPEED[def.cls] * (0.7 + (arts.engine.score || 0) / 150) * (nuclear ? NUCLEAR_RULES.shipSpeed : 1) * amSpeed).toFixed(3),
-    endurance: Math.round(((arts.electric.score || 0) + (arts.storage ? (arts.storage.score || 0) * 0.5 : 0)) * (nuclear ? NUCLEAR_RULES.shipEndurance : 1) * amEnd),
+    speed: +(CLASS_BASE_SPEED[def.cls] * (0.7 + (arts.engine.score || 0) / 150) * (nuclear ? NUCLEAR_RULES.shipSpeed : 1) * amSpeed * chSpeed).toFixed(3),
+    endurance: Math.round(((arts.electric.score || 0) + (arts.storage ? (arts.storage.score || 0) * 0.5 : 0)) * (nuclear ? NUCLEAR_RULES.shipEndurance : 1) * amEnd * chEnd),
     firepower: arts.weapon ? (arts.weapon.score || 0) : 0,
     cargo: arts.storage ? (arts.storage.score || 0) : 0,
     device: arts.device ? (arts.device.score || 0) : 0,
     nuclear,
-    antimatter: amSpeed > 1
+    antimatter: amSpeed > 1,
+    chronon: chSpeed > 1
   };
 }
 /* Properly combined, or refused with the imbalance named:
@@ -23860,6 +24563,33 @@ wireFeatureButton("facBuildBtn", () => buildFromFactoryPanel());
 document.addEventListener("click", e => {
   const f = e.target && e.target.closest ? e.target.closest("[data-factory]") : null;
   if (f) enterFactory(f.getAttribute("data-factory"));
+});
+/* The cosmic dropdowns (v59): the dominion band on the civ
+   card and the terraforming and orbit targets on the
+   planet card, wired by delegation so a re-render never
+   unwires them. A refused setting says why, in words. */
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (!t || !t.dataset) return;
+  if (t.dataset.dominionBand) {
+    const civ = getCivs().find(c => c.id === t.dataset.dominionBand);
+    if (civ) {
+      const r = setDominionBand(civ, t.value || null);
+      if (r && !r.ok) showToast(r.reason);
+    }
+  }
+  if (t.dataset.terraformTarget) {
+    const r = setTerraformTarget(t.dataset.terraformTarget, t.dataset.field, parseFloat(t.value));
+    if (r && !r.ok) showToast(r.reason);
+    if (typeof renderPlanetInfo === "function") renderPlanetInfo();
+  }
+  if (t.dataset.orbitTarget && t.value) {
+    const civ = civForPlanet(t.dataset.orbitTarget);
+    const r = civ ? startOrbitShift(civ, t.dataset.orbitTarget, parseFloat(t.value))
+      : { ok: false, reason: "No civilization holds this world." };
+    if (r && !r.ok) showToast(r.reason);
+    if (typeof renderPlanetInfo === "function") renderPlanetInfo();
+  }
 });
 
 /* ---------- The Dyson Accord, Chaos & Order, and the
@@ -37633,15 +38363,26 @@ function waterTableOfScene(scene) {
    exists, and saturation is the ground-weighted mean. A world
    whose further regions were never visited reads exactly as
    it always has: region 0 is the whole table. */
+/* The ice age's hand on the table (v59): while a world's
+   Long Winter holds, its subsurface water reads fallen by
+   the named term: the caverns are frozen through, and only
+   the surface term speaks at full strength. */
+function iceAgeTableAdjust(planetId, t) {
+  if (t && typeof iceAgeActive === "function" && iceAgeActive(planetId)) {
+    t.subsurface = Math.round(t.subsurface * (1 - ICEAGE_RULES.tableFall) * 100) / 100;
+    t.total = t.surface + t.subsurface;
+  }
+  return t;
+}
 function waterTableFor(planetId) {
   if (typeof existingRegionScenes !== "function") {
     const t = waterTableOfScene(sceneForPlanet(planetId));
-    return { surface: t.surface, subsurface: t.subsurface, saturation: t.saturation, total: t.surface + t.subsurface };
+    return iceAgeTableAdjust(planetId, { surface: t.surface, subsurface: t.subsurface, saturation: t.saturation, total: t.surface + t.subsurface });
   }
   const parts = existingRegionScenes(planetId);
   if (!parts.length) {
     const t = waterTableOfScene(sceneForPlanet(planetId));
-    return { surface: t.surface, subsurface: t.subsurface, saturation: t.saturation, total: t.surface + t.subsurface };
+    return iceAgeTableAdjust(planetId, { surface: t.surface, subsurface: t.subsurface, saturation: t.saturation, total: t.surface + t.subsurface });
   }
   let surface = 0, subsurface = 0, satSum = 0, grounds = 0;
   const byRegion = {};
@@ -37651,7 +38392,7 @@ function waterTableFor(planetId) {
     satSum += t.saturation * t.grounds; grounds += t.grounds;
     byRegion[part.idx] = { surface: t.surface, subsurface: t.subsurface, saturation: t.saturation };
   }
-  return { surface, subsurface, saturation: grounds ? satSum / grounds : 0, total: surface + subsurface, regions: byRegion };
+  return iceAgeTableAdjust(planetId, { surface, subsurface, saturation: grounds ? satSum / grounds : 0, total: surface + subsurface, regions: byRegion });
 }
 
 /* ============================================================
@@ -38137,6 +38878,7 @@ visRegister("creature:camouflage", "a coat answering its ground: matched hues si
 visRegister("phenomenon-hydro:geyser", "a geyser eruption: a white-blue column of water bursting from the ground at the cavern's mouth, spray and a falling curtain, with its own rushing sound", "fx");
 visRegister("phenomenon-magma:eruption", "a volcanic eruption: the ground at the vent flashes, lava fountains in bright arcs and crawls outward as a flow, ash drifts down over the following minutes, and the cone stands a little taller when the fire settles, with its own deep rumble and roar", "fx");
 visRegister("phenomenon-fire:wildfire", "a wildfire front in the vegetation: flame tongues over burning crowns, embers rising and riding the wind downwind, smoke drifting off the front, and blackened ground with settling ash behind it, with its own crackling roar", "fx");
+visRegister("phenomenon-weather:iceage", "the Long Winter as a standing state: ice sheets spreading over the world's water on its card and surface, pale flat light, a fallen water table, and slowed growth while it holds, witnessed as a phenomenon the day it takes the world", "fx");
 visRegister("magma:chamber", "a magma chamber under the strata: counted in the planet's magma table, its pressure read against the cap above it, its vent marked by heat shimmer over the ground when it nears its line", "fx");
 visRegister("hydro:cavern-pool", "subsurface water gathered in a void under permeable ground, counted in the planet's water table", "fx");
 visRegister("hydro:depth-haze", "a deep pool's stored volume drawn as blue haze darkening with depth under a skin of real particles", "sprite");
@@ -38153,7 +38895,7 @@ const VIS_EVENT_TYPES = ["combine", "annihilation", "electron-capture", "moon-ca
   "splash", "creature-birth", "creature-death", "cell-division", "cell-lysis", "cell-infection", "germination", "dawn", "planet-founding", "civ-founding",
   "colonization", "conquest", "rogue", "sovereignty", "extinction", "lightning-strike", "anomaly-pass", "comet-impact",
   "celebration", "tech-bank", "badge-award", "pirate-fall", "robbery", "interception", "military-draft", "peaceful-proposal", "barter", "geyser", "eruption", "wildfire", "endosymbiosis",
-  "nanite-cure", "fossil-unearthed", "deextinction"];
+  "nanite-cure", "fossil-unearthed", "deextinction", "iceage"];
 const VIS_EVENT_FX = {
   "combine": "a binding flash and a chime-less pop of light at the join", "annihilation": "a white annihilation flash and a photon pair",
   "electron-capture": "the electron spirals in with a gold flash as hydrogen forms", "moon-capture": "a capture flash on the planet's rim and the moon's own orbit ring drawn in",
@@ -38188,7 +38930,8 @@ const VIS_EVENT_FX = {
   "endosymbiosis": "a warm pulse of light inside the cell as the swallowed bacterium is kept instead of digested, settling into the membrane as a small bright organelle that daughters will inherit",
   "nanite-cure": "a silver shimmer sweeping the world's surface as the nanites answer: the fever breaks, and the pandemic's hold dissolves in a fine bright mist",
   "fossil-unearthed": "the dig's spoil runs pale at one column: fossil flecks surface in the cuttings, and the lost kind's record comes up whole from the stone",
-  "deextinction": "a returned kind steps onto ground its line last touched in another age: the generator's light at the world's edge, and the old name spoken again in the event line"
+  "deextinction": "a returned kind steps onto ground its line last touched in another age: the generator's light at the world's edge, and the old name spoken again in the event line",
+  "iceage": "the Long Winter's onset: the world's seas skin over with spreading ice, the light goes pale and flat, the water table falls on its card, and the growing things slow under a white hush that holds for whole revolutions"
 };
 for (const e of VIS_EVENT_TYPES) visRegister("event:" + e, VIS_EVENT_FX[e] || "a named event line and a flash at the site", "fx");
 /* No exemptions stand at this build: every enumerated
@@ -39502,6 +40245,16 @@ function atmosphereWorkStep(planet) {
   // Molecular bias through the record itself; a visited one
   // takes the nudge live through noteAtmosphereWork.
   if (d && typeof noteAtmosphereWork === "function") noteAtmosphereWork(planet, d);
+  // The work itself is counted (v59): Terraforming
+  // Mastery's prerequisite reads the total volume of
+  // Atmosphere Work ever laid on a world, kept on the
+  // same ledger the notables live in.
+  if (d) {
+    try {
+      const L = stackLedger(planet.id);
+      L.atmoWorkTotal = Math.round(((L.atmoWorkTotal || 0) + Math.abs(d)) * 10000) / 10000;
+    } catch (e) { /* the ledger is not born yet */ }
+  }
   return d;
 }
 /* Test steering: wipe a view's field back to a fresh ambient
@@ -40705,6 +41458,7 @@ const SOUND_RECIPES = {
   "weather-hurricane": soundRecipe("noise", 2, 2, .8, { filter: 450, modulation: .8, attack: .4, sustain: .7, decay: .4, release: .6 }, {}),
   "solar-flare": soundRecipe("noise", 3, 2, .85, { shape: 2, noise: .4, slide: 4, repeatTime: .3, tremolo: .6, sustain: .3, decay: .4, release: .4 }, { deg: 5 }),
   "deep-freeze": soundRecipe("drone", 3, 2, .8, { slide: -1.5, sustain: .8, decay: .6, release: .8 }, { detunes: [0, -.006], deg: 0, oct: -1 }),
+  "iceage": soundRecipe("drone", 3, 2, .8, { slide: -2, sustain: .7, decay: .6, release: .8 }, { detunes: [0, -.005], deg: 0, oct: -1 }),
   "anomaly-electrostatic": soundRecipe("noise", 2, 4, .7, { bitCrush: .9, sustain: .05, decay: .2, release: .2 }, {}),
   "anomaly-magnetic": soundRecipe("drone", 2, 4, .6, { sustain: .5, decay: .3, release: .4, modulation: .4 }, { deg: 0, oct: -1 }),
   "comet": soundRecipe("noise", 2, 3, .7, { filter: 1200, slide: -1, sustain: .3, decay: .3, release: .3 }, {}),
@@ -41494,7 +42248,8 @@ const SOUND_REGISTRY = {};
     "military-draft": R("draft"), "peaceful-proposal": R("proposal"), "barter": R("barter"),
     "geyser": R("geyser"), "eruption": R("eruption"), "wildfire": R("wildfire"),
     "endosymbiosis": R("endosymbiosis"),
-    "nanite-cure": R("nanite-cure"), "fossil-unearthed": R("fossil-unearthed"), "deextinction": R("deextinction")
+    "nanite-cure": R("nanite-cure"), "fossil-unearthed": R("fossil-unearthed"), "deextinction": R("deextinction"),
+    "iceage": R("iceage")
   };
   for (const t of VIS_EVENT_TYPES) SOUND_REGISTRY["event:" + t] = eventMap[t] || SIL("No sound mapping was authored for this event type.");
   for (const q of QP_DEFS) SOUND_REGISTRY["phenomenon-qp:" + q.id] = R("qp-" + q.id);
@@ -43116,7 +43871,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.57.0-bio1",
+    version: "1.58.0-cosmic1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -45117,4 +45872,46 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.soilChemistryOf = soilChemistryOf;
   module.exports.soilChemistryWords = soilChemistryWords;
   module.exports.soilGrowthFactor = soilGrowthFactor;
+  // Cosmic Keystones (v59)
+  module.exports.DOMINION_RULES = DOMINION_RULES;
+  module.exports.TERRAFORM_RULES = TERRAFORM_RULES;
+  module.exports.CHRONON_RULES = CHRONON_RULES;
+  module.exports.STELLAR_RULES = STELLAR_RULES;
+  module.exports.ICEAGE_RULES = ICEAGE_RULES;
+  module.exports.dominionNotableFor = dominionNotableFor;
+  module.exports.terraformNotableFor = terraformNotableFor;
+  module.exports.chrononNotableFor = chrononNotableFor;
+  module.exports.stellarNotableFor = stellarNotableFor;
+  module.exports.distinctPhenomenaCount = distinctPhenomenaCount;
+  module.exports.dominionTermFor = dominionTermFor;
+  module.exports.setDominionBand = setDominionBand;
+  module.exports.atmoWorkTotalOf = atmoWorkTotalOf;
+  module.exports.startTerraformProject = startTerraformProject;
+  module.exports.setTerraformTarget = setTerraformTarget;
+  module.exports.terraformProjectOf = terraformProjectOf;
+  module.exports.stepTerraformProject = stepTerraformProject;
+  module.exports.governorTerraform = governorTerraform;
+  module.exports.chrononDriveFactor = chrononDriveFactor;
+  module.exports.chrononEnduranceFactor = chrononEnduranceFactor;
+  module.exports.chrononBurstActive = chrononBurstActive;
+  module.exports.chrononBurstState = chrononBurstState;
+  module.exports.startStarLift = startStarLift;
+  module.exports.stepStarLift = stepStarLift;
+  module.exports.starLiftState = starLiftState;
+  module.exports.governorStellar = governorStellar;
+  module.exports.resetStellarForTest = resetStellarForTest;
+  module.exports.getStellar = () => stellar;
+  module.exports.startOrbitShift = startOrbitShift;
+  module.exports.stepOrbitShift = stepOrbitShift;
+  module.exports.orbitExposureFor = orbitExposureFor;
+  module.exports.orbitBandPosition = orbitBandPosition;
+  module.exports.deriveOrbitTerms = deriveOrbitTerms;
+  module.exports.stepCosmicProjects = stepCosmicProjects;
+  module.exports.stepIceAge = stepIceAge;
+  module.exports.iceAgeActive = iceAgeActive;
+  module.exports.iceAgeColdOf = iceAgeColdOf;
+  module.exports.iceAgeGrowthFactor = iceAgeGrowthFactor;
+  module.exports.cosmicCivHTML = cosmicCivHTML;
+  module.exports.cosmicWorldHTML = cosmicWorldHTML;
+  module.exports.getSol = getSol;
 }
