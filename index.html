@@ -74,6 +74,22 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .bank-overlay.open{display:flex}
 .bank-panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;width:min(580px,94%);max-height:86%;overflow:auto}
 .bank-panel h2{margin:0;font-size:18px}
+/* Visual Feel (v77): the panel family's material and motion. The
+   floating clusters already wear the game's plate treatment (a
+   layered shadow stack and an inset top light); this extends the
+   same material to the whole panel family, so every surface that
+   stands over the world reads as the same substance, and puts the
+   panels' and chips' transitions on one easing curve
+   (--ease-feel). Reduced Motion and the Panel animation switch
+   stand the motion down at their doors: the body classes land
+   from the feel section's sync, and these rules do the standing
+   down. The world itself is never styled here. */
+:root{--ease-feel:cubic-bezier(.22,.9,.26,1)}
+.panel,.bank-panel,.menu-panel,.login-card,.center-card{box-shadow:0 18px 44px rgba(2,6,14,.55),0 3px 10px rgba(2,6,14,.45),inset 0 1px 0 rgba(255,255,255,.07);background-image:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,0) 42%)}
+.menu-panel{transition:transform .7s var(--ease-feel)}
+.parent-chip{transition:transform .18s var(--ease-feel),box-shadow .18s var(--ease-feel)}
+.tile{transition:transform .1s var(--ease-feel),border-color .1s var(--ease-feel)}
+body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .menu-panel,body.reduced-motion .cluster,body.reduced-motion .parent-chip,body.reduced-motion .tile,body.anim-off .panel,body.anim-off .bank-panel,body.anim-off .menu-panel,body.anim-off .cluster,body.anim-off .parent-chip,body.anim-off .tile{transition-duration:.01ms!important}
 .bank-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 .bank-controls{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .bank-controls .grp{display:flex;flex-direction:column}
@@ -487,7 +503,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
      settings pattern in the group beside it. */
   #densityGrp>div{display:none}
   #grpSound{flex-direction:row;gap:10px}
-  #stripLens:not(.lens-open) #grpTrails,#stripLens:not(.lens-open) #grpLabels,#stripLens:not(.lens-open) #grpCamera,#stripLens:not(.lens-open) #grpQuality,#stripLens:not(.lens-open) #grpFilter{display:none}
+  #stripLens:not(.lens-open) #grpTrails,#stripLens:not(.lens-open) #grpLabels,#stripLens:not(.lens-open) #grpCamera,#stripLens:not(.lens-open) #grpQuality,#stripLens:not(.lens-open) #grpFilter,#stripLens:not(.lens-open) #grpLensOverlay,#stripLens:not(.lens-open) #grpTrailType{display:none}
   #grpLensMore{display:flex}
   /* The SCALE ladder slims against the stage edge, and its
      slider stretches so each of its six rungs stands more
@@ -1223,6 +1239,10 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <div class="cam-btns"><button id="camOut" type="button" aria-label="Zoom camera out">-</button><button id="camIn" type="button" aria-label="Zoom camera in">+</button></div></div>
     <div class="grp" id="grpFilter"><label for="lensFilterSel">Filter</label>
       <select id="lensFilterSel"><option value="all">All</option></select><div style="color:var(--muted);font-size:11px;max-width:150px">One family stays in focus; the rest of the world melts soft. The world itself is untouched.</div></div>
+    <div class="grp" id="grpLensOverlay"><label for="lensOverlaySel">Overlay</label>
+      <select id="lensOverlaySel"><option value="off">Off</option></select><div style="color:var(--muted);font-size:11px;max-width:150px">Composition and readout marks for this view, drawn over the world. The list follows the view; the Field Manual's Visual Feel section names each one.</div></div>
+    <div class="grp" id="grpTrailType"><label for="lensTrailSel">Trail type</label>
+      <select id="lensTrailSel"><option value="fade">Fade</option></select><div style="color:var(--muted);font-size:11px;max-width:150px">What trails behind motion in this view. Trails rest off until the Game Settings master opens; choosing a type opens it.</div></div>
     <div class="grp" id="grpLensMore"><label>Lens</label><button id="lensMoreBtn" type="button">Lens settings</button></div>
     </div>
       </div>
@@ -1352,6 +1372,8 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <div class="grp grow"><label for="gsParticleLimitSel">Visible particle limit</label><select id="gsParticleLimitSel"><option value="0">Unlimited</option><option value="4000">4,000</option><option value="2000">2,000</option><option value="1000">1,000</option><option value="500">500</option><option value="250">250</option></select><div style="color:var(--muted);font-size:11px;max-width:170px">Visual only: caps how many pieces are drawn in a view. The simulation still runs everything.</div></div>
         <div class="grp grow"><label for="gsLightingSel">Lighting style</label><select id="gsLightingSel"><option value="dynamic">Dynamic light field</option><option value="flat">Flat Classic</option></select></div>
         <div class="grp grow"><label for="gsVoxelSel">Regional renderer</label><select id="gsVoxelSel"><option value="2d">Canvas 2D</option><option value="voxel">Voxel</option></select><div id="gsVoxelNote" style="color:var(--muted);font-size:11px;max-width:220px">The Voxel skin renders the Regional view as an orbitable voxel diorama over the same simulation, and carries voxel models to the Factory drydock, the Unfolded depth, and deep-space phenomena. Canvas 2D is the classic renderer and stays the default.</div></div>
+        <div class="grp grow"><label for="gsResponseSel">Screen response</label><select id="gsResponseSel"><option value="off">Off</option><option value="subtle">Subtle</option><option value="full">Full</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">When lightning strikes or a mountain blows, the stage itself answers with a small shift, capped and decaying. Panels never move. Reduced Motion stills it entirely.</div></div>
+        <div class="grp grow"><label for="gsTrailsSel">Trails</label><select id="gsTrailsSel"><option value="off">Off</option><option value="on">On</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">The master switch for every trail in the game. Off is how a fresh profile stands. Each view's trail type is chosen in the Lens, and choosing one opens this switch.</div></div>
       </div>
       <div class="settings-sec">ACCESSIBILITY</div>
       <div class="bank-controls">
@@ -1471,6 +1493,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <option value="consolidation">Records, Journal, and Seeds</option>
         <option value="voxel">The Voxel Skin</option>
         <option value="performance">Performance and Devices</option>
+        <option value="feel">Visual Feel</option>
         <option value="credits">Credits</option>
       </select></div>
       <div class="manual-section" data-manual="controls">
@@ -1779,6 +1802,64 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <p>A FRAME BUDGET GUARD watches the cost of the frame, sampled gently rather than measured every frame. When a view sustains frames over budget, the guard sheds presentation load in a fixed order, one step per sustained spell: first the motion trails thin, as the background fade shortens; then the ambient dressing thins, as weather motes and embers spawn at a fraction of their rate; then the glow coarsens, as the light field reads at double its cell size. When headroom returns and holds, the guard restores the steps in reverse. The guard sheds presentation only: it holds no door into any simulation, and the world underneath a shed frame is the world that would have stood there anyway. Reduced Motion and the color palettes keep their own behavior and their precedence; the guard composes with them and overrides neither.</p>
       <p>The work was measured, not guessed: representative scenes at their standing populations (a busy region, a populated orrery, the star map, the pond at its cap, the quantum field at its cap, the voxel skin) were timed on a desktop profile and on a throttled mobile-class profile, before and after, and the pairs stand in the build record. Where a device is weaker than the harness, the tiers and the guard are the game's answer; where it is stronger, the game spends the headroom on the full frame it always drew.</p>
       </div>
+      <div class="manual-section" data-manual="feel" hidden>
+      <h3>Visual Feel</h3>
+      <p>The Visual Feel pass is the game's presentation layer, gathered in one place: how creatures move, how a world wears its colors, how light and shadow stand, and the instruments the Lens carries. None of it simulates anything. Every mark in this section is drawn from the world's own records, and a world with every feel system open runs exactly the world it would have run with them all shut.</p>
+      <p><b>Gait.</b> A creature walks the way its body is built. The stride rate, the bob of the body, and the phasing between its limbs are derived from its genome's limb record: short limbs step quick, long limbs step slow; two to four limbs alternate in pairs; more than four travel in a metachronal wave down the body; a form with no limbs to stand on undulates instead, rolling through a traveling wave; a winged form glides between beats, its wings open on the beat and eased through the glide, its legs tucked to a third of their swing. The dawn kind walks its own derivation at a biped's measure. The gait is a reading of the genome, the same reading for the same genome forever, and it writes nothing back.</p>
+      <p><b>Color scripts.</b> Every world carries a standing grade derived from its own records: its hue (which its surface's soil and plant shares built), its waters, ice, heat, and atmosphere, the spectrum of the star it orbits, and the standing climate of the scene. The script tints the sky, the ground, and the deep water toward the world's own colors. It never replaces a cited color: the palette the game's machinery names stays the source of truth, and the script is a grade laid over it, the same grade for the same world every time.</p>
+      <p><b>Atmosphere and light.</b> Clouds cast shadows now: each standing cloud lays a soft darkening on the ground it crosses, leaning east to west with the day's fraction, deepening with the cloud's own moisture. The whole Regional frame is graded by the hour, warm at dawn and dusk, cool in the deep of night, clear at day. Behind the plane, ridge horizons scroll at a fraction of the plane's own travel, and the space views' starfields ride at depth against the camera's focus, near stars sliding past far ones on a pan. Deep water takes the light on its skin: specular dashes laid by the day's light and the sol, over a wash of the world's own water color. And standing phenomena are light sources: a wildfire's front, a lava flow, a burning body, and the glowbloom's lamp all feed the light field, so what burns also lights.</p>
+      <p><b>Panels and motion.</b> The panel family wears one material: a layered shadow, a top sheen, the standing card color beneath. Panel and widget transitions ease on one curve. Reduced Motion stands the easing down at its door, as it stands the turning of worlds down, and the Panel animation switch does the same for the panels alone.</p>
+      <p><b>Screen response.</b> When lightning strikes or a magma chamber blows, the stage itself answers: a small shift of the painted world, capped at a named maximum, decaying over the next frames until it rests. Game Settings carries it as a dropdown: Off stills it, Subtle (the standing choice) takes under half the cap, Full takes the whole cap. It moves the canvas and nothing else: panels, widgets, and buttons never shift, and Reduced Motion stills it entirely, whatever the dropdown says.</p>
+      <p><b>The Lens overlays.</b> Beside its filter, the Lens carries an Overlay dropdown whose list follows the view, because each view asks different questions of the eye. The full enumeration, view by view:</p>
+      <ul class="info-list">
+        <li data-lens-view="macro" data-lens-overlay="thirds"><b>Regional, Composition thirds:</b> the rule-of-thirds grid over the scene, for framing a world before a photograph.</li>
+        <li data-lens-view="macro" data-lens-overlay="horizon"><b>Regional, Horizon and sun path:</b> the ground datum line, the sun's arc across the sky, and the standing phase of the day.</li>
+        <li data-lens-view="macro" data-lens-overlay="scalebar"><b>Regional, Scale bar:</b> a hundred meters of the plane at the camera's standing scale, drawn true.</li>
+        <li data-lens-view="planetary" data-lens-overlay="thirds"><b>Planetary, Composition thirds:</b> the rule-of-thirds grid over the orrery.</li>
+        <li data-lens-view="planetary" data-lens-overlay="orbits"><b>Planetary, Orbit rings:</b> every world's orbit ring read from its own record, with a tick at the world itself.</li>
+        <li data-lens-view="planetary" data-lens-overlay="labels"><b>Planetary, World labels:</b> each world's name at its disc, and the banner that holds it where one stands.</li>
+        <li data-lens-view="solar" data-lens-overlay="thirds"><b>Solar, Composition thirds:</b> the rule-of-thirds grid over the star map.</li>
+        <li data-lens-view="solar" data-lens-overlay="grid"><b>Solar, Chart grid:</b> polar rings and spokes around the home star, for reading distances on the chart.</li>
+        <li data-lens-view="solar" data-lens-overlay="labels"><b>Solar, System labels:</b> each lit system's name at its marker, and its distance from home.</li>
+        <li data-lens-view="galaxy" data-lens-overlay="thirds"><b>Galaxy, Composition thirds:</b> the rule-of-thirds grid over the galaxy chart.</li>
+        <li data-lens-view="galaxy" data-lens-overlay="grid"><b>Galaxy, Chart grid:</b> polar rings and spokes around the home star, for reading distances on the chart.</li>
+        <li data-lens-view="galaxy" data-lens-overlay="labels"><b>Galaxy, System labels:</b> each lit system's name at its marker, and its distance from home.</li>
+        <li data-lens-view="quantum" data-lens-overlay="thirds"><b>Quantum, Composition thirds:</b> the rule-of-thirds grid over the field.</li>
+        <li data-lens-view="quantum" data-lens-overlay="vectors"><b>Quantum, Velocity vectors:</b> a short line along each piece's own velocity, read from the piece itself.</li>
+        <li data-lens-view="quantum" data-lens-overlay="links"><b>Quantum, Link lines:</b> the standing links between quantum pieces, drawn pair to pair.</li>
+        <li data-lens-view="particle" data-lens-overlay="thirds"><b>Atomic, Composition thirds:</b> the rule-of-thirds grid over the field.</li>
+        <li data-lens-view="particle" data-lens-overlay="vectors"><b>Atomic, Velocity vectors:</b> a short line along each particle's own velocity, read from the particle itself.</li>
+        <li data-lens-view="particle" data-lens-overlay="links"><b>Atomic, Nearest links:</b> lines between particles standing within reach of one another.</li>
+        <li data-lens-view="molecular" data-lens-overlay="thirds"><b>Molecular, Composition thirds:</b> the rule-of-thirds grid over the field.</li>
+        <li data-lens-view="molecular" data-lens-overlay="vectors"><b>Molecular, Velocity vectors:</b> a short line along each atom's own velocity, read from the atom itself.</li>
+        <li data-lens-view="molecular" data-lens-overlay="strain"><b>Molecular, Bond strain:</b> a tick at each bond's heart, colored by how far the bond stands stretched from its rest length.</li>
+        <li data-lens-view="cellular" data-lens-overlay="thirds"><b>Cellular, Composition thirds:</b> the rule-of-thirds grid over the medium.</li>
+        <li data-lens-view="cellular" data-lens-overlay="currents"><b>Cellular, Current arrows:</b> arrows along the medium's flow, sampled from the current field on a standing grid.</li>
+        <li data-lens-view="cellular" data-lens-overlay="vectors"><b>Cellular, Cell vectors:</b> a short line along each cell's own drift, read from the cell itself.</li>
+      </ul>
+      <p><b>Trails.</b> Trails rest OFF on a fresh profile, all of them, and the master switch stands in Game Settings. Each view then wears its chosen type, picked in the Lens cluster's Trail type dropdown; choosing a type opens the master. The types, view by view:</p>
+      <ul class="info-list">
+        <li data-trail-view="macro" data-trail-type="fade"><b>Regional, Fade:</b> the classic motion fade, the background redrawn translucent so what moved leaves a short ghost.</li>
+        <li data-trail-view="macro" data-trail-type="paths"><b>Regional, Creature paths:</b> ribbons behind the creatures, recorded from their own steps.</li>
+        <li data-trail-view="macro" data-trail-type="fronts"><b>Regional, Weather fronts:</b> the clouds' drift drawn as ribbons across the sky they crossed.</li>
+        <li data-trail-view="planetary" data-trail-type="fade"><b>Planetary, Fade:</b> the classic motion fade, where the view's painting admits it.</li>
+        <li data-trail-view="planetary" data-trail-type="orbits"><b>Planetary, Orbit skirts:</b> a skirt of arc trailing each world along its own orbit.</li>
+        <li data-trail-view="planetary" data-trail-type="wakes"><b>Planetary, Ship wakes:</b> ribbons behind the hulls, recorded from their own courses.</li>
+        <li data-trail-view="solar" data-trail-type="fade"><b>Solar, Fade:</b> the classic motion fade, the background redrawn translucent so what moved leaves a short ghost.</li>
+        <li data-trail-view="solar" data-trail-type="transits"><b>Solar, Transit routes:</b> the routes of crossings in flight, drawn under their motes.</li>
+        <li data-trail-view="galaxy" data-trail-type="fade"><b>Galaxy, Fade:</b> the classic motion fade, the background redrawn translucent so what moved leaves a short ghost.</li>
+        <li data-trail-view="galaxy" data-trail-type="transits"><b>Galaxy, Transit routes:</b> the routes of crossings in flight, drawn under their motes.</li>
+        <li data-trail-view="quantum" data-trail-type="fade"><b>Quantum, Fade:</b> the classic motion fade, the background redrawn translucent so what moved leaves a short ghost.</li>
+        <li data-trail-view="quantum" data-trail-type="paths"><b>Quantum, Piece paths:</b> ribbons behind the quantum pieces, recorded from their own drift.</li>
+        <li data-trail-view="particle" data-trail-type="fade"><b>Atomic, Fade:</b> the classic motion fade, the background redrawn translucent so what moved leaves a short ghost.</li>
+        <li data-trail-view="particle" data-trail-type="paths"><b>Atomic, Particle paths:</b> ribbons behind the particles, recorded from their own flight.</li>
+        <li data-trail-view="molecular" data-trail-type="fade"><b>Molecular, Fade:</b> the classic motion fade, the background redrawn translucent so what moved leaves a short ghost.</li>
+        <li data-trail-view="molecular" data-trail-type="paths"><b>Molecular, Atom paths:</b> ribbons behind the atoms, recorded from their own drift.</li>
+        <li data-trail-view="cellular" data-trail-type="fade"><b>Cellular, Fade:</b> the classic motion fade, the background redrawn translucent so what moved leaves a short ghost.</li>
+        <li data-trail-view="cellular" data-trail-type="lineage"><b>Cellular, Lineage drift:</b> ribbons behind the cells, in each cell's own hue, recorded from their own drift.</li>
+      </ul>
+      <p>The recordings behind the ribbon types are presentation state only: capped rings of past positions, kept in the feel layer, pruned when their owner leaves, and never read by any simulation. The frame budget guard's first shed reaches here before anywhere else: under a shed the ribbons draw shorter, sparser, and dimmer, exactly as the Performance section promised the trails would thin first.</p>
+      </div>
       <div class="manual-section" data-manual="credits" hidden>
       <h3>Credits</h3>
       <p>OddOdyssey stands on open-source work, credited here as their licenses require. Adopted code is vendored into the game with its license header intact, behind the game's own interfaces.</p>
@@ -1821,7 +1902,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.75.0-perf1",
+    version: "1.76.0-feel1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1835,6 +1916,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.75.0-perf1"></script>
+<script src="game.js?v=1.76.0-feel1"></script>
 </body>
 </html>

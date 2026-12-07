@@ -2054,6 +2054,12 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // the skin, tool strokes landed through its
              // picking, and drydock models viewed.
              voxelScenes: 0, voxelStrokes: 0, voxelDrydock: 0,
+             // The Visual Feel pass (v77): the count of
+             // view families whose Lens overlay was first
+             // raised, and of trail types first enabled.
+             // Firsts only: the feel store's seen sets are
+             // the memory, these are their mirrors.
+             feelLensFamilies: 0, feelTrailTypes: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -11110,6 +11116,19 @@ function backgroundSpec(v) {
       const tint = spectrumTintForPlanet(currentMacroPlanetId);
       if (tint) stops = stops.map(c => bgMix(c, tint, 0.05 + light * 0.17));
     }
+    // The world's color script (v77): the standing grade
+    // this world's own records (its hue, waters, ice, and
+    // heat, its star's spectrum, its standing climate)
+    // lay over the sky. The script tints the palette the
+    // shipped machinery chose; it never replaces a cited
+    // color, and the same world always earns the same
+    // script. worldColorScript lives in the Visual Feel
+    // section; the typeof door keeps this older function
+    // honest if the section is ever absent.
+    if (typeof worldColorScript === "function") {
+      const script = worldColorScript(currentMacroPlanet(), climate);
+      if (script) stops = stops.map((c, i) => bgMix(c, script.sky[i], script.skyMix));
+    }
     return { stops, phase, climate, storm, light };
   }
   if (v === "particle") {
@@ -11158,7 +11177,15 @@ function backgroundSpec(v) {
 }
 function paintBackground(v) {
   const spec = backgroundSpec(v);
-  const fade = v !== "planetary" && ui.trails && ui.trails.checked;
+  // The fade IS the classic motion trail (v77): it
+  // renders only while the Trails system stands open
+  // for this view (the Game Settings master, the view's
+  // chosen type set to Fade, and the Lens cluster's own
+  // Trails switch, which keeps its shipped meaning as
+  // the fade's local door). On a fresh profile the
+  // master stands Off, so trails of every kind rest.
+  const fade = v !== "planetary" && ui.trails && ui.trails.checked &&
+    (typeof feelFadeActive !== "function" || feelFadeActive(v));
   ctx.globalAlpha = fade ? ((typeof perfTrailFade === "function") ? perfTrailFade() : 0.22) : 1;
   if (typeof ctx.createLinearGradient === "function") {
     const g = ctx.createLinearGradient(0, 0, 0, Math.max(1, H));
@@ -11947,6 +11974,9 @@ function addRainWater() {
    would fracture it. Returns what was hit, for the record. */
 function lightningStrike(x) {
   soundEvent("event:lightning-strike", { at: { x, y: 120 } });
+  // The screen answers a strike (v77): a capped,
+  // decaying response at the presentation layer only.
+  if (typeof feelImpact === "function") feelImpact(0.7, x, 120);
   const floorY = groundY(x), R = WEATHER_RULES.strikeRadius;
   flashes.push({ x, y: floorY - 70, r: 26, life: 1 });
   weather.flashT = 6;
@@ -18495,10 +18525,17 @@ function drawPlanetary() {
       planetStars.push({ x: hash01("sx" + i) * W, y: hash01("sy" + i) * H, r: 0.6 + hash01("sr" + i) * 1.4, tw: hash01("st" + i) * 6.28 });
     }
   }
+  const starFocus = (typeof camEffFocus === "function") ? camEffFocus("planetary") : null;
   for (const s of planetStars) {
+    // Parallax (v77): each star rides at its own depth
+    // against the camera's focus, so a pan slides the
+    // near stars past the far ones. At the resting focus
+    // the offset is zero and the field stands as shipped.
+    const par = (typeof feelStarParallax === "function" && starFocus) ? feelStarParallax(s, starFocus) : null;
+    const sx = s.x - (par ? par.dx : 0), sy = s.y - (par ? par.dy : 0);
     ctx.globalAlpha = spec.starAlpha + 0.25 * Math.sin(planetSpin * 2 + s.tw);
     ctx.fillStyle = "#cfe4ff";
-    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.29); ctx.fill();
+    ctx.beginPath(); ctx.arc(sx, sy, s.r, 0, 6.29); ctx.fill();
   }
   ctx.globalAlpha = 1;
   }
@@ -19039,7 +19076,19 @@ function drawMacro() {
   // It is a HEIGHTFIELD now (Terrain, v10): a filled landmass
   // following groundY, not a flat line.
   const tint = planetGroundTint(currentMacroPlanet());
+  // The world's color script (v77) grades the ground as
+  // it grades the sky in backgroundSpec: planetGroundTint
+  // itself keeps its shipped values (its suite pins
+  // them), and the script's tint lands here, at the draw.
+  if (typeof feelScriptForCurrent === "function") {
+    const sc = feelScriptForCurrent();
+    if (sc) tint.ground = hexLerp(tint.ground, sc.ground, sc.groundMix);
+  }
   if (!drawPass) { ctx.fillStyle = tint.wash; ctx.globalAlpha = 0.05; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+  // Parallax horizons (v77): ridge lines behind the
+  // action, scrolling at a fraction of the plane's own
+  // travel, drawn in screen space before the camera opens.
+  if (!drawPass && typeof feelDrawHorizon === "function") feelDrawHorizon();
   // The Regional Plane (v15): the world is no longer squeezed to
   // fit. The camera shows a viewport of the plane at natural
   // scale, positioned by the scroll, and the plane LOOPS: the
@@ -19138,6 +19187,11 @@ function drawMacro() {
     ctx.textAlign = "left";
   }
   }
+  // Cloud shadows (v77): every standing cloud lays its
+  // shadow on the ground it crosses, darkening the soil
+  // skin and the strata under it, before anything that
+  // walks gets drawn over the shade.
+  if (passAdmits("weather") && typeof feelDrawCloudShadows === "function") feelDrawCloudShadows();
   // What the world's civilization built on it (v19), and the
   // ruins of one that fell: drawn on the ground, inside the
   // plane's own wrap, before the weather and the bodies.
@@ -19194,11 +19248,16 @@ function drawMacro() {
       // level stands offset by its moons' pull this step.
       const surfDrawn = rec.surfY + (rec.tideOffset || 0);
       const depthPx = Math.max(10, rec.floorY - surfDrawn);
+      // The color script (v77) tints the deep water toward
+      // the world's own water color, and the light on the
+      // surface (feelWaterGlint) lays its specular dashes
+      // over the skin once the depth has been laid.
       const grad = ctx.createLinearGradient(0, surfDrawn, 0, rec.floorY + 8);
       grad.addColorStop(0, "rgba(46,110,180,0.30)");
       grad.addColorStop(1, "rgba(10,40,95," + Math.min(0.85, 0.45 + rec.volume / 400).toFixed(3) + ")");
       ctx.fillStyle = grad;
       ctx.fillRect(rec.x - rec.w / 2, surfDrawn, rec.w, depthPx + 8);
+      if (typeof feelDrawWaterLight === "function") feelDrawWaterLight(rec, surfDrawn);
     }
   }
   for (const b of capList(bodies)) {
@@ -19669,6 +19728,14 @@ function drawCreature(c) {
   const ageNow = ageStageOf(c);
   const scale = 0.5 + 0.5 * ageNow.growth;
   const r = c.r * scale, legLen = 9 * g.limbLen * scale;
+  // The gait (v77): stride rate, body bob, and the phase
+  // between limbs are a pure function of the genome's
+  // limb record, derived by gaitOf in the Visual Feel
+  // section. The walk phase the simulation keeps
+  // (c.walk) is only READ here, never advanced.
+  const gait = gaitOf(g);
+  const gPhase = c.walk * gait.strideFreq;
+  const bobY = Math.sin(gPhase * gait.bobFreq + (c.id || 0)) * r * gait.bobAmp;
   // Bioluminescence (v50): in the dark, deep water or
   // night, a glowing species wears its light openly: a
   // soft halo in its own hue breathing slow under the
@@ -19691,8 +19758,8 @@ function drawCreature(c) {
   ctx.strokeStyle = "hsl(" + g.hue + ",45%,32%)"; ctx.lineWidth = 2.2;
   for (let i = 0; i < drawnLimbs; i++) {
     const off = (i - (drawnLimbs - 1) / 2) * (r * 1.5 / Math.max(1, drawnLimbs - 1 || 1));
-    const swing = Math.sin(c.walk + i * 2.1) * r * 0.42;
-    const hipX = c.x + off, hipY = c.y + r * 0.35;
+    const swing = Math.sin(gPhase + i * gait.phaseStep) * r * 0.42 * gait.swingScale;
+    const hipX = c.x + off, hipY = c.y + bobY + r * 0.35;
     const kneeX = hipX + swing * 0.5, kneeY = hipY + legLen * 0.55;
     const footX = hipX + swing, footY = Math.min(gy, hipY + legLen);
     ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(kneeX, kneeY); ctx.lineTo(footX, footY); ctx.stroke();
@@ -19701,7 +19768,30 @@ function drawCreature(c) {
   // A generated genome (v22) wears its own skin and pattern:
   // stripes and bands draw as bands, rings as rings, and a
   // glowing species carries its light on its back.
+  // The body rides the gait (v77): the whole frame from
+  // here to the labels translates by the bob, and a
+  // legless form rolls through its traveling wave instead
+  // of standing level. The legs above keep their feet.
+  ctx.save();
+  ctx.translate(c.x, c.y + bobY);
+  if (gait.mode === "undulate") ctx.rotate(Math.sin(gPhase - 0.8) * gait.waveAmp);
+  else if (gait.mode === "glide") ctx.rotate(Math.sin(gPhase * 0.5) * 0.05);
+  ctx.translate(-c.x, -(c.y + bobY));
   const g2 = g.gen;
+  if (gait.mode === "glide") {
+    // Wings (v77): open on the beat, eased through the
+    // glide; the flap angle is the gait's own phase read
+    // at the wing door, the same phase the legs read.
+    const flap = Math.sin(gPhase) * gait.flapAmp;
+    ctx.fillStyle = "hsla(" + g.hue + ",45%,64%,0.7)";
+    for (const sgn of [-1, 1]) {
+      ctx.save();
+      ctx.translate(c.x, c.y - r * 0.25);
+      ctx.rotate(sgn * (0.45 + flap * 0.55));
+      ctx.beginPath(); ctx.ellipse(sgn * r * 0.85, 0, r * 0.95, r * 0.3, 0, 0, 6.29); ctx.fill();
+      ctx.restore();
+    }
+  }
   ctx.fillStyle = texCoatBase(g);
   ctx.beginPath(); ctx.ellipse(c.x, c.y, r, r * 0.72, 0, 0, 6.29); ctx.fill();
   ctx.fillStyle = texCoatDark(g);
@@ -19775,6 +19865,7 @@ function drawCreature(c) {
     ctx.fillStyle = "rgba(140,40,34,0.9)";
     ctx.beginPath(); ctx.arc(c.x + r * 0.3, c.y - r * 0.2, r * 0.16, 0, 6.29); ctx.fill();
   }
+  ctx.restore();
   if (ui.labels.checked) {
     ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif";
     // A niche holder wears its role in the Chain next to its name.
@@ -19793,7 +19884,12 @@ function drawSentient(c) {
   const scale = c.ageSec < LIFE_RULES.adultAge ? 0.55 + 0.45 * (c.ageSec / LIFE_RULES.adultAge) : 1;
   const r = c.r * scale, stat = (g.stature || 1) * scale;
   const legLen = r * 1.05 * stat, torsoLen = r * 1.15 * stat, headR = r * 0.52;
-  const hipY = gy - legLen, shoulderY = hipY - torsoLen, headY = shoulderY - headR * 0.95;
+  // The dawn kind walks its own gait too (v77): the same
+  // derivation, at a biped's measure, the hips riding the
+  // bob while the feet keep the ground.
+  const gaitS = gaitOf(g);
+  const bobS = Math.sin(c.walk * gaitS.strideFreq * gaitS.bobFreq + (c.id || 0)) * r * gaitS.bobAmp * 0.6;
+  const hipY = gy - legLen + bobS, shoulderY = hipY - torsoLen, headY = shoulderY - headR * 0.95;
   const dark = "hsl(" + g.hue + ",45%,32%)", mid = "hsl(" + g.hue + ",55%,55%)";
   ctx.lineWidth = 2.4; ctx.lineCap = "round";
   // Bioluminescence (v50): the dawn kind glows under the
@@ -19814,7 +19910,7 @@ function drawSentient(c) {
   ctx.strokeStyle = dark;
   for (let i = 0; i < 2; i++) {
     if (i === 1 && lostLegSent) continue;
-    const ph = c.walk + i * Math.PI;
+    const ph = c.walk * gaitS.strideFreq + i * Math.PI;
     const swing = Math.sin(ph) * r * 0.5;
     const lift = Math.max(0, Math.cos(ph)) * r * 0.22;
     const hipX = c.x + (i === 0 ? -r * 0.28 : r * 0.28);
@@ -19825,7 +19921,7 @@ function drawSentient(c) {
   // Arms: two segments each, swinging against the same-side leg.
   for (let i = 0; i < 2; i++) {
     if (i === 1 && lostArmS) continue;
-    const ph = c.walk + i * Math.PI;
+    const ph = c.walk * gaitS.strideFreq + i * Math.PI;
     const swing = -Math.sin(ph) * r * 0.42;
     const shX = c.x + (i === 0 ? -r * 0.34 : r * 0.34);
     const elX = shX + swing * 0.4, elY = shoulderY + torsoLen * 0.42;
@@ -19922,6 +20018,11 @@ function loop(t) {
     if (typeof stepChatter === "function") stepChatter(Math.min(rawDt, 2));
   }
   drawViewNow();
+  // The Visual Feel pass (v77) closes the frame: the
+  // day grade, the trail ribbons, and the Lens overlay
+  // land in screen space over the drawn world, and the
+  // screen response decays. Presentation only, always.
+  if (typeof feelFrameEnd === "function") feelFrameEnd();
   // Thought bubbles (v71) ride over the drawn world in
   // screen space, under the brush ring.
   if (typeof drawChatterBubbles === "function") drawChatterBubbles();
@@ -22197,7 +22298,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.75.0-perf1",
+    version: "1.76.0-feel1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23638,6 +23739,8 @@ function rawServerCounters() {
     // The Voxel Skin v75 counters (additive keys, same whitelist pattern)
     voxelScenes: life.voxelScenes, voxelStrokes: life.voxelStrokes,
     voxelDrydock: life.voxelDrydock,
+    // The Visual Feel pass v77 counters (additive keys, same whitelist pattern)
+    feelLensFamilies: life.feelLensFamilies, feelTrailTypes: life.feelTrailTypes,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -38815,6 +38918,30 @@ function lightStepFrame() {
       lightDeposit(b.x, b.y, 0.55, b.color);
       lightEmitterUpsert(b.x, b.y, (b.r || 4) * 3, b.color || "#ffb36b", 0.55, false);
     }
+    // Phenomena illumination (v77): standing fire and
+    // melt light their surroundings through the same
+    // field, so a wildfire's front and a lava flow are
+    // light sources, not only marks. The field is
+    // presentation only (the simulation reads the day
+    // phase, never the grid), so this can never feed
+    // back into the world it lights.
+    for (const b of bodies) {
+      if (b.mat === "lava") {
+        lightDeposit(b.x, b.y, 0.5, "#ff7a2a");
+        lightEmitterUpsert(b.x, b.y, (b.r || 4) * 3, "#ff7a2a", 0.5, false);
+      } else if (b.onFire) {
+        lightDeposit(b.x, b.y, 0.45, "#ff9a3a");
+        lightEmitterUpsert(b.x, b.y, (b.r || 4) * 3, "#ff9a3a", 0.45, false);
+      }
+    }
+    if (typeof trees !== "undefined") for (const tr of trees) {
+      if (tr.burning) {
+        lightDeposit(tr.x, tr.y - 20, 0.5, "#ff8a30");
+        lightEmitterUpsert(tr.x, tr.y - 20, 34, "#ff8a30", 0.5, false);
+      } else if (tr.kind === "glowbloom") {
+        lightDeposit(tr.x, tr.y - 14, 0.18, "#ffd94d");
+      }
+    }
   }
   if (view === "particle" && typeof particles !== "undefined") {
     for (const p of particles) if (p.type === "photon" || p.type === "antimatter") {
@@ -40962,6 +41089,9 @@ function magmaErupt(ch) {
   }
   growCone(ch, spent);
   queueAshFall(ch, spent);
+  // The screen answers an eruption (v77), at full
+  // strength against the response cap.
+  if (typeof feelImpact === "function") feelImpact(1, ch.x, gy);
   const name = volcanoName(ch);
   const folk = creatures.filter(c => c.kind === "sentient" && Math.abs(c.x - ch.x) < 280);
   life.eruptions = (life.eruptions || 0) + 1;
@@ -46414,7 +46544,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.75.0-perf1",
+    version: "1.76.0-feel1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -46427,7 +46557,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.75.0-perf1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.76.0-feel1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -47249,6 +47379,10 @@ function drawSystemMarker(sys, L, galaxy) {
 function drawSolarField(galaxy) {
   ensureSystems();
   paintBackground(galaxy ? "galaxy" : "solar");
+  // Parallax starfield (v77): a screen-space star layer
+  // riding at depth against the camera's focus, under
+  // the chart the camera is about to open.
+  if (typeof feelDrawStarParallax === "function") feelDrawStarParallax(galaxy ? "galaxy" : "solar");
   beginCamera(galaxy ? "galaxy" : "solar");
   const layout = galaxy ? galaxyLayout(W, H) : solarLayout(W, H);
   if (galaxy) {
@@ -50598,7 +50732,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.75.0-perf1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.76.0-feel1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -51676,7 +51810,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.75.0-perf1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.76.0-feel1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -53132,7 +53266,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.75.0-perf1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.76.0-feel1) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -57331,7 +57465,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.reproduce = reproduce;
 }
 
-/* ================= PLANETARY PRESENCE (v69, 1.75.0-perf1) =================
+/* ================= PLANETARY PRESENCE (v69, 1.76.0-feel1) =================
    The orrery learns to be a place. Three systems, one build.
 
    THE PLANET STAGE is the missing middle of the zoom ladder:
@@ -58245,7 +58379,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.resetPresenceForTest = resetPresenceForTest;
 }
 
-/* ================= SPIRITUAL ASCENSION (v70, 1.75.0-perf1) =================
+/* ================= SPIRITUAL ASCENSION (v70, 1.76.0-feel1) =================
    A species' perceived purpose defines its civilization.
    When a sentient species forms its first civilization,
    the civ gains a spirit: eight ratios leaned between
@@ -59568,7 +59702,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.spiritConsec
 if (typeof module !== "undefined" && module.exports) module.exports.consecrateHauntedWorld = consecrateHauntedWorld;
 if (typeof module !== "undefined" && module.exports) module.exports.spiritCivHTML = spiritCivHTML;
 
-/* ================= CONSCIOUS CHATTER (v71, 1.75.0-perf1) =================
+/* ================= CONSCIOUS CHATTER (v71, 1.76.0-feel1) =================
    Hayden's design: the player can hear thoughts. A creature,
    a ship, or a held planet surfaces a speech bubble of one
    or two sentences, generated from the speaker's REAL live
@@ -60383,7 +60517,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.buildChatter
 if (typeof module !== "undefined" && module.exports) module.exports.chatterWidgetEl = chatterWidgetEl;
 if (typeof module !== "undefined" && module.exports) module.exports.renderChatterWidget = renderChatterWidget;
 
-/* ================= LEGACY (v72, 1.75.0-perf1) =================
+/* ================= LEGACY (v72, 1.76.0-feel1) =================
    What a universe leaves behind, and what it owes while
    it lives. Five systems and three riders:
 
@@ -61743,7 +61877,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 
-/* ================= OPEN UNIVERSE (v73, 1.75.0-perf1) =================
+/* ================= OPEN UNIVERSE (v73, 1.76.0-feel1) =================
    The full multiplayer, as Hayden defined it (2026-12-07
    01:09 to 01:10 CT): the match modes are MINIGAMES, and
    the multiplayer itself is an MMO feature, the Open
@@ -62926,7 +63060,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   CONSOLIDATION (v74, 1.75.0-perf1): the record-keeping build.
+   CONSOLIDATION (v74, 1.76.0-feel1): the record-keeping build.
    The Canon Timeline, the Findings and Phenomena registers,
    every remaining milestone wired to its real counter, the
    Naturalist's Journal, Photo Mode and Caption History,
@@ -64225,7 +64359,7 @@ if (typeof module !== "undefined" && module.exports) {
   });
 }
 
-/* ================= THE VOXEL SKIN (v75, 1.75.0-perf1) =================
+/* ================= THE VOXEL SKIN (v75, 1.76.0-feel1) =================
    Hayden's ruling (2026-12-06 16:45 to 16:52 CT, scope
    extended 22:14 CT): the voxel treatment ships as a SKIN,
    a renderer over the existing simulation, never a
@@ -65478,5 +65612,1001 @@ if (typeof module !== "undefined") {
     perfFxCap, perfVoxelEdgeScale, perfVoxelRemeshScale, perfSetTier, syncPerfTierUI,
     perfGuardObserve, perfGuardLevel, perfGuardName, perfGuardState,
     perfTrailFade, perfAmbientScale, perfGlowCellScale, resetPerfForTest
+  });
+}
+
+
+/* ================= THE VISUAL FEEL PASS (v77, 1.76.0-feel1) =================
+   The last feature build before the Playthrough, and a
+   PRESENTATION pass end to end: it changes how the game
+   looks and moves, never what it simulates. Every system
+   here reads shipped records and writes only to the
+   stage, the style of the stage, or this section's own
+   store. The behavior freeze of the Performance Pass
+   stands over it: staged worlds stepped with every
+   feel system open hash identically to the same worlds
+   stepped with them shut, and to the frozen snapshot
+   before them (the v77 determinism harness proves both).
+
+   What it carries:
+   - GAIT: a creature's stride, bob, and limb phasing
+     derived purely from its genome's limb record.
+   - COLOR SCRIPTS: each world's standing grade, derived
+     from its own records, tinting (never replacing) the
+     colors the shipped machinery cites.
+   - ATMOSPHERE AND LIGHT: cloud shadows on the ground,
+     a time-of-day grade over the whole Regional frame,
+     parallax horizons and starfields, specular light on
+     deep water, and standing phenomena (fire, melt,
+     glowbloom) feeding the shipped light field.
+   - PANEL MATERIALS AND MOTION: a deeper material on
+     the panels and the shipped easing curve on their
+     transitions, stood down at the Reduced Motion door.
+   - SCREEN RESPONSE: impacts move the stage by a
+     capped, decaying amount; a Settings dropdown
+     (Off, Subtle, Full) governs it; panels never move.
+   - THE LENS OVERLAYS: per-view composition and readout
+     overlays in the Lens cluster, every switcher a
+     dropdown, the offered sets enumerated in the Field
+     Manual and pinned against it by the suite.
+   - TRAILS: off by default on a fresh profile; per-view
+     types chosen by dropdown; the frame budget guard's
+     first shed thins them before anything else. */
+
+const FEEL_KEY = "hwgame_feel_v1";
+/* State built lazily through ensureFeel, and the tables
+   built by functions, for the same reason the Perf
+   section gives: the boot sequence runs code that can
+   reach this section's doors before a const here would
+   initialize. Function declarations hoist whole. */
+var feelStore = null;
+function feelDefaults() {
+  return { response: "subtle", trails: "off", trailTypes: {}, lensOverlays: {},
+           lensSeen: [], trailSeen: [] };
+}
+function ensureFeel() {
+  if (feelStore) return feelStore;
+  feelStore = feelDefaults();
+  try {
+    const raw = localStorage.getItem(FEEL_KEY);
+    if (raw) {
+      const d = JSON.parse(raw);
+      if (d && typeof d === "object") {
+        if (["off", "subtle", "full"].includes(d.response)) feelStore.response = d.response;
+        if (["off", "on"].includes(d.trails)) feelStore.trails = d.trails;
+        if (d.trailTypes && typeof d.trailTypes === "object") feelStore.trailTypes = d.trailTypes;
+        if (d.lensOverlays && typeof d.lensOverlays === "object") feelStore.lensOverlays = d.lensOverlays;
+        if (Array.isArray(d.lensSeen)) feelStore.lensSeen = d.lensSeen.filter(x => typeof x === "string");
+        if (Array.isArray(d.trailSeen)) feelStore.trailSeen = d.trailSeen.filter(x => typeof x === "string");
+      }
+    }
+  } catch (e) { /* storage off: the defaults stand */ }
+  return feelStore;
+}
+function persistFeel() {
+  try { localStorage.setItem(FEEL_KEY, JSON.stringify(ensureFeel())); } catch (e) { /* storage off */ }
+}
+function resetFeelForTest() {
+  feelStore = feelDefaults();
+  persistFeel();
+  feelResponse.mag = 0; feelResponse.ang = 0;
+  feelTrailBuffers.clear();
+  feelMotionDoorState = "";
+  syncFeelSettingsUI(); syncFeelLensUI();
+  return ensureFeel();
+}
+
+/* ----- Gait: a pure function of the limb record -----
+   The genome carries the arrangement: how many limbs,
+   how long they are, and (on a generated genome) how
+   the form travels. The gait derives the stride rate
+   (longer limbs step slower), the phase between limbs
+   (alternating pairs up to four limbs, a metachronal
+   wave beyond), the body bob (twice per stride for a
+   walker, once and deep for a glider), and the mode:
+   walk, undulate (no limbs to stand on, or a swimming
+   form), glide (a winged form). drawCreature and
+   drawSentient read it; nothing writes it back. */
+function gaitOf(genome) {
+  const g = genome || {};
+  const gen = (g.gen && typeof g.gen === "object") ? g.gen : null;
+  const loco = gen && typeof gen.locomotion === "string" ? gen.locomotion : "legs";
+  const limbs = Math.max(0, Math.min(12, Math.round(typeof g.limbs === "number" ? g.limbs : 4)));
+  const limbLen = Math.max(0.4, Math.min(2,
+    typeof g.limbLen === "number" ? g.limbLen : (gen && typeof gen.limbLen === "number" ? gen.limbLen : 1)));
+  const winged = loco === "wings" || !!(gen && gen.wings);
+  let mode = "walk";
+  if (winged) mode = "glide";
+  else if (loco === "none" || loco === "fins" || limbs === 0) mode = "undulate";
+  const strideFreq = Math.max(0.7, Math.min(1.5, 1.3 - 0.3 * limbLen));
+  const phaseStep = limbs <= 4 ? Math.PI : (Math.PI * 4) / Math.max(1, limbs);
+  return {
+    mode, limbs, limbLen, strideFreq, phaseStep,
+    bobFreq: mode === "glide" ? 1 : 2,
+    bobAmp: mode === "glide" ? 0.14 : mode === "undulate" ? 0.03 : 0.04 + 0.05 * Math.min(1, limbLen),
+    swingScale: mode === "glide" ? 0.35 : 1,
+    waveAmp: mode === "undulate" ? 0.16 : 0,
+    flapAmp: mode === "glide" ? 0.5 : 0
+  };
+}
+
+/* ----- Color scripts: a world's standing grade -----
+   Derived from the planet record itself (its hue,
+   which derivePlanetFromMacro built out of the soil
+   and plant shares of a real surface; its waters, ice,
+   heat, and atmosphere), from the spectrum of the star
+   it orbits, and from the standing climate of the
+   scene being graded. Pure arithmetic over those
+   inputs: the same records always earn the same
+   script, and two worlds with different records earn
+   measurably different ones. The script only ever
+   TINTS: backgroundSpec mixes the sky stops toward
+   script.sky by skyMix, drawMacro mixes the ground
+   toward script.ground by groundMix, and the deep
+   pools take a wash of script.water. depositColor and
+   the cited palette stay the source of truth. */
+function worldColorScript(planet, climateKey) {
+  const p = planet || {};
+  const hue = (typeof p.hue === "string" && p.hue) || PLANET_PALETTE[0];
+  const water = clamp01(p.water || 0), ice = clamp01(p.ice || 0),
+        heat = clamp01(p.heat || 0), atmo = clamp01(p.atmosphere || 0);
+  const star = (typeof spectrumTintForPlanet === "function" && p.id) ? spectrumTintForPlanet(p.id) : null;
+  const warm = star ? hexRgb(star) : [255, 233, 168];
+  const warmBias = ((warm[0] - warm[2]) / 255 + 1) / 2;   // 0 cool star .. 1 warm star
+  const skyTop = hexLerp(hexLerp(hue, "#ffe2b0", warmBias * 0.35), "#dfeaf4", ice * 0.4);
+  const sky = [
+    hexLerp(skyTop, "#ff9a5a", heat * 0.30),
+    hexLerp(hexLerp(hue, "#bcd6ea", 0.35 + water * 0.2), "#ffd9a0", warmBias * 0.18),
+    hexLerp(hexLerp(hue, "#8fb7d9", water * 0.45), "#e8f2f8", ice * 0.35)
+  ];
+  return {
+    sky,
+    skyMix: 0.16 + atmo * 0.08,
+    ground: hexLerp(hexLerp(hue, "#6d4c2f", 0.35), "#eaf6ff", ice * 0.45),
+    groundMix: 0.22,
+    water: hexLerp(hexLerp("#2b6cb0", hue, 0.25), "#bfe9ff", ice * 0.4),
+    waterMix: 0.30,
+    warmth: Math.round((warmBias * 0.6 + heat * 0.4) * 1000) / 1000,
+    climate: climateKey || null
+  };
+}
+/* The script for the world on stage, read by the draw
+   doors. The climate key is the standing climate at the
+   viewport's heart, the same read backgroundSpec makes. */
+function feelScriptForCurrent() {
+  if (typeof currentMacroPlanet !== "function") return null;
+  const p = currentMacroPlanet();
+  if (!p) return null;
+  let ck = null;
+  try { ck = climateAt(W / 2); } catch (e) { ck = null; }
+  return worldColorScript(p, ck);
+}
+
+/* ----- Time of day: the whole frame's grade -----
+   The shipped day cycle already grades the sky inside
+   backgroundSpec; this grades the FRAME, the way a
+   hour lays its light over everything in it: dawn and
+   dusk warm, the deep of night cool, the day itself
+   left clear. A pure function of the day clock's
+   fraction, continuous across the phase borders. */
+function feelDayGrade(dayT) {
+  const LEN = (typeof WEATHER_DAY_LEN === "number") ? WEATHER_DAY_LEN : 10800;
+  const frac = (((dayT || 0) % LEN) + LEN) % LEN / LEN;
+  const bell = (c, w) => { const d = Math.abs(frac - c); return Math.max(0, 1 - d / w); };
+  const warm = Math.max(bell(0.10, 0.10), bell(0.65, 0.10));
+  const night = frac > 0.78 ? Math.min(1, (frac - 0.78) / 0.07) : (frac < 0.03 ? 1 - frac / 0.03 : 0);
+  if (warm >= night && warm > 0.02) return { color: "255,150,70", alpha: Math.min(0.15, warm * 0.15), frac, kind: "warm" };
+  if (night > 0.02) return { color: "70,100,190", alpha: Math.min(0.13, night * 0.13), frac, kind: "cool" };
+  return { color: "0,0,0", alpha: 0, frac, kind: "clear" };
+}
+
+/* ----- Parallax: horizons and starfields -----
+   Depth by disagreement: layers that scroll at a
+   fraction of the world's own travel. The Regional
+   horizon is two ridge lines whose profiles are a
+   hash of their pattern coordinate, so the same world
+   shows the same ridge at the same scroll forever;
+   the ridge colors are the world's own ground and sky
+   read through the color script. The starfields ride
+   against the camera's focus: at the resting focus
+   every offset is zero and the fields stand as
+   shipped. */
+function feelParallaxShift(factor) { return (typeof macroScrollX === "number" ? macroScrollX : 0) * factor; }
+function feelRidgeHeight(layer, px) {
+  const seg = Math.floor(px / 90), f = (px - seg * 90) / 90;
+  const a = hash01("ridge" + layer + ":" + seg), b = hash01("ridge" + layer + ":" + (seg + 1));
+  const s = f * f * (3 - 2 * f);
+  return (a + (b - a) * s) * (layer === 0 ? 64 : 40) + (layer === 0 ? 8 : 4);
+}
+function feelDrawHorizon() {
+  if (typeof macroDatumY !== "function" || typeof macroPanY !== "number") return;
+  const camS = (typeof camOf === "function") ? camOf("macro").scale : 1;
+  const baseY = (macroDatumY() + macroPanY) * camS;
+  if (baseY < 40 || baseY > H + 80) return;
+  const script = feelScriptForCurrent();
+  const far = script ? hexLerp(script.sky[1], script.ground, 0.45) : "#5a6c80";
+  const near = script ? hexLerp(script.sky[2], script.ground, 0.6) : "#44536a";
+  const layers = [[0.22, far, 0.5], [0.45, near, 0.75]];
+  for (const [factor, color, alpha] of layers) {
+    const layer = factor < 0.3 ? 0 : 1;
+    const shift = feelParallaxShift(factor);
+    ctx.save();
+    ctx.globalAlpha = alpha; ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(-4, baseY + 2);
+    for (let x = -4; x <= W + 8; x += 12)
+      ctx.lineTo(x, baseY - feelRidgeHeight(layer, x + shift));
+    ctx.lineTo(W + 4, baseY + 2);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+    feelFx.ridgeLayers++;
+  }
+}
+/* One star's parallax offset against a camera focus:
+   depth from the star's own radius, so the big near
+   stars travel furthest. */
+function feelStarParallax(star, focus) {
+  const depth = 0.02 + (star && star.r ? star.r : 1) * 0.02;
+  return { dx: (focus.x - W / 2) * depth, dy: (focus.y - H / 2) * depth, depth };
+}
+function feelDrawStarParallax(v) {
+  if (typeof camEffFocus !== "function") return;
+  const f = camEffFocus(v);
+  if (!f) return;
+  ctx.save();
+  for (let i = 0; i < 70; i++) {
+    const s = { x: hash01("fsx:" + v + i) * W, y: hash01("fsy:" + v + i) * H, r: 0.6 + hash01("fsr:" + v + i) * 1.3, tw: hash01("fst:" + v + i) * 6.28 };
+    const par = feelStarParallax(s, f);
+    ctx.globalAlpha = 0.30 + 0.22 * Math.sin((typeof planetSpin === "number" ? planetSpin : 0) * 2 + s.tw);
+    ctx.fillStyle = "#b9d2f2";
+    ctx.beginPath(); ctx.arc(s.x - par.dx, s.y - par.dy, s.r, 0, 6.29); ctx.fill();
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+/* ----- Cloud shadows and water light -----
+   A cloud's shadow is its load laid on the ground: an
+   ellipse at the surface under the cloud, offset by
+   the sun's standing (the day fraction leans it east
+   to west), its darkness the cloud's own moisture.
+   The water light is the day's light read at the
+   pool's skin: a script-tinted wash over the depth,
+   then specular dashes whose strength is the light
+   level and the sol, laid at hash-standing positions
+   so they hold still while the water moves. */
+function feelDrawCloudShadows() {
+  if (typeof weather === "undefined" || !weather || !weather.clouds) return;
+  const grade = feelDayGrade(weather.dayT || 0);
+  const lean = (grade.frac - 0.35) * 130;
+  ctx.save();
+  for (const c of weather.clouds) {
+    const gy = groundY(c.x);
+    const dark = 0.08 + 0.24 * Math.max(0, Math.min(1, c.moisture || 0));
+    const grad = ctx.createRadialGradient(c.x + lean, gy - 2, 4, c.x + lean, gy - 2, Math.max(20, c.w * 0.62));
+    grad.addColorStop(0, "rgba(8,12,22," + dark.toFixed(3) + ")");
+    grad.addColorStop(1, "rgba(8,12,22,0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.ellipse(c.x + lean, gy - 2, Math.max(20, c.w * 0.62), 13, 0, 0, 6.29); ctx.fill();
+    feelFx.cloudShadows++;
+  }
+  ctx.restore();
+}
+function feelWaterGlint() {
+  const phase = (typeof dayPhaseAt === "function" && typeof weather !== "undefined" && weather) ? dayPhaseAt(weather.dayT || 0).id : "day";
+  const light = phase === "day" ? 1 : phase === "dawn" ? 0.55 : phase === "dusk" ? 0.5 : 0.16;
+  const sol = (typeof getSol === "function") ? getSol() / 100 : 0.5;
+  return { light, alpha: Math.min(0.6, light * (0.25 + sol * 0.55)) };
+}
+function feelDrawWaterLight(rec, surfDrawn) {
+  const script = feelScriptForCurrent();
+  if (script) {
+    const rgb = hexRgb(script.water);
+    ctx.fillStyle = "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + (script.waterMix * 0.5).toFixed(3) + ")";
+    ctx.fillRect(rec.x - rec.w / 2, surfDrawn, rec.w, Math.max(2, rec.floorY - surfDrawn));
+  }
+  const glint = feelWaterGlint();
+  if (glint.alpha <= 0.02) return;
+  ctx.save();
+  ctx.strokeStyle = "rgba(235,248,255," + glint.alpha.toFixed(3) + ")";
+  ctx.lineWidth = 1.4;
+  for (let k = 0; k < 3; k++) {
+    const gx = rec.x - rec.w / 2 + hash01("glint:" + Math.round(rec.x) + ":" + k) * rec.w;
+    const gw = 6 + hash01("glintw:" + Math.round(rec.x) + ":" + k) * 14;
+    ctx.beginPath(); ctx.moveTo(gx - gw / 2, surfDrawn + 2.5); ctx.lineTo(gx + gw / 2, surfDrawn + 2.5); ctx.stroke();
+    feelFx.waterGlints++;
+  }
+  ctx.restore();
+  ctx.lineWidth = 1;
+}
+
+/* ----- The Lens overlays -----
+   The Lens cluster gains a second dropdown beside its
+   filter: an OVERLAY per view, composition and readout
+   marks drawn in screen space over the finished frame.
+   The sets are per view because the views ask different
+   questions: the Regional wants composition and the
+   horizon, the orrery wants its orbits named, the small
+   fields want their vectors. Every renderer reads
+   shipped records (positions, velocities, links,
+   bonds, flows, layouts) and writes nothing. The sets
+   are enumerated in the Field Manual's Visual Feel
+   section, and the suite pins this table against that
+   enumeration exactly. */
+function feelLensOverlayTable() {
+  return {
+    macro: [
+      { id: "thirds", label: "Composition thirds", purpose: "The rule-of-thirds grid over the scene, for framing a world before a photograph." },
+      { id: "horizon", label: "Horizon and sun path", purpose: "The ground datum line, the sun's arc across the sky, and the standing phase of the day." },
+      { id: "scalebar", label: "Scale bar", purpose: "A hundred meters of the plane at the camera's standing scale, drawn true." }
+    ],
+    planetary: [
+      { id: "thirds", label: "Composition thirds", purpose: "The rule-of-thirds grid over the orrery." },
+      { id: "orbits", label: "Orbit rings", purpose: "Every world's orbit ring read from its own record, with a tick at the world itself." },
+      { id: "labels", label: "World labels", purpose: "Each world's name at its disc, and the banner that holds it where one stands." }
+    ],
+    solar: [
+      { id: "thirds", label: "Composition thirds", purpose: "The rule-of-thirds grid over the star map." },
+      { id: "grid", label: "Chart grid", purpose: "Polar rings and spokes around the home star, for reading distances on the chart." },
+      { id: "labels", label: "System labels", purpose: "Each lit system's name at its marker, and its distance from home." }
+    ],
+    galaxy: [
+      { id: "thirds", label: "Composition thirds", purpose: "The rule-of-thirds grid over the galaxy chart." },
+      { id: "grid", label: "Chart grid", purpose: "Polar rings and spokes around the home star, for reading distances on the chart." },
+      { id: "labels", label: "System labels", purpose: "Each lit system's name at its marker, and its distance from home." }
+    ],
+    quantum: [
+      { id: "thirds", label: "Composition thirds", purpose: "The rule-of-thirds grid over the field." },
+      { id: "vectors", label: "Velocity vectors", purpose: "A short line along each piece's own velocity, read from the piece itself." },
+      { id: "links", label: "Link lines", purpose: "The standing links between quantum pieces, drawn pair to pair." }
+    ],
+    particle: [
+      { id: "thirds", label: "Composition thirds", purpose: "The rule-of-thirds grid over the field." },
+      { id: "vectors", label: "Velocity vectors", purpose: "A short line along each particle's own velocity, read from the particle itself." },
+      { id: "links", label: "Nearest links", purpose: "Lines between particles standing within reach of one another." }
+    ],
+    molecular: [
+      { id: "thirds", label: "Composition thirds", purpose: "The rule-of-thirds grid over the field." },
+      { id: "vectors", label: "Velocity vectors", purpose: "A short line along each atom's own velocity, read from the atom itself." },
+      { id: "strain", label: "Bond strain", purpose: "A tick at each bond's heart, colored by how far the bond stands stretched from its rest length." }
+    ],
+    cellular: [
+      { id: "thirds", label: "Composition thirds", purpose: "The rule-of-thirds grid over the medium." },
+      { id: "currents", label: "Current arrows", purpose: "Arrows along the medium's flow, sampled from the current field on a standing grid." },
+      { id: "vectors", label: "Cell vectors", purpose: "A short line along each cell's own drift, read from the cell itself." }
+    ]
+  };
+}
+function feelLensOverlaysFor(v) {
+  const t = feelLensOverlayTable();
+  return t[v || view] || [];
+}
+function lensOverlayOf(v) {
+  v = v || view;
+  const id = ensureFeel().lensOverlays[v];
+  return (typeof id === "string" && feelLensOverlaysFor(v).some(o => o.id === id)) ? id : "off";
+}
+function setLensOverlay(v, id) {
+  v = v || view;
+  const store = ensureFeel();
+  if (id !== "off" && !feelLensOverlaysFor(v).some(o => o.id === id)) id = "off";
+  if (id === "off") delete store.lensOverlays[v]; else store.lensOverlays[v] = id;
+  persistFeel();
+  if (id !== "off" && !store.lensSeen.includes(v)) {
+    store.lensSeen.push(v);
+    persistFeel();
+    if (typeof life !== "undefined") life.feelLensFamilies = store.lensSeen.length;
+  }
+  syncFeelLensUI();
+  return lensOverlayOf(v);
+}
+/* World to screen, per view, from the shipped camera
+   mathematics (the same transforms beginCamera lays):
+   the overlay pass draws in screen space over the
+   finished frame, so its marks must land where the
+   camera put the world. */
+function feelWorldToScreen(x, y, v) {
+  v = v || view;
+  if (v === "macro") {
+    const s = (typeof camOf === "function") ? camOf("macro").scale : 1;
+    return { x: (x - (typeof macroScrollX === "number" ? macroScrollX : 0)) * s, y: (y + (typeof macroPanY === "number" ? macroPanY : 0)) * s };
+  }
+  const s = (typeof camOf === "function") ? camOf(v).scale : 1;
+  const f = (typeof camEffFocus === "function") ? camEffFocus(v) : { x: W / 2, y: H / 2 };
+  return { x: (x - f.x) * s + W / 2, y: (y - f.y) * s + H / 2 };
+}
+function feelDrawThirds() {
+  ctx.save();
+  ctx.strokeStyle = "rgba(220,235,255,0.30)"; ctx.lineWidth = 1;
+  for (const fx of [1 / 3, 2 / 3]) { ctx.beginPath(); ctx.moveTo(W * fx, 0); ctx.lineTo(W * fx, H); ctx.stroke(); }
+  for (const fy of [1 / 3, 2 / 3]) { ctx.beginPath(); ctx.moveTo(0, H * fy); ctx.lineTo(W, H * fy); ctx.stroke(); }
+  ctx.strokeStyle = "rgba(220,235,255,0.5)";
+  ctx.beginPath(); ctx.moveTo(W / 2 - 9, H / 2); ctx.lineTo(W / 2 + 9, H / 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(W / 2, H / 2 - 9); ctx.lineTo(W / 2, H / 2 + 9); ctx.stroke();
+  ctx.restore();
+  feelFx.overlayMarks += 5;
+}
+function feelDrawLensOverlay() {
+  const id = lensOverlayOf(view);
+  if (id === "off") return false;
+  ctx.save();
+  ctx.font = "10px Inter,sans-serif";
+  if (id === "thirds") { feelDrawThirds(); ctx.restore(); return true; }
+  if (view === "macro" && id === "horizon") {
+    const datum = feelWorldToScreen(0, (typeof macroDatumY === "function") ? macroDatumY() : H * 0.7, "macro");
+    ctx.strokeStyle = "rgba(255,220,150,0.55)"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, datum.y); ctx.lineTo(W, datum.y); ctx.stroke();
+    const grade = feelDayGrade((typeof weather !== "undefined" && weather) ? weather.dayT || 0 : 0);
+    const sunX = grade.frac * W, sunY = datum.y - Math.sin(Math.min(1, Math.max(0, grade.frac)) * Math.PI) * H * 0.42;
+    ctx.strokeStyle = "rgba(255,220,150,0.30)";
+    ctx.beginPath(); ctx.arc(W / 2, datum.y, W / 2, Math.PI, 2 * Math.PI); ctx.stroke();
+    ctx.fillStyle = "#ffd98a";
+    ctx.beginPath(); ctx.arc(sunX, Math.min(datum.y, sunY), 4, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "rgba(230,240,255,0.85)";
+    const phase = (typeof dayPhaseAt === "function" && typeof weather !== "undefined" && weather) ? dayPhaseAt(weather.dayT || 0).name : "";
+    ctx.fillText("Horizon - " + phase + " of the day cycle", 10, Math.max(12, datum.y - 8));
+    feelFx.overlayMarks += 3;
+  } else if (view === "macro" && id === "scalebar") {
+    const s = (typeof camOf === "function") ? camOf("macro").scale : 1;
+    const wpx = 100 * s;
+    const x0 = 14, y0 = H - 18;
+    ctx.strokeStyle = "rgba(235,245,255,0.8)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + wpx, y0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0, y0 - 4); ctx.lineTo(x0, y0 + 4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0 + wpx, y0 - 4); ctx.lineTo(x0 + wpx, y0 + 4); ctx.stroke();
+    ctx.fillStyle = "rgba(230,240,255,0.9)";
+    ctx.fillText("100 m", x0 + wpx / 2 - 12, y0 - 6);
+    feelFx.overlayMarks += 4;
+  } else if (view === "planetary" && id === "orbits") {
+    const layout = planetLayout(planets, selectedPlanetId, W, H);
+    const sc = orbitScale(W, H);
+    const center = feelWorldToScreen(W / 2, H / 2, "planetary");
+    ctx.lineWidth = 1;
+    for (const p of planets) {
+      const oa = ensureOrbit(p, 0).a;
+      ctx.strokeStyle = "rgba(160,200,255,0.4)";
+      ctx.beginPath(); ctx.arc(center.x, center.y, oa * sc * camOf("planetary").scale, 0, 6.29); ctx.stroke();
+      const L = layout[p.id];
+      if (L) {
+        const sp = feelWorldToScreen(L.x, L.y, "planetary");
+        ctx.fillStyle = "rgba(255,220,150,0.9)";
+        ctx.beginPath(); ctx.arc(sp.x, sp.y, 2.4, 0, 6.29); ctx.fill();
+        feelFx.overlayMarks++;
+      }
+      feelFx.overlayMarks++;
+    }
+  } else if (view === "planetary" && id === "labels") {
+    const layout = planetLayout(planets, selectedPlanetId, W, H);
+    ctx.fillStyle = "rgba(230,240,255,0.92)";
+    for (const p of planets) {
+      const L = layout[p.id];
+      if (!L) continue;
+      const sp = feelWorldToScreen(L.x, L.y, "planetary");
+      const holder = (typeof civs !== "undefined") ? civs.find(c => !c.extinct && (c.homePlanetId === p.id || (c.colonies || []).some(co => co.planetId === p.id))) : null;
+      ctx.fillText((p.name || "World") + (holder ? " - " + (holder.name || "a banner") : ""), sp.x + (L.r || 8) + 5, sp.y + 3);
+      feelFx.overlayMarks++;
+    }
+  } else if ((view === "solar" || view === "galaxy") && id === "grid") {
+    const layout = view === "galaxy" ? galaxyLayout(W, H) : solarLayout(W, H);
+    const home = layout.home;
+    if (home) {
+      const c = feelWorldToScreen(home.x, home.y, view);
+      ctx.strokeStyle = "rgba(150,185,235,0.30)"; ctx.lineWidth = 1;
+      const maxR = Math.min(W, H) * 0.46;
+      for (const fr of [0.33, 0.66, 1]) { ctx.beginPath(); ctx.arc(c.x, c.y, maxR * fr, 0, 6.29); ctx.stroke(); feelFx.overlayMarks++; }
+      for (let k = 0; k < 6; k++) {
+        const a = k * Math.PI / 3;
+        ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(c.x + Math.cos(a) * maxR, c.y + Math.sin(a) * maxR); ctx.stroke();
+        feelFx.overlayMarks++;
+      }
+    }
+  } else if ((view === "solar" || view === "galaxy") && id === "labels") {
+    const layout = view === "galaxy" ? galaxyLayout(W, H) : solarLayout(W, H);
+    const home = layout.home;
+    ctx.fillStyle = "rgba(230,240,255,0.92)";
+    for (const sys of allSystems()) {
+      if (typeof systemLit === "function" && !systemLit(sys)) continue;
+      const L = layout[sys.id];
+      if (!L) continue;
+      const sp = feelWorldToScreen(L.x, L.y, view);
+      const d = home ? Math.round(Math.hypot(L.x - home.x, L.y - home.y)) : 0;
+      ctx.fillText((sys.name || "System") + (home && sys !== home ? " - " + d + " chart units" : " - home"), sp.x + 10, sp.y + 3);
+      feelFx.overlayMarks++;
+    }
+  } else if ((view === "quantum" || view === "particle" || view === "molecular" || view === "cellular") && id === "vectors") {
+    const list = view === "quantum" ? qparts : view === "particle" ? particles : view === "molecular" ? atoms : cells;
+    ctx.strokeStyle = "rgba(160,225,255,0.65)"; ctx.lineWidth = 1;
+    let n = 0;
+    for (const e of list) {
+      if (n >= 140) break;
+      if (!e || typeof e.x !== "number") continue;
+      const sp = feelWorldToScreen(e.x, e.y, view);
+      ctx.beginPath(); ctx.moveTo(sp.x, sp.y); ctx.lineTo(sp.x + (e.vx || 0) * 7, sp.y + (e.vy || 0) * 7); ctx.stroke();
+      n++; feelFx.overlayMarks++;
+    }
+  } else if (view === "quantum" && id === "links") {
+    ctx.strokeStyle = "rgba(200,160,255,0.6)"; ctx.lineWidth = 1;
+    for (const l of qpLinks) {
+      if (!l || !l.a || !l.b) continue;
+      const a = feelWorldToScreen(l.a.x, l.a.y, view), b = feelWorldToScreen(l.b.x, l.b.y, view);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      feelFx.overlayMarks++;
+    }
+  } else if (view === "particle" && id === "links") {
+    ctx.strokeStyle = "rgba(200,160,255,0.5)"; ctx.lineWidth = 1;
+    let n = 0;
+    for (let i = 0; i < particles.length && n < 70; i++) {
+      for (let j = i + 1; j < particles.length && n < 70; j++) {
+        const a = particles[i], b = particles[j];
+        if (Math.abs(a.x - b.x) > 30 || Math.abs(a.y - b.y) > 30) continue;
+        if (Math.hypot(a.x - b.x, a.y - b.y) > 30) continue;
+        const sa = feelWorldToScreen(a.x, a.y, view), sb = feelWorldToScreen(b.x, b.y, view);
+        ctx.beginPath(); ctx.moveTo(sa.x, sa.y); ctx.lineTo(sb.x, sb.y); ctx.stroke();
+        n++; feelFx.overlayMarks++;
+      }
+    }
+  } else if (view === "molecular" && id === "strain") {
+    for (const b of bonds) {
+      if (!b || !b.a || !b.b) continue;
+      const d = Math.hypot(b.a.x - b.b.x, b.a.y - b.b.y);
+      const strain = Math.max(0, Math.min(1, Math.abs(d - (b.rest || d)) / Math.max(1, b.rest || d)));
+      const mx = (b.a.x + b.b.x) / 2, my = (b.a.y + b.b.y) / 2;
+      const sp = feelWorldToScreen(mx, my, view);
+      ctx.fillStyle = strain > 0.35 ? "rgba(255,120,90,0.9)" : strain > 0.15 ? "rgba(255,215,106,0.85)" : "rgba(127,227,138,0.8)";
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, 2.2, 0, 6.29); ctx.fill();
+      feelFx.overlayMarks++;
+    }
+  } else if (view === "cellular" && id === "currents") {
+    ctx.strokeStyle = "rgba(127,227,255,0.6)"; ctx.lineWidth = 1.4;
+    for (let gx = 30; gx < W; gx += 46) for (let gy = 26; gy < H; gy += 46) {
+      // The grid stands in screen space; the flow is
+      // read at the world point under each mark.
+      const f0 = camEffFocus(view), s0 = camOf(view).scale;
+      const wx = (gx - W / 2) / s0 + f0.x, wy = (gy - H / 2) / s0 + f0.y;
+      const fl = cellFlowAt(wx, wy);
+      ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + fl.x * 300, gy + fl.y * 300); ctx.stroke();
+      feelFx.overlayMarks++;
+    }
+    ctx.lineWidth = 1;
+  }
+  ctx.restore();
+  return true;
+}
+
+/* ----- Trails -----
+   Trails rest OFF on a fresh profile: the master
+   switch lives in Game Settings (a dropdown, per the
+   law), and nothing renders until it stands On. Each
+   view then shows its chosen TYPE, picked in the Lens
+   cluster's Trail dropdown: Fade (the shipped motion
+   fade of the background, the classic trail), Paths
+   and their kin (ribbons recorded from the entities'
+   own positions), and the derived kinds (orbit skirts,
+   transit routes) that need no recording at all. The
+   recordings live here, in this section's buffers:
+   capped rings of past positions, presentation state
+   only, pruned when their entity leaves. The frame
+   budget guard's first shed (trails-thin) reaches this
+   system through feelTrailDensity: under a shed the
+   ribbons draw shorter and sparser, before anything
+   else in the frame gives anything up. */
+function feelTrailTypeTable() {
+  return {
+    macro: [
+      { id: "fade", label: "Fade", purpose: "The classic motion fade: the background redraws translucent, and what moved leaves a short ghost." },
+      { id: "paths", label: "Creature paths", purpose: "Ribbons behind the creatures, recorded from their own steps." },
+      { id: "fronts", label: "Weather fronts", purpose: "The clouds' drift drawn as ribbons across the sky they crossed." }
+    ],
+    planetary: [
+      { id: "fade", label: "Fade", purpose: "The classic motion fade, where the view's painting admits it." },
+      { id: "orbits", label: "Orbit skirts", purpose: "A skirt of arc trailing each world along its own orbit." },
+      { id: "wakes", label: "Ship wakes", purpose: "Ribbons behind the hulls, recorded from their own courses." }
+    ],
+    solar: [
+      { id: "fade", label: "Fade", purpose: "The classic motion fade: the background redraws translucent, and what moved leaves a short ghost." },
+      { id: "transits", label: "Transit routes", purpose: "The routes of crossings in flight, drawn under their motes." }
+    ],
+    galaxy: [
+      { id: "fade", label: "Fade", purpose: "The classic motion fade: the background redraws translucent, and what moved leaves a short ghost." },
+      { id: "transits", label: "Transit routes", purpose: "The routes of crossings in flight, drawn under their motes." }
+    ],
+    quantum: [
+      { id: "fade", label: "Fade", purpose: "The classic motion fade: the background redraws translucent, and what moved leaves a short ghost." },
+      { id: "paths", label: "Piece paths", purpose: "Ribbons behind the quantum pieces, recorded from their own drift." }
+    ],
+    particle: [
+      { id: "fade", label: "Fade", purpose: "The classic motion fade: the background redraws translucent, and what moved leaves a short ghost." },
+      { id: "paths", label: "Particle paths", purpose: "Ribbons behind the particles, recorded from their own flight." }
+    ],
+    molecular: [
+      { id: "fade", label: "Fade", purpose: "The classic motion fade: the background redraws translucent, and what moved leaves a short ghost." },
+      { id: "paths", label: "Atom paths", purpose: "Ribbons behind the atoms, recorded from their own drift." }
+    ],
+    cellular: [
+      { id: "fade", label: "Fade", purpose: "The classic motion fade: the background redraws translucent, and what moved leaves a short ghost." },
+      { id: "lineage", label: "Lineage drift", purpose: "Ribbons behind the cells, in each cell's own hue, recorded from their own drift." }
+    ]
+  };
+}
+function feelTrailTypesFor(v) {
+  const t = feelTrailTypeTable();
+  return t[v || view] || [];
+}
+function trailsMasterOn() { return ensureFeel().trails === "on"; }
+function setTrailsMaster(on) {
+  const store = ensureFeel();
+  store.trails = on ? "on" : "off";
+  persistFeel();
+  syncFeelSettingsUI(); syncFeelLensUI();
+  return trailsMasterOn();
+}
+function trailTypeOf(v) {
+  v = v || view;
+  const id = ensureFeel().trailTypes[v];
+  return (typeof id === "string" && feelTrailTypesFor(v).some(t => t.id === id)) ? id : "fade";
+}
+function setTrailType(v, id) {
+  v = v || view;
+  const store = ensureFeel();
+  if (!feelTrailTypesFor(v).some(t => t.id === id)) id = "fade";
+  store.trailTypes[v] = id;
+  // Choosing a type is an enabling act: the master
+  // opens with it, and the Settings dropdown follows.
+  if (store.trails !== "on") store.trails = "on";
+  persistFeel();
+  if (!store.trailSeen.includes(id)) {
+    store.trailSeen.push(id);
+    persistFeel();
+    if (typeof life !== "undefined") life.feelTrailTypes = store.trailSeen.length;
+  }
+  syncFeelSettingsUI(); syncFeelLensUI();
+  return trailTypeOf(v);
+}
+/* The fade's own door, read by paintBackground: master
+   on, this view's type set to Fade. The Lens cluster's
+   Trails checkbox keeps its shipped say over the fade
+   itself, at its own call site. */
+function feelFadeActive(v) {
+  return trailsMasterOn() && trailTypeOf(v || view) === "fade";
+}
+/* The guard's reach into this system: at shed level
+   one and beyond, ribbons thin (fewer points, shorter
+   tails, dimmer); at level zero the density is whole. */
+function feelTrailDensity() {
+  const lvl = (typeof perfGuardLevel === "function") ? perfGuardLevel() : 0;
+  return lvl >= 1 ? 0.5 : 1;
+}
+const feelTrailBuffers = new Map();   // view|kind|id -> [[x, y], ...]
+const FEEL_TRAIL_POINTS = 22, FEEL_TRAIL_ENTITIES = 48;
+function feelTrailRecord(kind, list, idOf) {
+  const density = feelTrailDensity();
+  const cap = Math.max(4, Math.round(FEEL_TRAIL_POINTS * density));
+  const seen = new Set();
+  let tracked = 0;
+  for (const e of list) {
+    if (!e || typeof e.x !== "number") continue;
+    const id = idOf(e);
+    if (id == null) continue;
+    const key = kind + "|" + id;
+    seen.add(key);
+    if (tracked >= FEEL_TRAIL_ENTITIES && !feelTrailBuffers.has(key)) continue;
+    tracked++;
+    let buf = feelTrailBuffers.get(key);
+    if (!buf) { buf = []; feelTrailBuffers.set(key, buf); }
+    const last = buf[buf.length - 1];
+    if (!last || Math.abs(last[0] - e.x) + Math.abs(last[1] - e.y) > 1.5) buf.push([e.x, e.y]);
+    while (buf.length > cap) buf.shift();
+  }
+  for (const key of [...feelTrailBuffers.keys()])
+    if (key.startsWith(kind + "|") && !seen.has(key)) feelTrailBuffers.delete(key);
+}
+function feelTrailDrawBuffer(kind, colorOf, v) {
+  const density = feelTrailDensity();
+  const step = density < 1 ? 2 : 1;
+  ctx.save();
+  ctx.lineWidth = 1.4;
+  for (const [key, buf] of feelTrailBuffers) {
+    if (!key.startsWith(kind + "|") || buf.length < 2) continue;
+    const id = key.slice(kind.length + 1);
+    ctx.strokeStyle = colorOf(id);
+    ctx.beginPath();
+    for (let i = 0; i < buf.length; i += step) {
+      const sp = feelWorldToScreen(buf[i][0], buf[i][1], v);
+      if (i === 0) ctx.moveTo(sp.x, sp.y); else ctx.lineTo(sp.x, sp.y);
+      feelFx.trailSegments++;
+    }
+    ctx.globalAlpha = 0.4 * density + 0.15;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+function feelTrailsDraw() {
+  if (!trailsMasterOn()) return false;
+  const type = trailTypeOf(view);
+  if (type === "fade") return false;   // the fade renders in paintBackground, not here
+  let drew = false;
+  if (view === "macro" && type === "paths") {
+    feelTrailRecord("macroPaths", creatures, c => c.id);
+    feelTrailDrawBuffer("macroPaths", () => "rgba(190,225,255,0.8)", "macro");
+    drew = true;
+  } else if (view === "macro" && type === "fronts") {
+    const cloudList = ((typeof weather !== "undefined" && weather && weather.clouds) || [])
+      .map((c, i) => ({ x: c.x, y: c.y, id: "cloud" + i }));
+    feelTrailRecord("macroFronts", cloudList, c => c.id);
+    feelTrailDrawBuffer("macroFronts", () => "rgba(220,230,245,0.7)", "macro");
+    drew = true;
+  } else if (view === "planetary" && type === "wakes") {
+    const pos = ships.map(s => { const p = shipPos(s); return p ? { id: s.id, x: p.x, y: p.y } : null; }).filter(Boolean);
+    feelTrailRecord("shipWakes", pos, s => s.id);
+    feelTrailDrawBuffer("shipWakes", () => "rgba(200,220,255,0.8)", "planetary");
+    drew = true;
+  } else if (view === "planetary" && type === "orbits") {
+    const layout = planetLayout(planets, selectedPlanetId, W, H);
+    const sc = orbitScale(W, H), camS = camOf("planetary").scale;
+    const center = feelWorldToScreen(W / 2, H / 2, "planetary");
+    ctx.save();
+    ctx.lineWidth = 2;
+    for (const p of planets) {
+      const L = layout[p.id];
+      if (!L) continue;
+      const ang = Math.atan2(L.y - H / 2, L.x - W / 2);
+      ctx.strokeStyle = "rgba(150,200,255,0.35)";
+      ctx.beginPath(); ctx.arc(center.x, center.y, ensureOrbit(p, 0).a * sc * camS, ang - 1.05, ang); ctx.stroke();
+      feelFx.trailSegments++;
+    }
+    ctx.restore();
+    drew = true;
+  } else if ((view === "solar" || view === "galaxy") && type === "transits") {
+    const layout = view === "galaxy" ? galaxyLayout(W, H) : solarLayout(W, H);
+    ctx.save();
+    ctx.lineWidth = 1.2;
+    for (const t of interstellarTransits) {
+      const a = layout[t.fromSystem], b = layout[t.toSystem];
+      if (!a || !b) continue;
+      const sa = feelWorldToScreen(a.x, a.y, view), sb = feelWorldToScreen(b.x, b.y, view);
+      ctx.strokeStyle = "rgba(170,205,255,0.35)";
+      ctx.beginPath(); ctx.moveTo(sa.x, sa.y); ctx.lineTo(sb.x, sb.y); ctx.stroke();
+      feelFx.trailSegments++;
+    }
+    ctx.restore();
+    drew = true;
+  } else if (view === "quantum" && type === "paths") {
+    feelTrailRecord("qPaths", qparts, q => q.id);
+    feelTrailDrawBuffer("qPaths", () => "rgba(200,180,255,0.8)", "quantum");
+    drew = true;
+  } else if (view === "particle" && type === "paths") {
+    feelTrailRecord("pPaths", particles, p => p.id);
+    feelTrailDrawBuffer("pPaths", () => "rgba(190,225,255,0.8)", "particle");
+    drew = true;
+  } else if (view === "molecular" && type === "paths") {
+    feelTrailRecord("aPaths", atoms, a => a.id);
+    feelTrailDrawBuffer("aPaths", () => "rgba(190,225,255,0.8)", "molecular");
+    drew = true;
+  } else if (view === "cellular" && type === "lineage") {
+    feelTrailRecord("cPaths", cells, c => c.id);
+    feelTrailDrawBuffer("cPaths", id => {
+      const c = cells.find(x => String(x.id) === id);
+      return "hsla(" + (c ? (c.hue || 120) : 120) + ",70%,70%,0.8)";
+    }, "cellular");
+    drew = true;
+  }
+  return drew;
+}
+
+/* ----- Screen response -----
+   An impact moves the STAGE: never a panel, never a
+   widget, only the canvas the world is painted on, and
+   only by FEEL_RESPONSE_CAP pixels at the very most,
+   decaying every frame until it rests. The Settings
+   dropdown sets the scale of it (Off stills it, Subtle
+   halves it, Full takes the whole cap), and Reduced
+   Motion stills it at its own door whatever the
+   dropdown says. The state is presentation only: the
+   offset is a style on the canvas element, recomputed
+   per frame from a decaying magnitude and a standing
+   angle chosen by the impact's own hash. */
+const FEEL_RESPONSE_CAP = 6;
+const feelResponse = { mag: 0, ang: 0 };
+function feelResponseSetting() { return ensureFeel().response; }
+function feelSetResponse(v) {
+  const store = ensureFeel();
+  store.response = ["off", "subtle", "full"].includes(v) ? v : "subtle";
+  if (store.response === "off") feelResponse.mag = 0;
+  persistFeel();
+  syncFeelSettingsUI();
+  return store.response;
+}
+function feelReducedMotion() {
+  return (typeof consolMotionFactor === "function") ? consolMotionFactor() < 1 : false;
+}
+function feelResponseScale() {
+  if (feelReducedMotion()) return 0;
+  const s = feelResponseSetting();
+  return s === "off" ? 0 : s === "full" ? 1 : 0.45;
+}
+function feelImpact(strength, x, y) {
+  const scale = feelResponseScale();
+  if (scale <= 0) return 0;
+  const s = Math.max(0, Math.min(1, typeof strength === "number" ? strength : 0));
+  // The stored magnitude is the FULL-scale displacement;
+  // the standing setting's scale is applied at the read
+  // door (feelResponseOffset), so turning the setting
+  // down, or off, stills a response already in flight
+  // the same frame, and Reduced Motion stills it always.
+  const target = s * FEEL_RESPONSE_CAP;
+  if (target > feelResponse.mag) {
+    feelResponse.mag = target;
+    feelResponse.ang = hash01("feelhit:" + Math.round(x || 0) + ":" + Math.round(y || 0) + ":" + Math.round(target * 10)) * 6.283;
+  }
+  feelFx.impacts++;
+  return feelResponseOffset().mag;
+}
+function feelResponseOffset() {
+  const mag = feelResponse.mag * feelResponseScale();
+  if (mag <= 0.02) return { x: 0, y: 0, mag: 0 };
+  return { x: Math.cos(feelResponse.ang) * mag, y: Math.sin(feelResponse.ang) * mag, mag };
+}
+
+/* ----- Panel materials and motion -----
+   The material is CSS (a deeper shadow stack and a
+   top sheen on the panel family, in the page's own
+   style), and the motion is the shipped easing curve
+   (--ease-feel) on the panels' and chips' transitions.
+   The doors that stand it down are the game's own:
+   Reduced Motion, and the Panel animation switch.
+   feelEasingActive reads both; the body classes carry
+   the verdict to the CSS. */
+function feelEasingActive() {
+  if (feelReducedMotion()) return false;
+  try {
+    const sel = document.getElementById("gsAnimSel");
+    if (sel && sel.value === "off") return false;
+  } catch (e) { /* no DOM: easing stands */ }
+  return true;
+}
+let feelMotionDoorState = "";
+function feelSyncMotionDoors() {
+  try {
+    if (typeof document === "undefined" || !document.body || !document.body.classList) return false;
+    // Change-only: this sync runs at the end of every
+    // frame, and touching the class list when nothing
+    // changed would hand the browser a style
+    // recalculation per frame for nothing. The classes
+    // move only when the doors' reading moves.
+    const want = (feelReducedMotion() ? "r" : "-") + (feelEasingActive() ? "-" : "a");
+    if (want === feelMotionDoorState) return true;
+    feelMotionDoorState = want;
+    const cl = document.body.classList;
+    if (want[0] === "r") cl.add("reduced-motion"); else cl.remove("reduced-motion");
+    if (want[1] === "a") cl.add("anim-off"); else cl.remove("anim-off");
+    return true;
+  } catch (e) { return false; }
+}
+
+/* ----- The frame's close -----
+   Called from the loop after every view draw: the day
+   grade over the Regional frame, the trail ribbons,
+   the Lens overlay, and the response's decay and
+   application. The stats registry resets here, so a
+   reader always sees the last frame's counts. */
+const feelFx = { overlayMarks: 0, trailSegments: 0, cloudShadows: 0, waterGlints: 0, ridgeLayers: 0, impacts: 0 };
+function feelFxStats() { return Object.assign({}, feelFx); }
+function feelFrameEnd() {
+  feelFx.overlayMarks = 0; feelFx.trailSegments = 0; feelFx.cloudShadows = 0;
+  feelFx.waterGlints = 0; feelFx.ridgeLayers = 0;
+  try {
+    if (view === "macro" && typeof weather !== "undefined" && weather) {
+      const grade = feelDayGrade(weather.dayT || 0);
+      if (grade.alpha > 0.003) {
+        ctx.save();
+        ctx.fillStyle = "rgba(" + grade.color + "," + grade.alpha.toFixed(3) + ")";
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+    }
+    feelTrailsDraw();
+    feelDrawLensOverlay();
+  } catch (e) { /* a feel failure costs the dressing, never the frame */ }
+  // The response decays and lands on the stage canvas
+  // alone. Under the Voxel Skin the stage canvas sits
+  // beneath the skin's own canvas, so the transform
+  // stands down there rather than slide one surface
+  // against the other.
+  if (feelResponse.mag > 0.02) feelResponse.mag *= 0.88;
+  else feelResponse.mag = 0;
+  try {
+    if (typeof canvas !== "undefined" && canvas && canvas.style) {
+      const voxelOn = (typeof voxelSkinActive === "function") ? voxelSkinActive() : false;
+      const off = voxelOn ? { x: 0, y: 0 } : feelResponseOffset();
+      const want = (off.x || off.y) ? "translate(" + off.x.toFixed(2) + "px," + off.y.toFixed(2) + "px)" : "";
+      if (canvas.style.transform !== want) canvas.style.transform = want;
+    }
+  } catch (e) { /* no stage handle: the state still decays */ }
+  feelSyncMotionDoors();
+}
+
+/* ----- Settings and Lens wiring ----- */
+let lastFeelOverlayView = null, lastFeelTrailView = null;
+function syncFeelLensUI() {
+  try {
+    const osel = document.getElementById("lensOverlaySel");
+    if (osel) {
+      if (lastFeelOverlayView !== view) {
+        lastFeelOverlayView = view;
+        osel.innerHTML = "<option value='off'>Off</option>" + feelLensOverlaysFor(view).map(o =>
+          "<option value='" + o.id + "'>" + o.label + "</option>").join("");
+      }
+      const wantO = lensOverlayOf(view);
+      if (osel.value !== wantO) osel.value = wantO;
+    }
+    const tsel = document.getElementById("lensTrailSel");
+    if (tsel) {
+      if (lastFeelTrailView !== view) {
+        lastFeelTrailView = view;
+        tsel.innerHTML = feelTrailTypesFor(view).map(t =>
+          "<option value='" + t.id + "'>" + t.label + "</option>").join("");
+      }
+      const wantT = trailTypeOf(view);
+      if (tsel.value !== wantT) tsel.value = wantT;
+    }
+  } catch (e) { /* a partial DOM leaves the defaults standing */ }
+  return true;
+}
+function syncFeelSettingsUI() {
+  try {
+    const rs = document.getElementById("gsResponseSel");
+    if (rs) rs.value = feelResponseSetting();
+    const ts = document.getElementById("gsTrailsSel");
+    if (ts) ts.value = trailsMasterOn() ? "on" : "off";
+  } catch (e) { /* no DOM in the harness */ }
+  return feelResponseSetting();
+}
+(function wireFeel() {
+  try {
+    const rs = document.getElementById("gsResponseSel");
+    if (rs && rs.addEventListener) rs.addEventListener("change", () => feelSetResponse(rs.value));
+    const ts = document.getElementById("gsTrailsSel");
+    if (ts && ts.addEventListener) ts.addEventListener("change", () => setTrailsMaster(ts.value === "on"));
+    const osel = document.getElementById("lensOverlaySel");
+    if (osel && osel.addEventListener) osel.addEventListener("change", () => setLensOverlay(view, osel.value));
+    const tsel = document.getElementById("lensTrailSel");
+    if (tsel && tsel.addEventListener) tsel.addEventListener("change", () => setTrailType(view, tsel.value));
+    const ms = document.getElementById("gsMotionSel");
+    if (ms && ms.addEventListener) ms.addEventListener("change", () => feelSyncMotionDoors());
+    const as = document.getElementById("gsAnimSel");
+    if (as && as.addEventListener) as.addEventListener("change", () => feelSyncMotionDoors());
+    syncFeelSettingsUI(); syncFeelLensUI(); feelSyncMotionDoors();
+  } catch (e) { /* a partial DOM leaves the feel defaults standing */ }
+})();
+
+/* VIS treatments: everything this pass makes visible
+   carries its registry entry, per the standing law. */
+visRegister("feel:gait", "a creature's stride, bob, and limb phasing derived from its genome's limb record: alternating pairs, a metachronal wave on many legs, a traveling undulation on none, wings on the beat for a gliding form", "sprite");
+visRegister("feel:color-script", "each world's standing grade over its sky, ground, and deep water, derived from the world's own hue, waters, ice, heat, atmosphere, its star's spectrum, and its standing climate", "post");
+visRegister("feel:cloud-shadow", "the shadow of every standing cloud laid on the ground it crosses, leaning with the day's fraction, darkening with the cloud's moisture", "post");
+visRegister("feel:day-grade", "the whole Regional frame graded by the hour: warm at dawn and dusk, cool in the deep of night, clear at day", "post");
+visRegister("feel:parallax", "ridge horizons behind the Regional plane scrolling at a fraction of its travel, and starfields in the space views riding at depth against the camera's focus", "post");
+visRegister("feel:water-light", "specular dashes on a deep pool's skin, laid by the day's light and the sol, over a wash of the world's own water color", "post");
+visRegister("feel:phenomena-light", "standing fire, melt, and glowbloom depositing their light into the shipped light field, so a wildfire's front and a lava flow light their surroundings", "fx");
+visRegister("feel:lens-overlay", "per-view composition and readout overlays from the Lens cluster: thirds, horizons, scale bars, orbit rings, world and system labels, velocity vectors, link lines, bond strain, current arrows", "post");
+visRegister("feel:trails", "per-view trail types behind a master switch that rests off: the classic fade, entity path ribbons, weather fronts, orbit skirts, ship wakes, transit routes, and lineage drift", "post");
+visRegister("feel:screen-response", "the stage canvas answering an impact with a capped, decaying translation; panels and widgets never move", "post");
+visRegister("feel:panel-material", "a deeper material on the panel family: a layered shadow stack and a top sheen, with transitions eased on the shipped feel curve", "post");
+
+if (typeof module !== "undefined") {
+  Object.assign(module.exports, {
+    FEEL_KEY, FEEL_RESPONSE_CAP, ensureFeel, feelDefaults, resetFeelForTest,
+    gaitOf, worldColorScript, feelScriptForCurrent, feelDayGrade,
+    feelParallaxShift, feelRidgeHeight, feelDrawHorizon, feelStarParallax, feelDrawStarParallax,
+    feelDrawCloudShadows, feelWaterGlint, feelDrawWaterLight,
+    feelLensOverlayTable, feelLensOverlaysFor, lensOverlayOf, setLensOverlay,
+    feelWorldToScreen, feelDrawLensOverlay,
+    feelTrailTypeTable, feelTrailTypesFor, trailsMasterOn, setTrailsMaster,
+    trailTypeOf, setTrailType, feelFadeActive, feelTrailDensity, feelTrailBuffers,
+    feelResponseSetting, feelSetResponse, feelReducedMotion, feelResponseScale,
+    feelImpact, feelResponseOffset, feelResponse,
+    feelEasingActive, feelSyncMotionDoors, feelFrameEnd, feelFx, feelFxStats,
+    syncFeelLensUI, syncFeelSettingsUI
   });
 }
