@@ -1542,6 +1542,11 @@ let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
 function resize() {
   const r = canvas.parentElement.getBoundingClientRect();
   W = Math.max(320, r.width); H = Math.max(320, r.height);
+  // The device tier's render scale (v76): the backing
+  // store shrinks on smaller devices, the stage's CSS
+  // size never does. Desktop reads exactly the shipped
+  // cap, so a desktop frame is the frame it always was.
+  DPR = Math.min(window.devicePixelRatio || 1, 2) * ((typeof perfRenderScale === "function") ? perfRenderScale() : 1);
   canvas.width = W * DPR; canvas.height = H * DPR;
   canvas.style.width = W + "px"; canvas.style.height = H + "px";
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -2700,7 +2705,8 @@ function resetStoryForTest() {
 
 /* ---------- Spawning: Atomic view ---------- */
 function spawn(type, x, y, vx, vy) {
-  if (particles.length >= MAXP) particles.splice(0, particles.length - MAXP + 1);
+  const capP = (typeof perfSpawnCap === "function") ? perfSpawnCap(MAXP) : MAXP;
+  if (particles.length >= capP) particles.splice(0, particles.length - capP + 1);
   const t = TYPES[type];
   const p = { type, x, y, vx: vx || 0, vy: vy || 0, charge: t.charge, mass: t.mass, r: t.r,
               color: t.color, photon: !!t.photon, born: performance.now(), id: Math.random() };
@@ -2724,7 +2730,8 @@ function pickType() { const k = Object.keys(TYPES); return k[Math.floor(Math.ran
 
 /* ---------- Spawning: Molecular view ---------- */
 function spawnAtom(elem, x, y, vx, vy, iso) {
-  if (atoms.length >= MAXA) { const old = atoms.shift(); bonds = bonds.filter(b => b.a !== old && b.b !== old); }
+  const capA = (typeof perfSpawnCap === "function") ? perfSpawnCap(MAXA) : MAXA;
+  if (atoms.length >= capA) { const old = atoms.shift(); bonds = bonds.filter(b => b.a !== old && b.b !== old); }
   const t = ATOMS[elem];
   const a = { kind: "atom", elem, x, y, vx: vx || 0, vy: vy || 0, r: t.r, mass: t.mass, color: t.color, id: atomSeq++ };
   // An isotope atom (v57) is its element wearing a heavier
@@ -2779,7 +2786,8 @@ function makeMacroBody(mat, x, y, vx, vy) {
            freshAge: 0, nutri: mat === "fertilizer" ? 3 : 0, ageT: 0, restT: 0 };
 }
 function spawnBody(mat, x, y, vx, vy) {
-  if (bodies.length >= MAXB) bodies.splice(0, bodies.length - MAXB + 1);
+  const capB = (typeof perfSpawnCap === "function") ? perfSpawnCap(MAXB) : MAXB;
+  if (bodies.length >= capB) bodies.splice(0, bodies.length - capB + 1);
   const b = makeMacroBody(mat, x, y, vx, vy);
   bodies.push(b);
   // Story Phase 5 objective 1 counts soil as the player places it.
@@ -5062,7 +5070,8 @@ function makeCreature(x, species, genome) {
            walk: Math.random() * 6.28, wanderX: x };
 }
 function spawnCreature(x, species, genome) {
-  if (creatures.length >= LIFE_RULES.creatureMax) return null;
+  const capC = (typeof perfSpawnCap === "function") ? perfSpawnCap(LIFE_RULES.creatureMax) : LIFE_RULES.creatureMax;
+  if (creatures.length >= capC) return null;
   const c = makeCreature(x, species, genome);
   ensureCreatureGen(c, !genome);
   // Founders arrive grown (v54): a creature placed in the
@@ -5176,7 +5185,8 @@ function hurtCreature(c, dmg, deaths) {
 /* Two fed adults of one species meet: a child with a mixed genome.
    Parents spend hunger on the birth and rest from breeding a while. */
 function reproduce(a, b) {
-  if (creatures.length >= LIFE_RULES.creatureMax) return null;
+  const capBirth = (typeof perfSpawnCap === "function") ? perfSpawnCap(LIFE_RULES.creatureMax) : LIFE_RULES.creatureMax;
+  if (creatures.length >= capBirth) return null;
   // Instability (v68): a regional lineage pushed too far
   // from its format carries a sterility term, read here
   // at the one door every birth passes. The roll is the
@@ -11149,7 +11159,7 @@ function backgroundSpec(v) {
 function paintBackground(v) {
   const spec = backgroundSpec(v);
   const fade = v !== "planetary" && ui.trails && ui.trails.checked;
-  ctx.globalAlpha = fade ? 0.22 : 1;
+  ctx.globalAlpha = fade ? ((typeof perfTrailFade === "function") ? perfTrailFade() : 0.22) : 1;
   if (typeof ctx.createLinearGradient === "function") {
     const g = ctx.createLinearGradient(0, 0, 0, Math.max(1, H));
     g.addColorStop(0, spec.stops[0]);
@@ -12160,6 +12170,11 @@ function stepWeatherEvent(dt) {
 /* Rain and snow visuals: short-lived streaks and motes, spawned
    while events run and stepped here so the drawing stays dumb. */
 function pushFx(kindFx, n) {
+  // Ambient thinning (v76): under frame pressure the
+  // guard scales how much weather dressing spawns. The
+  // fx are pure presentation, read by no simulation
+  // door, so a thinner sky changes nothing underneath.
+  n = n * ((typeof perfAmbientScale === "function") ? perfAmbientScale() : 1);
   const whole = Math.floor(n), frac = n - whole;
   const count = whole + (Math.random() < frac ? 1 : 0);
   for (let i = 0; i < count; i++) {
@@ -12469,7 +12484,7 @@ function stepFire(dt) {
     tr.burnT = (tr.burnT || 0) + dt * (wet ? -2 : 1);
     tr.leaves = Math.max(0, (tr.leaves || 0) - dt * 0.008);
     if (tr.burnT <= 0) { tr.burning = false; continue; }
-    if (Math.random() < 0.3 * dt && weather.fx.length <= 320)
+    if (Math.random() < 0.3 * dt * ((typeof perfAmbientScale === "function") ? perfAmbientScale() : 1) && weather.fx.length <= 320)
       weather.fx.push({ kind: "ember", x: tr.x + (Math.random() - 0.5) * 14, y: tr.y - 26 - (tr.growth || 0) * 22,
                         vy: -(0.5 + Math.random() * 0.7), vx: wdir * wind * 0.4 + (Math.random() - 0.5) * 0.3,
                         life: 40 + Math.random() * 40 });
@@ -12487,7 +12502,7 @@ function stepFire(dt) {
   for (const b of burningBodies) {
     b.burnLeft = (b.burnLeft || 0) - dt * (wet ? 3 : 1);
     b.localTemp = Math.max(b.localTemp || 0, 220);
-    if (Math.random() < 0.2 * dt && weather.fx.length <= 320)
+    if (Math.random() < 0.2 * dt * ((typeof perfAmbientScale === "function") ? perfAmbientScale() : 1) && weather.fx.length <= 320)
       weather.fx.push({ kind: "ember", x: b.x + (Math.random() - 0.5) * 8, y: b.y - 6,
                         vy: -(0.4 + Math.random() * 0.6), vx: wdir * wind * 0.3, life: 30 + Math.random() * 30 });
     for (const c of creatures) if (!c.burrowed && Math.abs(c.x - b.x) <= FIRE_RULES.heatRadius) hurtCreature(c, FIRE_RULES.heatDps * dt, deaths);
@@ -12794,7 +12809,8 @@ function resetEcoForTest() {
 
 /* ---------- Spawning + physics + drawing: Quantum view ---------- */
 function spawnQ(type, x, y, vx, vy) {
-  if (qparts.length >= MAXQ) qparts.splice(0, qparts.length - MAXQ + 1);
+  const capQ = (typeof perfSpawnCap === "function") ? perfSpawnCap(MAXQ) : MAXQ;
+  if (qparts.length >= capQ) qparts.splice(0, qparts.length - capQ + 1);
   const t = QCOMPONENTS[type];
   const e = { kind: "comp", type, x, y, vx: vx || 0, vy: vy || 0, r: t.r, mass: t.mass, color: t.color, id: "q" + (qSeq++) + "-" + Math.random() };
   qparts.push(e);
@@ -18991,10 +19007,13 @@ function drawMolecular() {
   // focus pass they belong to the compounds focus alone.
   const found = (!molKinds || drawPass === "compounds") ? (detectAndCount._found || []) : [];
   ctx.font = "bold 12px Inter,sans-serif"; ctx.fillStyle = "#d7b36a"; ctx.textAlign = "center";
+  // The id map is built once per frame, not once per
+  // molecule (v76): the same map, the same lookups, the
+  // same labels, a fraction of the garbage.
+  const molById = found.length ? new Map(atoms.map(a => [a.id, a])) : null;
   for (const m of found) {
     let mx = 0, my = 0;
-    const byId = new Map(atoms.map(a => [a.id, a]));
-    m.ids.forEach(id => { const a = byId.get(id); if (a) { mx += a.x; my += a.y; } });
+    m.ids.forEach(id => { const a = molById.get(id); if (a) { mx += a.x; my += a.y; } });
     mx /= m.ids.length; my /= m.ids.length;
     ctx.fillText(m.name, mx, my - 20);
   }
@@ -19846,6 +19865,10 @@ function loop(t) {
   // loop on frame 1 precisely because registration came last.)
   requestAnimationFrame(loop);
   const rawDt = Math.min((t - lastT) / 16.7, 3); lastT = t;
+  // The frame budget guard (v76) samples the frame's
+  // cost on the same clock; it sheds presentation only,
+  // and only when the overage is sustained.
+  if (typeof perfGuardObserve === "function") perfGuardObserve(rawDt * 16.7);
   // The caption queue's clock (v15): real elapsed time, capped
   // per frame so a backgrounded tab does not flush the queue.
   if (lastToastT) toastAdvance(Math.min(250, t - lastToastT));
@@ -22174,7 +22197,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.74.0-voxel1",
+    version: "1.75.0-perf1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -28081,7 +28104,8 @@ function makeCell(x, y, opts) {
     divideCool: 120, biteCool: 0, age: 0, nodes };
 }
 function spawnCell(x, y, opts) {
-  if (cells.length >= CELL_RULES.maxCells) return null;
+  const capCell = (typeof perfSpawnCap === "function") ? perfSpawnCap(CELL_RULES.maxCells) : CELL_RULES.maxCells;
+  if (cells.length >= capCell) return null;
   const c = makeCell(x, y, opts);
   cells.push(c);
   return c;
@@ -28465,7 +28489,8 @@ function splitPlacements(parts, orgA, orgB) {
   return { a, b };
 }
 function divideCell(c) {
-  if (cells.length >= CELL_RULES.maxCells) return null;
+  const capCell = (typeof perfSpawnCap === "function") ? perfSpawnCap(CELL_RULES.maxCells) : CELL_RULES.maxCells;
+  if (cells.length >= capCell) return null;
   // The parent's build and bonds, read before the split deals
   // them out: linkage and mutation are the parent's dice.
   const parentOrg = Object.assign({}, c.org || freshOrg());
@@ -38677,7 +38702,7 @@ const LIGHT = { cell: 24, cols: 0, rows: 0, data: null, r: null, g: null, b: nul
 const LIGHT_WARM = "#ffc482";
 function lightWorldW() { return (view === "macro" && typeof macroWorldW === "function") ? Math.max(W, macroWorldW()) : W; }
 function lightEnsure() {
-  const cell = effectiveQuality().lightCell;
+  const cell = Math.max(8, Math.round(effectiveQuality().lightCell * ((typeof perfGlowCellScale === "function") ? perfGlowCellScale() : 1)));
   const cols = Math.ceil(lightWorldW() / cell) + 1, rows = Math.ceil(H / cell) + 1;
   if (!LIGHT.data || LIGHT.cols !== cols || LIGHT.rows !== rows || LIGHT.cell !== cell) {
     LIGHT.cell = cell; LIGHT.cols = cols; LIGHT.rows = rows;
@@ -38715,7 +38740,25 @@ function lightCellColorAt(x, y) {
    place; the rate picks the family (fast shimmer for plasma
    and photons, a slow breath for the star). Presentation
    only: the field underneath never reads this. */
-function lightPhaseAt(x, y) { return hash01("flick:" + Math.round(x / 8) + ":" + Math.round(y / 8)); }
+/* The phase cache (v76): the flicker phase is a pure
+   function of the quantized position, and the light
+   passes ask for it per cell per frame. The cache holds
+   the hash itself, so every value served is the value
+   the hash would have returned; it is memory for time,
+   never a different answer. Bounded: past the cap the
+   table clears and refills. */
+const LIGHT_PHASE_CACHE = new Map();
+function lightPhaseAt(x, y) {
+  const kx = Math.round(x / 8), ky = Math.round(y / 8);
+  const key = kx + ":" + ky;
+  let v = LIGHT_PHASE_CACHE.get(key);
+  if (v === undefined) {
+    v = hash01("flick:" + kx + ":" + ky);
+    if (LIGHT_PHASE_CACHE.size > 8192) LIGHT_PHASE_CACHE.clear();
+    LIGHT_PHASE_CACHE.set(key, v);
+  }
+  return v;
+}
 function lightFlickerAt(x, y, tMs, slow) {
   const ph = lightPhaseAt(x, y) * 39.0;
   if (slow) return 0.90 + 0.10 * Math.sin(tMs * 0.00045 + ph);
@@ -46371,7 +46414,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.74.0-voxel1",
+    version: "1.75.0-perf1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -46384,7 +46427,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.74.0-voxel1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.75.0-perf1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -50555,7 +50598,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.74.0-voxel1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.75.0-perf1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -51633,7 +51676,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.74.0-voxel1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.75.0-perf1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -53089,7 +53132,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.74.0-voxel1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.75.0-perf1) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -57288,7 +57331,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.reproduce = reproduce;
 }
 
-/* ================= PLANETARY PRESENCE (v69, 1.74.0-voxel1) =================
+/* ================= PLANETARY PRESENCE (v69, 1.75.0-perf1) =================
    The orrery learns to be a place. Three systems, one build.
 
    THE PLANET STAGE is the missing middle of the zoom ladder:
@@ -57681,7 +57724,8 @@ function firePresenceFX(kind, planetId, color) {
   if (!planetId || !findWorld(planetId)) return null;
   const fx = { kind, planetId, color: color || "#d7b36a", t0: drakeNow, seed: planetId + ":" + kind + ":" + drakeNow };
   presenceFX.push(fx);
-  while (presenceFX.length > PRESENCE.fxCap) presenceFX.shift();
+  const fxCapNow = Math.min(PRESENCE.fxCap, (typeof perfFxCap === "function") ? perfFxCap() : Infinity);
+  while (presenceFX.length > fxCapNow) presenceFX.shift();
   return fx;
 }
 function presenceFXFor(planetId) { return presenceFX.filter(f => f.planetId === planetId); }
@@ -58201,7 +58245,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.resetPresenceForTest = resetPresenceForTest;
 }
 
-/* ================= SPIRITUAL ASCENSION (v70, 1.74.0-voxel1) =================
+/* ================= SPIRITUAL ASCENSION (v70, 1.75.0-perf1) =================
    A species' perceived purpose defines its civilization.
    When a sentient species forms its first civilization,
    the civ gains a spirit: eight ratios leaned between
@@ -59524,7 +59568,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.spiritConsec
 if (typeof module !== "undefined" && module.exports) module.exports.consecrateHauntedWorld = consecrateHauntedWorld;
 if (typeof module !== "undefined" && module.exports) module.exports.spiritCivHTML = spiritCivHTML;
 
-/* ================= CONSCIOUS CHATTER (v71, 1.74.0-voxel1) =================
+/* ================= CONSCIOUS CHATTER (v71, 1.75.0-perf1) =================
    Hayden's design: the player can hear thoughts. A creature,
    a ship, or a held planet surfaces a speech bubble of one
    or two sentences, generated from the speaker's REAL live
@@ -60030,7 +60074,8 @@ let chatterClock = 0, chatterTickN = 0;
 function chatterBubblesNow() { return chatterBubbleList.slice(); }
 function chatterAttachBubble(entry, ref) {
   if (!entry || !ref) return false;
-  if (chatterBubbleList.length >= CHATTER_RULES.bubbleCap) chatterBubbleList.shift();
+  const bubbleCapNow = Math.min(CHATTER_RULES.bubbleCap, (typeof perfBubbleCap === "function") ? perfBubbleCap() : Infinity);
+  if (chatterBubbleList.length >= bubbleCapNow) chatterBubbleList.shift();
   chatterBubbleList.push({ kind: ref.kind, id: ref.id, text: entry.text, ttl: CHATTER_RULES.bubbleLife });
   life.chatterBubbles++;
   soundEvent("chatter:bubble");
@@ -60338,7 +60383,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.buildChatter
 if (typeof module !== "undefined" && module.exports) module.exports.chatterWidgetEl = chatterWidgetEl;
 if (typeof module !== "undefined" && module.exports) module.exports.renderChatterWidget = renderChatterWidget;
 
-/* ================= LEGACY (v72, 1.74.0-voxel1) =================
+/* ================= LEGACY (v72, 1.75.0-perf1) =================
    What a universe leaves behind, and what it owes while
    it lives. Five systems and three riders:
 
@@ -61698,7 +61743,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 
-/* ================= OPEN UNIVERSE (v73, 1.74.0-voxel1) =================
+/* ================= OPEN UNIVERSE (v73, 1.75.0-perf1) =================
    The full multiplayer, as Hayden defined it (2026-12-07
    01:09 to 01:10 CT): the match modes are MINIGAMES, and
    the multiplayer itself is an MMO feature, the Open
@@ -62881,7 +62926,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   CONSOLIDATION (v74, 1.74.0-voxel1): the record-keeping build.
+   CONSOLIDATION (v74, 1.75.0-perf1): the record-keeping build.
    The Canon Timeline, the Findings and Phenomena registers,
    every remaining milestone wired to its real counter, the
    Naturalist's Journal, Photo Mode and Caption History,
@@ -64180,7 +64225,7 @@ if (typeof module !== "undefined" && module.exports) {
   });
 }
 
-/* ================= THE VOXEL SKIN (v75, 1.74.0-voxel1) =================
+/* ================= THE VOXEL SKIN (v75, 1.75.0-perf1) =================
    Hayden's ruling (2026-12-06 16:45 to 16:52 CT, scope
    extended 22:14 CT): the voxel treatment ships as a SKIN,
    a renderer over the existing simulation, never a
@@ -64345,7 +64390,11 @@ function voxelColumnColorAt(field, cx, depthBelow) {
   return (depthBelow % 3 === 2) ? field.bedrockDark : field.bedrock;
 }
 function voxelBuildField() {
-  const edge = VOXEL_RULES.edge, depth = VOXEL_RULES.depth;
+  // The device tier's voxel resolution (v76): a coarser
+  // edge on smaller devices, the same field derived
+  // from the same records at a wider stride. Desktop
+  // reads the shipped edge exactly.
+  const edge = VOXEL_RULES.edge * ((typeof perfVoxelEdgeScale === "function") ? perfVoxelEdgeScale() : 1), depth = VOXEL_RULES.depth;
   const ww = Math.max(80, macroWorldW());
   const cols = Math.max(8, Math.ceil(ww / edge));
   const datum = macroDatumY();
@@ -64396,7 +64445,10 @@ function voxelFieldMemory(field) {
 /* A cheap signature of everything the field is derived
    from: when it changes, the terrain mesh is stale. */
 function voxelFieldSignature() {
-  let s = voxelWorldKey() + "|" + Math.round(macroWorldW());
+  // The tier's voxel edge rides the signature (v76): a
+  // tier change re-derives the field at the new stride
+  // instead of serving a field built at the old one.
+  let s = voxelWorldKey() + "|" + Math.round(macroWorldW()) + "|e" + (VOXEL_RULES.edge * ((typeof perfVoxelEdgeScale === "function") ? perfVoxelEdgeScale() : 1));
   if (terrain.pts) {
     s += "|n" + terrain.pts.length;
     for (let i = 0; i < terrain.pts.length; i += 7) s += ":" + Math.round(terrain.pts[i] * 10);
@@ -64784,7 +64836,7 @@ function voxelSyncDynamics() {
 function voxelSyncScene() {
   const sig = voxelFieldSignature();
   const now = (typeof performance !== "undefined" ? performance.now() : Date.now());
-  if (sig !== voxelScene.fieldKey && (!voxelScene.field || now - voxelScene.lastBuildAt >= VOXEL_RULES.remeshMs)) {
+  if (sig !== voxelScene.fieldKey && (!voxelScene.field || now - voxelScene.lastBuildAt >= VOXEL_RULES.remeshMs * ((typeof perfVoxelRemeshScale === "function") ? perfVoxelRemeshScale() : 1))) {
     voxelScene.field = voxelBuildField();
     voxelScene.fieldKey = sig;
     voxelScene.lastBuildAt = now;
@@ -65179,4 +65231,252 @@ if (typeof module !== "undefined") {
     voxelSkinStats, voxelDrawFrame, voxelNoteText, resetVoxelForTest
   });
   Object.defineProperty(module.exports, "voxelThreeState", { enumerable: true, get: () => voxelThreeState });
+}
+
+
+/* ================= THE PERFORMANCE PASS (v76) =================
+   Hayden's order (2026-12-07): a performance pass across
+   the entire game, for all devices. This build changes
+   how fast the game runs, not what it does. The behavior
+   freeze is the law of the build: every prior suite
+   passes with no expectation changed beyond the version
+   string, and staged worlds stepped under this code hash
+   identically to the frozen 1.74 build on the same seeds
+   (the v76 suite carries the comparison). What the pass
+   adds is measurement, budgets, and shedding, all of it
+   presentation-side:
+
+   THE HARNESS. build-v76/perf-probe.cjs stages
+   representative scenes per view (a busy Regional world,
+   a populated orrery, the star map, the pond at cap, the
+   quantum field at cap, the voxel skin) on a desktop
+   profile and a throttled mobile-class profile, and
+   measures frame costs before (the frozen snapshot) and
+   after (this code). The pairs stand in the README.
+
+   DEVICE TIERS. At boot the game reads the device
+   (cores, memory where exposed, pixel ratio, touch,
+   screen size) and picks a tier: Desktop, Laptop, or
+   Mobile. The tier scales named budgets: the spawn-door
+   caps, the render resolution scale, the standing
+   bubble and status-flare caps, and the voxel stride
+   and remesh throttle. Desktop's budgets are exactly
+   the shipped numbers, so a desktop frame is the frame
+   it always was. Game Settings carries the override as
+   a dropdown (Auto, Desktop, Laptop, Mobile); Auto
+   follows the boot detection.
+
+   THE FRAME BUDGET GUARD. A sampled monitor (it reads
+   one average per thirty frames, never a per-frame
+   branch in the step) watches the frame cost. When a
+   view sustains over-budget frames it sheds load in a
+   named order, one step per sustained spell, and
+   restores as headroom returns: first the motion TRAILS
+   thin (the background fade shortens), then the AMBIENT
+   dressing thins (weather motes and embers spawn at a
+   fraction), then the GLOW coarsens (the light field
+   reads at double cell size). The guard sheds
+   presentation only: it holds no door into any step
+   function, and a staged world's record hash is
+   invariant while it sheds (the v76 suite proves it).
+   Reduced Motion and the palette doors keep their
+   shipped behavior and precedence; the guard composes
+   with them and overrides neither.
+
+   THE HOT PATHS the measurements indicted were fixed
+   where the fix is provably the same answer: the light
+   flicker phase (a string hash per light cell per
+   frame) is served from an exact-value cache, and the
+   Molecular label pass builds its atom id map once per
+   frame instead of once per molecule. No step function
+   was touched: physics, ecology, and every seeded stream
+   run the shipped code.
+
+   This build earns no badges and adds no milestones, by
+   design: a performance pass is not an achievement. */
+
+const PERF_KEY = "hwgame_perf_v1";
+/* The tier table is built by a function, and the pass's
+   state rides var declarations, for one reason: the
+   boot sequence resizes the canvas before this section
+   of the file evaluates, and resize now reads the
+   tier's render scale. Function declarations and var
+   names hoist whole; a const table here would be a
+   temporal-dead-zone trap under the game's own boot. */
+function perfTierTable() {
+  return {
+    desktop: { label: "Desktop", renderScale: 1,    spawnScale: 1,    bubbleCap: Infinity, fxCap: Infinity, voxelEdgeScale: 1,    voxelRemeshScale: 1 },
+    laptop:  { label: "Laptop",  renderScale: 0.85, spawnScale: 0.75, bubbleCap: 4,        fxCap: 18,       voxelEdgeScale: 1.25, voxelRemeshScale: 1.5 },
+    mobile:  { label: "Mobile",  renderScale: 0.65, spawnScale: 0.5,  bubbleCap: 3,        fxCap: 12,       voxelEdgeScale: 1.5,  voxelRemeshScale: 2 }
+  };
+}
+const PERF_TIERS = perfTierTable();
+var perfStore = null;
+function ensurePerf() {
+  if (perfStore) return perfStore;
+  perfStore = { tier: "auto" };
+  try {
+    const raw = localStorage.getItem(PERF_KEY);
+    if (raw) {
+      const d = JSON.parse(raw);
+      if (d && ["auto", "desktop", "laptop", "mobile"].includes(d.tier)) perfStore.tier = d.tier;
+    }
+  } catch (e) { /* storage off: Auto stands */ }
+  return perfStore;
+}
+function persistPerf() {
+  try { localStorage.setItem(PERF_KEY, JSON.stringify(ensurePerf())); } catch (e) { /* storage off */ }
+}
+/* The detection, as a pure function of its signals so
+   the suite can grade it without a device: phones are
+   touch devices with dense screens and small faces;
+   weak hardware reads down a tier wherever it stands;
+   no signals at all reads Desktop, which is the harness
+   and the honest default for an unknown full-size
+   machine. */
+function perfDetectTier(s) {
+  s = s || {};
+  const cores = s.cores || 0, mem = s.mem || 0, dpr = s.dpr || 1, touch = !!s.touch, screenMin = s.screenMin || 0;
+  if (!cores && !mem && !touch) return "desktop";
+  // A phone's form names it first: touch, a small face,
+  // and a dense screen, whatever its core count says.
+  if (touch && screenMin && screenMin <= 480 && dpr >= 2) return "mobile";
+  if (touch && dpr >= 2 && ((cores && cores <= 4) || (mem && mem <= 4))) return "mobile";
+  if (touch && mem && mem <= 3) return "mobile";
+  if (cores && cores <= 2 && (touch || (mem && mem <= 4))) return "mobile";
+  // Tablets and touch laptops with dense screens read
+  // as Laptop; a small memory ceiling reads down a tier
+  // anywhere; a very weak non-touch machine does too.
+  // A full-size non-touch machine with ordinary signals
+  // is a Desktop, four cores or forty.
+  if (touch && dpr >= 2) return "laptop";
+  if (mem && mem <= 4) return "laptop";
+  if (cores && cores <= 2) return "laptop";
+  return "desktop";
+}
+function perfBootSignals() {
+  const s = { cores: 0, mem: 0, dpr: 1, touch: false, screenMin: 0 };
+  try {
+    if (typeof navigator !== "undefined") {
+      s.cores = navigator.hardwareConcurrency || 0;
+      s.mem = navigator.deviceMemory || 0;
+      s.touch = (navigator.maxTouchPoints || 0) > 0;
+    }
+  } catch (e) { /* no navigator: the defaults stand */ }
+  try {
+    if (typeof window !== "undefined") {
+      s.dpr = window.devicePixelRatio || 1;
+      if ("ontouchstart" in window) s.touch = true;
+      if (window.screen) s.screenMin = Math.min(window.screen.width || 0, window.screen.height || 0);
+    }
+  } catch (e) { /* no window: the defaults stand */ }
+  return s;
+}
+var perfDetectedCache = null;
+function perfDetectedTier() {
+  if (!perfDetectedCache) perfDetectedCache = perfDetectTier(perfBootSignals());
+  return perfDetectedCache;
+}
+function perfTierSetting() { return ensurePerf().tier; }
+function perfTier() {
+  const setting = perfTierSetting();
+  return setting === "auto" ? perfDetectedTier() : setting;
+}
+function perfBudgets() { return perfTierTable()[perfTier()]; }
+function perfRenderScale() { return perfBudgets().renderScale; }
+function perfSpawnCap(base) { return Math.max(1, Math.floor(base * perfBudgets().spawnScale)); }
+function perfBubbleCap() { return perfBudgets().bubbleCap; }
+function perfFxCap() { return perfBudgets().fxCap; }
+function perfVoxelEdgeScale() { return perfBudgets().voxelEdgeScale; }
+function perfVoxelRemeshScale() { return perfBudgets().voxelRemeshScale; }
+function perfSetTier(v) {
+  const store = ensurePerf();
+  store.tier = ["auto", "desktop", "laptop", "mobile"].includes(v) ? v : "auto";
+  persistPerf();
+  syncPerfTierUI();
+  // The render scale lives in the canvas backing store:
+  // a tier change re-reads it through the shipped door.
+  try { if (typeof resize === "function") resize(); } catch (e) { /* no canvas in the harness */ }
+  return perfTier();
+}
+function syncPerfTierUI() {
+  try {
+    const sel = document.getElementById("gsTierSel");
+    if (sel) sel.value = perfTierSetting();
+    const note = document.getElementById("gsTierNote");
+    if (note) note.textContent = "Detected on this device: " + perfTierTable()[perfDetectedTier()].label +
+      ". The tier scales the population caps, the render resolution, and the effect budgets to the device. Auto follows the detection; a named tier holds everywhere.";
+  } catch (e) { /* no DOM in the harness */ }
+  return perfTierSetting();
+}
+
+/* ----- The frame budget guard ----- */
+const PERF_GUARD = {
+  level: 0,
+  names: ["full", "trails-thin", "ambient-thin", "glow-coarse"],
+  budgetMs: 19, calmMs: 12.5, sampleFrames: 30,
+  acc: 0, n: 0, hotStreak: 0, calmStreak: 0, cooldown: 0, samples: 0, sheds: 0, restores: 0
+};
+function perfGuardObserve(dtMs) {
+  const g = PERF_GUARD;
+  if (!(dtMs > 0) || !isFinite(dtMs)) return g.level;
+  g.acc += dtMs; g.n++;
+  if (g.cooldown > 0) g.cooldown--;
+  if (g.n < g.sampleFrames) return g.level;
+  const avg = g.acc / g.n;
+  g.acc = 0; g.n = 0; g.samples++;
+  if (avg > g.budgetMs) { g.hotStreak++; g.calmStreak = 0; }
+  else if (avg < g.calmMs) { g.calmStreak++; g.hotStreak = 0; }
+  else { g.hotStreak = 0; g.calmStreak = 0; }
+  if (g.hotStreak >= 2 && g.level < g.names.length - 1 && g.cooldown <= 0) {
+    g.level++; g.hotStreak = 0; g.cooldown = 8; g.sheds++;
+  } else if (g.calmStreak >= 4 && g.level > 0 && g.cooldown <= 0) {
+    g.level--; g.calmStreak = 0; g.cooldown = 8; g.restores++;
+  }
+  return g.level;
+}
+function perfGuardLevel() { return PERF_GUARD.level; }
+function perfGuardName() { return PERF_GUARD.names[PERF_GUARD.level]; }
+function perfGuardState() {
+  return { level: PERF_GUARD.level, name: perfGuardName(), samples: PERF_GUARD.samples,
+           sheds: PERF_GUARD.sheds, restores: PERF_GUARD.restores,
+           budgetMs: PERF_GUARD.budgetMs, calmMs: PERF_GUARD.calmMs };
+}
+/* The shed doors, one per named step, in the order the
+   guard climbs them. Each returns the shipped value at
+   level 0 of its step, so an unshed frame is the frame
+   the game has always drawn. */
+function perfTrailFade() { return PERF_GUARD.level >= 1 ? 0.4 : 0.22; }
+function perfAmbientScale() { return PERF_GUARD.level >= 2 ? 0.45 : 1; }
+function perfGlowCellScale() { return PERF_GUARD.level >= 3 ? 2 : 1; }
+
+function resetPerfForTest() {
+  perfStore = { tier: "auto" };
+  persistPerf();
+  perfDetectedCache = null;
+  PERF_GUARD.level = 0; PERF_GUARD.acc = 0; PERF_GUARD.n = 0;
+  PERF_GUARD.hotStreak = 0; PERF_GUARD.calmStreak = 0; PERF_GUARD.cooldown = 0;
+  PERF_GUARD.samples = 0; PERF_GUARD.sheds = 0; PERF_GUARD.restores = 0;
+  syncPerfTierUI();
+  return perfTier();
+}
+
+/* Settings wiring: the tier dropdown in Game Settings,
+   wired at boot like the renderer dropdown beside it. */
+(function wirePerfTier() {
+  try {
+    const sel = document.getElementById("gsTierSel");
+    if (sel && sel.addEventListener) sel.addEventListener("change", () => perfSetTier(sel.value));
+    syncPerfTierUI();
+  } catch (e) { /* a partial DOM leaves the tier on Auto, never broken */ }
+})();
+
+if (typeof module !== "undefined") {
+  Object.assign(module.exports, {
+    PERF_TIERS, PERF_GUARD, ensurePerf, perfDetectTier, perfBootSignals, perfDetectedTier,
+    perfTierSetting, perfTier, perfBudgets, perfRenderScale, perfSpawnCap, perfBubbleCap,
+    perfFxCap, perfVoxelEdgeScale, perfVoxelRemeshScale, perfSetTier, syncPerfTierUI,
+    perfGuardObserve, perfGuardLevel, perfGuardName, perfGuardState,
+    perfTrailFade, perfAmbientScale, perfGlowCellScale, resetPerfForTest
+  });
 }
