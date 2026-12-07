@@ -1840,6 +1840,7 @@ function saveScene() {
   else if (view === "molecular") scenes.molecular = { atoms, bonds, flashes, countedMol, field: condField, iso: isoByView.molecular, isoOn: isoOnByView.molecular };
   else if (view === "cellular") scenes.cellular = { cells, cellFood, cellToxins, cellBacteria, cellViruses, cellMeta, flashes, field: condField, iso: isoByView.cellular, isoOn: isoOnByView.cellular };
   else if (view === "planetary") { /* the space scene derives from planets state; nothing to stash */ }
+  else if (view === "solar" || view === "galaxy") { /* the star map derives from the systems store (v61); nothing to stash */ }
   else if (view === "accelerator") { /* the ring keeps no scene (v17) */ }
   else if (view === "workshop") { /* the bench keeps its own session (v18) */ }
   else scenes.macro = { bodies, flashes, trees, creatures, mutate: mutateActive, treeEaten: ecoTreeEaten, weather, terrain, worldMult, sentience, scrollX: macroScrollX, field: condField };
@@ -1850,6 +1851,7 @@ function saveScene() {
 }
 function loadScene(v) {
   if (v === "planetary") { condField = systemField; return true; }   // derived from planets state; never seeds an opening scene
+  if (v === "solar" || v === "galaxy") { condField = systemField; return true; }   // derived from the systems store (v61); never seeds an opening scene
   const s = scenes[v];
   condField = s && s.field ? s.field : null;
   // Isolations (v32) ride the same stash: the four stage
@@ -1928,6 +1930,14 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // contacts with the wild-born.
              keystonePrecursor: 0, precursorFindings: 0, ruinsExcavated: 0,
              wildDawns: 0, wildContacts: 0,
+             // The Solar View v61 counters: systems the
+             // Creator placed, stars destroyed, systems
+             // scouted into the light, crossings launched,
+             // colonies founded under other stars, and
+             // civilizations standing Interstellar.
+             systemsCreated: 0, starsDestroyed: 0, systemsScouted: 0,
+             interstellarTransits: 0, interstellarColonies: 0, interstellarCivs: 0,
+             flag_interstellar: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -6302,7 +6312,7 @@ function stepLife(dt) {
         const env = treeEnv(tr, bodies);
         if (env.fert) env.fert.nutri = Math.max(0, (env.fert.nutri || 0) - dt * 0.0012);
         growTree(tr, weather.deepFreeze ? 0 : dt * solFactor("growth", getSol()) *
-          climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x) * (tr.traits ? tr.traits.growthRate : 1) * soilGrowthFactor() * iceAgeGrowthFactor(), env);
+          climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x) * (tr.traits ? tr.traits.growthRate : 1) * soilGrowthFactor() * iceAgeGrowthFactor() * spectrumGrowthFactor(tr), env);
       }
       continue;
     }
@@ -6322,7 +6332,7 @@ function stepLife(dt) {
       // trait scales the step here, at the call site, so the
       // pure growTree keeps its long-standing timing.
       growTree(tr, weather.deepFreeze ? 0 : dt * solFactor("growth", getSol()) *
-        climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x) * (tr.traits ? tr.traits.growthRate : 1) * soilGrowthFactor() * iceAgeGrowthFactor(), env);
+        climateFactorAt("growth", tr.x) * altitudeGrowthFactor(tr.x) * (tr.traits ? tr.traits.growthRate : 1) * soilGrowthFactor() * iceAgeGrowthFactor() * spectrumGrowthFactor(tr), env);
     }
   }
   bodies = bodies.filter(b => b.mat !== "fertilizer" || (b.nutri || 0) > 0);
@@ -7046,7 +7056,7 @@ const DRAKE_RULES = {
   securityHold: 20,        // security percent that keeps war technology advancing
   starveLine: 0.22         // a young colony on a poorer world than this starves
 };
-const DRAKE_STAGE_NAMES = { 1: "First Signals", 2: "First Orbit", 3: "Colonization", 4: "Trade Web", 5: "The Long Watch" };
+const DRAKE_STAGE_NAMES = { 1: "First Signals", 2: "First Orbit", 3: "Colonization", 4: "Trade Web", 5: "The Long Watch", 6: "Interstellar" };
 const WAR_TIERS = { 1: "Militia", 2: "Orbital Fleets", 3: "Interplanetary Strike", 4: "Starforge Arms" };
 let civs = [], civSeq = 0;
 let ships = [], shipSeq = 0;
@@ -7690,6 +7700,10 @@ function onPlanetRevolution(planet) {
   // same clock, for the planet and its moons alike.
   stepIceAge(planet);
   for (const m of moonsOf(planet.id)) stepIceAge(m);
+  // The Solar cadence (v61): everything beyond the home star
+  // (neighbor records, neighbor civs, interstellar transits)
+  // steps once per home revolution, on this same clock.
+  if (planet === planets[0] && typeof stepSolarRevolution === "function") stepSolarRevolution();
   renderDrakePanel();
 }
 
@@ -7786,6 +7800,16 @@ function routeDistance(aId, bId) {
   const a = findWorld(aId), b = findWorld(bId);
   if (!a || !b) return 999;
   ensureOrbit(a, 0); ensureOrbit(b, 0);
+  const sysA = typeof systemOfWorld === "function" ? systemOfWorld(aId) : "home";
+  const sysB = typeof systemOfWorld === "function" ? systemOfWorld(bId) : "home";
+  if (sysA && sysB && sysA !== sysB) {
+    // Between stars (v61): the route reads the system distance at
+    // the interstellar range scale, so every shipped term that
+    // prices distance, the entanglement coordination included,
+    // reads at this range too.
+    const sa = systemById(sysA), sb = systemById(sysB);
+    if (sa && sb) return Math.round(systemDistance(sa, sb) * SOLAR_RULES.rangePerUnit) + Math.abs(a.orbit.a - b.orbit.a);
+  }
   return Math.abs(a.orbit.a - b.orbit.a);
 }
 /* A route's worth per revolution: the habitability of both ends
@@ -8206,6 +8230,12 @@ function advanceStage(civ, n) {
     advanceTechLevel(civ.homePlanetId, 7);   // Starwright (v18)
     drakeEvent(civ.name + " begins The Long Watch.", true);
   }
+  if (n === 6) {
+    // Interstellar (v61): the stage beyond The Long Watch, opened
+    // only through the three gates of interstellarGate.
+    life.flag_interstellar = 1; life.interstellarCivs++;
+    drakeEvent(civ.name + " becomes Interstellar. Its light now answers to more than one star.", true);
+  }
   persistCivs();
   if (typeof syncProgress === "function") syncProgress();
   return true;
@@ -8226,6 +8256,9 @@ function progressStage(civ, growth, anyRoutePaid) {
       if (storyMode && story.phase === 9 && typeof evalDrakeGoal === "function") evalDrakeGoal(0);
     }
   }
+  // Stage 6, Interstellar (v61): a people that has completed The
+  // Long Watch advances when the three gates stand open together.
+  if (civ.stage === 5 && civ.drakeComplete && typeof interstellarGate === "function" && interstellarGate(civ).open) advanceStage(civ, 6);
 }
 /* One launch attempt at First Orbit. The wrecks come first;
    every failure teaches, and the chance climbs until one
@@ -10469,6 +10502,14 @@ function backgroundSpec(v) {
     else if (weather.pattern === "overcast") storm = 0.26;
     if (ev && ev.kind === "blizzard") stops = stops.map(c => bgMix(c, "#d7dee8", 0.55));
     else if (storm > 0) stops = stops.map(c => bgMix(c, "#39424f", storm));
+    // Starlight spectra (v61): the day palette reads the spectrum
+    // of the star this world orbits. A warm star warms the light,
+    // a blue star cools it; the tint scales with daylight, so a
+    // storm still reads darker than a clear day under any star.
+    if (typeof spectrumTintForPlanet === "function") {
+      const tint = spectrumTintForPlanet(currentMacroPlanetId);
+      if (tint) stops = stops.map(c => bgMix(c, tint, 0.05 + light * 0.17));
+    }
     return { stops, phase, climate, storm, light };
   }
   if (v === "particle") {
@@ -10506,6 +10547,12 @@ function backgroundSpec(v) {
       starAlpha: 0.35 + Math.min(0.3, alive * 0.08),
       lifeScore
     };
+  }
+  if (v === "solar" || v === "galaxy") {
+    // The star map and the galaxy (v61): deep field, faintly
+    // warmed by the home star's own spectrum.
+    const warm = typeof starTintOf === "function" ? starTintOf(homeSystemRecord()) : "#ffe9a8";
+    return { stops: [bgMix("#04060e", warm, 0.05), "#060a16", "#03040a"], starCount: 0, starAlpha: 0 };
   }
   return { stops: ["#080d18", "#080d18", "#05080f"] };
 }
@@ -12173,8 +12220,8 @@ function spawnQ(type, x, y, vx, vy) {
    scene, and zooming from Planetary down to Regional lands on the
    selected planet's surface. Planets persist on this device only
    (localStorage); server sync of planets is out of scope. */
-const ZOOM_BANDS = ["quantum", "particle", "molecular", "cellular", "macro", "planetary"];
-const ZOOM_LABELS = { quantum: "Quantum", particle: "Atomic", molecular: "Molecular", cellular: "Cellular", macro: "Regional", planetary: "Planetary" };
+const ZOOM_BANDS = ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "solar", "galaxy"];
+const ZOOM_LABELS = { quantum: "Quantum", particle: "Atomic", molecular: "Molecular", cellular: "Cellular", macro: "Regional", planetary: "Planetary", solar: "Solar", galaxy: "Galaxy" };
 /* Pure: slider value to band index, clamped to the ladder. Band
    edges are inclusive: a value rounds to its nearest band. */
 function zoomBandForValue(v) {
@@ -12207,8 +12254,8 @@ function zoomValueForView(v) { return ZOOM_BANDS.indexOf(v); }
    rule exists in the crossing walk and is unit-tested with an
    injected table, so a future view without a camera gets the
    documented behavior for free. */
-const SCALE_SLIDER_MAX = 600;
-const SCALE_CAM_VIEWS = { quantum: true, particle: true, molecular: true, cellular: true, macro: true, planetary: true };
+const SCALE_SLIDER_MAX = 800;
+const SCALE_CAM_VIEWS = { quantum: true, particle: true, molecular: true, cellular: true, macro: true, planetary: true, solar: true, galaxy: true };
 /* Pure: camera scale to camera fraction (0 at CAM_MIN, 1 at CAM_MAX). */
 function scaleFracFor(scale) {
   const s = Math.max(CAM_MIN, Math.min(CAM_MAX, Number(scale) || 1));
@@ -12237,6 +12284,12 @@ function scaleDetentGate(v) {
   if (ZOOM_BANDS.indexOf(v) < 0) return "That view is not on the ladder.";
   if (!storyMode) return null;
   if (!story.planetaryUnlocked) return "The story's phases own the ladder until the Chain of Life is complete.";
+  if (v === "solar" || v === "galaxy") {
+    // The Solar gate (v61): named until the starter system holds
+    // at least 2 planets and at least 1 moon.
+    const gate = solarGateState();
+    return gate.open ? null : gate.reason;
+  }
   if (v !== "macro" && v !== "planetary") return "The epilogue walks between the surface and the system: only Regional and Planetary are open.";
   return null;
 }
@@ -12268,7 +12321,7 @@ function applyScalePosition(pos) {
     if (!story.planetaryUnlocked) { syncZoomBar(); return; }
     const band = Math.max(0, Math.min(ZOOM_BANDS.length - 1, Math.floor(pos)));
     const tv = ZOOM_BANDS[band];
-    if (tv !== "macro" && tv !== "planetary") { syncZoomBar(); return; }
+    if (tv !== "macro" && tv !== "planetary" && !((tv === "solar" || tv === "galaxy") && solarGateState().open)) { syncZoomBar(); return; }
     if (tv !== view) switchView(tv);
     setCamScale(view, scaleFromFrac(1 - (pos - zoomValueForView(view))));
     syncZoomBar();
@@ -12535,7 +12588,11 @@ let moons = [];
 let moonSeq = 0;
 /* Any world the player can stand on: a planet, or one of its moons. */
 function findWorld(id) {
-  return planets.find(p => p.id === id) || moons.find(m => m.id === id) || null;
+  const home = planets.find(p => p.id === id) || moons.find(m => m.id === id);
+  if (home) return home;
+  // The systems store (v61), once it exists: record worlds of
+  // neighbor systems resolve here, and only here.
+  return typeof findSystemWorld === "function" ? findSystemWorld(id) : null;
 }
 function moonsOf(planetId) { return moons.filter(m => m.moonOf === planetId); }
 function currentPlanet() { return findWorld(selectedPlanetId) || planets[0]; }
@@ -14887,9 +14944,11 @@ function openWorldView() { goToView("planetary"); return view; }
    renders Dark with its condition named, per the featureState
    pattern. There is no fake Galaxy view. */
 function galaxyViewState() {
-  if (typeof window !== "undefined" && window.HWGAME_GALAXY_VIEW) return { exists: true, available: true, reason: "" };
-  return { exists: false, available: false,
-    reason: "The Galaxy view arrives with the Solar build: this system is not the whole sky yet." };
+  // The Galaxy view (v61): a view state of Solar, open in Freeplay
+  // from the start, and in Story once the Solar gate is met.
+  if (!storyMode) return { exists: true, available: true, reason: "" };
+  const gate = solarGateState();
+  return { exists: true, available: gate.open, reason: gate.open ? "" : gate.reason };
 }
 function worldBackTarget() { return { planetId: currentMacroPlanetId, regionIdx: currentRegionIdx }; }
 function worldBack() {
@@ -17583,20 +17642,27 @@ function updateZoomUI() {
   // no persistent slider: the wheel and pinch cross bands
   // alone, and the World cluster's place is taken by the Back
   // and Galaxy row.
-  if (bar) bar.style.display = (storyMode && !story.planetaryUnlocked) || view === "planetary" ? "none" : "";
+  if (bar) bar.style.display = (storyMode && !story.planetaryUnlocked) || view === "planetary" || view === "solar" || view === "galaxy" ? "none" : "";
   const navRow = document.getElementById("worldNavRow");
   if (navRow) {
-    const inPlanetary = view === "planetary";
-    navRow.style.display = inPlanetary ? "" : "none";
-    if (inPlanetary && typeof galaxyViewState === "function") {
+    const inWorldRow = view === "planetary" || view === "solar" || view === "galaxy";
+    navRow.style.display = inWorldRow ? "" : "none";
+    if (inWorldRow && typeof galaxyViewState === "function") {
       const back = document.getElementById("worldBackBtn");
-      if (back) back.textContent = "Back to " + regionDisplayName(currentMacroPlanetId, currentRegionIdx);
+      if (back) {
+        // The Back rung of the continuum (v61): Galaxy steps back
+        // to Solar, Solar steps back to the viewed system's
+        // orrery, and Planetary returns to the region climbed from.
+        back.textContent = view === "galaxy" ? "Back to Solar"
+          : view === "solar" ? "Back to " + viewedSystem().name
+          : "Back to " + regionDisplayName(currentMacroPlanetId, currentRegionIdx);
+      }
       const gal = document.getElementById("galaxyBtn");
       const gs = galaxyViewState();
       if (gal) {
-        gal.disabled = !gs.available;
+        gal.disabled = !gs.available || view === "galaxy";
         gal.title = gs.available ? "Galaxy" : gs.reason;
-        gal.classList.toggle("dark", !gs.available);
+        if (gs.available) gal.classList.remove("dark"); else gal.classList.add("dark");
       }
     }
   }
@@ -17639,6 +17705,9 @@ if (scenes.macro) planetScenes.home = scenes.macro;
 let planetSpin = 0;
 let planetStars = [], planetStarsKey = "";
 function stepPlanetary(dt) {
+  // A neighbor system's orrery (v61): record worlds advance their
+  // angles only; the live machinery below is the home system's.
+  if (viewedSystemId !== "home") { stepNeighborPlanetary(dt); return; }
   planetSpin += dt * 0.06;
   // Painted shields fade (v28): a Magnetosphere Shield is a
   // charge, and charges bleed off on the field's own timescale.
@@ -17692,6 +17761,12 @@ function drawPlanetary() {
   // at the logical center of the world; the camera is only a
   // view transform over it, never a change to the world.
   beginCamera("planetary");
+  // A neighbor system's orrery (v61) draws from its records and
+  // returns; the home orrery below is untouched.
+  if (viewedSystemId !== "home") {
+    const vsys = systemById(viewedSystemId);
+    if (vsys && !vsys.home) { drawNeighborOrrery(vsys); endCamera(); return; }
+  }
   // The formation band (v12): a faint green annulus around the
   // star, as wide as the sol makes it. Seeds live inside it or
   // suffer outside it.
@@ -17810,6 +17885,10 @@ function drawPlanetDisc(p, pos, selected) {
   // Rotating highlight arc: a slow shimmer sweeping the limb.
   ctx.beginPath(); ctx.arc(x, y, r * 0.86, planetSpin + hash01(p.id) * 6.28, planetSpin + hash01(p.id) * 6.28 + 0.9);
   ctx.strokeStyle = "rgba(255,255,255,0.13)"; ctx.lineWidth = Math.max(2, r * 0.05); ctx.stroke();
+  // The terminator (v61): the disc's lit half follows the star,
+  // which stands at the orrery's center in both Planetary and the
+  // Solar record orreries.
+  drawTerminator(x, y, r, Math.atan2(H / 2 - y, W / 2 - x));
   if (selected) {
     ctx.beginPath(); ctx.arc(x, y, r + 9, 0, 6.29);
     ctx.strokeStyle = "#d7b36a"; ctx.lineWidth = 2; ctx.stroke();
@@ -19052,6 +19131,7 @@ function loop(t) {
       if (storyMode && story.phase === 9) evalDrakeGoal(Math.min(rawDt, 2));
       if (storyMode && story.checkpoints >= 10) evalDysonGoal(Math.min(rawDt, 2));
     }
+    else if (view === "solar" || view === "galaxy") stepSolar(Math.min(rawDt, 2));
     else if (view === "accelerator") stepAccelerator(Math.min(rawDt, 2));
     else if (view === "workshop") stepWorkshop(Math.min(rawDt, 2));
     else stepQuantum(Math.min(rawDt, 2));
@@ -19502,6 +19582,20 @@ canvas.addEventListener("pointerdown", e => {
     canvas.setPointerCapture(e.pointerId);
     return;
   }
+  // The System Seed (v61): in Solar and Galaxy, pressing with
+  // the seed armed kindles a new system where the player points.
+  if ((view === "solar" || view === "galaxy") && activeTool(view) !== "navigate" &&
+      typeof currentItem === "function" && currentItem() && currentItem().id === "systemseed") {
+    if (storyMode && !solarGateState().open) { showToast(solarGateState().reason); return; }
+    const pw = screenToWorld(pos(e), view);
+    const g = solarGalacticAt(pw, view === "galaxy");
+    if (Math.hypot(g.gx, g.gy) < 0.6) { showToast("Too close to the home star: a system needs its own dark."); return; }
+    const nsys = createSystemAt(g.gx, g.gy);
+    consoleSelect("system", nsys);
+    showToast(nsys.name + " kindles in the dark.");
+    canvas.setPointerCapture(e.pointerId);
+    return;
+  }
   const item = currentItem();
   // Every view reads world coordinates (v15): the camera turns
   // the stage point into a world point before anything uses it,
@@ -19528,6 +19622,26 @@ canvas.addEventListener("pointerdown", e => {
   // clears it on the way through.
   if (activeTool(view) === "navigate") {
     if (view === "planetary") {
+      if (viewedSystemId !== "home") {
+        // A neighbor system's orrery (v61): its records pick
+        // through the same layout the drawing uses.
+        const nsys = viewedSystem();
+        const nlayout = planetLayout(nsys.planets, selectedPlanetId, W, H);
+        for (const m of nsys.moons) {
+          const mp = moonScreenPos(m, nlayout);
+          if (mp && Math.hypot(p.x - mp.x, p.y - mp.y) <= 12) { selectPlanet(m.id); consoleSelect("moon", m); canvas.setPointerCapture(e.pointerId); return; }
+        }
+        for (const pl of nsys.planets) {
+          const pp = nlayout[pl.id];
+          if (pp && Math.hypot(p.x - pp.x, p.y - pp.y) <= pp.r + 3) { selectPlanet(pl.id); consoleSelect("planet", pl); canvas.setPointerCapture(e.pointerId); return; }
+        }
+        if (Math.hypot(p.x - W / 2, p.y - H / 2) < 44) { consoleSelect("system", nsys); canvas.setPointerCapture(e.pointerId); return; }
+        if (consoleSel) consoleClearSelection();
+        drag = { last: pos(e), vx: 0, vy: 0, t: performance.now(), mode: "pan", lastSpawn: null };
+        canvas.setPointerCapture(e.pointerId);
+        syncNavCursor();
+        return;
+      }
       const hitW = planetAtPoint(p);
       if (hitW) { selectPlanet(hitW.id); starSelected = false; consoleSelect(hitW.moonOf ? "moon" : "planet", hitW); canvas.setPointerCapture(e.pointerId); return; }
       if (Math.hypot(p.x - W / 2, p.y - H / 2) < 44) { starSelected = true; consoleSelect("star", null); renderPlanetInfo(); canvas.setPointerCapture(e.pointerId); return; }
@@ -19824,7 +19938,7 @@ canvas.addEventListener("wheel", e => {
   if (!storyMode && typeof scalePosFor === "function") {
     const sc = camOf(view).scale;
     if (f > 1 && sc >= CAM_MAX - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); return; }
-    if (f < 1 && sc <= CAM_MIN + 1e-6 && view !== "planetary") { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); return; }
+    if (f < 1 && sc <= CAM_MIN + 1e-6 && view !== ZOOM_BANDS[ZOOM_BANDS.length - 1]) { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); return; }
   }
   setCamScale(view, camOf(view).scale * f, pos(e));
 }, { passive: false });
@@ -19853,7 +19967,7 @@ canvas.addEventListener("pointermove", e => {
       if (!storyMode && typeof scalePosFor === "function") {
         const sc = camOf(view).scale;
         if (want > sc && sc >= CAM_MAX - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); pinchState = { d, scale: camOf(view).scale }; return; }
-        if (want < sc && sc <= CAM_MIN + 1e-6 && view !== "planetary") { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); pinchState = { d, scale: camOf(view).scale }; return; }
+        if (want < sc && sc <= CAM_MIN + 1e-6 && view !== ZOOM_BANDS[ZOOM_BANDS.length - 1]) { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); pinchState = { d, scale: camOf(view).scale }; return; }
       }
       setCamScale(view, want, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     }
@@ -19878,11 +19992,20 @@ document.addEventListener("keydown", e => {
    that planet still selected. A double-click that lands on no
    planet resets the camera instead (v15). */
 canvas.addEventListener("dblclick", e => {
+  if (view === "solar" || view === "galaxy") {
+    // A double press on a system (v61) stands in its orrery.
+    const pw = screenToWorld(pos(e), view);
+    const sys = solarPickAt(pw, view === "galaxy");
+    if (sys) { enterSystemPlanetary(sys.id); return; }
+    resetCamera(view);
+    return;
+  }
   if (view !== "planetary") { resetCamera(view); return; }
   if (storyMode) return;
   const p = screenToWorld(pos(e), "planetary");
-  const layout = planetLayout(planets, selectedPlanetId, W, H);
-  for (const m of moons) {
+  const vWorlds = planetaryWorlds(), vMoons = planetaryMoons();
+  const layout = planetLayout(vWorlds, selectedPlanetId, W, H);
+  for (const m of vMoons) {
     const spot = moonScreenPos(m, layout);
     if (spot && Math.hypot(p.x - spot.x, p.y - spot.y) <= spot.r + 3) {
       selectPlanet(m.id);
@@ -19891,7 +20014,7 @@ canvas.addEventListener("dblclick", e => {
       return;
     }
   }
-  for (const pl of planets) {
+  for (const pl of vWorlds) {
     const spot = layout[pl.id];
     if (spot && Math.hypot(p.x - spot.x, p.y - spot.y) <= spot.r) {
       selectPlanet(pl.id);
@@ -21205,7 +21328,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.59.0-others1",
+    version: "1.60.0-solar1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -22364,10 +22487,16 @@ el("gmStory").addEventListener("click", () => showMenuPage("story"));
    climbed from; Galaxy names its condition until the Solar
    build brings the view itself. The region dropdown on the
    surface switches the region of the world on stage. */
-if (el("worldBackBtn")) el("worldBackBtn").addEventListener("click", () => { if (typeof worldBack === "function") worldBack(); });
+if (el("worldBackBtn")) el("worldBackBtn").addEventListener("click", () => {
+  if (view === "galaxy") { switchView("solar"); return; }
+  if (view === "solar") { switchView("planetary"); return; }
+  if (typeof worldBack === "function") worldBack();
+});
 if (el("galaxyBtn")) el("galaxyBtn").addEventListener("click", () => {
   const gs = typeof galaxyViewState === "function" ? galaxyViewState() : { available: false, reason: "The Galaxy view arrives with the Solar build." };
-  if (!gs.available) showToast(gs.reason);
+  if (!gs.available) { showToast(gs.reason); return; }
+  ensureSystems();
+  switchView("galaxy");
 });
 if (el("macroRegionSel")) el("macroRegionSel").addEventListener("change", e => {
   const idx = parseInt(e.target.value, 10);
@@ -22529,6 +22658,13 @@ function rawServerCounters() {
     keystonePrecursor: life.keystonePrecursor, precursorFindings: life.precursorFindings,
     ruinsExcavated: life.ruinsExcavated, wildDawns: life.wildDawns,
     wildContacts: life.wildContacts,
+    // The Solar View v61 counters (additive keys, same
+    // whitelist pattern; the server catalog entries ride
+    // the Consolidation push)
+    systemsCreated: life.systemsCreated, starsDestroyed: life.starsDestroyed,
+    systemsScouted: life.systemsScouted, interstellarTransits: life.interstellarTransits,
+    interstellarColonies: life.interstellarColonies, interstellarCivs: life.interstellarCivs,
+    flag_interstellar: life.flag_interstellar,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -24497,6 +24633,11 @@ const FACTORY_RULES = {
 const SHIP_KINDS = {
   scout:      { name: "Scout",        cls: "scout",   family: "civilian", needs: [] },
   colony:     { name: "Colony Ship",  cls: "colony",  family: "civilian", needs: [] },
+  // The Generation Ship (v61): the crossing drive that needs no
+  // antimatter. It carries a people between stars at honest cost
+  // in time and endurance, and it is one of the three gates of
+  // the Interstellar stage.
+  generation: { name: "Generation Ship", cls: "colony", family: "civilian", needs: [] },
   hauler:     { name: "Bulk Hauler",  cls: "hauler",  family: "trade",    needs: ["storage"] },
   tanker:     { name: "Tanker",       cls: "hauler",  family: "trade",    needs: ["storage"] },
   courier:    { name: "Courier",      cls: "hauler",  family: "trade",    needs: ["storage"] },
@@ -24531,6 +24672,8 @@ function factoryKindNeed(civ, kindId) {
   switch (kindId) {
     case "scout": case "colony":
       return civ.stage >= 3 ? yes : no("unlocks at Colonization (Drake stage 3)");
+    case "generation":
+      return civ.drakeComplete ? yes : no("unlocks when The Long Watch is complete: only a people who have endured are ready to send a generation into the dark");
     case "hauler":
       return routesFor(civ).length > 0 ? yes : no("unlocks when this civ opens its first trade route");
     case "tanker": {
@@ -32390,6 +32533,11 @@ function liveSelection() {
    order first (cells, creatures and sentients, ships), then
    the new kinds. Returns {kind, ref} or null. */
 function pickConsoleAt(x, y) {
+  if (view === "solar" || view === "galaxy") {
+    // Star systems (v61): the marker under the point, fog and all.
+    const sys = solarPickAt({ x, y }, view === "galaxy");
+    return sys ? { kind: "system", ref: sys } : null;
+  }
   if (view === "quantum") {
     let best = null, bd = 1e9;
     for (const q of qparts) { const d = Math.hypot(q.x - x, q.y - y); if (d < q.r + 14 && d < bd) { bd = d; best = q; } }
@@ -32548,6 +32696,15 @@ function viewCardHTML(ctx) {
       "<div class='card-sub'>" + planets.length + (planets.length === 1 ? " planet" : " planets") + ", " + moons.length + (moons.length === 1 ? " moon" : " moons") +
       ", " + civs.filter(c => !c.extinct).length + " living civilizations. Select a world to open its card.</div>" +
       discHTML("pv-events", "Events", ev + more);
+  }
+  if (ctx === "solar" || ctx === "galaxy") {
+    ensureSystems();
+    const lit = allSystems().filter(s => systemLit(s)).length;
+    const civsHere = allSystems().reduce((n, s) => n + systemCivs(s).length, 0);
+    return "<div class='card-head'>" + (ctx === "galaxy" ? "The Galaxy" : "The Solar Reach") + "</div>" + scoreLineHTML() +
+      "<div class='card-sub'>" + lit + " of " + allSystems().length + " systems charted, " + civsHere +
+      (civsHere === 1 ? " civilization" : " civilizations") + " under all these stars, " + interstellarTransits.length +
+      (interstellarTransits.length === 1 ? " crossing" : " crossings") + " in flight. Select a system to open its card.</div>";
   }
   if (ctx === "accelerator") {
     const resEl = czEl("accelResult");
@@ -33129,6 +33286,7 @@ function creatureCardHTML(c, sentient) {
 /* ----- Overview ledgers (HTML, per surface). ----- */
 function ledgerRow(label, count, hot) { return "<div class='ledger-row" + (hot ? " hot" : "") + "'><span class='lg'>" + label + "</span><span class='lc'>" + count + "</span></div>"; }
 function ledgerHTML(ctx) {
+  if (ctx === "solar" || ctx === "galaxy") return solarLedgerHTML(ctx);
   /* Sectioned ledgers (v31, console reformat 4.4): the long
      branches group into the same single-open accordion the
      cards use, counts in the section headers. Rows live inside
@@ -33296,6 +33454,8 @@ function accelDoorCommand() {
 }
 function viewCommands(ctx) {
   const bank = cmd("Open Bank", () => openBank());
+  if (ctx === "solar") return solarCommands().concat([bank]);
+  if (ctx === "galaxy") return galaxyCommands().concat([bank]);
   if (ctx === "quantum" || ctx === "particle") return [bank, accelDoorCommand()];
   if (ctx === "molecular") return [bank];
   if (ctx === "cellular") {
@@ -33394,6 +33554,7 @@ let macroEcoCard = false;
 function selectionCommands(ctx, sel) {
   const focus = (x, y) => cmd("Focus", () => focusCameraOn(x, y));
   switch (sel.kind) {
+    case "system": return systemCommands(sel);
     case "qpiece": return [focus(sel.ref.x, sel.ref.y)];
     case "particle": return [focus(sel.ref.x, sel.ref.y)];
     case "blackhole": {
@@ -36934,8 +37095,8 @@ function lightStepFrame() {
     }
   }
   if (view === "planetary") {
-    lightDeposit(W / 2, H / 2, 0.8, "#ffd9a0");
-    lightEmitterUpsert(W / 2, H / 2, 120, "#ffd9a0", 0.8, true);
+    lightDeposit(W / 2, H / 2, 0.8, hexLerp("#ffd9a0", starTintOf(viewedSystem()), 0.35));
+    lightEmitterUpsert(W / 2, H / 2, 120, hexLerp("#ffd9a0", starTintOf(viewedSystem()), 0.35), 0.8, true);
   }
   if (view === "macro" && typeof weather !== "undefined" && weather && weather.flashT > 0 && typeof weather.lastBoltX === "number") {
     // Lightning (v32): the flash deposits hard and the
@@ -43328,6 +43489,8 @@ function drawViewRaw() {
   else if (view === "cellular") drawCellular();
   else if (view === "macro") drawMacro();
   else if (view === "planetary") drawPlanetary();
+  else if (view === "solar") drawSolar();
+  else if (view === "galaxy") drawGalaxy();
   else if (view === "accelerator") drawAccelerator();
   else if (view === "workshop") drawWorkshop();
   else drawQuantum();
@@ -44333,7 +44496,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.59.0-others1",
+    version: "1.60.0-solar1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -44344,6 +44507,1088 @@ function __hwguiProbe() {
     narrow: consoleIsNarrow()
   };
 }
+
+/* =====================================================================
+   THE SOLAR VIEW (v61, 1.60.0-solar1): the top of the scale ladder.
+
+   PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
+   Neighbor systems are records in a per-save systems store; the home
+   system is the existing game, byte for byte: homeSystemRecord() is a
+   FACADE over the live planets/moons arrays and the live sol, never a
+   copy. Other systems' worlds are planet records generated by the
+   shipped formation machinery (makePlanetRecord, formationBand,
+   ensureOrbit, the deriveOrbitTerms formulas) and simulated on the
+   revolution cadence like unvisited stacks (the v33 discipline:
+   records drift toward their baselines, no scene arrays are built).
+
+   Generation is LAZY on purpose: the store materializes only when a
+   Solar door is opened (ensureSystems), so a game that never looks up
+   runs exactly the 1.59 game, and findWorld falls back to the store
+   only once it exists.
+
+   PART 2, THE GALAXY VIEW. Galaxy is a view state of Solar: the
+   zoom continuum's top band. The seeded arm field is pure decoration
+   drawn from hash01; the systems are the same records, and an
+   interstellar civilization reads as a territory of its banner color.
+
+   PART 3, STORY GATE AND FOG. In Story, Solar and Galaxy stay Dark
+   on the ladder, their condition named, until the starter system
+   holds at least 2 planets and at least 1 moon. Freeplay is open
+   from the start (NO WALLS). In Story, a system is LIT when it is the
+   home system, when a living non-wild civilization holds a world in
+   it, when it has been scouted or player-made, or when it stands
+   within SOLAR_RULES.fogRange of a controlled system. Beyond the lit
+   band a system is fog: silhouette and distance only, no contents,
+   through systemPublicInfo, the one door the cards and the canvas
+   read.
+
+   PART 4, GOD TOOLS. Create a system where the player points (the
+   System Seed brush), edit a star's class and output (its worlds'
+   climates answer through the shipped sol math: the formation band
+   and deriveOrbitTerms, nothing hand-set), destroy a star behind the
+   game's two-step armed confirm, the warning naming the harm in
+   worlds and living civilizations. In Story the same tools stand
+   behind the gate and the fog, never behind walls.
+
+   PART 5, INTERSTELLAR CIVILIZATIONS. Stage 6, Interstellar, gated
+   on a Stellar-class energy economy, a standing Dyson structure
+   (the sphere complete, or sworn shares of 25 or more in the
+   standing project, the v59 precedent), and a crossing drive (the
+   Antimatter keystone, or Generation Ships, a Factory kind that
+   crosses without antimatter at honest cost in time and endurance).
+   Colonies and trade cross as transit records and found or pay on
+   arrival through the shipped doors. Route distance reads system
+   distance at this range, so the entanglement coordination term
+   reads here too, through the shipped routeValue.
+
+   PART 6, STARLIGHT SPECTRA. A star's class tints its system's
+   light: the Regional day palette and the daylight deposit of the
+   light model read the spectrum, plant growth reads a spectrum
+   factor against each lineage's fitted class, and planet discs in
+   Planetary and Solar carry a day-night terminator whose lit half
+   follows the star's direction.
+   ===================================================================== */
+
+const STAR_CLASSES = {
+  blue:   { name: "Blue Giant", tint: "#8fb8ff", min: 80, max: 100 },
+  white:  { name: "White Star", tint: "#dfe9ff", min: 64, max: 86 },
+  yellow: { name: "Yellow Star", tint: "#ffe9a8", min: 44, max: 66 },
+  orange: { name: "Orange Star", tint: "#ffc182", min: 30, max: 50 },
+  red:    { name: "Red Dwarf", tint: "#ff9a76", min: 14, max: 34 }
+};
+const STAR_CLASS_ORDER = ["blue", "white", "yellow", "orange", "red"];
+const SOLAR_RULES = {
+  neighborCount: 6,      // seeded neighbors around the home system
+  fogRange: 2.4,         // galactic units from a controlled system that stay lit in Story
+  scoutRange: 3.2,       // the farthest a scout crosses from the nearest lit system
+  rangePerUnit: 260,     // route units per galactic unit: interstellar routes read long
+  dysonShare: 25,        // sworn shares that count as a standing Dyson structure
+  antimatterFactor: 1.5, // revolutions of transit per galactic unit
+  genShipFactor: 4,      // generation ships cross the same span far more slowly
+  tradeFactor: 2,
+  scoutFactor: 1,
+  solarRadius: 3.9,      // galactic units across the Solar view
+  galaxyRadius: 10.5     // galactic units across the Galaxy view
+};
+const SYSTEMS_KEY = "hwgame_systems_v1";
+const STAR_NAME_HEAD = ["Vey", "Kor", "Tal", "Mir", "Sel", "Ora", "Nym", "Ash", "Bel", "Dor", "Kel", "Ryn"];
+const STAR_NAME_TAIL = ["ra", "ith", "os", "ane", "ur", "is", "eth", "on", "ar", "el"];
+const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
+
+let solarSystems = [];          // neighbor system records; home is never stored
+let systemsReady = false;       // the store has materialized for this save
+let systemsSeq = 0;
+let viewedSystemId = "home";    // which system's orrery Planetary shows
+let interstellarTransits = [];  // {id, kind, civId, fromSystem, toSystem, fromWorld, toWorld, drive, revsLeft, totalRevs}
+let transitSeq = 0;
+let homeStarClass = "yellow";
+let homeStarNameStr = null;
+let starDestroyArm = null;      // {sysId, until}: the two-step armed confirm state
+let solarSpin = 0;
+
+function starNameFor(seedStr) {
+  const rng = drakeSeededRng("starname:" + seedStr);
+  return STAR_NAME_HEAD[Math.floor(rng() * STAR_NAME_HEAD.length)] +
+         STAR_NAME_TAIL[Math.floor(rng() * STAR_NAME_TAIL.length)];
+}
+function homeStarName() {
+  if (!homeStarNameStr) homeStarNameStr = starNameFor("home:" + soundSeed());
+  return homeStarNameStr;
+}
+/* The home system as a record-shaped facade over the live game:
+   rebuilt per call, holding no copies of anything. */
+function homeSystemRecord() {
+  return { id: "home", name: homeStarName() + " System", home: true,
+           star: { cls: homeStarClass, output: null }, gx: 0, gy: 0,
+           scouted: true, playerMade: false };
+}
+function systemById(id) {
+  if (id === "home") return homeSystemRecord();
+  return solarSystems.find(s => s.id === id) || null;
+}
+function allSystems() { return [homeSystemRecord()].concat(solarSystems); }
+function systemWorlds(sys) { return !sys ? [] : sys.home ? planets : sys.planets; }
+function systemMoons(sys) { return !sys ? [] : sys.home ? moons : sys.moons; }
+function starClassOf(sys) { return sys && sys.star ? (sys.star.cls || "yellow") : "yellow"; }
+function starDestroyed(sys) { return !!(sys && sys.star && sys.star.destroyed); }
+function starOutputOf(sys) {
+  if (!sys) return solValue;
+  if (sys.star && sys.star.destroyed) return 0;
+  if (sys.home) return solValue;
+  return sys.star && typeof sys.star.output === "number" ? sys.star.output : 55;
+}
+function starTintOf(sys) { return (STAR_CLASSES[starClassOf(sys)] || STAR_CLASSES.yellow).tint; }
+function spectrumIndexOf(sys) { const i = STAR_CLASS_ORDER.indexOf(starClassOf(sys)); return i < 0 ? 2 : i; }
+function systemDistance(a, b) { return Math.hypot((a.gx || 0) - (b.gx || 0), (a.gy || 0) - (b.gy || 0)); }
+/* Which system owns a world id, home included; null when unknown.
+   Independent of findWorld on purpose: route math must not recurse. */
+function systemOfWorld(worldId) {
+  if (!worldId) return null;
+  if (planets.some(p => p.id === worldId) || moons.some(m => m.id === worldId)) return "home";
+  if (systemsReady) {
+    for (const sys of solarSystems) {
+      if (sys.planets.some(p => p.id === worldId) || sys.moons.some(m => m.id === worldId)) return sys.id;
+    }
+  }
+  return null;
+}
+function findSystemWorld(worldId) {
+  if (!systemsReady) return null;
+  for (const sys of solarSystems) {
+    const p = sys.planets.find(w => w.id === worldId) || sys.moons.find(w => w.id === worldId);
+    if (p) return p;
+  }
+  return null;
+}
+/* The deriveOrbitTerms formulas read with a system's own star: the
+   band comes from formationBand(that star's output), and exposure,
+   heat, and ice follow exactly as the shipped derivation writes
+   them. For the home system this equals deriveOrbitTerms, because
+   starOutputOf(home) is solValue itself. */
+function systemExposure(sys, p) {
+  if (!p || !p.orbit) return 0;
+  const band = formationBand(starOutputOf(sys));
+  return clamp01((band.outer - p.orbit.a) / Math.max(1, band.outer - band.inner));
+}
+function deriveSystemOrbitTerms(sys, p) {
+  if (!p || !p.orbit) return 0;
+  const exp = systemExposure(sys, p);
+  p.heat = Math.round(clamp01(0.05 + 0.9 * exp) * 10000) / 10000;
+  p.ice = Math.round(clamp01((0.3 - exp) * 0.9) * 10000) / 10000;
+  return exp;
+}
+/* The record-only habitability estimate used at generation time:
+   habitability()'s own record terms (water, atmosphere, heat, ice),
+   without the life-scene, water-table, and magma terms, which read
+   live state a record world does not have yet. */
+function recordHabitability(p) {
+  let s = 0;
+  s += (p.water >= 0.15 && p.water <= 0.85) ? 0.30 : (p.water > 0.05 ? 0.12 : 0);
+  s += p.atmosphere >= 0.25 ? 0.25 * clamp01(0.4 + (p.atmosphere - 0.25) / 0.5) : 0.05;
+  s += p.heat <= 0.6 ? 0.20 : 0.05;
+  s += p.ice <= 0.6 ? 0.10 : 0.02;
+  return clamp01(s);
+}
+
+function persistSystems() {
+  try {
+    localStorage.setItem(SYSTEMS_KEY, JSON.stringify({
+      systems: solarSystems, seq: systemsSeq, transits: interstellarTransits,
+      transitSeq, homeStarClass, homeStarName: homeStarNameStr, viewedSystemId
+    }));
+  } catch (e) { /* storage unavailable: the store lives in memory */ }
+}
+function restoreSystems() {
+  let raw = null;
+  try { raw = localStorage.getItem(SYSTEMS_KEY); } catch (e) { raw = null; }
+  if (!raw) return false;
+  try {
+    const data = JSON.parse(raw);
+    if (!data || !Array.isArray(data.systems)) return false;
+    solarSystems = data.systems;
+    systemsSeq = data.seq || 0;
+    interstellarTransits = Array.isArray(data.transits) ? data.transits : [];
+    transitSeq = data.transitSeq || 0;
+    if (data.homeStarClass && STAR_CLASSES[data.homeStarClass]) homeStarClass = data.homeStarClass;
+    if (data.homeStarName) homeStarNameStr = data.homeStarName;
+    if (data.viewedSystemId && systemById(data.viewedSystemId)) viewedSystemId = data.viewedSystemId;
+    systemsReady = true;
+    return true;
+  } catch (e) { return false; }
+}
+/* One neighbor system, generated whole: its star, its worlds through
+   the shipped formation machinery, its moons, and its drift
+   baselines (the values its records ease back toward on the
+   revolution cadence, the unvisited-stack discipline). */
+function buildNeighborSystem(seedStr, gx, gy, playerMade) {
+  const rng = drakeSeededRng("solar:" + seedStr);
+  const name = starNameFor(seedStr);
+  const roll = rng();
+  const cls = roll < 0.08 ? "blue" : roll < 0.26 ? "white" : roll < 0.60 ? "yellow" : roll < 0.82 ? "orange" : "red";
+  const def = STAR_CLASSES[cls];
+  const output = Math.round(def.min + rng() * (def.max - def.min));
+  const sys = { id: "sys-" + seedStr.replace(/[^a-zA-Z0-9]+/g, "-").slice(0, 24) + "-" + Math.floor(hash01("sysid:" + seedStr) * 1e6),
+    name: name + " System", starName: name, seed: seedStr, playerMade: !!playerMade,
+    star: { cls, output }, gx: Math.round(gx * 100) / 100, gy: Math.round(gy * 100) / 100,
+    planets: [], moons: [], wildCivIds: [], scouted: !!playerMade };
+  const count = 1 + Math.floor(rng() * 5);
+  for (let j = 0; j < count; j++) {
+    const p = makePlanetRecord(sys.id + "-p" + (j + 1), name + " " + ROMAN[j], PLANET_PALETTE[Math.floor(hash01(sys.id + ":hue" + j) * PLANET_PALETTE.length)]);
+    p.seedCount = 1 + Math.floor(rng() * 6);
+    p.orbit = { a: 120 + j * 70 + Math.round(rng() * 40), angle: rng() * Math.PI * 2,
+                ecc: Math.round((0.03 + rng() * 0.12) * 1000) / 1000, peri: rng() * Math.PI * 2, total: 0 };
+    const exp = deriveSystemOrbitTerms(sys, p);
+    p.water = Math.round(clamp01(0.08 + rng() * 0.6 * (0.4 + exp)) * 1000) / 1000;
+    p.atmosphere = Math.round((0.1 + rng() * 0.7) * 1000) / 1000;
+    p.drift = { water: p.water, ice: p.ice, heat: p.heat };
+    sys.planets.push(p);
+    if (rng() < 0.4) {
+      const m = makePlanetRecord(sys.id + "-m" + (j + 1), name + " " + ROMAN[j] + " Moon", p.hue);
+      m.moonOf = p.id; m.seedCount = 1;
+      m.moonAngle = rng() * Math.PI * 2; m.moonDist = 34 + Math.round(rng() * 14);
+      m.water = Math.round(rng() * 0.3 * 1000) / 1000;
+      m.atmosphere = Math.round(rng() * 0.3 * 1000) / 1000;
+      m.heat = p.heat; m.ice = Math.round(clamp01(p.ice + 0.1) * 1000) / 1000;
+      m.drift = { water: m.water, ice: m.ice, heat: m.heat };
+      sys.moons.push(m);
+    }
+  }
+  return sys;
+}
+/* A wild dawn on a record world (the v60 pattern): the shipped
+   identity generator and civ constructor, marked wild, founded on
+   the system's best record-habitable world. */
+function seedWildCivForSystem(sys, rng) {
+  let best = null, bestHab = 0.34;
+  for (const p of sys.planets) { const h = recordHabitability(p); if (h > bestHab) { bestHab = h; best = p; } }
+  if (!best) return null;
+  if (rng() >= 0.45) return null;
+  const identity = generateCivIdentity(best.id, null, null);
+  if (!identity) return null;
+  const civ = freshCiv("civ-" + best.id, best.id, identity, null, 0);
+  civ.wild = true;
+  civ.pop = 1200;
+  civ.stage = 1 + Math.floor(rng() * 3);
+  civ.compliance = Math.round(55 + rng() * 30);
+  civs.push(civ);
+  sys.wildCivIds.push(civ.id);
+  return civ;
+}
+function generateSystems(seedStr) {
+  const seed = seedStr || soundSeed();
+  const rng = drakeSeededRng("solar-place:" + seed);
+  solarSystems = [];
+  for (let i = 0; i < SOLAR_RULES.neighborCount; i++) {
+    const dist = 1.3 + rng() * 2.1;
+    const ang = i * (Math.PI * 2 / SOLAR_RULES.neighborCount) + rng() * 0.7;
+    solarSystems.push(buildNeighborSystem(seed + ":n" + i, Math.cos(ang) * dist, Math.sin(ang) * dist * 0.8, false));
+  }
+  systemsReady = true; // findWorld must resolve record worlds before civs are founded on them
+  const wrng = drakeSeededRng("solar-wild:" + seed);
+  for (const sys of solarSystems) seedWildCivForSystem(sys, wrng);
+  persistSystems();
+  persistCivs();
+  return solarSystems;
+}
+function ensureSystems() {
+  if (systemsReady) return solarSystems;
+  if (restoreSystems()) return solarSystems;
+  return generateSystems();
+}
+function getSystems() { ensureSystems(); return allSystems(); }
+function resetSystemsForTest(seedStr) {
+  solarSystems = []; interstellarTransits = []; transitSeq = 0; systemsSeq = 0;
+  viewedSystemId = "home"; homeStarClass = "yellow"; homeStarNameStr = null;
+  starDestroyArm = null; systemsReady = false;
+  try { localStorage.removeItem(SYSTEMS_KEY); } catch (e) { /* no storage in the harness */ }
+  if (seedStr) generateSystems(seedStr);
+}
+
+/* ----- Story gate and fog ----- */
+function solarGateState() {
+  if (!storyMode) return { open: true, reason: "" };
+  const np = planets.length, nm = moons.length;
+  if (np >= 2 && nm >= 1) return { open: true, reason: "" };
+  const missing = [];
+  if (np < 2) missing.push((2 - np) + " more planet" + (2 - np === 1 ? "" : "s") + " in the starter system");
+  if (nm < 1) missing.push("a first moon");
+  return { open: false, reason: "The Solar view opens when the starter system holds at least 2 planets and at least 1 moon. Still needed: " + missing.join(" and ") + "." };
+}
+function controlledSystemIds() {
+  const out = new Set(["home"]);
+  if (!systemsReady) return out;
+  for (const sys of solarSystems) {
+    for (const w of sys.planets) {
+      const c = civForPlanet(w.id);
+      if (c && !c.wild) { out.add(sys.id); break; }
+    }
+  }
+  return out;
+}
+function systemLit(sys) {
+  if (!sys) return false;
+  if (!storyMode) return true;
+  if (sys.home || sys.scouted || sys.playerMade) return true;
+  const ctl = controlledSystemIds();
+  if (ctl.has(sys.id)) return true;
+  for (const id of ctl) { const c = systemById(id); if (c && systemDistance(c, sys) <= SOLAR_RULES.fogRange) return true; }
+  return false;
+}
+function systemCivs(sys) {
+  const ids = new Set(systemWorlds(sys).map(w => w.id));
+  return civs.filter(c => !c.extinct && ids.has(c.homePlanetId));
+}
+function systemHolders(sys) {
+  const ids = new Set(systemWorlds(sys).map(w => w.id).concat(systemMoons(sys).map(w => w.id)));
+  return civs.filter(c => !c.extinct && (ids.has(c.homePlanetId) || c.colonies.some(col => ids.has(col.planetId))));
+}
+/* The one door the cards and the canvas read: fog shows a silhouette
+   and a distance, never contents. */
+function systemPublicInfo(sys) {
+  if (!sys) return null;
+  const dist = systemDistance(homeSystemRecord(), sys);
+  if (!systemLit(sys)) {
+    return { lit: false, id: sys.id, name: "Uncharted System", starClass: null, starName: null,
+             output: null, worlds: null, moons: null, civs: null, distance: dist };
+  }
+  return { lit: true, id: sys.id, name: sys.name, starClass: starClassOf(sys),
+           starName: STAR_CLASSES[starClassOf(sys)].name, output: Math.round(starOutputOf(sys)),
+           worlds: systemWorlds(sys).length, moons: systemMoons(sys).length,
+           civs: systemCivs(sys).length, distance: dist, destroyed: starDestroyed(sys) };
+}
+function scoutSystem(sysId) {
+  ensureSystems();
+  const sys = systemById(sysId);
+  if (!sys || sys.home) return { ok: false, reason: "There is no such system to scout." };
+  if (systemLit(sys)) return { ok: false, reason: sys.name + " is already charted." };
+  let best = Infinity, from = null;
+  for (const s of allSystems()) if (systemLit(s)) { const d = systemDistance(s, sys); if (d < best) { best = d; from = s; } }
+  if (best > SOLAR_RULES.scoutRange) {
+    return { ok: false, reason: "Too far to scout: the nearest charted system stands " + best.toFixed(1) +
+      " spans away, and a scout crosses at most " + SOLAR_RULES.scoutRange + "." };
+  }
+  const revs = Math.max(1, Math.ceil(best * SOLAR_RULES.scoutFactor));
+  interstellarTransits.push({ id: "tr" + (++transitSeq), kind: "scout", civId: null,
+    fromSystem: from ? from.id : "home", toSystem: sysId, fromWorld: null, toWorld: null,
+    drive: "scout", revsLeft: revs, totalRevs: revs });
+  persistSystems();
+  return { ok: true, revs, from: from ? from.id : "home" };
+}
+
+/* ----- God tools ----- */
+function createSystemAt(gx, gy, seedStr) {
+  ensureSystems();
+  const seed = seedStr || ("player:" + (++systemsSeq) + ":" + soundSeed());
+  const sys = buildNeighborSystem(seed, gx, gy, true);
+  solarSystems.push(sys);
+  const rng = drakeSeededRng("solar-wild:" + seed);
+  seedWildCivForSystem(sys, rng);
+  life.systemsCreated++;
+  drakeEvent("A new star kindles in the dark: " + sys.name + ", placed by the Creator's hand.", false);
+  persistSystems(); persistCivs();
+  return sys;
+}
+function createSystemAtDefault() {
+  ensureSystems();
+  for (let ring = 0; ring < 6; ring++) {
+    const dist = 1.6 + ring * 0.9;
+    for (let k = 0; k < 8; k++) {
+      const ang = k * Math.PI / 4 + ring * 0.4;
+      const gx = Math.cos(ang) * dist, gy = Math.sin(ang) * dist * 0.8;
+      if (allSystems().every(s => Math.hypot(s.gx - gx, s.gy - gy) > 0.8)) return createSystemAt(gx, gy);
+    }
+  }
+  return createSystemAt(2.2, 1.4);
+}
+function editStar(sysId, patch) {
+  ensureSystems();
+  const sys = systemById(sysId);
+  if (!sys) return { ok: false, reason: "No such system." };
+  if (starDestroyed(sys)) return { ok: false, reason: "That star is gone. There is nothing left to edit." };
+  patch = patch || {};
+  if (patch.cls && !STAR_CLASSES[patch.cls]) return { ok: false, reason: "No such star class." };
+  if (patch.cls) {
+    if (sys.home) homeStarClass = patch.cls; else sys.star.cls = patch.cls;
+  }
+  if (patch.output != null) {
+    const out = Math.max(0, Math.min(100, Math.round(patch.output)));
+    if (sys.home) setSol(out); else sys.star.output = out;
+  }
+  // The worlds answer through the shipped sol math: the formation
+  // band and the orbit derivation, nothing hand-set.
+  for (const p of systemWorlds(sys)) {
+    if (sys.home) deriveOrbitTerms(p); else if (p.orbit) deriveSystemOrbitTerms(sys, p);
+    if (p.drift) p.drift = { water: p.water, ice: p.ice, heat: p.heat };
+  }
+  drakeEvent("The star of " + sys.name + " is remade: " + STAR_CLASSES[starClassOf(sys)].name +
+    " at output " + Math.round(starOutputOf(sys)) + ". Its worlds take new climates from the light.", false);
+  persistSystems(); persistPlanets();
+  return { ok: true };
+}
+/* The harm, named before any hand is raised: how many worlds go
+   dark, how many living civilizations stand under them. */
+function destroyStarHarm(sysId) {
+  ensureSystems();
+  const sys = systemById(sysId);
+  if (!sys) return null;
+  const worlds = systemWorlds(sys).length + systemMoons(sys).length;
+  const civsHere = systemHolders(sys).length;
+  return { worlds, civs: civsHere,
+    text: "Destroying the star of " + sys.name + " ends the light over " + worlds + (worlds === 1 ? " world" : " worlds") +
+      ". " + (civsHere ? civsHere + (civsHere === 1 ? " living civilization" : " living civilizations") +
+      " stand under it and will face the cold with no sun to answer." : "No living civilization stands under it.") };
+}
+function destroyStar(sysId) {
+  ensureSystems();
+  const sys = systemById(sysId);
+  if (!sys) return { ok: false, reason: "No such system." };
+  if (starDestroyed(sys)) return { ok: false, reason: "That star is already dark." };
+  const harm = destroyStarHarm(sysId);
+  sys.star.destroyed = true;
+  if (sys.home) {
+    setSol(0); // the shipped freeze answers: deep freeze, ice ages, halted growth
+  } else {
+    sys.star.output = 0;
+    for (const p of systemWorlds(sys).concat(systemMoons(sys))) {
+      const lock = Math.round(p.water * 0.75 * 1000) / 1000;
+      p.water = Math.round((p.water - lock) * 1000) / 1000;
+      p.ice = Math.round(clamp01(p.ice + lock) * 1000) / 1000;
+      p.heat = 0.02;
+      if (p.drift) p.drift = { water: p.water, ice: p.ice, heat: p.heat };
+    }
+  }
+  for (const c of systemHolders(sys)) {
+    drakeEvent(c.name + " looks up, and its sun is gone.", true);
+  }
+  drakeEvent("The star of " + sys.name + " is destroyed. " + harm.worlds + (harm.worlds === 1 ? " world goes" : " worlds go") + " cold and dark.", true);
+  life.starsDestroyed++;
+  starDestroyArm = null;
+  persistSystems(); persistPlanets();
+  return { ok: true, harm };
+}
+
+/* ----- Stage 6: Interstellar ----- */
+function civEnergyClass(civ) {
+  let gen = 0;
+  for (const pid of heldWorldIds(civ)) gen += planetEnergy(pid, civ).gen;
+  return { gen, label: energyClassLabel(gen) };
+}
+function crossingDriveOf(civ) {
+  if (hasKeystone(civ, "antimatter")) return { ok: true, via: "antimatter" };
+  const designs = civ.factory && Array.isArray(civ.factory.designs) ? civ.factory.designs : [];
+  if (designs.some(d => d.kind === "generation")) return { ok: true, via: "generation" };
+  if (interstellarTransits.some(t => t.civId === civ.id && t.drive === "generation")) return { ok: true, via: "generation" };
+  return { ok: false, via: null };
+}
+/* The three gates of the Interstellar stage, each named when unmet:
+   a Stellar-class energy economy, a standing Dyson structure, and a
+   crossing drive. */
+function interstellarGate(civ) {
+  const reasons = [];
+  if (!civ || civ.extinct) return { open: false, reasons: ["No living civilization."], drive: null };
+  if (!civ.drakeComplete) reasons.push("The Long Watch is not complete: a people crosses the dark only after it has endured at home.");
+  const ec = civEnergyClass(civ);
+  if (ec.label !== "Stellar") {
+    reasons.push("The energy economy is " + ec.label + ", not Stellar: generation across its worlds sums to " +
+      Math.round(ec.gen) + ", and the Stellar class begins at 150.");
+  }
+  const share = dyson.shares[civ.id] || 0;
+  if (!(dyson.complete || (dyson.active && share >= SOLAR_RULES.dysonShare))) {
+    reasons.push("No standing Dyson structure: the sphere complete, or sworn shares of " + SOLAR_RULES.dysonShare +
+      " or more in the standing project. This banner holds " + Math.round(share) + ".");
+  }
+  const drive = crossingDriveOf(civ);
+  if (!drive.ok) reasons.push("No crossing drive: neither the Antimatter keystone nor a Generation Ship stands ready.");
+  return { open: reasons.length === 0, reasons, drive: drive.via };
+}
+
+/* ----- Interstellar transits ----- */
+function transitRevsFor(drive, dist) {
+  const f = drive === "antimatter" ? SOLAR_RULES.antimatterFactor
+    : drive === "generation" ? SOLAR_RULES.genShipFactor
+    : drive === "trade" ? SOLAR_RULES.tradeFactor : SOLAR_RULES.scoutFactor;
+  return Math.max(1, Math.ceil(dist * f));
+}
+function dispatchInterstellarColony(civ, targetWorldId) {
+  ensureSystems();
+  if (!civ || civ.extinct) return { ok: false, reason: "No living civilization." };
+  const target = findWorld(targetWorldId);
+  if (!target) return { ok: false, reason: "No such world." };
+  const fromSystem = systemOfWorld(civ.homePlanetId), toSystem = systemOfWorld(targetWorldId);
+  if (!fromSystem || !toSystem) return { ok: false, reason: "One of these worlds stands outside every charted system." };
+  if (fromSystem === toSystem) return { ok: false, reason: target.name + " shares this system's star: colony ships already cross that dark." };
+  const gate = interstellarGate(civ);
+  if (!gate.open && civ.stage < 6) return { ok: false, reason: gate.reasons[0] };
+  const dist = systemDistance(systemById(fromSystem), systemById(toSystem));
+  const revs = transitRevsFor(gate.drive || "generation", dist);
+  const t = { id: "tr" + (++transitSeq), kind: "colony", civId: civ.id,
+    fromSystem, toSystem, fromWorld: civ.homePlanetId, toWorld: targetWorldId,
+    drive: gate.drive || "generation", revsLeft: revs, totalRevs: revs };
+  interstellarTransits.push(t);
+  life.interstellarTransits++;
+  drakeEvent(civ.name + " launches a " + (t.drive === "antimatter" ? "crossing fleet" : "generation ship") +
+    " toward " + target.name + ". The dark will hold it for " + revs + (revs === 1 ? " revolution." : " revolutions."), false);
+  persistSystems();
+  return { ok: true, transit: t, revs };
+}
+function dispatchInterstellarTrade(civ, targetWorldId) {
+  ensureSystems();
+  if (!civ || civ.extinct) return { ok: false, reason: "No living civilization." };
+  const target = findWorld(targetWorldId);
+  if (!target) return { ok: false, reason: "No such world." };
+  const owner = civForPlanet(targetWorldId);
+  if (!owner || owner === civ || owner.extinct) return { ok: false, reason: "No foreign banner holds " + target.name + "." };
+  const fromSystem = systemOfWorld(civ.homePlanetId), toSystem = systemOfWorld(targetWorldId);
+  if (!fromSystem || !toSystem || fromSystem === toSystem) return { ok: false, reason: "That route does not cross between stars." };
+  const dist = systemDistance(systemById(fromSystem), systemById(toSystem));
+  const revs = transitRevsFor("trade", dist);
+  const t = { id: "tr" + (++transitSeq), kind: "trade", civId: civ.id,
+    fromSystem, toSystem, fromWorld: civ.homePlanetId, toWorld: targetWorldId,
+    drive: "trade", revsLeft: revs, totalRevs: revs };
+  interstellarTransits.push(t);
+  life.interstellarTransits++;
+  persistSystems();
+  return { ok: true, transit: t, revs };
+}
+function arriveTransit(t) {
+  if (t.kind === "scout") {
+    const sys = systemById(t.toSystem);
+    if (sys && !sys.home) {
+      sys.scouted = true;
+      life.systemsScouted++;
+      drakeEvent("A scout crosses the dark and charts " + sys.name + ": " + STAR_CLASSES[starClassOf(sys)].name +
+        " at output " + Math.round(starOutputOf(sys)) + ", " + sys.planets.length + (sys.planets.length === 1 ? " world." : " worlds."), false);
+    }
+    persistSystems();
+    return;
+  }
+  const civ = civs.find(c => c.id === t.civId);
+  if (!civ || civ.extinct) return;
+  if (t.kind === "colony") {
+    const target = findWorld(t.toWorld);
+    if (!target) return;
+    const owner = civForPlanet(t.toWorld);
+    const tScene = sceneForPlanet(t.toWorld);
+    const foreignDawn = !!(tScene && tScene.sentience && tScene.sentience.dawned);
+    if ((owner && owner !== civ) || foreignDawn) {
+      // The shipped first-contact door decides what a landing means here.
+      resolveFirstContact(civ, t.toWorld, owner && owner !== civ ? owner : null, drakeRng());
+    } else {
+      // The shipped founding gate: the colony is founded here, on
+      // arrival, through the same door every colony uses.
+      foundColonyHere(civ, t.toWorld);
+      life.interstellarColonies++;
+      drakeEvent(civ.name + " raises its banner over " + target.name + ", a colony under another star.", false);
+    }
+    persistSystems(); persistCivs();
+    return;
+  }
+  if (t.kind === "trade") {
+    const owner = civForPlanet(t.toWorld);
+    if (!owner || owner === civ || owner.extinct) return;
+    if (typeof noteWildContact === "function" && (owner.wild || civ.wild)) noteWildContact(civ, owner);
+    let f = civ.foreign.find(x => x.civId === owner.id && x.planetId === t.toWorld);
+    if (!f) {
+      f = { civId: owner.id, planetId: t.toWorld, met: true, tension: 10 };
+      civ.foreign.push(f);
+      if (!owner.foreign.some(x => x.civId === civ.id)) {
+        owner.foreign.push({ civId: civ.id, planetId: civ.homePlanetId, met: true, tension: 10 });
+      }
+    }
+    // The haul pays through the shipped settlement check: the route
+    // is marked paid for the coming settlement, exactly as a ship's
+    // arrival marks it, and the goods move through the same door.
+    const key = "x:" + routeKey(civ.homePlanetId, t.toWorld) + ":" + owner.id;
+    civ.routePaid[key] = civ.settleCount + 1;
+    const ship = { civId: civ.id, fromId: civ.homePlanetId, toId: t.toWorld, routeKey: key, mission: "trade" };
+    if (typeof pandemicSpreadCheck === "function") pandemicSpreadCheck(ship);
+    if (typeof completeGoodsHaul === "function") completeGoodsHaul(ship, civ);
+    persistSystems(); persistCivs();
+  }
+}
+function stepInterstellarTransits() {
+  if (!interstellarTransits.length) return;
+  const done = [];
+  for (const t of interstellarTransits) { t.revsLeft--; if (t.revsLeft <= 0) done.push(t); }
+  if (!done.length) { persistSystems(); return; }
+  interstellarTransits = interstellarTransits.filter(t => !done.includes(t));
+  for (const t of done) arriveTransit(t);
+  persistSystems();
+}
+/* The Governor reaches for the dark on its own: a stage-6 banner
+   with no colony under another star sends one, when a habitable
+   unheld world stands in a neighboring system. */
+function governorInterstellar(civ) {
+  if (!systemsReady || !civ || civ.extinct || civ.stage < 6) return;
+  if (interstellarTransits.some(t => t.civId === civ.id && t.kind === "colony")) return;
+  const homeSys = systemOfWorld(civ.homePlanetId);
+  const held = new Set(heldWorldIds(civ));
+  for (const sys of solarSystems) {
+    if (sys.id === homeSys || starDestroyed(sys)) continue;
+    for (const p of sys.planets) {
+      if (held.has(p.id) || civForPlanet(p.id)) continue;
+      if (recordHabitability(p) >= 0.4) { dispatchInterstellarColony(civ, p.id); return; }
+    }
+  }
+}
+/* The revolution cadence for everything beyond the home star: fired
+   once per home revolution from onPlanetRevolution. Neighbor worlds
+   drift toward their baselines, neighbor wild civilizations settle
+   through the shipped settlement, a dead star's peoples decline
+   toward the shipped extinction door, transits advance, and stage-6
+   Governors reach outward. No scene arrays are built here. */
+function stepSolarRevolution() {
+  if (!systemsReady) { stepInterstellarTransits(); return; }
+  for (const sys of solarSystems) {
+    for (const p of sys.planets.concat(sys.moons)) {
+      if (!p.drift) continue;
+      for (const k of ["water", "ice", "heat"]) {
+        p[k] = Math.round((p[k] + (p.drift[k] - p[k]) * 0.25) * 1000) / 1000;
+      }
+    }
+  }
+  const deadHome = new Set();
+  for (const sys of solarSystems) if (starDestroyed(sys)) for (const w of sys.planets) deadHome.add(w.id);
+  for (const civ of civs.slice()) {
+    if (civ.extinct) continue;
+    const sysId = systemOfWorld(civ.homePlanetId);
+    if (sysId && sysId !== "home") {
+      settleCivRevolution(civ);
+      if (deadHome.has(civ.homePlanetId)) {
+        // A people whose star is gone declines in the cold, and the
+        // shipped extinction door takes it when nothing is left.
+        civ.pop = Math.floor(civ.pop * 0.7);
+        civ.compliance = Math.max(0, civ.compliance - 12);
+        if (civ.pop < 25) civExtinction(civ, "spiral");
+      }
+    }
+    if (!civ.extinct) governorInterstellar(civ);
+  }
+  stepInterstellarTransits();
+  persistSystems();
+}
+
+/* ----- Starlight spectra ----- */
+/* A lineage's fitted class: species evolved under this sky lean
+   toward its light, within a class or so either way. */
+function spectrumFitIndexFor(tree) {
+  const key = tree && (tree.speciesId || tree.kind) ? (tree.speciesId || tree.kind) : "tree";
+  return 1 + Math.floor(hash01("spectrum:" + key) * 3); // white, yellow, or orange: this sky's neighborhood
+}
+function spectrumFactorFor(planetId, fitIdx) {
+  const sysId = systemOfWorld(planetId);
+  const sys = sysId ? systemById(sysId) : homeSystemRecord();
+  const dist = Math.abs(spectrumIndexOf(sys) - fitIdx);
+  return Math.max(0.55, 1 - 0.10 * dist);
+}
+function spectrumGrowthFactor(tree) {
+  return spectrumFactorFor(currentMacroPlanetId, spectrumFitIndexFor(tree || {}));
+}
+function spectrumDayColor() {
+  const sysId = systemOfWorld(currentMacroPlanetId);
+  const sys = sysId ? systemById(sysId) : homeSystemRecord();
+  return hexLerp("#ffd9a0", starTintOf(sys), 0.35);
+}
+function spectrumTintForPlanet(planetId) {
+  const sysId = systemOfWorld(planetId);
+  const sys = sysId ? systemById(sysId) : null;
+  return sys ? starTintOf(sys) : null;
+}
+/* The terminator, as pure math: 1 on the star's side of the disc,
+   0 on the far limb, one half at the terminator line itself. */
+function terminatorLightAt(dx, dy, r, starAng) {
+  const proj = (dx * Math.cos(starAng) + dy * Math.sin(starAng)) / Math.max(1, r);
+  return clamp01(0.5 + proj * 0.9);
+}
+function drawTerminator(x, y, r, starAng) {
+  /* Two clipped half-disc passes, no gradient calls: the widest
+     dark half at one alpha, a narrower core at another, so the
+     boundary reads stepped-soft and every canvas the game has
+     ever run under can draw it. */
+  ctx.save();
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.29); ctx.clip();
+  ctx.fillStyle = "rgba(3,6,14,0.50)";
+  ctx.beginPath(); ctx.arc(x, y, r, starAng + Math.PI / 2, starAng + Math.PI * 1.5); ctx.fill();
+  ctx.fillStyle = "rgba(3,6,14,0.30)";
+  ctx.beginPath(); ctx.arc(x, y, r, starAng + Math.PI / 2 + 0.55, starAng + Math.PI * 1.5 - 0.55); ctx.fill();
+  ctx.restore();
+}
+
+/* ----- Per-system Planetary ----- */
+function viewedSystem() { return systemById(viewedSystemId) || homeSystemRecord(); }
+function planetaryWorlds() { const s = viewedSystem(); return s.home ? planets : s.planets; }
+function planetaryMoons() { const s = viewedSystem(); return s.home ? moons : s.moons; }
+function setViewedSystem(sysId) {
+  const sys = systemById(sysId);
+  if (!sys) return false;
+  viewedSystemId = sys.id;
+  const worlds = systemWorlds(sys);
+  if (worlds.length) selectedPlanetId = worlds[0].id;
+  persistSystems();
+  return true;
+}
+function enterSystemPlanetary(sysId) {
+  ensureSystems();
+  if (!setViewedSystem(sysId)) return false;
+  switchView("planetary");
+  return true;
+}
+function stepNeighborPlanetary(dt) {
+  const sys = viewedSystem();
+  if (!sys || sys.home) return;
+  for (const p of sys.planets) {
+    ensureOrbit(p, sys.planets.indexOf(p));
+    const n = Math.sqrt(ORBIT_RULES.GM / Math.pow(p.orbit.a, 3));
+    p.orbit.angle += n * dt;
+    p.orbit.total = (p.orbit.total || 0) + n * dt;
+  }
+  for (const m of sys.moons) m.moonAngle = (m.moonAngle || 0) + dt * 0.25;
+}
+
+/* ----- The Solar and Galaxy views ----- */
+function solarLayout(w, h) {
+  const unit = Math.min(w, h) / 2 / SOLAR_RULES.solarRadius;
+  const out = {};
+  for (const sys of allSystems()) {
+    out[sys.id] = { x: w / 2 + sys.gx * unit, y: h / 2 + sys.gy * unit,
+                    r: 10 + starOutputOf(sys) * 0.16, sys };
+  }
+  return out;
+}
+function galaxyLayout(w, h) {
+  const unit = Math.min(w, h) / 2 / SOLAR_RULES.galaxyRadius;
+  const out = {};
+  for (const sys of allSystems()) {
+    out[sys.id] = { x: w / 2 + sys.gx * unit, y: h / 2 + sys.gy * unit, r: 6 + starOutputOf(sys) * 0.07, sys };
+  }
+  return out;
+}
+function solarPickAt(p, galaxy) {
+  const layout = galaxy ? galaxyLayout(W, H) : solarLayout(W, H);
+  let best = null, bestD = 1e9;
+  for (const id of Object.keys(layout)) {
+    const L = layout[id], d = Math.hypot(p.x - L.x, p.y - L.y);
+    if (d < L.r + 14 && d < bestD) { best = L.sys; bestD = d; }
+  }
+  return best;
+}
+function solarGalacticAt(p, galaxy) {
+  const unit = Math.min(W, H) / 2 / (galaxy ? SOLAR_RULES.galaxyRadius : SOLAR_RULES.solarRadius);
+  return { gx: Math.round(((p.x - W / 2) / unit) * 100) / 100, gy: Math.round(((p.y - H / 2) / unit) * 100) / 100 };
+}
+function drawSystemMarker(sys, L, galaxy) {
+  const lit = systemLit(sys);
+  const holders = systemHolders(sys);
+  const dead = starDestroyed(sys);
+  ctx.save();
+  if (holders.length && galaxy) {
+    // At galactic zoom an interstellar civilization reads as a
+    // territory of its banner color.
+    const c = holders[0].bannerColor || "#7fd4ff";
+    const g = ctx.createRadialGradient(L.x, L.y, 2, L.x, L.y, L.r * 4.2);
+    g.addColorStop(0, c + "55"); g.addColorStop(1, c + "00");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(L.x, L.y, L.r * 4.2, 0, 6.29); ctx.fill();
+  }
+  if (!lit) {
+    ctx.strokeStyle = "rgba(160,175,200,0.5)"; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(L.x, L.y, L.r * 0.8, 0, 6.29); ctx.stroke();
+    ctx.fillStyle = "rgba(160,175,200,0.28)";
+    ctx.beginPath(); ctx.arc(L.x, L.y, 2.2, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "rgba(190,200,220,0.75)";
+    ctx.font = "600 10px system-ui, sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("Uncharted System", L.x, L.y + L.r + 14);
+    const d = systemDistance(homeSystemRecord(), sys);
+    ctx.fillStyle = "rgba(150,165,190,0.6)";
+    ctx.font = "9px system-ui, sans-serif";
+    ctx.fillText(d.toFixed(1) + " spans", L.x, L.y + L.r + 26);
+    ctx.restore();
+    return;
+  }
+  const tint = dead ? "#5a6678" : starTintOf(sys);
+  const glow = ctx.createRadialGradient(L.x, L.y, 1, L.x, L.y, L.r * 2.6);
+  glow.addColorStop(0, tint + (dead ? "22" : "66")); glow.addColorStop(1, tint + "00");
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(L.x, L.y, L.r * 2.6, 0, 6.29); ctx.fill();
+  ctx.fillStyle = tint;
+  ctx.beginPath(); ctx.arc(L.x, L.y, L.r, 0, 6.29); ctx.fill();
+  if (holders.length) {
+    ctx.strokeStyle = holders[0].bannerColor || "#7fd4ff"; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(L.x, L.y, L.r + 4, 0, 6.29); ctx.stroke();
+  }
+  ctx.fillStyle = "rgba(235,242,255,0.92)";
+  ctx.font = "600 11px system-ui, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText(sys.name, L.x, L.y + L.r + 15);
+  ctx.fillStyle = "rgba(170,190,220,0.75)";
+  ctx.font = "9.5px system-ui, sans-serif";
+  const worlds = systemWorlds(sys);
+  ctx.fillText(STAR_CLASSES[starClassOf(sys)].name + (dead ? " - destroyed" : " - output " + Math.round(starOutputOf(sys))) +
+    " - " + worlds.length + (worlds.length === 1 ? " world" : " worlds"), L.x, L.y + L.r + 27);
+  ctx.restore();
+}
+function drawSolarField(galaxy) {
+  ensureSystems();
+  paintBackground(galaxy ? "galaxy" : "solar");
+  beginCamera(galaxy ? "galaxy" : "solar");
+  const layout = galaxy ? galaxyLayout(W, H) : solarLayout(W, H);
+  if (galaxy) {
+    // The seeded arm field: pure decoration from the world seed,
+    // the same sky for the same save.
+    ctx.save();
+    for (let i = 0; i < 240; i++) {
+      const t = hash01("arm:" + i);
+      const arm = i % 3;
+      const rad = t * SOLAR_RULES.galaxyRadius * 0.96;
+      const ang = arm * 2.1 + t * 2.6 + (hash01("armj:" + i) - 0.5) * 0.5;
+      const x = W / 2 + Math.cos(ang) * rad * (Math.min(W, H) / 2 / SOLAR_RULES.galaxyRadius);
+      const y = H / 2 + Math.sin(ang) * rad * 0.8 * (Math.min(W, H) / 2 / SOLAR_RULES.galaxyRadius);
+      ctx.fillStyle = "rgba(150,175,220," + (0.10 + hash01("arms:" + i) * 0.25).toFixed(2) + ")";
+      ctx.fillRect(x, y, 1.6, 1.6);
+    }
+    ctx.restore();
+  }
+  // Transit motes: crossings in flight read as lights on the dark.
+  const home = layout.home;
+  for (const t of interstellarTransits) {
+    const a = layout[t.fromSystem], b = layout[t.toSystem];
+    if (!a || !b) continue;
+    const f = t.totalRevs ? 1 - t.revsLeft / t.totalRevs : 0;
+    const x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f;
+    ctx.fillStyle = t.kind === "colony" ? "#ffd98a" : t.kind === "trade" ? "#8affc1" : "#a8c8ff";
+    ctx.beginPath(); ctx.arc(x, y, 2.4, 0, 6.29); ctx.fill();
+  }
+  if (home && !galaxy) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(127,180,255,0.13)"; ctx.lineWidth = 1;
+    for (const sys of solarSystems) {
+      if (!systemLit(sys)) continue;
+      const L = layout[sys.id];
+      ctx.beginPath(); ctx.moveTo(home.x, home.y); ctx.lineTo(L.x, L.y); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  for (const sys of allSystems()) drawSystemMarker(sys, layout[sys.id], galaxy);
+  if (consoleSel && consoleSel.kind === "system" && consoleSel.ref) {
+    const L = layout[consoleSel.ref.id];
+    if (L) {
+      ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(L.x, L.y, L.r + 8, 0, 6.29); ctx.stroke();
+    }
+  }
+  endCamera();
+}
+function drawSolar() { drawSolarField(false); }
+function drawGalaxy() { drawSolarField(true); }
+function stepSolar(dt) { solarSpin += dt * 0.03; }
+/* A neighbor system's orrery: record worlds on their rings, drawn
+   through the same disc path as the home orrery. The live machinery
+   (seeds, ships, battles, the Dyson) is the home system's; a record
+   system's worlds turn on the revolution cadence instead. */
+function drawNeighborOrrery(sys) {
+  const worlds = sys.planets;
+  const layout = planetLayout(worlds, selectedPlanetId, W, H);
+  const band = formationBand(starOutputOf(sys));
+  const cx = W / 2, cy = H / 2, sc = orbitScale(W, H);
+  ctx.save();
+  ctx.strokeStyle = "rgba(120,160,220,0.16)"; ctx.lineWidth = 1;
+  for (const p of worlds) {
+    ctx.beginPath(); ctx.arc(cx, cy, p.orbit.a * sc, 0, 6.29); ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(140,220,160,0.20)";
+  ctx.beginPath(); ctx.arc(cx, cy, band.inner * sc, 0, 6.29); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, band.outer * sc, 0, 6.29); ctx.stroke();
+  const tint = starDestroyed(sys) ? "#5a6678" : starTintOf(sys);
+  const sr = 14 + starOutputOf(sys) * 0.22;
+  const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, sr * 3);
+  glow.addColorStop(0, tint + "88"); glow.addColorStop(1, tint + "00");
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(cx, cy, sr * 3, 0, 6.29); ctx.fill();
+  ctx.fillStyle = tint;
+  ctx.beginPath(); ctx.arc(cx, cy, sr, 0, 6.29); ctx.fill();
+  ctx.fillStyle = "rgba(235,242,255,0.9)";
+  ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText(sys.starName || sys.name, cx, cy + sr + 16);
+  for (const p of worlds) {
+    const pos = layout[p.id];
+    if (pos) drawPlanetDisc(p, pos, p.id === selectedPlanetId);
+  }
+  for (const m of sys.moons) {
+    const host = layout[m.moonOf];
+    if (!host) continue;
+    const mp = moonScreenPos(m, layout);
+    ctx.fillStyle = "#c8cfda";
+    ctx.beginPath(); ctx.arc(mp.x, mp.y, 4.5, 0, 6.29); ctx.fill();
+    if (m.id === selectedPlanetId) {
+      ctx.strokeStyle = "rgba(255,255,255,0.8)";
+      ctx.beginPath(); ctx.arc(mp.x, mp.y, 8, 0, 6.29); ctx.stroke();
+    }
+  }
+  ctx.fillStyle = "rgba(170,190,220,0.8)";
+  ctx.font = "10.5px system-ui, sans-serif"; ctx.textAlign = "left";
+  ctx.fillText(sys.name + ": a record system. Its worlds are simulated on the revolution cadence; open one to stand on its surface.", 14, 22);
+  ctx.restore();
+}
+
+/* ----- Console: the system card and its commands ----- */
+function systemCardHTML(sel) {
+  const sys = sel.ref;
+  const info = systemPublicInfo(sys);
+  if (!info || !info.lit) {
+    return cardShell({
+      glyph: "&#9673;", title: "Uncharted System", kind: "Star system - beyond the lit band",
+      desc: "Fog holds this system: a silhouette and a distance, nothing more. Scout it, settle nearer, or take a system beside it, and the lit edge moves.",
+      meters: "",
+      chips: [{ text: "Fog", tier: 0 }, { text: info ? info.distance.toFixed(1) + " spans out" : "", tier: 0 }],
+      verdict: "What burns here, and what lives under it, is not yet known.",
+      raw: statPair("Distance", info ? info.distance.toFixed(1) + " spans" : "?"),
+      extra: "<div class='ms'><button type='button' class='feat-btn' data-scout-system='" + sys.id + "'>Send a scout</button></div>"
+    });
+  }
+  const dead = starDestroyed(sys);
+  const clsOpts = STAR_CLASS_ORDER.map(c =>
+    "<option value='" + c + "'" + (c === starClassOf(sys) ? " selected" : "") + ">" + STAR_CLASSES[c].name + "</option>").join("");
+  const outOpts = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map(v =>
+    "<option value='" + v + "'" + (Math.round(starOutputOf(sys) / 10) * 10 === v ? " selected" : "") + ">" + v + "</option>").join("");
+  const harm = dead ? null : destroyStarHarm(sys.id);
+  const armed = starDestroyArm && starDestroyArm.sysId === sys.id && starDestroyArm.until > Date.now();
+  const holders = systemHolders(sys);
+  return cardShell({
+    glyph: "&#9733;", title: escHTML(sys.name), kind: "Star system - " + (sys.home ? "the home system" : sys.playerMade ? "placed by the Creator" : "a neighbor system"),
+    desc: dead ? "Its star is destroyed. The worlds below are cold records now, and anything that lived under that light faces the freeze."
+      : "A star and the worlds it holds. Enter the system to stand in its orrery; remake its star and every world's climate answers through the sol math.",
+    meters: cardMeter("Star output", starOutputOf(sys), 0, 100, Math.round(starOutputOf(sys))),
+    chips: [{ text: STAR_CLASSES[starClassOf(sys)].name, tier: spectrumIndexOf(sys) },
+            { text: info.worlds + (info.worlds === 1 ? " world" : " worlds"), tier: 1 },
+            { text: info.civs ? info.civs + (info.civs === 1 ? " civilization" : " civilizations") : "No civilization", tier: info.civs ? 2 : 0 }],
+    verdict: holders.length ? "Held in part by " + holders.map(c => c.name).join(", ") + "." : "No banner holds a world here.",
+    raw: statPair("Class", STAR_CLASSES[starClassOf(sys)].name) + statPair("Output", Math.round(starOutputOf(sys))) +
+      statPair("Worlds", info.worlds) + statPair("Moons", info.moons) + statPair("Distance", info.distance.toFixed(1) + " spans"),
+    extra: "<div class='ms'>Star class <select data-star-class='" + sys.id + "'>" + clsOpts + "</select> " +
+      "Output <select data-star-output='" + sys.id + "'>" + outOpts + "</select></div>" +
+      "<div class='ms'><button type='button' class='feat-btn' data-enter-system='" + sys.id + "'>Enter System</button></div>" +
+      (dead ? "" : "<div class='ms'><button type='button' class='feat-btn danger' data-destroy-star='" + sys.id + "'>" +
+        (armed ? "Confirm: end this star" : "Destroy Star") + "</button>" +
+        (armed ? "<div class='ms warn'>" + escHTML(harm.text) + "</div>" : "") + "</div>")
+  });
+}
+function solarLedgerHTML(ctxName) {
+  ensureSystems();
+  const lit = allSystems().filter(s => systemLit(s)).length;
+  const rows = allSystems().map(sys => {
+    const info = systemPublicInfo(sys);
+    return "<div class='ms'>" + escHTML(info.name) + (info.lit
+      ? " - " + info.starName + ", output " + info.output + ", " + info.worlds + (info.worlds === 1 ? " world" : " worlds") +
+        (info.civs ? ", " + info.civs + " civ" + (info.civs === 1 ? "" : "s") : "")
+      : " - fog, " + info.distance.toFixed(1) + " spans") + "</div>";
+  }).join("");
+  return "<div class='ms'><b>" + (ctxName === "galaxy" ? "The Galaxy" : "The Solar Reach") + "</b>: " +
+    lit + " of " + allSystems().length + " systems charted, " + interstellarTransits.length +
+    (interstellarTransits.length === 1 ? " crossing" : " crossings") + " in flight.</div>" + rows;
+}
+function solarCommands() {
+  const gate = solarGateState();
+  const out = [
+    cmd("Enter System", () => { const s = consoleSel && consoleSel.kind === "system" ? consoleSel.ref : homeSystemRecord(); enterSystemPlanetary(s.id); }, { sub: "Open the selected system's orrery", primary: true }),
+    cmd("Galaxy", () => switchView("galaxy"), { sub: "Zoom out to the whole sky" }),
+    gate.open
+      ? cmd("Create System", () => { const s = createSystemAtDefault(); consoleSelect("system", s); showToast(s.name + " kindles in the dark."); }, { sub: "Kindle a new star at an open berth" })
+      : cmd("Create System", null, { sub: "Kindle a new star", dark: gate.reason })
+  ];
+  return out;
+}
+function galaxyCommands() {
+  return [
+    cmd("Solar", () => switchView("solar"), { sub: "Return to the neighboring stars", primary: true }),
+    cmd("Enter System", () => { const s = consoleSel && consoleSel.kind === "system" ? consoleSel.ref : homeSystemRecord(); enterSystemPlanetary(s.id); }, { sub: "Open the selected system's orrery" })
+  ];
+}
+function systemCommands(sel) {
+  const sys = sel.ref;
+  const info = systemPublicInfo(sys);
+  const out = [cmd("Enter System", () => enterSystemPlanetary(sys.id), { primary: true, sub: "Stand in its orrery" })];
+  if (!info.lit) {
+    out.push(cmd("Scout", () => { const r = scoutSystem(sys.id); showToast(r.ok ? "A scout is away: " + r.revs + (r.revs === 1 ? " revolution" : " revolutions") + " to chart " + "this system." : r.reason); if (typeof renderConsole === "function") renderConsole(true); }, { sub: "Push the lit edge outward" }));
+    return out;
+  }
+  if (!starDestroyed(sys)) {
+    const armed = starDestroyArm && starDestroyArm.sysId === sys.id && starDestroyArm.until > Date.now();
+    out.push(cmd(armed ? "Confirm Destroy Star" : "Destroy Star", () => {
+      if (!(starDestroyArm && starDestroyArm.sysId === sys.id && starDestroyArm.until > Date.now())) {
+        starDestroyArm = { sysId: sys.id, until: Date.now() + 8000 };
+        showToast(destroyStarHarm(sys.id).text + " Press Destroy Star again to confirm.");
+      } else {
+        destroyStar(sys.id);
+        showToast("The star is gone.");
+      }
+      if (typeof renderConsole === "function") renderConsole(true);
+    }, { sub: armed ? "The harm is named on the card" : "Two-step: the warning names the harm first" }));
+  }
+  return out;
+}
+
+/* ----- Wiring: banks, console matrix, cards, delegated controls ----- */
+BANK.solar = [
+  { id: "navigate", name: "Navigate", cat: "Systems", glyph: "Nv", color: "#7fd4ff", kind: "tool", tool: "navigate" },
+  { id: "systemseed", name: "System Seed", cat: "Systems", glyph: "Sy", color: "#a8e063", kind: "tool", tool: "systemseed", desc: "Kindle a new star system where you press: a seeded star, its own worlds, perhaps a wild dawn." }
+];
+BANK_CATS.solar = ["All", "Systems"];
+brush.solar = "navigate";
+scenes.solar = null;
+BANK.galaxy = BANK.solar;
+BANK_CATS.galaxy = BANK_CATS.solar;
+brush.galaxy = "navigate";
+scenes.galaxy = null;
+CONSOLE_MATRIX.solar = { overview: "ledger", label: "Solar" };
+CONSOLE_MATRIX.galaxy = { overview: "ledger", label: "Galaxy" };
+STRIP_MATRIX.solar = { world: ["timescale"], extra: ["gravity", "electro", "temp", "sol", "brush"] };
+STRIP_MATRIX.galaxy = { world: ["timescale"], extra: ["gravity", "electro", "temp", "sol", "brush"] };
+SELECTION_CARDS.system = function (sel) { return systemCardHTML(sel); };
+if (typeof visRegister === "function") {
+  visRegister("planet:terminator", { name: "Terminator", draw: function (c2, x, y, s) {
+    c2.save(); c2.fillStyle = "#7fa8d8"; c2.beginPath(); c2.arc(x, y, s * 0.4, 0, 6.29); c2.fill();
+    c2.fillStyle = "rgba(3,6,14,0.62)"; c2.fillRect(x - s * 0.4, y - s * 0.4, s * 0.4, s * 0.8); c2.restore();
+  } });
+}
+document.addEventListener("click", (e) => {
+  const enter = e.target && e.target.closest ? e.target.closest("[data-enter-system]") : null;
+  if (enter) { enterSystemPlanetary(enter.getAttribute("data-enter-system")); return; }
+  const scout = e.target && e.target.closest ? e.target.closest("[data-scout-system]") : null;
+  if (scout) {
+    const r = scoutSystem(scout.getAttribute("data-scout-system"));
+    showToast(r.ok ? "A scout is away: " + r.revs + (r.revs === 1 ? " revolution" : " revolutions") + " to chart this system." : r.reason);
+    if (typeof renderConsole === "function") renderConsole(true);
+    return;
+  }
+  const dest = e.target && e.target.closest ? e.target.closest("[data-destroy-star]") : null;
+  if (dest) {
+    const sysId = dest.getAttribute("data-destroy-star");
+    if (!(starDestroyArm && starDestroyArm.sysId === sysId && starDestroyArm.until > Date.now())) {
+      starDestroyArm = { sysId, until: Date.now() + 8000 };
+      showToast(destroyStarHarm(sysId).text + " Press Destroy Star again to confirm.");
+    } else {
+      destroyStar(sysId);
+      showToast("The star is gone.");
+    }
+    if (typeof renderConsole === "function") renderConsole(true);
+  }
+});
+document.addEventListener("change", (e) => {
+  const cls = e.target && e.target.closest ? e.target.closest("[data-star-class]") : null;
+  if (cls) {
+    const r = editStar(cls.getAttribute("data-star-class"), { cls: cls.value });
+    showToast(r.ok ? "The star is remade, and its worlds take new light." : r.reason);
+    if (typeof renderConsole === "function") renderConsole(true);
+    return;
+  }
+  const out = e.target && e.target.closest ? e.target.closest("[data-star-output]") : null;
+  if (out) {
+    const r = editStar(out.getAttribute("data-star-output"), { output: Number(out.value) });
+    showToast(r.ok ? "The star burns at its new output, and its worlds answer." : r.reason);
+    if (typeof renderConsole === "function") renderConsole(true);
+  }
+});
+restoreSystems();
+
 if (typeof window !== "undefined") window.__hwguiProbe = __hwguiProbe;
 wireGui();
 if (typeof module !== "undefined" && module.exports) {
@@ -46393,4 +47638,55 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.stepWildRise = stepWildRise;
   module.exports.noteWildContact = noteWildContact;
   module.exports.getSol = getSol;
+  module.exports.STAR_CLASSES = STAR_CLASSES;
+  module.exports.STAR_CLASS_ORDER = STAR_CLASS_ORDER;
+  module.exports.SOLAR_RULES = SOLAR_RULES;
+  module.exports.homeSystemRecord = homeSystemRecord;
+  module.exports.systemById = systemById;
+  module.exports.allSystems = allSystems;
+  module.exports.getSystems = getSystems;
+  module.exports.ensureSystems = ensureSystems;
+  module.exports.systemWorlds = systemWorlds;
+  module.exports.systemMoons = systemMoons;
+  module.exports.systemOfWorld = systemOfWorld;
+  module.exports.starClassOf = starClassOf;
+  module.exports.starOutputOf = starOutputOf;
+  module.exports.starDestroyed = starDestroyed;
+  module.exports.systemDistance = systemDistance;
+  module.exports.systemExposure = systemExposure;
+  module.exports.deriveSystemOrbitTerms = deriveSystemOrbitTerms;
+  module.exports.recordHabitability = recordHabitability;
+  module.exports.solarGateState = solarGateState;
+  module.exports.systemLit = systemLit;
+  module.exports.systemPublicInfo = systemPublicInfo;
+  module.exports.controlledSystemIds = controlledSystemIds;
+  module.exports.scoutSystem = scoutSystem;
+  module.exports.createSystemAt = createSystemAt;
+  module.exports.createSystemAtDefault = createSystemAtDefault;
+  module.exports.editStar = editStar;
+  module.exports.destroyStar = destroyStar;
+  module.exports.destroyStarHarm = destroyStarHarm;
+  module.exports.civEnergyClass = civEnergyClass;
+  module.exports.crossingDriveOf = crossingDriveOf;
+  module.exports.interstellarGate = interstellarGate;
+  module.exports.transitRevsFor = transitRevsFor;
+  module.exports.dispatchInterstellarColony = dispatchInterstellarColony;
+  module.exports.dispatchInterstellarTrade = dispatchInterstellarTrade;
+  module.exports.getInterstellarTransits = function () { return interstellarTransits; };
+  module.exports.stepSolarRevolution = stepSolarRevolution;
+  module.exports.spectrumFitIndexFor = spectrumFitIndexFor;
+  module.exports.spectrumFactorFor = spectrumFactorFor;
+  module.exports.spectrumGrowthFactor = spectrumGrowthFactor;
+  module.exports.spectrumDayColor = spectrumDayColor;
+  module.exports.terminatorLightAt = terminatorLightAt;
+  module.exports.viewedSystem = viewedSystem;
+  module.exports.planetaryWorlds = planetaryWorlds;
+  module.exports.planetaryMoons = planetaryMoons;
+  module.exports.setViewedSystem = setViewedSystem;
+  module.exports.enterSystemPlanetary = enterSystemPlanetary;
+  module.exports.solarLayout = solarLayout;
+  module.exports.galaxyLayout = galaxyLayout;
+  module.exports.solarPickAt = solarPickAt;
+  module.exports.systemCardHTML = systemCardHTML;
+  module.exports.resetSystemsForTest = resetSystemsForTest;
 }
