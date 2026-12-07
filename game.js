@@ -2005,6 +2005,12 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              spiritPhenomenaSituational: 0, spiritSchisms: 0, spiritProphets: 0,
              spiritProphetEmbraced: 0, spiritProphetExiled: 0, spiritProphetExecuted: 0,
              spiritCleansings: 0, spiritConsecrations: 0,
+             // Conscious Chatter (v71): bubbles witnessed,
+             // entries heard across the instance's whole
+             // life, mantras quoted in the feed, and the
+             // filter families the player has ever driven.
+             chatterBubbles: 0, chatterHeard: 0, chatterMantras: 0,
+             chatterFiltersUsed: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -7821,6 +7827,11 @@ function foundCivilization(planetId) {
   // new civilization is the world's second story, not its echo.
   if (planet && planet.ruined) { planet.ruined = false; persistPlanets(); }
   civs.push(civ);
+  // Conscious Chatter (v71): the first civilization in
+  // the instance opens the world's thoughts to the
+  // player's ear. Later foundings pass the same door
+  // and find it already open.
+  if (typeof noteChatterCivAppeared === "function") noteChatterCivAppeared(civ);
   // A founding derives its spirit (v70): the eight ratios,
   // the Purpose they name, and the motto in the people's
   // voice, seeded from the species, its Being Type, and
@@ -19782,8 +19793,15 @@ function loop(t) {
     // The condition field (v28) breathes on its own fixed cadence
     // after the view's own step, in every view that carries one.
     stepActiveField(Math.min(rawDt, 2));
+    // Conscious Chatter (v71): the world's thoughts gather
+    // on their own cadence in every view, once the first
+    // civilization has opened the ear.
+    if (typeof stepChatter === "function") stepChatter(Math.min(rawDt, 2));
   }
   drawViewNow();
+  // Thought bubbles (v71) ride over the drawn world in
+  // screen space, under the brush ring.
+  if (typeof drawChatterBubbles === "function") drawChatterBubbles();
   if (view !== "accelerator" && view !== "workshop") drawBrushRing();   // the cursor's footprint rides on top of every view (v16)
   texFrameEnd();
   if ((frame++ & 7) === 0) {
@@ -22046,7 +22064,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.69.0-spirit1",
+    version: "1.70.0-chatter1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23445,6 +23463,10 @@ function rawServerCounters() {
     spiritProphetExecuted: life.spiritProphetExecuted,
     spiritCleansings: life.spiritCleansings,
     spiritConsecrations: life.spiritConsecrations,
+    // Conscious Chatter (v71, additive; the server
+    // catalog entries ride the Consolidation push).
+    chatterBubbles: life.chatterBubbles, chatterHeard: life.chatterHeard,
+    chatterMantras: life.chatterMantras, chatterFiltersUsed: life.chatterFiltersUsed,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -44383,7 +44405,8 @@ const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:b
   "ruled:order", "ruled:toggle",
   "presence:stage", "presence:region", "presence:attention", "tips:show",
   "spirit:purpose", "spirit:rite", "spirit:phenomenon", "spirit:schism",
-  "spirit:prophet", "spirit:cleanse", "spirit:haunted"];
+  "spirit:prophet", "spirit:cleanse", "spirit:haunted",
+  "chatter:bubble", "chatter:feed"];
 const SOUND_REGISTRY = {};
 (function buildSoundRegistry() {
   const R = (recipe) => ({ recipe }), S = (song) => ({ song }), SIL = (reason) => ({ silent: reason });
@@ -44515,7 +44538,11 @@ const SOUND_REGISTRY = {};
     "spirit:purpose": S("founding"), "spirit:rite": R("milestone"),
     "spirit:phenomenon": R("anomaly-pass"), "spirit:schism": R("rogue"),
     "spirit:prophet": R("wild-dawn"), "spirit:cleanse": R("proposal"),
-    "spirit:haunted": R("extinction")
+    "spirit:haunted": R("extinction"),
+    // Conscious Chatter (v71): a thought surfaces on the
+    // proposal's open hand, soft as speech overheard; the
+    // feed's first opening rings the milestone bell once.
+    "chatter:bubble": R("proposal"), "chatter:feed": R("milestone")
   };
   for (const k of SOUND_EXTRA_TYPES) SOUND_REGISTRY[k] = extra[k];
   for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "menu"]) SOUND_REGISTRY["bed:" + v] = { bed: v };
@@ -46121,7 +46148,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.69.0-spirit1",
+    version: "1.70.0-chatter1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -46134,7 +46161,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.69.0-spirit1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.70.0-chatter1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -50302,7 +50329,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.69.0-spirit1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.70.0-chatter1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -51377,7 +51404,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.69.0-spirit1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.70.0-chatter1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -52830,7 +52857,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.69.0-spirit1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.70.0-chatter1) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -57028,7 +57055,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.reproduce = reproduce;
 }
 
-/* ================= PLANETARY PRESENCE (v69, 1.69.0-spirit1) =================
+/* ================= PLANETARY PRESENCE (v69, 1.70.0-chatter1) =================
    The orrery learns to be a place. Three systems, one build.
 
    THE PLANET STAGE is the missing middle of the zoom ladder:
@@ -57938,7 +57965,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.resetPresenceForTest = resetPresenceForTest;
 }
 
-/* ================= SPIRITUAL ASCENSION (v70, 1.69.0-spirit1) =================
+/* ================= SPIRITUAL ASCENSION (v70, 1.70.0-chatter1) =================
    A species' perceived purpose defines its civilization.
    When a sentient species forms its first civilization,
    the civ gains a spirit: eight ratios leaned between
@@ -59259,3 +59286,817 @@ if (typeof module !== "undefined" && module.exports) module.exports.startCleansi
 if (typeof module !== "undefined" && module.exports) module.exports.spiritConsecrateFit = spiritConsecrateFit;
 if (typeof module !== "undefined" && module.exports) module.exports.consecrateHauntedWorld = consecrateHauntedWorld;
 if (typeof module !== "undefined" && module.exports) module.exports.spiritCivHTML = spiritCivHTML;
+
+/* ================= CONSCIOUS CHATTER (v71, 1.70.0-chatter1) =================
+   Hayden's design: the player can hear thoughts. A creature,
+   a ship, or a held planet surfaces a speech bubble of one
+   or two sentences, generated from the speaker's REAL live
+   state: the creature's behavior and drives, the ship's
+   route and orders, the planet's civ and everything its
+   records hold (wars current, past, and intended; the
+   diplomacy it remembers; its Purpose, motto, and mantras;
+   its trade, its tech, its places). Every bubble also lands
+   in the Conscious Chat widget, a feed on the LEFT hand of
+   the glass that exists only after the first civilization
+   appears in the instance. A line may editorialize; it may
+   never invent a fact, a name, or a number its source
+   record does not carry. */
+const CHATTER_KEY = "hwgame_chatter_v1";
+const CHATTER_RULES = {
+  historyCap: 300,     // feed entries kept; the oldest evicted
+  bubbleCap: 5,        // bubbles standing in a view at once
+  bubbleLife: 7,       // seconds a bubble stands before fading
+  tickSeconds: 2.5,    // the generation cadence
+  speakChance: 0.8,    // a tick's chance of a thought surfacing
+  entityCooldown: 45,  // seconds before one creature or ship speaks again
+  civCooldown: 18      // seconds before one banner speaks again
+};
+const CHATTER_TYPES = [
+  { id: "war", name: "War" }, { id: "diplomacy", name: "Diplomacy" },
+  { id: "spirit", name: "Spirit" }, { id: "trade", name: "Trade" },
+  { id: "tech", name: "Tech" }, { id: "places", name: "Places" },
+  { id: "life", name: "Life" }
+];
+const CHATTER_FILTER_FAMILIES = ["system", "planet", "type", "scope", "sort"];
+let chatterStore = null;
+function freshChatterStore() {
+  return { unlocked: false, seq: 0, entries: [],
+    filters: { system: "all", planet: "all", type: "all", scope: "all", sort: "recent" },
+    usedFilters: [] };
+}
+function ensureChatter() {
+  if (chatterStore) return chatterStore;
+  chatterStore = freshChatterStore();
+  try {
+    const raw = localStorage.getItem(CHATTER_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && typeof p === "object") {
+        const f = freshChatterStore();
+        for (const k of Object.keys(f)) if (p[k] !== undefined) f[k] = p[k];
+        chatterStore = f;
+      }
+    }
+  } catch (e) {}
+  return chatterStore;
+}
+function persistChatter() {
+  if (!chatterStore) return;
+  try { localStorage.setItem(CHATTER_KEY, JSON.stringify(chatterStore)); } catch (e) {}
+}
+function resetChatterForTest() {
+  chatterStore = freshChatterStore();
+  chatterBubbleList.length = 0;
+  chatterCoolMap.clear();
+  chatterClock = 0; chatterTickN = 0;
+  chatterDomBuilt = false; chatterEl = null; chatterOptionSig = "";
+  persistChatter();
+}
+function chatterStoreOf() { return ensureChatter(); }
+function chatterUnlocked() { return ensureChatter().unlocked; }
+/* Where a speaker stands, in the feed's own words: the
+   system a world rides in, the world, and its region. */
+function chatterSystemOf(planetId) {
+  let sid = "home";
+  try { sid = (typeof systemOfWorld === "function" && systemOfWorld(planetId)) || "home"; } catch (e) {}
+  let name = "the home system";
+  try {
+    const s = (typeof systemById === "function" && systemById(sid)) ||
+      (typeof homeSystemRecord === "function" ? homeSystemRecord() : null);
+    if (s && s.name) name = s.name;
+  } catch (e) {}
+  return { id: sid, name };
+}
+function chatterPlace(planetId, regionIdx) {
+  const sys = chatterSystemOf(planetId);
+  return { planetId, planetName: worldName(planetId), regionIdx: regionIdx | 0,
+    regionName: regionNameOf(planetId, regionIdx | 0), systemId: sys.id, systemName: sys.name };
+}
+/* The one door into the feed. An entry is a speaker, a
+   place, a type, and the thought itself; the lifetime
+   counters ride the same pass (the tandem rule). */
+function chatterAddEntry(spec) {
+  const S = ensureChatter();
+  if (!S.unlocked || !spec || !spec.text) return null;
+  const place = chatterPlace(spec.planetId, spec.regionIdx || 0);
+  let rev = 0;
+  try { rev = currentRev(spec.planetId) || 0; } catch (e) {}
+  const entry = { id: "ch" + (++S.seq), seq: S.seq, rev,
+    kind: spec.kind || "creature", name: spec.name || "An unnamed voice",
+    civId: spec.civId || null, sentient: !!spec.sentient,
+    planetId: place.planetId, planetName: place.planetName,
+    regionIdx: place.regionIdx, regionName: place.regionName,
+    systemId: place.systemId, systemName: place.systemName,
+    type: spec.type || "life", text: spec.text, mantra: !!spec.mantra };
+  S.entries.push(entry);
+  while (S.entries.length > CHATTER_RULES.historyCap) S.entries.shift();
+  life.chatterHeard++;
+  if (entry.mantra) life.chatterMantras++;
+  persistChatter();
+  renderChatterFeed();
+  return entry;
+}
+/* ----- Filters and sort: the store is the truth, the
+   widget only reads it. ----- */
+function chatterFiltersOf() { return ensureChatter().filters; }
+function setChatterFilter(family, value) {
+  if (!CHATTER_FILTER_FAMILIES.includes(family)) return false;
+  const S = ensureChatter();
+  S.filters[family] = value;
+  if (!S.usedFilters.includes(family)) {
+    S.usedFilters.push(family);
+    life.chatterFiltersUsed = S.usedFilters.length;
+  }
+  persistChatter();
+  renderChatterWidget();
+  return true;
+}
+function chatterFilteredEntries() {
+  const S = ensureChatter();
+  const f = S.filters;
+  const out = S.entries.filter(e =>
+    (f.system === "all" || e.systemId === f.system) &&
+    (f.planet === "all" || e.planetId === f.planet) &&
+    (f.type === "all" || e.type === f.type) &&
+    (f.scope !== "sentient" || e.sentient));
+  if (f.sort === "recent") out.reverse();
+  return out;
+}
+
+/* ----- The composers. Each takes a live record and
+   returns { text, ... } or null when the record has
+   nothing true to say. Branch order is fixed, so a
+   staged record's line is the line its facts earn. ----- */
+function chatterSpeciesName(c) {
+  if (!c) return "Creature";
+  if (c.speciesName) return c.speciesName;
+  try {
+    const sid = c.genome && c.genome.gen && c.genome.gen.speciesId;
+    if (sid && typeof speciesNameFor === "function") return speciesNameFor(sid, false);
+  } catch (e) {}
+  return "Creature";
+}
+/* LIFE: a creature thinks off its behavior state and its
+   drives. The non-sentient think in instinct and
+   sensation; the sentient in full sentences. */
+function chatterLifeLine(c) {
+  if (!c) return null;
+  const sent = c.kind === "sentient";
+  const tgt = c.target && (c.target.speciesName || c.target.kind) ? chatterSpeciesName(c.target) : null;
+  if ((c.sickT || 0) > 0)
+    return { text: sent ? "There is a sickness in me, and the world smells wrong through it. I keep moving; stopping feels worse."
+                        : "Sick. The water tastes wrong. The ground tilts." };
+  switch (c.state) {
+    case "panic":
+      return { text: sent ? "The sky itself is dangerous right now. Shelter first; every other thought can wait."
+                          : "Danger from the sky. Down. Hide. Now." };
+    case "seekbreath":
+      return { text: sent ? "Air. I need air before anything else in this world matters."
+                          : "Air. Need air. Up." };
+    case "flee":
+      return { text: sent ? (tgt ? "The " + tgt + " is hunting, and I am what it is hunting. Run, and do not look back."
+                                  : "Something is hunting me. Run, and do not look back.")
+                          : (tgt ? tgt + ". Teeth. Run." : "Teeth behind me. Run.") };
+    case "attack":
+      return { text: sent ? (tgt ? "The hunt is on: the " + tgt + " is in my reach, and I do not mean to lose it."
+                                  : "The hunt is on, and my blood is up for it.")
+                          : (tgt ? "Prey. Close. The " + tgt + ". Mine." : "Prey. Close. Mine.") };
+    case "seekfood": {
+      const starving = (c.food || 0) < 20;
+      return { text: sent ? (starving ? "I am starving, honestly starving. Food first; pride can eat later."
+                                      : "My belly is making the decisions now. Food, then the rest of the day.")
+                          : (starving ? "Empty. Empty. Find food or fall." : "Hungry. Food is that way.") };
+    }
+    case "seekwater":
+      return { text: sent ? "Thirst is a loud counsellor. Water first, and the day can begin after."
+                          : "Dry mouth. Water. That way." };
+    case "seekmate":
+      return { text: sent ? "The season turns in me. Somewhere out there is the other half of next year."
+                          : "The season pulls. Find the other. Continue." };
+    case "seeksoil":
+      return { text: sent ? "Rest, or shelter, in the soft ground. Even the tireless are allowed this."
+                          : "Soft ground. Dig in. Rest." };
+    case "burrow":
+      return { text: sent ? "Down here it is dark and mine, and the world's noise is somebody else's problem."
+                          : "Dark. Safe. Mine." };
+  }
+  if (c.carrying === "seed")
+    return { text: sent ? "This seed rides with me. Where I drop it, something of me continues."
+                        : "Carrying the seed. It goes where I go." };
+  if (c.carrying === "log")
+    return { text: sent ? "A log, hauled home the slow way. Shelter is built out of exactly this patience."
+                        : "Heavy. Home. Slow." };
+  // Wander: the environment itself, read off the world's
+  // own climate at the creature's ground.
+  let zone = null, temp = null;
+  try { const cl = CLIMATES[climateAt(c.x)]; if (cl) zone = cl.name; } catch (e) {}
+  try { temp = localTempAt(c.x); } catch (e) {}
+  if (zone && typeof temp === "number")
+    return { text: sent ? "The " + zone + " lies quiet around me, and the air stands at " + Math.round(temp) + " degrees. A creature could do worse than this ground."
+                        : zone + ". Air at " + Math.round(temp) + ". Good ground." };
+  if (zone)
+    return { text: sent ? "The " + zone + " lies quiet around me. For now, wanting nothing is enough."
+                        : zone + ". Quiet. Enough." };
+  return { text: sent ? "The world is wide, and I am in no hurry to finish it."
+                      : "Wide world. Slow feet." };
+}
+/* SHIPS think about their route, their orders, and the
+   state of their hull, in their banner's service. */
+function chatterShipLine(s) {
+  if (!s) return null;
+  const civ = civs.find(x => x.id === s.civId) || null;
+  const kindName = (typeof SHIP_KINDS !== "undefined" && SHIP_KINDS[s.cls] && SHIP_KINDS[s.cls].name) || s.factoryKind || s.cls || "ship";
+  const name = (civ ? civ.name + " " : "") + kindName;
+  const from = worldName(s.fromId), to = worldName(s.toId);
+  const worn = (s.durability || 0) > 0 && (s.durabilityNow || 0) < s.durability * 0.5;
+  let text = null;
+  switch (s.mission) {
+    case "trade":
+      text = "Hauling the run between " + from + " and " + to + ". The holds ride low, the route rides familiar, and " +
+        (civ ? civ.name : "the banner") + " counts on both."; break;
+    case "conquest":
+      text = "War orders: " + to + " is the destination, and there is no cargo but consequence. " +
+        (civ ? civ.name : "We") + " sent us, and we are going."; break;
+    case "colony":
+      text = "Settlers sleep below my decks, bound for " + to + ". A world is about to gain a voice, and it is mine they will hear first."; break;
+    case "scout":
+      text = "Charting the dark between " + from + " and " + to + ". What I find, the maps will say I always knew."; break;
+    case "patrol": {
+      const post = worldName(s.planetId || s.fromId);
+      text = "Patrol over " + post + ". Quiet skies are a kind of victory nobody writes songs about."; break;
+    }
+    default:
+      text = "Under way from " + from + " to " + to + ", on " + (civ ? civ.name + "'s" : "standing") + " orders.";
+  }
+  if (worn) text += " My hull is worn thin from the fighting; the yards will have words for me.";
+  return { text, name, civId: civ ? civ.id : null };
+}
+
+/* WAR: current wars from live fronts, past wars from the
+   banner's own ledger of wins, losses, and buried, and
+   future wars from the Governors' real targeting state,
+   spoken as rumor and never as fact. */
+function chatterWarLine(civ) {
+  if (!civ || civ.extinct) return null;
+  const out = ships.filter(s => s.civId === civ.id && s.mission === "conquest");
+  if (out.length)
+    return { text: "Our warships are flying at " + worldName(out[0].toId) + " even now. Whatever the songs say later, this part is true." };
+  const inbound = ships.filter(s => s.mission === "conquest" && s.civId !== civ.id &&
+    (s.toId === civ.homePlanetId || (civ.colonies || []).some(c => c.planetId === s.toId)));
+  if (inbound.length) {
+    const foe = civs.find(c => c.id === inbound[0].civId);
+    return { text: (foe ? foe.name : "An enemy") + "'s warships are coming for " + worldName(inbound[0].toId) +
+      ". We can see their drives burning, and the whole world is watching the sky." };
+  }
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  for (const o of civs) {
+    if (!o || o.extinct || o === civ) continue;
+    const bl = (o.crisis && Array.isArray(o.crisis.blockades)) ? o.crisis.blockades : [];
+    if (bl.some(b => b.partnerId === civ.id))
+      return { text: o.name + "'s pickets hold our routes closed, and a blockade is a war that does not have to shout." };
+  }
+  const mine = (civ.crisis && Array.isArray(civ.crisis.blockades)) ? civ.crisis.blockades : [];
+  if (mine.length) {
+    const partner = civs.find(c => c.id === mine[0].partnerId);
+    if (partner)
+      return { text: "Our pickets hold " + partner.name + "'s routes closed. Their shelves are learning our name by absence." };
+  }
+  // The future, from the council's real targeting read:
+  // rumor's grammar, always.
+  const cands = [];
+  for (const o of civs) {
+    if (!o || o.extinct || o === civ) continue;
+    cands.push(o.homePlanetId);
+    for (const col of (o.colonies || [])) cands.push(col.planetId);
+  }
+  if (cands.length && typeof diploChooseTarget === "function") {
+    let target = null;
+    try { target = diploChooseTarget(civ, cands); } catch (e) {}
+    if (target)
+      return { text: "They say the council has been eyeing " + worldName(target) +
+        ", and that the shipwrights are asking quiet questions. Only a rumor, for now, but rumors have fleets behind them sometimes.", rumor: true };
+  }
+  if ((civ.warsWon || 0) + (civ.warsLost || 0) > 0)
+    return { text: "We have won " + (civ.warsWon || 0) + " wars and lost " + (civ.warsLost || 0) +
+      ", and buried " + (civ.warCasualties || 0) + " of our own. The numbers are carved where everyone can read them." };
+  return null;
+}
+/* DIPLOMACY: what the banner remembers, what it has
+   signed, and what its council feels, named with names. */
+function chatterDiploLine(civ) {
+  if (!civ || civ.extinct) return null;
+  const others = civs.filter(o => o && !o.extinct && o !== civ);
+  for (const o of others) {
+    const m = (civ.memory && typeof civ.memory === "object") ? civ.memory[o.id] : null;
+    if (m && Array.isArray(m.lines) && m.lines.length)
+      return { text: "We remember it plainly, of " + o.name + ": " + m.lines[m.lines.length - 1].text };
+  }
+  const ts = (typeof treatiesFor === "function") ? treatiesFor(civ.id).filter(t => t && !t.broken) : [];
+  if (ts.length) {
+    const t = ts[0];
+    const other = civs.find(c => c.id === (t.aId === civ.id ? t.bId : t.aId));
+    const kind = (typeof TREATY_KINDS !== "undefined" && TREATY_KINDS[t.kind]) || null;
+    if (other && kind)
+      return { text: other.name + " keeps the " + kind.name + " with us, signed and standing, and so far their word has held." };
+  }
+  for (const o of others) {
+    const m = (civ.memory && typeof civ.memory === "object") ? civ.memory[o.id] : null;
+    if (m && (m.summitStruck || 0) > 0)
+      return { text: "The summit with " + o.name + " struck something real: " + m.summitStruck +
+        (m.summitStruck === 1 ? " accord" : " accords") + " remembered on both sides of the table." };
+  }
+  for (const o of others) {
+    let terms = { trust: 0, reluctance: 0 };
+    try { terms = memoryTerms(civ, o); } catch (e) {}
+    if (terms.trust >= 0.1)
+      return { text: o.name + " has earned our trust the slow way, deed by deed, and the council says so without coughing." };
+    if (terms.trust <= -0.1)
+      return { text: "Trust in " + o.name + " is a currency we no longer mint. What they broke is written down, and so is who watched." };
+    if (terms.reluctance >= 0.2)
+      return { text: "Our council hesitates over " + o.name + ", and the hesitation itself is a kind of debt we owe them." };
+  }
+  return null;
+}
+/* SPIRIT: the Purpose spoken, the motto quoted, the
+   mantras repeated and argued about, the prophet
+   unanswered, and the phenomena read in the civ's own
+   interpretation. */
+function chatterSpiritLine(civ, rng) {
+  if (!civ || civ.extinct || typeof spiritOf !== "function") return null;
+  const sp = spiritOf(civ);
+  if (!sp || !sp.purpose) return null;
+  const prophet = (typeof spiritProphetOf === "function") ? spiritProphetOf(civ) : null;
+  if (prophet)
+    return { text: "The prophet " + (prophet.name || "who walks among us") + " carries the movement called " +
+      (prophet.movement || "the stirring") + ", and the seat has not yet answered. The whole world holds its breath politely." };
+  let firings = [];
+  try { firings = ensureEvents().firings.filter(f => f.civId === civ.id); } catch (e) {}
+  if (firings.length) {
+    const f = firings[firings.length - 1];
+    return { text: "We witnessed " + f.name + (f.where ? " over " + f.where : "") +
+      ", and the elders still argue about what it meant. The arguing is half the religion." };
+  }
+  const mantras = (typeof spiritMantras === "function") ? spiritMantras(civ) : [];
+  const roll = rng ? rng() : 0.5;
+  if (mantras.length && roll < 0.45) {
+    const m = mantras[Math.floor((rng ? rng() : 0) * mantras.length) % mantras.length];
+    return { text: "As the rite teaches: \"" + m.line + "\" We say it at " + m.name + ", and we mean every word of it.", mantra: true };
+  }
+  if (roll < 0.72)
+    return { text: "\"" + sp.motto + "\" That is what we tell our children when they ask what we are, and it has never once been enough for them." };
+  return { text: "Our Purpose is " + sp.purpose + ". Everything else is commentary, and we have a great deal of commentary." };
+}
+
+/* TRADE: real routes and their worth, real goods and
+   their prices, and the wants (shortages, embargoes,
+   blockades) the crisis book keeps. */
+function chatterTradeLine(civ) {
+  if (!civ || civ.extinct) return null;
+  const shorts = (typeof shortagesFor === "function") ? shortagesFor(civ) : [];
+  if (shorts.length)
+    return { text: "The shelves miss " + shorts[0].name + ". A shortage teaches a people the name of what it lacks, and we are learning." };
+  const embs = (typeof embargoesOf === "function") ? embargoesOf(civ) : [];
+  if (embs.length) {
+    const e = embs[0];
+    const tgt = e.targetId ? civs.find(c => c.id === e.targetId) : null;
+    return { text: "We embargo " + e.goodName + (tgt ? " against " + tgt.name : " against every foreign banner") +
+      ", and the shadow price climbs in the dark without asking our permission." };
+  }
+  const goods = (typeof tradeGoodsOf === "function") ? tradeGoodsOf(civ) : [];
+  const others = civs.filter(o => o && !o.extinct && o !== civ);
+  if (goods.length && others.length) {
+    const g = goods[0];
+    let price = null;
+    try { price = priceGood(civ, others[0], g); } catch (e) {}
+    if (typeof price === "number")
+      return { text: g.name + " changes hands at " + Math.round(price) + " when " + others[0].name +
+        " comes buying. We counted twice, the way you do." };
+  }
+  const routes = (typeof routesFor === "function") ? routesFor(civ) : [];
+  if (routes.length) {
+    const r = routes[0];
+    return { text: "The run from " + worldName(r.a) + " to " + worldName(r.b) + " is worth " + r.value +
+      " to us, and the haulers know every league of it by heart." };
+  }
+  if (goods.length) {
+    const g = goods[0];
+    return { text: "Our " + g.name + " is the wealth of " + worldName(g.planetId) +
+      ", classed " + g.cls + " by every bank that has weighed it." };
+  }
+  return null;
+}
+/* TECH: discoveries by name, keystones held, and the
+   licenses whose royalties the bank collects. */
+function chatterTechLine(civ) {
+  if (!civ || civ.extinct) return null;
+  const fs = (civ.findings || []).filter(f => f && !f.cured);
+  const ks = fs.filter(f => f.tier === "keystone");
+  if (ks.length)
+    return { text: "We hold the " + ks[0].name + ". Other peoples study the rumor of it; we study the thing itself." };
+  const lics = Array.isArray(civ.licenses) ? civ.licenses : [];
+  if (lics.length) {
+    const l = lics[0];
+    return { text: l.buyerName + " pays us " + l.rate + " in royalties every settlement for the making of " +
+      l.goodName + ". Knowledge, rented, is knowledge kept." };
+  }
+  if (fs.length) {
+    const f = fs[fs.length - 1];
+    return { text: "Our scholars turned up " + (f.name || f.id) + " on " + worldName(f.planetId) +
+      ", and the banks have been quieter and more respectful since." };
+  }
+  return null;
+}
+/* PLACES: the worlds a banner holds and the ones it
+   covets, grounded in their records: the haunted
+   regions, the standing capital, a golden age, a rival's
+   seat across the dark. */
+function chatterPlacesLine(civ) {
+  if (!civ || civ.extinct) return null;
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  for (const pid of held) {
+    if (typeof hauntedActive === "function" && hauntedActive(pid)) {
+      const hr = hauntedRegionsOf(pid);
+      return { text: worldName(pid) + " has rooms no settler will enter: " + hr.length +
+        (hr.length === 1 ? " region stands" : " regions stand") + " haunted, and the quiet there has a texture." };
+    }
+  }
+  try {
+    const S = ensureEvents();
+    const golden = (S.active || []).some(a => a.eventId === "golden-age" && a.civId === civ.id);
+    if (golden)
+      return { text: "These are golden years on " + worldName(civ.homePlanetId) +
+        ", and everyone knows it, which is exactly how golden years end. We are enjoying them anyway." };
+  } catch (e) {}
+  let cap = civ.homePlanetId;
+  try { cap = diploCapitalOf(civ) || cap; } catch (e) {}
+  if (cap && cap !== civ.homePlanetId)
+    return { text: "The capital stands on " + worldName(cap) + " now, and every road we own bends toward it." };
+  const others = civs.filter(o => o && !o.extinct && o !== civ);
+  if (others.length) {
+    let rcap = others[0].homePlanetId;
+    try { rcap = diploCapitalOf(others[0]) || rcap; } catch (e) {}
+    if (rcap)
+      return { text: "Across the dark stands " + worldName(rcap) + ", where " + others[0].name +
+        " keeps its seat. We think about that world more than we admit." };
+  }
+  const rs = regionsOf(civ.homePlanetId);
+  if (rs.length > 1)
+    return { text: worldName(civ.homePlanetId) + " wears " + rs.length + " regions, from " + rs[0].name +
+      " to " + rs[rs.length - 1].name + ", and each one swears it is the real one." };
+  return { text: "Home is " + worldName(civ.homePlanetId) + ", one whole world, and we would not trade it for a quieter story." };
+}
+/* A banner speaks: as its home world (the planet's own
+   voice) or as one of its people. Its topics rotate so
+   no single concern eats the feed. */
+const CHATTER_CIV_TOPICS = ["spirit", "war", "diplomacy", "trade", "tech", "places"];
+function chatterCivComposer(type, civ, rng) {
+  switch (type) {
+    case "war": return chatterWarLine(civ);
+    case "diplomacy": return chatterDiploLine(civ);
+    case "spirit": return chatterSpiritLine(civ, rng);
+    case "trade": return chatterTradeLine(civ);
+    case "tech": return chatterTechLine(civ);
+    case "places": return chatterPlacesLine(civ);
+  }
+  return null;
+}
+function chatterCivEntry(civ, rng) {
+  const S = ensureChatter();
+  const start = (S.seq + (civ.id ? civ.id.length : 0)) % CHATTER_CIV_TOPICS.length;
+  for (let i = 0; i < CHATTER_CIV_TOPICS.length; i++) {
+    const type = CHATTER_CIV_TOPICS[(start + i) % CHATTER_CIV_TOPICS.length];
+    const line = chatterCivComposer(type, civ, rng);
+    if (!line || !line.text) continue;
+    const asPlanet = rng() < 0.5;
+    const spec = asPlanet
+      ? { kind: "planet", name: worldName(civ.homePlanetId) + " (" + civ.name + ")", civId: civ.id,
+          sentient: true, planetId: civ.homePlanetId, regionIdx: 0, type, text: line.text, mantra: !!line.mantra }
+      : { kind: "creature", name: chatterCivMemberName(civ), civId: civ.id,
+          sentient: true, planetId: civ.homePlanetId, regionIdx: 0, type, text: line.text, mantra: !!line.mantra };
+    return { spec, bubbleRef: asPlanet ? { kind: "planet", id: civ.homePlanetId } : null };
+  }
+  return null;
+}
+function chatterCivMemberName(civ) {
+  try {
+    if (civ.speciesId && typeof speciesNameFor === "function") return speciesNameFor(civ.speciesId, false);
+  } catch (e) {}
+  return civ.name + " voice";
+}
+
+/* ----- Bubbles: the feed's visible twin. A bubble is a
+   thought standing over its thinker in the view where
+   the thinker can be seen; it fades on its own clock. --- */
+const chatterBubbleList = [];
+const chatterCoolMap = new Map();
+let chatterClock = 0, chatterTickN = 0;
+function chatterBubblesNow() { return chatterBubbleList.slice(); }
+function chatterAttachBubble(entry, ref) {
+  if (!entry || !ref) return false;
+  if (chatterBubbleList.length >= CHATTER_RULES.bubbleCap) chatterBubbleList.shift();
+  chatterBubbleList.push({ kind: ref.kind, id: ref.id, text: entry.text, ttl: CHATTER_RULES.bubbleLife });
+  life.chatterBubbles++;
+  soundEvent("chatter:bubble");
+  return true;
+}
+function drawChatterBubble(x, y, text, ttl) {
+  if (!ctx || typeof ctx.fillText !== "function") return;
+  const maxW = 228, pad = 8, lh = 13;
+  ctx.save();
+  ctx.font = "11px Inter, sans-serif";
+  const words = String(text).split(/\s+/);
+  const lines = [];
+  let cur = "";
+  for (const w of words) {
+    const next = cur ? cur + " " + w : w;
+    if (ctx.measureText && ctx.measureText(next).width > maxW && cur) { lines.push(cur); cur = w; }
+    else cur = next;
+  }
+  if (cur) lines.push(cur);
+  const shown = lines.slice(0, 4);
+  let wText = 0;
+  for (const l of shown) if (ctx.measureText) wText = Math.max(wText, ctx.measureText(l).width);
+  const bw = Math.min(maxW + pad * 2, wText + pad * 2), bh = shown.length * lh + pad * 2 + 2;
+  const bx = Math.max(6, Math.min(W - bw - 6, x - bw / 2)), by = Math.max(6, y - bh);
+  ctx.globalAlpha = Math.max(0, Math.min(1, ttl / 1.5));
+  ctx.fillStyle = "rgba(10,16,26,0.88)";
+  ctx.strokeStyle = "rgba(160,200,240,0.55)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") ctx.roundRect(bx, by, bw, bh, 8); else ctx.rect(bx, by, bw, bh);
+  ctx.fill(); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - 5, by + bh); ctx.lineTo(x + 5, by + bh); ctx.lineTo(x, by + bh + 7); ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#eaf4ff";
+  ctx.textAlign = "left";
+  shown.forEach((l, i) => ctx.fillText(l, bx + pad, by + pad + 9 + i * lh));
+  ctx.restore();
+}
+function drawChatterBubbles() {
+  if (!chatterBubbleList.length) return;
+  if (view !== "macro" && view !== "planetary") return;
+  for (const b of chatterBubbleList) {
+    let pt = null, lift = 34;
+    if (b.kind === "creature" && view === "macro") {
+      const c = creatures.find(x => x.id === b.id);
+      if (!c) continue;
+      pt = worldToScreen({ x: c.x, y: c.y }, "macro");
+      lift = 40;
+    } else if (b.kind === "ship" && view === "planetary") {
+      const s = ships.find(x => x.id === b.id);
+      if (!s) continue;
+      const sp = shipPos(s);
+      pt = worldToScreen({ x: sp.x, y: sp.y }, "planetary");
+      lift = 24;
+    } else if (b.kind === "planet" && view === "planetary") {
+      const p = findWorld(b.id);
+      if (!p || p.moonOf) continue;
+      const pos = planetOrbitPos(p, W, H, false);
+      pt = worldToScreen({ x: pos.x, y: pos.y }, "planetary");
+      lift = pos.r * camOf("planetary").scale + 16;
+    } else continue;
+    if (pt.x < -80 || pt.x > W + 80 || pt.y < -40 || pt.y > H + 40) continue;
+    drawChatterBubble(pt.x, pt.y - lift, b.text, b.ttl);
+  }
+}
+/* ----- The generation step: on its cadence, one thought
+   surfaces from the living state of the world. ----- */
+function chatterSpeakOnce(rng) {
+  const S = ensureChatter();
+  if (!S.unlocked) return null;
+  const channels = [];
+  const liveCreatures = creatures.filter(c => c && c.id && !chatterCoolMap.has("cr:" + c.id));
+  if (liveCreatures.length) channels.push("life");
+  const liveShips = ships.filter(s => s && !chatterCoolMap.has("sh:" + s.id));
+  if (liveShips.length) channels.push("ship");
+  const liveCivs = civs.filter(c => c && !c.extinct && !chatterCoolMap.has("civ:" + c.id));
+  if (liveCivs.length) channels.push("civ");
+  if (!channels.length) return null;
+  const ch = channels[Math.floor(rng() * channels.length) % channels.length];
+  if (ch === "life") {
+    const c = liveCreatures[Math.floor(rng() * liveCreatures.length) % liveCreatures.length];
+    // A sentient of a standing banner often thinks its
+    // people's thoughts instead of its belly's.
+    if (c.kind === "sentient") {
+      const civ = civForPlanet(currentMacroPlanetId);
+      if (civ && !chatterCoolMap.has("civ:" + civ.id) && rng() < 0.5) {
+        const made = chatterCivEntry(civ, rng);
+        if (made) {
+          made.spec.kind = "creature";
+          made.spec.name = chatterSpeciesName(c);
+          const entry = chatterAddEntry(made.spec);
+          if (entry) {
+            chatterCoolMap.set("cr:" + c.id, CHATTER_RULES.entityCooldown);
+            chatterCoolMap.set("civ:" + civ.id, CHATTER_RULES.civCooldown);
+            if (view === "macro") chatterAttachBubble(entry, { kind: "creature", id: c.id });
+            return entry;
+          }
+        }
+      }
+    }
+    const line = chatterLifeLine(c);
+    if (!line) return null;
+    const entry = chatterAddEntry({ kind: "creature", name: chatterSpeciesName(c),
+      civId: (civForPlanet(currentMacroPlanetId) || {}).id || null,
+      sentient: c.kind === "sentient", planetId: currentMacroPlanetId,
+      regionIdx: currentRegionIdx, type: "life", text: line.text });
+    if (entry) {
+      chatterCoolMap.set("cr:" + c.id, CHATTER_RULES.entityCooldown);
+      if (view === "macro") chatterAttachBubble(entry, { kind: "creature", id: c.id });
+    }
+    return entry;
+  }
+  if (ch === "ship") {
+    const s = liveShips[Math.floor(rng() * liveShips.length) % liveShips.length];
+    const line = chatterShipLine(s);
+    if (!line) return null;
+    const entry = chatterAddEntry({ kind: "ship", name: line.name, civId: line.civId,
+      sentient: true, planetId: s.toId || s.fromId, regionIdx: 0, type: "life", text: line.text });
+    if (entry) {
+      chatterCoolMap.set("sh:" + s.id, CHATTER_RULES.entityCooldown);
+      if (view === "planetary") chatterAttachBubble(entry, { kind: "ship", id: s.id });
+    }
+    return entry;
+  }
+  const civ = liveCivs[Math.floor(rng() * liveCivs.length) % liveCivs.length];
+  const made = chatterCivEntry(civ, rng);
+  if (!made) return null;
+  const entry = chatterAddEntry(made.spec);
+  if (entry) {
+    chatterCoolMap.set("civ:" + civ.id, CHATTER_RULES.civCooldown);
+    if (made.bubbleRef && view === "planetary") chatterAttachBubble(entry, made.bubbleRef);
+  }
+  return entry;
+}
+function stepChatter(dt) {
+  const S = ensureChatter();
+  if (!S.unlocked) {
+    // A save that already holds civilizations opens the
+    // ear on its first tick; in live play the founding
+    // door (noteChatterCivAppeared) does it first.
+    if (civs.some(c => c && !c.extinct)) unlockChatter();
+    return;
+  }
+  for (let i = chatterBubbleList.length - 1; i >= 0; i--) {
+    chatterBubbleList[i].ttl -= dt;
+    if (chatterBubbleList[i].ttl <= 0) chatterBubbleList.splice(i, 1);
+  }
+  for (const [k, v] of chatterCoolMap) {
+    const nv = v - dt;
+    if (nv <= 0) chatterCoolMap.delete(k); else chatterCoolMap.set(k, nv);
+  }
+  chatterClock += dt;
+  if (chatterClock < CHATTER_RULES.tickSeconds) return;
+  chatterClock = 0;
+  chatterTickN++;
+  const rng = drakeSeededRng("chatter:" + (S.seq * 131 + chatterTickN * 17 + S.entries.length));
+  if (rng() > CHATTER_RULES.speakChance) return;
+  chatterSpeakOnce(rng);
+}
+/* ----- The unlock: the first civilization in the
+   instance opens the ear, and the widget is born. ----- */
+function unlockChatter() {
+  const S = ensureChatter();
+  if (S.unlocked) { buildChatterWidget(); return; }
+  S.unlocked = true;
+  persistChatter();
+  buildChatterWidget();
+  soundEvent("chatter:feed");
+  if (typeof drakeEvent === "function")
+    drakeEvent("The world begins to think aloud, and the ear is open: Conscious Chat stands on the left hand of the glass.", false);
+}
+function noteChatterCivAppeared(civ) { unlockChatter(); }
+
+/* ----- The widget: born at the unlock, never before.
+   Left hand of the glass, Hayden's placement. Its
+   filters are dropdowns, per the UI law, and they read
+   and write the store, never a private state. ----- */
+let chatterEl = null, chatterDomBuilt = false, chatterOptionSig = "";
+function chatterWidgetEl() { return chatterDomBuilt ? chatterEl : null; }
+function buildChatterWidget() {
+  if (chatterDomBuilt) return chatterEl;
+  if (typeof document === "undefined" || !document.createElement) return null;
+  const layer = document.getElementById("widgetLayer");
+  const el = document.createElement("div");
+  el.id = "chatterWidget";
+  el.innerHTML =
+    "<div class='chatter-head'><span class='chatter-title'>Conscious Chat</span>" +
+    "<span class='chatter-sub'>the world, thinking aloud</span></div>" +
+    "<div class='chatter-filters'>" +
+    "<label>System <select id='chatterSystemSel'></select></label>" +
+    "<label>Planet <select id='chatterPlanetSel'></select></label>" +
+    "<label>Type <select id='chatterTypeSel'></select></label>" +
+    "<label>Voices <select id='chatterScopeSel'><option value='all'>All voices</option>" +
+    "<option value='sentient'>Sentient only</option></select></label>" +
+    "<label>Sort <select id='chatterSortSel'><option value='recent'>Recent first</option>" +
+    "<option value='oldest'>Oldest first</option></select></label>" +
+    "</div><div class='chatter-feed' id='chatterFeed'></div>";
+  if (layer && typeof layer.appendChild === "function") layer.appendChild(el);
+  chatterEl = el;
+  chatterDomBuilt = true;
+  renderChatterWidget();
+  return el;
+}
+function chatterOptionSets() {
+  const S = ensureChatter();
+  const systems = new Map(), planets = new Map();
+  for (const e of S.entries) {
+    if (!systems.has(e.systemId)) systems.set(e.systemId, e.systemName);
+    if (!planets.has(e.planetId)) planets.set(e.planetId, e.planetName);
+  }
+  return { systems, planets };
+}
+function renderChatterWidget() {
+  if (!chatterDomBuilt) return;
+  const S = ensureChatter();
+  const f = S.filters;
+  const sets = chatterOptionSets();
+  const sig = [...sets.systems.keys()].join(",") + "|" + [...sets.planets.keys()].join(",");
+  if (sig !== chatterOptionSig) {
+    chatterOptionSig = sig;
+    const sysSel = document.getElementById("chatterSystemSel");
+    if (sysSel) sysSel.innerHTML = "<option value='all'>All systems</option>" +
+      [...sets.systems.entries()].map(([id, n]) => "<option value='" + escHTML(id) + "'>" + escHTML(n) + "</option>").join("");
+    const plSel = document.getElementById("chatterPlanetSel");
+    if (plSel) plSel.innerHTML = "<option value='all'>All planets</option>" +
+      [...sets.planets.entries()].map(([id, n]) => "<option value='" + escHTML(id) + "'>" + escHTML(n) + "</option>").join("");
+    const tySel = document.getElementById("chatterTypeSel");
+    if (tySel) tySel.innerHTML = "<option value='all'>All types</option>" +
+      CHATTER_TYPES.map(t => "<option value='" + t.id + "'>" + t.name + "</option>").join("");
+  }
+  const sync = (id, v) => { const el = document.getElementById(id); if (el && el.value !== v) el.value = v; };
+  sync("chatterSystemSel", f.system); sync("chatterPlanetSel", f.planet);
+  sync("chatterTypeSel", f.type); sync("chatterScopeSel", f.scope); sync("chatterSortSel", f.sort);
+  renderChatterFeed();
+}
+function renderChatterFeed() {
+  if (!chatterDomBuilt) return;
+  const feed = document.getElementById("chatterFeed");
+  if (!feed) return;
+  const entries = chatterFilteredEntries();
+  if (!entries.length) {
+    feed.innerHTML = "<div class='chatter-empty'>No thoughts under this sky yet. The world is still gathering them.</div>";
+    return;
+  }
+  feed.innerHTML = entries.map(e => {
+    const tname = (CHATTER_TYPES.find(t => t.id === e.type) || {}).name || e.type;
+    return "<div class='chatter-entry'>" +
+      "<div class='chatter-meta'><span class='chatter-name'>" + escHTML(e.name) + "</span>" +
+      "<span class='chatter-type'>" + escHTML(tname) + "</span></div>" +
+      "<div class='chatter-place'>" + escHTML(e.planetName) + " · " + escHTML(e.regionName) + " · " + escHTML(e.systemName) + "</div>" +
+      "<div class='chatter-text'>" + escHTML(e.text) + "</div></div>";
+  }).join("");
+}
+let chatterWired = false;
+function wireChatterUI() {
+  if (chatterWired || typeof document === "undefined" || !document.addEventListener) return;
+  chatterWired = true;
+  const famById = { chatterSystemSel: "system", chatterPlanetSel: "planet", chatterTypeSel: "type",
+    chatterScopeSel: "scope", chatterSortSel: "sort" };
+  document.addEventListener("change", ev => {
+    try {
+      const t = ev.target;
+      if (!t || !t.id) return;
+      const fam = famById[t.id];
+      if (fam) setChatterFilter(fam, t.value);
+    } catch (e) {}
+  });
+}
+if (typeof document !== "undefined" && document.addEventListener) wireChatterUI();
+
+visRegister("chatter:bubble",
+  "a thought made visible: a rounded speech bubble with a tail stands over the thinking creature, ship, or held world for its named seconds, then fades as its time runs out",
+  ["regional", "planetary"]);
+visRegister("chatter:feed",
+  "the Conscious Chat widget on the left hand of the glass: every thought lands as a feed entry naming its speaker, its planet, its region, and its system, under five dropdowns (system, planet, type, voices, sort)",
+  ["gui", "widget-layer"]);
+
+if (typeof module !== "undefined" && module.exports) module.exports.CHATTER_RULES = CHATTER_RULES;
+if (typeof module !== "undefined" && module.exports) module.exports.CHATTER_TYPES = CHATTER_TYPES;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterStoreOf = chatterStoreOf;
+if (typeof module !== "undefined" && module.exports) module.exports.resetChatterForTest = resetChatterForTest;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterUnlocked = chatterUnlocked;
+if (typeof module !== "undefined" && module.exports) module.exports.noteChatterCivAppeared = noteChatterCivAppeared;
+if (typeof module !== "undefined" && module.exports) module.exports.unlockChatter = unlockChatter;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterAddEntry = chatterAddEntry;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterFilteredEntries = chatterFilteredEntries;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterFiltersOf = chatterFiltersOf;
+if (typeof module !== "undefined" && module.exports) module.exports.setChatterFilter = setChatterFilter;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterPlace = chatterPlace;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterLifeLine = chatterLifeLine;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterShipLine = chatterShipLine;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterWarLine = chatterWarLine;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterDiploLine = chatterDiploLine;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterSpiritLine = chatterSpiritLine;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterTradeLine = chatterTradeLine;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterTechLine = chatterTechLine;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterPlacesLine = chatterPlacesLine;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterCivEntry = chatterCivEntry;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterSpeakOnce = chatterSpeakOnce;
+if (typeof module !== "undefined" && module.exports) module.exports.stepChatter = stepChatter;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterBubblesNow = chatterBubblesNow;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterAttachBubble = chatterAttachBubble;
+if (typeof module !== "undefined" && module.exports) module.exports.buildChatterWidget = buildChatterWidget;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterWidgetEl = chatterWidgetEl;
+if (typeof module !== "undefined" && module.exports) module.exports.renderChatterWidget = renderChatterWidget;

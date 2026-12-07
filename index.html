@@ -640,6 +640,27 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 #minimapPanel.pinned{border-color:rgba(215,179,106,.55)}
 #minimapCanvas{display:block;width:var(--mm-w,264px);height:var(--mm-h,146px);border-radius:8px;background:rgba(4,8,16,.6);cursor:pointer;touch-action:none}
 #minimapChip{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:11}
+/* Conscious Chatter (v71): the feed widget, born only
+   when the first civilization opens the ear. It stands
+   on the LEFT hand of the glass, midway down, in the
+   family's flat card material; the world thinks behind
+   it. Its filters are dropdowns, per the UI law. */
+#chatterWidget{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:var(--cluster-w,300px);max-height:64dvh;display:flex;flex-direction:column;gap:8px;background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,#7fc8ff);border-radius:14px;padding:10px 12px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06);z-index:11;font-size:13px;animation:guiSpring .22s ease-out}
+.chatter-head{display:flex;align-items:baseline;gap:8px;flex:none}
+.chatter-title{font-weight:700;letter-spacing:.03em;color:var(--view-accent,var(--ink))}
+.chatter-sub{font-size:11px;color:var(--muted)}
+.chatter-filters{display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:none}
+.chatter-filters label{display:flex;flex-direction:column;gap:2px;font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--muted)}
+.chatter-filters select{background:rgba(6,10,18,.55);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px 6px;font-size:12px;width:100%}
+.chatter-feed{overflow-y:auto;display:flex;flex-direction:column;gap:9px;scrollbar-width:thin;padding-right:2px}
+.chatter-entry{border-top:1px solid rgba(120,160,190,.16);padding-top:7px}
+.chatter-entry:first-child{border-top:none;padding-top:0}
+.chatter-meta{display:flex;align-items:baseline;gap:7px}
+.chatter-name{font-weight:700;color:var(--ink)}
+.chatter-type{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--gold)}
+.chatter-place{font-size:11px;color:var(--muted);margin:1px 0 2px}
+.chatter-text{color:var(--ink);line-height:1.35}
+.chatter-empty{color:var(--muted);font-size:12.5px;line-height:1.4}
 /* Game Settings: a sheet in the family geometry. */
 #settingsOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:12;display:none}
 #settingsOverlay.open{display:flex;flex-direction:column;justify-content:flex-end}
@@ -1384,6 +1405,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <option value="being">Being Type and DNA</option>
         <option value="presence">Planetary Presence</option>
         <option value="spirit">Spiritual Ascension</option>
+        <option value="chatter">Conscious Chatter</option>
         <option value="keystones">Physics Keystones</option>
         <option value="biokeystones">Bio Keystones</option>
         <option value="cosmickeystones">Cosmic Keystones</option>
@@ -1575,6 +1597,13 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <p>Every banner keeps a RITUAL CALENDAR: a festival, a mourning rite, a rite of passage, and a rite generated from its own Purpose, each on its own cadence, each costing real energy and banking real spiritual power, each with its own mantra. From the throne, a Governed ruler institutes or bans a rite by decree, and a Guided ruler proposes it to institutions that may refuse. From the card, your own hand grants or suppresses a rite directly. Ratios DRIFT on far colonies, wandered by the colony's age, the strangers it has taken in, and the wars fought on its ground. When a colony's local faith wanders past the schism distance from the founding profile, the colony may break away holding a VARIANT Purpose, or join a banner whose faith already stands where it has wandered to. Both sides remember the split. PROPHETS arise through the people registry, their odds scaled by spiritual power and distress: a named person with a movement. The seat may embrace the prophet, and the movement's terms join the banner; exile them, and the movement walks out with refugees who may found the faith elsewhere; or execute them, and take a martyr's surge of power, and a haunting on the world where it happened.</p>
         <p>War leaves a residue a world can measure. A planet that has seen much war accrues a HAUNTED factor from the war record itself: battles, conquests, mass death, and martyrs. While the factor stands, a named share of the world's regions are uncolonizable, the regions where the fighting happened first, and the colonization door refuses them with its reason. Haunted regions wear a pale cold fill and a small cross on the Planet Stage, read as haunted in the region list, and the world's need of attention names the haunting among its reasons. A banner of the fitting spirit, strong in Ritual and Afterlife, or merciful in the named combination, can work a CLEANSING over a span of settlements, lifting the haunting region by region at real cost; a banner without the fit cannot cleanse at all. Left alone, the factor decays slowly across the generations. And a darker spirit, high in Belief, low in Inclusive, strong in Ritual, may instead CONSECRATE a haunted world, drawing power from its silence for as long as the haunting stands.</p>
       </div>
+      <div class="manual-section" data-manual="chatter" hidden>
+        <h3>Conscious Chatter</h3>
+        <p>The world thinks, and once it has a civilization, you can hear it. The Conscious Chat widget stands on the left hand of the glass, and it does not exist until the first civilization appears in the instance: there is no feed before there is anyone to think in sentences. From that hour on, every thought the world surfaces lands in the feed, carrying its speaker's name, its planet, its region, and its system, so a voice can always be placed.</p>
+        <p>Thoughts also stand where they are thought. A creature, a ship, or a held planet may wear a speech bubble for a few seconds, saying its one or two sentences where you can see the thinker. A creature thinks off its own life: what it hunts, what it flees, its hunger, its thirst, its sickness, the weather standing over it, the ground it walks. The unsentient think in instinct and sensation, in fragments. The sentient think in full sentences, with opinions, and a sentient of a standing banner often thinks its people's thoughts instead of its belly's. A ship thinks about its route, its orders, and the state of its hull. A planet thinks in its banner's voice.</p>
+        <p>The banners think about everything their records hold. WAR: the wars being fought now, read off the fleets in flight and the blockades standing; the wars already fought, with their wins, their losses, and their buried, read off the banner's own ledger; and the wars being considered, read off the council's real targeting, and spoken always as rumor, never as fact. DIPLOMACY: what the banner remembers of the others, deed by deed, the treaties standing, the summits struck, the trust earned and the trust spent. SPIRIT: the banner's Purpose, its motto quoted outright, its mantras repeated and argued about, its prophets unanswered, and the phenomena it has witnessed, read in its own interpretation. TRADE: the routes and their worth, the goods and their prices, the shortages teaching their names, the embargoes standing. TECH: the findings by name, the keystones held, the licenses and their royalties. PLACES: the worlds held and the worlds coveted, the haunted regions, the capital's seat, a golden age while it lasts. A line may editorialize. It may never invent a fact, a name, or a number its record does not carry.</p>
+        <p>The feed keeps a few hundred thoughts and lets the oldest go. Its filters are dropdowns, as everywhere in this glass: a system, a planet, a chatter type, the voices (all of them, or the sentient only), and the sort, newest first or oldest first. The filters compose, so a feed can be narrowed to one people's war talk on one world, and widened again with the same hand.</p>
+      </div>
       <div class="manual-section" data-manual="keystones" hidden>
       <h3>Physics Keystones</h3>
       <p>A finding pays a term. A keystone opens a family of making, and a civilization earns one the way it earns findings: at settlement, when the right notable stands seasoned on a world it holds, the discovery roll is offered to the keystone first. Nuclear Energy came first, from uranium, plutonium, or a witnessed decay. The physics keystones stand beside it now.</p>
@@ -1680,7 +1709,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.69.0-spirit1",
+    version: "1.70.0-chatter1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1694,6 +1723,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.69.0-spirit1"></script>
+<script src="game.js?v=1.70.0-chatter1"></script>
 </body>
 </html>
