@@ -2534,7 +2534,7 @@ const TREE_NODES = [
   { id: "world", name: "First World", hint: "Shape 25 bodies into a standing stack, 4 high" },
   { id: "soilseed", name: "Soil and Seed", hint: "Lay soil in the Regional view and plant seeds in it" },
   { id: "firsttrees", name: "First Trees", hint: "Grow planted seeds into mature trees" },
-  { id: "shelter", name: "The Shelter", hint: "Uproot a tree for logs, then raise two walls and a roof" },
+  { id: "shelter", name: "The Shelter", hint: "Raise a shelter with the Build tool: walls and a roof on a surveyed build space" },
   { id: "anomaly", name: "The Anomaly", hint: "Finish the shelter. Something wakes up." },
   { id: "firstlife", name: "First Life", hint: "Keep the creatures fed, watered, and breeding" },
   { id: "chain", name: "The Chain", hint: "Let creatures claim the niches their world makes possible" },
@@ -7405,8 +7405,16 @@ function restoreDrake() {
     }
   } catch (e) {}
 }
-restoreCivs();
-restoreDrake();
+/* The boot restores for civs and the Drake state run at the
+   END of this file, not here: normalizeCiv reads consts that
+   are declared further down (ENERGY_RULES, BEING_TYPE_BY_ID),
+   and calling restoreCivs() at this line threw a TDZ error
+   inside its try/catch on every real page load, silently
+   dropping every saved civilization. Found by the v78
+   Playthrough, whose save-reload beat caught what the Node
+   suites could not (in Node the module finishes evaluating
+   before any restore runs). The calls stand at the file's
+   end, after every const they touch has been initialized. */
 /* The event log: newest first, capped, toasted when it matters.
    The panel reads it back; the sky keeps the receipts. */
 function drakeEvent(msg, major) {
@@ -22298,7 +22306,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.76.0-feel1",
+    version: "1.77.0-play1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23287,7 +23295,7 @@ function updateStoryCard() {
     const L = story.life;
     if (story.checkpoints < 5) {
       g.innerHTML = "First Life, part one: shape a home.<br>Soil patches: " + Math.min(L.soil, 6) + "/6 - Seeds planted: " + Math.min(L.seeds, 4) + "/4 - Trees grown: " + Math.min(L.trees, 3) + "/3 - Tree uprooted: " + (L.uprooted ? 1 : 0) + "/1 - Shelter: " + (lifeShelter ? "standing" : "not yet") +
-        ".<br>Seeds only sprout in soil. Fresh water and fertilizer grow trees faster. Rip a tree up with the Uproot tool (or a hard knock) for logs: two near-vertical logs with a log across their tops, plus one more log in the footprint, make a shelter.";
+        ".<br>Seeds only sprout in soil. Fresh water and fertilizer grow trees faster. Rip a tree up with the Uproot tool (or a hard knock) for logs. The shelter is raised with the Build tool: survey a build space, raise walls and a roof inside it, and finalize the structure.";
     } else {
       g.innerHTML = "First Life, part two: keep them alive.<br>Creatures alive now: " + creatures.length + " - A birth witnessed: " + (L.born ? "yes" : "no") + " - Fertilizer dropped: " + (L.fert ? "yes" : "no") + " - Three alive at once: " + (L.pop3 ? "yes" : "no") +
         ".<br>They eat leaves and remains, drink from pools, and burrow into soil to rest. Water left sitting turns stagnant, and stagnant water can make a drinker sick.";
@@ -46544,7 +46552,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.76.0-feel1",
+    version: "1.77.0-play1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -46557,7 +46565,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.76.0-feel1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.77.0-play1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -50732,7 +50740,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.76.0-feel1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.77.0-play1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -51810,7 +51818,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.76.0-feel1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.77.0-play1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -53266,7 +53274,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.76.0-feel1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.77.0-play1) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -57465,7 +57473,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.reproduce = reproduce;
 }
 
-/* ================= PLANETARY PRESENCE (v69, 1.76.0-feel1) =================
+/* ================= PLANETARY PRESENCE (v69, 1.77.0-play1) =================
    The orrery learns to be a place. Three systems, one build.
 
    THE PLANET STAGE is the missing middle of the zoom ladder:
@@ -58379,7 +58387,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.resetPresenceForTest = resetPresenceForTest;
 }
 
-/* ================= SPIRITUAL ASCENSION (v70, 1.76.0-feel1) =================
+/* ================= SPIRITUAL ASCENSION (v70, 1.77.0-play1) =================
    A species' perceived purpose defines its civilization.
    When a sentient species forms its first civilization,
    the civ gains a spirit: eight ratios leaned between
@@ -59702,7 +59710,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.spiritConsec
 if (typeof module !== "undefined" && module.exports) module.exports.consecrateHauntedWorld = consecrateHauntedWorld;
 if (typeof module !== "undefined" && module.exports) module.exports.spiritCivHTML = spiritCivHTML;
 
-/* ================= CONSCIOUS CHATTER (v71, 1.76.0-feel1) =================
+/* ================= CONSCIOUS CHATTER (v71, 1.77.0-play1) =================
    Hayden's design: the player can hear thoughts. A creature,
    a ship, or a held planet surfaces a speech bubble of one
    or two sentences, generated from the speaker's REAL live
@@ -60517,7 +60525,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.buildChatter
 if (typeof module !== "undefined" && module.exports) module.exports.chatterWidgetEl = chatterWidgetEl;
 if (typeof module !== "undefined" && module.exports) module.exports.renderChatterWidget = renderChatterWidget;
 
-/* ================= LEGACY (v72, 1.76.0-feel1) =================
+/* ================= LEGACY (v72, 1.77.0-play1) =================
    What a universe leaves behind, and what it owes while
    it lives. Five systems and three riders:
 
@@ -61877,7 +61885,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 
-/* ================= OPEN UNIVERSE (v73, 1.76.0-feel1) =================
+/* ================= OPEN UNIVERSE (v73, 1.77.0-play1) =================
    The full multiplayer, as Hayden defined it (2026-12-07
    01:09 to 01:10 CT): the match modes are MINIGAMES, and
    the multiplayer itself is an MMO feature, the Open
@@ -63060,7 +63068,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   CONSOLIDATION (v74, 1.76.0-feel1): the record-keeping build.
+   CONSOLIDATION (v74, 1.77.0-play1): the record-keeping build.
    The Canon Timeline, the Findings and Phenomena registers,
    every remaining milestone wired to its real counter, the
    Naturalist's Journal, Photo Mode and Caption History,
@@ -64359,7 +64367,7 @@ if (typeof module !== "undefined" && module.exports) {
   });
 }
 
-/* ================= THE VOXEL SKIN (v75, 1.76.0-feel1) =================
+/* ================= THE VOXEL SKIN (v75, 1.77.0-play1) =================
    Hayden's ruling (2026-12-06 16:45 to 16:52 CT, scope
    extended 22:14 CT): the voxel treatment ships as a SKIN,
    a renderer over the existing simulation, never a
@@ -65616,7 +65624,7 @@ if (typeof module !== "undefined") {
 }
 
 
-/* ================= THE VISUAL FEEL PASS (v77, 1.76.0-feel1) =================
+/* ================= THE VISUAL FEEL PASS (v77, 1.77.0-play1) =================
    The last feature build before the Playthrough, and a
    PRESENTATION pass end to end: it changes how the game
    looks and moves, never what it simulates. Every system
@@ -66610,3 +66618,9 @@ if (typeof module !== "undefined") {
     syncFeelLensUI, syncFeelSettingsUI
   });
 }
+
+/* Boot restores (moved to the end of the file in v78; see the
+   note at restoreCivs' definition for why they cannot run
+   where they were first written). */
+restoreCivs();
+restoreDrake();
