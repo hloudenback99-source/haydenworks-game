@@ -331,6 +331,13 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .disc-row .dr-head{display:flex;justify-content:space-between;gap:10px;cursor:pointer;align-items:baseline}
 .disc-row .dr-name{font-weight:600}
 .disc-row .dr-state{color:var(--muted);font-size:12.5px;text-align:right}
+/* Consolidation (v74): photo mode hides the interface for the frame; save thumbnails; the Records rows */
+body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.photo-mode #widgetLayer,body.photo-mode .sheet{display:none!important}
+.save-thumb{width:64px;height:40px;object-fit:cover;border-radius:6px;border:1px solid var(--line);vertical-align:middle;margin-right:8px}
+.consol-add{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.consol-add input[type=text]{flex:1;min-width:140px}
+.consol-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px}
+.consol-row input[type=text]{flex:1;min-width:140px}
 .disc-detail{font-size:13px;color:var(--muted);margin-top:6px}
 .disc-detail b{color:var(--ink)}
 .disc-detail .stat-grid{margin:2px 0}
@@ -1063,7 +1070,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <button class="x" data-close="discPanel">Close</button>
       <h2>Discoveries</h2>
       <div class="bank-controls">
-        <div class="grp grow"><label for="discRegisterSel">Register</label><select id="discRegisterSel"><option value="planets">Known Planets</option><option value="civs">Known Civilizations</option><option value="events">Events</option><option value="chronicle">Chronicle</option></select></div>
+        <div class="grp grow"><label for="discRegisterSel">Register</label><select id="discRegisterSel"><option value="planets">Known Planets</option><option value="civs">Known Civilizations</option><option value="events">Events</option><option value="chronicle">Chronicle</option><option value="findings">Findings</option><option value="phenomena">Phenomena</option></select></div>
       </div>
       <div class="bank-controls">
         <div class="grp grow"><label for="discFilterSel">Filter</label><select id="discFilterSel"></select></div>
@@ -1339,6 +1346,11 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <div class="grp grow"><label for="gsParticleLimitSel">Visible particle limit</label><select id="gsParticleLimitSel"><option value="0">Unlimited</option><option value="4000">4,000</option><option value="2000">2,000</option><option value="1000">1,000</option><option value="500">500</option><option value="250">250</option></select><div style="color:var(--muted);font-size:11px;max-width:170px">Visual only: caps how many pieces are drawn in a view. The simulation still runs everything.</div></div>
         <div class="grp grow"><label for="gsLightingSel">Lighting style</label><select id="gsLightingSel"><option value="dynamic">Dynamic light field</option><option value="flat">Flat Classic</option></select></div>
       </div>
+      <div class="settings-sec">ACCESSIBILITY</div>
+      <div class="bank-controls">
+        <div class="grp grow"><label for="gsMotionSel">Motion</label><select id="gsMotionSel"><option value="full">Full motion</option><option value="reduced">Reduced motion</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">Reduced motion slows the turning of worlds and the drift of scenes to a quarter pace at the render doors. The simulation itself is untouched.</div></div>
+        <div class="grp grow"><label for="gsPaletteSel">Color palette</label><select id="gsPaletteSel"><option value="standard">Standard palette</option><option value="deuteranopia">Deuteranopia (red-green)</option><option value="protanopia">Protanopia (red-blind)</option><option value="tritanopia">Tritanopia (blue-yellow)</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">Colorblind palettes remap the confused color bands apart at the render doors that read them.</div></div>
+      </div>
       <div class="settings-sec">TIPS</div>
       <div class="bank-controls">
         <div class="grp grow"><label for="gsTipsSel">Popup tips</label><select id="gsTipsSel"><option value="on">On</option><option value="off">Off</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">Tips appear the first time you meet a system. Each tip can be closed for now, or retired for good with its Not again button. Turning tips off here silences the whole system.</div></div>
@@ -1363,6 +1375,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <div class="menu-title">OddOdyssey</div>
       <p class="menu-sub">A secret sandbox, from quantum pieces to whole worlds.</p>
       <button class="menu-btn primary-menu" id="menuGamemodes" type="button">Gamemodes</button>
+      <button class="menu-btn" id="menuConsolBtn" type="button">Records and Journal</button>
       <button class="menu-btn" id="menuSaves" type="button">Saves</button>
       <button class="menu-btn" id="menuInfo" type="button">Field Manual</button>
       <button class="menu-btn" id="pauseBtn" type="button">Pause</button>
@@ -1381,6 +1394,10 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <p>One sandbox, every scale. Freeplay is the open sandbox, and it has no walls: every view and feature is open from the start. Story mode walks you from quantum pieces to a first world, then to first life, to the Chain of Life and the planet it becomes, to the garden that blooms on it, to the day someone in that world looks back, and finally out among the stars, to the equation itself.</p>
         <button class="menu-btn primary-menu" id="gmFreeplay" type="button">Freeplay</button>
         <button class="menu-btn" id="gmStory" type="button">Story</button>
+        <div class="grp" style="margin-top:10px"><label for="consolSeedSel">Universe seed</label>
+        <select id="consolSeedSel"><option value="">Game's own seed</option><option value="long-winter">Challenge: The Long Winter</option><option value="rich-veins">Challenge: Rich Veins</option><option value="crowded-sky">Challenge: Crowded Sky</option><option value="ember-world">Challenge: Ember World</option><option value="custom">Custom seed (type it below)</option></select></div>
+        <div class="grp"><label for="consolSeedInput">Custom seed</label><input id="consolSeedInput" type="text" placeholder="A named seed makes the same universe" maxlength="80"></div>
+        <p style="color:var(--muted);font-size:12px">A named seed generates a deterministic universe through the game's seed machinery. Challenge seeds also carry their stated twist. The pick rides the next Freeplay start.</p>
       </div>
       <div class="gm-card">
         <h3>Open Universe</h3>
@@ -1400,6 +1417,13 @@ canvas{display:block;touch-action:none;cursor:crosshair}
     <section class="menu-screen" id="screenSaves" hidden>
       <h2>Saves</h2>
       <div id="savesList"></div>
+      <button class="linkish" data-menuback type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenConsol" hidden>
+      <h2>Records and Journal</h2>
+      <div class="grp" style="margin-bottom:10px"><label for="consolSurfaceSel">Surface</label>
+      <select id="consolSurfaceSel"><option value="journal">Naturalist's Journal</option><option value="bookmarks">Bookmarks</option><option value="captions">Caption History</option><option value="replays">Battle Replays</option><option value="worlds">Worlds and Seeds</option><option value="collections">Asset Collections</option><option value="digest">Since You Left</option></select></div>
+      <div id="consolBody"></div>
       <button class="linkish" data-menuback type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenInfo" hidden>
@@ -1437,6 +1461,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <option value="dyson">The Dyson Accord</option>
         <option value="chaos">Chaos and Order and Rogues</option>
         <option value="badges">Badges and Features</option>
+        <option value="consolidation">Records, Journal, and Seeds</option>
         <option value="credits">Credits</option>
       </select></div>
       <div class="manual-section" data-manual="controls">
@@ -1708,6 +1733,25 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <p>Weather mostly follows a pattern now, turning with a day of about three minutes: Fair, Building, Overcast, Precipitating, Clearing, and back to Fair. Clouds gather by day and thin at night, rain falls most readily out of an afternoon Overcast, and nights cool the air a few degrees. The violent phenomena keep their own thresholds above the pattern: a thunderstorm still needs a loaded sky under a strong sol, and a tornado or hurricane needs the sky at its most extreme.</p>
       <p>And when you earn an achievement, the world marks it: some phenomenon, gentle or wild, breaks over your Regional world in celebration, whatever the conditions say. If you are looking elsewhere when it happens, the weather waits for you on the home surface.</p>
       </div>
+      <div class="manual-section" data-manual="consolidation" hidden>
+      <h3>Records, Journal, and Seeds</h3>
+      <p>The Consolidation ties the game's record-keeping together. Nothing in it keeps a second log: every surface is read out of the records the game already keeps.</p>
+      <ul class="info-list">
+        <li><b>The Canon Timeline</b> stands on the instance layer of the Achievement Explorer: every canon event of the current universe (foundings, first findings, keystones, wars, treaties, phenomena, schisms, endings offered and taken, extinctions) in instance time, derived from the same lines the Chronicle aggregates, filterable by kind from its dropdown. The Timeline and the Chronicle agree because they are the same records, read two ways.</li>
+        <li><b>The Findings Register</b> (in Discoveries, beside Planets and the Chronicle) lists every finding the instance has catalogued, with its world, its terms, and the banner that holds it. <b>The Phenomena Register</b> lists every phenomenon type the game can produce: witnessed types in full, unwitnessed as silhouettes with a rarity and a cryptic fragment.</li>
+        <li><b>The Naturalist's Journal</b> (Records and Journal, in the menu) takes auto entries from witnessed phenomena, findings, events, and extinctions. Pin the entries that matter; pinned entries are never dropped. Your own note can ride with any entry, and you can add entries of your own.</li>
+        <li><b>Photo Mode</b> hides the interface, frames the current view, captions it with the view, the world, and the instance time, and saves it to your device. Every photo and every exported asset stands in the Caption History with its caption and stamp. Story saves carry a thumbnail of the world they were written in.</li>
+        <li><b>Challenge Seeds</b> sit on the Gamemodes screen: a named seed generates a deterministic universe through the game's seed machinery, and each named challenge seed carries its stated twist as a real term. A custom seed can be typed instead.</li>
+        <li><b>The Since-You-Left Digest</b> is derived from the records at load: settlements elapsed, events fired, wars, findings, and deaths since the last snapshot. Snapshots are written when you leave and when you arrive. A fresh save has no snapshot, writes one silently, and shows no digest.</li>
+        <li><b>Bookmarks</b> mark worlds, civilizations, and species; the list reads each mark's live state and its door goes there. <b>Battle Replays</b> play a finished battle's record back as a read-only visual pass through the battle renderer: a replay writes nothing, and the universe stands exactly as it stood.</li>
+        <li><b>Story Branching Checkpoints:</b> Story writes named saves at its decision beats, and any of them can be forked from the Saves screen. A fork is a deep copy under its own name, loadable by the same Continue door, independent from that stamp on.</li>
+        <li><b>New Game Plus:</b> a universe begun carrying a Legacy Record applies its named carry terms: a starting discovery term in the discovery odds while the carry stands, and a faith echo, lent to the first banner's spirit when its profile derives. The record is KEPT: it stands in your profile permanently, and each new universe may carry one record. Starting another carry replaces the standing one.</li>
+        <li><b>Asset Bank depth:</b> banked assets gather into named collections; an asset's lineage view walks its parentage chain from its own records (a seed's parent species, a design's parent, an import's source, a generation's parent); and an exported asset file imports back byte-true through the Bank's one save door.</li>
+        <li><b>Climate Templates</b> (Records and Journal, Worlds and Seeds) are named parameter sets (Verdant, Arid, Oceanic, Frozen, Barren, Ember) laid through the shipped worldgen: a standing choice rides every world created after it, at the creator door and at the World Seeder alike, and a template can be laid on a standing world directly.</li>
+        <li><b>Accessibility</b> lives in Game Settings: Reduced Motion slows the turning of worlds at the render doors to a quarter pace (the simulation is untouched), and the Colorblind Palettes remap the confused bands apart at the doors that read them.</li>
+        <li><b>Lifetime stats</b> stand on the profile layer of the Achievement Explorer: universes closed, endings taken, civilizations founded, findings catalogued, and instance time lived, counted in settlements, the game's own clock.</li>
+      </ul>
+      </div>
       <div class="manual-section" data-manual="credits" hidden>
       <h3>Credits</h3>
       <p>OddOdyssey stands on open-source work, credited here as their licenses require. Adopted code is vendored into the game with its license header intact, behind the game's own interfaces.</p>
@@ -1749,7 +1793,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.72.0-open1",
+    version: "1.73.0-consol1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1763,6 +1807,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.72.0-open1"></script>
+<script src="game.js?v=1.73.0-consol1"></script>
 </body>
 </html>

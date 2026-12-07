@@ -2032,6 +2032,19 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // entries taken at the arena doors.
              openCivsCreated: 0, openCivsCopied: 0, openThirdSlot: 0,
              openBenefitLinks: 0, openEcoEdits: 0, openMinigames: 0,
+             // Consolidation (v74): findings and keystones
+             // catalogued across the instance, the peak of
+             // keystones one banner held at once, monopolies
+             // held, the badge-named milestone reads, and the
+             // Consolidation's own firsts (timeline filtered,
+             // journal pinned, photo taken, challenge seed
+             // run, replay watched, New Game Plus started,
+             // collection made).
+             findingsCatalogued: 0, keystonesCatalogued: 0, keystonesHeldPeak: 0,
+             monopoliesHeld: 0, badgesPlaguebringer: 0, badgesQuarantineKeeper: 0,
+             consolTimelineFilters: 0, consolJournalPins: 0, consolPhotos: 0,
+             consolChallengeSeeds: 0, consolReplays: 0, consolNgPlus: 0,
+             consolCollections: 0, consolArbVolume: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -2114,7 +2127,7 @@ const MILESTONES = [
   // First Life v6 additions (appended ids, client-side until the server catalog gains them)
   [3,"green-thumb","Green Thumb","Grow 3 trees to maturity in Regional view",100],
   [4,"first-born","First Born","A creature is born in Regional view",100],
-  [5,"first-shelter","First Shelter","Raise a shelter of logs: two walls and a roof",100],
+  [5,"first-shelter","First Shelter","Raise a first shelter with the Build tool: walls and a roof on a surveyed build space",100],
   [5,"circle-of-life","Circle of Life","Have 6 creatures alive at once in Regional view",100],
   [6,"anomaly","The Anomaly","Story: witness the anomaly give rise to an autonomous mind",100],
   [6,"extinction-event","Extinction Event","Witness a creature population die out completely",100],
@@ -2155,7 +2168,17 @@ const MILESTONES = [
   [5,"trade-web","Trade Web","Sustain interplanetary trade for a full revolution",100],
   [6,"rogue-world","Rogue World","A far colony breaks away and goes rogue",100],
   [6,"first-contact","First Contact","Meet another sentient species among the stars",100],
-  [6,"the-long-watch","The Long Watch","Hold a civilization together through The Long Watch",100]
+  [6,"the-long-watch","The Long Watch","Hold a civilization together through The Long Watch",100],
+  // Consolidation v74 additions: the record-keeping milestones, each wired to
+  // its shipped system's real counter in the Consolidation pass (1.73).
+  [6,"first-finding","First Finding","Catalogue the first finding of the universe in the Findings Register",100],
+  [6,"first-keystone","First Keystone","A civilization earns its first keystone",100],
+  [6,"keystone-collector","Keystone Collector","One civilization holds five keystones at once",100],
+  [6,"monopoly-holder","Monopoly Holder","A civilization holds a monopoly over a good or element",100],
+  [6,"trade-baron","Trade Baron","A civilization is crowned Trade Baron on the Galaxy Market",100],
+  [6,"plaguebringer","Plaguebringer","A civilization earns the Plaguebringer badge",100],
+  [6,"quarantine-keeper","Quarantine Keeper","A civilization earns the Quarantine Keeper badge",100],
+  [6,"diffusion-heir","Diffusion's Heir","Ten goods or findings diffuse beyond their first holder",100]
 ];
 const WORLDS = ["First Light","Forces at Play","Collision Course","Antimatter","Gravity Wells","Singularity"];
 let ach = {};
@@ -2409,6 +2432,7 @@ function persistStorySaves() { try { localStorage.setItem(STORY_SAVES_KEY, JSON.
 /* The ONLY writer of story saves. Called from reachCheckpoint and nowhere else. */
 function writeStorySave(checkpointName) {
   storySaves.unshift({ id: Date.now(), checkpoint: checkpointName, phase: story.phase, complete: !!story.complete, at: Date.now(), story: JSON.parse(JSON.stringify(story)) });
+  if (typeof consolStampThumbnail === "function") consolStampThumbnail(storySaves[0]);
   persistStorySaves();
 }
 function storyMarkBuilt(kind) {
@@ -3015,6 +3039,7 @@ function qpFire(id) {
       noteNotable(stackLedger(pid), pid, "phenomena", id, phenomenonDisplayName(id), 1, true);
   } catch (e) { /* the stacks are not born yet */ }
   if (typeof renderQPPanel === "function") renderQPPanel();
+  if (typeof noteConsolWitness === "function") noteConsolWitness("quantum", id);
   if (typeof syncProgress === "function") syncProgress();
 }
 /* Tunneling: a fast particle aimed at a black hole (inside its pull
@@ -8557,6 +8582,9 @@ function settleCivRevolution(civ) {
   if (typeof governorOrbitalBuild === "function") governorOrbitalBuild(civ);
   civ.lastTotal = totalPop(civ);
   life.revolutionsSurvived++;
+  // Consolidation (v74): the record-keeping derivation runs
+  // in the same pass as the counters it reads.
+  if (typeof consolSettlePass === "function") consolSettlePass(civ);
   persistCivs();
   if (typeof syncProgress === "function") syncProgress();
   return civ;
@@ -8567,6 +8595,7 @@ function settleCivRevolution(civ) {
 function civExtinction(civ, cause) {
   if (!civ || civ.extinct) return;
   civ.extinct = true; civ.pop = 0; civ.colonies = [];
+  if (typeof noteConsolExtinction === "function") noteConsolExtinction(civ, cause);
   // A throne left empty is named at once (v67): the ruled
   // interface opens its succession the moment the death is
   // written, not at some later settlement's convenience.
@@ -10367,7 +10396,12 @@ const BADGES = [
   { id: "plaguebringer", name: "Plaguebringer", desc: "Its sickness reached three other worlds: by hauler, by refugee road, by any road at all, the fever carried its banner's name." },
   { id: "quarantine-keeper", name: "Quarantine Keeper", desc: "Held a world's quarantine seal standing through the whole end of its outbreak: nothing crossed, in either direction, until the burning stopped." },
   { id: "savior", name: "Savior", desc: "Ended another civilization's pandemic with its own hands: nanite medicine sent abroad, and a foreign fever broken by its banner's mercy." },
-  { id: "ecocide", name: "Ecocide", desc: "Drove a world under its banner into the ecocide state: industry past the line until the biosphere and the chemistry themselves fell." }
+  { id: "ecocide", name: "Ecocide", desc: "Drove a world under its banner into the ecocide state: industry past the line until the biosphere and the chemistry themselves fell." },
+  // Consolidation v74 additions: the Legacy crowns gain their badge
+  // definitions, awarded at the same doors that crown them (1.73).
+  { id: "market-maker", name: "Market Maker", desc: "Its governors moved the Galaxy Market: arbitrage spread volume past the maker's line, buying low where it is cheap and standing against the dear price." },
+  { id: "arms-dealer", name: "Arms Dealer", desc: "Sold weapons-grade goods on the Galaxy Market past the dealer's line: fission elements and war material, moved for profit." },
+  { id: "typhoid-merchant", name: "Typhoid Merchant", desc: "Its sickness reached three worlds: a carrier banner whose plagues travelled farther than its ships." }
 ];
 const BADGE_BY_ID = {};
 for (const b of BADGES) BADGE_BY_ID[b.id] = b;
@@ -11728,6 +11762,7 @@ function witnessWeather(kind) {
     life.flag_storm_witness = 1; unlock("storm-witness");
   }
   renderWeatherPanel();
+  if (typeof noteConsolWitness === "function") noteConsolWitness("weather", kind);
   if (typeof syncProgress === "function") syncProgress();
   return true;
 }
@@ -13248,6 +13283,7 @@ function dropSeed(sx, sy, opts) {
 function formPlanetFromCluster(seed) {
   const idx = Math.min(planets.length, PLANET_NAMES.length - 1);
   const rec = makePlanetRecord("planet" + (++planetSeq), PLANET_NAMES[idx], PLANET_PALETTE[idx % PLANET_PALETTE.length]);
+  if (typeof consolApplyTemplateAtCreation === "function") consolApplyTemplateAtCreation(rec);
   rec.seedCount = seed.count;
   const r = Math.hypot(seed.x, seed.y) || 1;
   const vCirc = orbitCircularSpeed(r);
@@ -13571,6 +13607,7 @@ function createPlanet() {
   if (planets.length >= PLANET_MAX) return null;
   const idx = Math.min(planets.length, PLANET_NAMES.length - 1);
   const rec = makePlanetRecord("planet" + (++planetSeq), PLANET_NAMES[idx], PLANET_PALETTE[idx % PLANET_PALETTE.length]);
+  if (typeof consolApplyTemplateAtCreation === "function") consolApplyTemplateAtCreation(rec);
   planets.push(rec);
   ensureOrbit(rec, planets.length - 1);
   life.planetsCreated++;
@@ -17246,6 +17283,7 @@ function grantPrecursorYield(civ, planet, ruin) {
       rev: currentRev(planet.id), preColonial: true };
     if (!Array.isArray(civ.findings)) civ.findings = [];
     civ.findings.push(granted);
+    if (typeof noteConsolFinding === "function") noteConsolFinding(civ, granted);
     life.keystonePrecursor++;
     drakeEvent("Deep in " + ruin.name + " on " + planet.name + ", the diggers of " + civ.name +
       " raise the deepest secret of the ones who were here before: the Precursor Frame, a way of building no living process could have taught them. It is catalogued as a keystone, and it could have been earned no other way.", true);
@@ -17259,6 +17297,7 @@ function grantPrecursorYield(civ, planet, ruin) {
       rev: currentRev(planet.id), preColonial: true };
     if (!Array.isArray(civ.findings)) civ.findings = [];
     civ.findings.push(granted);
+    if (typeof noteConsolFinding === "function") noteConsolFinding(civ, granted);
     life.precursorFindings++;
     drakeEvent(civ.name + " reverse-engineers a finding from " + ruin.name + " on " + planet.name + ": " +
       spec.name + " (" + findingEffectText(granted) + "). No living process catalogues such a thing; it was dug, not discovered.", true);
@@ -17535,6 +17574,7 @@ function catalogueKeystone(civ, id) {
     rev: currentRev(src.planetId), preColonial: !!(entry && entry.preColonial) };
   if (!Array.isArray(civ.findings)) civ.findings = [];
   civ.findings.push(finding);
+  if (typeof noteConsolFinding === "function") noteConsolFinding(civ, finding);
   // Physics Keystones (v57): the tandem counters, one per
   // keystone, incremented at the cataloguing itself.
   if (id === "fusion") life.keystoneFusion++;
@@ -17632,7 +17672,12 @@ function discoveryChance(civ, entry) {
   // surge from a phenomenon rides the same factor. A
   // balanced profile reads exactly 1.
   const spiritFactor = (typeof spiritDiscoveryFactor === "function") ? spiritDiscoveryFactor(civ) : 1;
-  return Math.min(DISCOVERY_RULES.cap, base * countFactor * qcResearchFactor(civ) * burstFactor * pactFactor * eventFactor * ruledFactor * spiritFactor);
+  // Consolidation (v74): a New Game Plus carry lends the
+  // universe its starting discovery term; no carry standing,
+  // the term is exactly 1 and the chance is the shipped
+  // number.
+  const consolFactor = (typeof consolDiscoveryFactor === "function") ? consolDiscoveryFactor(civ) : 1;
+  return Math.min(DISCOVERY_RULES.cap, base * countFactor * qcResearchFactor(civ) * burstFactor * pactFactor * eventFactor * ruledFactor * spiritFactor * consolFactor);
 }
 function catalogueNotable(civ, planetId, kindPlural, id) {
   if (!civ || civ.extinct) return null;
@@ -17669,6 +17714,7 @@ function catalogueNotable(civ, planetId, kindPlural, id) {
   }
   if (!Array.isArray(civ.findings)) civ.findings = [];
   civ.findings.push(finding);
+  if (typeof noteConsolFinding === "function") noteConsolFinding(civ, finding);
   if (kind === "isotope") life.isotopesCatalogued++;
   // Strains (v58): every strain catalogued counts toward
   // the tandem record, and the third strain finding a civ
@@ -17852,6 +17898,7 @@ function endPandemic(planetId, how) {
       const spec = findingSpecFor("legacy", "plague-resistance");
       civ.findings.push({ kind: "legacy", id: "plague-resistance", planetId, name: "Hard-Won Immunity",
         effect: spec.effect, value: spec.value, label: spec.label, rev: currentRev(planetId), preColonial: false });
+      if (typeof noteConsolFinding === "function") noteConsolFinding(civ, civ.findings[civ.findings.length - 1]);
       drakeEvent(civ.name + " carries a hard-won immunity out of " + P.name + ".", true);
     }
   }
@@ -18383,7 +18430,7 @@ function stepPlanetary(dt) {
   // Planetary Presence (v69): flares age and the first
   // standing attention condition earns its tip.
   if (typeof stepPresence === "function") stepPresence(dt);
-  planetSpin += dt * 0.06;
+  planetSpin += dt * 0.06 * (typeof consolMotionFactor === "function" ? consolMotionFactor() : 1);
   // Painted shields fade (v28): a Magnetosphere Shield is a
   // charge, and charges bleed off on the field's own timescale.
   for (const p of planets) if (p.shield > 0) { p.shield *= Math.pow(ATMOS_RULES.shieldDecay, dt); if (p.shield < 0.005) p.shield = 0; }
@@ -18402,6 +18449,7 @@ function stepPlanetary(dt) {
   // The Battle Spectacle (v21): a staged battle plays out
   // here, on Planetary time, and its debris outlives it.
   stepBattle(dt);
+  if (typeof consolStepReplay === "function") consolStepReplay(dt);
   stepSpaceDebris(dt);
 }
 function drawPlanetary() {
@@ -22120,7 +22168,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.72.0-open1",
+    version: "1.73.0-consol1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -22845,8 +22893,8 @@ function renderSaves() {
     // A story that skipped Fruits can still take the Sentience
     // chapter straight from its whole world (v13).
     const sentBtn = fruitsWaits ? "<button type='button' data-sentience='" + sv.id + "'>Continue: Sentience</button>" : "";
-    return "<div class='save-row'><div><b>" + sv.checkpoint + "</b><div class='sm'>" + reached + " - " + new Date(sv.at).toLocaleString() + "</div></div>" +
-      "<div class='save-actions'><button type='button' data-continue='" + sv.id + "'>" + btnLabel + "</button>" + sentBtn + "<button type='button' data-delsave='" + sv.id + "'>Delete</button></div></div>";
+    return "<div class='save-row'><div>" + (sv.thumb ? "<img class='save-thumb' src='" + sv.thumb + "' alt=''> " : "") + "<b>" + sv.checkpoint + "</b><div class='sm'>" + reached + " - " + new Date(sv.at).toLocaleString() + "</div></div>" +
+      "<div class='save-actions'><button type='button' data-continue='" + sv.id + "'>" + btnLabel + "</button>" + sentBtn + "<button type='button' data-consol-fork='" + sv.id + "'>Fork branch</button><button type='button' data-delsave='" + sv.id + "'>Delete</button></div></div>";
   }).join("");
   box.innerHTML = html;
 }
@@ -23262,6 +23310,7 @@ el("menuProfile").addEventListener("click", () => { hideMenu(); el("profilePanel
 el("menuProgression").addEventListener("click", () => { treeReturn = "menu"; showMenuPage("tree"); });
 document.querySelectorAll("[data-menuback]").forEach(b => b.addEventListener("click", () => showMenuPage("menu")));
 el("gmFreeplay").addEventListener("click", () => {
+  if (typeof consolApplySeedFromSurface === "function") consolApplySeedFromSurface();
   hideMenu();
   if (storyMode) exitStory(false);
   // Freeplay has no walls (v14, Hayden's standing rule): entering
@@ -23548,6 +23597,15 @@ function rawServerCounters() {
     openCivsCreated: life.openCivsCreated, openCivsCopied: life.openCivsCopied,
     openThirdSlot: life.openThirdSlot, openBenefitLinks: life.openBenefitLinks,
     openEcoEdits: life.openEcoEdits, openMinigames: life.openMinigames,
+    // Consolidation (v74, additive; the server catalog
+    // entries ride the Consolidation catalog delta).
+    findingsCatalogued: life.findingsCatalogued, keystonesCatalogued: life.keystonesCatalogued,
+    keystonesHeldPeak: life.keystonesHeldPeak, monopoliesHeld: life.monopoliesHeld,
+    badgesPlaguebringer: life.badgesPlaguebringer, badgesQuarantineKeeper: life.badgesQuarantineKeeper,
+    consolTimelineFilters: life.consolTimelineFilters, consolJournalPins: life.consolJournalPins,
+    consolPhotos: life.consolPhotos, consolChallengeSeeds: life.consolChallengeSeeds,
+    consolReplays: life.consolReplays, consolNgPlus: life.consolNgPlus,
+    consolCollections: life.consolCollections, consolArbVolume: life.consolArbVolume,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -23658,6 +23716,7 @@ function enterGame(name, email, opts) {
   const rw = document.getElementById("replayWelcome");
   if (rw) rw.style.display = signedIn ? "" : "none";
   resize(); seedOpeningScene("particle");
+  if (typeof consolOnEnter === "function") consolOnEnter();
   if (welcome) startWelcomeThenMenu(); else showMenu();
   if (session && DEPLOY.live) {
     apiFetch("/api/journey").then(res => { if (res.ok) applyServerJourney(res.body); }).catch(() => {});
@@ -26610,6 +26669,7 @@ function beginBattle(kind, attacker, planetId, defender, roll) {
   battleCaption("start", "Battle over " + worldName(planetId) + ": " + attacker.name +
     (defender ? " moves on " + defender.name + "." : " moves on an undefended world."));
   renderBattlePanel();
+  if (typeof noteConsolBattleStaged === "function") noteConsolBattleStaged(battle);
   return battle;
 }
 /* The staging gate the resolution call sites use: a battle
@@ -26863,6 +26923,7 @@ function resolveBattle() {
   battleCaption("done", result === "attacker" ? "The day is theirs: " + worldName(b.planetId) + " changes hands in fact as it did in fire."
                                                : "The world holds: the defense over " + worldName(b.planetId) + " stands.");
   renderBattlePanel();
+  if (typeof noteConsolBattleResolved === "function") noteConsolBattleResolved(b, result);
   return result;
 }
 /* The player's levers: the influence dropdown and, for the
@@ -33109,6 +33170,9 @@ function explorerHTML(layer, filter) {
   // Legacy (v72): the profile layer carries the closed
   // universes and their scored records, permanently.
   if (typeof legacyExplorerSection === "function") h += legacyExplorerSection(layer, filter);
+  // Consolidation (v74): the instance layer carries the
+  // Canon Timeline; the profile layer carries lifetime stats.
+  if (typeof consolExplorerSection === "function") h += consolExplorerSection(layer, filter);
   return h;
 }
 function renderExplorer() {
@@ -35614,6 +35678,8 @@ function discCivs() {
   });
 }
 function discFilterOptions(register) {
+  if (register === "findings" && typeof consolFindingsFilterOptions === "function") return consolFindingsFilterOptions();
+  if (register === "phenomena" && typeof consolPhenomenaFilterOptions === "function") return consolPhenomenaFilterOptions();
   if (register === "planets") {
     const opts = [["all", "All known planets"], ["inhabited", "Inhabited"], ["uninhabited", "Uninhabited"], ["terraformed", "Terraformed"]];
     const seen = new Set();
@@ -35638,6 +35704,8 @@ function discFilterOptions(register) {
     ["stage1", "Stage 1"], ["stage2", "Stage 2"], ["stage3", "Stage 3"], ["stage4", "Stage 4"], ["stage5", "Stage 5"]];
 }
 function discSortOptions(register) {
+  if (register === "findings") return [["recent", "Sort: Most recent"], ["name", "Sort: Name"], ["oldest", "Sort: Oldest first"]];
+  if (register === "phenomena") return [["name", "Sort: Name"], ["rarity", "Sort: Rarity"], ["recent", "Sort: Most recent"]];
   if (register === "events") return [["name", "Sort: Name"], ["rarity", "Sort: Rarity"], ["recent", "Sort: Most recent"]];
   if (register === "chronicle") return [["recent", "Sort: Most recent"], ["oldest", "Sort: Oldest first"]];
   return register === "planets"
@@ -35722,6 +35790,9 @@ function renderDisc() {
   if (sSel) sSel.innerHTML = discSortOptions(discRegister).map(o => "<option value='" + o[0] + "'>" + o[1] + "</option>").join("");
   if (sSel) sSel.value = discSortOptions(discRegister).some(o => o[0] === discSort) ? discSort : "name";
   discSort = sSel ? sSel.value : discSort;
+  // Consolidation (v74): the Findings and Phenomena registers
+  // render through their own pass, same panel, same selects.
+  if ((discRegister === "findings" || discRegister === "phenomena") && typeof renderConsolDisc === "function") { renderConsolDisc(list); return; }
   const rows = discFiltered();
   if (!rows.length) { list.innerHTML = "<div class='ms'>Nothing known matches. The register lists only what you have encountered.</div>"; return; }
   list.innerHTML = rows.map(r => {
@@ -44518,7 +44589,8 @@ const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:b
   "spirit:prophet", "spirit:cleanse", "spirit:haunted",
   "chatter:bubble", "chatter:feed",
   "legacy:market", "legacy:chronicle", "legacy:ending", "legacy:debt", "legacy:faith", "legacy:pilgrim",
-  "open:enter", "open:civ", "open:copy", "open:link", "open:eco", "open:minigame"];
+  "open:enter", "open:civ", "open:copy", "open:link", "open:eco", "open:minigame",
+  "consol:photo", "consol:pin", "consol:replay", "consol:seed", "consol:fork"];
 const SOUND_REGISTRY = {};
 (function buildSoundRegistry() {
   const R = (recipe) => ({ recipe }), S = (song) => ({ song }), SIL = (reason) => ({ silent: reason });
@@ -44672,7 +44744,15 @@ const SOUND_REGISTRY = {};
     // minigame door rings the prestige chime.
     "open:enter": S("founding"), "open:civ": R("milestone"),
     "open:copy": R("colonization"), "open:link": R("tech-bank"),
-    "open:eco": R("proposal"), "open:minigame": S("prestige")
+    "open:eco": R("proposal"), "open:minigame": S("prestige"),
+    // Consolidation (v74): the photo shutter answers on the
+    // capture click; a journal pin and a collection on the
+    // soft key; a replay on the prestige song, as spectacles
+    // do; a challenge seed on the colonization swell; a fork
+    // on the proposal's open hand.
+    "consol:photo": R("electron-capture"), "consol:pin": R("tool-apply"),
+    "consol:replay": S("prestige"), "consol:seed": R("colonization"),
+    "consol:fork": R("proposal")
   };
   for (const k of SOUND_EXTRA_TYPES) SOUND_REGISTRY[k] = extra[k];
   for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "menu"]) SOUND_REGISTRY["bed:" + v] = { bed: v };
@@ -46278,7 +46358,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.72.0-open1",
+    version: "1.73.0-consol1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -46291,7 +46371,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.72.0-open1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.73.0-consol1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -49026,9 +49106,11 @@ function maybeDiffuse(buyer, seller, good) {
     if (spec.terms) f.terms = Object.assign({}, spec.terms);
     if (!Array.isArray(buyer.findings)) buyer.findings = [];
     buyer.findings.push(f);
+    if (typeof noteConsolFinding === "function") noteConsolFinding(buyer, f);
     drakeEvent(buyer.name + " catalogues " + f.name + " for itself: the source crossed with the trade.", true);
   }
   life.goodsDiffused++;
+  if (typeof consolDeriveMilestones === "function") consolDeriveMilestones();
   persistCivs();
   return true;
 }
@@ -50459,7 +50541,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.72.0-open1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.73.0-consol1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -51534,7 +51616,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.72.0-open1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.73.0-consol1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -52990,7 +53072,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.72.0-open1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.73.0-consol1) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -54774,6 +54856,7 @@ function fireEvent(def, ctx) {
     S.active.push({ eventId: def.id, civId: ctx.civ.id,
       expiresSettle: (ctx.civ.settleCount || 0) + (def.lifespan || EVENT_RULES.goldenLifespan) });
   deriveEventAchievement(firing);
+  if (typeof noteConsolEvent === "function") noteConsolEvent(def, firing);
   persistEvents();
   persistEventsProfile();
   if (typeof syncProgress === "function") syncProgress();
@@ -57188,7 +57271,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.reproduce = reproduce;
 }
 
-/* ================= PLANETARY PRESENCE (v69, 1.72.0-open1) =================
+/* ================= PLANETARY PRESENCE (v69, 1.73.0-consol1) =================
    The orrery learns to be a place. Three systems, one build.
 
    THE PLANET STAGE is the missing middle of the zoom ladder:
@@ -57276,7 +57359,10 @@ function stageRegionColor(world, region) {
   if (wet < -0.05) col = hexLerp(col, "#c2a06b", Math.min(0.5, -wet * 0.8));
   if (temp > 4) col = hexLerp(col, "#e07840", Math.min(0.45, temp / 60));
   if (temp < -4) col = hexLerp(col, "#dcebf7", Math.min(0.45, -temp / 60));
-  return col;
+  // Accessibility (v74): a colorblind palette remaps the
+  // stage's colors at this door; the standard palette reads
+  // the shipped color unchanged.
+  return (typeof consolPaletteColor === "function") ? consolPaletteColor(col) : col;
 }
 /* The superimposed shapes: a pure function of the world's
    region records. Sectors sized by a seeded weight, their
@@ -58098,7 +58184,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.resetPresenceForTest = resetPresenceForTest;
 }
 
-/* ================= SPIRITUAL ASCENSION (v70, 1.72.0-open1) =================
+/* ================= SPIRITUAL ASCENSION (v70, 1.73.0-consol1) =================
    A species' perceived purpose defines its civilization.
    When a sentient species forms its first civilization,
    the civ gains a spirit: eight ratios leaned between
@@ -58373,6 +58459,7 @@ function spiritOf(civ) {
     if (typeof syncProgress === "function") syncProgress();
   }
   if (!civ.spirit.rites) civ.spirit.rites = freshRiteBook(civ, civ.spirit.ratios);
+  if (typeof noteConsolFaithEcho === "function") noteConsolFaithEcho(civ);
   return civ.spirit;
 }
 /* The founding door proper, called from the founding
@@ -59420,7 +59507,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.spiritConsec
 if (typeof module !== "undefined" && module.exports) module.exports.consecrateHauntedWorld = consecrateHauntedWorld;
 if (typeof module !== "undefined" && module.exports) module.exports.spiritCivHTML = spiritCivHTML;
 
-/* ================= CONSCIOUS CHATTER (v71, 1.72.0-open1) =================
+/* ================= CONSCIOUS CHATTER (v71, 1.73.0-consol1) =================
    Hayden's design: the player can hear thoughts. A creature,
    a ship, or a held planet surfaces a speech bubble of one
    or two sentences, generated from the speaker's REAL live
@@ -60234,7 +60321,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.buildChatter
 if (typeof module !== "undefined" && module.exports) module.exports.chatterWidgetEl = chatterWidgetEl;
 if (typeof module !== "undefined" && module.exports) module.exports.renderChatterWidget = renderChatterWidget;
 
-/* ================= LEGACY (v72, 1.72.0-open1) =================
+/* ================= LEGACY (v72, 1.73.0-consol1) =================
    What a universe leaves behind, and what it owes while
    it lives. Five systems and three riders:
 
@@ -60687,6 +60774,7 @@ function stepMarketArbitrage(civ) {
   const res = marketBuy(civ, best.cheap.civ, best.good.key, { governor: true });
   if (res.ok) {
     life.legacyArbFlows++;
+    if (typeof noteConsolArbFlow === "function") noteConsolArbFlow(civ, best.saving);
     drakeEvent("The Governor of " + civ.name + " reads the Galaxy Market and buys " + best.good.name +
       " low from " + best.cheap.civ.name + " at " + res.price + ", against the " + best.dear +
       " that " + best.dearBuyer.name + " would pay for it: the board notes the flow.", false);
@@ -61213,6 +61301,7 @@ function stepLegacyBooks(civ) {
     if (!S.armsCrowned[civ.id] && (S.armsVolume[civ.id] || 0) >= LEGACY_RULES.armsDealerVolume) {
       S.armsCrowned[civ.id] = true;
       life.legacyArmsDealer++;
+      if (typeof awardBadge === "function") awardBadge(civ, "arms-dealer");
       chronicleAdd(civ.id, "market", civ.name + " is named ARMS DEALER in the market's book: " +
         Math.round(S.armsVolume[civ.id]) + " in weapons-grade trade stands behind the name.", currentRev(civ.homePlanetId));
       drakeEvent("ARMS DEALER: " + civ.name + " has moved " + Math.round(S.armsVolume[civ.id]) +
@@ -61223,6 +61312,7 @@ function stepLegacyBooks(civ) {
   if (!S.typhoidCounted[civ.id] && spread >= LEGACY_RULES.typhoidWorlds) {
     S.typhoidCounted[civ.id] = true;
     life.legacyTyphoid++;
+    if (typeof awardBadge === "function") awardBadge(civ, "typhoid-merchant");
     chronicleAdd(civ.id, "market", civ.name + " is named TYPHOID MERCHANT in the market's book: its roads carried " +
       "sickness into " + spread + " clean worlds, and the name is not a compliment.", currentRev(civ.homePlanetId));
     drakeEvent("TYPHOID MERCHANT: the roads of " + civ.name + " carried sickness into " + spread +
@@ -61591,7 +61681,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 
-/* ================= OPEN UNIVERSE (v73, 1.72.0-open1) =================
+/* ================= OPEN UNIVERSE (v73, 1.73.0-consol1) =================
    The full multiplayer, as Hayden defined it (2026-12-07
    01:09 to 01:10 CT): the match modes are MINIGAMES, and
    the multiplayer itself is an MMO feature, the Open
@@ -62771,4 +62861,1304 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.openPlayCosmicClash = openPlayCosmicClash;
   module.exports.renderOpenPanel = renderOpenPanel;
   module.exports.openCreationsItems = () => creationsState.items;
+}
+
+/* ============================================================
+   CONSOLIDATION (v74, 1.73.0-consol1): the record-keeping build.
+   The Canon Timeline, the Findings and Phenomena registers,
+   every remaining milestone wired to its real counter, the
+   Naturalist's Journal, Photo Mode and Caption History,
+   Challenge Seeds, the Since-You-Left Digest, Bookmarks,
+   Battle Replays, Save Thumbnails and Lifetime Stats,
+   Accessibility, Story Branching Checkpoints, New Game Plus,
+   Asset Bank depth, and Climate Templates. One law governs
+   the whole section: every surface here is DERIVED from the
+   records the shipped systems already keep. The Timeline is
+   read out of the Chronicle's own lines, the registers read
+   the finding records and the witness sets, and the milestone
+   derivation runs in the same settlement pass as the counters
+   it reads. Nothing in this section keeps a second log of
+   anything the game already knows.
+   ============================================================ */
+const CONSOL_KEY = "hwgame_consol_v1";
+const CONSOL_PROFILE_KEY = "hwgame_consol_profile_v1";
+function freshConsolStore() {
+  return { journal: [], photos: [], captions: [], bookmarks: [], replays: [],
+    pendingBattles: {}, extinctions: [], collections: [], digestSnap: {},
+    pendingDigest: null, ngplus: null, seedState: null, templateChoice: "",
+    arbVolume: {}, journalSeq: 0, photoSeq: 0, replaySeq: 0, bookmarkSeq: 0,
+    collectionSeq: 0, captionSeq: 0 };
+}
+let consolStore = freshConsolStore();
+try { const rawC = JSON.parse(localStorage.getItem(CONSOL_KEY) || "null");
+  if (rawC && typeof rawC === "object") consolStore = Object.assign(freshConsolStore(), rawC);
+} catch (e) { /* fresh store */ }
+function persistConsol() { try { localStorage.setItem(CONSOL_KEY, JSON.stringify(consolStore)); } catch (e) { /* storage off */ } }
+let consolProfile = { motion: "full", palette: "standard" };
+try { const rawP = JSON.parse(localStorage.getItem(CONSOL_PROFILE_KEY) || "null");
+  if (rawP && typeof rawP === "object") consolProfile = Object.assign({ motion: "full", palette: "standard" }, rawP);
+} catch (e) { /* defaults */ }
+function persistConsolProfile() { try { localStorage.setItem(CONSOL_PROFILE_KEY, JSON.stringify(consolProfile)); } catch (e) { /* storage off */ } }
+
+/* ----- The download door -----
+   The game shipped no download machinery before this build
+   (verified by sweep: no Blob, no object URLs, no anchor
+   downloads anywhere in the file). This one small door is
+   new in v74 and serves Photo Mode and Asset Bank export:
+   a guarded anchor click, honest about failure. */
+function consolDownload(name, href) {
+  try {
+    const a = document.createElement("a");
+    if (!a || typeof a.click !== "function") return false;
+    a.href = href; a.download = name;
+    if (document.body && document.body.appendChild) document.body.appendChild(a);
+    a.click();
+    if (typeof a.remove === "function") a.remove();
+    return true;
+  } catch (e) { return false; }
+}
+/* A frame of the current view, as a data URL where the
+   canvas allows it; null where it does not (the headless
+   stub's canvas has no toDataURL, and the record stands
+   without the image there). */
+function consolCaptureFrame() {
+  try {
+    const c = document.getElementById("stage");
+    if (c && typeof c.toDataURL === "function") return c.toDataURL("image/png");
+  } catch (e) { /* capture refused */ }
+  return null;
+}
+function consolStampThumbnail(saveRecord) {
+  if (!saveRecord) return null;
+  const url = consolCaptureFrame();
+  if (url) saveRecord.thumb = url;
+  return url;
+}
+
+/* ----- Milestone derivation: the tandem pass -----
+   Every counter below is written by its shipped system;
+   this pass only reads them and strikes the milestone, in
+   the same settlement pass the counters move in. */
+function consolDeriveMilestones() {
+  if ((life.findingsCatalogued || 0) >= 1) unlock("first-finding");
+  if ((life.keystonesCatalogued || 0) >= 1) unlock("first-keystone");
+  if ((life.keystonesHeldPeak || 0) >= 5) unlock("keystone-collector");
+  if ((life.monopoliesHeld || 0) >= 1) unlock("monopoly-holder");
+  if ((life.legacyTradeBaron || 0) >= 1) unlock("trade-baron");
+  if ((life.badgesPlaguebringer || 0) >= 1) unlock("plaguebringer");
+  if ((life.badgesQuarantineKeeper || 0) >= 1) unlock("quarantine-keeper");
+  if ((life.goodsDiffused || 0) >= 10) unlock("diffusion-heir");
+}
+/* The settlement-pass hook (wired at the end of
+   settleCivRevolution): the badge-named reads are derived
+   from the badge records the shipped doors wrote. */
+function consolSettlePass(civ) {
+  let pb = 0, qk = 0, mono = 0;
+  for (const c of civs) {
+    if (!c || !c.badges) continue;
+    // Badge values are revolution stamps and can be 0:
+    // presence is the read, never truthiness.
+    if (c.badges["plaguebringer"] !== undefined) pb = 1;
+    if (c.badges["quarantine-keeper"] !== undefined) qk = 1;
+    if (c.badges["monopolist"] !== undefined) mono = 1;
+  }
+  if (pb) life.badgesPlaguebringer = 1;
+  if (qk) life.badgesQuarantineKeeper = 1;
+  if (mono && (life.monopoliesHeld || 0) < 1) life.monopoliesHeld = 1;
+  consolDeriveMilestones();
+}
+/* The finding door hook, called at every shipped
+   cataloguing: counters, the keystone peak, a Journal entry,
+   and the derivation, all in the cataloguing's own pass. */
+function noteConsolFinding(civ, finding) {
+  if (!finding) return;
+  life.findingsCatalogued = (life.findingsCatalogued || 0) + 1;
+  if (finding.tier === "keystone" || finding.kind === "keystone") {
+    life.keystonesCatalogued = (life.keystonesCatalogued || 0) + 1;
+    if (civ && typeof keystoneFindings === "function") {
+      const n = keystoneFindings(civ).length;
+      if (n > (life.keystonesHeldPeak || 0)) life.keystonesHeldPeak = n;
+    }
+  }
+  consolJournalAdd("finding", (finding.name || finding.id || "A finding") + " catalogued",
+    (civ ? civ.name : "A civilization") + " catalogued " + (finding.name || finding.id || "a finding") +
+    (finding.planetId ? " on " + worldName(finding.planetId) : "") +
+    (finding.label ? ": " + finding.label : "") + ".", finding.rev || 0);
+  consolDeriveMilestones();
+}
+/* The Market Maker badge door: a Governor's arbitrage flow
+   is market-making, and the badge reads the per-civ spread
+   volume the flows accumulate, at the Legacy maker's line. */
+function noteConsolArbFlow(civ, saving) {
+  if (!civ || !(saving > 0)) return;
+  consolStore.arbVolume[civ.id] = (consolStore.arbVolume[civ.id] || 0) + saving;
+  life.consolArbVolume = (life.consolArbVolume || 0) + saving;
+  if (consolStore.arbVolume[civ.id] >= LEGACY_RULES.marketMakerVolume &&
+      !(civ.badges && civ.badges["market-maker"] !== undefined)) awardBadge(civ, "market-maker");
+  persistConsol();
+}
+/* The extinction record: written at the extinction door
+   itself, stamped in instance time, so the Timeline can
+   lay the death beside the Chronicle's own account of it. */
+function noteConsolExtinction(civ, cause) {
+  if (!civ) return;
+  consolStore.extinctions.push({ civId: civ.id, civName: civ.name, cause: cause || "",
+    rev: currentRev(civ.homePlanetId), at: Date.now() });
+  if (consolStore.extinctions.length > 80) consolStore.extinctions.splice(0, consolStore.extinctions.length - 80);
+  consolJournalAdd("extinction", civ.name + " falls",
+    civ.name + (cause === "conquest" ? " is destroyed by conquest; its banner comes down." : " has gone extinct; its worlds fall silent."),
+    currentRev(civ.homePlanetId));
+  persistConsol();
+}
+
+/* ----- The Canon Timeline -----
+   Derived, never kept: the entries are read out of the same
+   lines universeChronicleLines() aggregates for the
+   Chronicle register, mapped to timeline kinds, plus the
+   first-finding and keystone entries read out of the civ
+   finding records, plus the extinction records written at
+   the extinction door. Same events, same stamps, by
+   construction. */
+const TIMELINE_KIND_OF_CHRONICLE = { founding: "founding", war: "war", treaty: "treaty",
+  succession: "succession", phenomenon: "phenomenon", event: "event", schism: "schism",
+  prophet: "prophet", crisis: "crisis", spirit: "spirit", ending: "ending",
+  market: "record", debt: "record", drift: "record", faith: "record", pilgrim: "record", record: "record" };
+const TIMELINE_KINDS = [["all", "All canon"], ["founding", "Foundings"], ["finding", "First findings"],
+  ["keystone", "Keystones"], ["war", "Wars"], ["treaty", "Treaties"], ["phenomenon", "Phenomena"],
+  ["event", "Events"], ["schism", "Schisms"], ["succession", "Successions"], ["prophet", "Prophets"],
+  ["crisis", "Crises"], ["spirit", "Spirit"], ["ending", "Endings"], ["extinction", "Extinctions"], ["record", "Records"]];
+const TIMELINE_KIND_NAMES = { founding: "Founding", finding: "First finding", keystone: "Keystone", war: "War",
+  treaty: "Treaty", phenomenon: "Phenomenon", event: "Event", schism: "Schism", succession: "Succession",
+  prophet: "Prophet", crisis: "Crisis", spirit: "Spirit", ending: "Ending", extinction: "Extinction", record: "Record" };
+let consolTimelineKind = "all";
+function consolTimelineEntries() {
+  const out = [];
+  for (const l of universeChronicleLines()) {
+    out.push({ id: "tl-" + l.id, kind: TIMELINE_KIND_OF_CHRONICLE[l.kind] || "record",
+      chronKind: l.kind, rev: l.rev || 0, civName: l.civName || "", text: l.text, lineId: l.id });
+  }
+  for (const civ of civs) {
+    if (!civ) continue;
+    const fs = (civ.findings || []).slice().sort((a, b) => (a.rev || 0) - (b.rev || 0));
+    let firstDone = false;
+    for (const f of fs) {
+      if (f.tier === "keystone" || f.kind === "keystone") {
+        out.push({ id: "tl-k-" + civ.id + "-" + f.id, kind: "keystone", rev: f.rev || 0, civName: civ.name,
+          text: civ.name + " earns the keystone " + (f.name || f.id) + (f.planetId ? " on " + worldName(f.planetId) : "") + "." });
+      } else if (!firstDone) {
+        firstDone = true;
+        out.push({ id: "tl-f-" + civ.id + "-" + f.id, kind: "finding", rev: f.rev || 0, civName: civ.name,
+          text: civ.name + " makes the first finding of its line: " + (f.name || f.id) + (f.planetId ? " on " + worldName(f.planetId) : "") + "." });
+      }
+    }
+  }
+  for (const x of consolStore.extinctions) {
+    out.push({ id: "tl-x-" + x.civId + "-" + x.rev, kind: "extinction", rev: x.rev || 0, civName: x.civName,
+      text: x.civName + (x.cause === "conquest" ? " is destroyed by conquest; its banner comes down." : " has gone extinct; its worlds fall silent.") });
+  }
+  out.sort((a, b) => (a.rev - b.rev) || String(a.id).localeCompare(String(b.id)));
+  return out;
+}
+function consolTimelineSection() {
+  const all = consolTimelineEntries();
+  const rows = all.filter(e => consolTimelineKind === "all" || e.kind === consolTimelineKind);
+  let h = "<h3 style='margin:12px 0 4px'>Canon Timeline <span style='color:var(--muted);font-size:12px'>" + all.length + " canon events</span></h3>" +
+    "<p style='color:var(--muted);font-size:12px'>Every canon event of this universe in instance time, read out of the same records the Chronicle keeps. Nothing here is a second log.</p>" +
+    "<label style='font-size:12px;color:var(--muted)'>Kind <select id='timelineKindSel'>" +
+    TIMELINE_KINDS.map(k => "<option value='" + k[0] + "'" + (consolTimelineKind === k[0] ? " selected" : "") + ">" + k[1] + "</option>").join("") +
+    "</select></label>";
+  if (!rows.length) h += "<div class='ms'>No canon events of this kind stand in this universe yet.</div>";
+  else h += rows.map(e => "<div class='ms'>&#183; <b>" + escHTML(TIMELINE_KIND_NAMES[e.kind] || "Record") + "</b> - revolution " + e.rev +
+    (e.civName ? " - " + escHTML(e.civName) : "") + " - " + escHTML(e.text) + "</div>").join("");
+  return h;
+}
+/* Lifetime stats, on the profile layer: aggregated across
+   saves from the profile's own records. Instance time is
+   counted in settlements, the game's own clock: the Legacy
+   score itself prices a banner's time in settlements. */
+function consolLifetimeStats() {
+  const prof = ensureLegacyProfile();
+  const endings = {};
+  let settleTotal = 0;
+  for (const u of (prof.universes || [])) { endings[u.kind] = (endings[u.kind] || 0) + 1; settleTotal += u.settle || 0; }
+  let currentSettles = 0;
+  for (const c of civs) if (c) currentSettles += c.settleCount || 0;
+  return { universesClosed: (prof.universes || []).length, endingsTaken: endings,
+    endingsTotal: life.legacyEndingsTaken || 0, civsFounded: life.civsFounded || 0,
+    findings: life.findingsCatalogued || 0, keystones: life.keystonesCatalogued || 0,
+    settlements: settleTotal + currentSettles, photos: consolStore.photos.length,
+    replays: consolStore.replays.length, collections: consolStore.collections.length };
+}
+function consolLifetimeSection() {
+  const s = consolLifetimeStats();
+  const endingLine = Object.keys(s.endingsTaken).length
+    ? Object.keys(s.endingsTaken).map(k => k + " x" + s.endingsTaken[k]).join(", ") : "none yet";
+  return "<h3 style='margin:12px 0 4px'>Lifetime Record</h3>" +
+    "<div class='ms'>&#183; <b>Universes closed</b> - " + s.universesClosed + " (endings taken: " + endingLine + ")</div>" +
+    "<div class='ms'>&#183; <b>Civilizations founded</b> - " + s.civsFounded + "</div>" +
+    "<div class='ms'>&#183; <b>Findings catalogued</b> - " + s.findings + " (keystones " + s.keystones + ")</div>" +
+    "<div class='ms'>&#183; <b>Instance time lived</b> - " + s.settlements + " settlements across every universe, the game's own clock</div>" +
+    "<div class='ms'>&#183; <b>Kept by hand</b> - " + s.photos + " photographs, " + s.replays + " battle replays, " + s.collections + " collections</div>";
+}
+function consolExplorerSection(layer, filter) {
+  if (layer === "profile") return consolLifetimeSection();
+  if (layer === "instance") return consolTimelineSection();
+  return "";
+}
+
+/* ----- The Findings Register -----
+   The third Discoveries register, owed since Emergence:
+   every finding the instance has catalogued, read straight
+   off the civ finding records, with its world, its terms,
+   and its holder. */
+function consolFindingTermsText(f) {
+  if (f.terms && typeof f.terms === "object") {
+    const parts = Object.keys(f.terms).map(k => k + " " + f.terms[k]);
+    if (parts.length) return parts.join(", ");
+  }
+  if (f.effect && typeof findingEffectText === "function") return findingEffectText(f);
+  return f.label || "";
+}
+function consolFindingsRows() {
+  const out = [];
+  for (const civ of civs) {
+    if (!civ) continue;
+    for (const f of (civ.findings || [])) {
+      out.push({ id: civ.id + ":" + f.kind + ":" + f.id + ":" + (f.rev || 0),
+        civId: civ.id, civName: civ.name, kind: f.kind, fid: f.id,
+        name: f.name || f.id, planetId: f.planetId || null,
+        world: f.planetId ? worldName(f.planetId) : "",
+        terms: consolFindingTermsText(f), tier: f.tier || "",
+        rev: f.rev || 0, label: f.label || "", diffused: !!f.diffused });
+    }
+  }
+  return out;
+}
+function consolFindingsFilterOptions() {
+  return [["all", "All findings"], ["keystone", "Keystones"], ["compound", "Compounds"],
+    ["element", "Elements"], ["strain", "Strains"], ["isotope", "Isotopes"],
+    ["phenomenon", "Phenomena"], ["precursor", "Precursor"], ["legacy", "Legacy"]];
+}
+function consolFindingsFiltered() {
+  let rows = consolFindingsRows();
+  if (discFilter && discFilter !== "all") rows = rows.filter(r => r.kind === discFilter);
+  if (discSort === "name") rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  else if (discSort === "oldest") rows.sort((a, b) => a.rev - b.rev);
+  else rows.sort((a, b) => b.rev - a.rev);
+  return rows;
+}
+
+/* ----- The Phenomena Register -----
+   Every phenomenon type the game can produce, in four
+   families: the weather of a living sky, the quantum
+   phenomena of the small views, the sky phenomena the
+   stacks record as notables, and the spiritual phenomena
+   of the Events engine. Witnessed types stand in full;
+   unwitnessed types stand as silhouettes with a rarity and
+   a cryptic fragment, the Events Register discipline of
+   1.65 applied to phenomena. Witnessing is read from the
+   shipped witness records themselves: the scenes' weather
+   books, the quantum witness set, the stack notables, and
+   the Events store's firings. */
+const PHENOMENA_REGISTER_FRAGMENTS = {
+  clouds: "It gathers above still water when the light is strong.",
+  rain: "What rises, loaded past bearing, comes back down.",
+  thunderstorm: "A heavy sky, a strong light, and a disagreement.",
+  lightningstorm: "The fiercest light keeps the loudest company.",
+  hail: "The sky throws stones where the air has turned cold.",
+  snow: "Moisture that falls in silence, where the air forbids rain.",
+  blizzard: "Snow with a wind behind it and no mercy in it.",
+  windstorm: "The air itself takes sides.",
+  tornado: "A column of weather that touches the ground and means it.",
+  hurricane: "The greatest wheel the sky can turn, born over warm water.",
+  tunneling: "What should have stopped it, did not.",
+  virtualpair: "Emptiness, briefly, is not empty.",
+  entanglement: "Two answers, one question, no distance between them.",
+  superposition: "One thing, in two places, until it is asked.",
+  decay: "Even the building blocks come apart, given time.",
+  fluctuation: "The field breathes, and something stirs in the breath.",
+  wormhole: "A door the field opens for an instant, and charges for.",
+  flare: "The star speaks first, and the sky answers.",
+  anomaly: "Something crosses the sky that the ledgers cannot name.",
+  comet: "An old traveller on a long road, seen from one world at a time.",
+  "spirit-omen": "A light no instrument can source, over a capital that prays.",
+  "spirit-rite-answer": "The rite is spoken; something, sometimes, speaks back.",
+  "spirit-affliction-sign": "Where the sickness walks, the faithful read the sky.",
+  "spirit-sky-sign": "A sign in the sky, read four ways by four peoples."
+};
+const PHENOMENA_REGISTER_RARITY = {
+  clouds: "common", rain: "common", thunderstorm: "common", lightningstorm: "rare",
+  hail: "common", snow: "common", blizzard: "rare", windstorm: "common",
+  tornado: "rare", hurricane: "epic",
+  tunneling: "rare", virtualpair: "common", entanglement: "rare", superposition: "common",
+  decay: "common", fluctuation: "common", wormhole: "legendary",
+  flare: "common", anomaly: "rare", comet: "epic",
+  "spirit-omen": "rare", "spirit-rite-answer": "epic", "spirit-affliction-sign": "rare", "spirit-sky-sign": "rare"
+};
+function consolPhenomenaRows() {
+  const out = [];
+  const push = (id, name, family) => {
+    out.push({ id, name, family, rarity: PHENOMENA_REGISTER_RARITY[id] || "common",
+      rarityLabel: eventRarityLabel(PHENOMENA_REGISTER_RARITY[id] || "common"),
+      fragment: PHENOMENA_REGISTER_FRAGMENTS[id] || "It has not been seen, and it does not say why.",
+      witnessed: false, where: "", rev: null, count: 0 });
+  };
+  // Weather: witnessed in any scene the instance keeps.
+  const weatherSeen = {};
+  const noteWeather = (w) => { if (w && w.witnessed) for (const k of Object.keys(w.witnessed)) if (w.witnessed[k]) weatherSeen[k] = true; };
+  noteWeather(typeof weather !== "undefined" ? weather : null);
+  for (const pid of Object.keys(planetScenes || {})) { const sc = planetScenes[pid]; if (sc) noteWeather(sc.weather); }
+  for (const def of PHENOMENA) {
+    const row = { id: def.id, name: def.name, family: "weather",
+      rarity: PHENOMENA_REGISTER_RARITY[def.id] || "common",
+      rarityLabel: eventRarityLabel(PHENOMENA_REGISTER_RARITY[def.id] || "common"),
+      fragment: PHENOMENA_REGISTER_FRAGMENTS[def.id] || "",
+      witnessed: !!weatherSeen[def.id], where: weatherSeen[def.id] ? "a living sky" : "", rev: null, count: weatherSeen[def.id] ? 1 : 0 };
+    out.push(row);
+  }
+  // Quantum phenomena: the witness set is the record.
+  for (const def of QP_DEFS) {
+    push(def.id, def.name, "quantum");
+    const row = out[out.length - 1];
+    row.witnessed = qpWitnessed.has(def.id);
+    if (row.witnessed) { row.where = "the small views"; row.count = 1; }
+  }
+  // Sky phenomena: the stack notables are the record.
+  const skySeen = {};
+  const worldIds = [];
+  for (const p of planets) worldIds.push(p.id);
+  for (const m of moons) worldIds.push(m.id);
+  if (worldIds.indexOf("home") < 0) worldIds.push("home");
+  for (const pid of worldIds) {
+    let nb = null;
+    try { nb = notablesOf(pid); } catch (e) { nb = null; }
+    if (!nb || !nb.phenomena) continue;
+    for (const k of Object.keys(nb.phenomena)) {
+      const e = nb.phenomena[k];
+      if (!skySeen[k]) skySeen[k] = { count: 0, where: "", rev: null };
+      skySeen[k].count += e.count || 0;
+      skySeen[k].where = worldName(pid);
+      skySeen[k].rev = e.firstRev || null;
+    }
+  }
+  for (const id of Object.keys(SKY_PHENOMENON_NAMES)) {
+    if (out.some(r => r.id === id)) continue;
+    push(id, SKY_PHENOMENON_NAMES[id], "sky");
+    const row = out[out.length - 1];
+    const seen = skySeen[id];
+    if (seen) { row.witnessed = true; row.where = seen.where; row.rev = seen.rev; row.count = seen.count; }
+  }
+  // Spiritual phenomena: the Events store's firings are the record.
+  const S = ensureEvents();
+  for (const id of Object.keys(SPIRIT_PHENOMENA_FAMILY)) {
+    const def = (typeof EVENT_DEFS !== "undefined") ? EVENT_DEFS.find(d => d.id === id) : null;
+    push(id, def ? def.name : id, "spirit");
+    const row = out[out.length - 1];
+    if (def) { row.rarity = def.rarity || row.rarity; row.rarityLabel = eventRarityLabel(row.rarity); if (def.fragment) row.fragment = def.fragment; }
+    const mine = S.firings.filter(f => f.eventId === id);
+    if (mine.length) { const last = mine[mine.length - 1]; row.witnessed = true; row.count = mine.length; row.where = last.where || ""; row.rev = last.rev; }
+  }
+  return out;
+}
+function consolPhenomenaFilterOptions() {
+  return [["all", "All phenomena"], ["witnessed", "Witnessed"], ["unwitnessed", "Unwitnessed"],
+    ["weather", "Weather"], ["quantum", "Quantum"], ["sky", "Sky"], ["spirit", "Spiritual"]];
+}
+function consolPhenomenaFiltered() {
+  let rows = consolPhenomenaRows();
+  if (discFilter === "witnessed") rows = rows.filter(r => r.witnessed);
+  else if (discFilter === "unwitnessed") rows = rows.filter(r => !r.witnessed);
+  else if (discFilter && discFilter !== "all") rows = rows.filter(r => r.family === discFilter);
+  if (discSort === "rarity") rows.sort((a, b) => eventRarityRank(b.rarity) - eventRarityRank(a.rarity) || String(a.name).localeCompare(String(b.name)));
+  else if (discSort === "recent") rows.sort((a, b) => (b.rev || 0) - (a.rev || 0) || String(a.name).localeCompare(String(b.name)));
+  else rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  return rows;
+}
+/* The two registers render through the Discoveries panel's
+   own list, under the same register dropdown as the rest. */
+function renderConsolDisc(list) {
+  if (discRegister === "findings") {
+    const rows = consolFindingsFiltered();
+    const intro = "<div class='ms'>The Findings Register: every finding this universe has catalogued, with its world, its terms, and the banner that holds it. " + rows.length + " shown.</div>";
+    if (!rows.length) { list.innerHTML = intro + "<div class='ms'>No findings catalogued yet. The register lists only what a civilization has actually catalogued.</div>"; return; }
+    list.innerHTML = intro + rows.map(r => "<div class='disc-row'><div class='dr-head'><span class='dr-name'>" + escHTML(r.name) + "</span><span class='dr-state'>" +
+      escHTML(r.kind) + (r.tier ? " - " + escHTML(r.tier) : "") + " - held by " + escHTML(r.civName) +
+      (r.world ? " - " + escHTML(r.world) : "") + " - revolution " + r.rev +
+      (r.terms ? " - " + escHTML(r.terms) : "") + (r.diffused ? " - diffused" : "") + "</span></div></div>").join("");
+    return;
+  }
+  const rows = consolPhenomenaFiltered();
+  const seen = consolPhenomenaRows().filter(r => r.witnessed).length;
+  const intro = "<div class='ms'>The Phenomena Register: every phenomenon type the game can produce. Witnessed types stand in full; the rest stand as silhouettes. " + seen + " witnessed.</div>";
+  if (!rows.length) { list.innerHTML = intro + "<div class='ms'>Nothing matches. The register lists every type, witnessed or not.</div>"; return; }
+  list.innerHTML = intro + rows.map(r => r.witnessed
+    ? "<div class='disc-row'><div class='dr-head'><span class='dr-name'>" + escHTML(r.name) + "</span><span class='dr-state'>" + r.rarityLabel + " - " + escHTML(r.family) + " - witnessed" + (r.where ? " at " + escHTML(r.where) : "") + (r.rev != null ? ", revolution " + r.rev : "") + (r.count > 1 ? " - x" + r.count : "") + "</span></div></div>"
+    : "<div class='disc-row'><div class='dr-head'><span class='dr-name'>An unwitnessed phenomenon</span><span class='dr-state'>" + r.rarityLabel + " - " + escHTML(r.family) + " - " + escHTML(r.fragment) + "</span></div></div>").join("");
+}
+
+/* ----- The Naturalist's Journal -----
+   A per-instance journal: auto entries land from witnessed
+   phenomena, catalogued findings, fired events, and
+   extinctions, and the player pins the entries that matter
+   and writes their own notes against any entry. Auto
+   entries are capped; pinned entries are never dropped. */
+function consolJournalAdd(kind, title, text, rev) {
+  const S = consolStore;
+  S.journal.push({ id: "j" + (++S.journalSeq), at: Date.now(), rev: rev || 0,
+    kind: kind || "note", title: title || "", text: text || "", pinned: false, note: "" });
+  while (S.journal.length > 240) {
+    const i = S.journal.findIndex(e => !e.pinned);
+    if (i < 0) break;
+    S.journal.splice(i, 1);
+  }
+  persistConsol();
+  return S.journal[S.journal.length - 1];
+}
+function consolJournalEntry(id) { return consolStore.journal.find(e => e.id === id) || null; }
+function consolJournalPin(id) {
+  const e = consolJournalEntry(id);
+  if (!e) return null;
+  e.pinned = !e.pinned;
+  if (e.pinned) life.consolJournalPins = (life.consolJournalPins || 0) + 1;
+  persistConsol();
+  return e;
+}
+function consolJournalNote(id, text) {
+  const e = consolJournalEntry(id);
+  if (!e) return null;
+  e.note = String(text == null ? "" : text).slice(0, 400);
+  persistConsol();
+  return e;
+}
+function consolJournalPlayerEntry(title, text) {
+  return consolJournalAdd("note", title || "Field note", text || "", currentRev(currentMacroPlanetId || "home"));
+}
+/* The witness hooks: a phenomenon witnessed anywhere lands
+   a journal line the moment it is witnessed. */
+function noteConsolWitness(family, id) {
+  const name = (family === "weather" && typeof PHENOMENA !== "undefined" && PHENOMENA.find(p => p.id === id))
+    ? PHENOMENA.find(p => p.id === id).name : phenomenonDisplayName(id);
+  consolJournalAdd("phenomenon", name + " witnessed",
+    "The " + family + " phenomenon " + name + " was witnessed and stands in the Phenomena Register in full.",
+    currentRev(currentMacroPlanetId || "home"));
+}
+function noteConsolEvent(def, firing) {
+  if (!def) return;
+  consolJournalAdd("event", def.name + " comes to pass",
+    def.name + " fired" + (firing && firing.where ? " at " + firing.where : "") + " (" + (def.rarity || "common") + ").",
+    firing ? (firing.rev || 0) : 0);
+}
+
+/* ----- Photo Mode and Caption History -----
+   The capture door hides the interface (the photo-mode
+   class), takes the frame off the stage canvas, captions
+   it with the view, the world, and the instance time, saves
+   it to the player's device through the download door, and
+   keeps the record. Every capture and every export carries
+   its caption into the Caption History. */
+function consolCaptionAdd(kind, label, caption, rev) {
+  const rec = { id: "cap" + (++consolStore.captionSeq), at: Date.now(), rev: rev || 0,
+    kind: kind || "photo", label: label || "", caption: caption || "" };
+  consolStore.captions.unshift(rec);
+  if (consolStore.captions.length > 120) consolStore.captions.length = 120;
+  return rec;
+}
+function consolCapturePhoto(caption) {
+  const pid = currentMacroPlanetId || selectedPlanetId || "home";
+  let hid = false;
+  try { if (document.body && document.body.classList) { document.body.classList.add("photo-mode"); hid = true; } } catch (e) { /* no body */ }
+  const dataUrl = consolCaptureFrame();
+  try { if (hid) document.body.classList.remove("photo-mode"); } catch (e) { /* no body */ }
+  const rec = { id: "ph" + (++consolStore.photoSeq), at: Date.now(), rev: currentRev(pid),
+    view, worldId: pid, worldName: worldName(pid),
+    caption: String(caption == null ? "" : caption).slice(0, 200), dataUrl: dataUrl || null };
+  consolStore.photos.unshift(rec);
+  if (consolStore.photos.length > 60) consolStore.photos.length = 60;
+  consolCaptionAdd("photo", rec.worldName + " (" + view + ")", rec.caption, rec.rev);
+  life.consolPhotos = (life.consolPhotos || 0) + 1;
+  persistConsol();
+  if (dataUrl) consolDownload("oddodyssey-" + rec.id + ".png", dataUrl);
+  if (typeof soundEvent === "function") soundEvent("consol:photo");
+  return rec;
+}
+
+/* ----- Bookmarks -----
+   Worlds, civilizations, and species, marked by hand and
+   listed with their live state and a door that goes there. */
+function consolBookmarkName(kind, refId) {
+  if (kind === "world") return worldName(refId);
+  if (kind === "civ") { const c = civs.find(x => x.id === refId); return c ? c.name : refId; }
+  if (kind === "species") { const s = speciesRegistry[refId]; return s ? (s.name || refId) : refId; }
+  return refId;
+}
+function consolAddBookmark(kind, refId) {
+  if (!kind || !refId) return null;
+  if (consolStore.bookmarks.some(b => b.kind === kind && b.refId === refId))
+    return consolStore.bookmarks.find(b => b.kind === kind && b.refId === refId);
+  const b = { id: "bm" + (++consolStore.bookmarkSeq), kind, refId, name: consolBookmarkName(kind, refId), at: Date.now() };
+  consolStore.bookmarks.unshift(b);
+  persistConsol();
+  return b;
+}
+function consolRemoveBookmark(id) {
+  const i = consolStore.bookmarks.findIndex(b => b.id === id);
+  if (i < 0) return false;
+  consolStore.bookmarks.splice(i, 1);
+  persistConsol();
+  return true;
+}
+function consolBookmarkState(b) {
+  if (!b) return "";
+  if (b.kind === "world") {
+    const st = (typeof planetControlState === "function") ? planetControlState(b.refId) : null;
+    return st && st.fullOwner ? "Held whole by " + st.fullOwner.name : "No single holder";
+  }
+  if (b.kind === "civ") {
+    const c = civs.find(x => x.id === b.refId);
+    if (!c) return "No longer stands";
+    return c.extinct ? "Extinct" : "Stage " + (c.stage || 1) + " - population " + Math.round(totalPop(c));
+  }
+  if (b.kind === "species") {
+    const s = speciesRegistry[b.refId];
+    if (!s) return "No longer registered";
+    return (s.kingdom || "Life") + (s.beingType ? " - " + s.beingType : "");
+  }
+  return "";
+}
+function consolBookmarkGo(id) {
+  const b = consolStore.bookmarks.find(x => x.id === id);
+  if (!b) return false;
+  if (b.kind === "world") { selectPlanet(b.refId); switchView("planetary"); return true; }
+  if (b.kind === "civ") { const c = civs.find(x => x.id === b.refId); if (!c) return false; selectPlanet(c.homePlanetId); switchView("planetary"); return true; }
+  if (b.kind === "species") {
+    const s = speciesRegistry[b.refId];
+    const pid = (s && (s.planetId || s.worldId)) || currentMacroPlanetId || "home";
+    setMacroPlanet(pid); switchView("macro"); return true;
+  }
+  return false;
+}
+
+/* ----- Battle Replays -----
+   A finished battle's record, replayed as a read-only
+   visual pass through the shipped battle renderer: the
+   replay object stands in the battle slot with resolved
+   set and its clear time at infinity, so the shipped
+   stepper never resolves it and no state is written; the
+   replay stepper only eases the recorded hulls from their
+   opening positions to their recorded outcomes. */
+function consolFleetSnapshot(fleet) {
+  return (fleet || []).map(s => ({ side: s.side, cls: s.cls, real: !!s.real,
+    factoryDesignId: s.factoryDesignId || null, hp: s.hp, hpMax: s.hpMax, alive: !!s.alive,
+    slotX: s.slotX, slotY: s.slotY, ox: s.ox, oy: s.oy, wob: s.wob || 0, vent: 0 }));
+}
+function noteConsolBattleStaged(b) {
+  if (!b) return;
+  consolStore.pendingBattles[b.id] = { battleId: b.id, kind: b.kind, planetId: b.planetId,
+    attackerId: b.attackerId, defenderId: b.defenderId, shieldMax: b.shieldMax || 0,
+    atk0: consolFleetSnapshot(b.atkFleet), def0: consolFleetSnapshot(b.defFleet),
+    rev: currentRev(b.planetId) };
+  persistConsol();
+}
+function noteConsolBattleResolved(b, result) {
+  if (!b) return;
+  const p = consolStore.pendingBattles[b.id];
+  if (!p) return;
+  delete consolStore.pendingBattles[b.id];
+  consolStore.replays.unshift({ id: "rp" + (++consolStore.replaySeq), battleId: b.id,
+    kind: p.kind, planetId: p.planetId, attackerId: p.attackerId, defenderId: p.defenderId,
+    shieldMax: p.shieldMax, atk0: p.atk0, def0: p.def0,
+    atk1: consolFleetSnapshot(b.atkFleet), def1: consolFleetSnapshot(b.defFleet),
+    result: result || b.result || "", rev: p.rev, at: Date.now() });
+  if (consolStore.replays.length > 12) consolStore.replays.length = 12;
+  persistConsol();
+}
+let consolReplay = null;
+function consolStartReplay(id) {
+  const rec = consolStore.replays.find(r => r.id === id);
+  if (!rec) return false;
+  if (battle) return false;
+  const mk = (ships0, ships1) => ships0.map((s, i) => {
+    const e = ships1[i] || s;
+    return Object.assign({}, s, { alive: true, hp: s.hp, _hp0: s.hp, _hp1: e.hp, _alive1: e.alive,
+      ox: s.ox - (s.side === "attacker" ? 46 : -46), oy: s.oy, vent: 0 });
+  });
+  consolReplay = { recId: rec.id, t: 0 };
+  battle = { id: "replay-" + rec.id, kind: rec.kind, planetId: rec.planetId,
+    attackerId: rec.attackerId, defenderId: rec.defenderId, roll: 0, t: 0, phase: "approach",
+    atkFleet: mk(rec.atk0, rec.atk1), defFleet: mk(rec.def0, rec.def1),
+    shieldMax: rec.shieldMax || 0, shieldHp: rec.shieldMax || 0,
+    captures: [], fx: [], laserTimer: 0, batteryOn: false, pressed: null, withdrawn: null,
+    resolved: true, clearAt: Infinity, replay: true, result: rec.result, captions: {} };
+  selectPlanet(rec.planetId);
+  if (view !== "planetary") switchView("planetary");
+  if (typeof soundEvent === "function") soundEvent("consol:replay");
+  return true;
+}
+function consolStepReplay(dt) {
+  if (!consolReplay || !battle || !battle.replay) return;
+  const b = battle;
+  const step = dt * BATTLE_RULES.timeScale;
+  b.t += step;
+  const frac = Math.min(1, b.t / BATTLE_RULES.duration);
+  b.phase = frac < 0.2 ? "approach" : frac < 0.55 ? "exchange" : frac < 0.85 ? "press" : "resolution";
+  for (const fleet of [b.atkFleet, b.defFleet]) for (const s of fleet) {
+    if (!s.alive) continue;
+    s.ox += (s.slotX - s.ox) * Math.min(1, step * 1.5);
+    s.oy += (s.slotY + Math.sin(b.t * 0.7 + (s.wob || 0)) * 2.2 - s.oy) * Math.min(1, step * 1.5);
+    if (frac >= 0.2) {
+      const k = Math.min(1, (frac - 0.2) / 0.8);
+      s.hp = s._hp0 + (s._hp1 - s._hp0) * k;
+      if (!s._alive1 && k >= 0.85) { s.alive = false; b.fx.push({ kind: "burst", x: s.ox, y: s.oy, life: 1 }); }
+      else if (s.hp < s.hpMax * 0.55) s.vent = 0.5;
+    }
+  }
+  for (const f of b.fx) f.life -= step * 1.6;
+  b.fx = b.fx.filter(f => f.life > 0);
+  if (b.t >= BATTLE_RULES.duration + 2) {
+    battle = null;
+    consolReplay = null;
+    life.consolReplays = (life.consolReplays || 0) + 1;
+    if (typeof renderBattlePanel === "function") renderBattlePanel();
+  }
+}
+
+/* ----- The Since-You-Left Digest -----
+   Snapshots of the instance's record totals are written
+   when the player leaves (page hide or unload) and when
+   they arrive. On arrival, if the records moved since the
+   last snapshot, the digest names the movement; a fresh
+   save has no snapshot, writes one silently, and shows
+   nothing. Derived from the records at load, never kept
+   as its own log. */
+function consolDigestFacts() {
+  let settlements = 0, findings = 0, deaths = 0;
+  for (const c of civs) {
+    if (!c) continue;
+    settlements += c.settleCount || 0;
+    findings += (c.findings || []).length;
+    if (c.extinct) deaths++;
+  }
+  let wars = 0;
+  try { wars = universeChronicleLines().filter(l => l.kind === "war").length; } catch (e) { wars = 0; }
+  let eventsFired = 0;
+  try { eventsFired = ensureEvents().firings.length; } catch (e) { eventsFired = 0; }
+  return { settlements, findings, deaths, wars, eventsFired };
+}
+function consolSnapshotNow() {
+  const mode = storyMode ? "story" : "freeplay";
+  consolStore.digestSnap[mode] = consolDigestFacts();
+  persistConsol();
+}
+function consolOnEnter() {
+  const mode = storyMode ? "story" : "freeplay";
+  const facts = consolDigestFacts();
+  const snap = consolStore.digestSnap[mode];
+  consolStore.digestSnap[mode] = facts;
+  if (!snap) { persistConsol(); return null; }
+  const d = (a, b) => (a || 0) - (b || 0);
+  const lines = [];
+  if (d(facts.settlements, snap.settlements) > 0) lines.push(d(facts.settlements, snap.settlements) + " settlements elapsed across your banners.");
+  if (d(facts.eventsFired, snap.eventsFired) > 0) lines.push(d(facts.eventsFired, snap.eventsFired) + " events fired in the universe.");
+  if (d(facts.wars, snap.wars) > 0) lines.push(d(facts.wars, snap.wars) + " new wars stand in the Chronicle.");
+  if (d(facts.findings, snap.findings) > 0) lines.push(d(facts.findings, snap.findings) + " new findings were catalogued.");
+  if (d(facts.deaths, snap.deaths) > 0) lines.push(d(facts.deaths, snap.deaths) + " banners fell.");
+  if (lines.length) {
+    consolStore.pendingDigest = { mode, at: Date.now(), lines };
+    if (typeof showToast === "function")
+      showToast("While you were away: " + lines[0] + (lines.length > 1 ? " More in Records and Journal." : ""));
+  }
+  persistConsol();
+  return consolStore.pendingDigest;
+}
+function consolDismissDigest() {
+  consolStore.pendingDigest = null;
+  consolSnapshotNow();
+  persistConsol();
+}
+
+/* ----- Accessibility -----
+   Reduced Motion and Colorblind Palettes, in Game Settings,
+   read at the render doors: the motion factor scales the
+   planetary spin door (and this section's own easing), and
+   the palette door remaps colors at the shipped color
+   reads that pass through consolPaletteColor. */
+const CONSOL_MOTION_OPTIONS = [["full", "Full motion"], ["reduced", "Reduced motion"]];
+const CONSOL_PALETTE_OPTIONS = [["standard", "Standard palette"], ["deuteranopia", "Deuteranopia (red-green)"],
+  ["protanopia", "Protanopia (red-blind)"], ["tritanopia", "Tritanopia (blue-yellow)"]];
+function consolMotionFactor() { return consolProfile.motion === "reduced" ? 0.25 : 1; }
+function consolSetMotion(v) { consolProfile.motion = v === "reduced" ? "reduced" : "full"; persistConsolProfile(); return consolProfile.motion; }
+function consolSetPalette(v) {
+  consolProfile.palette = CONSOL_PALETTE_OPTIONS.some(o => o[0] === v) ? v : "standard";
+  persistConsolProfile();
+  return consolProfile.palette;
+}
+function consolPaletteColor(hex) {
+  const mode = consolProfile.palette;
+  if (!mode || mode === "standard" || typeof hex !== "string") return hex;
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0; const l = (mx + mn) / 2, s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  if (d !== 0) {
+    if (mx === r) h = 60 * (((g - b) / d) % 6);
+    else if (mx === g) h = 60 * ((b - r) / d + 2);
+    else h = 60 * ((r - g) / d + 4);
+  }
+  if (h < 0) h += 360;
+  // The remaps move the confused bands apart: reds toward
+  // orange and greens toward teal for the red-green pair;
+  // blues toward teal and yellows toward amber for blue-yellow.
+  if (mode === "deuteranopia" || mode === "protanopia") {
+    if (h >= 330 || h < 25) h = (h + 28) % 360;
+    else if (h >= 70 && h < 170) h = h - 18;
+  } else if (mode === "tritanopia") {
+    if (h >= 195 && h < 265) h = h - 22;
+    else if (h >= 40 && h < 75) h = h + 12;
+  }
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), mm = l - c / 2;
+  let rr = 0, gg = 0, bb = 0;
+  if (h < 60) { rr = c; gg = x; } else if (h < 120) { rr = x; gg = c; }
+  else if (h < 180) { gg = c; bb = x; } else if (h < 240) { gg = x; bb = c; }
+  else if (h < 300) { rr = x; bb = c; } else { rr = c; bb = x; }
+  const to = (v) => Math.max(0, Math.min(255, Math.round((v + mm) * 255))).toString(16).padStart(2, "0");
+  return "#" + to(rr) + to(gg) + to(bb);
+}
+
+/* ----- Climate Templates -----
+   Named parameter sets through the shipped worldgen: a
+   template writes the four world fields a planet record is
+   born with, at world creation (the creator door and the
+   World Seeder's cluster forming) or onto a standing world. */
+const CLIMATE_TEMPLATES = {
+  verdant: { name: "Verdant", water: 0.55, ice: 0.05, atmosphere: 0.6, heat: 0.35 },
+  arid: { name: "Arid", water: 0.08, ice: 0.02, atmosphere: 0.35, heat: 0.55 },
+  oceanic: { name: "Oceanic", water: 0.85, ice: 0.05, atmosphere: 0.5, heat: 0.3 },
+  frozen: { name: "Frozen", water: 0.3, ice: 0.7, atmosphere: 0.3, heat: 0.05 },
+  barren: { name: "Barren", water: 0.02, ice: 0.05, atmosphere: 0.1, heat: 0.3 },
+  ember: { name: "Ember", water: 0.15, ice: 0, atmosphere: 0.45, heat: 0.8 }
+};
+function applyClimateTemplate(rec, id) {
+  const t = CLIMATE_TEMPLATES[id];
+  if (!rec || !t) return false;
+  rec.water = t.water; rec.ice = t.ice; rec.atmosphere = t.atmosphere; rec.heat = t.heat;
+  rec.climateTemplate = id;
+  return true;
+}
+function consolApplyTemplateAtCreation(rec) {
+  if (consolStore.templateChoice) applyClimateTemplate(rec, consolStore.templateChoice);
+}
+function consolSetTemplateChoice(id) {
+  consolStore.templateChoice = CLIMATE_TEMPLATES[id] ? id : "";
+  persistConsol();
+  return consolStore.templateChoice;
+}
+function consolApplyTemplateToWorld(planetId, id) {
+  const p = planets.find(x => x.id === planetId) || moons.find(x => x.id === planetId);
+  if (!p) return false;
+  if (!applyClimateTemplate(p, id)) return false;
+  if (typeof persistPlanets === "function") persistPlanets();
+  return true;
+}
+
+/* ----- Challenge Seeds -----
+   A named seed generates a deterministic universe through
+   the shipped seed machinery: the world seed drives system
+   generation, and each named challenge seed also carries a
+   stated twist, applied as a real term at the seed door. */
+const CHALLENGE_SEEDS = [
+  { id: "long-winter", name: "The Long Winter", seed: "oddodyssey-long-winter", apply: "winter",
+    twist: "The home world begins colder: ice up by a quarter, heat down, and the Frozen template's kin in its air." },
+  { id: "rich-veins", name: "Rich Veins", seed: "oddodyssey-rich-veins", apply: "veins",
+    twist: "The home world's depths carry gold, platinum, and uranium notables from the first revolution." },
+  { id: "crowded-sky", name: "Crowded Sky", seed: "oddodyssey-crowded-sky", apply: "sky",
+    twist: "Neighbor systems generate from this seed and no other: the same crowded sky, every time it is named." },
+  { id: "ember-world", name: "Ember World", seed: "oddodyssey-ember-world", apply: "ember",
+    twist: "The home world begins under the Ember climate template: hot, dry, and bright." }
+];
+function consolApplyChallengeSeed(id) {
+  const def = CHALLENGE_SEEDS.find(s => s.id === id);
+  if (!def) return false;
+  soundSetSeed(def.seed);
+  const home = planets.find(p => p.id === "home") || planets[0];
+  if (home && def.apply === "winter") {
+    home.ice = Math.min(0.95, (home.ice || 0) + 0.25);
+    home.heat = Math.max(0, (home.heat || 0) - 0.12);
+    if (typeof persistPlanets === "function") persistPlanets();
+  }
+  if (home && def.apply === "veins") {
+    const L = stackLedger(home.id);
+    noteNotable(L, home.id, "elements", "Au", "Gold", 6, true);
+    noteNotable(L, home.id, "elements", "Pt", "Platinum", 4, true);
+    noteNotable(L, home.id, "elements", "U", "Uranium", 3, true);
+  }
+  if (home && def.apply === "ember") {
+    applyClimateTemplate(home, "ember");
+    if (typeof persistPlanets === "function") persistPlanets();
+  }
+  consolStore.seedState = { id: def.id, seed: def.seed, at: Date.now() };
+  life.consolChallengeSeeds = (life.consolChallengeSeeds || 0) + 1;
+  persistConsol();
+  return true;
+}
+function consolApplyWorldSeed(text) {
+  const t = String(text == null ? "" : text).trim();
+  if (!t) return false;
+  soundSetSeed(t);
+  consolStore.seedState = { id: "custom", seed: t, at: Date.now() };
+  persistConsol();
+  return true;
+}
+function consolApplySeedFromSurface() {
+  try {
+    const sel = document.getElementById("consolSeedSel");
+    const inp = document.getElementById("consolSeedInput");
+    const v = sel ? sel.value : "";
+    if (v && v !== "custom") { consolApplyChallengeSeed(v); return true; }
+    if (inp && inp.value && inp.value.trim()) { consolApplyWorldSeed(inp.value); return true; }
+    if (v === "custom" && inp) { consolApplyWorldSeed(inp.value); return true; }
+  } catch (e) { /* no surface */ }
+  return false;
+}
+
+/* ----- New Game Plus -----
+   A universe begun carrying a Legacy Record: the record is
+   KEPT (the manual states the rule; the record stands in
+   the profile permanently, and each new universe may carry
+   one). The carry terms are named: a starting discovery
+   term (a factor in the discovery odds while the carry
+   stands) and a faith echo (the first banner of the new
+   universe derives its spirit with the closed universe's
+   strength lent to its power drift, and the Chronicle of
+   the new universe hears the echo named). */
+function consolNgPlusRecords() { return ensureLegacyProfile().universes || []; }
+function consolStartNewGamePlus(index) {
+  const recs = consolNgPlusRecords();
+  const rec = recs[index];
+  if (!rec) return false;
+  consolStore.ngplus = { recordIndex: index, kind: rec.kind, civName: rec.civName,
+    score: rec.score, discoveryTerm: 0.10, echoClaimed: false, startedAt: Date.now() };
+  soundSetSeed("ngplus-" + String(rec.civName || "legacy").replace(/\W+/g, "") + "-" + (rec.rev || 0));
+  life.consolNgPlus = (life.consolNgPlus || 0) + 1;
+  persistConsol();
+  if (typeof soundEvent === "function") soundEvent("consol:seed");
+  return true;
+}
+function consolDiscoveryFactor(civ) {
+  return consolStore.ngplus ? 1 + (consolStore.ngplus.discoveryTerm || 0) : 1;
+}
+function noteConsolFaithEcho(civ) {
+  const ng = consolStore.ngplus;
+  if (!ng || ng.echoClaimed || !civ || !civ.spirit) return;
+  ng.echoClaimed = true;
+  civ.spirit.powerDrift = (civ.spirit.powerDrift || 0) + 0.35;
+  chronicleAdd(civ.id, "faith", "An echo of " + ng.civName + " stands in the first prayers of " + civ.name +
+    ": the faith of a closed universe, carried over the dark, lends its strength to the new banner's spirit.",
+    currentRev(civ.homePlanetId));
+  persistConsol();
+}
+
+/* ----- Story Branching Checkpoints -----
+   Story already writes named saves at its decision beats;
+   a branch forks one of those records: a deep copy under a
+   new name, listed with the saves, loadable by the shipped
+   Continue door, and independent from that moment on. */
+function consolForkCheckpoint(saveId, name) {
+  const sv = storySaves.find(s => String(s.id) === String(saveId));
+  if (!sv) return null;
+  const fork = { id: Date.now() + 7, checkpoint: String(name || ("Branch of " + sv.checkpoint)).slice(0, 80),
+    phase: sv.phase, complete: false, at: Date.now(), forkedFrom: sv.id,
+    story: JSON.parse(JSON.stringify(sv.story)) };
+  if (sv.thumb) fork.thumb = sv.thumb;
+  storySaves.unshift(fork);
+  persistStorySaves();
+  if (typeof renderSaves === "function") renderSaves();
+  if (typeof soundEvent === "function") soundEvent("consol:fork");
+  return fork;
+}
+
+/* ----- Asset Bank depth -----
+   Collections: named sets of banked assets. Lineage: an
+   asset's parentage chain, walked from its own records
+   (a seed's parent species, a design's parent asset, an
+   import's source, a generation's parent). Export: a banked
+   asset leaves as a file through the download door and
+   imports back through the one save door, byte-true on the
+   canonical export form. */
+function consolCreateCollection(name) {
+  const c = { id: "col" + (++consolStore.collectionSeq),
+    name: String(name == null ? "" : name).slice(0, 60) || "Collection", assetIds: [] };
+  consolStore.collections.unshift(c);
+  life.consolCollections = (life.consolCollections || 0) + 1;
+  persistConsol();
+  if (typeof soundEvent === "function") soundEvent("consol:pin");
+  return c;
+}
+function consolCollection(id) { return consolStore.collections.find(c => c.id === id) || null; }
+function consolAddToCollection(colId, assetId) {
+  const c = consolCollection(colId);
+  if (!c || !assetBank.some(a => a.id === assetId)) return false;
+  if (c.assetIds.indexOf(assetId) < 0) c.assetIds.push(assetId);
+  persistConsol();
+  return true;
+}
+function consolRemoveFromCollection(colId, assetId) {
+  const c = consolCollection(colId);
+  if (!c) return false;
+  const i = c.assetIds.indexOf(assetId);
+  if (i < 0) return false;
+  c.assetIds.splice(i, 1);
+  persistConsol();
+  return true;
+}
+function consolCollectionAssets(colId) {
+  const c = consolCollection(colId);
+  if (!c) return [];
+  return c.assetIds.map(id => assetBank.find(a => a.id === id)).filter(Boolean);
+}
+function consolAssetLineage(assetId) {
+  const chain = [];
+  const seen = new Set();
+  let cur = assetBank.find(a => a.id === assetId) || null;
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    chain.push({ id: cur.id, kind: cur.kind, name: cur.name });
+    const p = cur.payload || {};
+    let next = null;
+    if (p.parentSpeciesId) next = assetBank.find(a => a !== cur && a.payload && (a.payload.speciesId === p.parentSpeciesId || a.id === p.parentSpeciesId)) || null;
+    if (!next && p.parentAssetId) next = assetBank.find(a => a.id === p.parentAssetId) || null;
+    if (!next && cur.sourceId) next = assetBank.find(a => a.id === cur.sourceId) || null;
+    if (!next && (p.gen || 0) > 0 && p.speciesId)
+      next = assetBank.find(a => a !== cur && a.kind === cur.kind && a.payload && a.payload.speciesId === p.speciesId && (a.payload.gen || 0) === (p.gen || 0) - 1) || null;
+    cur = next;
+  }
+  return chain;
+}
+function consolExportText(asset) {
+  return JSON.stringify({ format: "oddodyssey-asset-v1", kind: asset.kind, name: asset.name,
+    payload: asset.payload, sourceId: asset.sourceId || asset.id }, null, 1);
+}
+function consolExportAsset(assetId) {
+  const a = assetBank.find(x => x.id === assetId);
+  if (!a) return null;
+  const text = consolExportText(a);
+  consolCaptionAdd("export", a.name, "Exported " + (typeof assetKindLabel === "function" ? assetKindLabel(a.kind) : a.kind) + ": " + a.name, 0);
+  persistConsol();
+  consolDownload((a.name || "asset").replace(/\W+/g, "-") + ".oddasset.json",
+    "data:application/json;charset=utf-8," + encodeURIComponent(text));
+  return text;
+}
+function consolImportAsset(text) {
+  let obj = null;
+  try { obj = JSON.parse(text); } catch (e) { return null; }
+  if (!obj || obj.format !== "oddodyssey-asset-v1" || !obj.kind || !obj.payload || typeof obj.payload !== "object") return null;
+  return saveAsset(obj.kind, obj.name, obj.payload, { sourceId: obj.sourceId || null });
+}
+
+/* ----- The Records and Journal surface -----
+   One menu screen, one focus: a surface dropdown over the
+   Consolidation's player-facing records. Every control on
+   it is wired by delegation from this section, so the
+   shipped menu wiring is untouched. */
+let consolSurface = "journal";
+const CONSOL_SURFACES = [["journal", "Naturalist's Journal"], ["bookmarks", "Bookmarks"],
+  ["captions", "Caption History"], ["replays", "Battle Replays"], ["worlds", "Worlds and Seeds"],
+  ["collections", "Asset Collections"], ["digest", "Since You Left"]];
+function consolJournalHTML() {
+  const entries = consolStore.journal.slice().sort((a, b) => (b.pinned - a.pinned) || (b.at - a.at));
+  let h = "<p style='color:var(--muted);font-size:12px'>Auto entries land from witnessed phenomena, findings, events, and extinctions. Pin the ones that matter; pinned entries are never dropped. Your own note rides with its entry.</p>";
+  h += "<div class='consol-add'><input id='consolJournalTitle' type='text' placeholder='Field note title' maxlength='80'>" +
+    "<input id='consolJournalText' type='text' placeholder='What did you observe?' maxlength='300'>" +
+    "<button type='button' data-consol-journal-add='1'>Add entry</button></div>";
+  if (!entries.length) h += "<div class='ms'>The journal is empty. The universe has not been witnessed yet.</div>";
+  for (const e of entries.slice(0, 60)) {
+    h += "<div class='ms'>&#183; <b>" + escHTML(e.title) + "</b> (" + escHTML(e.kind) + ", revolution " + e.rev + ") - " + escHTML(e.text) +
+      (e.note ? "<div class='sm'>Your note: " + escHTML(e.note) + "</div>" : "") +
+      "<div class='consol-row'><button type='button' data-consol-pin='" + e.id + "'>" + (e.pinned ? "Unpin" : "Pin") + "</button>" +
+      "<input type='text' data-consol-note-for='" + e.id + "' placeholder='Your note on this entry' maxlength='400' value='" + escHTML(e.note || "") + "'>" +
+      "<button type='button' data-consol-note-save='" + e.id + "'>Save note</button></div></div>";
+  }
+  return h;
+}
+function consolBookmarksHTML() {
+  let h = "<p style='color:var(--muted);font-size:12px'>Mark a world, a civilization, or a species; the list reads its live state, and the door goes there.</p>";
+  const wopts = planets.concat(moons).map(p => "<option value='world:" + p.id + "'>World: " + escHTML(p.name) + "</option>").join("");
+  const copts = civs.filter(c => c).map(c => "<option value='civ:" + c.id + "'>Civilization: " + escHTML(c.name) + "</option>").join("");
+  const sopts = Object.keys(speciesRegistry).map(id => "<option value='species:" + id + "'>Species: " + escHTML(speciesRegistry[id].name || id) + "</option>").join("");
+  h += "<div class='consol-add'><select id='consolBookmarkSel'>" + wopts + copts + sopts + "</select>" +
+    "<button type='button' data-consol-bookmark-add='1'>Bookmark</button></div>";
+  if (!consolStore.bookmarks.length) h += "<div class='ms'>No bookmarks yet.</div>";
+  for (const b of consolStore.bookmarks) {
+    h += "<div class='ms'>&#183; <b>" + escHTML(b.name) + "</b> (" + b.kind + ") - " + escHTML(consolBookmarkState(b)) +
+      "<div class='consol-row'><button type='button' data-consol-bookmark-go='" + b.id + "'>Go</button>" +
+      "<button type='button' data-consol-bookmark-del='" + b.id + "'>Remove</button></div></div>";
+  }
+  return h;
+}
+function consolCaptionsHTML() {
+  let h = "<p style='color:var(--muted);font-size:12px'>Photo Mode hides the interface, frames the current view, and saves it to your device with its caption. Every capture and export stands here with its caption and stamp.</p>";
+  h += "<div class='consol-add'><input id='consolPhotoCaption' type='text' placeholder='Caption for the frame' maxlength='200'>" +
+    "<button type='button' data-consol-photo='1'>Take photo</button></div>";
+  if (consolStore.photos.length) {
+    h += "<h4 style='margin:10px 0 4px'>Photographs</h4>" + consolStore.photos.map(p =>
+      "<div class='ms'>&#183; <b>" + escHTML(p.worldName) + "</b> (" + escHTML(p.view) + ", revolution " + p.rev + ") - " +
+      escHTML(p.caption || "Untitled frame") + (p.dataUrl ? " - saved to device" : " - record kept, no image in this copy") + "</div>").join("");
+  }
+  if (consolStore.captions.length) {
+    h += "<h4 style='margin:10px 0 4px'>Caption History</h4>" + consolStore.captions.map(c =>
+      "<div class='ms'>&#183; <b>" + escHTML(c.label) + "</b> (" + c.kind + ") - " + escHTML(c.caption || "") + "</div>").join("");
+  }
+  if (!consolStore.photos.length && !consolStore.captions.length) h += "<div class='ms'>No captures yet.</div>";
+  return h;
+}
+function consolReplaysHTML() {
+  let h = "<p style='color:var(--muted);font-size:12px'>A finished battle's record, replayed as a read-only visual pass through the battle renderer. A replay writes nothing: the universe stands exactly as it stood.</p>";
+  if (!consolStore.replays.length) h += "<div class='ms'>No battle records yet. Battles that play out on the Planetary stage are recorded here.</div>";
+  for (const r of consolStore.replays) {
+    h += "<div class='ms'>&#183; <b>" + escHTML(r.kind) + " over " + escHTML(worldName(r.planetId)) + "</b> - revolution " + r.rev +
+      " - result: " + escHTML(r.result || "unrecorded") +
+      "<div class='consol-row'><button type='button' data-consol-replay='" + r.id + "'>Watch replay</button></div></div>";
+  }
+  return h;
+}
+function consolWorldsHTML() {
+  const sel = (typeof selectedPlanetId !== "undefined" && selectedPlanetId) || currentMacroPlanetId || "home";
+  let h = "<p style='color:var(--muted);font-size:12px'>Climate templates are named parameter sets through the shipped worldgen. A standing choice rides every world created after it; a template can also be laid on the selected world directly.</p>";
+  h += "<div class='consol-add'><select id='consolTemplateSel'><option value=''>No standing template</option>" +
+    Object.keys(CLIMATE_TEMPLATES).map(id => "<option value='" + id + "'" + (consolStore.templateChoice === id ? " selected" : "") + ">" + CLIMATE_TEMPLATES[id].name + "</option>").join("") +
+    "</select><button type='button' data-consol-template-apply='" + sel + "'>Apply to " + escHTML(worldName(sel)) + "</button></div>";
+  h += "<div class='ms'>World seed: <b>" + escHTML(soundSeed()) + "</b>" +
+    (consolStore.seedState ? " - challenge: " + escHTML(consolStore.seedState.id) : "") + "</div>";
+  h += "<h4 style='margin:10px 0 4px'>Challenge Seeds</h4>" + CHALLENGE_SEEDS.map(s =>
+    "<div class='ms'>&#183; <b>" + s.name + "</b> - " + escHTML(s.twist) +
+    " <button type='button' data-consol-seed='" + s.id + "'>Run this seed</button></div>").join("");
+  const recs = consolNgPlusRecords();
+  h += "<h4 style='margin:10px 0 4px'>New Game Plus</h4>";
+  if (consolStore.ngplus) {
+    h += "<div class='ms'>This universe carries the Legacy Record of <b>" + escHTML(consolStore.ngplus.civName) + "</b> (" +
+      escHTML(consolStore.ngplus.kind) + ", score " + consolStore.ngplus.score + "): discovery odds carry its term, and its faith echo " +
+      (consolStore.ngplus.echoClaimed ? "has been claimed by the first banner." : "waits for the first banner.") + "</div>";
+  }
+  if (recs.length) {
+    h += "<div class='consol-add'><select id='consolNgSel'>" + recs.map((r, i) =>
+      "<option value='" + i + "'>" + escHTML(r.civName) + " - " + escHTML(r.kind) + " (score " + r.score + ")</option>").join("") +
+      "</select><button type='button' data-consol-ngplus='1'>Begin carrying this record</button></div>" +
+      "<div class='ms'>The record is kept: it stands in your profile permanently, and each new universe may carry one.</div>";
+  } else h += "<div class='ms'>No Legacy Record stands yet. Close a universe at an Ending, and its record can be carried into the next.</div>";
+  return h;
+}
+function consolCollectionsHTML() {
+  let h = "<p style='color:var(--muted);font-size:12px'>Named sets of banked assets, each asset's lineage walked from its own records, and export through the download door: an exported asset imports back byte-true.</p>";
+  h += "<div class='consol-add'><input id='consolCollectionName' type='text' placeholder='Collection name' maxlength='60'>" +
+    "<button type='button' data-consol-collection-add='1'>New collection</button></div>";
+  if (!consolStore.collections.length) h += "<div class='ms'>No collections yet.</div>";
+  for (const c of consolStore.collections) {
+    const assets = consolCollectionAssets(c.id);
+    h += "<div class='ms'>&#183; <b>" + escHTML(c.name) + "</b> - " + assets.length + " assets" +
+      assets.map(a => "<div class='sm'>" + escHTML(a.name) + " (" + escHTML(a.kind) + ") - lineage: " +
+        consolAssetLineage(a.id).map(x => escHTML(x.name)).join(" &larr; ") +
+        " <button type='button' data-consol-export='" + a.id + "'>Export</button>" +
+        " <button type='button' data-consol-collection-del='" + c.id + ":" + a.id + "'>Remove</button></div>").join("") +
+      "<div class='consol-row'><select data-consol-collection-pick='" + c.id + "'>" +
+      assetBank.map(a => "<option value='" + a.id + "'>" + escHTML(a.name) + " (" + escHTML(a.kind) + ")</option>").join("") +
+      "</select><button type='button' data-consol-collection-put='" + c.id + "'>Add asset</button></div></div>";
+  }
+  h += "<div class='consol-add'><input id='consolImportText' type='text' placeholder='Paste an exported asset file's text' maxlength='20000'>" +
+    "<button type='button' data-consol-import='1'>Import asset</button></div>";
+  return h;
+}
+function consolDigestHTML() {
+  const dg = consolStore.pendingDigest;
+  if (!dg) return "<div class='ms'>Nothing new since the last snapshot. The digest speaks only when the records moved while you were away, and never for a fresh save.</div>";
+  return "<p style='color:var(--muted);font-size:12px'>Since you left, derived from the records at load:</p>" +
+    dg.lines.map(l => "<div class='ms'>&#183; " + escHTML(l) + "</div>").join("") +
+    "<div class='consol-row'><button type='button' data-consol-digest-dismiss='1'>Dismiss</button></div>";
+}
+function renderConsol() {
+  const body = el("consolBody");
+  if (!body) return;
+  const sel = el("consolSurfaceSel");
+  if (sel && sel.value !== consolSurface) sel.value = consolSurface;
+  body.innerHTML = consolSurface === "journal" ? consolJournalHTML()
+    : consolSurface === "bookmarks" ? consolBookmarksHTML()
+    : consolSurface === "captions" ? consolCaptionsHTML()
+    : consolSurface === "replays" ? consolReplaysHTML()
+    : consolSurface === "worlds" ? consolWorldsHTML()
+    : consolSurface === "collections" ? consolCollectionsHTML()
+    : consolDigestHTML();
+}
+
+/* ----- Wiring (this section's own doors only) ----- */
+try { if (typeof MENU_SCREENS !== "undefined") MENU_SCREENS.consol = "screenConsol"; } catch (e) { /* menu map sealed */ }
+function consolInitWiring() {
+  const menuBtn = el("menuConsolBtn");
+  if (menuBtn && !menuBtn.dataset.consolWired) {
+    menuBtn.dataset.consolWired = "1";
+    menuBtn.addEventListener("click", () => { renderConsol(); showMenuPage("consol"); });
+  }
+  const motionSel = el("gsMotionSel");
+  if (motionSel && !motionSel.dataset.consolWired) {
+    motionSel.dataset.consolWired = "1";
+    motionSel.value = consolProfile.motion;
+    motionSel.addEventListener("change", () => { consolSetMotion(motionSel.value); });
+  }
+  const palSel = el("gsPaletteSel");
+  if (palSel && !palSel.dataset.consolWired) {
+    palSel.dataset.consolWired = "1";
+    palSel.value = consolProfile.palette;
+    palSel.addEventListener("change", () => { consolSetPalette(palSel.value); });
+  }
+  if (document.body && !document.body.dataset.consolWired) {
+    document.body.dataset.consolWired = "1";
+    document.addEventListener("change", (ev) => {
+      const t = ev.target || {};
+      if (t.id === "timelineKindSel") {
+        consolTimelineKind = t.value || "all";
+        life.consolTimelineFilters = (life.consolTimelineFilters || 0) + 1;
+        if (typeof renderExplorer === "function") renderExplorer();
+      } else if (t.id === "consolSurfaceSel") {
+        consolSurface = t.value || "journal";
+        renderConsol();
+      }
+    });
+    document.addEventListener("click", (ev) => {
+      const t = ev.target || {};
+      const ds = t.dataset || {};
+      const done = () => { renderConsol(); };
+      if (ds.consolPin) { consolJournalPin(ds.consolPin); done(); }
+      else if (ds.consolNoteSave) {
+        const inp = document.querySelector("input[data-consol-note-for='" + ds.consolNoteSave + "']");
+        consolJournalNote(ds.consolNoteSave, inp ? inp.value : "");
+        done();
+      } else if (ds.consolJournalAdd) {
+        const ti = el("consolJournalTitle"), tx = el("consolJournalText");
+        consolJournalPlayerEntry(ti ? ti.value : "", tx ? tx.value : "");
+        if (typeof soundEvent === "function") soundEvent("consol:pin");
+        done();
+      } else if (ds.consolBookmarkAdd) {
+        const s = el("consolBookmarkSel");
+        if (s && s.value) { const parts = s.value.split(":"); consolAddBookmark(parts[0], parts.slice(1).join(":")); }
+        done();
+      } else if (ds.consolBookmarkGo) { if (consolBookmarkGo(ds.consolBookmarkGo)) hideMenu(); }
+      else if (ds.consolBookmarkDel) { consolRemoveBookmark(ds.consolBookmarkDel); done(); }
+      else if (ds.consolPhoto) {
+        const cap = el("consolPhotoCaption");
+        hideMenu();
+        consolCapturePhoto(cap ? cap.value : "");
+      } else if (ds.consolReplay) {
+        if (consolStartReplay(ds.consolReplay)) hideMenu();
+        else if (typeof showToast === "function") showToast("A live battle stands; the replay waits for a clear sky.");
+      } else if (ds.consolSeed) { consolApplyChallengeSeed(ds.consolSeed); done(); }
+      else if (ds.consolTemplateApply) {
+        const s = el("consolTemplateSel");
+        if (s) { consolSetTemplateChoice(s.value); if (s.value) consolApplyTemplateToWorld(ds.consolTemplateApply, s.value); }
+        done();
+      } else if (ds.consolNgplus) {
+        const s = el("consolNgSel");
+        if (s) consolStartNewGamePlus(parseInt(s.value, 10) || 0);
+        done();
+      } else if (ds.consolCollectionAdd) {
+        const n = el("consolCollectionName");
+        consolCreateCollection(n ? n.value : "");
+        done();
+      } else if (ds.consolCollectionPut) {
+        const s = document.querySelector("select[data-consol-collection-pick='" + ds.consolCollectionPut + "']");
+        if (s) consolAddToCollection(ds.consolCollectionPut, s.value);
+        done();
+      } else if (ds.consolCollectionDel) {
+        const parts = ds.consolCollectionDel.split(":");
+        consolRemoveFromCollection(parts[0], parts.slice(1).join(":"));
+        done();
+      } else if (ds.consolExport) { consolExportAsset(ds.consolExport); }
+      else if (ds.consolImport) {
+        const inp = el("consolImportText");
+        const rec = inp ? consolImportAsset(inp.value) : null;
+        if (typeof showToast === "function") showToast(rec ? "Imported " + rec.name + " into the Asset Bank." : "That text is not an exported OddOdyssey asset.");
+        done();
+      } else if (ds.consolDigestDismiss) { consolDismissDigest(); done(); }
+      else if (ds.consolFork) {
+        const fork = consolForkCheckpoint(ds.consolFork);
+        if (fork && typeof showToast === "function") showToast("Branch forked: " + fork.checkpoint + ". It stands in the saves, independent from this stamp.");
+        if (typeof renderSaves === "function") renderSaves();
+      }
+    });
+  }
+  try {
+    window.addEventListener("pagehide", () => { try { consolSnapshotNow(); } catch (e) { /* leaving anyway */ } });
+    document.addEventListener("visibilitychange", () => {
+      try { if (document.hidden) consolSnapshotNow(); } catch (e) { /* snapshot best-effort */ }
+    });
+  } catch (e) { /* no window events in this copy */ }
+}
+try { consolInitWiring(); } catch (e) { /* wiring retries on the probe's doors */ }
+
+/* ----- Registries: the section's own visible things ----- */
+if (typeof visRegister === "function") {
+  visRegister("consol:timeline", { label: "Canon Timeline entry", draw(g, x, y, t, s) {
+    g.strokeStyle = "rgba(210,220,235,0.85)"; g.lineWidth = 1.4;
+    g.beginPath(); g.moveTo(x - s, y); g.lineTo(x + s, y); g.stroke();
+    g.fillStyle = "rgba(255,214,120,0.95)"; g.fillRect(x - 1.4, y - 1.4, 2.8, 2.8);
+  } });
+  visRegister("consol:journal", { label: "Journal entry", draw(g, x, y, t, s) {
+    g.strokeStyle = "rgba(190,220,170,0.9)"; g.lineWidth = 1.3;
+    g.strokeRect(x - s * 0.6, y - s * 0.8, s * 1.2, s * 1.6);
+    g.beginPath(); g.moveTo(x - s * 0.35, y - s * 0.3); g.lineTo(x + s * 0.35, y - s * 0.3);
+    g.moveTo(x - s * 0.35, y + s * 0.15); g.lineTo(x + s * 0.35, y + s * 0.15); g.stroke();
+  } });
+  visRegister("consol:photo", { label: "Photo frame", draw(g, x, y, t, s) {
+    g.strokeStyle = "rgba(235,235,245,0.9)"; g.lineWidth = 1.4;
+    g.strokeRect(x - s, y - s * 0.7, s * 2, s * 1.4);
+    g.fillStyle = "rgba(255,214,120,0.9)"; g.beginPath(); g.arc(x, y, s * 0.28, 0, 6.29); g.fill();
+  } });
+  visRegister("consol:replay", { label: "Battle replay", draw(g, x, y, t, s) {
+    g.strokeStyle = "rgba(150,200,255,0.9)"; g.lineWidth = 1.4;
+    g.beginPath(); g.arc(x, y, s * 0.8, 0.7, 5.4); g.stroke();
+    g.fillStyle = "rgba(150,200,255,0.95)";
+    g.beginPath(); g.moveTo(x + s * 0.8, y - s * 0.75); g.lineTo(x + s * 0.35, y - s * 0.28); g.lineTo(x + s * 0.95, y - s * 0.2); g.closePath(); g.fill();
+  } });
+  visRegister("consol:seed", { label: "Challenge seed", draw(g, x, y, t, s) {
+    g.fillStyle = "rgba(170,230,160,0.95)"; g.beginPath(); g.arc(x, y + s * 0.3, s * 0.32, 0, 6.29); g.fill();
+    g.strokeStyle = "rgba(170,230,160,0.9)"; g.lineWidth = 1.3;
+    g.beginPath(); g.moveTo(x, y + s * 0.3); g.quadraticCurveTo(x + s * 0.1, y - s * 0.4, x + s * 0.45, y - s * 0.6); g.stroke();
+  } });
+}
+
+/* Test and probe doors. */
+function resetConsolForTest() {
+  try { localStorage.removeItem(CONSOL_KEY); localStorage.removeItem(CONSOL_PROFILE_KEY); } catch (e) { /* storage off */ }
+  consolStore = freshConsolStore();
+  consolProfile = { motion: "full", palette: "standard" };
+  consolTimelineKind = "all";
+  consolSurface = "journal";
+  if (consolReplay) { if (battle && battle.replay) battle = null; consolReplay = null; }
+  return true;
+}
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    CONSOL_KEY, CONSOL_PROFILE_KEY, consolStore: () => consolStore, consolProfileState: () => consolProfile,
+    consolDeriveMilestones, consolSettlePass, noteConsolFinding, noteConsolArbFlow, noteConsolExtinction,
+    consolTimelineEntries, consolTimelineSection, consolExplorerSection, consolLifetimeStats, consolLifetimeSection,
+    TIMELINE_KINDS, setConsolTimelineKind: (k) => { consolTimelineKind = k || "all"; },
+    consolFindingsRows, consolFindingsFiltered, consolFindingsFilterOptions,
+    consolPhenomenaRows, consolPhenomenaFiltered, consolPhenomenaFilterOptions, renderConsolDisc,
+    consolJournalAdd, consolJournalPin, consolJournalNote, consolJournalPlayerEntry, consolJournalEntry,
+    noteConsolWitness, noteConsolEvent,
+    consolCapturePhoto, consolCaptureFrame, consolStampThumbnail, consolDownload, consolCaptionAdd,
+    consolAddBookmark, consolRemoveBookmark, consolBookmarkState, consolBookmarkGo,
+    noteConsolBattleStaged, noteConsolBattleResolved, consolStartReplay, consolStepReplay,
+    consolReplayState: () => consolReplay,
+    consolDigestFacts, consolOnEnter, consolSnapshotNow, consolDismissDigest,
+    consolMotionFactor, consolSetMotion, consolSetPalette, consolPaletteColor,
+    CONSOL_PALETTE_OPTIONS, CONSOL_MOTION_OPTIONS,
+    CLIMATE_TEMPLATES, applyClimateTemplate, consolApplyTemplateAtCreation, consolSetTemplateChoice, consolApplyTemplateToWorld,
+    CHALLENGE_SEEDS, consolApplyChallengeSeed, consolApplyWorldSeed, consolApplySeedFromSurface,
+    consolNgPlusRecords, consolStartNewGamePlus, consolDiscoveryFactor, noteConsolFaithEcho,
+    consolForkCheckpoint,
+    consolCreateCollection, consolAddToCollection, consolRemoveFromCollection, consolCollectionAssets,
+    consolAssetLineage, consolExportAsset, consolExportText, consolImportAsset,
+    renderConsol, setConsolSurface: (s) => { consolSurface = s || "journal"; },
+    resetConsolForTest
+  });
 }
