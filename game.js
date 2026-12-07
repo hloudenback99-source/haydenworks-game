@@ -1549,7 +1549,7 @@ function resize() {
 window.addEventListener("resize", resize);
 
 const ui = {};
-["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal","modeTag","toolReadout","worldMoreBtn","qualitySel","manualSel","captionMirror","srViewSummary","battlePanel","battleTitle","battleInfluence","battlePressBtn","battleWithdrawBtn","battleStatus","enterSurfaceBtn","planetOpenSel","ecoScoreLine","ecoWarnFlag","ecoWarnings","ecoCard","grpView","grpItem","grpTool","grpClear","grpGravity","grpTemp","grpSol","grpTimescale","grpBrush","grpWorldMore","grpTrails","grpLabels","grpCamera","grpQuality","stripWorld","openFarm","grpPlanet","macroPlanetSel","toolSel","brushCatSel","atmosSel","grpBrushCat","grpAtmos","soundVol","soundVolVal","soundMute","soundMusicVol","soundMusicVolVal","grpSound"].forEach(id => ui[id] = document.getElementById(id));
+["viewSel","gravity","electro","temp","sol","timescale","brush","trails","labels","pauseBtn","clearBtn","journeyBtn","profileBtn","hud","toast","gVal","eVal","tVal","solVal","tsVal","bVal","electroGrp","bankBtn","bankOverlay","bankClose","bankCat","bankSearch","bankGrid","curGlyph","curName","menuBtn","solLock","density","densityGrp","densityVal","modeTag","toolReadout","worldMoreBtn","qualitySel","manualSel","captionMirror","srViewSummary","battlePanel","battleTitle","battleInfluence","battlePressBtn","battleWithdrawBtn","battleStatus","battleDoctrineSel","battleBoardBtn","battleBoardLine","enterSurfaceBtn","planetOpenSel","ecoScoreLine","ecoWarnFlag","ecoWarnings","ecoCard","grpView","grpItem","grpTool","grpClear","grpGravity","grpTemp","grpSol","grpTimescale","grpBrush","grpWorldMore","grpTrails","grpLabels","grpCamera","grpQuality","stripWorld","openFarm","grpPlanet","macroPlanetSel","toolSel","brushCatSel","atmosSel","grpBrushCat","grpAtmos","soundVol","soundVolVal","soundMute","soundMusicVol","soundMusicVolVal","grpSound"].forEach(id => ui[id] = document.getElementById(id));
 
 /* ---------- True camera + the Regional Plane (v15) ----------
    The zoom ladder switches SCALE (which view you are in); the
@@ -1575,7 +1575,8 @@ const cameras = {
   molecular: { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
   cellular:  { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
   macro:     { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
-  planetary: { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 }
+  planetary: { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
+  unfolded:  { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 }
 };
 function camOf(v) { return cameras[v] || cameras.particle; }
 
@@ -7143,6 +7144,10 @@ function normalizeCiv(civ) {
   if (!civ.colonyBuilds || typeof civ.colonyBuilds !== "object") civ.colonyBuilds = {};
   // The Factory (v23): older records wake with an empty roster.
   if (!civ.factory || !Array.isArray(civ.factory.designs)) civ.factory = { designs: [], seq: 0 };
+  // Doctrines and prizes (v62): older records wake with no
+  // doctrine in force and no captured hulls.
+  if (!("doctrine" in civ)) civ.doctrine = null;
+  if (!Array.isArray(civ.capturedHulls)) civ.capturedHulls = [];
   { const fs = (civ.factory.seq === null || civ.factory.seq === undefined || civ.factory.seq === "") ? NaN : Number(civ.factory.seq);
     civ.factory.seq = isFinite(fs) ? fs : civ.factory.designs.length; }
   num("techBaseline", () => techScoreOf(civ.tech));
@@ -7600,7 +7605,12 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            // currency with a held element.
            tradeBank: { pendingIncome: 0, lastGoodsIncome: 0, sales: [], imports: [], mint: null,
                         learnedProducts: {}, soleHeldLastSettle: false, lastGoods: {} },
-           goodsIncome: 0, firstExportDone: false };
+           goodsIncome: 0, firstExportDone: false,
+           // Fleet doctrines and boarding prizes (v62): the
+           // doctrine this civ's fleets fight under (null
+           // until the Governor adopts one or the player sets
+           // one), and the hulls its prize crews have taken.
+           doctrine: null, capturedHulls: [] };
 }
 function civForHome(planetId) { return civs.find(c => !c.extinct && c.homePlanetId === planetId) || null; }
 function civForPlanet(planetId) {
@@ -12221,7 +12231,7 @@ function spawnQ(type, x, y, vx, vy) {
    selected planet's surface. Planets persist on this device only
    (localStorage); server sync of planets is out of scope. */
 const ZOOM_BANDS = ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "solar", "galaxy"];
-const ZOOM_LABELS = { quantum: "Quantum", particle: "Atomic", molecular: "Molecular", cellular: "Cellular", macro: "Regional", planetary: "Planetary", solar: "Solar", galaxy: "Galaxy" };
+const ZOOM_LABELS = { quantum: "Quantum", particle: "Atomic", molecular: "Molecular", cellular: "Cellular", macro: "Regional", planetary: "Planetary", solar: "Solar", galaxy: "Galaxy", unfolded: "Unfolded" };
 /* Pure: slider value to band index, clamped to the ladder. Band
    edges are inclusive: a value rounds to its nearest band. */
 function zoomBandForValue(v) {
@@ -17642,10 +17652,10 @@ function updateZoomUI() {
   // no persistent slider: the wheel and pinch cross bands
   // alone, and the World cluster's place is taken by the Back
   // and Galaxy row.
-  if (bar) bar.style.display = (storyMode && !story.planetaryUnlocked) || view === "planetary" || view === "solar" || view === "galaxy" ? "none" : "";
+  if (bar) bar.style.display = (storyMode && !story.planetaryUnlocked) || view === "planetary" || view === "solar" || view === "galaxy" || view === "unfolded" ? "none" : "";
   const navRow = document.getElementById("worldNavRow");
   if (navRow) {
-    const inWorldRow = view === "planetary" || view === "solar" || view === "galaxy";
+    const inWorldRow = view === "planetary" || view === "solar" || view === "galaxy" || view === "unfolded";
     navRow.style.display = inWorldRow ? "" : "none";
     if (inWorldRow && typeof galaxyViewState === "function") {
       const back = document.getElementById("worldBackBtn");
@@ -17653,8 +17663,10 @@ function updateZoomUI() {
         // The Back rung of the continuum (v61): Galaxy steps back
         // to Solar, Solar steps back to the viewed system's
         // orrery, and Planetary returns to the region climbed from.
+        // The Unfold (v62) folds back to the view it opened from.
         back.textContent = view === "galaxy" ? "Back to Solar"
           : view === "solar" ? "Back to " + viewedSystem().name
+          : view === "unfolded" ? "Back to " + ((typeof unfoldState === "function" && unfoldState()) ? (ZOOM_LABELS[unfoldState().parentView] || "Planetary") : "Planetary")
           : "Back to " + regionDisplayName(currentMacroPlanetId, currentRegionIdx);
       }
       const gal = document.getElementById("galaxyBtn");
@@ -19131,6 +19143,7 @@ function loop(t) {
       if (storyMode && story.phase === 9) evalDrakeGoal(Math.min(rawDt, 2));
       if (storyMode && story.checkpoints >= 10) evalDysonGoal(Math.min(rawDt, 2));
     }
+    else if (view === "unfolded") stepUnfolded(Math.min(rawDt, 2));
     else if (view === "solar" || view === "galaxy") stepSolar(Math.min(rawDt, 2));
     else if (view === "accelerator") stepAccelerator(Math.min(rawDt, 2));
     else if (view === "workshop") stepWorkshop(Math.min(rawDt, 2));
@@ -19655,6 +19668,19 @@ canvas.addEventListener("pointerdown", e => {
     }
     if (consoleSel || selectedEntity) { consoleClearSelection(); if (selectedEntity) selectEntity(null); }
   }
+  // The Unfold (v62): a Brush press on a world at depth paints
+  // that world, exactly as the same press does in Planetary.
+  if (view === "unfolded" && activeTool(view) === "brush") {
+    const ub = typeof unfoldBodyAt === "function" ? unfoldBodyAt(p.x, p.y) : null;
+    if (ub && ub.ref && (ub.kind === "planet" || ub.kind === "moon")) {
+      const utool = item && item.tool ? item.tool : "oceanseed";
+      if (utool !== "planetseed" && applyCosmicStamp(ub.ref, utool)) {
+        flashes.push({ x: p.x, y: p.y, r: 6, life: 0.9 });
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
+  }
   // Drag navigation (v20): the Navigate tool, a held Space, or
   // the middle button makes this press a pan and nothing else.
   // No tool fires, nothing is painted; the camera follows the
@@ -19937,8 +19963,22 @@ canvas.addEventListener("wheel", e => {
   // band's near edge. Story keeps its gated ladder.
   if (!storyMode && typeof scalePosFor === "function") {
     const sc = camOf(view).scale;
-    if (f > 1 && sc >= CAM_MAX - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); return; }
-    if (f < 1 && sc <= CAM_MIN + 1e-6 && view !== ZOOM_BANDS[ZOOM_BANDS.length - 1]) { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); return; }
+    // The Unfold (v62): the unfolded depth is the body's own
+    // band below Planetary. Zooming out past its floor folds
+    // back to the parent view; zooming in past the deepest
+    // Planetary (or Solar) camera on a body under the pointer
+    // crosses into that body's unfolded view instead of
+    // walking the ladder. Empty sky keeps the shipped walk.
+    if (view === "unfolded") {
+      if (f < 1 && sc <= CAM_MIN + 1e-6) { exitUnfold(); return; }
+    } else if ((view === "planetary" || view === "solar") && f > 1 && sc >= CAM_MAX - 1e-6) {
+      const t = pickUnfoldTargetAt(screenToWorld(pos(e), view));
+      if (t) { enterUnfold(t.kind, t.ref); return; }
+      applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); return;
+    } else {
+      if (f > 1 && sc >= CAM_MAX - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); return; }
+      if (f < 1 && sc <= CAM_MIN + 1e-6 && view !== ZOOM_BANDS[ZOOM_BANDS.length - 1]) { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); return; }
+    }
   }
   setCamScale(view, camOf(view).scale * f, pos(e));
 }, { passive: false });
@@ -19966,8 +20006,20 @@ canvas.addEventListener("pointermove", e => {
       // gesture so it does not fire twice.
       if (!storyMode && typeof scalePosFor === "function") {
         const sc = camOf(view).scale;
-        if (want > sc && sc >= CAM_MAX - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); pinchState = { d, scale: camOf(view).scale }; return; }
-        if (want < sc && sc <= CAM_MIN + 1e-6 && view !== ZOOM_BANDS[ZOOM_BANDS.length - 1]) { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); pinchState = { d, scale: camOf(view).scale }; return; }
+        // The Unfold (v62), the pinch form of the wheel law:
+        // out past the floor folds back; in past the deepest
+        // camera over a body crosses into its unfolded view.
+        if (view === "unfolded") {
+          if (want < sc && sc <= CAM_MIN + 1e-6) { exitUnfold(); pinchState = { d, scale: camOf(view).scale }; return; }
+        } else if ((view === "planetary" || view === "solar") && want > sc && sc >= CAM_MAX - 1e-6) {
+          const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          const t = pickUnfoldTargetAt(screenToWorld(mid, view));
+          if (t) { enterUnfold(t.kind, t.ref); pinchState = { d, scale: camOf(view).scale }; return; }
+          applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); pinchState = { d, scale: camOf(view).scale }; return;
+        } else {
+          if (want > sc && sc >= CAM_MAX - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); pinchState = { d, scale: camOf(view).scale }; return; }
+          if (want < sc && sc <= CAM_MIN + 1e-6 && view !== ZOOM_BANDS[ZOOM_BANDS.length - 1]) { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); pinchState = { d, scale: camOf(view).scale }; return; }
+        }
       }
       setCamScale(view, want, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     }
@@ -20682,6 +20734,8 @@ if (enterSurfaceBtnEl) enterSurfaceBtnEl.addEventListener("click", () => {
 if (ui.battleInfluence) ui.battleInfluence.addEventListener("change", () => setBattleInfluence(ui.battleInfluence.value));
 if (ui.battlePressBtn) ui.battlePressBtn.addEventListener("click", () => battlePress());
 if (ui.battleWithdrawBtn) ui.battleWithdrawBtn.addEventListener("click", () => battleWithdraw());
+if (ui.battleDoctrineSel) ui.battleDoctrineSel.addEventListener("change", () => { if (typeof setBattleDoctrineFromPanel === "function") setBattleDoctrineFromPanel(ui.battleDoctrineSel.value); });
+if (ui.battleBoardBtn) ui.battleBoardBtn.addEventListener("click", () => { if (typeof attemptBoarding === "function") attemptBoarding(); });
 ui.journeyBtn.addEventListener("click", () => { renderJourney(); document.getElementById("journeyPanel").classList.toggle("open"); document.getElementById("profilePanel").classList.remove("open"); });
 ui.profileBtn.addEventListener("click", () => { document.getElementById("profilePanel").classList.toggle("open"); document.getElementById("journeyPanel").classList.remove("open"); });
 document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => document.getElementById(b.dataset.close).classList.remove("open")));
@@ -21328,7 +21382,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.60.0-solar1",
+    version: "1.61.0-unfold1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -22490,6 +22544,7 @@ el("gmStory").addEventListener("click", () => showMenuPage("story"));
 if (el("worldBackBtn")) el("worldBackBtn").addEventListener("click", () => {
   if (view === "galaxy") { switchView("solar"); return; }
   if (view === "solar") { switchView("planetary"); return; }
+  if (view === "unfolded") { exitUnfold(); return; }
   if (typeof worldBack === "function") worldBack();
 });
 if (el("galaxyBtn")) el("galaxyBtn").addEventListener("click", () => {
@@ -25588,7 +25643,11 @@ function battleFleetFor(civ, side) {
     const d = got.design;
     const worn = Math.max(5, Math.round((d.durability || 40) * (1 - (d.wear || 0))));
     const hp = Math.max(5, Math.round(worn * mult));
-    const slot = formationSlot(civ, cls, idx);
+    let slot = formationSlot(civ, cls, idx);
+    // Screen doctrine (v62): screen-class hulls ride
+    // forward of their shipped stations, out where the
+    // absorbing is done.
+    if (civ.doctrine === "screen" && SCREEN_CLASSES.includes(cls)) slot = { x: slot.x + 16, y: slot.y };
     ships.push({ side, cls, real: got.real, factoryDesignId: d.factory || null, hp, hpMax: hp, alive: true, vent: 0,
       slotX: anchorX + facing * slot.x, slotY: slot.y,
       ox: anchorX + facing * (slot.x - 170), oy: slot.y * 1.6, wob: (idx * 1.7 + slot.y) % 6.28 });
@@ -25621,6 +25680,12 @@ function beginBattle(kind, attacker, planetId, defender, roll) {
     defenderId: defender ? defender.id : null, roll: r, t: 0, phase: "approach",
     influence: "watch", backedSide: null, pressed: null, withdrawn: null,
     resolved: false, result: null, baseAtk, baseDef,
+    // Fleet doctrines (v62): each side's doctrine as it
+    // stands at staging, and the boarding prizes taken
+    // during the fight, settled at resolution.
+    atkDoctrine: attacker.doctrine || null,
+    defDoctrine: defender ? (defender.doctrine || null) : null,
+    captures: [], boardAttempts: 0,
     atkFleet: battleFleetFor(attacker, "attacker"),
     defFleet: defender ? battleFleetFor(defender, "defender") : [],
     shieldHp: 0, shieldMax: 0, laserTimer: 0, laserFired: false, batteryOn: false,
@@ -25654,6 +25719,13 @@ function beginBattle(kind, attacker, planetId, defender, roll) {
    exactly as it always has. */
 function stageBattleFor(kind, attacker, planetId, defender, roll) {
   if (!battlePresentation || battle) return null;
+  // A fleet at war adopts a doctrine (v62): where none
+  // stands, the Governor picks by the fleet's composition
+  // before the battle is staged.
+  if (typeof adoptWarDoctrine === "function") {
+    adoptWarDoctrine(attacker);
+    adoptWarDoctrine(defender || civForPlanet(planetId));
+  }
   return beginBattle(kind, attacker, planetId, defender, roll);
 }
 /* Who a fleet shoots at, per its doctrine and its Tech
@@ -25661,7 +25733,7 @@ function stageBattleFor(kind, attacker, planetId, defender, roll) {
    Guide and the unchosen focus the weakest hull. A high Tech
    Score concentrates the fire on one hull at a time; a low
    one splits it across two. */
-function battleTargets(fleet, civ) {
+function battleTargets(fleet, civ, shooterDoctrine) {
   const aliveShips = fleet.filter(s => s.alive);
   if (!aliveShips.length) return [];
   const excess = civ ? Math.max(0, techScoreOf(civ.tech) - (civ.techBaseline || 0)) : 0;
@@ -25673,6 +25745,13 @@ function battleTargets(fleet, civ) {
   } else {
     pool = aliveShips.slice().sort((a, b2) => a.hp - b2.hp);
   }
+  // Fleet doctrines (v62): the shooting fleet's doctrine
+  // sizes the target set before the older habits are
+  // consulted. Line concentrates on the single hull at the
+  // head of the pool; Swarm spreads across the weakest
+  // several. No doctrine in force, no change at all.
+  if (shooterDoctrine === "line") return pool.slice(0, 1);
+  if (shooterDoctrine === "swarm") return pool.slice(0, DOCTRINE_RULES.swarmTargets);
   return pool.slice(0, n);
 }
 function battleKillShip(b, s) {
@@ -25684,9 +25763,26 @@ function battleKillShip(b, s) {
 }
 function battleDamageFleet(b, fleet, amount, byCiv) {
   if (amount <= 0) return;
-  const targets = battleTargets(fleet, byCiv);
+  // Fleet doctrines (v62), read off the battle's own record:
+  // the shooting side's doctrine shapes its fire, and the
+  // fleet under fire answers with its own. Line hits harder
+  // on its one hull; Screen puts its screen-class hulls
+  // forward to absorb, at the absorption rate, while any of
+  // them stands. No doctrines recorded, no terms apply.
+  const shooterDoctrine = fleet === b.atkFleet ? b.defDoctrine : b.atkDoctrine;
+  const ownerDoctrine = fleet === b.atkFleet ? b.atkDoctrine : b.defDoctrine;
+  let targets = battleTargets(fleet, byCiv, shooterDoctrine);
   if (!targets.length) return;
-  const each = amount / targets.length;
+  let total = amount;
+  if (shooterDoctrine === "line") total *= DOCTRINE_RULES.lineFireMult;
+  if (ownerDoctrine === "screen") {
+    const scr = fleet.filter(s => s.alive && SCREEN_CLASSES.includes(s.cls));
+    if (scr.length) {
+      targets = scr.slice().sort((a, b2) => a.hp - b2.hp).slice(0, Math.max(1, targets.length));
+      total *= DOCTRINE_RULES.screenAbsorbMult;
+    }
+  }
+  const each = total / targets.length;
   for (const s of targets) {
     if (!s.alive) continue;
     s.hp -= each;
@@ -25776,10 +25872,17 @@ function stepBattle(dt) {
   }
   for (const fleet of [b.atkFleet, b.defFleet]) for (const s of fleet) {
     if (!s.alive) continue;
-    let tx = s.slotX + battleCloseShift(b, s);
-    if (b.withdrawn === s.side) tx = s.slotX + (s.side === "attacker" ? -70 : 70);
-    s.ox += (tx - s.ox) * Math.min(1, step * 1.5);
-    s.oy += (s.slotY + Math.sin(b.t * 0.7 + s.wob) * 2.2 - s.oy) * Math.min(1, step * 1.5);
+    // A possessed hull (v62) holds the player's course, not
+    // its slot: the easing stands down for that one entry,
+    // and possessionTick moves it by hand. Its damage still
+    // lands below like anyone's; there is no plot armor.
+    const possessedHull = typeof possession !== "undefined" && possession && possession.kind === "battleship" && possession.ref === s;
+    if (!possessedHull) {
+      let tx = s.slotX + battleCloseShift(b, s);
+      if (b.withdrawn === s.side) tx = s.slotX + (s.side === "attacker" ? -70 : 70);
+      s.ox += (tx - s.ox) * Math.min(1, step * 1.5);
+      s.oy += (s.slotY + Math.sin(b.t * 0.7 + s.wob) * 2.2 - s.oy) * Math.min(1, step * 1.5);
+    }
     if (s.vent > 0) s.vent = Math.max(0, s.vent - step * 0.25);
   }
   if (frac >= 0.2) {
@@ -25853,6 +25956,10 @@ function resolveBattle() {
   b.result = result;
   b.clearAt = b.t + 8;
   applyBattleWear(b);
+  // Boarding prizes (v62): hulls taken by a prize crew
+  // during the fight settle into the capturer's fleet
+  // records here, banner changed, wear and design kept.
+  if (typeof settleBattleCaptures === "function") settleBattleCaptures(b);
   persistCivs();
   battleCaption("done", result === "attacker" ? "The day is theirs: " + worldName(b.planetId) + " changes hands in fact as it did in fire."
                                                : "The world holds: the defense over " + worldName(b.planetId) + " stands.");
@@ -25890,7 +25997,8 @@ function renderBattlePanel() {
   const b = battle;
   const atkCiv = civs.find(c => c.id === b.attackerId);
   const defCiv = civs.find(c => c.id === b.defenderId);
-  const key = [b.id, b.phase, b.influence, b.pressed, b.withdrawn, b.resolved, b.result].join("|");
+  const key = [b.id, b.phase, b.influence, b.pressed, b.withdrawn, b.resolved, b.result,
+    typeof battlePanelExtraKey === "function" ? battlePanelExtraKey(b) : ""].join("|");
   el.hidden = false;
   if (key === battlePanelCache) return;
   battlePanelCache = key;
@@ -25904,6 +26012,9 @@ function renderBattlePanel() {
     ? (b.result === "attacker" ? (atkCiv ? atkCiv.name : "The attackers") + " take the day." : (defCiv ? defCiv.name : "The defenders") + " hold the world.")
     : phaseName + ": " + (atkCiv ? atkCiv.name : "Attackers") + " vs " + (defCiv ? defCiv.name : "no defenders") +
       (b.shieldMax ? " - shield " + Math.max(0, Math.round(b.shieldHp / b.shieldMax * 100)) + "%" : "");
+  // The v62 panel extras: the doctrine dropdown and the
+  // Board button, synced by the Unfold block.
+  if (typeof syncBattlePanelExtras === "function") syncBattlePanelExtras(b);
 }
 /* Debris outlives its battle, then clears. */
 function stepSpaceDebris(dt) {
@@ -26512,7 +26623,7 @@ const TOOL_DEFS = {
   uproot: { name: "Uproot", desc: "Tears out trees and shrubs whole, roots and all. The seed chooses again where the ground lies bare." },
   build: { name: "Build", desc: "Drag a build space on the land: what the space holds becomes the budget and the palette. Design in draft as a ghost, checked against the budget as you place; Finalize consumes the materials and raises the structure for real, and only finalized builds can be saved to Blueprints." },
   scrub: { name: "Anomaly Scrub", desc: "Scrubs anomalies and loose phenomena out of the sky where you drag. It cannot touch worlds, ships, or the star." },
-  possess: { name: "Possess", desc: "Click a living cell, a creature, a sentient, or a ship to become it and drive it yourself. It works in Cellular, Regional, and Planetary only; P or Esc releases." }
+  possess: { name: "Possess", desc: "Click a living cell, a creature, a sentient, or a ship to become it and drive it yourself. It works in Cellular, Regional, Planetary, and the Unfolded view; P or Esc releases." }
 };
 /* Per-view description overrides: in Planetary the Brush is
    Cosmic Paint, and says so. */
@@ -26534,15 +26645,16 @@ const TOOL_SIM_VIEWS = ["quantum", "particle", "molecular", "cellular", "macro"]
    possession itself lives. Elsewhere it is Dark with its
    reason, per the featureState pattern: listed, named, and
    refused with the reason showing. */
-const POSSESS_VIEWS = ["cellular", "macro", "planetary"];
+const POSSESS_VIEWS = ["cellular", "macro", "planetary", "unfolded"];
 function toolDarkReason(v, t) {
   if (t === "possess" && !POSSESS_VIEWS.includes(v))
-    return "Possession needs a living world: it works in Cellular, Regional, and Planetary.";
+    return "Possession needs a living world: it works in Cellular, Regional, Planetary, and the Unfolded view.";
   return null;
 }
 function toolsForView(v) {
   if (v === "macro") return ["brush", "navigate", "grab", "gust", "remove", "dig", "raiseland", "lowerland", "uproot", "build", "possess"];
   if (v === "planetary") return ["brush", "navigate", "grab", "remove", "scrub", "possess"];
+  if (v === "unfolded") return ["brush", "navigate", "grab", "remove", "possess"];
   if (TOOL_SIM_VIEWS.includes(v)) return ["brush", "navigate", "grab", "gust", "remove", "possess"];
   return ["brush", "navigate"];
 }
@@ -31747,6 +31859,7 @@ function possInputVec() {
 function entityDisplayName(kind, ref) {
   if (kind === "cell") return "a cell (" + cellDiet(ref) + ")";
   if (kind === "ship") return "the " + ref.cls + " ship (" + ref.mission + ")";
+  if (kind === "battleship") return "the " + ref.cls + " in the battle line (" + (ref.side || "attacker") + "s)";
   const g = ref.genome && ref.genome.gen;
   const nm = g && g.genus ? g.genus + " " + g.epithet : "Creature " + ref.species;
   return kind === "sentient" ? nm + ", a sentient being" : nm;
@@ -31767,6 +31880,23 @@ function pickEntityAt(x, y) {
     let best = null, bd = 1e9;
     for (const s of ships) { const p = shipPos(s); const d = Math.hypot(p.x - x, p.y - y); if (d < 18 && d < bd) { bd = d; best = s; } }
     return best ? { kind: "ship", ref: best } : null;
+  }
+  if (view === "unfolded") {
+    // At depth (v62): a battle hull under the point first,
+    // then a ship in transit, both at their unfolded spots.
+    // The unfolded scene draws under its own camera, so the
+    // screen point converts to world space first.
+    const w = screenToWorld({ x, y }, "unfolded");
+    if (typeof unfoldPickBattleShip === "function") {
+      const bs = unfoldPickBattleShip(w.x, w.y);
+      if (bs) return { kind: "battleship", ref: bs };
+    }
+    if (typeof unfoldLayout === "function") {
+      let best = null, bd = 1e9;
+      for (const e of unfoldLayout().ships) { const d = Math.hypot(e.x - w.x, e.y - w.y); if (d < 22 && d < bd) { bd = d; best = e.ref; } }
+      if (best) return { kind: "ship", ref: best };
+    }
+    return null;
   }
   return null;
 }
@@ -31790,6 +31920,7 @@ function defaultFeaturesFor(kind) {
   if (kind === "creature") return { burrow: false, stance: "calm" };
   if (kind === "sentient") return { task: "tend" };
   if (kind === "ship") return { engineMode: "cruise", freeFire: false, routeHold: false };
+  if (kind === "battleship") return { engineMode: "cruise", freeFire: false, routeHold: true };
   return {};
 }
 function takePossession(kind, ref) {
@@ -31815,6 +31946,7 @@ function takePossession(kind, ref) {
    A click that finds nothing possessable says why, in the
    caption line, instead of passing silently (item N13). */
 function possessMissLine() {
+  if (view === "unfolded") return "Nothing here can be possessed. The Possess tool takes a ship in transit or a hull in the battle line at this depth.";
   if (view === "planetary") return "Nothing here can be possessed. The Possess tool takes a ship in flight; worlds and the star answer to other tools.";
   if (view === "macro") return "Nothing here can be possessed. The Possess tool takes a living creature on the surface.";
   return "Nothing here can be possessed. The Possess tool takes a living cell in the medium.";
@@ -32037,7 +32169,7 @@ function possAction() {
     const order = ["tend", "build", "defend", "rest"];
     possession.features.task = order[(order.indexOf(possession.features.task) + 1) % order.length];
     renderPossessionChip();
-  } else if (kind === "ship") {
+  } else if (kind === "ship" || kind === "battleship") {
     possession.features.engineMode = possession.features.engineMode === "full" ? "cruise" : "full";
     renderPossessionChip();
   }
@@ -32049,7 +32181,10 @@ function possessionTick(dt) {
   if (possAchClock <= 0) { possAchClock = 60; instanceAchTick(); }
   if (!possession) return;
   const { kind, ref } = possession;
-  const alive = kind === "cell" ? cells.includes(ref) : kind === "ship" ? ships.includes(ref) : creatures.includes(ref);
+  const alive = kind === "cell" ? cells.includes(ref)
+    : kind === "ship" ? ships.includes(ref)
+    : kind === "battleship" ? !!ref.alive && typeof battle !== "undefined" && !!battle && (battle.atkFleet.includes(ref) || battle.defFleet.includes(ref))
+    : creatures.includes(ref);
   if (!alive) { releasePossession(); return; }
   const iv = possInputVec();
   if (kind === "creature" || kind === "sentient") {
@@ -32099,10 +32234,44 @@ function possessionTick(dt) {
       ref.ux = ref.manualPos.ux; ref.uy = ref.manualPos.uy;
       if (ref.t >= 1) { arriveShip(ref); ref.manualPos = null; ref.possOffset = { x: 0, y: 0 }; }
     }
-    const cam = camOf("planetary");
-    const p = shipPos(ref);
-    cam.fx = cam.fx === null || cam.fx === undefined ? p.x : cam.fx + (p.x - cam.fx) * 0.1;
-    cam.fy = cam.fy === null || cam.fy === undefined ? p.y : cam.fy + (p.y - cam.fy) * 0.1;
+    // The camera follows in the view the player stands in:
+    // Planetary space, or the unfolded neighborhood at depth
+    // (v62), where the ship's spot is its layout spot.
+    if (view === "unfolded" && typeof unfoldLayout === "function") {
+      const cam = camOf("unfolded");
+      const ent = unfoldLayout().ships.find(e => e.ref === ref);
+      if (ent) {
+        cam.fx = cam.fx === null || cam.fx === undefined ? ent.x : cam.fx + (ent.x - cam.fx) * 0.1;
+        cam.fy = cam.fy === null || cam.fy === undefined ? ent.y : cam.fy + (ent.y - cam.fy) * 0.1;
+      }
+    } else {
+      const cam = camOf("planetary");
+      const p = shipPos(ref);
+      cam.fx = cam.fx === null || cam.fx === undefined ? p.x : cam.fx + (p.x - cam.fx) * 0.1;
+      cam.fy = cam.fy === null || cam.fy === undefined ? p.y : cam.fy + (p.y - cam.fy) * 0.1;
+    }
+  }
+  if (kind === "battleship") {
+    // Possession at depth (v62): the player flies the hull
+    // inside the battle's own space. The battle machinery
+    // still aims, shoots, and resolves exactly as shipped:
+    // stepBattle skips only this hull's slot easing while it
+    // is possessed, and its damage lands like anyone's. No
+    // plot armor: a possessed hull burns at the same rate.
+    const engineMul = possession.features && possession.features.engineMode === "full" ? 1.8 : 1;
+    if (iv.x || iv.y) {
+      const spd = 26 * engineMul;
+      ref.ox = Math.max(-260, Math.min(260, ref.ox + iv.x * spd * dt));
+      ref.oy = Math.max(-190, Math.min(190, ref.oy + iv.y * spd * dt));
+    }
+    if (view === "unfolded" && typeof unfoldBattleShipPos === "function") {
+      const cam = camOf("unfolded");
+      const bp = unfoldBattleShipPos(ref);
+      if (bp) {
+        cam.fx = cam.fx === null || cam.fx === undefined ? bp.x : cam.fx + (bp.x - cam.fx) * 0.1;
+        cam.fy = cam.fy === null || cam.fy === undefined ? bp.y : cam.fy + (bp.y - cam.fy) * 0.1;
+      }
+    }
   }
   if (possession.mode === "mission") missionTick(dt);
   if ((frame & 7) === 0) renderPossessionChip();
@@ -32127,10 +32296,10 @@ function renderPossessionChip() {
           "<button type='button' id='pfMate'>Mate call</button>";
     } else if (k === "sentient") {
       h = "<label>Task <select id='pfTask'><option value='tend'>Tend</option><option value='build'>Build</option><option value='defend'>Defend</option><option value='rest'>Rest</option></select></label>";
-    } else if (k === "ship") {
+    } else if (k === "ship" || k === "battleship") {
       h = "<label>Engine <select id='pfEngine'><option value='cruise'>Cruise</option><option value='full'>Full thrust</option></select></label>" +
           "<label><input type='checkbox' id='pfFire' " + (f.freeFire ? "checked" : "") + "> weapons free</label>" +
-          "<label><input type='checkbox' id='pfHold' " + (f.routeHold ? "checked" : "") + "> route held</label>";
+          (k === "ship" ? "<label><input type='checkbox' id='pfHold' " + (f.routeHold ? "checked" : "") + "> route held</label>" : "");
     }
     feat.innerHTML = h;
     const wire = (id, ev, fn) => { const e = document.getElementById(id); if (e) e.addEventListener(ev, fn); };
@@ -32516,6 +32685,7 @@ function selectionRefAlive(sel) {
     case "plant": return trees.includes(r);
     case "body": return bodies.includes(r);
     case "ship": return ships.includes(r);
+    case "battleship": return !!(typeof battle !== "undefined" && battle && (battle.atkFleet.includes(r) || battle.defFleet.includes(r)));
     case "planet": case "moon": return !!findWorld(r && r.id);
     case "orbital": return !!(r && civs.some(c => c && orbitalOf(c).includes(r)));
     case "star": return true;
@@ -32537,6 +32707,19 @@ function pickConsoleAt(x, y) {
     // Star systems (v61): the marker under the point, fog and all.
     const sys = solarPickAt({ x, y }, view === "galaxy");
     return sys ? { kind: "system", ref: sys } : null;
+  }
+  if (view === "unfolded") {
+    // At depth (v62): battle hulls and ships in transit pick
+    // through the possession picker first, then the bodies of
+    // the neighborhood itself.
+    const hit = pickEntityAt(x, y);
+    if (hit) return hit;
+    if (typeof unfoldBodyAt === "function") {
+      const w = screenToWorld({ x, y }, "unfolded");
+      const b = unfoldBodyAt(w.x, w.y);
+      if (b) return { kind: b.kind, ref: b.ref };
+    }
+    return null;
   }
   if (view === "quantum") {
     let best = null, bd = 1e9;
@@ -32721,6 +32904,9 @@ function viewCardHTML(ctx) {
   }
   if (ctx === "factory") {
     return "<div class='card-head'>The Factory</div><div class='card-sub'>Pick a kind, fit her components, and read the verdict. The roster lists every hull this yard has laid down.</div>";
+  }
+  if (ctx === "unfolded") {
+    return typeof unfoldCardHTML === "function" ? unfoldCardHTML() : "";
   }
   return "";
 }
@@ -33456,6 +33642,7 @@ function viewCommands(ctx) {
   const bank = cmd("Open Bank", () => openBank());
   if (ctx === "solar") return solarCommands().concat([bank]);
   if (ctx === "galaxy") return galaxyCommands().concat([bank]);
+  if (ctx === "unfolded") return (typeof unfoldedCommands === "function" ? unfoldedCommands() : []).concat([bank]);
   if (ctx === "quantum" || ctx === "particle") return [bank, accelDoorCommand()];
   if (ctx === "molecular") return [bank];
   if (ctx === "cellular") {
@@ -33512,6 +33699,10 @@ function viewCommands(ctx) {
       if (getPlanetCardFocus() !== "planet")
         out.push(cmd("Planet", () => setPlanetCardFocus("planet"), { sub: "Show the planet card" }));
     }
+    // The Unfold (v62): the selected world, its moon, or
+    // the star opens at full fidelity, in its own band
+    // below Planetary.
+    if (typeof unfoldCommandFor === "function") { const uc = unfoldCommandFor(); if (uc) out.push(uc); }
     // Upload Civ (v25): Valid while the selected world holds
     // a civilization and a session exists to upload as;
     // Absent otherwise, per the registry pattern.
@@ -33623,6 +33814,21 @@ function selectionCommands(ctx, sel) {
         cmd("Take Possession", () => { selectEntity("ship", s); takePossession(); }, { primary: true }),
         cmd("Focus", () => { const pos = shipPos(s); focusCameraOn(pos.ux, pos.uy); })
       ];
+    }
+    case "battleship": {
+      // A battle hull at depth (v62): possess it, board from
+      // it when it can, or focus the camera on it. Boarding
+      // reads its gate live, so the command stands Dark with
+      // its reason wherever the gate is shut.
+      const s = sel.ref;
+      const out = [
+        cmd("Take Possession", () => { selectEntity("battleship", s); takePossession(); }, { primary: true })
+      ];
+      const bs = typeof boardingState === "function" ? boardingState(s) : { ok: false, reason: "Boarding is not available." };
+      if (bs.ok && bs.boarder === s) out.push(cmd("Board the " + (bs.targetName || "disabled hull"), () => { attemptBoarding(s); if (typeof renderConsole === "function") renderConsole(); }, { sub: "Prize crew away: capture, not kill" }));
+      else out.push(cmd("Board", null, { dark: bs.reason, sub: "Boarding (v62)" }));
+      out.push(cmd("Focus", () => { if (typeof unfoldBattleShipPos === "function") { const bp = unfoldBattleShipPos(s); if (bp) focusCameraOn(bp.x, bp.y); } }));
+      return out;
     }
     default: return viewCommands(ctx);
   }
@@ -43489,6 +43695,7 @@ function drawViewRaw() {
   else if (view === "cellular") drawCellular();
   else if (view === "macro") drawMacro();
   else if (view === "planetary") drawPlanetary();
+  else if (view === "unfolded") drawUnfolded();
   else if (view === "solar") drawSolar();
   else if (view === "galaxy") drawGalaxy();
   else if (view === "accelerator") drawAccelerator();
@@ -44496,7 +44703,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.60.0-solar1",
+    version: "1.61.0-unfold1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -44509,7 +44716,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.60.0-solar1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.61.0-unfold1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -47689,4 +47896,1002 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.solarPickAt = solarPickAt;
   module.exports.systemCardHTML = systemCardHTML;
   module.exports.resetSystemsForTest = resetSystemsForTest;
+}
+
+/* ================================================================
+   THE UNFOLDED ZOOM (v62, game 1.61.0-unfold1). Hayden's
+   directive of 2026-12-05: zooming IN far enough on a body
+   in Planetary or Solar opens its UNFOLDED view, a
+   full-fidelity local scene of that body and its immediate
+   neighborhood. The unfolded depth is the body's own band
+   below Planetary on the hybrid scale control: the wheel
+   and the pinch cross into it at the deepest camera when
+   the pointer stands over a body, and crossing back out
+   returns to the parent view at the same focus (the parent
+   camera is never touched while unfolded, so its focus is
+   the focus by construction). The ladder itself is
+   untouched: Solar and Galaxy keep their bands, and the
+   unfolded view hangs off the body, not off the ladder.
+
+   What the depth buys: the body at ACCURATE RELATIVE SIZE
+   against its neighborhood (radius from the cube root of
+   the record's seed count, one law for planets and moons,
+   so a moon beside its planet reads at the true ratio of
+   their records), its surface drawn from its OWN record
+   (water, ice, atmosphere, heat, magma chambers where a
+   stored scene carries them, and the spectrum tint of its
+   star from v61), and the neighborhood at full fidelity:
+   neighboring worlds, moons, orbital structures, and ships
+   in transit drawn individually from their detailed bakes.
+
+   Battles un-aggregate here: a staged battle whose theater
+   is the unfolded world renders its hulls individually,
+   each one selectable with its own card, and the levers
+   work exactly as they do in Planetary, because they ARE
+   the Planetary levers: the panel is one panel, and the
+   resolution path never reads the view. Possession extends
+   to ships at this depth, transit hulls and battle hulls
+   alike. Two folded expansions ride along: fleet DOCTRINES
+   (line, swarm, screen) with real terms in the battle
+   machinery, and BOARDING, which exists only at this depth.
+   ================================================================ */
+const UNFOLD_RULES = {
+  rUnit: 30,          // stage px per cube root of seed count: the true-size law
+  starR: 118,         // the unfolded star's radius
+  structR: 15,        // a neighboring structure's radius
+  focusStructR: 30,   // the focused structure's radius
+  moonGap: 24,        // px past the parent's limb where the first moon rides
+  moonStep: 30,       // extra px per further moon
+  neighborScale: 0.55,
+  battleScale: 1.3,   // battle offsets widen by this at depth
+  shipCell: 1.15,     // bake cell px for individually drawn ships
+  transitClamp: 380   // a transit ship's mapped offset never leaves the scene
+};
+const DOCTRINE_RULES = { lineFireMult: 1.15, swarmTargets: 4, screenAbsorbMult: 0.9 };
+const DOCTRINES = {
+  line:   { name: "Line",   blurb: "Concentrated fire: the fleet shoots the weakest hull, and hits it harder." },
+  swarm:  { name: "Swarm",  blurb: "Spread fire: the fleet's shots divide across the weakest several hulls." },
+  screen: { name: "Screen", blurb: "Escorts forward: screen-class hulls ride ahead and absorb the fire." }
+};
+const SCREEN_CLASSES = ["escort", "guard", "scout", "strike"];
+const BOARDING_RULES = {
+  disableFrac: 0.25,   // a hull at or under this share of itself is disabled and boardable
+  crippledFrac: 0.10,  // at or under this share, the prize crew's work is near certain
+  baseChance: 0.55, deviceBonus: 0.20, crippledBonus: 0.25,
+  failDamageFrac: 0.12 // a beaten-back prize crew costs the boarder this share of its hull
+};
+let unfold = null;
+function unfoldState() { return unfold; }
+
+/* Registration, on the Solar pattern: the view joins the
+   bank, the console and strip matrices, and the accent
+   table, and its sight and sound treatments register. */
+BANK.unfolded = BANK.planetary;
+BANK_CATS.unfolded = BANK_CATS.planetary;
+brush.unfolded = "oceanseed";
+scenes.unfolded = null;
+CONSOLE_MATRIX.unfolded = { overview: "map", label: "Unfolded" };
+STRIP_MATRIX.unfolded = { world: ["timescale"], extra: ["gravity", "electro", "temp", "sol", "brush"] };
+if (typeof VIEW_ACCENTS !== "undefined") VIEW_ACCENTS.unfolded = "#ffd76a";
+if (typeof visRegister === "function") {
+  visRegister("view:unfolded", { name: "Unfolded view", draw: function (c2, x, y, s) {
+    c2.save(); c2.fillStyle = "#7a6a53"; c2.beginPath(); c2.arc(x, y, s * 0.34, 0, 6.29); c2.fill();
+    c2.fillStyle = "rgba(43,120,220,0.8)"; c2.beginPath(); c2.arc(x - s * 0.1, y + s * 0.05, s * 0.16, 0, 6.29); c2.fill();
+    c2.strokeStyle = "#ffd76a"; c2.lineWidth = 2; c2.beginPath(); c2.arc(x, y, s * 0.46, 0, 6.29); c2.stroke(); c2.restore();
+  } });
+  visRegister("battle:boarding", { name: "Boarding", draw: function (c2, x, y, s) {
+    c2.save(); c2.strokeStyle = "#ffd76a"; c2.lineWidth = 2;
+    c2.beginPath(); c2.moveTo(x - s * 0.4, y); c2.lineTo(x + s * 0.4, y); c2.stroke();
+    c2.fillStyle = "#cfe9ff"; c2.fillRect(x + s * 0.1, y - s * 0.3, s * 0.3, s * 0.16); c2.restore();
+  } });
+}
+if (typeof SOUND_REGISTRY !== "undefined") {
+  SOUND_REGISTRY["bed:unfolded"] = { bed: "planetary" };
+  SOUND_REGISTRY["battle:boarding"] = { recipe: "tech-bank" };
+  SOUND_REGISTRY["unfold:enter"] = { recipe: "milestone" };
+}
+
+/* The focus, defensively: the unfolded body on record, or
+   the selected world when the view is entered cold. */
+function unfoldFocus() {
+  if (unfold && unfold.ref) return unfold;
+  const w = findWorld(selectedPlanetId) || planets[0];
+  return { kind: w && w.moonOf ? "moon" : "planet", ref: w,
+           systemId: (w && typeof systemOfWorld === "function" && systemOfWorld(w.id)) || "home",
+           parentView: "planetary" };
+}
+function unfoldSystem() {
+  const f = unfoldFocus();
+  return (typeof systemById === "function" && systemById(f.systemId)) || homeSystemRecord();
+}
+/* The true-size law: one radius rule for every world, from
+   its own record. A moon of 1 seed beside a planet of 8
+   reads at exactly half the planet's radius, because the
+   volumes stand 1 to 8. */
+function unfoldBodyRadius(rec) {
+  return UNFOLD_RULES.rUnit * Math.cbrt(Math.max(1, (rec && rec.seedCount) || 1));
+}
+function unfoldDirToStar(rec) {
+  if (!rec || !rec.orbit) return Math.PI * 0.8;
+  const pos = planetOrbitPos(rec, W, H, false);
+  return Math.atan2(H / 2 - pos.y, W / 2 - pos.x);
+}
+function unfoldMoonsOf(sys, planetId) {
+  return (sys ? systemMoons(sys) : []).filter(m => m.moonOf === planetId);
+}
+/* The surface terms of a body, read straight off its own
+   record: the draw below spends exactly these numbers, and
+   the suite compares them against the record itself. The
+   tint is the spectrum of the star the body orbits (v61);
+   the magma count is read from the body's stored scene
+   where one carries chambers. */
+function unfoldMagmaChambers(rec) {
+  const sc = rec ? planetScenes[rec.id] : null;
+  const t = sc && sc.terrain;
+  return t && t.subsurface && Array.isArray(t.subsurface.chambers) ? t.subsurface.chambers.length : 0;
+}
+function unfoldSurfaceTerms(rec) {
+  if (!rec) return null;
+  const sysId = typeof systemOfWorld === "function" ? systemOfWorld(rec.id) : null;
+  const sysRec = sysId && typeof systemById === "function" ? systemById(sysId) : null;
+  return {
+    water: rec.water || 0, ice: rec.ice || 0, atmosphere: rec.atmosphere || 0, heat: rec.heat || 0,
+    hue: rec.hue, seedCount: rec.seedCount || 1,
+    tint: sysRec ? starTintOf(sysRec) : "#ffe9a8",
+    magma: unfoldMagmaChambers(rec)
+  };
+}
+/* The world a focus is ABOUT, for theater and transit
+   purposes: a planet or moon speaks for itself, a structure
+   speaks for its host world, a star for no single world. */
+function unfoldFocusWorldId() {
+  const f = unfoldFocus();
+  if (f.kind === "orbital") return f.ref ? f.ref.planetId : null;
+  if (f.kind === "star") return null;
+  return f.ref ? f.ref.id : null;
+}
+function battleTheaterUnfolded() {
+  if (!battle || view !== "unfolded") return false;
+  const wid = unfoldFocusWorldId();
+  return !!wid && battle.planetId === wid;
+}
+
+/* The unfolded scene, laid out fresh from the records each
+   time it is asked for: the focus at the origin, its
+   neighborhood around it at true relative size, the star
+   standing off in its true direction, the ships in transit
+   mapped in from their system positions, and the battle's
+   hulls at their battle offsets, widened by the depth. */
+function unfoldLayout() {
+  const f = unfoldFocus();
+  const sys = unfoldSystem();
+  const worlds = systemWorlds(sys);
+  const out = { focus: null, bodies: [], ships: [], battleShips: [], star: null, structs: [] };
+  const addBody = (kind, ref, x, y, r, role) => {
+    const e = { kind, ref, x, y, r, role };
+    out.bodies.push(e);
+    if (kind === "orbital") out.structs.push(e);
+    return e;
+  };
+  const placeStar = (x, y) => { out.star = { kind: "star", ref: sys, x, y, r: UNFOLD_RULES.starR, role: "star" }; };
+  if (f.kind === "star") {
+    out.focus = { kind: "star", ref: sys, x: 0, y: 0, r: UNFOLD_RULES.starR, role: "focus" };
+    out.star = out.focus;
+    const as = worlds.map(p => (p.orbit && p.orbit.a) || 100);
+    const amin = Math.min.apply(null, as.concat([0])), amax = Math.max.apply(null, as.concat([1]));
+    worlds.forEach((p, i) => {
+      ensureOrbit(p, i);
+      const frac = amax > amin ? (p.orbit.a - amin) / (amax - amin) : (worlds.length > 1 ? i / (worlds.length - 1) : 0);
+      const dist = 175 + frac * 185;
+      const r = Math.max(10, Math.min(64, unfoldBodyRadius(p) * 0.8));
+      addBody("planet", p, Math.cos(p.orbit.angle) * dist, Math.sin(p.orbit.angle) * dist * 0.82, r, "neighbor");
+    });
+  } else if (f.kind === "orbital") {
+    const st = f.ref, host = st ? findWorld(st.planetId) : null;
+    out.focus = addBody("orbital", st, 0, 0, UNFOLD_RULES.focusStructR, "focus");
+    if (host) {
+      const hr = unfoldBodyRadius(host);
+      const hx = -(hr + UNFOLD_RULES.focusStructR + 95), hy = 12;
+      addBody(host.moonOf ? "moon" : "planet", host, hx, hy, hr, "host");
+      const sibs = [];
+      for (const c of civs) for (const o of orbitalOf(c)) if (o.planetId === host.id && o.id !== st.id) sibs.push(o);
+      sibs.forEach((o, i) => {
+        const a = (i / Math.max(1, sibs.length)) * Math.PI * 2 + 0.5;
+        addBody("orbital", o, hx + Math.cos(a) * (hr + 30), hy + Math.sin(a) * (hr + 30) * 0.7, UNFOLD_RULES.structR, "neighbor");
+      });
+      const dir = unfoldDirToStar(host);
+      placeStar(hx + Math.cos(dir) * 470, hy + Math.sin(dir) * 390);
+    }
+  } else {
+    const rec = f.ref;
+    const fr = unfoldBodyRadius(rec);
+    out.focus = addBody(f.kind, rec, 0, 0, fr, "focus");
+    const dir = unfoldDirToStar(rec);
+    placeStar(Math.cos(dir) * 465, Math.sin(dir) * 385);
+    if (f.kind === "planet") {
+      unfoldMoonsOf(sys, rec.id).forEach((m, i) => {
+        const mr = unfoldBodyRadius(m);
+        const dist = fr + UNFOLD_RULES.moonGap + mr + i * UNFOLD_RULES.moonStep;
+        const a = m.moonAngle || 0;
+        addBody("moon", m, Math.cos(a) * dist, Math.sin(a) * dist * 0.8, mr, "moon");
+      });
+    }
+    if (f.kind === "moon") {
+      const parent = findWorld(rec.moonOf);
+      if (parent) {
+        const pr = unfoldBodyRadius(parent);
+        const a = (rec.moonAngle || 0) + Math.PI;
+        const dist = pr + UNFOLD_RULES.moonGap + fr;
+        const px = Math.cos(a) * dist, py = Math.sin(a) * dist * 0.8;
+        addBody("planet", parent, px, py, pr, "parent");
+        unfoldMoonsOf(sys, parent.id).filter(m => m.id !== rec.id).forEach((m, i) => {
+          const mr = unfoldBodyRadius(m);
+          const md = pr + UNFOLD_RULES.moonGap + mr + i * UNFOLD_RULES.moonStep;
+          const ma = m.moonAngle || 0;
+          addBody("moon", m, px + Math.cos(ma) * md, py + Math.sin(ma) * md * 0.8, mr, "moon");
+        });
+      }
+    }
+    // The neighboring worlds of the same system, in their
+    // true directions from the focus, at the neighborhood's
+    // share of true size.
+    const focusStage = f.kind === "moon" && rec.moonOf
+      ? planetOrbitPos(findWorld(rec.moonOf) || rec, W, H, false)
+      : planetOrbitPos(rec, W, H, false);
+    for (const p of worlds) {
+      if (p.id === rec.id || (f.kind === "moon" && p.id === rec.moonOf)) continue;
+      const pp = planetOrbitPos(p, W, H, false);
+      const ang = Math.atan2(pp.y - focusStage.y, pp.x - focusStage.x);
+      addBody("planet", p, Math.cos(ang) * 335, Math.sin(ang) * 335 * 0.82,
+        Math.max(9, unfoldBodyRadius(p) * UNFOLD_RULES.neighborScale), "neighbor");
+    }
+    // Orbital structures over the focus world.
+    const structsHere = [];
+    for (const c of civs) for (const o of orbitalOf(c)) if (o.planetId === rec.id) structsHere.push(o);
+    structsHere.forEach((o, i) => {
+      const a = (i / Math.max(1, structsHere.length)) * Math.PI * 2 + 0.7;
+      addBody("orbital", o, Math.cos(a) * (fr + 24), Math.sin(a) * (fr + 24) * 0.75, UNFOLD_RULES.structR, "neighbor");
+    });
+  }
+  /* Ships in transit, rendered individually: the live
+     ships of the home system whose business touches the
+     focus world (or any ship, under the star), mapped from
+     their system positions relative to the focus. */
+  if (sys.home) {
+    const wid = unfoldFocusWorldId();
+    let anchorStage = { x: W / 2, y: H / 2 };
+    if (f.kind === "planet" || f.kind === "moon") {
+      const rec = f.kind === "moon" ? (findWorld(f.ref.moonOf) || f.ref) : f.ref;
+      anchorStage = planetOrbitPos(rec, W, H, false);
+    } else if (f.kind === "orbital" && f.ref) {
+      const lay = orbitalLayout().find(o => o.struct === f.ref);
+      if (lay) anchorStage = lay;
+    }
+    for (const s of ships) {
+      if (wid && s.planetId !== wid && s.fromId !== wid && s.toId !== wid) continue;
+      const sp = shipPos(s);
+      let dx = (sp.x - anchorStage.x) * 0.8, dy = (sp.y - anchorStage.y) * 0.8;
+      const d = Math.hypot(dx, dy);
+      if (d > UNFOLD_RULES.transitClamp) { dx *= UNFOLD_RULES.transitClamp / d; dy *= UNFOLD_RULES.transitClamp / d; }
+      out.ships.push({ ref: s, x: dx, y: dy });
+    }
+  }
+  /* The battle's hulls, when the theater is this world. */
+  if (battle && battleTheaterUnfolded()) {
+    for (const s of battle.atkFleet.concat(battle.defFleet)) {
+      if (!s.alive) continue;
+      out.battleShips.push({ ref: s, x: s.ox * UNFOLD_RULES.battleScale, y: s.oy * UNFOLD_RULES.battleScale });
+    }
+  }
+  return out;
+}
+function unfoldBattleShipPos(s) {
+  const L = unfoldLayout();
+  const e = L.battleShips.find(x => x.ref === s);
+  return e ? { x: e.x, y: e.y } : null;
+}
+function unfoldPickBattleShip(x, y) {
+  const L = unfoldLayout();
+  let best = null, bd = 1e9;
+  for (const e of L.battleShips) { const d = Math.hypot(e.x - x, e.y - y); if (d < 24 && d < bd) { bd = d; best = e.ref; } }
+  return best;
+}
+function unfoldBodyAt(x, y) {
+  const L = unfoldLayout();
+  let best = null, bd = 1e9;
+  for (const e of L.bodies) { const d = Math.hypot(e.x - x, e.y - y); if (d < e.r + 5 && d < bd) { bd = d; best = e; } }
+  if (L.star && L.focus !== L.star) {
+    const d = Math.hypot(L.star.x - x, L.star.y - y);
+    if (d < L.star.r && d < bd) best = { kind: "star", ref: L.star.ref, x: L.star.x, y: L.star.y, r: L.star.r, role: "star" };
+  }
+  return best;
+}
+/* The bake a ship flies at depth: always the detailed
+   28x16 bake, its Factory design's own when it has one. */
+function unfoldShipBake(civ, s) {
+  if (!civ || !s) return null;
+  const fd = s.factoryDesignId ? factoryDesignById(civ, s.factoryDesignId) : null;
+  return fd ? bakeFactoryShip(civ, fd, true) : bakeForDesign(civ, s.cls, "detail");
+}
+
+/* Crossing in and out. Entry validates the body, records
+   the parent view, and lands the unfolded camera on the
+   scene's origin; the parent view's own camera is never
+   touched, so exit returns to the parent at the same focus
+   by construction. */
+function normalizeUnfoldTarget(kind, ref) {
+  if (kind === "planet" || kind === "moon") {
+    const rec = typeof ref === "string" ? findWorld(ref) : ref;
+    if (!rec) return null;
+    return { kind: rec.moonOf ? "moon" : "planet", ref: rec,
+             systemId: (typeof systemOfWorld === "function" && systemOfWorld(rec.id)) || "home" };
+  }
+  if (kind === "star") {
+    const sys = ref && ref.planets ? ref : (typeof viewedSystem === "function" ? viewedSystem() : homeSystemRecord());
+    if (!sys) return null;
+    return { kind: "star", ref: sys, systemId: sys.id };
+  }
+  if (kind === "orbital") {
+    const st = ref && ref.struct ? ref.struct : ref;
+    if (!st || !st.planetId) return null;
+    return { kind: "orbital", ref: st,
+             systemId: (typeof systemOfWorld === "function" && systemOfWorld(st.planetId)) || "home" };
+  }
+  return null;
+}
+function enterUnfold(kind, ref) {
+  const norm = normalizeUnfoldTarget(kind, ref);
+  if (!norm) return null;
+  const parentView = view === "unfolded" ? (unfold ? unfold.parentView : "planetary") : view;
+  unfold = { kind: norm.kind, ref: norm.ref, systemId: norm.systemId, parentView, enteredAt: frame };
+  if (view !== "unfolded") switchView("unfolded", true);
+  const c = camOf("unfolded");
+  c.scale = 1; c.fx = 0; c.fy = 0; c.px = 0; c.py = 0;
+  if (norm.kind === "star") consoleSelect("system", systemById(norm.systemId));
+  else consoleSelect(norm.kind, norm.ref);
+  soundEvent("unfold:enter");
+  const nm = norm.kind === "star" ? (systemById(norm.systemId) || {}).name
+    : norm.kind === "orbital" ? ((ORBITAL_DEFS[norm.ref.kind] || {}).name || "Structure")
+    : norm.ref.name;
+  showToast("Unfolded: " + (nm || "the body") + " at full fidelity. Zoom back out to fold away.");
+  if (typeof renderConsole === "function") renderConsole();
+  return unfold;
+}
+function exitUnfold() {
+  if (!unfold) {
+    if (view === "unfolded") switchView("planetary");
+    return null;
+  }
+  const parent = unfold.parentView && unfold.parentView !== "unfolded" ? unfold.parentView : "planetary";
+  const sysId = unfold.systemId;
+  unfold = null;
+  if (parent === "planetary" && sysId && sysId !== viewedSystemId && typeof setViewedSystem === "function")
+    setViewedSystem(sysId);
+  switchView(parent);
+  return parent;
+}
+/* The body under a point in the parent views, for the wheel
+   and pinch crossings: structures first (they hang small),
+   then moons, then worlds, then the star itself. In Solar
+   and Galaxy the system marker is the body, and its star is
+   what unfolds. */
+function pickUnfoldTargetAt(p) {
+  if (view === "solar" || view === "galaxy") {
+    const sys = solarPickAt(p, view === "galaxy");
+    return sys ? { kind: "star", ref: sys } : null;
+  }
+  if (view !== "planetary") return null;
+  if (viewedSystemId === "home" && typeof orbitalLayout === "function") {
+    for (const o of orbitalLayout())
+      if (Math.hypot(p.x - o.x, p.y - o.y) <= o.r + 5) return { kind: "orbital", ref: o.struct };
+  }
+  const worlds = planetaryWorlds(), sysMoons = planetaryMoons();
+  const layout = planetLayout(worlds, selectedPlanetId, W, H);
+  for (const m of sysMoons) {
+    const sp = moonScreenPos(m, layout);
+    if (sp && Math.hypot(p.x - sp.x, p.y - sp.y) <= sp.r + 4) return { kind: "moon", ref: m };
+  }
+  for (const pl of worlds) {
+    const sp = layout[pl.id];
+    if (sp && Math.hypot(p.x - sp.x, p.y - sp.y) <= sp.r) return { kind: "planet", ref: pl };
+  }
+  if (Math.hypot(p.x - W / 2, p.y - H / 2) < 46) return { kind: "star", ref: viewedSystem() };
+  return null;
+}
+/* The unfolded step: the parent system's own step, so the
+   neighborhood lives while it is watched. A focus reached
+   from the Solar map, whose system is not the viewed one,
+   advances its records' angles directly, the orrery step. */
+function stepUnfolded(dt) {
+  const f = unfoldFocus();
+  if (f.systemId && f.systemId !== "home" && viewedSystemId !== f.systemId) {
+    const sys = typeof systemById === "function" ? systemById(f.systemId) : null;
+    if (sys && !sys.home) {
+      for (const p of sys.planets) {
+        ensureOrbit(p, sys.planets.indexOf(p));
+        const n = Math.sqrt(ORBIT_RULES.GM / Math.pow(p.orbit.a, 3));
+        p.orbit.angle += n * dt;
+        p.orbit.total = (p.orbit.total || 0) + n * dt;
+      }
+      for (const m of sys.moons) m.moonAngle = (m.moonAngle || 0) + dt * 0.25;
+    }
+    return;
+  }
+  stepPlanetary(dt);
+}
+/* The console command Planetary offers for the selection:
+   the star when the star is selected, else the world. */
+function unfoldCommandFor() {
+  if (typeof starSelected !== "undefined" && starSelected)
+    return cmd("Unfold the Star", () => enterUnfold("star", viewedSystem()), { sub: "Open the star and its system at full fidelity" });
+  const w = findWorld(selectedPlanetId);
+  if (!w) return null;
+  return cmd("Unfold " + w.name, () => enterUnfold(w.moonOf ? "moon" : "planet", w), { sub: "Open this world at full fidelity" });
+}
+function unfoldedCommands() {
+  const f = unfoldFocus();
+  const out = [cmd("Fold Back", () => exitUnfold(), { primary: true, sub: "Return to " + (ZOOM_LABELS[f.parentView] || "Planetary") })];
+  if ((f.kind === "planet" || f.kind === "moon") && f.ref) {
+    const w = f.ref;
+    out.push(cmd("Enter Surface", () => {
+      exitUnfold();
+      selectPlanet(w.id);
+      goToView("macro");
+    }, { sub: "Stand on " + w.name }));
+  }
+  if (f.kind === "orbital" && f.ref)
+    out.push(cmd("Unfold the Host World", () => enterUnfold("planet", findWorld(f.ref.planetId)), { sub: "Open the world this structure orbits" }));
+  return out;
+}
+function unfoldCardHTML() {
+  const f = unfoldFocus();
+  const L = unfoldLayout();
+  const counts = L.bodies.length + " bodies, " + L.ships.length + " ships in transit" +
+    (L.battleShips.length ? ", " + L.battleShips.length + " hulls in the battle line" : "");
+  if (f.kind === "star") {
+    const sys = unfoldSystem();
+    return "<div class='card-head'>" + escHTML(sys.name) + "</div>" +
+      "<div class='card-sub'>Unfolded: the star and its worlds at full fidelity. " + counts + ".</div>";
+  }
+  if (f.kind === "orbital") {
+    const host = f.ref ? findWorld(f.ref.planetId) : null;
+    const def = f.ref ? (ORBITAL_DEFS[f.ref.kind] || {}) : {};
+    return "<div class='card-head'>" + escHTML(def.name || "Orbital structure") + "</div>" +
+      "<div class='card-sub'>Unfolded over " + escHTML(host ? host.name : "its world") + ". " + counts + ".</div>";
+  }
+  const t = unfoldSurfaceTerms(f.ref);
+  return "<div class='card-head'>" + escHTML(f.ref.name) + "</div>" +
+    "<div class='card-sub'>Unfolded at true size beside its neighborhood. " + counts + ".</div>" +
+    "<div class='stat-grid'>" +
+    statPair("Water", Math.round(t.water * 100) + "%") + statPair("Ice", Math.round(t.ice * 100) + "%") +
+    statPair("Atmosphere", Math.round(t.atmosphere * 100) + "%") + statPair("Heat", Math.round(t.heat * 100) + "%") +
+    "</div>";
+}
+
+/* A body at depth, drawn from its own record by the same
+   formulas the orrery's procedural path uses, at whatever
+   radius the true-size law gives it: the atmosphere rim
+   from its atmosphere, the ocean from its water, the caps
+   from its ice, the volcanic speckle from its heat, a magma
+   glow from its stored chambers where it carries them, and
+   over it all the light wash of its star's spectrum and
+   the terminator the star's direction dictates. */
+function drawUnfoldBody(g, rec, x, y, r, starAng) {
+  const t = unfoldSurfaceTerms(rec);
+  if (!t) return;
+  if (t.atmosphere > 0.02) {
+    g.beginPath(); g.arc(x, y, r + 3 + t.atmosphere * 7, 0, 6.29);
+    g.strokeStyle = "rgba(127,200,255," + (0.10 + t.atmosphere * 0.38).toFixed(3) + ")";
+    g.lineWidth = 2 + t.atmosphere * 6; g.stroke();
+  }
+  const grad = g.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.15, x, y, r);
+  grad.addColorStop(0, hexLerp(rec.hue, "#ffffff", 0.18));
+  grad.addColorStop(1, hexLerp(rec.hue, "#000000", 0.28));
+  g.beginPath(); g.arc(x, y, r, 0, 6.29); g.fillStyle = grad; g.fill();
+  g.save();
+  g.beginPath(); g.arc(x, y, r, 0, 6.29); g.clip();
+  if (t.water > 0.02) {
+    g.fillStyle = "rgba(43,120,220,0.55)";
+    const blobs = 2 + Math.round(t.water * 6);
+    for (let i = 0; i < blobs; i++) {
+      const bx = x + (hash01(rec.id + "wx" + i) - 0.5) * r * 1.5;
+      const by = y + (hash01(rec.id + "wy" + i) - 0.5) * r * 1.5;
+      g.beginPath(); g.arc(bx, by, r * (0.14 + t.water * 0.22) * (0.6 + hash01(rec.id + "wr" + i) * 0.7), 0, 6.29); g.fill();
+    }
+  }
+  if (t.ice > 0.02) {
+    g.fillStyle = "rgba(240,250,255,0.9)";
+    const cap = r * (0.25 + t.ice * 0.55);
+    g.beginPath(); g.arc(x, y - r * 0.92, cap, 0, 6.29); g.fill();
+    g.beginPath(); g.arc(x, y + r * 0.95, cap * 0.8, 0, 6.29); g.fill();
+  }
+  if (t.heat > 0.02) {
+    const dots = Math.round(t.heat * 16);
+    g.fillStyle = "rgba(255,120,40,0.85)";
+    for (let i = 0; i < dots; i++) {
+      g.beginPath();
+      g.arc(x + (hash01(rec.id + "hx" + i) - 0.5) * r * 1.6, y + (hash01(rec.id + "hy" + i) - 0.5) * r * 1.6, 1.6 + hash01(rec.id + "hr" + i) * 2.2, 0, 6.29);
+      g.fill();
+    }
+  }
+  if (t.magma > 0) {
+    g.strokeStyle = "rgba(255,90,30," + Math.min(0.75, 0.25 + t.magma * 0.16).toFixed(3) + ")";
+    g.lineWidth = Math.max(2, r * 0.07);
+    g.beginPath(); g.arc(x, y, r * 0.82, 2.4, 2.4 + Math.min(2.4, 0.5 + t.magma * 0.4)); g.stroke();
+  }
+  // The star's spectrum, as a wash of its own light.
+  g.globalAlpha = 0.10;
+  g.fillStyle = t.tint;
+  g.beginPath(); g.arc(x, y, r, 0, 6.29); g.fill();
+  g.globalAlpha = 1;
+  g.restore();
+  drawTerminator(x, y, r, starAng);
+  const bm = typeof bannerMarkerFor === "function" ? bannerMarkerFor(rec) : null;
+  if (bm) drawBannerGlyph(x + r + 9, y - r + 4, 5.5, bm.color, bm.glyph);
+  if (rec.ruined) {
+    g.fillStyle = "#a8a29a"; g.font = "10px Inter,sans-serif"; g.textAlign = "center";
+    g.fillText("ruins", x, y - r - 8);
+  }
+}
+function drawUnfoldStar(g, e) {
+  const sys = e.ref;
+  const tint = starTintOf(sys);
+  if (typeof texGlow === "function") texGlow(e.x, e.y, e.r * 2.4, tint, 0.8);
+  const grad = g.createRadialGradient(e.x - e.r * 0.3, e.y - e.r * 0.3, e.r * 0.1, e.x, e.y, e.r);
+  grad.addColorStop(0, "#fff7e0");
+  grad.addColorStop(0.55, tint);
+  grad.addColorStop(1, hexLerp(tint, "#000000", 0.35));
+  g.beginPath(); g.arc(e.x, e.y, e.r, 0, 6.29); g.fillStyle = grad; g.fill();
+  g.fillStyle = "#f4f7fd"; g.font = "bold 13px Inter,sans-serif"; g.textAlign = "center";
+  g.fillText(sys.name, e.x, e.y + e.r + 20);
+  g.textAlign = "left";
+}
+function drawUnfoldStruct(g, e) {
+  const def = ORBITAL_DEFS[e.ref.kind] || {};
+  g.save();
+  g.translate(e.x, e.y);
+  g.strokeStyle = "#ffd76a"; g.fillStyle = "#2a3242"; g.lineWidth = 1.6;
+  const r = e.r;
+  if (e.ref.kind === "station" || e.ref.kind === "habitat") {
+    g.beginPath(); g.arc(0, 0, r * 0.62, 0, 6.29); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(-r, 0); g.lineTo(r, 0); g.stroke();
+    g.fillRect(-r * 0.95, -r * 0.18, r * 0.4, r * 0.36); g.fillRect(r * 0.55, -r * 0.18, r * 0.4, r * 0.36);
+  } else if (e.ref.kind === "shipyard") {
+    g.strokeRect(-r * 0.8, -r * 0.5, r * 1.6, r);
+    g.beginPath(); g.moveTo(-r * 0.8, 0); g.lineTo(r * 0.8, 0); g.stroke();
+  } else if (e.ref.kind === "defense") {
+    g.beginPath(); g.moveTo(0, -r); g.lineTo(r * 0.8, r * 0.7); g.lineTo(-r * 0.8, r * 0.7); g.closePath(); g.fill(); g.stroke();
+  } else {
+    g.beginPath(); g.moveTo(0, -r); g.lineTo(0, r * 0.4); g.stroke();
+    g.beginPath(); g.arc(0, -r * 0.6, r * 0.3, 0, 6.29); g.stroke();
+  }
+  g.restore();
+  g.fillStyle = "#9db0c6"; g.font = "10px Inter,sans-serif"; g.textAlign = "center";
+  g.fillText(def.name || e.ref.kind, e.x, e.y + e.r + 14);
+  g.textAlign = "left";
+}
+function drawUnfoldShipSprite(g, civ, s, x, y) {
+  const bk = unfoldShipBake(civ, s);
+  if (bk) { drawBakeGrid(g, bk, x, y, UNFOLD_RULES.shipCell); return true; }
+  g.save();
+  g.fillStyle = civ ? civ.bannerColor : "#cfe6ff";
+  g.beginPath(); g.moveTo(x + 7, y); g.lineTo(x - 6, y - 4); g.lineTo(x - 6, y + 4); g.closePath(); g.fill();
+  g.restore();
+  return false;
+}
+/* The battle at depth: the shield ring over the world, the
+   hulls individually at their widened offsets from their
+   detailed bakes, and the fight's flashes, the same
+   treatments the Spectacle draws, at the depth's scale. */
+function drawUnfoldBattle(g) {
+  const b = battle;
+  const L = unfoldLayout();
+  const focusE = L.focus && L.focus.kind !== "star" ? L.bodies.find(e => e.role === "focus") : null;
+  const fr = focusE ? focusE.r : 40;
+  if (b.shieldMax > 0 && b.shieldHp > 0) {
+    g.save();
+    g.globalAlpha = 0.22 + 0.2 * (b.shieldHp / b.shieldMax);
+    g.strokeStyle = "#7fd8ff"; g.lineWidth = 2;
+    g.beginPath(); g.arc(0, 0, fr + 16, 0, 6.29); g.stroke();
+    g.restore();
+  }
+  for (const e of L.battleShips) {
+    const s = e.ref;
+    const civ = civs.find(c => c.id === (s.side === "attacker" ? b.attackerId : b.defenderId));
+    drawUnfoldShipSprite(g, civ, s, e.x, e.y);
+    if (s.vent > 0.15 || s.hp < s.hpMax * 0.55) {
+      g.save();
+      g.globalAlpha = 0.5 * Math.max(s.vent, 0.3);
+      g.fillStyle = "#ffb35c";
+      g.fillRect(e.x - 2, e.y - 6, 2, 2); g.fillRect(e.x + 2, e.y + 3, 2, 2); g.fillRect(e.x - 5, e.y + 1, 2, 2);
+      g.restore();
+    }
+    if (possession && possession.kind === "battleship" && possession.ref === s) {
+      g.save();
+      g.strokeStyle = "#ffd76a"; g.lineWidth = 1.6;
+      g.beginPath(); g.arc(e.x, e.y, 20, 0, 6.29); g.stroke();
+      g.restore();
+    }
+  }
+  for (const fx of b.fx) {
+    g.save();
+    const fx2 = fx.x * UNFOLD_RULES.battleScale, fy2 = fx.y * UNFOLD_RULES.battleScale;
+    if (fx.kind === "laser") {
+      g.globalAlpha = Math.max(0, fx.life);
+      g.strokeStyle = "#ffd76a"; g.lineWidth = 2.5;
+      g.beginPath(); g.moveTo(0, 0); g.lineTo(fx2, fy2); g.stroke();
+    } else if (fx.kind === "burst" || fx.kind === "hit") {
+      g.globalAlpha = Math.max(0, fx.life) * (fx.kind === "hit" ? 0.8 : 1);
+      g.fillStyle = fx.antimatter ? "#e9d5ff" : fx.nuclear ? "#b6ffd9" : fx.kind === "burst" ? "#cfe9ff" : "#ffb35c";
+      g.beginPath(); g.arc(fx2, fy2, fx.kind === "burst" ? 5 + (1 - fx.life) * 15 : 4, 0, 6.29); g.fill();
+    } else if (fx.kind === "shield") {
+      g.globalAlpha = Math.max(0, fx.life) * 0.5;
+      g.strokeStyle = "#7fd8ff"; g.lineWidth = 2;
+      g.beginPath(); g.arc(0, 0, fr + 16, 0, 6.29); g.stroke();
+    }
+    g.restore();
+  }
+}
+function drawUnfolded() {
+  if (!drawPass) drawBackground("unfolded");
+  beginCamera("unfolded");
+  if (!drawPass) drawFlashes();
+  const L = unfoldLayout();
+  // A sparse deterministic starfield, the depth's own sky.
+  ctx.fillStyle = "#aebfd6";
+  for (let i = 0; i < 110; i++) {
+    const sx = (hash01("uf-star-x" + i) - 0.5) * 1500, sy = (hash01("uf-star-y" + i) - 0.5) * 1100;
+    ctx.globalAlpha = 0.25 + hash01("uf-star-a" + i) * 0.5;
+    ctx.fillRect(sx, sy, 1.6, 1.6);
+  }
+  ctx.globalAlpha = 1;
+  if (L.star) drawUnfoldStar(ctx, L.star);
+  const starAng = e => L.star ? Math.atan2(L.star.y - e.y, L.star.x - e.x) : -0.8;
+  for (const e of L.bodies) {
+    if (e.kind === "orbital") { drawUnfoldStruct(ctx, e); continue; }
+    drawUnfoldBody(ctx, e.ref, e.x, e.y, e.r, starAng(e));
+    ctx.fillStyle = e.role === "focus" ? "#f4f7fd" : "#9db0c6";
+    ctx.font = (e.role === "focus" ? "bold 14px" : "11px") + " Inter,sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(e.ref.name, e.x, e.y + e.r + 20);
+    ctx.textAlign = "left";
+    if (e.role === "focus") {
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 10, 0, 6.29);
+      ctx.strokeStyle = "#d7b36a"; ctx.lineWidth = 2; ctx.stroke();
+    }
+  }
+  for (const e of L.ships) {
+    const civ = civs.find(c => c.id === e.ref.civId);
+    drawUnfoldShipSprite(ctx, civ, e.ref, e.x, e.y);
+  }
+  if (battle && battleTheaterUnfolded()) drawUnfoldBattle(ctx);
+  endCamera();
+}
+
+/* A battle hull's own card (v62): its design, its wear, its
+   armament, and its state in the fight, read off the fleet
+   entry and the design records it flies. */
+SELECTION_CARDS.battleship = function (sel) {
+  const s = sel.ref;
+  const b = battle;
+  const civ = b ? civs.find(c => c.id === (s.side === "attacker" ? b.attackerId : b.defenderId)) : null;
+  const fd = civ && s.factoryDesignId ? factoryDesignById(civ, s.factoryDesignId) : null;
+  const cd = civ && civ.designs && civ.designs.classes ? civ.designs.classes[s.cls] : null;
+  const designName = fd ? fd.name : (cd && cd.name) || s.cls;
+  const wear = fd ? (fd.wear || 0) : cd ? (cd.wear || 0) : 0;
+  const firepower = fd && fd.stats ? (fd.stats.firepower || 0)
+    : Math.round(((cd && cd.durability) || 40) * 0.4);
+  const doctrine = b ? (s.side === "attacker" ? b.atkDoctrine : b.defDoctrine) : null;
+  const chips = [{ text: civ ? civ.name : "No banner", tier: 2 },
+                 { text: s.cls, tier: 1 },
+                 { text: fd ? "Factory design" : s.real ? "Rolled class" : "Squadron hull", tier: 0 }];
+  if (doctrine) chips.push({ text: DOCTRINES[doctrine].name + " doctrine", tier: 1 });
+  if (civ && boardingCapable(s, civ)) chips.push({ text: "Boarding party aboard", tier: 2, trait: true });
+  if (s.alive && s.hp <= s.hpMax * BOARDING_RULES.disableFrac) chips.push({ text: "Disabled: boardable", tier: 3, trait: true });
+  if (s.captured) chips.push({ text: "Prize: taken by boarding", tier: 3, trait: true });
+  return cardShell({
+    glyph: "&#9876;", title: escHTML(designName),
+    kind: "Battle hull, " + s.side + " fleet",
+    desc: "One hull of the battle over " + (b ? worldName(b.planetId) : "the world") +
+      ", drawn at full fidelity at this depth. Possess it to fly it yourself; its guns and its fate stay the battle's own.",
+    meters: cardMeter("Hull", s.hp, 0, s.hpMax, Math.round(s.hp) + " / " + s.hpMax) +
+            cardMeter("Wear", wear, 0, 0.6, Math.round(wear * 100) + "%") +
+            cardMeter("Firepower", firepower, 0, 100, String(firepower)),
+    chips,
+    verdict: !s.alive ? "Broken apart in the fight." : s.hp <= s.hpMax * BOARDING_RULES.disableFrac
+      ? "Disabled and drifting: a prize crew could take her." : "In the line and fighting.",
+    raw: statPair("Class", s.cls) + statPair("Side", s.side) +
+         statPair("Design", designName) + statPair("Wear", Math.round(wear * 100) + "%")
+  });
+};
+
+/* ---------- Fleet doctrines (v62) ----------
+   A civ's fleet at war fights under a doctrine: Line,
+   Swarm, or Screen, with real terms in the battle
+   machinery (battleTargets sizes the target set,
+   battleDamageFleet applies the fire and absorption
+   multipliers, battleFleetFor rides the screen forward).
+   The Governor picks by fleet composition; the player may
+   set a civ's doctrine from the battle panel's dropdown
+   for the side they back. A civ with no doctrine in force
+   fights exactly as it always has. */
+function fleetComposition(civ) {
+  /* Counts by KIND where the record carries one (a Factory
+     design's own kind: escort, guard, and strike kinds all
+     fly the warship class, so the class alone cannot tell a
+     screen from a line), and by class for rolled designs. */
+  const comp = { warship: 0, escort: 0, guard: 0, scout: 0, strike: 0, other: 0 };
+  if (!civ) return comp;
+  if (civ.factory && Array.isArray(civ.factory.designs)) {
+    for (const d of civ.factory.designs) {
+      if (d.kind && d.kind in comp) comp[d.kind]++;
+      else {
+        const k = SHIP_KINDS[d.kind];
+        if (k && k.cls in comp) comp[k.cls]++; else comp.other++;
+      }
+    }
+  }
+  if (civ.designs && civ.designs.classes) {
+    for (const cls of Object.keys(civ.designs.classes))
+      if (civ.designs.classes[cls] && cls in comp) comp[cls]++;
+  }
+  return comp;
+}
+function governorDoctrineFor(civ) {
+  if (!civ) return "line";
+  const c = fleetComposition(civ);
+  const screen = c.escort + c.guard, small = c.scout + c.strike;
+  if (screen > 0 && screen >= c.warship) return "screen";
+  if (small > 0 && small > c.warship) return "swarm";
+  return "line";
+}
+function doctrineOf(civ) {
+  return civ && DOCTRINES[civ.doctrine] ? civ.doctrine : governorDoctrineFor(civ);
+}
+function adoptWarDoctrine(civ) {
+  if (!civ || civ.extinct) return null;
+  if (!DOCTRINES[civ.doctrine]) {
+    const c = fleetComposition(civ);
+    const total = c.warship + c.escort + c.guard + c.scout + c.strike + c.other;
+    if (!total) return null;   // no composition to read: no doctrine stands
+    civ.doctrine = governorDoctrineFor(civ);
+  }
+  return civ.doctrine;
+}
+function setCivDoctrine(civ, d) {
+  if (!civ || !DOCTRINES[d]) return null;
+  civ.doctrine = d;
+  if (battle && !battle.resolved) {
+    if (battle.attackerId === civ.id) battle.atkDoctrine = d;
+    if (battle.defenderId === civ.id) battle.defDoctrine = d;
+  }
+  persistCivs();
+  battlePanelCache = "";
+  renderBattlePanel();
+  return d;
+}
+/* The battle panel's v62 extras: the doctrine dropdown and
+   the Board button. The dropdown serves the backed side
+   (the fiction: you advise the fleet you back); the Board
+   button stands Dark with its reason wherever boarding is
+   not on, per boardingState. */
+function battlePanelExtraKey(b) {
+  const bs = boardingState();
+  return [view, b.atkDoctrine, b.defDoctrine, b.backedSide, bs.ok ? "board-ok" : bs.reason].join("|");
+}
+function syncBattlePanelExtras(b) {
+  const sel = ui.battleDoctrineSel, btn = ui.battleBoardBtn, line = ui.battleBoardLine;
+  if (sel) {
+    const backed = b.backedSide ? civs.find(c => c.id === (b.backedSide === "attacker" ? b.attackerId : b.defenderId)) : null;
+    const cur = b.backedSide === "attacker" ? b.atkDoctrine : b.backedSide === "defender" ? b.defDoctrine : null;
+    sel.disabled = !backed || b.resolved;
+    sel.title = backed ? "Set the fleet doctrine of " + backed.name : "Back a side to set its doctrine";
+    const want = cur || (backed ? doctrineOf(backed) : "line");
+    if (sel.value !== want) sel.value = want;
+  }
+  if (btn) {
+    const bs = boardingState();
+    btn.disabled = !bs.ok;
+    btn.title = bs.ok ? "Send a prize crew against the disabled hull" : bs.reason;
+    if (line) line.textContent = bs.ok
+      ? "Boarding: " + (bs.targetName || "a disabled hull") + " lies disabled; the prize crew stands ready."
+      : bs.reason;
+  }
+}
+function setBattleDoctrineFromPanel(v) {
+  if (!battle || !battle.backedSide) return null;
+  const civ = civs.find(c => c.id === (battle.backedSide === "attacker" ? battle.attackerId : battle.defenderId));
+  return setCivDoctrine(civ, v);
+}
+
+/* ---------- Boarding (v62) ----------
+   At unfolded depth only, a boarding-capable ship of the
+   side the player backs may send a prize crew against a
+   DISABLED enemy hull, and take it instead of killing it.
+   The gate, stated exactly: the boarder flies a Factory
+   design with a fitted device (its design's device score
+   above zero), or it is a scout, the fleet's close-work
+   hull. The target stands at a quarter of its hull or
+   less. The roll is the battle's own seeded stream, spent
+   once per attempt, each boarder flying one attempt per
+   battle. A capture changes the hull's banner on the spot:
+   it leaves its fleet, joins the capturer's, keeps its
+   wear and its design, and at resolution it settles into
+   the capturer's fleet records. Outside the unfolded view
+   the option stands Dark with its reason named. */
+function boardingCapable(s, civ) {
+  if (!s || !s.alive) return false;
+  if (s.factoryDesignId && civ) {
+    const fd = factoryDesignById(civ, s.factoryDesignId);
+    if (fd && fd.stats && (fd.stats.device || 0) > 0) return true;
+  }
+  return s.cls === "scout";
+}
+function boardingChanceFor(boarder, target, civ) {
+  const frac = target.hp / target.hpMax;
+  let device = false;
+  if (boarder && boarder.factoryDesignId && civ) {
+    const fd = factoryDesignById(civ, boarder.factoryDesignId);
+    device = !!(fd && fd.stats && (fd.stats.device || 0) > 0);
+  }
+  // A device-fitted boarder against a crippled hull (a tenth
+  // or less of her strength) takes her without doubt: the
+  // prize crew is already through her locks before her guns
+  // can answer.
+  if (device && frac <= BOARDING_RULES.crippledFrac) return 1;
+  let ch = BOARDING_RULES.baseChance - frac;
+  if (device) ch += BOARDING_RULES.deviceBonus;
+  if (frac <= BOARDING_RULES.crippledFrac) ch += BOARDING_RULES.crippledBonus;
+  return Math.max(0.05, Math.min(1, ch));
+}
+function battleShipDesignName(civ, s) {
+  if (!s) return "hull";
+  if (s.factoryDesignId && civ) {
+    const fd = factoryDesignById(civ, s.factoryDesignId);
+    if (fd) return fd.name;
+  }
+  const cd = civ && civ.designs && civ.designs.classes ? civ.designs.classes[s.cls] : null;
+  return (cd && cd.name) || s.cls;
+}
+function boardingState(preferred) {
+  if (!battle || battle.resolved) return { ok: false, reason: "No battle is being fought." };
+  if (view !== "unfolded" || !battleTheaterUnfolded())
+    return { ok: false, reason: "Boarding is flown by hand: unfold the battle's world to attempt it." };
+  if (!battle.backedSide) return { ok: false, reason: "Back a side to order its prize crews." };
+  const b = battle, mySide = b.backedSide;
+  const myCiv = civs.find(c => c.id === (mySide === "attacker" ? b.attackerId : b.defenderId));
+  const myFleet = mySide === "attacker" ? b.atkFleet : b.defFleet;
+  const foeFleet = mySide === "attacker" ? b.defFleet : b.atkFleet;
+  let boarder = preferred && preferred.side === mySide && !preferred.boardTried && boardingCapable(preferred, myCiv)
+    ? preferred : null;
+  if (!boarder) {
+    boarder = myFleet.filter(s => s.alive && !s.boardTried && boardingCapable(s, myCiv))
+      .sort((a, b2) => (b2.hp / b2.hpMax) - (a.hp / a.hpMax))[0] || null;
+  }
+  if (!boarder) return { ok: false, reason: "No boarding party stands ready: a scout, or a ship flying a fitted device, must do the boarding, and each flies one attempt per battle." };
+  const target = foeFleet.filter(s => s.alive && s.hp <= s.hpMax * BOARDING_RULES.disableFrac)
+    .sort((a, b2) => (a.hp / a.hpMax) - (b2.hp / b2.hpMax))[0] || null;
+  if (!target) return { ok: false, reason: "No disabled enemy hull to board: a ship is boardable at a quarter of its hull or less." };
+  return { ok: true, boarder, target, civ: myCiv,
+           targetName: battleShipDesignName(civs.find(c => c.id === (mySide === "attacker" ? b.defenderId : b.attackerId)), target),
+           chance: boardingChanceFor(boarder, target, myCiv) };
+}
+function attemptBoarding(preferred) {
+  const st = boardingState(preferred);
+  if (!st.ok) { showToast(st.reason); return { ok: false, reason: st.reason }; }
+  const b = battle, boarder = st.boarder, target = st.target;
+  boarder.boardTried = true;
+  // The boarding roll runs on its own seeded stream, keyed
+  // to the battle and the attempt, so a boarding outcome is
+  // reproducible exactly, never at the mercy of how many
+  // effect draws the fight happened to spend first.
+  const attemptNo = b.boardAttempts || 0;
+  b.boardAttempts = attemptNo + 1;
+  const roll = drakeSeededRng("boarding:" + b.id + ":" + attemptNo)();
+  if (roll <= st.chance) {
+    const fromFleet = target.side === "attacker" ? b.atkFleet : b.defFleet;
+    const toFleet = boarder.side === "attacker" ? b.atkFleet : b.defFleet;
+    const fromCivId = target.side === "attacker" ? b.attackerId : b.defenderId;
+    const name = battleShipDesignName(civs.find(c => c.id === fromCivId), target);
+    const i = fromFleet.indexOf(target);
+    if (i >= 0) fromFleet.splice(i, 1);
+    target.side = boarder.side;
+    target.captured = true;
+    // Its wear rides the prize record from here, not the
+    // class pool of the banner it no longer flies.
+    target.real = false;
+    const slot = formationSlot(st.civ, target.cls, toFleet.filter(s => s.cls === target.cls).length);
+    target.slotX = (boarder.side === "attacker" ? -104 : 40) + (boarder.side === "attacker" ? 1 : -1) * slot.x;
+    target.slotY = slot.y;
+    toFleet.push(target);
+    b.captures.push({ entry: target, cls: target.cls, name,
+      factoryDesignId: target.factoryDesignId || null,
+      fromCivId, toCivId: st.civ.id });
+    b.fx.push({ kind: "burst", x: target.ox, y: target.oy, life: 1 });
+    soundEvent("battle:boarding");
+    drakeEvent(st.civ.name + " takes the " + name + " by boarding over " + worldName(b.planetId) +
+      ": the prize crew strikes her banner and raises their own. She fights on under new colors.", true);
+    showToast("Prize taken: the " + name + " changes banner and fights on for " + st.civ.name + ".");
+    renderBattlePanel();
+    return { ok: true, captured: true, boarder, target, chance: st.chance, roll };
+  }
+  boarder.hp = Math.max(1, boarder.hp - boarder.hpMax * BOARDING_RULES.failDamageFrac);
+  boarder.vent = 1;
+  showToast("The prize crew is beaten back from the " + st.targetName + "; the " +
+    battleShipDesignName(st.civ, boarder) + " comes away bloodied.");
+  renderBattlePanel();
+  return { ok: true, captured: false, boarder, target, chance: st.chance, roll };
+}
+/* Settlement, at resolution: each captured hull still
+   alive joins its capturer's fleet records, as a captured
+   hull entry, and, when it flew a Factory design, as a
+   prize copy of that design in the capturer's own roster,
+   wear and components kept. */
+function settleBattleCaptures(b) {
+  if (!b || !Array.isArray(b.captures) || !b.captures.length) return 0;
+  let n = 0;
+  for (const cap of b.captures) {
+    if (!cap.entry || !cap.entry.alive) continue;
+    const toCiv = civs.find(c => c.id === cap.toCivId);
+    if (!toCiv || toCiv.extinct) continue;
+    if (!Array.isArray(toCiv.capturedHulls)) toCiv.capturedHulls = [];
+    const wear = Math.max(0, Math.min(0.6, 1 - cap.entry.hp / cap.entry.hpMax));
+    let designCopyId = null;
+    if (cap.factoryDesignId) {
+      const fromCiv = civs.find(c => c.id === cap.fromCivId);
+      const srcFd = fromCiv ? factoryDesignById(fromCiv, cap.factoryDesignId) : null;
+      if (srcFd) {
+        if (!toCiv.factory || !Array.isArray(toCiv.factory.designs)) toCiv.factory = { designs: [], seq: 0 };
+        designCopyId = "prize-" + cap.factoryDesignId + "-b" + (b.id || 0) + "-" + n;
+        toCiv.factory.designs.push(Object.assign({}, srcFd, {
+          id: designCopyId, name: srcFd.name + " (Prize)", wear, manual: false, auto: false,
+          capturedFrom: cap.fromCivId,
+          components: Object.assign({}, srcFd.components || {}),
+          stats: Object.assign({}, srcFd.stats || {})
+        }));
+      }
+    }
+    toCiv.capturedHulls.push({ cls: cap.cls, name: cap.name, factoryDesignId: designCopyId,
+      sourceDesignId: cap.factoryDesignId, wear, fromCivId: cap.fromCivId,
+      planetId: b.planetId, battleId: b.id });
+    n++;
+  }
+  return n;
+}
+
+/* v62 smoke-test exports: the Unfold, doctrines, boarding. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.UNFOLD_RULES = UNFOLD_RULES;
+  module.exports.DOCTRINE_RULES = DOCTRINE_RULES;
+  module.exports.DOCTRINES = DOCTRINES;
+  module.exports.SCREEN_CLASSES = SCREEN_CLASSES;
+  module.exports.BOARDING_RULES = BOARDING_RULES;
+  module.exports.unfoldState = unfoldState;
+  module.exports.unfoldFocus = unfoldFocus;
+  module.exports.unfoldLayout = unfoldLayout;
+  module.exports.unfoldBodyRadius = unfoldBodyRadius;
+  module.exports.unfoldSurfaceTerms = unfoldSurfaceTerms;
+  module.exports.unfoldFocusWorldId = unfoldFocusWorldId;
+  module.exports.battleTheaterUnfolded = battleTheaterUnfolded;
+  module.exports.enterUnfold = enterUnfold;
+  module.exports.exitUnfold = exitUnfold;
+  module.exports.pickUnfoldTargetAt = pickUnfoldTargetAt;
+  module.exports.stepUnfolded = stepUnfolded;
+  module.exports.drawUnfolded = drawUnfolded;
+  module.exports.unfoldShipBake = unfoldShipBake;
+  module.exports.unfoldBattleShipPos = unfoldBattleShipPos;
+  module.exports.unfoldPickBattleShip = unfoldPickBattleShip;
+  module.exports.unfoldBodyAt = unfoldBodyAt;
+  module.exports.fleetComposition = fleetComposition;
+  module.exports.governorDoctrineFor = governorDoctrineFor;
+  module.exports.doctrineOf = doctrineOf;
+  module.exports.adoptWarDoctrine = adoptWarDoctrine;
+  module.exports.setCivDoctrine = setCivDoctrine;
+  module.exports.setBattleDoctrineFromPanel = setBattleDoctrineFromPanel;
+  module.exports.boardingCapable = boardingCapable;
+  module.exports.boardingChanceFor = boardingChanceFor;
+  module.exports.boardingState = boardingState;
+  module.exports.attemptBoarding = attemptBoarding;
+  module.exports.settleBattleCaptures = settleBattleCaptures;
+  module.exports.battleshipCardHTML = function (sel) { return SELECTION_CARDS.battleship(sel); };
 }
