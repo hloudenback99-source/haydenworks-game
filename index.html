@@ -40,6 +40,17 @@ canvas{display:block;touch-action:none;cursor:crosshair}
    bottom, the last two shown stacked above it, fading. */
 #toastStack{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none;z-index:6;max-width:92%}
 #toast{background:var(--card);border:1px solid var(--gold);color:var(--gold);padding:10px 16px;border-radius:10px;opacity:0;transition:.3s;font-size:14px;text-align:center}
+#tipCard{position:fixed;left:18px;bottom:18px;z-index:60;width:min(320px,86vw);background:var(--card);border:1px solid var(--gold);border-radius:14px;padding:12px 14px;color:var(--ink);box-shadow:0 10px 30px rgba(0,0,0,.45)}
+#tipCard[hidden]{display:none}
+#tipCard .tip-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}
+#tipCard .tip-title{font-weight:700;color:var(--gold);font-size:13px;letter-spacing:.04em;text-transform:uppercase}
+#tipCard .tip-x{background:none;border:none;color:var(--muted);font-size:18px;line-height:1;cursor:pointer;padding:2px 6px}
+#tipCard .tip-x:hover{color:var(--ink)}
+#tipCard .tip-text{font-size:13.5px;line-height:1.45}
+#tipCard .tip-actions{margin-top:10px;text-align:right}
+#planetPresence .pp-region{display:flex;justify-content:space-between;gap:10px;width:100%;background:none;border:none;border-bottom:1px solid var(--line);color:var(--ink);font-size:12.5px;padding:5px 2px;cursor:pointer;text-align:left}
+#planetPresence .pp-region:hover{background:var(--card2,rgba(255,255,255,.04))}
+#planetPresence .pp-attn{color:#ffb35e;font-size:12.5px;margin:3px 0}
 #toast.show{opacity:1}
 .toast-prev{background:var(--card);color:var(--gold);padding:5px 12px;border-radius:8px;font-size:12.5px;text-align:center}
 .toast-prev:empty{display:none}
@@ -708,6 +719,11 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <div class="center-card"><div class="mode-tag">THE ANOMALY</div><h2>Something wakes</h2><p>A sudden anomaly in the fabric of existence, sparked from the loneliness of the unimaginable consciousness, gives rise to an autonomous mind.</p><button class="primary" id="anomalyBtn" type="button">Witness it</button></div>
     </div>
     <div id="toastStack"><div class="toast-prev" id="toastPrev2"></div><div class="toast-prev" id="toastPrev1"></div><div id="toast"></div></div>
+    <div id="tipCard" hidden>
+      <div class="tip-head"><span class="tip-title" id="tipTitle"></span><button class="tip-x" id="tipCloseX" type="button" aria-label="Close tip">&times;</button></div>
+      <div class="tip-text" id="tipText"></div>
+      <div class="tip-actions"><button id="tipNotAgain" type="button">Not again</button></div>
+    </div>
     <div class="bank-overlay" id="bankOverlay">
       <div class="bank-panel">
         <div class="bank-head"><h2>Particle Bank<span id="bankCount"></span></h2><button class="x" id="bankClose" type="button">Close</button></div>
@@ -1189,9 +1205,11 @@ canvas{display:block;touch-action:none;cursor:crosshair}
             <button id="enterSurfaceBtn" type="button" style="display:none">Enter Surface</button>
             <span><label for="planetOpenSel" style="display:inline;margin:0 6px 0 0">Open</label><select id="planetOpenSel"><option value="">Choose a surface...</option></select></span>
             <button id="contactBtn" class="feat-btn" type="button">Signal a World</button>
+            <button id="zoomRegionalBtn" class="feat-btn" type="button" style="display:none">Zoom to Regional View</button>
             <span id="openFarm" hidden><button id="accelBtn" class="feat-btn" type="button">Particle Accelerator</button><button id="shipyardBtn" class="feat-btn" type="button">Orbital Shipyard</button><button id="xenoBtn" class="feat-btn" type="button">Xenolinguistics Array</button><button id="laserBtn" class="feat-btn" type="button">Orbital Laser</button><button id="workshopBtn" class="feat-btn" type="button">Workshop</button><button id="studioBtn" class="feat-btn" type="button">Design Studio</button><button id="factoryBtn" class="feat-btn" type="button">Factory</button></span>
           </div>
           <div id="ecoCard"></div>
+          <div id="planetPresence"></div>
           <div id="worldDataCard"></div>
           <div class="pc-foot"><button id="removePlanetBtn" type="button">Remove planet</button></div>
         </div>
@@ -1285,6 +1303,10 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <div class="grp grow"><label for="gsParticleLimitSel">Visible particle limit</label><select id="gsParticleLimitSel"><option value="0">Unlimited</option><option value="4000">4,000</option><option value="2000">2,000</option><option value="1000">1,000</option><option value="500">500</option><option value="250">250</option></select><div style="color:var(--muted);font-size:11px;max-width:170px">Visual only: caps how many pieces are drawn in a view. The simulation still runs everything.</div></div>
         <div class="grp grow"><label for="gsLightingSel">Lighting style</label><select id="gsLightingSel"><option value="dynamic">Dynamic light field</option><option value="flat">Flat Classic</option></select></div>
       </div>
+      <div class="settings-sec">TIPS</div>
+      <div class="bank-controls">
+        <div class="grp grow"><label for="gsTipsSel">Popup tips</label><select id="gsTipsSel"><option value="on">On</option><option value="off">Off</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">Tips appear the first time you meet a system. Each tip can be closed for now, or retired for good with its Not again button. Turning tips off here silences the whole system.</div></div>
+      </div>
       <div class="settings-sec">UNLOCK ALL</div>
       <p id="uaStatus" style="color:var(--muted);font-size:13px;margin:0 0 6px">Unlock All is off for this save.</p>
       <p style="font-size:13px;margin:0 0 8px">Achievements are disabled for this instance while Unlock All is on.</p>
@@ -1360,6 +1382,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <option value="events">Civilization Events</option>
         <option value="ruled">Ruled From Above</option>
         <option value="being">Being Type and DNA</option>
+        <option value="presence">Planetary Presence</option>
         <option value="keystones">Physics Keystones</option>
         <option value="biokeystones">Bio Keystones</option>
         <option value="cosmickeystones">Cosmic Keystones</option>
@@ -1535,6 +1558,14 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <p>Effects are IMMEDIATE: the living regional population re-derives from the edited genome in the same breath, stats, behavior, and bake alike. Then the PERMANENCE ROLL resolves, seeded and named here so it can be checked: the germline chance stands at thirty-five percent, plus five percent per locus past the first, capped at sixty percent. A SOMATIC take changes the creatures alive now and fades with their generation; the population reverts as they die. A GERMLINE take rewrites the regional lineage forever, and a germline take across the speciation distance or a format threshold forks the species on the spot, in this region only: the parent species elsewhere is untouched. Pushing carries failure weight, readable in the lab before you confirm: past fifty-five hundredths of distance from the germline, sterility and deformity terms ride the lineage; past eighty hundredths, the lineage may collapse where it stands. The sequence the lab shows is a rendering of the trait genome in the four-letter alphabet, a pure function of it: edit the genome and the molecule re-letters itself.</p>
         <p>Access: in Freeplay the god holds the editor from the start. In Story it arrives through Genetic Mastery: a civilization holding that keystone licenses the lab, and such a civilization can edit its own regional lineages itself, recorded like any of its acts. Fossil DNA reads through the same editor, and de-extinction grows the edited sequence when the fossil's edit took germline. Genomes are a bankable asset class: file one in the Saved Player Asset Bank and reintroduce it into the region you stand in, through the same release machinery as any asset.</p>
       </div>
+      <div class="manual-section" data-manual="presence" hidden>
+        <h3>Planetary Presence</h3>
+        <p>Between the orrery and the surface stands the PLANET STAGE. Zoom into a planet or a moon and the descent stops there first: the world fills the screen with its regions drawn over its face, each region in its own biome and strata colors, held regions wearing their holder's tint and unheld ones muted, an occupied region reading as its occupier. The descent is staged over about a second: the orbit rings and moons resolve first, then the disc and its regions, then the surface below. Click a region, or zoom into it, and you land in that region's own macro view, because each region is a portion of the bigger world. Back out of a region and you return to the stage with the region you left highlighted, not all the way to the orrery. A normal zoom dwells at the stage: once it engages, zooming in is held for a short dwell (seven hundred milliseconds) so the stage can be read, and only then does the next push carry you down. A single hard slam of the scale control, from the orrery to the bottom of the ladder in one gesture, passes straight through to the highlighted region. Clicks and the card's buttons never wait.</p>
+        <p>Selecting a world in Planetary view opens its card on its own: the world's facts, its regions with their holders and states, and its feature buttons, including Zoom to Regional View, which takes you to the stage to pick your region. The region rows in the card and the shapes on the stage are the same records, and a row in the card walks the same road as a shape on the disc.</p>
+        <p>TIPS appear the first time you meet a system: a new view, the stage, the first war, the first world that needs you. The X on a tip closes it for now; it may return in a later session. The Not again button retires that tip forever, on every save under your profile. Game Settings carries the master switch: with popup tips off there, no tip ever appears.</p>
+        <p>A world that NEEDS ATTENTION wears a small caution mark above it in the orrery. The conditions are the living ones, in the order the mark judges them: a Dishonored Discharge turning a garrison, a pandemic burning, a terraforming runaway, a blockade cutting a banner's routes, an ecocide standing, and a capital on the road between worlds. One mark stands per world, for the gravest condition standing; the world's card lists every reason. The mark appears the moment its condition starts and clears the moment it resolves.</p>
+        <p>When a world's standing changes, the orrery shows it. A banner planted bursts in the banner's colors. A world under a standing battle or a blockade burns with a war glow for exactly as long as the state stands. A world in peril (a battle overhead, a pandemic at high severity, a runaway sky) pulses amber while the peril stands. A world that falls flashes its collapse, and a siege lifted or a seal released settles in quiet light. No more than twenty-four of these flares stand at once; the oldest gives way first.</p>
+      </div>
       <div class="manual-section" data-manual="keystones" hidden>
       <h3>Physics Keystones</h3>
       <p>A finding pays a term. A keystone opens a family of making, and a civilization earns one the way it earns findings: at settlement, when the right notable stands seasoned on a world it holds, the discovery roll is offered to the keystone first. Nuclear Energy came first, from uranium, plutonium, or a witnessed decay. The physics keystones stand beside it now.</p>
@@ -1640,7 +1671,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.67.0-being1",
+    version: "1.68.0-presence1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1654,6 +1685,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.67.0-being1"></script>
+<script src="game.js?v=1.68.0-presence1"></script>
 </body>
 </html>

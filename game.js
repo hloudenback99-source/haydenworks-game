@@ -1991,6 +1991,12 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              genomesIsolated: 0, genomeEdits: 0, germlineTakes: 0,
              editForkedSpecies: 0, speciations: 0, kingdomsCrossed: 0,
              laddersWitnessed: 0,
+             // Planetary Presence (v69): arrivals at the
+             // Planet Stage, regions entered from the stage,
+             // tips retired with Not again, and attention
+             // marks followed to their cause.
+             stageArrivals: 0, stageRegionEntries: 0, tipsRetired: 0,
+             attentionFollowed: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -8482,6 +8488,9 @@ function civExtinction(civ, cause) {
   // interface opens its succession the moment the death is
   // written, not at some later settlement's convenience.
   if (typeof noteRuledCivDied === "function") noteRuledCivDied(civ);
+  // Planetary Presence (v69): the home world of a dead
+  // banner falls in the orrery with the banner.
+  if (typeof firePresenceFX === "function") firePresenceFX("collapse", civ.homePlanetId, "#8a93a3");
   drakeEvent(civ.name + (cause === "conquest" ? " is destroyed by conquest. Its banner comes down." : " has gone extinct. Its worlds fall silent, and the equation forgets its name."), true);
   const scene = sceneForPlanet(civ.homePlanetId);
   if (scene && scene.sentience && scene.sentience.dawned) {
@@ -9331,6 +9340,9 @@ function resolveConquest(civ, targetId, roll, opts) {
       defender.pop = 0; defender.extinct = true; defender.absorbed = true;
       if (!(opts && opts.draftAttack)) civ.compliance = drakeClamp100(civ.compliance - 4);
       raiseBanner(planet, civ, { silent: true });
+      // Planetary Presence (v69): a recapture is a
+      // liberation, and the orrery settles over the world.
+      if (typeof firePresenceFX === "function") firePresenceFX("settle", targetId, civ.bannerColor || "#d7b36a");
       drakeEvent(civ.name + " recaptures " + worldName(targetId) + ": the breakaway ends, its fleet stands down, and its people are home again under one banner.", true);
       noteWar(civ, defender, true, atkCas, Math.round(homePop * 0.1 * casD));
       persistCivs();
@@ -9373,6 +9385,9 @@ function resolveConquest(civ, targetId, roll, opts) {
     if (defender && !defender.extinct) defender.tension = Math.min(100, defender.tension + 25);
     raiseBanner(planet, civ, { silent: true });
     drakeEvent(civ.name + " conquers " + worldName(targetId) + ". The banner changes; the people remain, and they remember.", true);
+    // Planetary Presence (v69): a world with a defender on
+    // it has fallen, and the orrery marks the fall.
+    if (defender && typeof firePresenceFX === "function") firePresenceFX("collapse", targetId, "#8a93a3");
     soundEvent("event:conquest");
     soundStinger("victory", { seedStr: civ.seed });
     noteWar(civ, defender, true, atkCas, defCas);
@@ -9671,11 +9686,18 @@ function bannerGlyph(civ) {
 }
 function raiseBanner(planet, civ, opts) {
   if (!planet || !civ) return null;
+  // Planetary Presence (v69): a banner newly planted on a
+  // world bursts in the orrery in the banner's colors. The
+  // hand that was there before is read first, so a re-raise
+  // by the same banner does not flare twice.
+  const prevBanner = planet.bannerCivId || null;
   planet.bannerCivId = civ.id;
   planet.bannerColor = civ.bannerColor;
   planet.bannerGlyph = bannerGlyph(civ);
   planet.flagRaiseT = drakeNow;
   persistPlanets();
+  if (prevBanner !== civ.id && typeof firePresenceFX === "function")
+    firePresenceFX("colonize", planet.id, civ.bannerColor || planet.bannerColor || "#d7b36a");
   if (!opts || !opts.silent) drakeEvent(civ.name + " raises its banner on " + planet.name + ".", true);
   return planet;
 }
@@ -12736,12 +12758,21 @@ function applyScalePosition(pos) {
     const band = Math.max(0, Math.min(ZOOM_BANDS.length - 1, Math.floor(pos)));
     const tv = ZOOM_BANDS[band];
     if (tv !== "macro" && tv !== "planetary" && !((tv === "solar" || tv === "galaxy") && solarGateState().open)) { syncZoomBar(); return; }
+    // Planetary Presence (v69): the stage stands on this
+    // road too, in Story as in Freeplay.
+    if (typeof stageSliderCrossing === "function" && stageSliderCrossing(view, band, pos)) { syncZoomBar(); return; }
     if (tv !== view) switchView(tv);
     setCamScale(view, scaleFromFrac(1 - (pos - zoomValueForView(view))));
     syncZoomBar();
     return;
   }
   const band = Math.max(0, Math.min(ZOOM_BANDS.length - 1, Math.floor(pos)));
+  // Planetary Presence (v69): on the way down from
+  // Planetary the ladder stops at the Planet Stage before
+  // any region; on the way back up from Regional it stops
+  // there again. The crossing helper answers true when the
+  // stage has taken the gesture.
+  if (typeof stageSliderCrossing === "function" && stageSliderCrossing(view, band, pos)) { syncZoomBar(); return; }
   if (ZOOM_BANDS[band] !== view) {
     const land = scaleWalkBand(zoomValueForView(view), band);
     if (ZOOM_BANDS[land] !== view) goToView(ZOOM_BANDS[land]);
@@ -12765,6 +12796,11 @@ function jumpScaleToView(v) {
     if (typeof showToast === "function") showToast(gate);
     return false;
   }
+  // Planetary Presence (v69): a detent tap between
+  // Regional and Planetary walks through the stage like
+  // any other crossing; a tap on a staged world goes down
+  // into its highlighted region.
+  if (typeof stageDetentCrossing === "function" && stageDetentCrossing(view, v)) { syncZoomBar(); return true; }
   if (typeof ZOOM !== "undefined") ZOOM.uiNav = true;
   if (storyMode) { if (v !== view) switchView(v); }
   else if (v !== view) goToView(v);
@@ -18051,6 +18087,9 @@ function renderPlanetInfo() {
     renderPlanetGameCard();
     renderSentiencePanel();
     renderDrakePanel();
+    // Planetary Presence (v69): the star owns no regions;
+    // the presence block folds away with the world.
+    if (typeof renderPresenceWidget === "function") renderPresenceWidget(null);
     return;
   }
   const p = currentPlanet();
@@ -18092,6 +18131,10 @@ function renderPlanetInfo() {
   }
   if (btn) btn.style.display = p.id === "home" ? "none" : "";
   renderPlanetGameCard();
+  // Planetary Presence (v69): the selected world's block
+  // auto-expands here: its attention reasons and its
+  // region rows, the same records the stage draws.
+  if (typeof renderPresenceWidget === "function") renderPresenceWidget(p);
   renderEcosphereCard(p);
   // World data (v33): the selected world's four stack ledgers,
   // in their own disclosure under the ecosphere card.
@@ -18207,6 +18250,9 @@ function stepPlanetary(dt) {
   // A neighbor system's orrery (v61): record worlds advance their
   // angles only; the live machinery below is the home system's.
   if (viewedSystemId !== "home") { stepNeighborPlanetary(dt); return; }
+  // Planetary Presence (v69): flares age and the first
+  // standing attention condition earns its tip.
+  if (typeof stepPresence === "function") stepPresence(dt);
   planetSpin += dt * 0.06;
   // Painted shields fade (v28): a Magnetosphere Shield is a
   // charge, and charges bleed off on the field's own timescale.
@@ -18265,6 +18311,15 @@ function drawPlanetary() {
   if (viewedSystemId !== "home") {
     const vsys = systemById(viewedSystemId);
     if (vsys && !vsys.home) { drawNeighborOrrery(vsys); endCamera(); return; }
+  }
+  // Planetary Presence (v69): while the Planet Stage
+  // stands, it replaces the orrery whole: one world, its
+  // regions over its face, and nothing else. The Unfolded
+  // view is a different door and is not touched by this.
+  if (typeof stageActive === "function" && stageActive()) {
+    if (passAdmits("planets")) drawPlanetStage();
+    endCamera();
+    return;
   }
   // The formation band (v12): a faint green annulus around the
   // star, as wide as the sol makes it. Seeds live inside it or
@@ -18325,6 +18380,10 @@ function drawPlanetary() {
   // The Battle Spectacle (v21): the staged fight and its
   // debris draw over the same sky.
   if (passAdmits("ships")) drawBattle(ctx);
+  // Planetary Presence (v69): caution marks over worlds
+  // that need attention, the standing war and peril glows,
+  // and the one-shot status flares, all read live.
+  if (passAdmits("planets") && typeof drawPresenceOrrery === "function") drawPresenceOrrery(layout);
   if (!drawPass) { drawFlashes(); drawAtmosFX("planetary", layout); drawOverlayPass("planetary", layout); }
   endCamera();
 }
@@ -18422,6 +18481,18 @@ function drawPlanetDisc(p, pos, selected) {
    planet selects it; clicking the selected planet paints it with the
    current cosmic tool. Returns what happened, for tests. */
 function planetaryPointer(p, item) {
+  // Planetary Presence (v69): a click on a world's caution
+  // mark follows the mark to its cause: the world is
+  // selected and its card names the standing conditions.
+  if (typeof presenceMarkerHit === "function") {
+    const mHit = presenceMarkerHit(p);
+    if (mHit) {
+      selectPlanet(mHit);
+      if (typeof noteAttentionFollowed === "function") noteAttentionFollowed(mHit);
+      renderPlanetInfo();
+      return "attention";
+    }
+  }
   // Orbital structures first (v52): they hang small over
   // their worlds, and a click on one selects it before the
   // world beneath can claim the press.
@@ -20196,6 +20267,15 @@ canvas.addEventListener("pointerdown", e => {
     return;
   }
   if (view === "planetary") {
+    // Planetary Presence (v69): on the Planet Stage a press
+    // belongs to the regions: on a shape it descends into
+    // that region, off the disc it steps back to the orrery.
+    // The stage takes the press before any tool can.
+    if (typeof stagePointerDown === "function" && stagePointerDown(p)) {
+      drag = { last: p, vx: 0, vy: 0, t: performance.now(), mode: "stage", lastSpawn: null };
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
     // Civilization features (v17): an armed laser fires before
     // anything else in space is touched, and an armed array
     // speaks to the world it is pointed at.
@@ -20391,7 +20471,8 @@ canvas.addEventListener("pointermove", e => {
   // Remove drag works its own errand instead (v20). An Atmos
   // drag paints the system field instead (v28).
   if (view === "planetary") {
-    if (drag.mode === "grab-seed") planetaryGrabMove(drag, p);
+    if (drag.mode === "stage") { /* the stage press already landed; a drag on the stage does nothing */ }
+    else if (drag.mode === "grab-seed") planetaryGrabMove(drag, p);
     else if (drag.mode === "remove") removeToolAt(p);
     else if (drag.mode === "atmos") atmosPaintAt(p, drag.vx, drag.vy);
     else drakePointerDrag(p, Math.hypot(p.x - drag.last.x, p.y - drag.last.y));
@@ -20455,6 +20536,15 @@ canvas.addEventListener("wheel", e => {
   // band's near edge. Story keeps its gated ladder.
   if (!storyMode && typeof scalePosFor === "function") {
     const sc = camOf(view).scale;
+    // Planetary Presence (v69): the Planet Stage takes the
+    // wheel at both of its doors: in over a world at the
+    // deepest camera stops at the stage (the Unfold keeps
+    // its star, structure, and ship targets, and its own
+    // command doors), in over the stage descends to the
+    // region under the pointer once the dwell has passed,
+    // out of the stage returns to the orrery, and out of a
+    // region lands back on the stage.
+    if (typeof stageWheelCrossing === "function" && stageWheelCrossing(view, f, sc, pos(e))) return;
     // The Unfold (v62): the unfolded depth is the body's own
     // band below Planetary. Zooming out past its floor folds
     // back to the parent view; zooming in past the deepest
@@ -20498,6 +20588,9 @@ canvas.addEventListener("pointermove", e => {
       // gesture so it does not fire twice.
       if (!storyMode && typeof scalePosFor === "function") {
         const sc = camOf(view).scale;
+        // Planetary Presence (v69): the pinch takes the
+        // stage's doors the same way the wheel does.
+        if (typeof stagePinchCrossing === "function" && stagePinchCrossing(view, want, sc, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })) { pinchState = { d, scale: camOf(view).scale }; return; }
         // The Unfold (v62), the pinch form of the wheel law:
         // out past the floor folds back; in past the deepest
         // camera over a body crosses into its unfolded view.
@@ -20911,6 +21004,12 @@ function switchView(v, silent) {
   if (consoleSel && consoleSel.view !== v) consoleSel = null;
   if (typeof applyViewAccent === "function") applyViewAccent();
   if (typeof renderConsole === "function") renderConsole();
+  // Planetary Presence (v69): the stage is a place inside
+  // Planetary and nowhere else; leaving the view folds it
+  // away silently, and a first arrival in any view earns
+  // its tip at the door.
+  if (v !== "planetary" && typeof clearPlanetStageSilent === "function") clearPlanetStageSilent();
+  if (typeof tipTrigger === "function") tipTrigger("view:" + v);
 }
 
 /* ----- The GUI structural pass (v21) -----
@@ -21874,7 +21973,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.67.0-being1",
+    version: "1.68.0-presence1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23258,6 +23357,10 @@ function rawServerCounters() {
     germlineTakes: life.germlineTakes, editForkedSpecies: life.editForkedSpecies,
     speciations: life.speciations, kingdomsCrossed: life.kingdomsCrossed,
     laddersWitnessed: life.laddersWitnessed,
+    // Planetary Presence (v69, additive; the server
+    // catalog entries ride the Consolidation push).
+    stageArrivals: life.stageArrivals, stageRegionEntries: life.stageRegionEntries,
+    tipsRetired: life.tipsRetired, attentionFollowed: life.attentionFollowed,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -44188,7 +44291,8 @@ const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:b
   "crisis:quarantine", "crisis:cull", "crisis:inoculation", "crisis:ecocide", "crisis:refugee",
   "crisis:blockade", "crisis:shortage", "crisis:depletion", "crisis:discharge", "crisis:occupation",
   "crisis:runaway", "crisis:band",
-  "ruled:order", "ruled:toggle"];
+  "ruled:order", "ruled:toggle",
+  "presence:stage", "presence:region", "presence:attention", "tips:show"];
 const SOUND_REGISTRY = {};
 (function buildSoundRegistry() {
   const R = (recipe) => ({ recipe }), S = (song) => ({ song }), SIL = (reason) => ({ silent: reason });
@@ -44297,7 +44401,13 @@ const SOUND_REGISTRY = {};
     // throne rings the milestone bell; the toggle between
     // the god's view and the ruler's answers with the
     // proposal's open hand.
-    "ruled:order": R("milestone"), "ruled:toggle": R("proposal")
+    "ruled:order": R("milestone"), "ruled:toggle": R("proposal"),
+    // Planetary Presence (v69): the stage arrives on the
+    // colonization swell, a region opens like a proposal
+    // accepted, an attention mark rings the crisis alarm,
+    // and a tip lands soft as a milestone's second note.
+    "presence:stage": R("colonization"), "presence:region": R("proposal"),
+    "presence:attention": R("rogue"), "tips:show": R("milestone")
   };
   for (const k of SOUND_EXTRA_TYPES) SOUND_REGISTRY[k] = extra[k];
   for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "menu"]) SOUND_REGISTRY["bed:" + v] = { bed: v };
@@ -45903,7 +46013,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.67.0-being1",
+    version: "1.68.0-presence1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -45916,7 +46026,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.67.0-being1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.68.0-presence1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -50079,7 +50189,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.67.0-being1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.68.0-presence1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -51154,7 +51264,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.67.0-being1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.68.0-presence1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -52607,7 +52717,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.67.0-being1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.68.0-presence1) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -52816,6 +52926,9 @@ function setQuarantine(civ, planetId, on) {
   } else {
     if (!L.quarantine) return { ok: false, reason: worldName(planetId) + " stands unsealed." };
     delete L.quarantine;
+    // Planetary Presence (v69): a seal released settles
+    // over the world like a siege lifted.
+    if (typeof firePresenceFX === "function") firePresenceFX("settle", planetId, "#d7b36a");
     drakeEvent(civ.name + " lifts the quarantine of " + worldName(planetId) + ": its routes open, and the world breathes the common air again.", true);
     soundEvent("crisis:quarantine");
   }
@@ -53013,6 +53126,9 @@ function liftBlockade(civ, partnerId) {
   if (i < 0) return { ok: false, reason: "No blockade stands against that banner." };
   cs.blockades.splice(i, 1);
   const partner = civs.find(c => c.id === partnerId) || null;
+  // Planetary Presence (v69): a lifted blockade settles
+  // over the wronged banner's home world.
+  if (partner && typeof firePresenceFX === "function") firePresenceFX("settle", partner.homePlanetId, "#d7b36a");
   drakeEvent(civ.name + " lifts its blockade of " + (partner ? partner.name : "a fallen banner") + ": the routes open, and supply walks home.", true);
   soundEvent("crisis:blockade");
   persistCivs();
@@ -54312,6 +54428,9 @@ function eventCivById(id) { return civs.find(c => c.id === id) || null; }
    Quiet System epoch ends where the war was attempted. */
 function noteEventWar(planetId) {
   if (!planetId) return;
+  // Planetary Presence (v69): the first war a player
+  // witnesses earns its tip, once, at the moment it starts.
+  if (typeof tipTrigger === "function") tipTrigger("war");
   const sysId = typeof systemOfWorld === "function" ? systemOfWorld(planetId) : null;
   if (!sysId) return;
   const S = ensureEvents();
@@ -56778,4 +56897,890 @@ if (typeof module !== "undefined" && module.exports) {
   // The sterility term's door: reproduction itself, so
   // the suite can read the term where births pass.
   module.exports.reproduce = reproduce;
+}
+
+/* ================= PLANETARY PRESENCE (v69, 1.68.0-presence1) =================
+   The orrery learns to be a place. Three systems, one build.
+
+   THE PLANET STAGE is the missing middle of the zoom ladder:
+   zooming into a planet or a moon no longer blinks straight
+   to a region's surface. The descent stops at a close view
+   of the world itself, its disc filling the screen with its
+   regions superimposed: real shapes derived from the world's
+   own region records (the same records the planet card
+   lists), in their biome and strata colors, held regions in
+   their holder's tint, unheld ones muted, an occupied region
+   reading as its occupier. Each region is a door: click it,
+   or zoom into it, and you stand in that region's macro
+   view, because each region IS its own macro portion of the
+   bigger world. Backing out of a region returns here, with
+   the departed region highlighted. The descent is staged:
+   orbit rings and moons resolve first, then the disc and
+   its regions, then the surface. THE DWELL RULE: once the
+   stage engages, continuous zoom is held for PRESENCE.
+   dwellMs so the stage can be read; the next push after
+   the dwell descends. A single input that slams the ladder
+   to PRESENCE.passThroughPos or beyond passes straight
+   through. Clicks, detent taps, and the card's buttons
+   never wait. The Unfolded view is untouched by all of
+   this: it remains the between-worlds deep view behind its
+   own doors, and the stage is never called an unfold.
+
+   THE TIPS SYSTEM: popup tips keyed to first-time moments,
+   registered in one TIPS registry. The X closes a tip for
+   now (it may return in a later session); Not again
+   retires it forever on the profile; the Game Settings
+   master switch silences the system, and the switch is
+   read at the render door, not at the trigger.
+
+   ATTENTION AND STATUS: a world carrying a standing crisis
+   state wears one caution mark in the orrery, for the
+   gravest condition standing, in ATTENTION_PRIORITY order;
+   its card lists every reason. Status changes flare where
+   they happen: a banner planted bursts, a world fallen
+   collapses, a siege lifted settles; standing war and
+   peril glows read the live state every frame and end the
+   frame the state ends. Flares are capped at PRESENCE.
+   fxCap, oldest first out. */
+
+const PRESENCE = {
+  dwellMs: 700,            // the stage holds continuous zoom this long after engaging
+  passThroughPos: 4.25,    // a single ladder input at or below this skips the dwell
+  descentFrames: 54,       // the staged descent, in planetary frames (about a second)
+  fxCap: 24,               // standing status flares, oldest out first
+  fxLife: 150,             // a flare's life, in planetary frames
+  markerLift: 16,          // the caution mark's height above a disc, in stage units
+  stageRadiusFrac: 0.36,   // the stage disc's radius, as a share of the smaller stage side
+  perilSeverity: 0.7       // a pandemic at or above this severity is peril
+};
+let stageState = { worldId: null, regionIdx: 0, engagedAt: 0, startFrame: 0, fromMacro: false };
+let presenceFX = [];
+let presenceWidgetState = { worldId: null, expanded: false };
+
+/* ----- The stage: state and geometry ----- */
+
+function stageCenter() { return { x: W / 2, y: H / 2 }; }
+function stageRadius() { return Math.min(W, H) * PRESENCE.stageRadiusFrac; }
+function stageIsHomeWorld(worldId) {
+  return planets.some(p => p.id === worldId) || moons.some(m => m.id === worldId);
+}
+function stageActive() {
+  return view === "planetary" && !!stageState.worldId && viewedSystemId === "home" && !!findWorld(stageState.worldId);
+}
+function planetStage() {
+  if (!stageState.worldId) return null;
+  return { worldId: stageState.worldId, regionIdx: stageState.regionIdx,
+    engagedAt: stageState.engagedAt, fromMacro: stageState.fromMacro, active: stageActive() };
+}
+function stageDescentPhaseAt(frames) { return Math.max(0, Math.min(1, (frames || 0) / PRESENCE.descentFrames)); }
+function stageDescentPhase() {
+  if (!stageState.worldId) return 1;
+  return stageDescentPhaseAt(drakeNow - stageState.startFrame);
+}
+/* A region's stage color: the world's own hue, pulled by
+   the region record's biases: wet toward the sea, dry
+   toward dust, hot toward ember, cold toward ice. */
+function stageRegionColor(world, region) {
+  let col = world.hue || "#7a6a53";
+  const wet = region.wetBias || 0, temp = region.tempBias || 0;
+  if (wet > 0.05) col = hexLerp(col, "#3fa7ff", Math.min(0.55, wet * 0.8));
+  if (wet < -0.05) col = hexLerp(col, "#c2a06b", Math.min(0.5, -wet * 0.8));
+  if (temp > 4) col = hexLerp(col, "#e07840", Math.min(0.45, temp / 60));
+  if (temp < -4) col = hexLerp(col, "#dcebf7", Math.min(0.45, -temp / 60));
+  return col;
+}
+/* The superimposed shapes: a pure function of the world's
+   region records. Sectors sized by a seeded weight, their
+   shared borders wobbled by the same stream, so the map
+   never changes under a save and two saves agree. */
+function stageRegionShapes(worldId) {
+  const world = findWorld(worldId);
+  if (!world) return [];
+  const regs = regionsOf(worldId);
+  const c = stageCenter(), R = stageRadius();
+  const rng = stackMulberry(stackSeedFor(worldId, "stage-shapes"));
+  const weights = regs.map(() => 0.7 + rng() * 0.6);
+  const total = weights.reduce((a, b) => a + b, 0) || 1;
+  const bounds = [-Math.PI / 2 + hash01(worldId + ":stage-rot") * 6.2832];
+  for (let i = 0; i < regs.length; i++) bounds.push(bounds[i] + (weights[i] / total) * Math.PI * 2);
+  const fr = [0.3, 0.55, 0.8];
+  const boundPts = bounds.map(b => {
+    const pts = [{ x: c.x, y: c.y }];
+    for (const f of fr) {
+      const a = b + (rng() - 0.5) * 0.1;
+      pts.push({ x: c.x + Math.cos(a) * R * f, y: c.y + Math.sin(a) * R * f });
+    }
+    return pts;
+  });
+  return regs.map((r, i) => {
+    const a0 = bounds[i], a1 = bounds[i + 1];
+    const pts = boundPts[i].slice();
+    const steps = Math.max(2, Math.ceil((a1 - a0) / 0.12));
+    for (let s = 0; s <= steps; s++) {
+      const a = a0 + (a1 - a0) * (s / steps);
+      const rr = R * (1 + (rng() - 0.5) * 0.03);
+      pts.push({ x: c.x + Math.cos(a) * rr, y: c.y + Math.sin(a) * rr });
+    }
+    const right = boundPts[i + 1].slice().reverse();
+    for (const p of right) pts.push(p);
+    const mid = (a0 + a1) / 2;
+    const holder = regionHolder(worldId, r.idx);
+    return { planetId: worldId, idx: r.idx, name: regionDisplayName(worldId, r.idx),
+      points: pts, cx: c.x + Math.cos(mid) * R * 0.62, cy: c.y + Math.sin(mid) * R * 0.62,
+      a0, a1, color: stageRegionColor(world, r), holder,
+      occupied: !!(holder && holder.occupation), held: !!holder };
+  });
+}
+function stagePointInPoly(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i].x, yi = pts[i].y, xj = pts[j].x, yj = pts[j].y;
+    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+/* Which region of the staged world holds a stage point:
+   the drawn polygon first, and, for a point inside the
+   disc but in a wobble sliver, the sector that owns its
+   angle. Off the disc entirely: -1. */
+function stageRegionAtPoint(worldId, x, y) {
+  const shapes = stageRegionShapes(worldId);
+  if (!shapes.length) return -1;
+  for (const s of shapes) if (stagePointInPoly(x, y, s.points)) return s.idx;
+  const c = stageCenter();
+  const d = Math.hypot(x - c.x, y - c.y);
+  if (d > stageRadius() * 1.03) return -1;
+  let a = Math.atan2(y - c.y, x - c.x);
+  const a0 = shapes[0].a0;
+  while (a < a0) a += Math.PI * 2;
+  while (a >= a0 + Math.PI * 2) a -= Math.PI * 2;
+  for (const s of shapes) if (a >= s.a0 && a < s.a1) return s.idx;
+  return shapes[shapes.length - 1].idx;
+}
+
+/* ----- The stage: doors ----- */
+
+function enterPlanetStage(worldId, opts) {
+  opts = opts || {};
+  const world = findWorld(worldId);
+  if (!world) return { ok: false, reason: "No such world." };
+  if (!stageIsHomeWorld(worldId))
+    return { ok: false, reason: world.name + " stands in another system: the stage opens only over the home system's worlds." };
+  if (view !== "planetary") switchView("planetary", true);
+  selectPlanet(worldId);
+  const n = regionCountFor(world);
+  let idx = opts.regionIdx != null ? opts.regionIdx : regionSelFor(worldId);
+  idx = Math.max(0, Math.min(n - 1, idx | 0));
+  stageState = { worldId, regionIdx: idx, engagedAt: Date.now(), startFrame: drakeNow, fromMacro: !!opts.fromMacro };
+  resetCamera("planetary");
+  life.stageArrivals = (life.stageArrivals || 0) + 1;
+  soundEvent("presence:stage");
+  tipTrigger("stage");
+  renderPlanetInfo();
+  return { ok: true, worldId };
+}
+function exitPlanetStage() {
+  if (!stageState.worldId) return false;
+  stageState = { worldId: null, regionIdx: 0, engagedAt: 0, startFrame: 0, fromMacro: false };
+  if (view === "planetary") renderPlanetInfo();
+  return true;
+}
+function clearPlanetStageSilent() { stageState.worldId = null; stageState.fromMacro = false; }
+/* Down from the stage into one of its regions: the same
+   road the planet card's Visit button walks, through the
+   shipped doors, fog law and all. */
+function enterStageRegion(idx) {
+  if (!stageState.worldId) return { ok: false, reason: "The stage is not standing." };
+  const worldId = stageState.worldId;
+  const world = findWorld(worldId);
+  if (!world) return { ok: false, reason: "The staged world is gone." };
+  idx = Math.max(0, Math.min(regionCountFor(world) - 1, idx | 0));
+  if (regionFogged(worldId, idx) && !regionScoutable(worldId, idx)) {
+    showToast("Uncharted reach: the lit frontier does not touch this region yet.");
+    return { ok: false, reason: "That region is uncharted, and the lit frontier does not touch it yet." };
+  }
+  life.stageRegionEntries = (life.stageRegionEntries || 0) + 1;
+  soundEvent("presence:region");
+  exitPlanetStage();
+  setMacroPlanet(worldId);
+  goToView("macro");
+  if (currentRegionIdx !== idx) setMacroRegion(idx);
+  return { ok: true, worldId, regionIdx: idx };
+}
+/* Backing out of a region lands on its world's stage,
+   with the region just left standing highlighted. */
+function stageBackFromMacro() {
+  const worldId = currentMacroPlanetId, idx = currentRegionIdx;
+  const r = enterPlanetStage(worldId, { fromMacro: true, regionIdx: idx });
+  return r.ok;
+}
+/* A press on the stage: on a region shape it descends;
+   off the disc it steps back to the orrery. */
+function stagePointerDown(p) {
+  if (!stageActive()) return false;
+  if (stageState.worldId !== selectedPlanetId) { enterPlanetStage(selectedPlanetId); return true; }
+  const idx = stageRegionAtPoint(stageState.worldId, p.x, p.y);
+  if (idx >= 0) { enterStageRegion(idx); return true; }
+  exitPlanetStage();
+  return true;
+}
+
+/* ----- The stage: the zoom crossings -----
+   One law for the wheel, the pinch, the slider, and the
+   detent taps, so every road down stops at the same
+   place. */
+function stageWheelCrossing(v, f, sc, screenPt) {
+  if (v === "planetary") {
+    if (stageActive()) {
+      if (stageState.worldId !== selectedPlanetId) { enterPlanetStage(selectedPlanetId); return true; }
+      if (f > 1) {
+        const wp = screenToWorld(screenPt, "planetary");
+        const idx = stageRegionAtPoint(stageState.worldId, wp.x, wp.y);
+        if (idx >= 0) stageState.regionIdx = idx;
+        if (Date.now() - stageState.engagedAt >= PRESENCE.dwellMs) enterStageRegion(stageState.regionIdx);
+        return true;
+      }
+      exitPlanetStage();
+      setCamScale("planetary", Math.max(CAM_MIN, camOf("planetary").scale * f), screenPt);
+      return true;
+    }
+    if (f > 1 && sc >= CAM_MAX - 1e-6) {
+      const t = typeof pickUnfoldTargetAt === "function" ? pickUnfoldTargetAt(screenToWorld(screenPt, "planetary")) : null;
+      if (t && (t.kind === "planet" || t.kind === "moon")) { enterPlanetStage(t.ref.id); return true; }
+    }
+    return false;
+  }
+  if (v === "macro" && f < 1 && sc <= CAM_MIN + 1e-6) { stageBackFromMacro(); return true; }
+  return false;
+}
+function stagePinchCrossing(v, want, sc, midPt) {
+  return stageWheelCrossing(v, want > sc ? 1.12 : 1 / 1.12, sc, midPt);
+}
+function stageSliderCrossing(curView, band, pos) {
+  const bandP = zoomValueForView("planetary");
+  if (curView === "planetary") {
+    /* Only the ADJACENT band is a stage crossing: a sweep
+       that lands bands away has blown past the stage
+       entirely, and the ladder walks on unabsorbed. */
+    if (band === bandP - 1) {
+      if (!stageState.worldId || stageState.worldId !== selectedPlanetId) {
+        const w = currentPlanet();
+        if (!w || !stageIsHomeWorld(w.id)) return false;
+        enterPlanetStage(w.id);
+        setCamScale("planetary", 1);
+        return true;
+      }
+      if (pos <= PRESENCE.passThroughPos || Date.now() - stageState.engagedAt >= PRESENCE.dwellMs) {
+        enterStageRegion(stageState.regionIdx);
+      } else setCamScale("planetary", 1);
+      return true;
+    }
+    if (band > bandP && stageState.worldId) { exitPlanetStage(); return false; }
+    return false;
+  }
+  if (curView === "macro" && band === bandP) { stageBackFromMacro(); return true; }
+  return false;
+}
+function stageDetentCrossing(curView, v) {
+  if (curView === "planetary" && v === "macro") {
+    if (stageActive()) { enterStageRegion(stageState.regionIdx); return true; }
+    const w = currentPlanet();
+    if (w && stageIsHomeWorld(w.id)) { enterPlanetStage(w.id); return true; }
+    return false;
+  }
+  if (curView === "macro" && v === "planetary") { stageBackFromMacro(); return true; }
+  return false;
+}
+
+/* ----- Attention: the caution mark and its reasons ----- */
+
+/* The mark judges in this order: the gravest standing
+   condition names the world's mark, and the card lists
+   them all in the same order. */
+const ATTENTION_PRIORITY = ["discharge", "pandemic", "runaway", "blockade", "ecocide", "capital"];
+function blockadeAgainst(holder) {
+  if (!holder) return null;
+  for (const c of civs) {
+    if (!c || c.extinct || c === holder) continue;
+    const cs = civCrisisState(c);
+    if (cs && cs.blockades.some(b => b.partnerId === holder.id)) return c;
+  }
+  return null;
+}
+function attentionReasonsFor(planetId) {
+  const p = findWorld(planetId);
+  if (!p) return [];
+  const byKind = {};
+  if (typeof dischargeActiveAt === "function" && dischargeActiveAt(planetId))
+    byKind.discharge = "A Dishonored Discharge is turning this world's garrison Unanimous.";
+  const P = typeof pandemicOf === "function" ? pandemicOf(planetId) : null;
+  if (P) byKind.pandemic = (P.name || "A pandemic") + " burns on this world at severity " + Math.round((P.severity || 0) * 100) + " percent.";
+  if (p.runaway) byKind.runaway = "Terraforming has run away on this world: its sky flees its makers' targets.";
+  const holder = typeof civForPlanet === "function" ? civForPlanet(planetId) : null;
+  const cutter = blockadeAgainst(holder);
+  if (cutter) byKind.blockade = holder.name + " stands blockaded by " + cutter.name + ": this world's routes are cut.";
+  if (p.ecocide) byKind.ecocide = "Ecocide stands on this world: its industry is eating its ledgers.";
+  if (typeof seatConvoyOf === "function") {
+    /* Any banner's capital on the road touches both its
+       worlds, whoever holds the destination: the scan is
+       over every seat, not only this world's holder. */
+    for (const c of civs) {
+      if (!c || c.extinct) continue;
+      const cv = seatConvoyOf(c);
+      if (cv && (cv.fromId === planetId || cv.toId === planetId)) {
+        byKind.capital = "The capital of " + c.name + " is on the road " + (cv.toId === planetId ? "to" : "from") + " this world.";
+        break;
+      }
+    }
+  }
+  const out = [];
+  for (const k of ATTENTION_PRIORITY) if (byKind[k]) out.push({ kind: k, label: byKind[k] });
+  return out;
+}
+function planetAttention(planetId) {
+  const r = attentionReasonsFor(planetId);
+  return r.length ? r[0] : null;
+}
+function presenceMarkerPos(planetId, layout) {
+  const w = findWorld(planetId);
+  if (!w) return null;
+  const pos = w.moonOf ? moonScreenPos(w, layout) : layout[planetId];
+  if (!pos) return null;
+  return { x: pos.x, y: pos.y - pos.r - PRESENCE.markerLift, r: pos.r };
+}
+function presenceMarkerHit(p) {
+  if (view !== "planetary" || viewedSystemId !== "home" || stageActive()) return null;
+  const layout = planetLayout(planets, selectedPlanetId, W, H);
+  for (const w of planets.concat(moons)) {
+    if (!planetAttention(w.id)) continue;
+    const mp = presenceMarkerPos(w.id, layout);
+    if (mp && Math.hypot(p.x - mp.x, p.y - mp.y) <= 11) return w.id;
+  }
+  return null;
+}
+function noteAttentionFollowed(planetId) {
+  life.attentionFollowed = (life.attentionFollowed || 0) + 1;
+  soundEvent("presence:attention");
+  return planetAttention(planetId);
+}
+
+/* ----- Status: standing glows and one-shot flares ----- */
+
+function presenceWarAt(planetId) {
+  if (battle && battle.planetId === planetId) return true;
+  const holder = typeof civForPlanet === "function" ? civForPlanet(planetId) : null;
+  return !!blockadeAgainst(holder);
+}
+function presencePerilAt(planetId) {
+  const p = findWorld(planetId);
+  if (!p) return false;
+  if (battle && battle.planetId === planetId) return true;
+  const P = typeof pandemicOf === "function" ? pandemicOf(planetId) : null;
+  if (P && (P.severity || 0) >= PRESENCE.perilSeverity) return true;
+  return !!p.runaway;
+}
+function firePresenceFX(kind, planetId, color) {
+  if (!planetId || !findWorld(planetId)) return null;
+  const fx = { kind, planetId, color: color || "#d7b36a", t0: drakeNow, seed: planetId + ":" + kind + ":" + drakeNow };
+  presenceFX.push(fx);
+  while (presenceFX.length > PRESENCE.fxCap) presenceFX.shift();
+  return fx;
+}
+function presenceFXFor(planetId) { return presenceFX.filter(f => f.planetId === planetId); }
+function presenceFXList() { return presenceFX.slice(); }
+function stepPresence(dt) {
+  presenceFX = presenceFX.filter(f => drakeNow - f.t0 <= PRESENCE.fxLife);
+  // The first standing attention condition, anywhere in
+  // the home system, earns its tip at the moment it is
+  // stepped past, not at the moment it is drawn.
+  if (!tipsSessionClosed.has("attention")) {
+    for (const w of planets.concat(moons)) {
+      if (planetAttention(w.id)) { tipTrigger("attention"); break; }
+    }
+  }
+}
+function drawPresenceFXAt(fx, x, y, r) {
+  const age = drakeNow - fx.t0;
+  const k = Math.max(0, Math.min(1, age / PRESENCE.fxLife));
+  if (k >= 1) return;
+  const fade = 1 - k;
+  if (fx.kind === "colonize") {
+    ctx.beginPath(); ctx.arc(x, y, r * (0.3 + 1.15 * k), 0, 6.29);
+    ctx.strokeStyle = fx.color; ctx.globalAlpha = 0.75 * fade; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < 10; i++) {
+      const a = hash01(fx.seed + ":a" + i) * 6.2832;
+      const d = r * (0.3 + 1.25 * k) * (0.75 + hash01(fx.seed + ":d" + i) * 0.4);
+      ctx.beginPath(); ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, 1.6 + 1.6 * fade, 0, 6.29);
+      ctx.fillStyle = fx.color; ctx.globalAlpha = 0.85 * fade; ctx.fill(); ctx.globalAlpha = 1;
+    }
+  } else if (fx.kind === "collapse") {
+    ctx.beginPath(); ctx.arc(x, y, r * (1.25 - 0.7 * k), 0, 6.29);
+    ctx.strokeStyle = "rgba(16,18,24," + (0.85 * fade).toFixed(3) + ")"; ctx.lineWidth = 3 + 3 * fade; ctx.stroke();
+    ctx.fillStyle = fx.color;
+    for (let i = 0; i < 8; i++) {
+      const a = hash01(fx.seed + ":a" + i) * 6.2832;
+      const sx = x + Math.cos(a) * r * 0.8, sy = y + Math.sin(a) * r * 0.5 + k * k * r * 0.7;
+      ctx.globalAlpha = 0.8 * fade;
+      ctx.beginPath(); ctx.arc(sx, sy, 1.5 + hash01(fx.seed + ":s" + i) * 2, 0, 6.29); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  } else if (fx.kind === "settle") {
+    ctx.beginPath(); ctx.arc(x, y, r * (0.9 + 0.35 * k), 0, 6.29);
+    ctx.strokeStyle = fx.color; ctx.globalAlpha = 0.6 * fade; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.fillStyle = fx.color;
+    for (let i = 0; i < 8; i++) {
+      const a = hash01(fx.seed + ":a" + i) * 6.2832;
+      const mx = x + Math.cos(a) * r * (0.5 + hash01(fx.seed + ":d" + i) * 0.5);
+      const my = y + Math.sin(a) * r * 0.4 - k * r * 0.65;
+      ctx.globalAlpha = 0.7 * fade;
+      ctx.beginPath(); ctx.arc(mx, my, 1.6, 0, 6.29); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+function drawCautionMark(x, y) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - 8); ctx.lineTo(x + 8, y + 7); ctx.lineTo(x - 8, y + 7); ctx.closePath();
+  ctx.fillStyle = "#ffb35e"; ctx.fill();
+  ctx.strokeStyle = "#7a4a12"; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = "#40260a"; ctx.font = "bold 11px Inter,sans-serif"; ctx.textAlign = "center";
+  ctx.fillText("!", x, y + 4.5);
+  ctx.textAlign = "left";
+}
+/* The orrery's presence layer: standing glows read live,
+   flares play out, and the caution mark stands over the
+   gravest world that needs its player. */
+function drawPresenceOrrery(layout) {
+  for (const w of planets.concat(moons)) {
+    const pos = w.moonOf ? moonScreenPos(w, layout) : layout[w.id];
+    if (!pos) continue;
+    if (presenceWarAt(w.id)) {
+      ctx.beginPath(); ctx.arc(pos.x, pos.y, pos.r + 6, 0, 6.29);
+      ctx.strokeStyle = "rgba(255,92,60," + (0.4 + 0.25 * Math.sin(planetSpin * 3)).toFixed(3) + ")";
+      ctx.lineWidth = 3; ctx.stroke();
+    } else if (presencePerilAt(w.id)) {
+      ctx.beginPath(); ctx.arc(pos.x, pos.y, pos.r + 5, 0, 6.29);
+      ctx.strokeStyle = "rgba(255,179,94," + (0.3 + 0.3 * (0.5 + 0.5 * Math.sin(planetSpin * 4))).toFixed(3) + ")";
+      ctx.lineWidth = 2.5; ctx.stroke();
+    }
+    for (const fx of presenceFXFor(w.id)) drawPresenceFXAt(fx, pos.x, pos.y, pos.r);
+    if (planetAttention(w.id)) drawCautionMark(pos.x, pos.y - pos.r - PRESENCE.markerLift);
+  }
+}
+
+/* ----- The stage: drawing ----- */
+
+function stageEaseOut(t) { return 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3); }
+function drawPlanetStage() {
+  const world = findWorld(stageState.worldId);
+  if (!world) return;
+  const c = stageCenter();
+  const t = stageDescentPhase();
+  const Rfull = stageRadius();
+  // Phase one: the orbit ring and the world's moons
+  // resolve out of the orrery's dark, then give way.
+  const ringT = Math.max(0, Math.min(1, t / 0.35));
+  const discT = Math.max(0, Math.min(1, (t - 0.3) / 0.45));
+  const regT = Math.max(0, Math.min(1, (t - 0.65) / 0.35));
+  if (ringT > 0 && discT < 1) {
+    ctx.beginPath(); ctx.arc(c.x, c.y, Rfull * 1.3, 0, 6.29);
+    ctx.strokeStyle = "rgba(140,170,210," + (0.35 * ringT * (1 - discT)).toFixed(3) + ")";
+    ctx.lineWidth = 1.5; ctx.stroke();
+    const ms = moonsOf(world.id);
+    for (let i = 0; i < ms.length; i++) {
+      const a = (ms[i].moonAngle || 0) + planetSpin * 0.7 + i * 0.8;
+      const mx = c.x + Math.cos(a) * Rfull * 1.3, my = c.y + Math.sin(a) * Rfull * 1.3;
+      ctx.beginPath(); ctx.arc(mx, my, 5 + 3 * ringT, 0, 6.29);
+      ctx.fillStyle = ms[i].hue || "#9aa3ad"; ctx.globalAlpha = 0.4 + 0.6 * ringT; ctx.fill(); ctx.globalAlpha = 1;
+    }
+  }
+  // Phase two: the disc itself, grown from the approach.
+  const R = Rfull * (0.35 + 0.65 * stageEaseOut(discT));
+  if (discT > 0) {
+    if (world.atmosphere > 0.02) {
+      ctx.beginPath(); ctx.arc(c.x, c.y, R + 3 + world.atmosphere * 7, 0, 6.29);
+      ctx.strokeStyle = "rgba(127,200,255," + (0.10 + world.atmosphere * 0.38).toFixed(3) + ")";
+      ctx.lineWidth = 2 + world.atmosphere * 6; ctx.stroke();
+    }
+    const g = ctx.createRadialGradient(c.x - R * 0.35, c.y - R * 0.35, R * 0.15, c.x, c.y, R);
+    g.addColorStop(0, hexLerp(world.hue, "#ffffff", 0.18));
+    g.addColorStop(1, hexLerp(world.hue, "#000000", 0.28));
+    ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, 6.29); ctx.fillStyle = g; ctx.fill();
+    if (world.water > 0.02) {
+      ctx.save();
+      ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, 6.29); ctx.clip();
+      ctx.fillStyle = "rgba(43,120,220,0.4)";
+      const blobs = 2 + Math.round(world.water * 6);
+      for (let i = 0; i < blobs; i++) {
+        const bx = c.x + (hash01(world.id + "wx" + i) - 0.5) * R * 1.5;
+        const by = c.y + (hash01(world.id + "wy" + i) - 0.5) * R * 1.5;
+        ctx.beginPath(); ctx.arc(bx, by, R * (0.14 + world.water * 0.22) * (0.6 + hash01(world.id + "wr" + i) * 0.7), 0, 6.29); ctx.fill();
+      }
+      ctx.restore();
+    }
+    drawTerminator(c.x, c.y, R, -2.2);
+  }
+  // Phase three: the regions settle over the face.
+  if (regT > 0 && discT > 0) {
+    const shapes = stageRegionShapes(world.id);
+    const k = R / Rfull;
+    const hoverPt = pointerPos ? screenToWorld(pointerPos, "planetary") : null;
+    const hoverIdx = hoverPt ? stageRegionAtPoint(world.id, hoverPt.x, hoverPt.y) : -1;
+    for (const s of shapes) {
+      ctx.beginPath();
+      s.points.forEach((p, i) => {
+        const px = c.x + (p.x - c.x) * k, py = c.y + (p.y - c.y) * k;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      if (s.occupied) {
+        ctx.fillStyle = hexLerp(s.color, "#26222c", 0.62);
+        ctx.globalAlpha = 0.78 * regT;
+      } else if (s.held) {
+        ctx.fillStyle = s.color;
+        ctx.globalAlpha = 0.55 * regT;
+      } else {
+        ctx.fillStyle = hexLerp(s.color, "#5a6068", 0.45);
+        ctx.globalAlpha = 0.34 * regT;
+      }
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      if (s.held && s.holder.civ) {
+        ctx.beginPath();
+        s.points.forEach((p, i) => {
+          const px = c.x + (p.x - c.x) * k, py = c.y + (p.y - c.y) * k;
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
+        ctx.fillStyle = s.holder.civ.bannerColor || "#d7b36a";
+        ctx.globalAlpha = 0.22 * regT;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      ctx.strokeStyle = "rgba(230,238,248,0.5)"; ctx.lineWidth = 1; ctx.stroke();
+      if (s.idx === stageState.regionIdx) {
+        ctx.strokeStyle = "#d7b36a"; ctx.lineWidth = 2.5; ctx.stroke();
+      } else if (s.idx === hoverIdx) {
+        ctx.strokeStyle = "rgba(244,247,253,0.9)"; ctx.lineWidth = 1.5; ctx.stroke();
+      }
+      if (s.occupied) {
+        ctx.strokeStyle = "rgba(255,120,90,0.65)"; ctx.lineWidth = 1;
+        for (let hLine = -1; hLine <= 1; hLine++) {
+          ctx.beginPath();
+          ctx.moveTo(c.x + (s.cx - c.x) * k - 12, c.y + (s.cy - c.y) * k + hLine * 7 - 6);
+          ctx.lineTo(c.x + (s.cx - c.x) * k + 12, c.y + (s.cy - c.y) * k + hLine * 7 + 6);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.textAlign = "center";
+    for (const s of shapes) {
+      const lx = c.x + (s.cx - c.x) * k, ly = c.y + (s.cy - c.y) * k;
+      ctx.fillStyle = "rgba(238,243,250," + (0.92 * regT).toFixed(3) + ")";
+      ctx.font = "11px Inter,sans-serif";
+      ctx.fillText(s.name, lx, ly);
+      const sub = s.occupied ? "occupied" : s.held ? (s.holder.civ ? s.holder.civ.name : "held") : "unheld";
+      ctx.fillStyle = "rgba(190,204,224," + (0.85 * regT).toFixed(3) + ")";
+      ctx.font = "9px Inter,sans-serif";
+      ctx.fillText(sub, lx, ly + 13);
+    }
+    ctx.textAlign = "left";
+  }
+  // The world's name over the stage, its mark if it needs
+  // one, and its flares at the disc's heart.
+  ctx.fillStyle = "#f4f7fd"; ctx.font = "bold 16px Inter,sans-serif"; ctx.textAlign = "center";
+  ctx.fillText(world.name, c.x, c.y - Rfull - 30);
+  ctx.fillStyle = "#9db0c6"; ctx.font = "11px Inter,sans-serif";
+  ctx.fillText("Choose a region to stand in it. Scroll out to return to the orrery.", c.x, c.y + Rfull + 34);
+  ctx.textAlign = "left";
+  for (const fx of presenceFXFor(world.id)) drawPresenceFXAt(fx, c.x, c.y, R);
+  if (planetAttention(world.id)) drawCautionMark(c.x, c.y - Rfull - 52);
+}
+
+/* ----- The info widget: the presence block ----- */
+
+/* The block auto-expands when a world is selected in
+   Planetary view and folds away for the star or for no
+   selection. Its region rows are built from the same
+   shape records the stage draws, so the card and the
+   disc enumerate the same regions by construction. */
+function renderPresenceWidget(p) {
+  const el = document.getElementById("planetPresence");
+  const zb = document.getElementById("zoomRegionalBtn");
+  if (!el) return;
+  if (!p || starSelected) {
+    el.innerHTML = "";
+    presenceWidgetState = { worldId: null, expanded: false };
+    if (zb) zb.style.display = "none";
+    return;
+  }
+  if (presenceWidgetState.worldId !== p.id) presenceWidgetState = { worldId: p.id, expanded: true };
+  if (zb) zb.style.display = presenceWidgetState.expanded ? "" : "none";
+  if (!presenceWidgetState.expanded) { el.innerHTML = ""; return; }
+  const shapes = stageRegionShapes(p.id);
+  const reasons = attentionReasonsFor(p.id);
+  let h = "";
+  if (reasons.length)
+    h += "<div class='ms'><b>Needs attention</b></div>" + reasons.map(r => "<div class='pp-attn'>&#9888; " + r.label + "</div>").join("");
+  h += "<div class='ms'><b>Regions</b> - " + shapes.length + (shapes.length === 1 ? " region" : " regions") + ". Choose one to stand in it, or take the Zoom to Regional View and pick it on the disc.</div>";
+  h += shapes.map(s => {
+    const holderTxt = s.occupied ? "occupied by " + (s.holder.by || s.holder.kind)
+      : s.held ? "held by " + (s.holder.civ ? s.holder.civ.name : s.holder.kind) : "unheld";
+    return "<button type='button' class='pp-region' data-presence-region='" + s.idx + "'><span>" + s.name + "</span><span>" + holderTxt + "</span></button>";
+  }).join("");
+  el.innerHTML = h;
+}
+function presenceWidgetRegionIds() {
+  const el = document.getElementById("planetPresence");
+  if (!el || !el.innerHTML) return [];
+  const out = [];
+  const re = /data-presence-region=["'](\d+)["']/g;
+  let m;
+  while ((m = re.exec(el.innerHTML))) out.push(parseInt(m[1], 10));
+  return out;
+}
+function presenceWidgetRegionClick(idx) {
+  const pid = presenceWidgetState.worldId || selectedPlanetId;
+  if (!pid) return { ok: false, reason: "No world stands selected." };
+  if (!stageActive() || stageState.worldId !== pid) {
+    const r = enterPlanetStage(pid);
+    if (!r.ok) return r;
+  }
+  return enterStageRegion(idx);
+}
+
+/* ----- The tips system ----- */
+
+const TIPS = [
+  { id: "view-quantum", trigger: "view:quantum", title: "The Smallest Stage",
+    text: "Down here, pieces drift and combine. Nothing is decoration: every glow is a thing that exists, and every thing that exists glows." },
+  { id: "view-particle", trigger: "view:particle", title: "Atoms Answer",
+    text: "Protons, neutrons, and electrons bind into the elements. Watch what a photon does to a quiet atom before you reach for the brushes." },
+  { id: "view-molecular", trigger: "view:molecular", title: "Bonds and Heat",
+    text: "Atoms that touch can bond, and heat decides how eagerly. This is also where genomes live: the Genome Lab reads the DNA of whatever shares your region." },
+  { id: "view-cellular", trigger: "view:cellular", title: "The Living Medium",
+    text: "Cells carry kingdoms. Bacteria and Archaea will never grow into creatures, but a eukaryote line, Protista, Fungi, Plantae, or Animalia, might cross into the world above." },
+  { id: "view-macro", trigger: "view:macro", title: "Standing on a World",
+    text: "This region is one portion of a bigger planet. Its water, weather, and life are its own, and its borders touch the regions beside it." },
+  { id: "view-planetary", trigger: "view:planetary", title: "The Orrery",
+    text: "Worlds, moons, and the ships between them. Zoom into a world and the descent stops at its Planet Stage, where its regions lie over its face, before it ever reaches the surface." },
+  { id: "view-solar", trigger: "view:solar", title: "Neighboring Suns",
+    text: "Other systems stand out here as records and silhouettes. Scout them before you spend a generation ship learning what they hold." },
+  { id: "view-galaxy", trigger: "view:galaxy", title: "The Long Dark",
+    text: "At this height a system is a rumor of light. What you cannot see is not empty; it is only unlit, and fog here is a law, not a gap." },
+  { id: "view-unfolded", trigger: "view:unfolded", title: "At Full Fidelity",
+    text: "The Unfolded view stands between worlds at their true sizes, where battles un-aggregate and ships can be possessed hull by hull. It is a different door from the Planet Stage." },
+  { id: "view-workshop", trigger: "view:workshop", title: "The Bench",
+    text: "What a civilization can imagine, it builds here first. Banked work outlives its makers, and a line's whole history rides in its Tech Score." },
+  { id: "stage", trigger: "stage", title: "The Planet Stage",
+    text: "This is the world whole, with its regions over its face. Click a region to stand in it; scroll out to return to the orrery. A normal zoom pauses here on purpose." },
+  { id: "war", trigger: "war", title: "The Guns Open",
+    text: "A strike has been attempted somewhere in this system. Worlds under a standing battle or a blockade burn with a war glow in the orrery for exactly as long as the state stands." },
+  { id: "attention", trigger: "attention", title: "A World Needs You",
+    text: "A caution mark stands over a world in the orrery. Click the mark, or select the world, and its card names the condition that raised it." }
+];
+const TIPS_KEY = "hwgame_tips_v1";
+let tipsStore = null;
+let tipsSessionClosed = new Set();
+let currentTipId = null;
+const tipQueue = [];
+function ensureTips() {
+  if (tipsStore) return tipsStore;
+  tipsStore = { off: false, retired: [] };
+  try {
+    const raw = localStorage.getItem(TIPS_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && typeof p === "object")
+        tipsStore = { off: !!p.off, retired: Array.isArray(p.retired) ? p.retired.filter(id => TIPS.some(t => t.id === id)) : [] };
+    }
+  } catch (e) { /* storage off: tips live for the session */ }
+  return tipsStore;
+}
+function persistTips() {
+  if (!tipsStore) return;
+  try { localStorage.setItem(TIPS_KEY, JSON.stringify(tipsStore)); } catch (e) { /* storage off */ }
+}
+function tipsEnabled() { return !ensureTips().off; }
+function tipsRetiredList() { return ensureTips().retired.slice(); }
+function syncTipsSetting() {
+  const sel = document.getElementById("gsTipsSel");
+  if (sel) sel.value = tipsEnabled() ? "on" : "off";
+}
+function setTipsEnabled(on) {
+  const s = ensureTips();
+  s.off = !on;
+  persistTips();
+  if (!on) { currentTipId = null; tipQueue.length = 0; renderTipCard(); }
+  syncTipsSetting();
+  return tipsEnabled();
+}
+function tipForTrigger(trigger) { return TIPS.find(t => t.trigger === trigger) || null; }
+function tipTrigger(trigger) {
+  const tip = tipForTrigger(trigger);
+  if (!tip) return false;
+  return maybeShowTip(tip.id);
+}
+/* THE RENDER DOOR: every road to the card passes through
+   here, and the master switch, the retirement list, and
+   the session's closures are all read here, at the last
+   moment, never only at the trigger. */
+function maybeShowTip(id) {
+  if (!tipsEnabled()) return false;
+  const s = ensureTips();
+  if (s.retired.includes(id)) return false;
+  if (tipsSessionClosed.has(id)) return false;
+  if (currentTipId === id || tipQueue.includes(id)) return false;
+  if (currentTipId) { tipQueue.push(id); return true; }
+  showTipCard(id);
+  return true;
+}
+function showTipCard(id) {
+  currentTipId = id;
+  tipsSessionClosed.add(id);
+  renderTipCard();
+  soundEvent("tips:show");
+}
+function renderTipCard() {
+  const card = document.getElementById("tipCard");
+  if (!card) return;
+  const tip = TIPS.find(t => t.id === currentTipId);
+  if (!tip) { card.hidden = true; return; }
+  const title = document.getElementById("tipTitle");
+  const text = document.getElementById("tipText");
+  if (title) title.textContent = tip.title;
+  if (text) text.textContent = tip.text;
+  card.hidden = false;
+}
+function currentTip() { return currentTipId; }
+function advanceTipQueue() {
+  while (!currentTipId && tipQueue.length) {
+    const id = tipQueue.shift();
+    if (maybeShowTip(id)) break;
+  }
+}
+/* The X: closed for now. The tip may return in a later
+   session; it will not trouble this one again. */
+function tipCloseX() {
+  if (!currentTipId) return false;
+  currentTipId = null;
+  renderTipCard();
+  advanceTipQueue();
+  return true;
+}
+/* Not again: retired on the profile, forever, across
+   every save. */
+function tipNotAgain() {
+  if (!currentTipId) return false;
+  const s = ensureTips();
+  if (!s.retired.includes(currentTipId)) s.retired.push(currentTipId);
+  life.tipsRetired = (life.tipsRetired || 0) + 1;
+  persistTips();
+  currentTipId = null;
+  renderTipCard();
+  advanceTipQueue();
+  return true;
+}
+/* A new session with the profile intact: X-closed tips
+   may return, retired ones never do. */
+function tipsSessionResetForTest() {
+  tipsSessionClosed = new Set();
+  currentTipId = null;
+  tipQueue.length = 0;
+  renderTipCard();
+}
+function resetTipsForTest() {
+  tipsStore = { off: false, retired: [] };
+  persistTips();
+  tipsSessionClosed = new Set();
+  currentTipId = null;
+  tipQueue.length = 0;
+  renderTipCard();
+}
+function resetPresenceForTest() {
+  stageState = { worldId: null, regionIdx: 0, engagedAt: 0, startFrame: 0, fromMacro: false };
+  presenceFX = [];
+  presenceWidgetState = { worldId: null, expanded: false };
+}
+
+/* ----- Registry: every visible new thing carries its
+   treatment, per the standing law. ----- */
+visRegister("presence:stage", "the Planet Stage: one world filling the screen, its regions superimposed in their biome and strata colors, the descent staged in three beats (rings and moons, the disc, the regions settling over its face)", "fx");
+visRegister("presence:region-overlay", "a region's shape on the staged disc: holder-tinted fill for held ground, muted for unheld, dark and hatched for occupied, a gold border on the highlighted region and a pale one under the pointer", "fx");
+visRegister("presence:attention-marker", "a small amber caution triangle with its mark, standing above any orrery world carrying a standing crisis condition, present exactly while the condition stands", "fx");
+visRegister("presence:colonize-burst", "a banner planted: an expanding ring in the banner's colors with ten sparks riding it outward over the world that just changed hands", "fx");
+visRegister("presence:war-glow", "a red rim glow breathing around a world under a standing battle or a blockade, read live every frame and gone the frame the state ends", "fx");
+visRegister("presence:peril-pulse", "an amber pulse around a world in peril: a battle overhead, a pandemic at high severity, or a runaway sky, standing exactly while the peril stands", "fx");
+visRegister("presence:collapse-flare", "a world fallen: a dark ring collapsing inward over the disc with ash motes sinking through it", "fx");
+visRegister("presence:settle-flare", "a siege lifted or a seal released: a soft gold ring and rising motes over the world, the quiet after consequence", "fx");
+visRegister("tips:card", "the tip card: a small gold-bordered card at the stage's corner carrying a first-time lesson, its close-for-now cross, and its Not again retirement button", "fx");
+
+/* ----- Wiring: the card's buttons, the settings switch,
+   the widget's rows, and the Zoom to Regional View. ----- */
+(function wirePresenceUI() {
+  try {
+    const x = document.getElementById("tipCloseX");
+    if (x && x.addEventListener) x.addEventListener("click", () => tipCloseX());
+    const na = document.getElementById("tipNotAgain");
+    if (na && na.addEventListener) na.addEventListener("click", () => tipNotAgain());
+    const gs = document.getElementById("gsTipsSel");
+    if (gs && gs.addEventListener) gs.addEventListener("change", () => setTipsEnabled(gs.value !== "off"));
+    const zb = document.getElementById("zoomRegionalBtn");
+    if (zb && zb.addEventListener) zb.addEventListener("click", () => { enterPlanetStage(selectedPlanetId); });
+    const pp = document.getElementById("planetPresence");
+    if (pp && pp.addEventListener) pp.addEventListener("click", e => {
+      const t = e && e.target;
+      const btn = t && t.closest ? t.closest("[data-presence-region]") : null;
+      if (btn) presenceWidgetRegionClick(parseInt(btn.getAttribute("data-presence-region"), 10) || 0);
+    });
+    syncTipsSetting();
+  } catch (e) { /* a partial DOM leaves the doors unwired, never broken */ }
+})();
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.PRESENCE = PRESENCE;
+  module.exports.enterPlanetStage = enterPlanetStage;
+  module.exports.exitPlanetStage = exitPlanetStage;
+  module.exports.stageActive = stageActive;
+  module.exports.planetStage = planetStage;
+  module.exports.stageRegionShapes = stageRegionShapes;
+  module.exports.stageRegionAtPoint = stageRegionAtPoint;
+  module.exports.enterStageRegion = enterStageRegion;
+  module.exports.stageBackFromMacro = stageBackFromMacro;
+  module.exports.stageDescentPhase = stageDescentPhase;
+  module.exports.stageDescentPhaseAt = stageDescentPhaseAt;
+  module.exports.stagePointerDown = stagePointerDown;
+  module.exports.stageWheelCrossing = stageWheelCrossing;
+  module.exports.stagePinchCrossing = stagePinchCrossing;
+  module.exports.stageSliderCrossing = stageSliderCrossing;
+  module.exports.stageDetentCrossing = stageDetentCrossing;
+  module.exports.clearPlanetStageSilent = clearPlanetStageSilent;
+  module.exports.ATTENTION_PRIORITY = ATTENTION_PRIORITY;
+  module.exports.attentionReasonsFor = attentionReasonsFor;
+  module.exports.planetAttention = planetAttention;
+  module.exports.presenceMarkerHit = presenceMarkerHit;
+  module.exports.presenceMarkerPos = presenceMarkerPos;
+  module.exports.noteAttentionFollowed = noteAttentionFollowed;
+  module.exports.presenceWarAt = presenceWarAt;
+  module.exports.presencePerilAt = presencePerilAt;
+  module.exports.firePresenceFX = firePresenceFX;
+  module.exports.presenceFXFor = presenceFXFor;
+  module.exports.presenceFXList = presenceFXList;
+  module.exports.stepPresence = stepPresence;
+  module.exports.renderPresenceWidget = renderPresenceWidget;
+  module.exports.presenceWidgetRegionIds = presenceWidgetRegionIds;
+  module.exports.presenceWidgetRegionClick = presenceWidgetRegionClick;
+  module.exports.TIPS = TIPS;
+  module.exports.tipTrigger = tipTrigger;
+  module.exports.maybeShowTip = maybeShowTip;
+  module.exports.currentTip = currentTip;
+  module.exports.tipCloseX = tipCloseX;
+  module.exports.tipNotAgain = tipNotAgain;
+  module.exports.setTipsEnabled = setTipsEnabled;
+  module.exports.tipsEnabled = tipsEnabled;
+  module.exports.tipsRetiredList = tipsRetiredList;
+  module.exports.resetTipsForTest = resetTipsForTest;
+  module.exports.tipsSessionResetForTest = tipsSessionResetForTest;
+  module.exports.resetPresenceForTest = resetPresenceForTest;
 }
