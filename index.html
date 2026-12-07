@@ -1339,6 +1339,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <option value="civilizations">Civilizations</option>
         <option value="trade">The Trade Bank</option>
         <option value="agency">Agency and Politics</option>
+        <option value="diplo">Diplomatic Importance</option>
         <option value="keystones">Physics Keystones</option>
         <option value="biokeystones">Bio Keystones</option>
         <option value="cosmickeystones">Cosmic Keystones</option>
@@ -1477,6 +1478,14 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <p>A banner may lay an <b>embargo</b> on a good from its card: legal trade in it stops between the embargoer and its targets, its price in shadow rises to 1.8 times the legal price, and the ban itself feeds the embargoer's own criminality, two points a settlement per embargo standing. <b>Smuggling</b> hulls fly dark, with no wake in their banner's colors, and resolve at the embargoer's border against an interception chance read from the embargoer's security and its patrols. And when a making would diffuse through trade, its holder may <b>license</b> it instead: royalties every settlement at fifteen percent of the price, the monopoly intact, or sell outright and let the diffusion run. The holder's stance is set on its card; otherwise its Governor weighs the monopoly, its order, its patience, the work in the good, and any debt of gratitude.</p>
       <p><b>Espionage</b> belongs to banners of stage four or better whose best device tag reaches forty: a covert operation lifts a rival's richest unheld finding, marked stolen in the thief's book, and discovery is its own chance with its own memory. <b>Sabotage</b> looses a designed blight on a rival's world under a plain name; untraced it reads as an ordinary invasive, traced it is remembered as sabotage. Underneath all of it stands the <b>memory</b>: cures given, vice sold, treaties broken, sabotage traced, gifts sent, each a named term that diplomacy, trade trust, and war targeting all read. A people whose plague you cured is measurably harder to make war on. The book stands on the civ card, in plain words.</p>
       </div>
+      <div class="manual-section" data-manual="diplo" hidden>
+      <h3>Diplomatic Importance</h3>
+      <p>Every banner holds a <b>seat of power</b>, and the seat is made of things that can be lost. A Governed people's assets are people: the <b>Leader</b>, who stays at the capital, and the <b>Cabinet</b> beside him. A Guided people's are institutions: the <b>First Charter</b> and the <b>Assembly Seat</b>. The same registry holds the wartime assets: a <b>General</b> riding with the main fleet, <b>Colonels</b> on the colony worlds, <b>Aces</b> minted by victories on named ships, and a physical <b>stockpile</b> at a designated arsenal world. Pirate kings and guildmasters stand in the same book, derived from their own worlds.</p>
+      <p>No asset performs off a flat roll. Its stats <b>derive from its home planet's history</b>: the world's age, its witnessed wonders, its plagues, its findings and keystones, its wars, its people's compliance over time, the depth of its underworld. The card prints the derivation in plain words and the inputs beside it. The derivation runs downhill too: a criminal capital raises a <b>decadent</b> ruler, whose seat term inverts once the people grow too content; losing fleets raise <b>cowardly</b> or <b>venal</b> generals; a <b>cruel</b> ruler holds compliance by fear, which pays while the guard stands thick and snaps, once, when it thins.</p>
+      <p>While the seat stands on the capital, the <b>capital term</b> carries compliance and production each settlement. <b>Moving the capital</b> is physical: the seat rides Capital Transports in a convoy, and while it flies, both the world it left and the world it is bound for stand <b>exposed</b>, a term war targeting reads. On landing, the seat is re-derived from the new world's history: a young colony buys position at the cost of a green seat. <b>Summits</b> work the same road: a guest banner's seat rides to the host's capital, and while the summit stands, treaty proposals between the pair carry the summit term. A strike against a convoy, or against a summit's host world, is <b>remembered galaxy-wide</b>, in the same memory book diplomacy reads.</p>
+      <p>Lose the Leader and a Governed people falls into a <b>succession crisis</b>; lose the Charter and a Guided people falls into a <b>legitimacy crisis</b>: named terms for a named span, compounded when the capital fell with the seat, until a successor is seated from the capital's own history. Worlds are also designated by <b>role</b>: the capital, a shipyard that mends the fleet's wear, a breadbasket that feeds growth, an arsenal whose stockpile factor dies with the world that holds it. The Governor's war aim reads all of it: roles, standing assets, exposed seats, remembered reluctance.</p>
+      <p>A heavily depended-on import, one that arrives every settlement at a real share of the banner's goods income with no second source, is designated a <b>strategic dependency</b> in the registry. Cut its supply and the banner is destabilized by named terms while its Governor re-strategizes in the open, the turn recorded on its card. And underneath the court stands the <b>quiet ledger</b>: some assets leak, in small named amounts that grow with their tenure, visible only as a symptom total with no name attached. A banner can fund an <b>audit</b> from its security budget; evidence accrues each revolution, and past the threshold the case is proven and four choices open: purge, arrest, expose, or knowingly leave the asset in place as a lever, each with its blast radius printed before it is chosen.</p>
+      </div>
       <div class="manual-section" data-manual="keystones" hidden>
       <h3>Physics Keystones</h3>
       <p>A finding pays a term. A keystone opens a family of making, and a civilization earns one the way it earns findings: at settlement, when the right notable stands seasoned on a world it holds, the discovery roll is offered to the keystone first. Nuclear Energy came first, from uranium, plutonium, or a witnessed decay. The physics keystones stand beside it now.</p>
@@ -1582,7 +1591,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.62.0-agency1",
+    version: "1.63.0-diplo1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1596,6 +1605,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.62.0-agency1"></script>
+<script src="game.js?v=1.63.0-diplo1"></script>
 </body>
 </html>

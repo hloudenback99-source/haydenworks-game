@@ -1951,6 +1951,15 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              espionageOps: 0, espionageCaught: 0,
              sabotageOps: 0, sabotageTraced: 0,
              giftsSent: 0, foreignCures: 0,
+             // Diplomatic Importance (v64): capitals moved,
+             // summits held and struck, crises weathered,
+             // audits run and proven, quiet funds leaked,
+             // high-value assets lost, aces minted, and
+             // strategic dependencies cut.
+             capitalsMoved: 0, summitsHeld: 0, summitStrikes: 0,
+             crisesWeathered: 0, auditsRun: 0, corruptionProven: 0,
+             fundsLeaked: 0, diploAssetsLost: 0, acesMinted: 0,
+             dependenciesCut: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -7170,6 +7179,18 @@ function normalizeCiv(civ) {
   if (!Array.isArray(civ.licenses)) civ.licenses = [];
   if (!Array.isArray(civ.covertOps)) civ.covertOps = [];
   if (!civ.memory || typeof civ.memory !== "object") civ.memory = {};
+  // Diplomatic Importance (v64): older records wake with no
+  // seat designated, no roles, no crisis, no audit: the
+  // registry raises their assets on first touch.
+  if (!civ.diplo || typeof civ.diplo !== "object" || Array.isArray(civ.diplo))
+    civ.diplo = { capitalId: null, roles: {}, crisis: null, audit: null,
+                  complianceTrail: [], importStreak: {}, dependencies: {},
+                  fearSnapped: false, lastRestrategize: null, leakTotal: 0,
+                  networkUntil: -1, networkFrac: 0, acesProcessed: 0 };
+  if (!civ.diplo.roles || typeof civ.diplo.roles !== "object") civ.diplo.roles = {};
+  if (!Array.isArray(civ.diplo.complianceTrail)) civ.diplo.complianceTrail = [];
+  if (!civ.diplo.importStreak || typeof civ.diplo.importStreak !== "object") civ.diplo.importStreak = {};
+  if (!civ.diplo.dependencies || typeof civ.diplo.dependencies !== "object") civ.diplo.dependencies = {};
   { const fs = (civ.factory.seq === null || civ.factory.seq === undefined || civ.factory.seq === "") ? NaN : Number(civ.factory.seq);
     civ.factory.seq = isFinite(fs) ? fs : civ.factory.designs.length; }
   num("techBaseline", () => techScoreOf(civ.tech));
@@ -7642,7 +7663,20 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            // every other banner, keyed by their civ id:
            // what they did, good and ill, is remembered.
            researchFocus: null, focusLean: null, licenseStance: "governor",
-           embargoes: [], licenses: [], covertOps: [], memory: {} };
+           embargoes: [], licenses: [], covertOps: [], memory: {},
+           // Diplomatic Importance (v64): the seat of power and
+           // its bookkeeping: the designated capital (null = the
+           // home world), the role designations by planet id,
+           // a standing crisis, a funded audit, the compliance
+           // trail the derivations read, import streaks and the
+           // last re-strategizing, the quiet ledger's running
+           // leak total, and the network shock a resolution
+           // leaves behind. The assets themselves live in the
+           // diplo registry, not on the civ.
+           diplo: { capitalId: null, roles: {}, crisis: null, audit: null,
+                    complianceTrail: [], importStreak: {}, dependencies: {},
+                    fearSnapped: false, lastRestrategize: null, leakTotal: 0,
+                    networkUntil: -1, networkFrac: 0, acesProcessed: 0 } };
 }
 function civForHome(planetId) { return civs.find(c => !c.extinct && c.homePlanetId === planetId) || null; }
 function civForPlanet(planetId) {
@@ -7688,6 +7722,11 @@ function foundCivilization(planetId) {
   // new civilization is the world's second story, not its echo.
   if (planet && planet.ruined) { planet.ruined = false; persistPlanets(); }
   civs.push(civ);
+  // A founding raises its seat of power (v64): the Leader
+  // and Cabinet, or the Charter and Assembly Seat, derived
+  // from the home world's history, plus its General. A
+  // people with no registry presence settles untouched.
+  if (typeof ensureDiploAssets === "function") ensureDiploAssets(civ);
   life.civsFounded++;
   soundStinger("founding", { seedStr: civ.seed });
   drakeEvent(identity.name + " is founded on " + (planet ? planet.name : "a world") + ". A civilization takes its place in the equation.", true);
@@ -7701,6 +7740,12 @@ function foundCivilization(planetId) {
    settles its year here. */
 function onPlanetRevolution(planet) {
   if (!planet) return;
+  // A pirate world's court raises its own high-value asset
+  // (v64): the pirate king or guildmaster stands in the same
+  // registry the civs' seats do, so the ladders to come plug
+  // into one book. Pirate worlds are rare and staged; every
+  // other world passes untouched.
+  if (planet.pirate && typeof ensurePirateAssets === "function") ensurePirateAssets(planet);
   const scene = sceneForPlanet(planet.id);
   const st = scene && scene.sentience;
   if (st) {
@@ -7965,6 +8010,14 @@ function settleCivRevolution(civ) {
   // card prints (blueprintTerms).
   const bpInd = blueprintTerms(civ).industryProduction;
   if (bpInd) civ.production = Math.round(civ.production * (1 + bpInd));
+  // The seat of power works the benches too (v64): while a
+  // seat stands at the capital, the capital term lifts
+  // production by its named share. Exactly zero while no
+  // seat stands, so an unseated people settles untouched.
+  if (typeof diploSeatProductionFactor === "function") {
+    const seatProd = diploSeatProductionFactor(civ);
+    if (seatProd) civ.production = Math.round(civ.production * (1 + seatProd));
+  }
   // An imported performance compound is a regimen, not a
   // mood (v56): while the import lasts, the benches run
   // under its discipline, through the same factored term.
@@ -8030,6 +8083,15 @@ function settleCivRevolution(civ) {
   // Guide rests it upward toward its higher ceiling.
   if (civ.order === "govern") civ.compliance = Math.min(ORDER_RULES.governCompCap, civ.compliance + ORDER_RULES.governCompDrift);
   else if (civ.order === "guide") civ.compliance = drakeClamp100(civ.compliance + ORDER_RULES.guideCompRest);
+  // The seat's word carries (v64): while a seat stands at
+  // the capital, the capital term moves compliance by its
+  // named amount, unless the seat's own derivation turns it
+  // (a decadent seat past its threshold reads negative).
+  // Exactly zero while no seat stands.
+  if (typeof diploSeatComplianceTerm === "function") {
+    const seatTerm = diploSeatComplianceTerm(civ);
+    if (seatTerm) civ.compliance = drakeClamp100(civ.compliance + seatTerm);
+  }
   const trend = civ.lastTotal > 0 ? (pop0 - civ.lastTotal) / civ.lastTotal : 0;
   const threatLevel = clamp01(Math.max(civ.tension / 100, civ.recentDamage / 12));
   const secAdequacy = threatLevel <= 0.02 ? 0.7 : clamp01((civ.securityPct / 100) / Math.max(0.08, threatLevel));
@@ -8211,6 +8273,12 @@ function settleCivRevolution(civ) {
   // inside the same settlement, on the same fair terms
   // for every banner, wild-born or raised.
   stepOthersProjects(civ);
+  // Diplomatic Importance steps with the year (v64): seats
+  // travel, summits stand and close, crises run their term,
+  // the quiet ledger leaks, audits accrue, and dependencies
+  // are weighed. A people with no seat in the registry
+  // settles exactly as it always has.
+  if (typeof stepDiplo === "function") stepDiplo(civ);
   // The tech bank settles with the year (v18): a civ set to
   // auto-manage works its own bank here, one step or upgrade.
   autoManageTech(civ);
@@ -8945,6 +9013,15 @@ function maybeLaunchConquest(civ) {
   else {
     const other = civs.find(c => !c.extinct && c.id !== civ.id);
     if (other) target = other.homePlanetId;
+    // War aims at assets and roles (v64): a banner with a
+    // seat in the registry weighs the worlds before it by
+    // their named target scores (roles, standing assets,
+    // exposed seats, remembered reluctance) and flies at
+    // the heaviest. Equal scores keep the shipped pick.
+    if (typeof diploRetarget === "function") {
+      const scored = diploRetarget(civ, target);
+      if (scored) target = scored;
+    }
   }
   if (!target || target === civ.homePlanetId) return null;
   if (!civ.designs || !civ.designs.classes.warship) rollClassDesign(civ, "warship");
@@ -9002,6 +9079,14 @@ function conquestStrengths(civ, targetId, roll) {
   // factor is exactly 1 and the comparison is the shipped
   // number.
   if (defender && typeof memoryAttackFactor === "function") atk *= memoryAttackFactor(civ, defender);
+  // Leadership and the stockpile (v64): a General's derived
+  // command, his Colonels, his Aces, and a standing arsenal
+  // stockpile weigh on the side that fields them, through
+  // one named factor. Exactly 1 while no war assets stand.
+  if (typeof diploWarFactor === "function") {
+    atk *= diploWarFactor(civ);
+    if (defender) def *= diploWarFactor(defender);
+  }
   const recapture = !!(defender && defender.breakaway && !defender.sovereign && defender.parentCivId === civ.id);
   if (recapture) def *= BREAKAWAY_RULES.recaptureDefMult;
   // Defense platforms in orbit (v52) weigh for the defender
@@ -9023,6 +9108,14 @@ function resolveConquest(civ, targetId, roll, opts) {
   if (!civ || civ.extinct) return null;
   const defender0 = civForPlanet(targetId);
   if (defender0 && defender0.id === civ.id) return null;
+  // The capital the defender holds at the moment of the
+  // strike (v64): read before anything moves, so a fallen
+  // capital is judged against the seat that stood there.
+  const dipCapDef = defender0 && typeof diploCapitalOf === "function" ? diploCapitalOf(defender0) : null;
+  // A strike on a summit's host world is remembered by
+  // every banner that witnessed the parley (v64), win or
+  // lose: the attempt itself is the offense.
+  if (typeof diploOnSummitStruck === "function") diploOnSummitStruck(civ, targetId);
   const r = roll === undefined ? drakeRng() : roll;
   const S = conquestStrengths(civ, targetId, r);
   const defender = S.defender, recapture = S.recapture;
@@ -9095,6 +9188,12 @@ function resolveConquest(civ, targetId, roll, opts) {
     soundEvent("event:conquest");
     soundStinger("victory", { seedStr: civ.seed });
     noteWar(civ, defender, true, atkCas, defCas);
+    // A fallen capital is a fallen seat (v64): the assets
+    // standing on the world are lost with it, and a crisis
+    // already standing compounds. Judged against the
+    // capital read at entry, after the banners have moved.
+    if (defender && dipCapDef === targetId && typeof diploOnWorldFalls === "function")
+      diploOnWorldFalls(defender, targetId, civ);
     persistCivs();
     if (typeof syncProgress === "function") syncProgress();
     return "attacker";
@@ -9806,6 +9905,7 @@ function civCardHTML(planetId) {
   h += discHTML("civ-builds", "Blueprints and Citycraft", blueprintCardHTML(civ));
   h += discHTML("civ-trade", "The Trade Bank", tradeBankHTML(civ));
   h += discHTML("civ-agency", "Agency and Politics", agencyCivHTML(civ));
+  h += discHTML("civ-diplo", "Diplomatic Importance", diploCivHTML(civ));
   const cosmic = cosmicCivHTML(civ);
   if (cosmic) h += discHTML("civ-cosmic", "Cosmic Keystones", cosmic);
   const others = othersCivHTML(civ);
@@ -21488,7 +21588,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.62.0-agency1",
+    version: "1.63.0-diplo1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -22837,6 +22937,13 @@ function rawServerCounters() {
     espionageCaught: life.espionageCaught, sabotageOps: life.sabotageOps,
     sabotageTraced: life.sabotageTraced, giftsSent: life.giftsSent,
     foreignCures: life.foreignCures,
+    // Diplomatic Importance v64 counters (additive keys,
+    // same whitelist pattern)
+    capitalsMoved: life.capitalsMoved, summitsHeld: life.summitsHeld,
+    summitStrikes: life.summitStrikes, crisesWeathered: life.crisesWeathered,
+    auditsRun: life.auditsRun, corruptionProven: life.corruptionProven,
+    fundsLeaked: life.fundsLeaked, diploAssetsLost: life.diploAssetsLost,
+    acesMinted: life.acesMinted, dependenciesCut: life.dependenciesCut,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -24823,7 +24930,14 @@ const SHIP_KINDS = {
   // Weapons of War gate entirely; it needs no weapon artifact
   // (an interdiction fitting rides the device slot instead),
   // and building or flying one never advances Weapons of War.
-  police:     { name: "Police Cutter", cls: "warship", family: "law", needs: [] }
+  police:     { name: "Police Cutter", cls: "warship", family: "law", needs: [] },
+  // The Capital Transport (v64): the seat of power made
+  // physical. A moving capital rides this hull family: the
+  // Leader and Cabinet, or the Charter and Assembly Seat,
+  // under escort, with both worlds exposed while it flies.
+  // Colony class, like the Generation Ship: it carries a
+  // seat, not an army, and bakes like one.
+  capital:    { name: "Capital Transport", cls: "colony", family: "civilian", needs: [] }
 };
 /* The Factory itself: open at the second world in Story and
    simulation contexts; open for any founded civilization in
@@ -24846,6 +24960,8 @@ function factoryKindNeed(civ, kindId) {
       return civ.stage >= 3 ? yes : no("unlocks at Colonization (Drake stage 3)");
     case "generation":
       return civ.drakeComplete ? yes : no("unlocks when The Long Watch is complete: only a people who have endured are ready to send a generation into the dark");
+    case "capital":
+      return (civ.colonies || []).length >= 1 ? yes : no("unlocks when this civ holds a second world: a seat can only move where there is somewhere to move it to");
     case "hauler":
       return routesFor(civ).length > 0 ? yes : no("unlocks when this civ opens its first trade route");
     case "tanker": {
@@ -25331,7 +25447,7 @@ document.addEventListener("change", e => {
   const t = e.target;
   if (!t || !t.dataset) return;
   if (t.dataset.dominionBand) {
-    const civ = getCivs().find(c => c.id === t.dataset.dominionBand);
+    const civ = civs.find(c => c.id === t.dataset.dominionBand);
     if (civ) {
       const r = setDominionBand(civ, t.value || null);
       if (r && !r.ok) showToast(r.reason);
@@ -32824,6 +32940,7 @@ function selectionRefAlive(sel) {
     case "ship": return ships.includes(r);
     case "battleship": return !!(typeof battle !== "undefined" && battle && (battle.atkFleet.includes(r) || battle.defFleet.includes(r)));
     case "planet": case "moon": return !!findWorld(r && r.id);
+    case "asset": return !!(r && typeof diploAssetById === "function" && diploAssetById(r.id) && !diploAssetById(r.id).dead);
     case "orbital": return !!(r && civs.some(c => c && orbitalOf(c).includes(r)));
     case "star": return true;
     case "benchpart": return !!(wsSession && wsSession.parts.includes(r));
@@ -43204,7 +43321,8 @@ const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:b
   "star:solar-flare", "star:deep-freeze", "dyson:settle", "dyson:complete",
   "build:place", "build:finalize", "build:collapse",
   "trade:sale", "trade:mint",
-  "agency:treaty", "agency:embargo", "agency:license", "agency:espionage", "agency:sabotage", "agency:smuggle", "agency:gift"];
+  "agency:treaty", "agency:embargo", "agency:license", "agency:espionage", "agency:sabotage", "agency:smuggle", "agency:gift",
+  "diplo:capital", "diplo:summit", "diplo:crisis", "diplo:audit", "diplo:strike", "diplo:dependency"];
 const SOUND_REGISTRY = {};
 (function buildSoundRegistry() {
   const R = (recipe) => ({ recipe }), S = (song) => ({ song }), SIL = (reason) => ({ silent: reason });
@@ -43263,7 +43381,14 @@ const SOUND_REGISTRY = {};
     // open hand.
     "agency:treaty": R("milestone"), "agency:embargo": R("deny"), "agency:license": R("tech-bank"),
     "agency:espionage": R("sonar"), "agency:sabotage": R("speciation"), "agency:smuggle": R("robbery"),
-    "agency:gift": R("proposal")
+    "agency:gift": R("proposal"),
+    // Diplomatic Importance (v64): a seat on the move rides
+    // the colonization swell; a summit seals like a treaty;
+    // a crisis breaks on the rogue's alarm; an audit's proof
+    // lands on the bank's ring; a struck convoy hushes like
+    // a robbery; a cut dependency falls on the deny.
+    "diplo:capital": R("colonization"), "diplo:summit": R("milestone"), "diplo:crisis": R("rogue"),
+    "diplo:audit": R("tech-bank"), "diplo:strike": R("robbery"), "diplo:dependency": R("deny")
   };
   for (const k of SOUND_EXTRA_TYPES) SOUND_REGISTRY[k] = extra[k];
   for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "menu"]) SOUND_REGISTRY["bed:" + v] = { bed: v };
@@ -44860,7 +44985,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.62.0-agency1",
+    version: "1.63.0-diplo1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -44873,7 +44998,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.62.0-agency1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.63.0-diplo1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -47963,6 +48088,7 @@ function governorResearchFocus(civ) {
 const MEMORY_RULES = {
   curedTrust: 0.06, giftTrust: 0.03, tributeTrust: 0.03, viceTrust: -0.03,
   brokenTrust: -0.15, witnessedTrust: -0.08, sabotageTrust: -0.12, espionageTrust: -0.08,
+  summitTrust: -0.12, summitReluctance: -0.05,
   curedReluctance: 0.22, giftReluctance: 0.04, sabotageReluctance: -0.05,
   diplomacyPerTrust: 0.5, trustCap: 0.3, reluctanceCap: 0.6
 };
@@ -47970,7 +48096,7 @@ function memoryOf(civ, otherId) {
   if (!civ || !otherId) return null;
   if (!civ.memory || typeof civ.memory !== "object" || Array.isArray(civ.memory)) civ.memory = {};
   if (!civ.memory[otherId])
-    civ.memory[otherId] = { cured: 0, viceSold: 0, broken: 0, brokenWitnessed: 0, sabotage: 0, espionage: 0, gifts: 0, tribute: 0, lines: [] };
+    civ.memory[otherId] = { cured: 0, viceSold: 0, broken: 0, brokenWitnessed: 0, sabotage: 0, espionage: 0, gifts: 0, tribute: 0, summitStruck: 0, lines: [] };
   return civ.memory[otherId];
 }
 function recordMemory(civ, other, field, line) {
@@ -48000,10 +48126,11 @@ function memoryTerms(viewer, other) {
     MEMORY_RULES.curedTrust * (m.cured || 0) + MEMORY_RULES.giftTrust * (m.gifts || 0) +
     MEMORY_RULES.tributeTrust * (m.tribute || 0) + MEMORY_RULES.viceTrust * (m.viceSold || 0) +
     MEMORY_RULES.brokenTrust * (m.broken || 0) + MEMORY_RULES.witnessedTrust * (m.brokenWitnessed || 0) +
-    MEMORY_RULES.sabotageTrust * (m.sabotage || 0) + MEMORY_RULES.espionageTrust * (m.espionage || 0)));
+    MEMORY_RULES.sabotageTrust * (m.sabotage || 0) + MEMORY_RULES.espionageTrust * (m.espionage || 0) +
+    MEMORY_RULES.summitTrust * (m.summitStruck || 0)));
   out.reluctance = Math.max(0, Math.min(MEMORY_RULES.reluctanceCap,
     MEMORY_RULES.curedReluctance * (m.cured || 0) + MEMORY_RULES.giftReluctance * (m.gifts || 0) +
-    MEMORY_RULES.sabotageReluctance * (m.sabotage || 0)));
+    MEMORY_RULES.sabotageReluctance * (m.sabotage || 0) + MEMORY_RULES.summitReluctance * (m.summitStruck || 0)));
   return out;
 }
 /* The war read: the attacker's strength stands multiplied
@@ -48096,7 +48223,7 @@ function treatyPartnerId(t, civId) { return t.aId === civId ? t.bId : t.aId; }
    banner signs a research pact reader, and a banner whose
    world burns signs a quarantine pact fastest of all. */
 function treatyEvaluation(proposer, other, kind) {
-  const f = { base: 1, order: 0, memory: 0, trade: 0, war: 0, kind: 0 };
+  const f = { base: 1, order: 0, memory: 0, trade: 0, war: 0, kind: 0, summit: 0 };
   if (other.order === "guide") f.order = 1;
   else if (other.order === "govern") f.order = -1;
   f.memory = Math.round(memoryTerms(other, proposer).trust * 10);
@@ -48107,7 +48234,12 @@ function treatyEvaluation(proposer, other, kind) {
   if (kind === "nonproliferation" && nuclearArmed(other)) f.kind = -1;
   if (kind === "research" && (other.stage || 1) >= 4) f.kind = 1;
   if (kind === "quarantine" && pandemicTermsFor(other, other.homePlanetId)) f.kind = 2;
-  const score = f.base + f.order + f.memory + f.trade + f.war + f.kind;
+  // A standing summit weighs in the parley's favor (v64):
+  // while the two banners' high assets share a host world,
+  // proposals between them evaluate with the summit term.
+  // Exactly zero while no summit stands between them.
+  if (typeof summitTreatyBonus === "function") f.summit = summitTreatyBonus(proposer, other, kind);
+  const score = f.base + f.order + f.memory + f.trade + f.war + f.kind + f.summit;
   return { score, factors: f, accept: score >= TREATY_RULES.acceptLine };
 }
 function proposeTreaty(proposer, other, kind) {
@@ -48657,7 +48789,7 @@ function memoryHTML(civ) {
     if (!m) continue;
     const other = civs.find(c => c.id === otherId);
     const counts = (m.cured || 0) + (m.viceSold || 0) + (m.broken || 0) + (m.brokenWitnessed || 0) +
-      (m.sabotage || 0) + (m.espionage || 0) + (m.gifts || 0) + (m.tribute || 0);
+      (m.sabotage || 0) + (m.espionage || 0) + (m.gifts || 0) + (m.tribute || 0) + (m.summitStruck || 0);
     if (!counts && !(m.lines || []).length) continue;
     const terms = memoryTerms(civ, other || { id: otherId });
     h += "<div class='ms'><b>Memory of " + (other ? other.name : "a fallen banner") + "</b> - trust " +
@@ -49019,7 +49151,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.62.0-agency1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.63.0-diplo1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -49219,6 +49351,13 @@ function unfoldLayout() {
         const a = (i / Math.max(1, sibs.length)) * Math.PI * 2 + 0.5;
         addBody("orbital", o, hx + Math.cos(a) * (hr + 30), hy + Math.sin(a) * (hr + 30) * 0.7, UNFOLD_RULES.structR, "neighbor");
       });
+      // High-value assets standing on the host world (v64).
+      if (typeof diploAssetsAt === "function") {
+        diploAssetsAt(host.id).forEach((a, i) => {
+          const aa = (i / 5) * Math.PI * 2 + 2.2;
+          addBody("asset", a, hx + Math.cos(aa) * (hr + 52), hy + Math.sin(aa) * (hr + 52) * 0.7, 8, "neighbor");
+        });
+      }
       const dir = unfoldDirToStar(host);
       placeStar(hx + Math.cos(dir) * 470, hy + Math.sin(dir) * 390);
     }
@@ -49272,6 +49411,15 @@ function unfoldLayout() {
       const a = (i / Math.max(1, structsHere.length)) * Math.PI * 2 + 0.7;
       addBody("orbital", o, Math.cos(a) * (fr + 24), Math.sin(a) * (fr + 24) * 0.75, UNFOLD_RULES.structR, "neighbor");
     });
+    // High-value assets standing on the focus world (v64):
+    // the seat, the general, the stockpile, each a small
+    // marker of its own kind, selectable at this depth.
+    if (typeof diploAssetsAt === "function") {
+      diploAssetsAt(rec.id).forEach((a, i) => {
+        const aa = (i / 5) * Math.PI * 2 + 2.2;
+        addBody("asset", a, Math.cos(aa) * (fr + 46), Math.sin(aa) * (fr + 46) * 0.75, 8, "neighbor");
+      });
+    }
   }
   /* Ships in transit, rendered individually: the live
      ships of the home system whose business touches the
@@ -49669,6 +49817,7 @@ function drawUnfolded() {
   const starAng = e => L.star ? Math.atan2(L.star.y - e.y, L.star.x - e.x) : -0.8;
   for (const e of L.bodies) {
     if (e.kind === "orbital") { drawUnfoldStruct(ctx, e); continue; }
+    if (e.kind === "asset") { drawUnfoldAssetMarker(ctx, e); continue; }
     drawUnfoldBody(ctx, e.ref, e.x, e.y, e.r, starAng(e));
     ctx.fillStyle = e.role === "focus" ? "#f4f7fd" : "#9db0c6";
     ctx.font = (e.role === "focus" ? "bold 14px" : "11px") + " Inter,sans-serif";
@@ -50075,4 +50224,1501 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.naniteTreatForeignWorlds = naniteTreatForeignWorlds;
   module.exports.agencyCivHTML = agencyCivHTML;
   module.exports.memoryHTML = memoryHTML;
+}
+
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.63.0-diplo1) =================
+   Chaos & Order gave every people a nature. This build gives
+   the nature a court: high-value assets, one registry for
+   every banner and every gang, whose worth is read off the
+   history of the world that raised them.
+
+   GOVERN assets are PEOPLE: the Leader, who stays at the
+   capital, and the Cabinet, a small named body beside him.
+   GUIDE assets are INSTITUTIONS: the First Charter and the
+   Assembly Seat. The same book holds the wartime assets (a
+   General with the main fleet, Colonels per fleet-world,
+   Aces on named ships, a physical stockpile at an arsenal
+   planet), the strategic dependencies a people's trade can
+   hang on, and the pirate kings and guildmasters of the
+   underworld, so the ladders still to come plug into this
+   registry rather than inventing their own.
+
+   NO asset performs off a flat roll. Its stats derive,
+   deterministically, from its home planet's history: the
+   world's age, its witnessed phenomena, its findings and
+   keystones, its wars, its compliance history, the depth of
+   its underworld. The card names the derivation in plain
+   words and shows the inputs. The derivation runs downhill
+   too: criminal capitals raise decadent rulers, losing
+   fleets raise shaken generals, and cruel rulers hold a
+   people by fear until the guard thins and it snaps.
+
+   Some assets carry a hidden shadow tag. It is never shown
+   anywhere: not on a card, not in a readout, not in an event
+   line. It only leaks, quietly, in named small amounts, and
+   the leaks grow with tenure. A banner can fund an audit
+   from its security budget; evidence accrues per revolution;
+   past the threshold the case is proven and four choices
+   open, each with a named blast radius, the fourth being to
+   keep the asset knowingly, as a lever.
+
+   LAZY SEAT LAW (the load-bearing discipline of this build):
+   a civilization with no assets in the registry settles,
+   fights, and trades EXACTLY as it did in 1.62. Every hook
+   this build cut into shipped code reads a term that is
+   exactly neutral (0 or 1) until a seat stands. Assets are
+   raised at a real founding (foundCivilization), by the
+   card's own door, or by the registry's other doors, never
+   as a side effect of being looked at. */
+const DIPLO_RULES = {
+  seatCompliance: 2,          // the capital term on compliance, per settlement, while the seat stands
+  seatProduction: 0.06,       // the capital term on production, while the seat stands
+  transitPerRadius: 160,      // orbit-radius units per revolution of a convoy's flight
+  summitBonus: 2,             // the treaty evaluation term while a summit stands between the pair
+  summitStandRevs: 2,         // settlements a summit stands before the visiting seat flies home
+  successionRevs: 3,          // settlements a succession crisis runs before a successor is seated
+  legitimacyRevs: 3,          // settlements a legitimacy crisis runs
+  crisisCompliance: -4,       // per settlement, while a crisis stands
+  crisisFortitude: -5,        // per settlement, while a crisis stands
+  crisisCompound: 1.5,        // the stacking multiplier when the capital fell with the seat
+  decadentLine: 65,           // compliance above which a decadent seat's term inverts
+  fearSecurityLine: 25,       // security percent at or above which a cruel seat's fear holds
+  fearBonus: 3,               // compliance per settlement while the fear holds
+  fearSnap: -10,              // the one-time compliance break when the fear snaps
+  shadowChance: 0.18,         // the seeded share of people-assets carrying the hidden tag
+  shadowCrimBonus: 0.22,      // added on worlds whose underworld runs deep
+  leakEnergyBase: 2,          // stored energy leaked per settlement per tagged asset
+  leakCompliance: 0.4,        // compliance leaked per settlement per tagged asset
+  leakGrowthPerTenure: 0.05,  // the leak's growth per settlement of tenure
+  auditCost: 25,              // stored energy, drawn from the security budget
+  auditEvidencePerRev: 1,     // evidence per tagged asset per revolution of a funded audit
+  proofThreshold: 3,          // evidence at which the case is proven
+  auditCleanRevs: 3,          // an audit finding nothing closes clean after this many revolutions
+  governorAuditLeak: 24,      // a ledger leaked past this gets audited by the Governor unasked
+  blast: { purge:  { compliance: -8, fortitude: -6, network: 0.25 },
+           arrest: { compliance: -3, fortitude: -2, network: 0.12 },
+           expose: { compliance: -4, fortitude: 3,  network: 0.08 } },
+  networkRevs: 3,             // settlements a resolution's network shock lasts
+  generalPerCommand: 0.015,   // fleet factor per point of a General's command above 8
+  generalFloor: 0.85, generalCap: 1.30,
+  colonelFactor: 0.01,        // fleet factor per standing Colonel (capped in the reader)
+  aceFactor: 0.02,            // fleet factor per standing Ace (capped in the reader)
+  aceChance: 0.5,             // the seeded chance a recorded victory mints an Ace
+  stockpileFactor: 1.10,      // the war factor of a standing arsenal stockpile
+  capitalWeight: 20,          // war targeting: a capital world
+  roleWeight: 15,             // war targeting: a designated role world
+  assetWeight: 10,            // war targeting: per high-value asset standing there (capped)
+  exposureWeight: 25,         // war targeting: a world a traveling seat has left or is bound for
+  dependencyShare: 0.25,      // an import at or above this share of goods income can be designated
+  dependencyStreak: 2,        // settlements in a row the import must have run
+  dependencyShock: -6,        // compliance when a designated lifeline is cut
+  dependencyTension: 15,      // tension when a designated lifeline is cut
+  breadbasketGrowth: 0.004,   // the breadbasket role's growth term per settlement
+  shipyardMend: 0.02,         // the shipyard role's wear mended per settlement
+  pirateKingStrength: 60      // a pirate world at or above this strength crowns a king, not a guildmaster
+};
+const DIPLO_KIND_LABEL = { leader: "Leader", cabinet: "Cabinet", charter: "First Charter",
+  assembly: "Assembly Seat", general: "General", colonel: "Colonel", ace: "Ace",
+  stockpile: "Arsenal Stockpile", dependency: "Strategic Dependency",
+  "pirate-king": "Pirate King", guildmaster: "Guildmaster", "scavenger-guildmaster": "Scavenger Guildmaster" };
+const DIPLO_ROLES = { shipyard: "Shipyard", arsenal: "Arsenal", breadbasket: "Breadbasket" };
+const DIPLO_PEOPLE_KINDS = ["leader", "cabinet", "general", "colonel", "ace",
+  "pirate-king", "guildmaster", "scavenger-guildmaster"];
+const DIPLO_FIRST = ["Avel", "Brenna", "Corin", "Dessa", "Emeric", "Falke", "Garran", "Hestia",
+  "Ivo", "Junia", "Kael", "Liora", "Marek", "Nessa", "Orin", "Petra", "Quillan", "Rhea",
+  "Soren", "Talia", "Ulric", "Vesna", "Wren", "Yara"];
+const DIPLO_LAST = ["Ashfall", "Brightwater", "Cinder", "Dunmore", "Emberline", "Frost", "Granite",
+  "Hallow", "Ironwood", "Kestrel", "Lowmarsh", "Nightvale", "Ostrander", "Pale", "Quarry",
+  "Rook", "Saltmarsh", "Thorn", "Underbough", "Vale", "Winterbourne", "Yew"];
+const DIPLO_CABINET_WORDS = ["Ember", "Harbor", "Iron", "Quiet", "Second", "Granite", "Lantern"];
+
+/* The registry itself: one persisted store, lazy like the
+   treaty book, holding every asset, convoy, and summit. */
+const DIPLO_KEY = "hwgame_diplo_v1";
+let diploStore = null;
+function ensureDiplo() {
+  if (diploStore) return diploStore;
+  diploStore = { assets: [], convoys: [], summits: [], seq: 0 };
+  try {
+    const raw = localStorage.getItem(DIPLO_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && Array.isArray(p.assets)) diploStore = { assets: p.assets,
+        convoys: Array.isArray(p.convoys) ? p.convoys : [],
+        summits: Array.isArray(p.summits) ? p.summits : [],
+        seq: typeof p.seq === "number" ? p.seq : p.assets.length };
+    }
+  } catch (e) {}
+  return diploStore;
+}
+function persistDiplo() {
+  if (!diploStore) return;
+  try { localStorage.setItem(DIPLO_KEY, JSON.stringify(diploStore)); } catch (e) {}
+}
+function resetDiploForTest() { diploStore = { assets: [], convoys: [], summits: [], seq: 0 }; persistDiplo(); }
+/* The per-civ bookkeeping, read defensively: a civ record
+   from before this build, or a bare staged record, wakes
+   with the empty book rather than a missing one. */
+function civDiploState(civ) {
+  if (!civ.diplo || typeof civ.diplo !== "object" || Array.isArray(civ.diplo))
+    civ.diplo = { capitalId: null, roles: {}, crisis: null, audit: null, complianceTrail: [],
+      importStreak: {}, dependencies: {}, fearSnapped: false, lastRestrategize: null,
+      leakTotal: 0, networkUntil: -1, networkFrac: 0, acesProcessed: 0, levers: [] };
+  const d = civ.diplo;
+  if (!d.roles || typeof d.roles !== "object") d.roles = {};
+  if (!Array.isArray(d.complianceTrail)) d.complianceTrail = [];
+  if (!d.importStreak || typeof d.importStreak !== "object") d.importStreak = {};
+  if (!d.dependencies || typeof d.dependencies !== "object") d.dependencies = {};
+  if (!Array.isArray(d.levers)) d.levers = [];
+  return d;
+}
+function diploAssetsOf(civ) {
+  if (!civ) return [];
+  ensureDiplo();
+  return diploStore.assets.filter(a => !a.dead && a.holderKind === "civ" && a.holderId === civ.id);
+}
+function diploAssetsAt(planetId) {
+  ensureDiplo();
+  return diploStore.assets.filter(a => !a.dead && a.location === planetId);
+}
+function diploAssetById(id) {
+  ensureDiplo();
+  return diploStore.assets.find(a => a.id === id) || null;
+}
+function diploCapitalOf(civ) {
+  if (!civ) return null;
+  const d = civ.diplo && typeof civ.diplo === "object" ? civ.diplo : null;
+  return (d && d.capitalId) || civ.homePlanetId;
+}
+function holdsWorld(civ, planetId) {
+  if (!civ || !planetId) return false;
+  return civ.homePlanetId === planetId || (civ.colonies || []).some(c => c.planetId === planetId);
+}
+/* The network shock a resolution leaves behind: while it
+   stands, the seat's and the General's derived stats read
+   discounted by the named fraction. */
+function diploNetworkFactor(civ) {
+  const d = civDiploState(civ);
+  return (civ.settleCount || 0) < (d.networkUntil || -1) ? 1 - (d.networkFrac || 0) : 1;
+}
+function effStat(asset, key, civ) {
+  const base = (asset.stats && asset.stats[key]) || 0;
+  return civ ? Math.round(base * diploNetworkFactor(civ)) : base;
+}
+
+/* ----- History and derivation -----
+   The inputs, read off the world itself and the banner
+   that holds it: age in revolutions, witnessed phenomena
+   from the stack ledger, plagues from the ledger's
+   pandemic history, findings and keystones catalogued ON
+   this world, the banner's war record, its compliance
+   history (the trail the settlement keeps), the world's
+   underworld depth, and its pirate strength where one
+   stands. */
+function worldHistoryFor(planetId, civ) {
+  const planet = planetId ? findWorld(planetId) : null;
+  const L = planetId ? stackLedger(planetId) : null;
+  const nb = (L && L.notables) || {};
+  const findings = civ ? (civ.findings || []).filter(f => f && f.planetId === planetId) : [];
+  const keystones = findings.filter(f => f.tier === "keystone");
+  const trail = civ && civ.diplo && Array.isArray(civ.diplo.complianceTrail) ? civ.diplo.complianceTrail : [];
+  const pirate = planet && planet.pirate ? planet.pirate : null;
+  return {
+    planetId,
+    age: planetId ? currentRev(planetId) : 0,
+    phenomena: Object.keys(nb.phenomena || {}).length,
+    plagues: L && Array.isArray(L.pandemicHistory) ? L.pandemicHistory.length : 0,
+    findings: findings.length,
+    keystones: keystones.length,
+    keystoneNames: keystones.map(f => f.name),
+    warsWon: civ ? (civ.warsWon || 0) : 0,
+    warsLost: civ ? (civ.warsLost || 0) : 0,
+    casualties: civ ? (civ.warCasualties || 0) : 0,
+    complianceMean: trail.length ? Math.round(trail.reduce((s, v) => s + v, 0) / trail.length)
+      : (civ ? Math.round(civ.compliance || 50) : 50),
+    crim: planet ? (planet.crim || 0) : 0,
+    vice: civ && civ.tradeBank && Array.isArray(civ.tradeBank.imports) &&
+      civ.tradeBank.imports.some(i => i && i.cls === "vice") ? 35 : 0,
+    pirateStrength: pirate ? (pirate.strength || 0) : 0
+  };
+}
+function diploNumWord(n) {
+  return ({ 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten" })[n] || String(n);
+}
+/* The derivation in plain words: this sentence is what the
+   card prints, and it names the inputs it was read from.
+   It never carries the shadow word: the hidden tag is not
+   a derivation output and is never written anywhere. */
+function derivationLine(kind, hist) {
+  const parts = [];
+  parts.push(hist.age >= 120 ? "an old world" : hist.age >= 40 ? "a seasoned world" : "a young world");
+  if (hist.plagues === 1) parts.push("survived a plague");
+  else if (hist.plagues > 1) parts.push("survived " + diploNumWord(hist.plagues) + " plagues");
+  if (hist.keystoneNames.length) parts.push("holds the " + hist.keystoneNames.join(" and the ") + " keystone");
+  const wars = hist.warsWon + hist.warsLost;
+  if (wars === 1) parts.push("blooded in a war");
+  else if (wars > 1) parts.push("blooded in " + diploNumWord(wars) + " wars");
+  if (hist.phenomena >= 3) parts.push("watched " + hist.phenomena + " wonders in its sky");
+  if (hist.complianceMean >= 65) parts.push("a contented people");
+  else if (hist.complianceMean <= 40) parts.push("a restless people");
+  if (hist.crim >= 45) parts.push("an underworld that runs deep");
+  const who = (kind === "general" || kind === "colonel" || kind === "ace") ? "Forged on "
+    : (kind === "charter" || kind === "assembly" || kind === "cabinet") ? "Drawn from " : "Raised on ";
+  return who + parts.join(", ") + ".";
+}
+/* The stats themselves: a pure function of the kind, the
+   history, and the asset's own seed key. Same history and
+   same key, same stats, forever. The downhill runs are
+   named traits with real terms elsewhere in this section:
+   decadent (the seat's term inverts past its line), cruel
+   (the fear term and its snap), cowardly and venal (a
+   shaken or bought General's command, read by the fleet
+   factor). */
+function deriveAssetStats(kind, hist, seedKey) {
+  const rng = drakeSeededRng("diplo-derive:" + seedKey);
+  const jit = () => Math.round(rng() * 2 - 1);
+  const clampStat = v => Math.max(0, Math.min(20, Math.round(v)));
+  const ageTerm = Math.min(6, hist.age / 40);
+  const traits = [];
+  let authority = 0, wisdom = 0, command = 0;
+  if (kind === "leader" || kind === "pirate-king" || kind === "guildmaster" || kind === "scavenger-guildmaster") {
+    authority = clampStat(5 + ageTerm + hist.plagues * 2 + hist.keystones * 3 + Math.min(4, hist.warsWon) +
+      (kind === "leader" ? 0 : hist.pirateStrength / 8) + jit());
+    wisdom = clampStat(4 + hist.phenomena + Math.min(5, hist.findings / 2) + jit());
+    if (hist.crim >= 45 || hist.vice >= 30) traits.push("decadent");
+    if (hist.casualties >= 800 || (hist.warsLost >= 2 && hist.crim >= 30)) traits.push("cruel");
+  } else if (kind === "general" || kind === "colonel") {
+    command = clampStat(6 + hist.warsWon * 2 - hist.warsLost * 2 + Math.min(4, hist.casualties / 400) + jit());
+    if (kind === "colonel") command = clampStat(command - 2);
+    if (hist.warsLost > hist.warsWon && hist.warsLost >= 1) { traits.push("cowardly"); command = clampStat(command - 4); }
+    if (hist.crim >= 45) traits.push("venal");
+    authority = clampStat(command / 2 + 2);
+  } else if (kind === "charter" || kind === "assembly") {
+    authority = clampStat(5 + ageTerm + hist.phenomena * 0.5 + hist.keystones * 2 + jit());
+    wisdom = clampStat(4 + hist.phenomena + Math.min(4, hist.plagues) + jit());
+    if (kind === "assembly") authority = clampStat(authority - 1);
+  } else if (kind === "cabinet") {
+    authority = clampStat(3 + ageTerm * 0.7 + hist.keystones * 2 + jit());
+    wisdom = clampStat(4 + hist.phenomena * 0.8 + jit());
+    if (hist.crim >= 55) traits.push("decadent");
+  } else if (kind === "ace") {
+    command = clampStat(10 + Math.floor(rng() * 6));
+    authority = clampStat(command / 2);
+  }
+  return { authority, wisdom, command, traits, derivation: derivationLine(kind, hist) };
+}
+function diploPersonName(seedKey) {
+  const rng = drakeSeededRng("diplo-name:" + seedKey);
+  return DIPLO_FIRST[Math.floor(rng() * DIPLO_FIRST.length)] + " " +
+         DIPLO_LAST[Math.floor(rng() * DIPLO_LAST.length)];
+}
+function diploAssetName(kind, id, civ) {
+  if (DIPLO_PEOPLE_KINDS.includes(kind)) return diploPersonName(id);
+  switch (kind) {
+    case "cabinet": {
+      const rng = drakeSeededRng("diplo-name:" + id);
+      return "The " + DIPLO_CABINET_WORDS[Math.floor(rng() * DIPLO_CABINET_WORDS.length)] + " Cabinet";
+    }
+    case "charter": return "The First Charter" + (civ ? " of " + civ.name : "");
+    case "assembly": return "The Assembly Seat" + (civ ? " of " + civ.name : "");
+    case "stockpile": return "The Arsenal Stockpile";
+    case "dependency": return "A strategic dependency";
+    default: return DIPLO_KIND_LABEL[kind] || kind;
+  }
+}
+/* Raising an asset: the one door every asset enters by.
+   The hidden tag is rolled here, seeded by the asset's own
+   id, on people-assets only, and stored on the record where
+   no rendering path ever reads it. */
+function raiseDiploAsset(holderKind, holderId, kind, homePlanetId, civ, opts) {
+  ensureDiplo();
+  const hist = worldHistoryFor(homePlanetId, civ || null);
+  const id = "asset" + (++diploStore.seq);
+  const d = deriveAssetStats(kind, hist, id + ":" + kind + ":" + homePlanetId);
+  const asset = { id, holderKind, holderId, kind,
+    name: (opts && opts.name) || diploAssetName(kind, id, civ),
+    homePlanetId, location: homePlanetId, transitId: null,
+    stats: { authority: d.authority, wisdom: d.wisdom, command: d.command },
+    traits: d.traits, derivation: d.derivation,
+    hist: { age: hist.age, plagues: hist.plagues, keystones: hist.keystones,
+            wars: hist.warsWon + hist.warsLost, complianceMean: hist.complianceMean,
+            crim: Math.round(hist.crim), phenomena: hist.phenomena },
+    shadow: false, knownShadow: false, exposedShadow: false,
+    goodKey: (opts && opts.goodKey) || null, shipName: (opts && opts.shipName) || null,
+    bornRev: homePlanetId ? currentRev(homePlanetId) : 0,
+    bornSettle: civ ? (civ.settleCount || 0) : 0,
+    dead: false, deadCause: null };
+  if (DIPLO_PEOPLE_KINDS.includes(kind)) {
+    const chance = DIPLO_RULES.shadowChance + (hist.crim >= 45 ? DIPLO_RULES.shadowCrimBonus : 0);
+    asset.shadow = drakeSeededRng("diplo-shadow:" + id)() < chance;
+  }
+  diploStore.assets.push(asset);
+  persistDiplo();
+  return asset;
+}
+/* A landed seat is re-derived from the world it lands on:
+   the stats, the traits, and the printed derivation all
+   become the new world's. The person is the same person;
+   what the seat IS is the world's. */
+function rederiveAsset(asset, planetId, civ) {
+  const hist = worldHistoryFor(planetId, civ || null);
+  const d = deriveAssetStats(asset.kind, hist, asset.id + ":" + asset.kind + ":" + planetId);
+  asset.homePlanetId = planetId;
+  asset.stats = { authority: d.authority, wisdom: d.wisdom, command: d.command };
+  if (asset.stats.power !== undefined) delete asset.stats.power;
+  asset.traits = d.traits;
+  asset.derivation = d.derivation;
+  asset.hist = { age: hist.age, plagues: hist.plagues, keystones: hist.keystones,
+    wars: hist.warsWon + hist.warsLost, complianceMean: hist.complianceMean,
+    crim: Math.round(hist.crim), phenomena: hist.phenomena };
+}
+
+/* ----- Raising the seat -----
+   A real founding raises the seat (foundCivilization calls
+   this), and the card's door raises it for a people who
+   predate the registry. What is raised follows the banner's
+   nature: Govern raises people, Guide raises institutions,
+   and every banner raises its General. An unchosen people
+   raises the Govern set; if it later chooses Guide, the
+   settlement's coherence step re-founds the seat. */
+function seatKindsFor(civ) { return civ && civ.order === "guide" ? ["charter", "assembly"] : ["leader", "cabinet"]; }
+function ensureDiploAssets(civ) {
+  if (!civ || civ.extinct) return [];
+  ensureDiplo();
+  const mine = diploAssetsOf(civ);
+  const kinds = seatKindsFor(civ);
+  const cap = diploCapitalOf(civ);
+  if (!mine.some(a => a.kind === kinds[0])) {
+    raiseDiploAsset("civ", civ.id, kinds[0], cap, civ);
+    if (!mine.some(a => a.kind === kinds[1])) raiseDiploAsset("civ", civ.id, kinds[1], cap, civ);
+  }
+  if (!mine.some(a => a.kind === "general")) raiseDiploAsset("civ", civ.id, "general", cap, civ);
+  persistDiplo();
+  return diploAssetsOf(civ);
+}
+function seatAssetOf(civ) {
+  const kind = seatKindsFor(civ)[0];
+  return diploAssetsOf(civ).find(a => a.kind === kind) || null;
+}
+/* The seat STANDS when its primary asset is present on the
+   capital world: not dead, not in transit, not sitting in a
+   summit on a foreign world. Every seat term in the game
+   reads this one predicate. */
+function seatStanding(civ) {
+  const seat = seatAssetOf(civ);
+  if (!seat) return null;
+  return seat.location === diploCapitalOf(civ) ? seat : null;
+}
+/* The capital term on compliance (read by the settlement):
+   the named seat amount while the seat stands, inverted
+   for a decadent seat once the people's compliance passes
+   the decadence line, discounted while a resolution's
+   network shock stands. Exactly 0 while no seat stands. */
+function diploSeatComplianceTerm(civ) {
+  if (!civ || civ.extinct) return 0;
+  const seat = seatStanding(civ);
+  if (!seat) return 0;
+  if (civDiploState(civ).crisis) return 0;
+  let term = DIPLO_RULES.seatCompliance;
+  if (seat.traits.includes("decadent") && (civ.compliance || 0) > DIPLO_RULES.decadentLine) term = -term;
+  return Math.round(term * diploNetworkFactor(civ));
+}
+/* The capital term on production (read by the settlement):
+   the named share while the seat stands, exactly 0 while
+   none does. */
+function diploSeatProductionFactor(civ) {
+  if (!civ || civ.extinct) return 0;
+  if (!seatStanding(civ)) return 0;
+  return DIPLO_RULES.seatProduction * diploNetworkFactor(civ);
+}
+
+/* ----- Convoys: the seat made physical -----
+   A convoy is a settlement-stepped record, the transit
+   pattern the interstellar crossings established: it flies
+   in revolutions, its riders' locations read "transit", and
+   both worlds it touches stand exposed while it flies. The
+   hulls themselves are the Factory's Capital Transport
+   family; the convoy record is the flight, the way the
+   crossings are records. */
+function convoyRevs(fromId, toId) {
+  const a = findWorld(fromId), b = findWorld(toId);
+  if (a && b && a.orbit && b.orbit && typeof a.orbit.a === "number" && typeof b.orbit.a === "number")
+    return Math.max(1, Math.round(Math.abs(a.orbit.a - b.orbit.a) / DIPLO_RULES.transitPerRadius));
+  return 2;
+}
+function launchConvoy(civ, kind, fromId, toId, assetIds, extra) {
+  ensureDiplo();
+  const convoy = Object.assign({ id: "convoy" + (++diploStore.seq), civId: civ.id, kind,
+    fromId, toId, assetIds: assetIds.slice(), revsLeft: convoyRevs(fromId, toId),
+    startedSettle: civ.settleCount || 0 }, extra || {});
+  for (const id of convoy.assetIds) {
+    const a = diploAssetById(id);
+    if (a) { a.location = "transit"; a.transitId = convoy.id; }
+  }
+  diploStore.convoys.push(convoy);
+  persistDiplo();
+  return convoy;
+}
+function seatConvoyOf(civ) {
+  ensureDiplo();
+  return diploStore.convoys.find(c => c.civId === civ.id && c.kind === "capital") || null;
+}
+function seatInTransit(civ) { return seatConvoyOf(civ); }
+/* Exposure, read by war targeting: a world a traveling seat
+   has just left, or is bound for, stands open. */
+function exposureAt(planetId) {
+  ensureDiplo();
+  for (const cv of diploStore.convoys) {
+    if (cv.kind !== "capital") continue;
+    if (cv.fromId === planetId || cv.toId === planetId) {
+      const civ = civs.find(c => c.id === cv.civId);
+      if (civ) return { civ, convoy: cv };
+    }
+  }
+  return null;
+}
+/* Moving the capital: the seat's riders take ship together.
+   During the flight the seat stands nowhere, so the capital
+   term lapses on BOTH worlds; on arrival the seat lands and
+   is re-derived from the destination's history. */
+function moveCapital(civ, destId) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner to move a seat for." };
+  if (!holdsWorld(civ, destId)) return { ok: false, reason: civ.name + " does not hold " + worldName(destId) + "." };
+  const from = diploCapitalOf(civ);
+  if (destId === from) return { ok: false, reason: "The seat already stands on " + worldName(destId) + "." };
+  if (seatConvoyOf(civ)) return { ok: false, reason: "The seat of " + civ.name + " is already on the move." };
+  const kinds = seatKindsFor(civ);
+  const riders = diploAssetsOf(civ).filter(a => kinds.includes(a.kind) && a.location === from);
+  if (!riders.length) return { ok: false, reason: "No seat stands on " + worldName(from) + " to move: raise the seat first." };
+  const convoy = launchConvoy(civ, "capital", from, destId, riders.map(a => a.id));
+  drakeEvent("The seat of " + civ.name + " takes ship: " + riders.map(a => a.name).join(" and ") +
+    " ride Capital Transports from " + worldName(from) + " to " + worldName(destId) +
+    ", and both worlds stand exposed while the seat is between them.", true);
+  soundEvent("diplo:capital");
+  persistCivs();
+  return { ok: true, convoy };
+}
+function arriveConvoy(civ, convoy) {
+  diploStore.convoys = diploStore.convoys.filter(c => c.id !== convoy.id);
+  let dest = convoy.toId;
+  // A capital convoy whose destination fell on the road
+  // lands at the seat's standing capital instead. A summit
+  // convoy's destination is a foreign world by design: it
+  // lands where it was sent.
+  if (convoy.kind === "capital" && !holdsWorld(civ, dest)) dest = diploCapitalOf(civ);
+  const riders = convoy.assetIds.map(diploAssetById).filter(a => a && !a.dead);
+  for (const a of riders) { a.location = dest; a.transitId = null; }
+  if (convoy.kind === "capital") {
+    civDiploState(civ).capitalId = dest;
+    for (const a of riders) rederiveAsset(a, dest, civ);
+    life.capitalsMoved++;
+    drakeEvent("The seat of " + civ.name + " lands on " + worldName(dest) +
+      ": the capital term stands there now, read from that world's own history, green or seasoned as that history is.", true);
+    soundEvent("diplo:capital");
+  } else if (convoy.kind === "summit") {
+    diploStore.summits.push({ id: "summit" + (++diploStore.seq), hostCivId: convoy.hostCivId,
+      guestCivId: civ.id, kind: convoy.summitKind, hostPlanetId: dest,
+      assetIds: riders.map(a => a.id), standsLeft: DIPLO_RULES.summitStandRevs,
+      stoodSettle: civ.settleCount || 0 });
+    life.summitsHeld++;
+    drakeEvent("A summit stands on " + worldName(dest) + ": " + riders.map(a => a.name).join(", ") +
+      " of " + civ.name + " sit in parley, and proposals between the two banners carry the summit's weight while it stands.", true);
+    soundEvent("diplo:summit");
+  } else if (convoy.kind === "return") {
+    drakeEvent("The seat of " + civ.name + " comes home to " + worldName(dest) + ", and the capital term stands at full strength again.", false);
+  }
+  persistDiplo();
+}
+function stepDiploConvoys(civ) {
+  for (const cv of diploStore.convoys.filter(c => c.civId === civ.id)) {
+    cv.revsLeft--;
+    if (cv.revsLeft <= 0) arriveConvoy(civ, cv);
+  }
+}
+
+/* ----- Summits -----
+   A summit is called between banners who have met: the
+   guest's seat rides to the host's capital, and while the
+   summit stands, treaty proposals between the pair evaluate
+   with the summit term. Many seats can be on the road at
+   once; the convoy book holds them all. */
+function summitBetween(aId, bId, kind) {
+  ensureDiplo();
+  return diploStore.summits.find(s =>
+    ((s.hostCivId === aId && s.guestCivId === bId) || (s.hostCivId === bId && s.guestCivId === aId)) &&
+    (!kind || s.kind === kind)) || null;
+}
+function summitTreatyBonus(proposer, other, kind) {
+  if (!proposer || !other || proposer === other) return 0;
+  return summitBetween(proposer.id, other.id, kind) ? DIPLO_RULES.summitBonus : 0;
+}
+function callSummit(hostCiv, guestCiv, kind) {
+  if (!hostCiv || hostCiv.extinct) return { ok: false, reason: "No living host banner." };
+  if (!guestCiv || guestCiv.extinct || guestCiv === hostCiv) return { ok: false, reason: "No other living banner to send a seat." };
+  if (!TREATY_KINDS[kind]) return { ok: false, reason: "No such parley: a summit is called over a treaty's business." };
+  const linked = (hostCiv.foreign || []).some(x => x.civId === guestCiv.id) ||
+                 (guestCiv.foreign || []).some(x => x.civId === hostCiv.id);
+  if (!linked) return { ok: false, reason: "No contact stands between " + hostCiv.name + " and " + guestCiv.name + ": summits are called between banners who have met." };
+  if (summitBetween(hostCiv.id, guestCiv.id)) return { ok: false, reason: "A summit already stands between these banners." };
+  const seat = seatAssetOf(guestCiv);
+  if (!seat) return { ok: false, reason: guestCiv.name + " has no seat to send: raise its seat first." };
+  if (seat.location !== diploCapitalOf(guestCiv))
+    return { ok: false, reason: "The seat of " + guestCiv.name + " is already away from its capital." };
+  const convoy = launchConvoy(guestCiv, "summit", diploCapitalOf(guestCiv), diploCapitalOf(hostCiv),
+    [seat.id], { hostCivId: hostCiv.id, summitKind: kind });
+  drakeEvent(hostCiv.name + " calls a summit on " + worldName(diploCapitalOf(hostCiv)) + ": the seat of " +
+    guestCiv.name + " takes ship, and the road it flies is flown under parley colors.", true);
+  soundEvent("diplo:summit");
+  return { ok: true, convoy };
+}
+function stepDiploSummits(civ) {
+  for (const s of diploStore.summits.filter(x => x.hostCivId === civ.id)) {
+    s.standsLeft--;
+    if (s.standsLeft > 0) continue;
+    diploStore.summits = diploStore.summits.filter(x => x.id !== s.id);
+    const guest = civs.find(c => c.id === s.guestCivId);
+    if (guest && !guest.extinct) {
+      const riders = s.assetIds.map(diploAssetById).filter(a => a && !a.dead && a.location === s.hostPlanetId);
+      if (riders.length) launchConvoy(guest, "return", s.hostPlanetId, diploCapitalOf(guest), riders.map(a => a.id));
+    }
+    drakeEvent("The summit on " + worldName(s.hostPlanetId) + " closes: the visiting seat takes ship for home.", false);
+    persistDiplo();
+  }
+}
+
+/* ----- Strikes and memory -----
+   A seat under way flies under parley colors. Striking it,
+   or striking the world a summit sits on, is remembered by
+   the wronged banner and by every witness who has met the
+   striker, in the diplomacy memory's own summitStruck
+   field, which memoryTerms reads at the named rates. */
+function rememberSummitStrike(attacker, victim, line) {
+  if (!attacker || !victim || typeof recordMemory !== "function") return;
+  recordMemory(victim, attacker, "summitStruck", line);
+  for (const w of civs) {
+    if (!w || w.extinct || w === attacker || w === victim) continue;
+    const met = (w.foreign || []).some(x => x.civId === attacker.id) ||
+                (attacker.foreign || []).some(x => x.civId === w.id);
+    if (met) recordMemory(w, attacker, "summitStruck", "Witnessed: " + line);
+  }
+}
+function strikeConvoy(attacker, convoyId) {
+  ensureDiplo();
+  const convoy = diploStore.convoys.find(c => c.id === convoyId);
+  if (!attacker || attacker.extinct) return { ok: false, reason: "No living banner to strike with." };
+  if (!convoy) return { ok: false, reason: "No such convoy flies." };
+  const holder = civs.find(c => c.id === convoy.civId);
+  if (!holder || holder === attacker) return { ok: false, reason: "A banner does not strike its own seat." };
+  rememberSummitStrike(attacker, holder, attacker.name + " struck at the traveling seat of " + holder.name + ".");
+  const general = diploAssetsOf(holder).find(a => a.kind === "general");
+  const escort = securityPop(holder) * 0.6 + (general ? effStat(general, "command", holder) * 10 : 0);
+  const force = securityPop(attacker) * (0.7 + (attacker.fortitude || 0) / 100);
+  const roll = drakeSeededRng("diplo-strike:" + convoy.id + ":" + attacker.id)();
+  const destroyed = force * (0.8 + roll * 0.4) > Math.max(1, escort);
+  life.summitStrikes++;
+  if (destroyed) {
+    const riders = convoy.assetIds.map(diploAssetById).filter(a => a && !a.dead);
+    diploStore.convoys = diploStore.convoys.filter(c => c.id !== convoy.id);
+    for (const a of riders) loseDiploAsset(holder, a, "the convoy was struck in the dark between worlds");
+    drakeEvent("The convoy of " + holder.name + " is struck by " + attacker.name + " in the dark between worlds: " +
+      riders.map(a => a.name).join(", ") + " lost with it. Every banner that witnessed the parley remembers.", true);
+  } else {
+    drakeEvent("The convoy of " + holder.name + " beats off a strike by " + attacker.name +
+      " and flies on. The attempt is remembered all the same.", true);
+  }
+  soundEvent("diplo:strike");
+  persistDiplo(); persistCivs();
+  return { ok: true, destroyed };
+}
+/* The conquest hook: a strike on a summit's host world,
+   called by resolveConquest for every attempt, win or lose. */
+function diploOnSummitStruck(attacker, targetId) {
+  ensureDiplo();
+  const s = diploStore.summits.find(x => x.hostPlanetId === targetId);
+  if (!s || !attacker) return;
+  if (attacker.id === s.hostCivId || attacker.id === s.guestCivId) return;
+  const host = civs.find(c => c.id === s.hostCivId);
+  const guest = civs.find(c => c.id === s.guestCivId);
+  const line = attacker.name + " struck " + worldName(targetId) + " while a summit stood there.";
+  if (host) rememberSummitStrike(attacker, host, line);
+  if (guest && guest !== host && typeof recordMemory === "function") recordMemory(guest, attacker, "summitStruck", line);
+  life.summitStrikes++;
+  drakeEvent("A summit world is struck: " + line + " The seats of two banners sat in parley there, and the galaxy remembers.", true);
+  soundEvent("diplo:strike");
+}
+
+/* ----- Loss and crisis -----
+   A Governed people that loses its Leader enters a
+   succession crisis; a Guided people that loses its Charter
+   enters a legitimacy crisis. Each runs a named number of
+   settlements at named terms, then a successor is seated,
+   derived fresh from the capital's history at that hour.
+   Losing the capital itself compounds a standing crisis. */
+function startCrisis(civ, kind, compounded) {
+  const d = civDiploState(civ);
+  if (d.crisis && d.crisis.kind === kind) { d.crisis.compounded = true; return d.crisis; }
+  d.crisis = { kind, revsLeft: kind === "succession" ? DIPLO_RULES.successionRevs : DIPLO_RULES.legitimacyRevs,
+    compounded: !!compounded, startedSettle: civ.settleCount || 0 };
+  drakeEvent(civ.name + (kind === "succession"
+    ? " falls into a succession crisis: the seat stands empty, and every council speaks at once."
+    : " falls into a legitimacy crisis: the Charter is gone, and every law it underwrote is questioned."), true);
+  soundEvent("diplo:crisis");
+  return d.crisis;
+}
+function loseDiploAsset(civ, asset, cause) {
+  if (!asset || asset.dead) return;
+  ensureDiplo();
+  asset.dead = true;
+  asset.deadCause = cause || "lost";
+  asset.location = null;
+  if (asset.transitId) {
+    const cv = diploStore.convoys.find(c => c.id === asset.transitId);
+    if (cv) {
+      cv.assetIds = cv.assetIds.filter(id => id !== asset.id);
+      if (!cv.assetIds.length) diploStore.convoys = diploStore.convoys.filter(c => c.id !== cv.id);
+    }
+    asset.transitId = null;
+  }
+  life.diploAssetsLost++;
+  if (civ) {
+    drakeEvent(asset.name + ", " + (DIPLO_KIND_LABEL[asset.kind] || asset.kind) + " of " + civ.name +
+      ", is lost: " + asset.deadCause + ".", true);
+    if (asset.kind === "leader") startCrisis(civ, "succession", false);
+    else if (asset.kind === "charter") startCrisis(civ, "legitimacy", false);
+  }
+  persistDiplo();
+}
+function stepDiploCrisis(civ) {
+  const d = civDiploState(civ);
+  const cr = d.crisis;
+  if (!cr) return;
+  const mult = cr.compounded ? DIPLO_RULES.crisisCompound : 1;
+  civ.compliance = drakeClamp100((civ.compliance || 0) + DIPLO_RULES.crisisCompliance * mult);
+  civ.fortitude = drakeClamp100((civ.fortitude || 0) + DIPLO_RULES.crisisFortitude * mult);
+  cr.revsLeft--;
+  if (cr.revsLeft > 0) return;
+  d.crisis = null;
+  const primary = cr.kind === "succession" ? "leader" : "charter";
+  const secondary = cr.kind === "succession" ? "cabinet" : "assembly";
+  const successor = raiseDiploAsset("civ", civ.id, primary, diploCapitalOf(civ), civ);
+  if (!diploAssetsOf(civ).some(a => a.kind === secondary))
+    raiseDiploAsset("civ", civ.id, secondary, diploCapitalOf(civ), civ);
+  life.crisesWeathered++;
+  drakeEvent("The " + (cr.kind === "succession" ? "succession" : "legitimacy") + " crisis of " + civ.name +
+    " ends: " + successor.name + " takes the seat, derived from the capital's own history as it stands now.", true);
+  soundEvent("diplo:summit");
+}
+/* The conquest hook, called from the win branch after the
+   banners have moved: the assets standing on the fallen
+   world are lost with it, visiting seats flee home, roles
+   die with their world, and a capital's fall compounds any
+   crisis the losses opened. */
+function diploOnWorldFalls(defender, targetId, attacker) {
+  if (!defender) return;
+  ensureDiplo();
+  const d = civDiploState(defender);
+  const wasCapital = diploCapitalOf(defender) === targetId;
+  for (const a of diploAssetsOf(defender).filter(x => x.location === targetId))
+    loseDiploAsset(defender, a, "the world fell");
+  for (const a of diploStore.assets.filter(x => !x.dead && x.location === targetId && x.holderKind === "civ" && x.holderId !== defender.id)) {
+    const holder = civs.find(c => c.id === a.holderId);
+    a.location = holder ? diploCapitalOf(holder) : a.homePlanetId;
+    drakeEvent(a.name + " flees the fall of " + worldName(targetId) + " and reaches home under guard.", false);
+  }
+  diploStore.summits = diploStore.summits.filter(s => s.hostPlanetId !== targetId);
+  if (d.roles[targetId]) delete d.roles[targetId];
+  if (wasCapital) {
+    if (d.crisis) d.crisis.compounded = true;
+    if (!defender.extinct) d.capitalId = defender.homePlanetId !== targetId ? defender.homePlanetId : null;
+  }
+  persistDiplo();
+}
+
+/* ----- The fear term -----
+   A cruel seat holds its people by fear: while the guard
+   stands thick, compliance gains the fear bonus each
+   settlement; the first settlement the guard thins below
+   the named line, the fear snaps, once, at the named cost,
+   until the guard thickens again and the fear re-forms. */
+function stepDiploFear(civ) {
+  const d = civDiploState(civ);
+  const seat = seatStanding(civ);
+  if (!seat || !seat.traits.includes("cruel")) return;
+  if ((civ.securityPct || 0) >= DIPLO_RULES.fearSecurityLine) {
+    civ.compliance = drakeClamp100((civ.compliance || 0) + DIPLO_RULES.fearBonus);
+    d.fearSnapped = false;
+  } else if (!d.fearSnapped) {
+    civ.compliance = drakeClamp100((civ.compliance || 0) + DIPLO_RULES.fearSnap);
+    d.fearSnapped = true;
+    drakeEvent("The fear that held " + civ.name + " snaps: the guard thins, and the streets remember they are many.", true);
+    soundEvent("diplo:crisis");
+  }
+}
+
+/* ----- The hidden tag: leaks, audits, and the four choices -----
+   The tag itself is a boolean on the record (asset.shadow)
+   that no rendering path reads. What the world sees is only
+   its symptoms: small named leaks out of the stored energy
+   and the people's compliance, written into the civ's own
+   quiet ledger total, growing with the asset's tenure. */
+function stepDiploLeaks(civ) {
+  const d = civDiploState(civ);
+  for (const a of diploAssetsOf(civ)) {
+    if (!a.shadow || a.exposedShadow) continue;
+    const tenure = Math.max(0, (civ.settleCount || 0) - (a.bornSettle || 0));
+    const watched = a.knownShadow ? 0.5 : 1;
+    const leak = DIPLO_RULES.leakEnergyBase * (1 + tenure * DIPLO_RULES.leakGrowthPerTenure) * watched;
+    civ.energyStored = Math.max(0, (civ.energyStored || 0) - leak);
+    civ.compliance = drakeClamp100((civ.compliance || 0) - DIPLO_RULES.leakCompliance * watched);
+    d.leakTotal += leak;
+    life.fundsLeaked += leak;
+  }
+}
+/* An audit is funded from the security budget: stored
+   energy, spent once, evidence accruing per revolution
+   while it runs. The Governor funds one unasked when the
+   quiet ledger has leaked past the named total and the
+   budget can bear it. */
+function fundAudit(civ) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner to audit." };
+  const d = civDiploState(civ);
+  if (d.audit && !d.audit.proven) return { ok: false, reason: "An audit of " + civ.name + " already runs." };
+  if ((civ.energyStored || 0) < DIPLO_RULES.auditCost)
+    return { ok: false, reason: civ.name + " has not " + DIPLO_RULES.auditCost + " in stored energy to fund an audit from its security budget." };
+  civ.energyStored -= DIPLO_RULES.auditCost;
+  d.audit = { evidence: 0, revs: 0, proven: false, provenAssetId: null };
+  life.auditsRun++;
+  drakeEvent(civ.name + " funds an audit of its own house: the quiet ledger will be read, line by line.", false);
+  soundEvent("diplo:audit");
+  persistCivs();
+  return { ok: true };
+}
+function stepDiploAudit(civ) {
+  const d = civDiploState(civ);
+  if (!d.audit && d.leakTotal >= DIPLO_RULES.governorAuditLeak &&
+      (civ.energyStored || 0) >= DIPLO_RULES.auditCost * 2) fundAudit(civ);
+  const au = d.audit;
+  if (!au || au.proven) return;
+  au.revs++;
+  const suspects = diploAssetsOf(civ).filter(a => a.shadow);
+  if (suspects.length) {
+    au.evidence += DIPLO_RULES.auditEvidencePerRev * suspects.length;
+    if (au.evidence >= DIPLO_RULES.proofThreshold) {
+      au.proven = true;
+      au.provenAssetId = suspects[0].id;
+      life.corruptionProven++;
+      drakeEvent("The audit of " + civ.name + " has its proof: the irregularities have a name now, and the choice of what to do about it belongs to the banner.", true);
+      soundEvent("diplo:audit");
+    }
+  } else if (au.revs >= DIPLO_RULES.auditCleanRevs) {
+    d.audit = null;
+    drakeEvent("The audit of " + civ.name + " closes clean: the quiet ledger was only quiet.", false);
+  }
+}
+/* The four choices, each with its named blast radius. Purge
+   and arrest remove the asset (a primary so removed is
+   succeeded at once by the house's own act, so the named
+   blast is the whole cost); expose leaves the asset standing
+   in the sunlight, its leaks ended; leave keeps it knowingly,
+   as a lever, its leaks halved by the watching, recorded in
+   the civ's lever book. Every removal shakes the asset's
+   network for the named number of settlements. */
+function resolveCorruption(civ, choice) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner." };
+  const d = civDiploState(civ);
+  const au = d.audit;
+  if (!au || !au.proven) return { ok: false, reason: "No proven case stands open." };
+  const asset = diploAssetById(au.provenAssetId);
+  if (!asset || asset.dead) { d.audit = null; return { ok: false, reason: "The named asset is already gone." }; }
+  if (choice === "leave") {
+    asset.knownShadow = true;
+    if (!d.levers.includes(asset.id)) d.levers.push(asset.id);
+    drakeEvent(civ.name + " knows, and chooses to keep " + asset.name +
+      " in place: a lever, held quietly, its leaks halved by the watching.", true);
+  } else {
+    const B = DIPLO_RULES.blast[choice];
+    if (!B) return { ok: false, reason: "No such resolution." };
+    civ.compliance = drakeClamp100((civ.compliance || 0) + B.compliance);
+    civ.fortitude = drakeClamp100((civ.fortitude || 0) + B.fortitude);
+    d.networkUntil = (civ.settleCount || 0) + DIPLO_RULES.networkRevs;
+    d.networkFrac = B.network;
+    if (choice === "expose") {
+      asset.exposedShadow = true;
+      asset.knownShadow = true;
+      drakeEvent(asset.name + " is exposed before all of " + civ.name +
+        ": the sunlight ends the quiet leaks, and the house steadies on the truth.", true);
+    } else {
+      const wasPrimary = asset.kind === "leader" || asset.kind === "charter";
+      asset.dead = true;
+      asset.deadCause = choice === "purge" ? "purged by its own house" : "arrested by its own house";
+      asset.location = null;
+      life.diploAssetsLost++;
+      drakeEvent(asset.name + (choice === "purge" ? " is purged" : " is arrested") + " by the house of " + civ.name +
+        ": the blast runs through compliance, fortitude, and the whole network of the seat.", true);
+      if (wasPrimary) raiseDiploAsset("civ", civ.id, asset.kind, diploCapitalOf(civ), civ);
+    }
+  }
+  d.audit = null;
+  soundEvent("diplo:audit");
+  persistDiplo(); persistCivs();
+  return { ok: true };
+}
+
+/* ----- War assets -----
+   The General's derived command, his Colonels, and his Aces
+   combine into one named fleet factor; a standing stockpile
+   multiplies it. Read by conquestStrengths through
+   diploWarFactor, which is exactly 1 while no war assets
+   stand for the banner. */
+function diploFleetFactor(civ) {
+  if (!civ) return 1;
+  const mine = diploAssetsOf(civ);
+  if (!mine.length) return 1;
+  let f = 1;
+  const general = mine.find(a => a.kind === "general");
+  if (general && general.location !== "transit")
+    f *= Math.max(DIPLO_RULES.generalFloor, Math.min(DIPLO_RULES.generalCap,
+      1 + (effStat(general, "command", civ) - 8) * DIPLO_RULES.generalPerCommand));
+  const colonels = mine.filter(a => a.kind === "colonel").length;
+  if (colonels) f *= 1 + Math.min(0.05, colonels * DIPLO_RULES.colonelFactor);
+  const aces = mine.filter(a => a.kind === "ace").length;
+  if (aces) f *= 1 + Math.min(0.10, aces * DIPLO_RULES.aceFactor);
+  return f;
+}
+function stockpileFactor(civ) {
+  if (!civ) return 1;
+  const sp = diploAssetsOf(civ).find(a => a.kind === "stockpile");
+  if (!sp || !holdsWorld(civ, sp.location)) return 1;
+  return DIPLO_RULES.stockpileFactor;
+}
+function diploWarFactor(civ) {
+  if (!civ) return 1;
+  return diploFleetFactor(civ) * stockpileFactor(civ);
+}
+
+/* ----- Key planets: roles and the stockpile -----
+   Capital is a designation the seat itself carries; the
+   other three roles are designated per world, one role per
+   world and one world per role. The shipyard mends wear,
+   the breadbasket feeds growth, and the arsenal holds the
+   physical stockpile: a banked master weapon or the nuclear
+   fire, in one place, losable in one stroke. */
+function designateRole(civ, planetId, role) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner." };
+  if (!holdsWorld(civ, planetId)) return { ok: false, reason: civ.name + " does not hold " + worldName(planetId) + "." };
+  if (role && !DIPLO_ROLES[role]) return { ok: false, reason: "No such role." };
+  const d = civDiploState(civ);
+  for (const pid of Object.keys(d.roles)) if (d.roles[pid] === role && pid !== planetId) delete d.roles[pid];
+  const prev = d.roles[planetId];
+  if (role) d.roles[planetId] = role; else delete d.roles[planetId];
+  if (prev === "arsenal" && role !== "arsenal") retireStockpile(civ, "the arsenal was redesignated");
+  if (role === "arsenal") raiseStockpile(civ, planetId);
+  persistCivs(); persistDiplo();
+  return { ok: true };
+}
+function raiseStockpile(civ, planetId) {
+  const score = typeof bestWeaponScore === "function" ? bestWeaponScore(civ.tech) : 0;
+  const nuclear = typeof hasKeystone === "function" && hasKeystone(civ, "nuclear");
+  const existing = diploAssetsOf(civ).find(a => a.kind === "stockpile");
+  if (existing) {
+    existing.location = planetId;
+    existing.homePlanetId = planetId;
+    existing.stats.power = score;
+    existing.stats.nuclear = nuclear ? 1 : 0;
+    return existing;
+  }
+  if (score <= 0 && !nuclear) return null;
+  const a = raiseDiploAsset("civ", civ.id, "stockpile", planetId, civ, { name: "The Arsenal Stockpile" });
+  a.stats.power = score;
+  a.stats.nuclear = nuclear ? 1 : 0;
+  drakeEvent("The stockpile of " + civ.name + " is laid down on " + worldName(planetId) +
+    ": the master weapon and the fire it commands sit in one place, and can be lost in one place.", false);
+  return a;
+}
+function retireStockpile(civ, cause) {
+  const sp = diploAssetsOf(civ).find(a => a.kind === "stockpile");
+  if (sp) { sp.dead = true; sp.deadCause = cause; sp.location = null; life.diploAssetsLost++; persistDiplo(); }
+}
+function stepDiploRoles(civ) {
+  const d = civDiploState(civ);
+  for (const pid of Object.keys(d.roles)) {
+    if (!holdsWorld(civ, pid)) {
+      if (d.roles[pid] === "arsenal") retireStockpile(civ, "the arsenal world was lost");
+      delete d.roles[pid];
+      continue;
+    }
+    if (d.roles[pid] === "breadbasket")
+      civ.pop = Math.round((civ.pop || 0) * (1 + DIPLO_RULES.breadbasketGrowth));
+    if (d.roles[pid] === "shipyard") {
+      if (civ.designs && civ.designs.classes)
+        for (const k of Object.keys(civ.designs.classes)) {
+          const cd = civ.designs.classes[k];
+          if (cd && cd.wear) cd.wear = Math.max(0, cd.wear - DIPLO_RULES.shipyardMend);
+        }
+      if (civ.factory && Array.isArray(civ.factory.designs))
+        for (const fd of civ.factory.designs) if (fd && fd.wear) fd.wear = Math.max(0, fd.wear - DIPLO_RULES.shipyardMend);
+    }
+  }
+}
+
+/* ----- War targeting -----
+   The Governor's aim, weighed in the open: a capital world
+   by the capital weight, a role world by the role weight,
+   each high-value asset standing there by the asset weight,
+   an exposed seat's worlds by the exposure weight, less the
+   attacker's remembered reluctance toward the owner at the
+   named rate. Equal scores keep the shipped pick. */
+function diploTargetScore(attacker, planetId) {
+  const owner = civForPlanet(planetId);
+  if (!owner || !attacker || owner === attacker) return 0;
+  let score = 0;
+  if (planetId === diploCapitalOf(owner)) score += DIPLO_RULES.capitalWeight;
+  if (civDiploState(owner).roles[planetId]) score += DIPLO_RULES.roleWeight;
+  const here = diploAssetsAt(planetId).filter(a => a.holderKind === "civ" && a.holderId === owner.id);
+  score += Math.min(30, here.length * DIPLO_RULES.assetWeight);
+  const ex = exposureAt(planetId);
+  if (ex && ex.civ.id === owner.id) score += DIPLO_RULES.exposureWeight;
+  if (typeof memoryTerms === "function") score -= memoryTerms(attacker, owner).reluctance * 40;
+  return score;
+}
+function diploChooseTarget(civ, candidateIds) {
+  let best = null, bestScore = 0;
+  for (const pid of candidateIds || []) {
+    const s = diploTargetScore(civ, pid);
+    if (s > bestScore) { bestScore = s; best = pid; }
+  }
+  return best;
+}
+function diploRetarget(civ, shippedTarget) {
+  if (!civ || !diploAssetsOf(civ).length) return null;
+  const candidates = [];
+  for (const o of civs) {
+    if (!o || o.extinct || o.id === civ.id) continue;
+    candidates.push(o.homePlanetId);
+    for (const col of (o.colonies || [])) candidates.push(col.planetId);
+  }
+  if (!candidates.length) return null;
+  let best = shippedTarget, bestScore = diploTargetScore(civ, shippedTarget);
+  for (const pid of candidates) {
+    const s = diploTargetScore(civ, pid);
+    if (s > bestScore) { bestScore = s; best = pid; }
+  }
+  return bestScore > 0 && best !== shippedTarget ? best : null;
+}
+
+/* ----- Strategic dependencies -----
+   An import that has run the named streak of settlements,
+   at or above the named share of the banner's goods
+   income, with no second source, is designated a strategic
+   dependency: an asset in this registry, named on the card.
+   When its supply stops, for any reason the world can
+   produce, the banner is destabilized by the named terms
+   and its Governor re-strategizes in the open: the research
+   focus turns toward the lost good's own domain, and the
+   turn is recorded on the civ's book. */
+function stepDiploDependency(civ) {
+  const d = civDiploState(civ);
+  const active = typeof activeImports === "function" ? activeImports(civ) : [];
+  const activeKeys = new Set(active.map(i => i.key));
+  for (const imp of active) d.importStreak[imp.key] = (d.importStreak[imp.key] || 0) + 1;
+  for (const key of Object.keys(d.importStreak)) if (!activeKeys.has(key)) delete d.importStreak[key];
+  for (const key of Object.keys(d.dependencies)) {
+    if (activeKeys.has(key)) continue;
+    const asset = diploAssetById(d.dependencies[key]);
+    const good = typeof goodByKey === "function" ? goodByKey(key) : null;
+    if (asset && !asset.dead) { asset.dead = true; asset.deadCause = "the supply was cut"; asset.location = null; life.diploAssetsLost++; }
+    delete d.dependencies[key];
+    civ.compliance = drakeClamp100((civ.compliance || 0) + DIPLO_RULES.dependencyShock);
+    civ.tension = Math.min(100, (civ.tension || 0) + DIPLO_RULES.dependencyTension);
+    let cls = good ? findingViewClass(good.kind, good.id) : null;
+    if (!cls) cls = "planetary";
+    if (typeof setResearchFocus === "function") setResearchFocus(civ, cls);
+    d.lastRestrategize = { goodKey: key, goodName: good ? good.name : key,
+      action: "research focus turns to " + focusLabel(cls), settle: civ.settleCount || 0 };
+    life.dependenciesCut++;
+    drakeEvent("The lifeline of " + civ.name + " is cut: " + (good ? good.name : key) +
+      " no longer arrives, the people feel it within a season, and the Governor re-strategizes in the open: " +
+      d.lastRestrategize.action + ".", true);
+    soundEvent("diplo:dependency");
+  }
+  for (const imp of active) {
+    if ((d.importStreak[imp.key] || 0) < DIPLO_RULES.dependencyStreak) continue;
+    if (d.dependencies[imp.key]) continue;
+    const good = typeof goodByKey === "function" ? goodByKey(imp.key) : null;
+    if (!good) continue;
+    const holders = (typeof goodHolders === "function" ? goodHolders(good) : []).filter(h => h !== civ);
+    if (holders.length > 1) continue;
+    const price = holders.length ? priceGood(holders[0], civ, good)
+      : (typeof goodBaseValue === "function" ? goodBaseValue(good) : 0);
+    const share = price / Math.max(1, (civ.goodsIncome || 0) + price);
+    if (share < DIPLO_RULES.dependencyShare) continue;
+    const asset = raiseDiploAsset("civ", civ.id, "dependency", diploCapitalOf(civ), civ,
+      { name: good.name + " lifeline", goodKey: imp.key });
+    d.dependencies[imp.key] = asset.id;
+    drakeEvent(good.name + " is named a strategic dependency of " + civ.name +
+      ": a lifeline good with no second source, written into the registry where war can read it.", false);
+  }
+}
+
+/* ----- Coherence: the seat follows the people's choices -----
+   A people who choose Govern or Guide after their founding
+   re-found the seat in the new nature. Colonels rise with
+   colonies and retire with them. Aces are minted by
+   recorded victories, one seeded chance per win, on named
+   ships: the banner's own warship design where one stands. */
+function stepDiploCoherence(civ) {
+  const d = civDiploState(civ);
+  const wantPrimary = seatKindsFor(civ)[0];
+  const mine = diploAssetsOf(civ);
+  const havePrimary = mine.some(a => a.kind === wantPrimary);
+  const wrongPrimary = mine.find(a => (a.kind === "leader" || a.kind === "charter") && a.kind !== wantPrimary);
+  if (wrongPrimary && !havePrimary && !d.crisis) {
+    for (const a of diploAssetsOf(civ))
+      if (a.kind === "leader" || a.kind === "cabinet" || a.kind === "charter" || a.kind === "assembly") {
+        a.dead = true; a.deadCause = "the seat was re-founded in a new nature"; a.location = null;
+      }
+    raiseDiploAsset("civ", civ.id, wantPrimary, diploCapitalOf(civ), civ);
+    raiseDiploAsset("civ", civ.id, wantPrimary === "leader" ? "cabinet" : "assembly", diploCapitalOf(civ), civ);
+    drakeEvent("The seat of " + civ.name + " is re-founded in the nature of its choosing: " +
+      (wantPrimary === "leader" ? "a Leader rises where a Charter stood." : "a Charter is drawn where a Leader stood."), false);
+  }
+  for (const col of (civ.colonies || []))
+    if (!diploAssetsOf(civ).some(a => a.kind === "colonel" && a.homePlanetId === col.planetId))
+      raiseDiploAsset("civ", civ.id, "colonel", col.planetId, civ);
+  for (const a of diploAssetsOf(civ))
+    if (a.kind === "colonel" && !holdsWorld(civ, a.homePlanetId)) {
+      a.dead = true; a.deadCause = "the colony fell"; a.location = null; life.diploAssetsLost++;
+    }
+  while ((d.acesProcessed || 0) < (civ.warsWon || 0)) {
+    const idx = d.acesProcessed || 0;
+    d.acesProcessed = idx + 1;
+    if (drakeSeededRng("diplo-ace:" + civ.id + ":" + idx)() < DIPLO_RULES.aceChance) {
+      const wd = civ.designs && civ.designs.classes && civ.designs.classes.warship;
+      const ace = raiseDiploAsset("civ", civ.id, "ace", diploCapitalOf(civ), civ,
+        { shipName: wd && wd.name ? wd.name : "an unnamed hull" });
+      life.acesMinted++;
+      drakeEvent(ace.name + " comes home an ace of " + civ.name + ", flying " + ace.shipName +
+        ": the victory is written on a person now, and persons can be lost.", false);
+    }
+  }
+}
+
+/* ----- Gang and guild assets (the Crisis build's door) -----
+   Pirate and scavenger organizations hold their high-value
+   assets in this same registry, derived from their world's
+   history like any seat: a pirate king where the world's
+   strength has crowned one, a guildmaster where it has not,
+   a scavenger guildmaster for the scavenger ladder. The
+   ladders themselves land with the Crisis build; this door
+   is theirs to climb through. */
+function ensureGangAssets(planet, flavor) {
+  if (!planet) return [];
+  ensureDiplo();
+  const holderId = "world:" + planet.id;
+  const existing = diploStore.assets.filter(a => !a.dead && a.holderKind === "pirate" && a.holderId === holderId);
+  if (existing.length) return existing;
+  const strength = planet.pirate ? (planet.pirate.strength || 0) : 0;
+  const kind = flavor === "scavenger" ? "scavenger-guildmaster"
+    : (strength >= DIPLO_RULES.pirateKingStrength ? "pirate-king" : "guildmaster");
+  const a = raiseDiploAsset("pirate", holderId, kind, planet.id, null);
+  persistDiplo();
+  return [a];
+}
+function ensurePirateAssets(planet) {
+  if (!planet || !planet.pirate) return [];
+  return ensureGangAssets(planet, "pirate");
+}
+
+/* ----- The settlement step -----
+   Called from settleCivRevolution under a typeof guard.
+   The gate is the lazy seat law: a banner with nothing in
+   the registry and nothing on the road returns at once,
+   and its settlement is the shipped settlement, untouched. */
+function stepDiplo(civ) {
+  if (!civ || civ.extinct) return;
+  ensureDiplo();
+  const hasAssets = diploStore.assets.some(a => !a.dead && a.holderKind === "civ" && a.holderId === civ.id);
+  const hasConvoy = diploStore.convoys.some(c => c.civId === civ.id);
+  const d0 = civ.diplo && typeof civ.diplo === "object" ? civ.diplo : null;
+  if (!hasAssets && !hasConvoy && !(d0 && d0.crisis)) return;
+  const d = civDiploState(civ);
+  d.complianceTrail.push(Math.round(civ.compliance || 0));
+  if (d.complianceTrail.length > 12) d.complianceTrail.splice(0, d.complianceTrail.length - 12);
+  stepDiploConvoys(civ);
+  stepDiploSummits(civ);
+  stepDiploCrisis(civ);
+  stepDiploFear(civ);
+  stepDiploLeaks(civ);
+  stepDiploAudit(civ);
+  stepDiploCoherence(civ);
+  stepDiploRoles(civ);
+  stepDiploDependency(civ);
+  persistDiplo();
+}
+
+/* ----- The cards -----
+   The registry on the civ card, and the asset's own card in
+   the 1.42 frame. What renders here is everything about an
+   asset EXCEPT the one thing that is never rendered: the
+   card shows the derivation, the traits, the location, the
+   terms; the quiet ledger shows only its symptom total,
+   with no name attached, until an audit's proof names one. */
+function assetLocationWords(a) {
+  if (!a || a.dead) return "lost";
+  if (a.location === "transit") return "in transit between worlds";
+  ensureDiplo();
+  const s = diploStore.summits.find(x => x.assetIds.includes(a.id));
+  if (s) return "at a summit on " + worldName(s.hostPlanetId);
+  return "on " + worldName(a.location);
+}
+function assetCardHTML(asset) {
+  if (!asset) return "";
+  const holder = asset.holderKind === "civ" ? civs.find(c => c.id === asset.holderId) : null;
+  const holderName = holder ? holder.name : worldName(asset.homePlanetId);
+  const meters = [];
+  if (asset.stats && asset.stats.authority) meters.push(cardMeter("Authority", asset.stats.authority, 0, 20, String(asset.stats.authority)));
+  if (asset.stats && asset.stats.wisdom) meters.push(cardMeter("Wisdom", asset.stats.wisdom, 0, 20, String(asset.stats.wisdom)));
+  if (asset.stats && asset.stats.command) meters.push(cardMeter("Command", asset.stats.command, 0, 20, String(asset.stats.command)));
+  if (asset.stats && asset.stats.power) meters.push(cardMeter("Stockpile power", asset.stats.power, 0, 100, String(asset.stats.power)));
+  const chips = [{ text: assetLocationWords(asset), tier: 1 }];
+  for (const t of (asset.traits || [])) chips.push({ text: t, tier: 2, trait: true });
+  if (asset.shipName) chips.push({ text: "flies " + asset.shipName, tier: 1 });
+  if (asset.goodKey) chips.push({ text: "a lifeline good", tier: 1 });
+  const hst = asset.hist || {};
+  return cardShell({
+    glyph: "&#9670;", title: escHTML(asset.name),
+    kind: (DIPLO_KIND_LABEL[asset.kind] || asset.kind) + " of " + escHTML(holderName),
+    desc: escHTML(asset.derivation || ""),
+    meters: meters.join(""),
+    chips,
+    raw: statPair("World age (revolutions)", hst.age != null ? hst.age : "?") +
+         statPair("Plagues survived", hst.plagues != null ? hst.plagues : "?") +
+         statPair("Keystones held", hst.keystones != null ? hst.keystones : "?") +
+         statPair("Wars in its history", hst.wars != null ? hst.wars : "?") +
+         statPair("Mean compliance", hst.complianceMean != null ? hst.complianceMean : "?") +
+         statPair("Underworld depth", hst.crim != null ? hst.crim : "?") +
+         statPair("Wonders witnessed", hst.phenomena != null ? hst.phenomena : "?"),
+    verdict: asset.dead ? "Lost: " + (asset.deadCause || "lost") + "."
+      : "Standing. What this asset is was read off its home world's history, not rolled: the inputs stand above, and the derivation is printed in its description."
+  });
+}
+if (typeof SELECTION_CARDS !== "undefined") {
+  SELECTION_CARDS.asset = function (sel) { return assetCardHTML(sel.ref); };
+}
+/* The asset's marker at Unfolded depth: a gold diamond at
+   the world's rim, its name beneath it, drawn by its own
+   branch so no body renderer ever mistakes it for a world. */
+function drawUnfoldAssetMarker(ctx, e) {
+  const a = e.ref;
+  const r = e.r || 8;
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  ctx.rotate(Math.PI / 4);
+  ctx.fillStyle = "#e8c87a";
+  ctx.strokeStyle = "#2a2118";
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(-r / 1.4, -r / 1.4, r * 1.42, r * 1.42);
+  ctx.strokeRect(-r / 1.4, -r / 1.4, r * 1.42, r * 1.42);
+  ctx.restore();
+  ctx.fillStyle = "#9db0c6";
+  ctx.font = "11px Inter,sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(a.name, e.x, e.y + r + 20);
+  ctx.textAlign = "left";
+}
+
+const diploSelStore = {};
+function diploSelFor(civId) {
+  if (!diploSelStore[civId]) diploSelStore[civId] = { capitalDest: null, summitPartner: null, summitKind: "research" };
+  return diploSelStore[civId];
+}
+const diploArmStore = {};
+function diploCivHTML(civ) {
+  if (!civ) return "";
+  const d = civDiploState(civ);
+  const mine = diploAssetsOf(civ);
+  let h = "";
+  if (!mine.length) {
+    h += "<div class='ms'>No seat of power stands for this banner yet: no Leader holds a capital, no Charter underwrites its laws, no General rides with its fleet.</div>";
+    h += "<div class='ms'><button type='button' class='feat-btn' data-diplo-raise='" + civ.id + "'>Raise the seat of power</button></div>";
+    return h;
+  }
+  const cap = diploCapitalOf(civ);
+  const seat = seatAssetOf(civ);
+  const standing = seatStanding(civ);
+  h += "<div class='ms'><b>The seat</b> - the capital is " + worldName(cap) + ". " +
+    (standing
+      ? "The seat stands there: the capital term carries compliance by " + DIPLO_RULES.seatCompliance +
+        " and production by " + Math.round(DIPLO_RULES.seatProduction * 100) + "% each settlement."
+      : "The seat does not stand on the capital, so the capital term lapses until it is present again.") + "</div>";
+  if (d.crisis)
+    h += "<div class='ms'><b>" + (d.crisis.kind === "succession" ? "Succession crisis" : "Legitimacy crisis") + "</b> - " +
+      "compliance " + DIPLO_RULES.crisisCompliance + " and fortitude " + DIPLO_RULES.crisisFortitude + " each settlement" +
+      (d.crisis.compounded ? ", compounded half again because the capital fell with the seat" : "") +
+      ", for " + d.crisis.revsLeft + " more settlement" + (d.crisis.revsLeft === 1 ? "" : "s") + ", when a successor is seated from the capital's own history.</div>";
+  // The assets themselves, each with its derivation.
+  for (const a of mine) {
+    h += "<div class='ms'><b>" + escHTML(a.name) + "</b> - " + (DIPLO_KIND_LABEL[a.kind] || a.kind) + ", " + assetLocationWords(a) + ". " +
+      "<i>" + escHTML(a.derivation || "") + "</i> " +
+      "<button type='button' class='feat-btn' data-asset-view='" + a.id + "'>View</button></div>";
+  }
+  // Moving the capital.
+  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  const sel = diploSelFor(civ.id);
+  const dests = held.filter(pid => pid !== cap);
+  const convoy = seatConvoyOf(civ);
+  if (convoy)
+    h += "<div class='ms'><b>The seat is on the move</b> - Capital Transports fly from " + worldName(convoy.fromId) + " to " +
+      worldName(convoy.toId) + " (" + convoy.revsLeft + " revolution" + (convoy.revsLeft === 1 ? "" : "s") + " out). Both worlds stand exposed while it flies.</div>";
+  else if (dests.length) {
+    const dopts = dests.map(pid => "<option value='" + pid + "'" + (sel.capitalDest === pid ? " selected" : "") + ">" + worldName(pid) + "</option>").join("");
+    const armed = diploArmStore[civ.id + ":move"];
+    h += "<div class='ms'><b>Move the capital</b> - the seat travels physically, under escort, and both worlds stand exposed on the road. " +
+      "<select data-diplo-sel='capitalDest' data-diplo-civ='" + civ.id + "'>" + dopts + "</select> " +
+      "<button type='button' class='feat-btn' data-diplo-move='" + civ.id + "'>" + (armed ? "Confirm: send the seat" : "Send the seat") + "</button></div>";
+  }
+  // Roles.
+  h += "<div class='ms'><b>Key worlds</b> - one role per world, one world per role: a shipyard mends the fleet's wear, an arsenal holds the physical stockpile, a breadbasket feeds growth. War reads these designations.</div>";
+  for (const pid of held) {
+    const ropts = ["<option value=''>No role</option>"].concat(Object.keys(DIPLO_ROLES).map(r =>
+      "<option value='" + r + "'" + (d.roles[pid] === r ? " selected" : "") + ">" + DIPLO_ROLES[r] + "</option>")).join("");
+    h += "<div class='ms'>" + worldName(pid) + (pid === cap ? " (capital)" : "") + ": " +
+      "<select data-diplo-role-for='" + pid + "' data-diplo-civ='" + civ.id + "'>" + ropts + "</select></div>";
+  }
+  const sp = mine.find(a => a.kind === "stockpile");
+  if (sp) h += "<div class='ms'><b>The stockpile</b> stands on " + worldName(sp.location) +
+    ": while it stands, this banner's war strength carries the stockpile factor of " + DIPLO_RULES.stockpileFactor +
+    ". Lose the arsenal world and the factor is gone until the stockpile is laid down again.</div>";
+  // Summits.
+  const met = civs.filter(o => o && !o.extinct && o.id !== civ.id &&
+    ((civ.foreign || []).some(x => x.civId === o.id) || (o.foreign || []).some(x => x.civId === civ.id)));
+  ensureDiplo();
+  for (const s of diploStore.summits.filter(x => x.hostCivId === civ.id || x.guestCivId === civ.id)) {
+    const other = civs.find(c => c.id === (s.hostCivId === civ.id ? s.guestCivId : s.hostCivId));
+    h += "<div class='ms'><b>A summit stands</b> on " + worldName(s.hostPlanetId) + " with " + (other ? other.name : "another banner") +
+      " over the " + (TREATY_KINDS[s.kind] ? TREATY_KINDS[s.kind].name : s.kind) + ": proposals between the pair carry the summit term of +" +
+      DIPLO_RULES.summitBonus + " while it stands (" + s.standsLeft + " settlement" + (s.standsLeft === 1 ? "" : "s") + " left).</div>";
+  }
+  if (met.length && seat && seat.location === cap) {
+    const popts = met.map(o => "<option value='" + o.id + "'" + (sel.summitPartner === o.id ? " selected" : "") + ">" + o.name + "</option>").join("");
+    const kopts = Object.keys(TREATY_KINDS).map(k => "<option value='" + k + "'" + (sel.summitKind === k ? " selected" : "") + ">" + TREATY_KINDS[k].name + "</option>").join("");
+    h += "<div class='ms'><b>Call a summit</b> - your seat stays home; the guest's seat rides to your capital under parley colors. Host: this banner. Guest: " +
+      "<select data-diplo-sel='summitPartner' data-diplo-civ='" + civ.id + "'>" + popts + "</select> over " +
+      "<select data-diplo-sel='summitKind' data-diplo-civ='" + civ.id + "'>" + kopts + "</select> " +
+      "<button type='button' class='feat-btn' data-diplo-summit='" + civ.id + "'>Call the summit</button></div>";
+  }
+  // Foreign convoys on the road: strike targets.
+  const foreignConvoys = diploStore.convoys.filter(cv => cv.civId !== civ.id);
+  for (const cv of foreignConvoys) {
+    const holder = civs.find(c => c.id === cv.civId);
+    if (!holder) continue;
+    const armed = diploArmStore[civ.id + ":strike:" + cv.id];
+    h += "<div class='ms'><b>A seat on the road</b> - the " + cv.kind + " convoy of " + holder.name + " flies from " +
+      worldName(cv.fromId) + " to " + worldName(cv.toId) + ". It flies under parley colors: a strike is remembered by every witness. " +
+      "<button type='button' class='feat-btn' data-diplo-strike='" + cv.id + "' data-diplo-attacker='" + civ.id + "'>" +
+      (armed ? "Confirm: strike the convoy" : "Strike the convoy") + "</button></div>";
+  }
+  // Dependencies.
+  for (const key of Object.keys(d.dependencies)) {
+    const a = diploAssetById(d.dependencies[key]);
+    if (a) h += "<div class='ms'><b>Strategic dependency</b> - " + escHTML(a.name) + ": imported every settlement, at or above the named share of goods income, with no second source. Cut it, and this banner is destabilized by the named terms while its Governor re-strategizes.</div>";
+  }
+  if (d.lastRestrategize)
+    h += "<div class='ms'><i>Re-strategized</i> - when the " + escHTML(d.lastRestrategize.goodName || "") +
+      " lifeline was cut (settlement " + d.lastRestrategize.settle + "): " + escHTML(d.lastRestrategize.action) + ".</div>";
+  // The quiet ledger and the audit.
+  if (d.leakTotal > 0)
+    h += "<div class='ms'><b>The quiet ledger</b> - " + Math.round(d.leakTotal) +
+      " in funds stand unaccounted for across this banner's settlements, in small amounts, with no name attached. Symptoms only: nothing here says whose hand it was.</div>";
+  if (d.audit && !d.audit.proven)
+    h += "<div class='ms'><b>Audit running</b> - evidence stands at " + d.audit.evidence + " of the " + DIPLO_RULES.proofThreshold +
+      " needed for proof, accruing each revolution while the audit is funded.</div>";
+  if (d.audit && d.audit.proven) {
+    const named = diploAssetById(d.audit.provenAssetId);
+    h += "<div class='ms'><b>The audit has its proof</b> - the irregularities trace to " + (named ? escHTML(named.name) : "a name in the house") +
+      ". The choices are the banner's: " +
+      "<button type='button' class='feat-btn' data-diplo-resolve='purge' data-diplo-civ='" + civ.id + "'>Purge</button> " +
+      "<button type='button' class='feat-btn' data-diplo-resolve='arrest' data-diplo-civ='" + civ.id + "'>Arrest</button> " +
+      "<button type='button' class='feat-btn' data-diplo-resolve='expose' data-diplo-civ='" + civ.id + "'>Expose</button> " +
+      "<button type='button' class='feat-btn' data-diplo-resolve='leave' data-diplo-civ='" + civ.id + "'>Leave as a lever</button>" +
+      "<br>Purge: compliance " + DIPLO_RULES.blast.purge.compliance + ", fortitude " + DIPLO_RULES.blast.purge.fortitude +
+      ", the network shaken by " + Math.round(DIPLO_RULES.blast.purge.network * 100) + "% for " + DIPLO_RULES.networkRevs + " settlements. " +
+      "Arrest: compliance " + DIPLO_RULES.blast.arrest.compliance + ", fortitude " + DIPLO_RULES.blast.arrest.fortitude +
+      ", network " + Math.round(DIPLO_RULES.blast.arrest.network * 100) + "%. " +
+      "Expose: compliance " + DIPLO_RULES.blast.expose.compliance + ", fortitude +" + DIPLO_RULES.blast.expose.fortitude +
+      ", the leaks end in the sunlight. Leave: the asset stays, knowingly, its leaks halved by the watching.</div>";
+  }
+  if (!d.audit)
+    h += "<div class='ms'><button type='button' class='feat-btn' data-diplo-audit='" + civ.id + "'>Fund an audit (" +
+      DIPLO_RULES.auditCost + " stored energy, from the security budget)</button></div>";
+  return h;
+}
+/* The registry's own change delegation: staged selects for
+   the capital destination and the summit's business, and
+   role designations that apply on the change itself. */
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (!t || !t.dataset) return;
+  if (t.dataset.diploSel) {
+    const sel = diploSelFor(t.dataset.diploCiv);
+    sel[t.dataset.diploSel] = t.value || null;
+    return;
+  }
+  if (t.dataset.diploRoleFor) {
+    const civ = civs.find(c => c.id === t.dataset.diploCiv);
+    if (civ) {
+      const r = designateRole(civ, t.dataset.diploRoleFor, t.value || null);
+      showToast(r.ok ? worldName(t.dataset.diploRoleFor) + (t.value ? " is designated the " + DIPLO_ROLES[t.value] + "." : " carries no role now.") : r.reason);
+      if (typeof renderDrakePanel === "function") renderDrakePanel();
+    }
+  }
+});
+document.addEventListener("click", e => {
+  const t = e.target;
+  if (!t || !t.closest) return;
+  const view = t.closest("[data-asset-view]");
+  if (view) {
+    const a = diploAssetById(view.getAttribute("data-asset-view"));
+    if (a) { consoleSelect("asset", a); if (typeof renderConsole === "function") renderConsole(); }
+    return;
+  }
+  const raise = t.closest("[data-diplo-raise]");
+  if (raise) {
+    const civ = civs.find(c => c.id === raise.getAttribute("data-diplo-raise"));
+    if (civ) { ensureDiploAssets(civ); showToast("The seat of " + civ.name + " is raised, derived from " + worldName(diploCapitalOf(civ)) + "."); }
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+    return;
+  }
+  const move = t.closest("[data-diplo-move]");
+  if (move) {
+    const civ = civs.find(c => c.id === move.getAttribute("data-diplo-move"));
+    const key = civ ? civ.id + ":move" : null;
+    if (civ && !diploArmStore[key]) {
+      diploArmStore[key] = true;
+      showToast("Moving a capital exposes both worlds while the seat flies. Press again to send it.");
+      if (typeof renderDrakePanel === "function") renderDrakePanel();
+      return;
+    }
+    if (civ) {
+      delete diploArmStore[key];
+      const sel = diploSelFor(civ.id);
+      const dest = sel.capitalDest || [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId)).find(pid => pid !== diploCapitalOf(civ));
+      const r = dest ? moveCapital(civ, dest) : { ok: false, reason: "Nowhere to move the seat to." };
+      showToast(r.ok ? "The seat of " + civ.name + " takes ship for " + worldName(dest) + "." : r.reason);
+    }
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+    return;
+  }
+  const summit = t.closest("[data-diplo-summit]");
+  if (summit) {
+    const host = civs.find(c => c.id === summit.getAttribute("data-diplo-summit"));
+    const sel = host ? diploSelFor(host.id) : null;
+    const guest = sel && sel.summitPartner ? civs.find(c => c.id === sel.summitPartner)
+      : (host ? civs.find(o => o && !o.extinct && o.id !== host.id &&
+          ((host.foreign || []).some(x => x.civId === o.id) || (o.foreign || []).some(x => x.civId === host.id))) : null);
+    const r = host && guest ? callSummit(host, guest, sel.summitKind || "research") : { ok: false, reason: "No guest banner to call." };
+    showToast(r.ok ? "The summit is called: the seat of " + guest.name + " takes ship." : r.reason);
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+    return;
+  }
+  const strike = t.closest("[data-diplo-strike]");
+  if (strike) {
+    const attacker = civs.find(c => c.id === strike.getAttribute("data-diplo-attacker"));
+    const convoyId = strike.getAttribute("data-diplo-strike");
+    const key = attacker ? attacker.id + ":strike:" + convoyId : null;
+    if (attacker && !diploArmStore[key]) {
+      diploArmStore[key] = true;
+      showToast("A convoy flies under parley colors: striking it is remembered by every witness. Press again to strike.");
+      if (typeof renderDrakePanel === "function") renderDrakePanel();
+      return;
+    }
+    if (attacker) {
+      delete diploArmStore[key];
+      const r = strikeConvoy(attacker, convoyId);
+      showToast(r.ok ? (r.destroyed ? "The convoy is struck and broken." : "The convoy beats off the strike.") : r.reason);
+    }
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+    return;
+  }
+  const audit = t.closest("[data-diplo-audit]");
+  if (audit) {
+    const civ = civs.find(c => c.id === audit.getAttribute("data-diplo-audit"));
+    const r = civ ? fundAudit(civ) : { ok: false, reason: "No such banner." };
+    showToast(r.ok ? "The audit is funded: evidence will accrue each revolution." : r.reason);
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+    return;
+  }
+  const resolve = t.closest("[data-diplo-resolve]");
+  if (resolve) {
+    const civ = civs.find(c => c.id === resolve.getAttribute("data-diplo-civ"));
+    const r = civ ? resolveCorruption(civ, resolve.getAttribute("data-diplo-resolve")) : { ok: false, reason: "No such banner." };
+    showToast(r.ok ? "The house has chosen. The blast lands as named." : r.reason);
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+    return;
+  }
+});
+
+/* Visibility and sound: the seat's own treatments. The
+   Capital Transport hull kind registers itself through the
+   shipkind enumeration in the audit, like every kind. */
+visRegister("diplo:asset", "a gold diamond marker at the world's rim with the asset's name beneath it, selectable at Planetary and Unfolded depth", "planetary canvas and the unfolded neighborhood");
+visRegister("diplo:capital-convoy", "the seat's markers leave the old capital's rim and appear at the new one's on landing; both worlds carry the exposed line on their banner's card while the convoy flies", "civ card, war targeting");
+visRegister("diplo:summit", "two banners' seat markers share one world for the summit's span, named on both cards with its remaining settlements", "civ card");
+visRegister("diplo:crisis", "the seat's chair stands empty on the card: the crisis is named with its terms, its compounding, and its remaining settlements", "civ card");
+visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name attached, an evidence count while an audit runs, and the four choices once proof lands", "civ card");
+visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
+
+/* Diplomatic Importance exports (v64): appended after the
+   Agency and Politics block; later blocks only add. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.DIPLO_RULES = DIPLO_RULES;
+  module.exports.DIPLO_KIND_LABEL = DIPLO_KIND_LABEL;
+  module.exports.DIPLO_ROLES = DIPLO_ROLES;
+  module.exports.ensureDiplo = ensureDiplo;
+  module.exports.resetDiploForTest = resetDiploForTest;
+  module.exports.civDiploState = civDiploState;
+  module.exports.diploAssetsOf = diploAssetsOf;
+  module.exports.diploAssetsAt = diploAssetsAt;
+  module.exports.diploAssetById = diploAssetById;
+  module.exports.diploCapitalOf = diploCapitalOf;
+  module.exports.holdsWorld = holdsWorld;
+  module.exports.diploNetworkFactor = diploNetworkFactor;
+  module.exports.effStat = effStat;
+  module.exports.worldHistoryFor = worldHistoryFor;
+  module.exports.deriveAssetStats = deriveAssetStats;
+  module.exports.derivationLine = derivationLine;
+  module.exports.raiseDiploAsset = raiseDiploAsset;
+  module.exports.ensureDiploAssets = ensureDiploAssets;
+  module.exports.seatAssetOf = seatAssetOf;
+  module.exports.seatStanding = seatStanding;
+  module.exports.diploSeatComplianceTerm = diploSeatComplianceTerm;
+  module.exports.diploSeatProductionFactor = diploSeatProductionFactor;
+  module.exports.moveCapital = moveCapital;
+  module.exports.seatInTransit = seatInTransit;
+  module.exports.seatConvoyOf = seatConvoyOf;
+  module.exports.exposureAt = exposureAt;
+  module.exports.callSummit = callSummit;
+  module.exports.summitBetween = summitBetween;
+  module.exports.summitTreatyBonus = summitTreatyBonus;
+  module.exports.strikeConvoy = strikeConvoy;
+  module.exports.diploOnSummitStruck = diploOnSummitStruck;
+  module.exports.loseDiploAsset = loseDiploAsset;
+  module.exports.startCrisis = startCrisis;
+  module.exports.diploOnWorldFalls = diploOnWorldFalls;
+  module.exports.fundAudit = fundAudit;
+  module.exports.resolveCorruption = resolveCorruption;
+  module.exports.diploFleetFactor = diploFleetFactor;
+  module.exports.stockpileFactor = stockpileFactor;
+  module.exports.diploWarFactor = diploWarFactor;
+  module.exports.designateRole = designateRole;
+  module.exports.raiseStockpile = raiseStockpile;
+  module.exports.diploTargetScore = diploTargetScore;
+  module.exports.diploChooseTarget = diploChooseTarget;
+  module.exports.diploRetarget = diploRetarget;
+  module.exports.ensureGangAssets = ensureGangAssets;
+  module.exports.ensurePirateAssets = ensurePirateAssets;
+  module.exports.stepDiplo = stepDiplo;
+  module.exports.diploCivHTML = diploCivHTML;
+  module.exports.assetCardHTML = assetCardHTML;
+  module.exports.assetLocationWords = assetLocationWords;
 }
