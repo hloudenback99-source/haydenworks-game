@@ -1147,6 +1147,20 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <div class="grp"><label>&nbsp;</label><button id="buildPlaceBpBtn" type="button">Place</button></div>
       </div>
       <div id="buildManifest" class="bank-hint"></div>
+      <div class="bank-controls">
+        <div class="grp"><label>&nbsp;</label><button id="buildFpBtn" type="button">Footprint editor</button></div>
+      </div>
+      <div id="buildFpEditor" hidden>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="buildFpSourceSel">Ground source</label><select id="buildFpSourceSel"><option value="live">Live ground</option><option value="gentle">Gentle slope</option><option value="steep">Steep slope</option><option value="flat">Flat</option></select></div>
+        </div>
+        <div id="buildFpGrid"></div>
+        <div class="bank-controls">
+          <div class="grp"><button id="buildFpSaveBtn" type="button">Save footprint</button></div>
+          <div class="grp"><button id="buildFpCloseBtn" type="button">Close footprint editor</button></div>
+        </div>
+        <p class="bank-hint">The footprint is the blueprint's ground plan: each column's foot meets its own ground, and foundation members of the footing material extend to reach it. The steppers add extra foundation depth per column. A blueprint with no footprint places exactly as it always has.</p>
+      </div>
       <p class="bank-hint">Drag a build space on the land with the Build tool: what the space holds becomes the budget and the palette. Design in draft as a ghost; Finalize consumes the materials and raises the structure for real. Only finalized builds can be saved to Blueprints.</p>
     </div>
     <div class="panel" id="profilePanel">
@@ -1494,6 +1508,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <option value="voxel">The Voxel Skin</option>
         <option value="performance">Performance and Devices</option>
         <option value="feel">Visual Feel</option>
+        <option value="surface">The Surface</option>
         <option value="credits">Credits</option>
       </select></div>
       <div class="manual-section" data-manual="controls">
@@ -1860,6 +1875,14 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       </ul>
       <p>The recordings behind the ribbon types are presentation state only: capped rings of past positions, kept in the feel layer, pruned when their owner leaves, and never read by any simulation. The frame budget guard's first shed reaches here before anywhere else: under a shed the ribbons draw shorter, sparser, and dimmer, exactly as the Performance section promised the trails would thin first.</p>
       </div>
+      <div class="manual-section" data-manual="surface" hidden>
+      <h3>The Surface</h3>
+      <p>Every column of the Regional strip carries a true height, taken from the world's own ground profile and kept on the column's record, so a saved world keeps the land it was saved with. The height is a simulation quantity, not a display trick: the flat view and the Voxel Skin read the same heights, creatures walk and swim by them, the Dig and the brushes write them, and a build survey reports them. The skin no longer invents a relief of its own across its depth; what stands in the skin is the surface itself, the same profile at every depth row.</p>
+      <p><b>Water on the surface.</b> Rain from the standing weather lands on the columns and runs. Water stands in a column at a depth read from how much the column holds and how high the column stands, and it flows downhill toward the lower neighbor, closing part of the gap between their surfaces each surface tick. What the sheet loses, it loses by name: evaporation to the sky, at the standing climate's own rate, and infiltration through a permeable face into the caverns below, which is the sheet's exchange with the water table, so what sinks here stands in the subsurface ledger there. A column the water keeps running through remembers the flow, and when the memory passes the river line the column is a stream, drawn bright and counted once. Flooding ground moves its water freer; a drying climate starves the sheet until the streams forget themselves.</p>
+      <p><b>Erosion.</b> Running water carries the land with it. Where the flow memory says water is running, the top layer of the deposit column rides downhill a little at a time, through the same mixture records the Dig reads, so high ground wears, low ground gains, and a face the flow strips to a new material is a change the world witnesses. The pace is slow on the settlement scale by design: a watched hillside changes over a long span of play, and a still world, with no water running, does not melt at all.</p>
+      <p><b>Standing and moving on it.</b> A walking creature climbs by the ground's own slope: gentle ground at full pace, steep ground slower as the walker works along the contour, and a face past the standing limit refuses outright. Swimming and drowning read the surface the way they read any water: the depth bands take their depth from the sheet standing on the column, so a flooded hollow floats and drowns exactly as a pool does. Vegetation roots at its column's height, as it always has, and now the height it roots at is the stored one every other system reads.</p>
+      <p><b>Building on it.</b> A surveyed build space reports its columns' heights and its steepest slope before a single cell is painted. A fresh structure stands in a short settle grace while the loose matter the survey counted inside its space settles around it: settling matter cannot batter it, and the first audit after the grace takes the settled shape as the structure's anchor. Siege and collapse keep their teeth the moment the grace ends. And a blueprint can carry a footprint, authored in the Build panel's footprint editor: the plan reads real column heights from the live ground or a template slope, and a placed structure settles column by column, its footings extended in their own material until each one meets its own ground.</p>
+      </div>
       <div class="manual-section" data-manual="credits" hidden>
       <h3>Credits</h3>
       <p>OddOdyssey stands on open-source work, credited here as their licenses require. Adopted code is vendored into the game with its license header intact, behind the game's own interfaces.</p>
@@ -1902,7 +1925,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.77.0-play1",
+    version: "1.78.0-surf1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1916,6 +1939,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.77.0-play1"></script>
+<script src="game.js?v=1.78.0-surf1"></script>
 </body>
 </html>

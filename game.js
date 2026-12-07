@@ -2060,6 +2060,12 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // Firsts only: the feel store's seen sets are
              // the memory, these are their mirrors.
              feelLensFamilies: 0, feelTrailTypes: 0,
+             // The Surface Simulation (v79): rivers formed
+             // on the heightfield, erosion changes witnessed
+             // (a column's surface material changed by
+             // flow), and blueprint footprints placed on
+             // real ground.
+             surfRiversFormed: 0, surfErosionWitnessed: 0, surfFootprintsPlaced: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -3783,9 +3789,11 @@ function stepMacro(dt) {
           if (planFracture(a, closing)) a._fracture = Math.max(a._fracture, closing);
           if (planFracture(b, closing)) b._fracture = Math.max(b._fracture, closing);
           // The build web's pair bookkeeping (v55): the same
-          // three recordings as the floor-impact site.
-          if (a.built) damageBuilt(a, closing);
-          if (b.built) damageBuilt(b, closing);
+          // three recordings as the floor-impact site. The
+          // other body rides along (v79) so the settle grace
+          // can tell settling matter from a built assailant.
+          if (a.built) damageBuilt(a, closing, b);
+          if (b.built) damageBuilt(b, closing, a);
           if (a.mat === "log" && !a.built && closing >= PRODUCTION_RULES.splitImpact) a._splitLog = Math.max(a._splitLog || 0, closing);
           if (b.mat === "log" && !b.built && closing >= PRODUCTION_RULES.splitImpact) b._splitLog = Math.max(b._splitLog || 0, closing);
           if (a.mat === "rock" && !a.built && !a.form && closing >= PRODUCTION_RULES.cutImpact) a._cutRock = Math.max(a._cutRock || 0, closing);
@@ -4176,6 +4184,10 @@ function macroReactions(dt, temp, floorY) {
   // Hydrology (v49): seepage into caverns, depth banking,
   // and geyser rolls ride the same live step.
   stepHydrology(dt);
+  // The Surface (v79): the heightfield's own pass, sheet
+  // water flowing downhill over the stored column heights,
+  // rain landing and running, erosion riding the flow.
+  stepSurface(dt);
   // Magma (v51): ash settling, chamber feeding, and
   // eruption rolls ride the same live step.
   stepMagma(dt);
@@ -4494,8 +4506,14 @@ function freshTerrain() {
            // itself appears on first touch, when the live
            // terrain materializes its planet's seeded set;
            // ash credit and the ash still falling ride with
-           // the organic credit's own discipline.
-           subsurface: { caverns: [] }, pendingOrganic: {}, pendingAsh: {}, ashFall: [], depthPools: [] };
+           // the organic credit's own discipline. The
+           // surface record (v79) rides beside them: the
+           // heightfield's stored column heights, the sheet
+           // water standing on each column, its flow memory,
+           // and its stream marks, shaped by the surface
+           // section's own normalizer on first touch.
+           subsurface: { caverns: [] }, pendingOrganic: {}, pendingAsh: {}, ashFall: [], depthPools: [],
+           surface: { h: [], water: [], flow: [], stream: [], ledger: null } };
 }
 let terrain = freshTerrain();
 function normalizeTerrain(t) {
@@ -4511,7 +4529,15 @@ function normalizeTerrain(t) {
            pendingOrganic: t.pendingOrganic && typeof t.pendingOrganic === "object" ? JSON.parse(JSON.stringify(t.pendingOrganic)) : {},
            pendingAsh: t.pendingAsh && typeof t.pendingAsh === "object" ? JSON.parse(JSON.stringify(t.pendingAsh)) : {},
            ashFall: Array.isArray(t.ashFall) ? JSON.parse(JSON.stringify(t.ashFall)) : [],
-           depthPools: Array.isArray(t.depthPools) ? JSON.parse(JSON.stringify(t.depthPools)) : [] };
+           depthPools: Array.isArray(t.depthPools) ? JSON.parse(JSON.stringify(t.depthPools)) : [],
+           // The surface record (v79) survives normalization
+           // like the deposits: a save carries its columns'
+           // heights and standing water whole. A terrain
+           // from before the surface existed normalizes to
+           // a blank record whose heights the surface pass
+           // derives from the points themselves, so an old
+           // world's character survives untouched.
+           surface: surfNormalize(t.surface, t.pts.length) };
 }
 /* The heightfield's offset from the datum at x (negative = higher
    ground). Points are created lazily past the stored end, in the
@@ -4600,6 +4626,11 @@ function editTerrain(x, dir, amount) {
     // The ground moved: settles resting on it break (addition 2).
     for (const b of bodies) if (b.settled && Math.abs(b.x - x) <= TERRAIN_RULES.brushRadius + b.r) breakSettle(b);
     terrain.climateT = -1;   // the climates re-derive on the next weather pass
+    // The surface (v79): a terrain brush stroke is a
+    // height write, and the heightfield's stored heights
+    // take it in the same pass, so every reader of the
+    // surface sees the new ground at once.
+    if (typeof syncSurfaceHeights === "function") syncSurfaceHeights();
     if (life.terrainEdits >= 10) unlock("high-ground");
     if (typeof persistMacroScene === "function" && view === "macro") persistMacroScene(currentMacroPlanetId);
   }
@@ -5473,10 +5504,33 @@ function moveToward(c, tx, dt, speedMul) {
   // statFactor is the one multiplier both read.
   const ageSp = c.kind === "sentient" ? 1 : ageStageOf(c).statFactor;
   const sp = c.genome.speed * (speedMul || 1) * snowSpeedFactor(weather ? weather.snowCover : 0) * (vigor ? vigor.speed : 1) * ageSp;
+  // The surface law (v79): a walker climbs by the ground's
+  // own slope. The slope is read off the heightfield
+  // between the walker's column and its target's: up to
+  // SURF_RULES.walkSlope the pace is full; past it the pace
+  // thins toward the contour as the slope steepens (the
+  // walker works along the hill rather than up its face);
+  // at SURF_RULES.walkHardSlope the face refuses outright
+  // and the walker stops. The law reads gaitOf's mode, so
+  // it binds walking forms only: undulating and gliding
+  // forms, burrowers, and anything swimming in water at
+  // least its own radius deep cross by their own medium,
+  // exactly as they always have.
+  let surfMul = 1, surfStop = false;
+  if (Math.abs(dx) > 4 && !c.burrowed && typeof gaitOf === "function" && gaitOf(c.genome).mode === "walk") {
+    const col = (typeof waterColumnAt === "function") ? waterColumnAt(c.x) : null;
+    if (!col || col.depthHere < (c.r || 8)) {
+      const up = (groundY(c.x) - groundY(tx)) / Math.max(8, Math.abs(dx));
+      if (up > SURF_RULES.walkHardSlope) surfStop = true;
+      else if (up > SURF_RULES.walkSlope)
+        surfMul = Math.max(0.12, 1 - (up - SURF_RULES.walkSlope) / (SURF_RULES.walkHardSlope - SURF_RULES.walkSlope));
+    }
+  }
+  if (surfStop) return Math.abs(dx);
   if (Math.abs(dx) > 4) {
     c.dir = dx > 0 ? 1 : -1;
-    c.x += Math.sign(dx) * Math.min(Math.abs(dx), sp * dt);
-    c.walk += dt * 0.35 * sp;
+    c.x += Math.sign(dx) * Math.min(Math.abs(dx), sp * dt * surfMul);
+    c.walk += dt * 0.35 * sp * surfMul;
   }
   return Math.abs(dx);
 }
@@ -19268,6 +19322,30 @@ function drawMacro() {
       if (typeof feelDrawWaterLight === "function") feelDrawWaterLight(rec, surfDrawn);
     }
   }
+  // The surface sheet (v79): water standing on the
+  // heightfield draws as a skin over the ground it covers,
+  // its surface at the column's true height less its depth.
+  // A column whose flow memory marks it a stream draws its
+  // surface brighter, the running water catching the light
+  // the standing sheet does not. The sheet lands with the
+  // depth haze, before the bodies, so what wades in it
+  // reads through it the same way.
+  if (passAdmits("water") && terrain.surface && Array.isArray(terrain.surface.water)) {
+    const sw = terrain.surface.water, sStep = TERRAIN_RULES.step;
+    ctx.save();
+    for (let i = 0; i < sw.length; i++) {
+      if (!(sw[i] > 0)) continue;
+      const dpx = Math.min(SURF_RULES.maxDepthPx, sw[i] * SURF_RULES.pxPerWater);
+      if (dpx < 0.75) continue;
+      const cxp = i * sStep, gy = groundY(cxp);
+      const stream = !!(terrain.surface.stream && terrain.surface.stream[i]);
+      ctx.fillStyle = stream ? "rgba(120,190,255,0.5)" : "rgba(64,130,205,0.42)";
+      ctx.fillRect(cxp - sStep / 2, gy - dpx, sStep, dpx);
+      ctx.fillStyle = stream ? "rgba(210,240,255,0.85)" : "rgba(170,220,255,0.55)";
+      ctx.fillRect(cxp - sStep / 2, gy - dpx, sStep, 1.6);
+    }
+    ctx.restore();
+  }
   for (const b of capList(bodies)) {
     if (!passAdmits(macroFilterKind(b))) continue;
     ctx.save(); ctx.translate(b.x, b.y);
@@ -22306,7 +22384,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.77.0-play1",
+    version: "1.78.0-surf1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23749,6 +23827,10 @@ function rawServerCounters() {
     voxelDrydock: life.voxelDrydock,
     // The Visual Feel pass v77 counters (additive keys, same whitelist pattern)
     feelLensFamilies: life.feelLensFamilies, feelTrailTypes: life.feelTrailTypes,
+    // The Surface Simulation (v79) counters (additive keys,
+    // same whitelist pattern).
+    surfRiversFormed: life.surfRiversFormed, surfErosionWitnessed: life.surfErosionWitnessed,
+    surfFootprintsPlaced: life.surfFootprintsPlaced,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -31967,6 +32049,19 @@ function waterColumnAt(x) {
     if (surfY === null) surfY = rec.surfY;
     const rd = (rec.floorY - rec.surfY) + rec.volume * 9 / Math.max(24, rec.w);
     if (rd > depthMax) depthMax = rd;
+  }
+  // The surface sheet (v79): water standing on the
+  // heightfield itself is a surface like any other once it
+  // stands at least SURF_RULES.columnMinDepth deep. The
+  // depth bands, the breath judgment, and the swim reads
+  // all take their depth from here, so a flooded hollow
+  // drowns and floats exactly as a pool does.
+  const sheetD = (typeof surfaceWaterDepthAt === "function") ? surfaceWaterDepthAt(x) : 0;
+  if (sheetD >= SURF_RULES.columnMinDepth) {
+    const sTop = groundY(x) - sheetD;
+    any = true;
+    if (poolSurf === null || sTop < poolSurf) poolSurf = sTop;
+    if (surfY === null || sTop < surfY) surfY = sTop;
   }
   if (!any || poolSurf === null) return null;
   const depthHere = Math.max(0, groundY(x) - (surfY !== null ? surfY : poolSurf));
@@ -40498,6 +40593,10 @@ function digGroundAt(x, r) {
   }
   if (!dug) return { dug: 0, spawned: 0, mat: null };
   terrain.climateT = -1;
+  // The surface (v79): digging is a height write through
+  // the same door as every other: the stored heights
+  // follow the control points in the same pass.
+  if (typeof syncSurfaceHeights === "function") syncSurfaceHeights();
   const count = Math.max(1, Math.round(dug / GROUND_RULES.pxPerVolume));
   let spawned = 0;
   for (let s = 0; s < count; s++) {
@@ -44777,7 +44876,7 @@ const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:b
   "crisis:runaway", "crisis:band",
   "ruled:order", "ruled:toggle",
   "presence:stage", "presence:region", "presence:attention", "tips:show",
-  "voxel:toggle",
+  "voxel:toggle", "surf:river",
   "spirit:purpose", "spirit:rite", "spirit:phenomenon", "spirit:schism",
   "spirit:prophet", "spirit:cleanse", "spirit:haunted",
   "chatter:bubble", "chatter:feed",
@@ -44906,6 +45005,10 @@ const SOUND_REGISTRY = {};
     // and a tip lands soft as a milestone's second note.
     "presence:stage": R("colonization"), "presence:region": R("proposal"),
     "voxel:toggle": R("proposal"),
+    // The Surface Simulation (v79): a river forming on
+    // the heightfield sounds as what it is, water finding
+    // its way downhill, on the splash's own recipe.
+    "surf:river": R("splash"),
     "presence:attention": R("rogue"), "tips:show": R("milestone"),
     // Spiritual Ascension (v70): a Purpose derived seals
     // like a founding; a rite worked rings the milestone;
@@ -46552,7 +46655,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.77.0-play1",
+    version: "1.78.0-surf1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -46565,7 +46668,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.77.0-play1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.78.0-surf1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -47977,7 +48080,18 @@ if (typeof module !== "undefined" && module.exports) {
 
 const BUILD_CATEGORIES = ["Residential", "Commercial", "Industrial", "Component", "Infrastructure", "Misc"];
 const BUILD_RULES = { pitch: 22, supportEvery: 6, hitThreshold: 4, hitWear: 1.5,
-  rainWear: 0.05, loadWearPressure: 30, loadWear: 0.004, shelterLine: 0.65 };
+  rainWear: 0.05, loadWearPressure: 30, loadWear: 0.004, shelterLine: 0.65,
+  // The settle grace (v79, the D3 fix): for this many
+  // steps after a Finalize, a structure's members ignore
+  // impacts from non-built bodies and the support audit
+  // does not strip them, so the loose matter the survey
+  // counted inside the space settles around the fresh
+  // walls instead of battering them apart. When the
+  // grace lapses, the first audit adopts the post-settle
+  // shape as the structure's anchor. Siege and collapse
+  // keep their teeth: the grace is short, and every rule
+  // resumes the moment it ends.
+  graceSteps: 600 };
 const BUILD_DURABILITY = { soil: 6, sand: 3, rock: 40, log: 18, clay: 10, cutstone: 44, plank: 16,
   brick: 30, mortar: 12, glass: 6, ceramic: 22, mudbrick: 12, iron: 60, gold: 40, fitting: 55, steel: 80, panel: 34 };
 const BUILD_WARMTH = { log: 1, plank: 1, wood: 1, mudbrick: 0.8, clay: 0.7, brick: 0.7, mortar: 0.6,
@@ -48324,8 +48438,18 @@ function crumbleBuilt(b) {
   flashes.push({ x: b.x, y: b.y, r: 8, life: 0.9 });
   return true;
 }
-function damageBuilt(b, impact) {
+function damageBuilt(b, impact, src) {
   if (!b || !b.built) return false;
+  // The settle grace (v79, D3): while a structure stands
+  // inside its grace window, an impact whose source is a
+  // non-built body is the surveyed matter settling
+  // against the fresh walls, not an attack, and it spends
+  // nothing. The grace covers battering by loose matter
+  // only: an unattributed impact (the floor's own landing
+  // bookkeeping, the direct damage door) spends as it
+  // always has, a built source spends as always, and
+  // every impact spends as always once the grace lapses.
+  if (src != null && src !== b && !src.built && buildGraceActive(b.built)) return false;
   if (typeof b.dur !== "number") b.dur = BUILD_DURABILITY[b.mat] || 10;
   if (impact <= BUILD_RULES.hitThreshold) return false;
   b.dur -= (impact - BUILD_RULES.hitThreshold) * BUILD_RULES.hitWear;
@@ -48342,9 +48466,37 @@ function damageBuilt(b, impact) {
    out of it with no chain of touching members tying it to
    the ground. Then the slow spends run, and the habitability
    cache the shelter reads share is refreshed. */
+/* The settle grace registry (v79, D3): structure id to
+   { until, adopted }. finalizeBuild opens the window;
+   stepBuilds reads it (no stripping inside the window,
+   the post-settle shape adopted as the anchor at the
+   first audit past it); damageBuilt reads it through
+   buildGraceActive. Entries leave with their structures
+   in stepBuilds' registry hygiene, like the anchors.
+   The window is measured on the build clock, the step
+   counter stepBuilds itself advances: the shipped frame
+   counter belongs to the render loop, and a grace keyed
+   to it would run on wall-clock frames in the browser
+   and never lapse at all under stepped simulation. The
+   build clock ticks once per world step, so the grace
+   means the same span of world time everywhere. */
+const buildGrace = new Map();
+let buildClock = 0;
+function buildGraceActive(id) {
+  const g = buildGrace.get(id);
+  return !!g && buildClock < g.until;
+}
+function buildGraceUntil(id) {
+  const g = buildGrace.get(id);
+  return g ? g.until : 0;
+}
 const buildAnchors = new Map();
 let buildAuditT = 0;
 function stepBuilds(dt) {
+  // The build clock (v79): one tick per world step,
+  // advanced before the audit gate so the settle grace
+  // measures world steps, not audits.
+  buildClock += Math.max(0.1, Math.min(3, dt || 1));
   buildAuditT -= Math.max(0.1, Math.min(3, dt || 1));
   if (buildAuditT > 0) return;
   buildAuditT = BUILD_RULES.supportEvery;
@@ -48389,6 +48541,27 @@ function stepBuilds(dt) {
       for (const b of members) b.builtBase = (b.builtY - anchor.cy) >= maxOff - 4;
       anchor.baseCount = members.filter(b => b.builtBase).length;
     }
+    // The settle grace (v79, D3): inside the window the
+    // audit's displacement verdict is held, however the
+    // surveyed matter shoves the fresh members around
+    // (foundation loss still falls, on its own clause
+    // below). At the first audit
+    // past the window, the shape as it settled becomes
+    // the anchor: offsets and foundation marks are taken
+    // from where the members stand now, so a hut that
+    // sank with its pile keeps its standing, and only
+    // what moves it from the settled shape can strip it
+    // from here on.
+    const grace = buildGrace.get(id);
+    const inGrace = !!grace && buildClock < grace.until;
+    if (grace && !grace.adopted && buildClock >= grace.until) {
+      for (const b of members) { b.builtX = b.x; b.builtY = b.y; }
+      anchor.cx = ccx; anchor.cy = ccy;
+      const maxOffG = Math.max(...members.map(b => b.builtY - anchor.cy));
+      for (const b of members) b.builtBase = (b.builtY - anchor.cy) >= maxOffG - 4;
+      anchor.baseCount = members.filter(b => b.builtBase).length;
+      grace.adopted = true;
+    }
     // Foundation integrity: while at least half the anchored
     // bottom row stands, the formation stands, however it
     // settled or slid. Lose the foundation and everything
@@ -48406,7 +48579,14 @@ function stepBuilds(dt) {
       const speed = Math.hypot(b.vx || 0, b.vy || 0);
       const fallenAway = net > 60 || (!supported.has(b) && netDy > 25);
       const rubble = foundationLost && !b.builtBase && speed < 1.2;
-      if (fallenAway || rubble) {
+      // The grace holds the displacement verdict only
+      // (v79): a member the settling pile shoved from its
+      // mark is not stripped for it inside the window.
+      // Foundation loss is a structural verdict, not
+      // battering, and it is never grace-protected: a
+      // structure whose foundation is gone falls on the
+      // shipped schedule, grace or no grace.
+      if ((fallenAway && !inGrace) || rubble) {
         b.built = null;
         delete b.dur; delete b.builtX; delete b.builtY; delete b.builtBase;
         b.vy = Math.max(b.vy || 0, 0.3);
@@ -48435,6 +48615,7 @@ function stepBuilds(dt) {
   const kept = reg.filter(r => alive.has(r.id));
   if (kept.length !== reg.length) { buildRegCache = kept; persistBuildRegistry(); }
   for (const id of [...buildAnchors.keys()]) if (!alive.has(id)) buildAnchors.delete(id);
+  for (const id of [...buildGrace.keys()]) if (!alive.has(id)) buildGrace.delete(id);
   refreshBuildHabCache(bodies);
 }
 
@@ -48459,14 +48640,20 @@ function surveyBuildSpace(rect, list) {
       inside.push(b);
     }
   }
-  return { counts, inside };
+  // The ground report (v79): the surveyed columns'
+  // heights and the steepest slope among them, read off
+  // the heightfield the surface simulation keeps, so a
+  // builder sees the land the space stands on before a
+  // single cell is painted.
+  const ground = (typeof surfSurveyGround === "function") ? surfSurveyGround(rect) : null;
+  return { counts, inside, ground };
 }
 function startBuildSession(rect, opts) {
   opts = opts || {};
   const survey = surveyBuildSpace(rect, bodies);
   buildSession = { planetId: typeof currentMacroPlanetId === "string" ? currentMacroPlanetId : selectedPlanetId,
     regionIdx: typeof currentRegionIdx === "number" ? currentRegionIdx : 0,
-    rect: { x: rect.x, y: rect.y, w: rect.w, h: rect.h }, survey: survey.counts,
+    rect: { x: rect.x, y: rect.y, w: rect.w, h: rect.h }, survey: survey.counts, surveyGround: survey.ground || null,
     cells: new Map(), source: opts.source || "draft",
     blueprintRef: opts.blueprintRef || null, ghostCells: opts.ghostCells || null, edited: false };
   // The palette opens on the richest buildable material the
@@ -48594,6 +48781,7 @@ function finalizeBuild() {
     b.built = id;
     b.dur = BUILD_DURABILITY[c.mat] || 10;
     b.builtX = wx; b.builtY = wy;
+    b.builtAt = buildClock;
     if (c.mat === "log") b.angle = c.angle || 0;
     bodies.push(b);
     placed.push({ dx: c.cx - minCx, dy: c.cy - minCy, mat: c.mat, angle: c.angle || 0, x: wx, y: wy });
@@ -48613,6 +48801,14 @@ function finalizeBuild() {
   }
   loadBuildRegistry().push(record);
   persistBuildRegistry();
+  // The settle grace opens (v79, D3): the matter the
+  // survey counted inside this space is still moving,
+  // and for BUILD_RULES.graceSteps the fresh structure
+  // is not its victim. See stepBuilds and damageBuilt.
+  buildGrace.set(id, { until: buildClock + BUILD_RULES.graceSteps, adopted: false });
+  // A footprinted blueprint set on real ground (v79):
+  // the tandem counter for the footprint editor's work.
+  if (s.blueprintRef && s.blueprintRef.footprintPlan) life.surfFootprintsPlaced++;
   life.buildsFinalized++;
   life.structuresRaised += placed.length;
   buildLastFinalized = record;
@@ -48673,7 +48869,13 @@ function buildBlueprintPayload(bp) {
   return { schemaVersion: 1, name: bp.name || "Blueprint", category: BUILD_CATEGORIES.indexOf(bp.category) !== -1 ? bp.category : "Misc",
     civStamp: bp.civStamp || "No Civ", version: bp.version || 1, lineage: (bp.lineage || []).slice(),
     score: bp.score != null ? bp.score : blueprintScoreDetail(cells).score,
-    cells, manifest, footprint: bp.footprint != null ? bp.footprint : blueprintScoreDetail(cells).footprint };
+    cells, manifest, footprint: bp.footprint != null ? bp.footprint : blueprintScoreDetail(cells).footprint,
+    // The footprint plan (v79): the ground layer the
+    // footprint editor authored over this design, or
+    // null. A blueprint without one places exactly as it
+    // always has; the plan is data on the same record,
+    // never a second record.
+    footprintPlan: bp.footprintPlan ? JSON.parse(JSON.stringify(bp.footprintPlan)) : null };
 }
 const BLUEPRINT_LIB_KEY = "hwgame_blueprints_v1";
 let blueprintLibCache = null;
@@ -48726,7 +48928,15 @@ function startBlueprintPlacement(bp, rect) {
     r = { x: cx - w / 2, y: gy - h, w, h };
   }
   const ghost = payload.cells.map(c => ({ cx: c.dx + 1, cy: c.dy + 1, mat: c.mat, angle: c.angle || 0 }));
-  const s = startBuildSession(r, { source: "blueprint", blueprintRef: payload, ghostCells: ghost });
+  // The footprint (v79): a blueprint carrying a footprint
+  // plan settles per column on the real ground under this
+  // rect: columns shift so their feet meet their own
+  // column's surface, and foundation members extend from
+  // the plan's bottom down to that surface where the
+  // ground falls away. A blueprint without a plan raises
+  // its ghost exactly as it always has.
+  const placedGhost = payload.footprintPlan ? applyFootprintToGhost(payload, ghost, r) : ghost;
+  const s = startBuildSession(r, { source: "blueprint", blueprintRef: payload, ghostCells: placedGhost });
   buildMsg("Hologram up: \"" + payload.name + "\" needs " + payload.cells.length + " pieces. The manifest tracks what this space holds against it.");
   renderBuildPanel();
   return s;
@@ -48933,7 +49143,9 @@ function renderBuildPanel() {
       }).join(", ");
       surveyEl.innerHTML = "Space holds: " + (lines || "nothing loose") + ". Builder: " + escHTML(cap.source) +
         ", tiers open through " + cap.states[cap.tier].name + ". Draft: " + s.cells.size + " cells placed" +
-        (s.blueprintRef ? " from \"" + escHTML(s.blueprintRef.name) + "\"" : "") + ".";
+        (s.blueprintRef ? " from \"" + escHTML(s.blueprintRef.name) + "\"" : "") + "." +
+        (s.surveyGround ? " Ground: columns stand " + s.surveyGround.minAlt + " to " + s.surveyGround.maxAlt +
+          " m, steepest slope " + s.surveyGround.maxSlope + "." : "");
     } else {
       surveyEl.innerHTML = "No build space is open. Take the Build tool and drag a space on the land, or place a blueprint. Builder: " +
         escHTML(cap.source) + ", tiers open through " + cap.states[cap.tier].name + ". " +
@@ -50740,7 +50952,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.77.0-play1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.78.0-surf1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -51818,7 +52030,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.77.0-play1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.78.0-surf1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -53274,7 +53486,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.77.0-play1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.78.0-surf1) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -57473,7 +57685,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.reproduce = reproduce;
 }
 
-/* ================= PLANETARY PRESENCE (v69, 1.77.0-play1) =================
+/* ================= PLANETARY PRESENCE (v69, 1.78.0-surf1) =================
    The orrery learns to be a place. Three systems, one build.
 
    THE PLANET STAGE is the missing middle of the zoom ladder:
@@ -58387,7 +58599,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.resetPresenceForTest = resetPresenceForTest;
 }
 
-/* ================= SPIRITUAL ASCENSION (v70, 1.77.0-play1) =================
+/* ================= SPIRITUAL ASCENSION (v70, 1.78.0-surf1) =================
    A species' perceived purpose defines its civilization.
    When a sentient species forms its first civilization,
    the civ gains a spirit: eight ratios leaned between
@@ -59710,7 +59922,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.spiritConsec
 if (typeof module !== "undefined" && module.exports) module.exports.consecrateHauntedWorld = consecrateHauntedWorld;
 if (typeof module !== "undefined" && module.exports) module.exports.spiritCivHTML = spiritCivHTML;
 
-/* ================= CONSCIOUS CHATTER (v71, 1.77.0-play1) =================
+/* ================= CONSCIOUS CHATTER (v71, 1.78.0-surf1) =================
    Hayden's design: the player can hear thoughts. A creature,
    a ship, or a held planet surfaces a speech bubble of one
    or two sentences, generated from the speaker's REAL live
@@ -60525,7 +60737,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.buildChatter
 if (typeof module !== "undefined" && module.exports) module.exports.chatterWidgetEl = chatterWidgetEl;
 if (typeof module !== "undefined" && module.exports) module.exports.renderChatterWidget = renderChatterWidget;
 
-/* ================= LEGACY (v72, 1.77.0-play1) =================
+/* ================= LEGACY (v72, 1.78.0-surf1) =================
    What a universe leaves behind, and what it owes while
    it lives. Five systems and three riders:
 
@@ -61885,7 +62097,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 
-/* ================= OPEN UNIVERSE (v73, 1.77.0-play1) =================
+/* ================= OPEN UNIVERSE (v73, 1.78.0-surf1) =================
    The full multiplayer, as Hayden defined it (2026-12-07
    01:09 to 01:10 CT): the match modes are MINIGAMES, and
    the multiplayer itself is an MMO feature, the Open
@@ -63068,7 +63280,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   CONSOLIDATION (v74, 1.77.0-play1): the record-keeping build.
+   CONSOLIDATION (v74, 1.78.0-surf1): the record-keeping build.
    The Canon Timeline, the Findings and Phenomena registers,
    every remaining milestone wired to its real counter, the
    Naturalist's Journal, Photo Mode and Caption History,
@@ -64367,7 +64579,7 @@ if (typeof module !== "undefined" && module.exports) {
   });
 }
 
-/* ================= THE VOXEL SKIN (v75, 1.77.0-play1) =================
+/* ================= THE VOXEL SKIN (v75, 1.78.0-surf1) =================
    Hayden's ruling (2026-12-06 16:45 to 16:52 CT, scope
    extended 22:14 CT): the voxel treatment ships as a SKIN,
    a renderer over the existing simulation, never a
@@ -64483,11 +64695,13 @@ function setVoxelSkin(v) {
    are the deposit stack's own blended colors, read through
    depositColor exactly as the flat renderer reads them;
    below the deposits, the bedrock the flat renderer fills,
-   with its banding. The depth axis is display depth: the
-   relief across it is a deterministic undulation, zero at
-   the front face so the face the player reads first is the
-   true profile, and it is disclosed as invented in the
-   build record, exactly as the mockup disclosed it. ----- */
+   with its banding. The depth axis carries the same true
+   profile at every row (v79): the surface simulation made
+   the heightfield a stored simulation quantity, and the
+   skin extrudes it honestly, where the first voxel build
+   invented a deterministic undulation across the depth
+   and disclosed it as invented. That invention is retired:
+   what stands in the skin is the surface itself. ----- */
 function voxelWorldKey() {
   return (typeof currentMacroPlanetId !== "undefined" && currentMacroPlanetId ? currentMacroPlanetId : "world") +
     ":" + (typeof currentRegionIdx !== "undefined" ? currentRegionIdx : 0);
@@ -64553,9 +64767,11 @@ function voxelBuildField() {
     const layers = (terrain.deposits && terrain.deposits[depositIndexAt(wx)]) || [];
     colBands[cx] = voxelColumnBands(layers, tint.ground);
     for (let cz = 0; cz < depth; cz++) {
-      const taper = Math.sin(Math.PI * (cz + 0.5) / depth);
-      const und = Math.round((hash01(key + ":voxund:" + cx + ":" + cz) - 0.5) * 2 * VOXEL_RULES.zUndulation * taper);
-      const h = Math.max(1, Math.min(VOXEL_RULES.maxRows, baseRows + und));
+      // The true profile at every depth row (v79): the
+      // height is the surface's own, read from the same
+      // groundY the flat renderer and the simulation read,
+      // with no invented relief across the slab.
+      const h = Math.max(1, Math.min(VOXEL_RULES.maxRows, baseRows));
       heights[cz * cols + cx] = h;
       if (h > maxRows) maxRows = h;
     }
@@ -64571,6 +64787,22 @@ function voxelBuildField() {
     for (let cx = cx0; cx <= cx1; cx++) for (let cz = 0; cz < depth; cz++) {
       const i = cz * cols + cx;
       if (topRow > heights[i]) waterTop[i] = Math.max(waterTop[i], topRow);
+    }
+  }
+  // The surface sheet (v79): water standing on the
+  // heightfield stands in the skin too, its top at the
+  // column's true surface less the sheet's own depth, the
+  // same reading the flat renderer draws.
+  if (terrain.surface && Array.isArray(terrain.surface.water) && typeof surfaceWaterDepthAt === "function") {
+    for (let cx = 0; cx < cols; cx++) {
+      const wx = cx * edge + edge / 2;
+      const dpx = surfaceWaterDepthAt(wx);
+      if (dpx < 0.75) continue;
+      const topRow = Math.round((floorY - (groundY(wx) - dpx)) / edge);
+      for (let cz = 0; cz < depth; cz++) {
+        const i = cz * cols + cx;
+        if (topRow > heights[i]) waterTop[i] = Math.max(waterTop[i], topRow);
+      }
     }
   }
   const field = { key, cols, depth, edge, floorY, datum, heights, waterTop, colBands, maxRows,
@@ -64606,6 +64838,15 @@ function voxelFieldSignature() {
   const pools = (typeof depthPoolsOf === "function") ? depthPoolsOf() : [];
   s += "|p" + pools.length;
   for (const r of pools) s += ":" + Math.round(r.x) + "," + Math.round(r.surfY) + "," + Math.round(r.volume);
+  // The surface sheet (v79) rides the signature: standing
+  // water on the heightfield is part of what the field is
+  // derived from, so its comings and goings restale the
+  // mesh like any deposit change.
+  if (terrain.surface && Array.isArray(terrain.surface.water)) {
+    let wsum = 0, wcols = 0;
+    for (let i = 0; i < terrain.surface.water.length; i++) { wsum += terrain.surface.water[i] || 0; if (terrain.surface.water[i] > 0) wcols++; }
+    s += "|sw" + wcols + ":" + Math.round(wsum * 10);
+  }
   return s;
 }
 
@@ -65624,7 +65865,7 @@ if (typeof module !== "undefined") {
 }
 
 
-/* ================= THE VISUAL FEEL PASS (v77, 1.77.0-play1) =================
+/* ================= THE VISUAL FEEL PASS (v77, 1.78.0-surf1) =================
    The last feature build before the Playthrough, and a
    PRESENTATION pass end to end: it changes how the game
    looks and moves, never what it simulates. Every system
@@ -66616,6 +66857,512 @@ if (typeof module !== "undefined") {
     feelImpact, feelResponseOffset, feelResponse,
     feelEasingActive, feelSyncMotionDoors, feelFrameEnd, feelFx, feelFxStats,
     syncFeelLensUI, syncFeelSettingsUI
+  });
+}
+
+/* ============================================================
+   The Surface Simulation (v79): the heightfield made real.
+
+   The research (VOXEL-3D-RESEARCH.md) named the 2.5D middle
+   path: one true surface height per column over the shipped
+   strata columns, not a full voxel volume. This build takes
+   that path. Every Regional column's height is the altitude
+   of its control point (the shipped profile, encoded in
+   terrain.pts as an offset below the datum), stored on the
+   terrain record as surface.h so saves carry it, and read
+   by everything that stands on, flows over, digs into, or
+   renders the ground: the 2D renderer, the Voxel Skin
+   (whose invented depth undulation from the first voxel
+   build is retired in favor of these true heights), the
+   depth bands and the breath judgment, the walkers' slope
+   law, the build survey, and the tools, whose strokes write
+   heights through the same doors they always wrote the
+   profile through.
+
+   On the heightfield, water is its own layer. Rain from the
+   shipped weather lands on the columns and runs downhill;
+   a column's standing depth derives from its stored water
+   and its height together; flow follows the descent from
+   one snapshot per tick, so the books balance to the unit,
+   with evaporation and infiltration as the named sinks
+   (infiltration is the sheet's exchange with the water
+   table: what sinks here stands in the caverns there).
+   A column whose flow memory passes the river line is a
+   stream. Flowing water erodes: it carries the top deposit
+   layer downhill through the shipped mixture machinery at
+   the rates below, slow on the settlement scale, and a
+   still world does not melt.
+
+   Resolution, stated plainly: the flow grid is the deposit
+   column grid (one column per control point, TERRAIN_RULES
+   step wide), not a per-pixel mesh. Erosion moves at most
+   SURF_RULES.erodeMax depth per erosion pass per column,
+   so a watched hillside changes over minutes of play, not
+   seconds. Both simplifications are the phase-1 shape the
+   research prescribed.
+   ============================================================ */
+const SURF_RULES = {
+  tickEvery: 15,        // surface ticks per hydrology stride (steps)
+  erosionEvery: 4,      // erosion passes ride every Nth surface tick
+  pxPerWater: 0.35,     // standing depth in px per unit of column water
+  maxDepthPx: 46,       // the sheet's deepest readable standing depth
+  flowFrac: 0.34,       // share of a column's water free to move per tick
+  flowShare: 0.25,      // share of an elevation gap closed per tick
+  floodDepthPx: 18,     // depth at which a sheet counts as flooding
+  floodFrac: 1.8,       // flooding water moves this much freer
+  rainPerTick: 0.55,    // water per column per tick at full rain
+  evapPerTick: 0.05,    // named sink: evaporation per tick at climate rate 1
+  infilPerTick: 0.22,   // named sink: infiltration per tick through a permeable face
+  infilMinDepth: 1.2,   // px of standing depth before infiltration starts
+  riverFlow: 26,        // flow memory at which a column is a stream
+  streamDryFrac: 0.4,   // a stream dries below this share of the river line
+  flowDecay: 0.92,      // flow memory's decay per tick
+  erodePerFlow: 0.006,  // deposit depth moved per unit of flow memory
+  erodeMax: 0.05,       // deposit depth moved per column per erosion pass, cap
+  columnMinDepth: 3,    // px of sheet depth at which the depth bands take notice
+  walkSlope: 0.8,       // rise over run a walker climbs at full pace
+  walkHardSlope: 1.6    // rise over run that refuses a walker outright
+};
+
+/* The stored surface's shape, repaired in place: every
+   per-column array present and as long as the profile.
+   Pure data shaping over literals only: this runs from
+   normalizeTerrain on records restored at any point in the
+   file's life, so it reaches for nothing declared later. */
+function surfNormalize(s, n) {
+  const out = (s && typeof s === "object") ? s : {};
+  const fix = (arr, fill) => {
+    const a = Array.isArray(arr) ? arr.slice() : [];
+    while (a.length < n) a.push(fill);
+    if (a.length > n) a.length = n;
+    return a;
+  };
+  out.h = fix(out.h, 0);
+  out.water = fix(out.water, 0);
+  out.flow = fix(out.flow, 0);
+  out.stream = fix(out.stream, false);
+  // Whether the stored heights were ever synced from the
+  // profile. A record from before the surface existed
+  // normalizes with heights zero-filled and this flag
+  // unset, and its readers fall back to the profile itself
+  // until the first sync, so its land is never misread as
+  // flat in between.
+  out.hSynced = out.hSynced === true;
+  if (!out.ledger || typeof out.ledger !== "object")
+    out.ledger = { rained: 0, evaporated: 0, infiltrated: 0, flowed: 0 };
+  return out;
+}
+
+/* The live surface record, repaired and returned. */
+function surfaceOf() {
+  if (!terrain.surface || typeof terrain.surface !== "object")
+    terrain.surface = { h: [], water: [], flow: [], stream: [], ledger: null };
+  return surfNormalize(terrain.surface, terrain.pts.length);
+}
+
+/* The stored heights are the control points' altitudes,
+   refreshed from the profile itself. Every write to the
+   profile (worldgen, conversion, digging, slumping,
+   erosion, the terrain brushes) lands in pts; this is the
+   one door that carries it into the stored record, called
+   by the writers that must be read at once and by the
+   surface step itself. */
+function syncSurfaceHeights() {
+  const s = surfaceOf(), pts = terrain.pts;
+  if (!Array.isArray(s.h) || s.h.length !== pts.length) s.h = new Array(pts.length);
+  for (let i = 0; i < pts.length; i++) s.h[i] = -pts[i];
+  s.hSynced = true;
+  return s.h;
+}
+
+/* One column's altitude (px above the datum; larger is
+   higher ground). Reads the stored height when the record
+   carries one, and the profile itself when it does not,
+   so a reader can never drift from the world. */
+function columnHeightAt(i) {
+  const n = terrain.pts.length;
+  if (!n) return 0;
+  const j = ((i % n) + n) % n;
+  const s = terrain.surface;
+  if (s && s.hSynced === true && Array.isArray(s.h) && s.h.length === n && typeof s.h[j] === "number") return s.h[j];
+  return -terrain.pts[j];
+}
+
+/* The surface's altitude at a world x, eased between the
+   columns exactly as the rendered ground eases. */
+function surfaceHeightAt(x) {
+  const fx = Math.max(0, x / TERRAIN_RULES.step);
+  const i = Math.floor(fx), f = fx - i;
+  return columnHeightAt(i) + (columnHeightAt(i + 1) - columnHeightAt(i)) * f;
+}
+
+/* Standing water on the surface at a world x: the volume
+   stored on its column, and the depth that volume stands
+   at, capped at the sheet's readable depth. */
+function surfaceWaterAt(x) {
+  const s = terrain.surface;
+  if (!s || !Array.isArray(s.water)) return 0;
+  return s.water[depositIndexAt(x)] || 0;
+}
+function surfaceWaterDepthAt(x) {
+  return Math.min(SURF_RULES.maxDepthPx, surfaceWaterAt(x) * SURF_RULES.pxPerWater);
+}
+
+/* Water joins the sheet at a world x (rain's test door and
+   the suite's staging door share it). */
+function surfAddWaterAt(x, vol) {
+  if (!(vol > 0)) return 0;
+  const s = surfaceOf();
+  const i = depositIndexAt(x);
+  s.water[i] = (s.water[i] || 0) + vol;
+  return vol;
+}
+
+/* Is the shipped weather raining on the surface, and how
+   hard? A weather event that is not a rain kind owns the
+   sky outright (a blizzard snows; it does not rain water
+   onto the sheet). */
+function surfaceRaining() {
+  if (!weather) return { raining: false, intensity: 0 };
+  const ev = weather.event;
+  if (ev) {
+    const kind = ev.kind === "rain" || ev.kind === "thunderstorm" || ev.kind === "hurricane";
+    if (!kind) return { raining: false, intensity: 0 };
+    const base = typeof ev.intensity === "number" ? ev.intensity : 1;
+    return { raining: true, intensity: Math.max(0.3, Math.min(1.6, base * (ev.kind === "rain" ? 1 : 1.5))) };
+  }
+  return weather.pattern === "precipitating" ? { raining: true, intensity: 0.7 } : { raining: false, intensity: 0 };
+}
+
+/* Infiltration's landing: the sheet's water enters the
+   nearest cavern within reach of the column, opening one
+   where the ground has none, the same contract stepHydrology's
+   seepage keeps, so the water table reads what sank. */
+function surfInfiltrate(i, amt) {
+  const x = i * TERRAIN_RULES.step;
+  const cavs = cavernsOf();
+  let cav = null, best = 1e9;
+  for (const c of cavs) { const d = Math.abs(c.x - x); if (d < best) { best = d; cav = c; } }
+  if (!cav || best > 200) {
+    cav = { x: x + (Math.random() - 0.5) * 30, depth: 34 + Math.random() * 30, w: 26,
+            water: 0, cap: HYDRO_RULES.newCavernCap, pressure: 0, lastErupt: -1e9 };
+    cavs.push(cav);
+  }
+  const room = cav.cap + 30 - cav.water;
+  const moved = Math.max(0, Math.min(amt, room));
+  if (moved > 0) { cav.water += moved; cav.pressure = cavernPressure(cav); }
+  return moved;
+}
+
+let surfTick = 0, surfErodeTick = 0;
+
+/* The surface step: rain lands, the sheet flows downhill
+   from one snapshot (so water is conserved to the unit
+   across the flow itself), streams declare themselves from
+   their flow memory, the named sinks take their shares,
+   and erosion rides every fourth tick. The step returns
+   the running ledger { rained, evaporated, infiltrated,
+   flowed } so the books can be checked exactly: the total
+   sheet water changes by rained less evaporated less
+   infiltrated, and by nothing else. */
+function stepSurface(dt) {
+  syncSurfaceHeights();
+  surfTick += Math.max(0.1, Math.min(3, dt || 1));
+  if (surfTick < SURF_RULES.tickEvery) return null;
+  surfTick = 0;
+  const s = surfaceOf(), n = terrain.pts.length;
+  if (n < 2) return null;
+  const led = s.ledger;
+  const rain = surfaceRaining();
+  if (rain.raining) {
+    const wave = 1 + 0.25 * seasonWave();
+    for (let i = 0; i < n; i++) {
+      const cl = CLIMATES[climateAt(i * TERRAIN_RULES.step)] || CLIMATES.temperate;
+      const add = SURF_RULES.rainPerTick * rain.intensity * cl.moisture * wave;
+      s.water[i] += add; led.rained += add;
+    }
+  }
+  const w0 = s.water.slice();
+  const depthOf = v => Math.min(SURF_RULES.maxDepthPx, v * SURF_RULES.pxPerWater);
+  const elev = i => columnHeightAt(i) + depthOf(w0[i]);
+  const delta = new Array(n).fill(0);
+  for (let i = 0; i < n; i++) {
+    if (!(w0[i] > 0)) continue;
+    const ei = elev(i);
+    const frac = SURF_RULES.flowFrac * (depthOf(w0[i]) >= SURF_RULES.floodDepthPx ? SURF_RULES.floodFrac : 1);
+    let budget = w0[i] * frac;
+    const order = [(i + 1) % n, (i - 1 + n) % n];
+    for (const j of order) {
+      if (budget <= 0) break;
+      const d = ei - elev(j);
+      if (d <= 0.01) continue;
+      const amt = Math.min(budget, (d / SURF_RULES.pxPerWater) * SURF_RULES.flowShare);
+      if (amt <= 0) continue;
+      delta[i] -= amt; delta[j] += amt; budget -= amt;
+      s.flow[i] += amt; led.flowed += amt;
+    }
+  }
+  for (let i = 0; i < n; i++) s.water[i] = Math.max(0, w0[i] + delta[i]);
+  for (let i = 0; i < n; i++) {
+    if (!s.stream[i] && s.flow[i] >= SURF_RULES.riverFlow) {
+      s.stream[i] = true;
+      life.surfRiversFormed++;
+      if (life.surfRiversFormed === 1)
+        soundEvent("surf:river", { at: { x: i * TERRAIN_RULES.step, y: groundY(i * TERRAIN_RULES.step) - 6 } });
+    } else if (s.stream[i] && s.flow[i] < SURF_RULES.riverFlow * SURF_RULES.streamDryFrac) {
+      s.stream[i] = false;
+    }
+    s.flow[i] *= SURF_RULES.flowDecay;
+  }
+  for (let i = 0; i < n; i++) {
+    if (!(s.water[i] > 0)) continue;
+    const cl = CLIMATES[climateAt(i * TERRAIN_RULES.step)] || CLIMATES.temperate;
+    const ev = Math.min(s.water[i], SURF_RULES.evapPerTick * cl.evap * (1 + 0.3 * Math.max(0, seasonWave())));
+    if (ev > 0) { s.water[i] -= ev; led.evaporated += ev; }
+    if (s.water[i] > 0 && depthOf(s.water[i]) >= SURF_RULES.infilMinDepth &&
+        groundPermeableAt(i * TERRAIN_RULES.step)) {
+      const moved = surfInfiltrate(i, Math.min(s.water[i], SURF_RULES.infilPerTick));
+      if (moved > 0) { s.water[i] -= moved; led.infiltrated += moved; }
+    }
+  }
+  surfErodeTick++;
+  if (surfErodeTick >= SURF_RULES.erosionEvery) { surfErodeTick = 0; stepSurfaceErosion(); }
+  return led;
+}
+
+/* Erosion: where the flow memory says water is running,
+   the top deposit layer rides it downhill, through the
+   shipped mixture machinery and no parallel store. The
+   carried depth leaves the high column's control point
+   and lands on the low one's, the shipped slump
+   convention, so the heightfield itself wears and gains.
+   A column whose face changes material under the flow is
+   witnessed, once per change. */
+function stepSurfaceErosion() {
+  const s = surfaceOf(), n = terrain.pts.length;
+  if (!terrain.deposits || n < 2) return 0;
+  // Moves are struck from the pass's opening state, the
+  // flow's own snapshot discipline: a layer stripped this
+  // pass cannot ride onward in the same pass, and a face
+  // being stripped is not replenished mid-pass by the
+  // column above it.
+  const moves = [];
+  for (let i = 0; i < n; i++) {
+    if (!(s.flow[i] > 0.5)) continue;
+    const j = columnHeightAt(i - 1) < columnHeightAt(i + 1) ? ((i - 1 + n) % n) : ((i + 1) % n);
+    if (columnHeightAt(j) >= columnHeightAt(i)) continue;
+    const layers = terrain.deposits[i];
+    if (!layers || !layers.length) continue;
+    const top = layers[layers.length - 1];
+    const hard = (GROUND_RULES.hardness && GROUND_RULES.hardness[top.mat]) || 1;
+    const amt = Math.min(SURF_RULES.erodeMax, SURF_RULES.erodePerFlow * s.flow[i] / hard, top.depth * 0.25);
+    if (amt <= 0.002) continue;
+    moves.push({ i, j, mat: top.mat, mix: layerMixture(top), amt });
+  }
+  let changed = 0;
+  for (const m of moves) {
+    const layers = terrain.deposits[m.i];
+    if (!layers || !layers.length) continue;
+    const top = layers[layers.length - 1];
+    top.depth -= m.amt; terrain.pts[m.i] += m.amt;
+    if (top.depth <= 0.01) layers.pop();
+    const nowTop = layers.length ? layers[layers.length - 1] : null;
+    if (!nowTop || nowTop.mat !== m.mat) life.surfErosionWitnessed++;
+    changed += m.amt;
+  }
+  for (const m of moves) {
+    terrain.pts[m.j] -= m.amt;
+    addDeposit(m.j, m.mat, m.amt, m.mix);
+  }
+  if (changed > 0) { terrain.climateT = -1; syncSurfaceHeights(); }
+  return changed;
+}
+
+/* The build survey's ground report: the altitudes the
+   surveyed columns stand between, and the steepest slope
+   among them, sampled at half-column resolution. */
+function surfSurveyGround(rect) {
+  let minAlt = Infinity, maxAlt = -Infinity, maxSlope = 0, prev = null;
+  const x1 = rect.x + rect.w;
+  for (let x = Math.max(0, rect.x); x <= x1; x += TERRAIN_RULES.step / 2) {
+    const alt = surfaceHeightAt(x);
+    if (alt < minAlt) minAlt = alt;
+    if (alt > maxAlt) maxAlt = alt;
+    if (prev) maxSlope = Math.max(maxSlope, Math.abs(alt - prev.alt) / Math.max(1, x - prev.x));
+    prev = { x, alt };
+  }
+  if (!prev) { const alt = surfaceHeightAt(rect.x); minAlt = maxAlt = alt; }
+  return { minAlt: Math.round(minAlt), maxAlt: Math.round(maxAlt), maxSlope: Math.round(maxSlope * 100) / 100 };
+}
+
+/* ============================================================
+   The Footprint Editor (v79): a blueprint's ground plan.
+
+   The flat 2D editing of a blueprint's components is
+   untouched. The footprint is an added layer on the same
+   record: footprintPlan { v, source, drops }, where drops
+   maps a plan column (dx) to extra foundation depth in px
+   the author adds below the footing. The editor reads real
+   column heights from a chosen source (the live region at
+   the current build space, a gentle or steep template
+   slope, or flat) and shows each column's ground fall;
+   placement then settles the design per column on the
+   actual ground: a column whose ground rises climbs by
+   whole cells so its foot stands on its own surface, and
+   where the ground falls away, foundation members of the
+   column's footing material extend down to meet it, plus
+   the author's extra. A blueprint without a plan places
+   exactly as it always has.
+   ============================================================ */
+function footprintBottomCells(bp) {
+  const cols = new Map();
+  for (const c of (bp && bp.cells) || []) {
+    const cur = cols.get(c.dx);
+    if (!cur || c.dy > cur.dy) cols.set(c.dx, { dx: c.dx, dy: c.dy, mat: c.mat });
+  }
+  return [...cols.values()].sort((a, b) => a.dx - b.dx);
+}
+
+/* Each plan column's ground fall in px (how far its ground
+   sits below the plan's highest footing) under a source:
+   the live heightfield at an anchor x, a template slope,
+   or flat. */
+function footprintGroundDrops(bp, source, anchorX) {
+  const cols = footprintBottomCells(bp);
+  const out = {};
+  if (!cols.length) return out;
+  const P = BUILD_RULES.pitch;
+  if (source === "gentle" || source === "steep") {
+    const per = source === "gentle" ? 6 : 18;
+    const minDx = Math.min.apply(null, cols.map(c => c.dx));
+    for (const c of cols) out[c.dx] = (c.dx - minDx) * per;
+  } else if (source === "flat") {
+    for (const c of cols) out[c.dx] = 0;
+  } else {
+    const hs = cols.map(c => ({ dx: c.dx, gy: groundY((anchorX || 0) + c.dx * P) }));
+    let top = Infinity;
+    for (const h of hs) if (h.gy < top) top = h.gy;
+    for (const h of hs) out[h.dx] = Math.max(0, Math.round(h.gy - top));
+  }
+  return out;
+}
+
+/* Placement: the ghost cells of a footprinted blueprint,
+   settled per column on the ground under the target rect.
+   Foundation cells carry the column's footing material and
+   a foundation flag; they finalize through the ordinary
+   manifest, so their material is surveyed and paid for
+   like any other cell. */
+function applyFootprintToGhost(bp, ghost, rect) {
+  const plan = bp && bp.footprintPlan;
+  if (!plan || !ghost || !ghost.length) return ghost;
+  const P = BUILD_RULES.pitch;
+  const byCol = new Map();
+  let maxCy = 0;
+  for (const c of ghost) {
+    if (!byCol.has(c.cx)) byCol.set(c.cx, []);
+    byCol.get(c.cx).push(c);
+    if (c.cy > maxCy) maxCy = c.cy;
+  }
+  const ghostBottomY = rect.y + (maxCy + 1) * P;
+  const out = [];
+  for (const pair of byCol) {
+    const cx = pair[0], cells = pair[1];
+    const dx = cx - 1;
+    const wx = rect.x + cx * P + P / 2;
+    const gy = groundY(wx);
+    let bottomCy = -1, bottomMat = cells[0].mat, minCy = Infinity;
+    for (const c of cells) {
+      if (c.cy >= bottomCy) { bottomCy = c.cy; bottomMat = c.mat; }
+      if (c.cy < minCy) minCy = c.cy;
+    }
+    let shift = 0;
+    if (gy < ghostBottomY) shift = Math.max(0, Math.min(Math.round((ghostBottomY - gy) / P), minCy));
+    for (const c of cells) out.push({ cx: c.cx, cy: c.cy - shift, mat: c.mat, angle: c.angle || 0 });
+    const footY = rect.y + (bottomCy - shift + 1) * P;
+    let need = Math.ceil((gy - footY) / P);
+    need += Math.max(0, Math.round(((plan.drops || {})[dx] || 0) / P));
+    for (let k = 0; k < need; k++)
+      out.push({ cx: cx, cy: bottomCy - shift + 1 + k, mat: bottomMat, angle: 0, foundation: true });
+  }
+  return out;
+}
+
+let fpEdit = null;
+function openFootprintEditor() {
+  const sel = czEl("buildBpSel");
+  const lib = loadBlueprintLibrary();
+  const bp = sel ? lib[Number(sel.value)] : null;
+  if (!bp) { buildMsg("Bank a blueprint first: the footprint editor works on a banked design."); return null; }
+  fpEdit = { libIndex: Number(sel.value),
+             source: (bp.footprintPlan && bp.footprintPlan.source) || "live",
+             extra: Object.assign({}, (bp.footprintPlan && bp.footprintPlan.drops) || {}) };
+  const host = czEl("buildFpEditor");
+  if (host) host.hidden = false;
+  renderFootprintEditor();
+  return fpEdit;
+}
+function renderFootprintEditor() {
+  const grid = czEl("buildFpGrid");
+  if (!grid || !fpEdit) return;
+  const lib = loadBlueprintLibrary();
+  const bp = lib[fpEdit.libIndex];
+  if (!bp) { grid.innerHTML = "That blueprint is gone."; return; }
+  const srcSel = czEl("buildFpSourceSel");
+  if (srcSel) srcSel.value = fpEdit.source;
+  const anchorX = buildSession ? buildSession.rect.x + buildSession.rect.w / 2 : macroWorldW() / 2;
+  const drops = footprintGroundDrops(bp, fpEdit.source, anchorX);
+  grid.innerHTML = footprintBottomCells(bp).map(c => {
+    const extra = fpEdit.extra[c.dx] || 0;
+    return "<div class='fp-col'><b>Column " + c.dx + "</b> (" + escHTML(c.mat) + " footing)<br>" +
+      "Ground falls " + (drops[c.dx] || 0) + " px<br>" +
+      "Foundation extra: " + extra + " px " +
+      "<button type='button' data-fp-dx='" + c.dx + "' data-fp-act='dec'>-</button>" +
+      "<button type='button' data-fp-dx='" + c.dx + "' data-fp-act='inc'>+</button></div>";
+  }).join("");
+}
+function saveFootprintEditor() {
+  if (!fpEdit) return { ok: false, reason: "No footprint is being edited." };
+  const lib = loadBlueprintLibrary();
+  const bp = lib[fpEdit.libIndex];
+  if (!bp) return { ok: false, reason: "That blueprint is gone." };
+  bp.footprintPlan = { v: 1, source: fpEdit.source, drops: Object.assign({}, fpEdit.extra) };
+  persistBlueprintLibrary();
+  buildMsg("Footprint saved on \"" + bp.name + "\": its foundations will meet the ground column by column.");
+  renderBuildPanel();
+  return { ok: true, blueprint: bp };
+}
+(function wireFootprintUI() {
+  try {
+    const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+    on("buildFpBtn", "click", () => openFootprintEditor());
+    on("buildFpSaveBtn", "click", () => { const r = saveFootprintEditor(); if (!r.ok) buildMsg(r.reason); });
+    on("buildFpCloseBtn", "click", () => { const h = czEl("buildFpEditor"); if (h) h.hidden = true; fpEdit = null; });
+    on("buildFpSourceSel", "change", (e) => { if (fpEdit) { fpEdit.source = e.target.value; renderFootprintEditor(); } });
+    const grid = document.getElementById("buildFpGrid");
+    if (grid) grid.addEventListener("click", (e) => {
+      const t = e.target;
+      if (!t || !t.dataset || t.dataset.fpDx === undefined || !fpEdit) return;
+      const dx = Number(t.dataset.fpDx);
+      const cur = fpEdit.extra[dx] || 0;
+      fpEdit.extra[dx] = Math.max(0, cur + (t.dataset.fpAct === "inc" ? BUILD_RULES.pitch : -BUILD_RULES.pitch));
+      renderFootprintEditor();
+    });
+  } catch (e) { /* wiring never blocks the world */ }
+})();
+
+visRegister("surf:sheet", "water standing on the heightfield drawn as a sheet over the ground it covers, its surface at the column's true height less its depth, with the depth haze before the bodies", "fx");
+visRegister("surf:river", "a column whose flow memory passes the river line draws its water bright, running water catching light the standing sheet does not", "fx");
+visRegister("surf:footprint", "the footprint editor's per-column ground plan and the foundation members it grows at placement, footings extended to their own column's surface", "ui");
+
+if (typeof module !== "undefined") {
+  Object.assign(module.exports, {
+    SURF_RULES, surfNormalize, surfaceOf, syncSurfaceHeights,
+    columnHeightAt, surfaceHeightAt, surfaceWaterAt, surfaceWaterDepthAt,
+    surfAddWaterAt, surfaceRaining, stepSurface, stepSurfaceErosion,
+    surfSurveyGround, footprintBottomCells, footprintGroundDrops,
+    applyFootprintToGhost, openFootprintEditor, renderFootprintEditor,
+    saveFootprintEditor, buildGraceActive, buildGraceUntil, moveToward
   });
 }
 
