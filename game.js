@@ -1986,6 +1986,11 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // first interstellar launches made under rule.
              ruledTaken: 0, ruledRefusals: 0, ruledDraftsDone: 0,
              ruledChartersStood: 0, ruledLaunches: 0,
+             // Being Type and DNA (v68): the lab's own
+             // counters, read by the tandem achievements.
+             genomesIsolated: 0, genomeEdits: 0, germlineTakes: 0,
+             editForkedSpecies: 0, speciations: 0, kingdomsCrossed: 0,
+             laddersWitnessed: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -5016,6 +5021,11 @@ function killCreature(c, cause) {
   if (c && c.kind === "sentient") return killSentient(c, cause);
   const i = creatures.indexOf(c);
   if (i === -1) return null;
+  // The somatic fade (v68): an edited creature's death is
+  // counted against its edit's standing generation; when
+  // the last stamped member dies, the overlay is spent
+  // and the lineage reads its germline again.
+  if (c.somaticStamp && typeof noteSomaticDeath === "function") noteSomaticDeath(c);
   // The last death of a world is an extinction (v47): the
   // vacancy author remembers whose line ended, so the
   // successor it writes is never that species returned.
@@ -5097,6 +5107,14 @@ function hurtCreature(c, dmg, deaths) {
    Parents spend hunger on the birth and rest from breeding a while. */
 function reproduce(a, b) {
   if (creatures.length >= LIFE_RULES.creatureMax) return null;
+  // Instability (v68): a regional lineage pushed too far
+  // from its format carries a sterility term, read here
+  // at the one door every birth passes. The roll is the
+  // plain field roll, like the twin roll below.
+  if (typeof lineageSterilityFor === "function") {
+    const st = Math.max(lineageSterilityFor(a), lineageSterilityFor(b));
+    if (st > 0 && Math.random() < st) return null;
+  }
   const child = makeCreature((a.x + b.x) / 2, a.species, mixGenomes(a.genome, b.genome));
   child.ageSec = 0; // born, not built: the one clock that starts at zero
   child.y = macroDatumY() - child.r;
@@ -6726,6 +6744,7 @@ function noteSentientBorn() {
 function killSentient(c, cause) {
   const i = creatures.indexOf(c);
   if (i === -1) return null;
+  if (c.somaticStamp && typeof noteSomaticDeath === "function") noteSomaticDeath(c);
   creatures.splice(i, 1);
   const remains = collapseParts(c);
   for (const r of remains) {
@@ -7228,6 +7247,24 @@ function normalizeCiv(civ) {
   if (!Array.isArray(civ.crisis.shortages)) civ.crisis.shortages = [];
   if (!Array.isArray(civ.crisis.inoculated)) civ.crisis.inoculated = [];
   if (typeof civ.crisis.lastLeakTotal !== "number") civ.crisis.lastLeakTotal = 0;
+  // Being Type (v68): older records carry the retired
+  // shape word and no type. The migration maps the old
+  // value without surfacing it: the upright peoples wake
+  // Corporeal, the finned peoples of a wet home world
+  // wake Aquatic, everything else Corporeal, the
+  // unmarked embodied format every body satisfies. The
+  // retired field is removed in the same pass.
+  if (!civ.beingType || !beingTypeDef(civ.beingType) || beingTypeDef(civ.beingType).plant) {
+    let mapped = "corporeal";
+    if (typeof civ.configuration === "string" && civ.configuration.indexOf("non") === 0) {
+      let wet = false;
+      try { const w = typeof findWorld === "function" ? findWorld(civ.homePlanetId) : null; wet = !!w && w.water > 0.55; } catch (e) { wet = false; }
+      mapped = wet ? "aquatic" : "corporeal";
+    }
+    civ.beingType = mapped;
+  }
+  if ("configuration" in civ) delete civ.configuration;
+  if (!("speciesId" in civ)) civ.speciesId = null;
   { const fs = (civ.factory.seq === null || civ.factory.seq === undefined || civ.factory.seq === "") ? NaN : Number(civ.factory.seq);
     civ.factory.seq = isFinite(fs) ? fs : civ.factory.designs.length; }
   num("techBaseline", () => techScoreOf(civ.tech));
@@ -7648,10 +7685,12 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            // growth ABOVE it, so the mandatory questline is priced
            // into the base numbers and only later gains compound.
            tech: freshTech(), techBaseline: 0, techBlock: null,
-           // The dawn kind's configuration and its omens
-           // (v54): set properly at a real founding; a bare
-           // record starts humanoid with no omens read.
-           configuration: "humanoid", omens: [],
+           // The dawn kind's Being Type and its omens
+           // (v54, reframed v68): set properly at a real
+           // founding; a bare record starts Corporeal,
+           // the unmarked embodied format, with no omens
+           // read.
+           beingType: "corporeal", speciesId: null, omens: [],
            // The Others (v60): a wild-born civilization
            // dawned on its own world with no hand to raise
            // it (its sentience record carries the wild mark
@@ -7749,10 +7788,12 @@ function foundCivilization(planetId) {
   // design and production factors measure growth against.
   civ.tech = JSON.parse(JSON.stringify(techOf(st)));
   civ.techBaseline = techScoreOf(civ.tech);
-  // The configuration is inherited whole (v54): the civ
-  // record carries the dawn kind's shape, and the omens
-  // that preceded the dawn ride into its history.
-  civ.configuration = (genomeRef && genomeRef.gen && genomeRef.gen.configuration) || "humanoid";
+  // The Being Type is inherited whole (v54's law, v68's
+  // frame): the civ record carries the dawn kind's
+  // format and its species id, and the omens that
+  // preceded the dawn ride into its history.
+  civ.beingType = (genomeRef && genomeRef.gen) ? beingTypeOf(genomeRef.gen) : "corporeal";
+  civ.speciesId = (genomeRef && genomeRef.gen && genomeRef.gen.speciesId) || null;
   civ.omens = Array.isArray(st.omens) ? st.omens.slice() : [];
   // The Others (v60): a dawn the world worked alone
   // founds a wild-born civilization, marked at the
@@ -9053,8 +9094,9 @@ function maybeGoRogue(civ, colony, roll) {
     { name: civ.name + " " + suffix, bannerColor: hexLerp(civ.bannerColor, "#c23b2e", 0.35),
       traits: civ.traits.concat(["Breakaway"]), seed: civ.seed + ":rogue:" + colony.planetId },
     civ.genomeRef, currentRev(colony.planetId));
-  // A breakaway keeps its people's shape and story (v54).
-  rogue.configuration = civ.configuration || "humanoid";
+  // A breakaway keeps its people's format and story (v54).
+  rogue.beingType = civ.beingType || "corporeal";
+  rogue.speciesId = civ.speciesId || null;
   rogue.omens = Array.isArray(civ.omens) ? civ.omens.slice() : [];
   rogue.pop = colony.pop; rogue.lastTotal = colony.pop;
   transferInfra(civ, rogue, colony.planetId);   // a rogue keeps its world's buildings (v16)
@@ -10018,10 +10060,13 @@ function civCardHTML(planetId) {
     " - Stage " + civ.stage + ": " + DRAKE_STAGE_NAMES[civ.stage] + " - " + orderWord + "</div>";
   h += "<div class='card-sub'>Traits: " + civ.traits.join(", ") + " - Banner glyph: " + bannerGlyph(civ) +
     (civ.rogue ? " - rogue civilization, broken away" : "") + (civ.drakeComplete ? " - the equation complete" : "") + "</div>";
-  // The people's shape (v54): the configuration the dawn
-  // chose first, inherited whole, and the omens that
-  // preceded the dawn when any were gathered.
-  h += "<div class='ms'>Configuration: <b>" + (civ.configuration === "nonhumanoid" ? "Non-humanoid" : "Humanoid") + "</b>" +
+  // The people's format (v68): the Being Type the dawn
+  // drew first and the body confirmed, inherited whole,
+  // and the omens that preceded the dawn when any were
+  // gathered. The kind are Animalia, as every dawn kind
+  // is; the ladder of their species stands in the Field
+  // Guide.
+  h += "<div class='ms'>Being Type: <b>" + beingTypeName(civ.beingType) + "</b> - Kingdom Animalia" +
     (Array.isArray(civ.omens) && civ.omens.length ? " - preceded by " + civ.omens.length + " proto-tool omens" : "") + "</div>";
   h += "<div class='stage-bar'>" + [1, 2, 3, 4, 5].map(i => "<span class='" + (i <= civ.stage ? "on" : "") + "'></span>").join("") + "</div>";
   h += badgeRowHTML(civ);
@@ -16144,7 +16189,13 @@ function deExtinctSpecies(civ, planetId, speciesId) {
     persistStacks();
     return { ok: false, reason: "The genetic record is not whole: neither the species registry nor an unearthed fossil carries the full genome. Dig its fossil from the strata where it died." };
   }
-  const gen = JSON.parse(JSON.stringify(whole.gen));
+  // Fossil DNA (v68): when the fossil's isolated genome
+  // was edited in the Genome Lab and the edit took
+  // germline, the return is grown from the edited
+  // sequence, not the buried one: the editor's work on a
+  // fossil is work on the species that comes back.
+  const fossilEdit = typeof fossilEditedGenome === "function" ? fossilEditedGenome(planetId, speciesId) : null;
+  const gen = JSON.parse(JSON.stringify(fossilEdit || whole.gen));
   const sheet = sheetFromGen(gen);
   const est = speciesCanEstablish(sheet, foodWebOf());
   if (!est.ok) {
@@ -16911,7 +16962,7 @@ function cosmicWorldHTML(planetId) {
    from the dawn on, and the Macro runs explore-only
    there, as with any lock). The dawn itself is the
    shipped dawnSentience, the shipped authoring, the
-   shipped configuration law; the sentience record is
+   shipped Being Type law; the sentience record is
    marked wild, and the kind then climbs alone: one
    Cov'Tech questline step a revolution (wheel, engine,
    power, by the same auto builds the civs use) until
@@ -21823,7 +21874,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.66.0-ruled1",
+    version: "1.67.0-being1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23200,6 +23251,13 @@ function rawServerCounters() {
     ruledTaken: life.ruledTaken, ruledRefusals: life.ruledRefusals,
     ruledDraftsDone: life.ruledDraftsDone, ruledChartersStood: life.ruledChartersStood,
     ruledLaunches: life.ruledLaunches,
+    // Being Type and DNA (v68): additive keys for the
+    // lab's counters; their server catalog entries ride
+    // the same Consolidation push.
+    genomesIsolated: life.genomesIsolated, genomeEdits: life.genomeEdits,
+    germlineTakes: life.germlineTakes, editForkedSpecies: life.editForkedSpecies,
+    speciations: life.speciations, kingdomsCrossed: life.kingdomsCrossed,
+    laddersWitnessed: life.laddersWitnessed,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -27639,6 +27697,11 @@ function makeCell(x, y, opts) {
     energy: opts.energy != null ? opts.energy : 70, health: 100,
     org: opts.org || freshOrg(), hue: opts.hue != null ? opts.hue : 90 + cellRand() * 120,
     pattern: opts.pattern || "plain", lineage: opts.lineage || null,
+    // Kingdom (v68): set at the line's cellular origin and
+    // inherited at every division. A designed or seeded
+    // cell carries the kingdom its builder named; any
+    // other cell derives it from its build.
+    kingdom: opts.kingdom || deriveCellKingdom(opts.org || null),
     // Kinship (v42): a founder's own id names its family;
     // daughters are handed the stamp by divideCell, so a
     // cell always knows its own blood.
@@ -27674,6 +27737,10 @@ function normalizeCell(c) {
   if (c.symbiontTrait === undefined) c.symbiontTrait = null;
   if (typeof c.symbiontAge !== "number") c.symbiontAge = 0;
   if (!c.org) c.org = freshOrg();
+  // Kingdom (v68): an older save's cells wake with the
+  // kingdom their build derives, the same word their
+  // origin would have given them.
+  if (!c.kingdom || !KINGDOMS.includes(c.kingdom)) c.kingdom = deriveCellKingdom(c.org);
   for (const o of ORGANELLES) if (typeof c.org[o.id] !== "number") c.org[o.id] = 0;
   if (!Array.isArray(c.nodes) || !c.nodes.length) rebuildCellNodes(c);
   // Kinship arrived in v42: an older save's cells carry no
@@ -27763,7 +27830,28 @@ function seedCellPond(storyPool) {
   }
   for (let i = 0; i < 90; i++) spawnCellFood(cellRand() < 0.62 ? "plant" : "protein", cellRand() * W, cellRand() * H);
   const toxN = storyPool ? 3 : 6;
-  for (let i = 0; i < toxN; i++) spawnCellToxin(cellRand() * W, cellRand() * H);
+  const toxinSpots = [];
+  for (let i = 0; i < toxN; i++) { const tx = cellRand() * W, ty = cellRand() * H; toxinSpots.push([tx, ty]); spawnCellToxin(tx, ty); }
+  // Archaea (v68): the extremophile kingdom seeds beside
+  // the toxin fields, where nothing gentler would settle.
+  // They are prokaryotes like the bacteria and, like them,
+  // they never become cells: the pond's harsh corner is
+  // theirs for good. They are placed by their own seeded
+  // stream, never the pond's: a pond seeded for any other
+  // purpose runs its old course undisturbed.
+  for (let i = 0; i < 3 && toxinSpots.length; i++) {
+    if (cellBacteria.length >= CELL_RULES.bactMax) break;
+    const spot = toxinSpots[i % toxinSpots.length];
+    const arng = genAlea("archaea:" + cellMeta.flowSeed + ":" + i);
+    const ab = { id: "bact" + (cellSeq++) + "-archaea" + i,
+      x: spot[0] + (arng() - 0.5) * 30, y: spot[1] + (arng() - 0.5) * 30,
+      vx: (arng() - 0.5) * 0.2, vy: (arng() - 0.5) * 0.2,
+      form: arng() < 0.5 ? "rod" : "coccus", trait: "inert", kingdom: "archaea",
+      mass: CELL_RULES.bactStartMass, hue: BACT_HUES.inert || 100,
+      age: 0, divideCool: 200 + arng() * 200, seed: arng() * 6.28 };
+    cellBacteria.push(ab);
+    noteBacteriumDiscovery("inert");
+  }
   return cells[0] || null;
 }
 function seedStoryPool() {
@@ -28045,7 +28133,11 @@ function divideCell(c) {
   // Mutation (v35): the daughter may not be a cell at all.
   const mut = rollCellMutation(c);
   if (mut === "bacteria") {
-    const b = spawnBacterium(dx, dy, {});
+    // A line that falls back to the prokaryotic state
+    // (v68): in a harsh field it lands as Archaea, in a
+    // gentle one as Bacteria, and either way it has left
+    // the cellular road for good.
+    const b = spawnBacterium(dx, dy, { kingdom: fieldQAt(c.x, c.y) > 40 ? "archaea" : "bacteria" });
     soundEvent("event:cell-division", { at: { x: c.x, y: c.y } });
     rebuildCellNodes(c);
     return b;
@@ -28059,7 +28151,7 @@ function divideCell(c) {
   }
   const d = makeCell(dx, dy,
     { mass: half, org: orgB, hue: c.hue, energy: c.energy * 0.8,
-      pattern: c.pattern, lineage: c.lineage, kin: c.kin, placements: split.b,
+      pattern: c.pattern, lineage: c.lineage, kin: c.kin, kingdom: c.kingdom, placements: split.b,
       symbiontTrait: parentOrg.symbiont > 0 ? c.symbiontTrait : null,
       symbiontAge: parentOrg.symbiont > 0 ? (c.symbiontAge || 0) : 0 });
   if (parentOrg.symbiont > 0 && d.placements && !d.placements.some(p => p.id === "symbiont"))
@@ -28288,6 +28380,10 @@ function spawnBacterium(x, y, opts) {
   const b = { id: "bact" + (cellSeq++) + "-" + cellRand().toFixed(6),
     x, y, vx: (cellRand() - 0.5) * 0.2, vy: (cellRand() - 0.5) * 0.2,
     form: opts.form || (cellRand() < 0.5 ? "rod" : "coccus"), trait,
+    // Kingdom (v68): bacteria are Bacteria by default and
+    // Archaea where the harsh fields seed them; either way
+    // the line is prokaryotic and stays one.
+    kingdom: opts.kingdom === "archaea" ? "archaea" : "bacteria",
     mass: opts.mass || CELL_RULES.bactStartMass, hue: BACT_HUES[trait] || 100,
     age: 0, divideCool: 200 + cellRand() * 200, seed: cellRand() * 6.28 };
   cellBacteria.push(b);
@@ -28346,7 +28442,7 @@ function stepBacteria(dt) {
     if (b.mass >= CELL_RULES.bactDivideMass && b.divideCool <= 0 && cellBacteria.length < CELL_RULES.bactMax) {
       b.mass *= 0.52;
       const d = spawnBacterium(b.x + (cellRand() - 0.5) * 8, b.y + (cellRand() - 0.5) * 8,
-        { trait: b.trait, form: b.form, mass: b.mass });
+        { trait: b.trait, form: b.form, mass: b.mass, kingdom: b.kingdom });
       if (d) { d.divideCool = 260; b.divideCool = 260; }
     }
   }
@@ -29240,6 +29336,14 @@ function completeCellularPhase(winner) {
   C.organelles = pc ? cellOrgTotal(pc) : 0;
   C.photosynthesis = pc ? (pc.org.chloroplast || 0) > 0 : false;
   C.winnerWasPlayer = !!(pc && possession && possession.ref === pc);
+  // The crossing (v68): the winning line's cellular
+  // kingdom is recorded with the phase, and the line
+  // itself crosses into the Animalia kingdom of Macro
+  // life: a creature is an animal whatever its cell
+  // grandmother was.
+  C.originKingdom = pc ? (pc.kingdom || deriveCellKingdom(pc.org)) : "protista";
+  C.kingdom = "animalia";
+  if (typeof noteKingdomCrossed === "function") noteKingdomCrossed("animalia");
   persistStory();
   showToast("Emergence. What was one cell is now a creature of many, and it crawls toward the light.");
   updateStoryCard();
@@ -29864,9 +29968,242 @@ function registerSpecies(entry) {
   if (!entry || !entry.id || speciesRegistry[entry.id]) return speciesRegistry[entry.id];
   soundEvent("life:speciation");
   entry.firstSeen = entry.firstSeen || Date.now();
+  // Being Type and the ladder (v68): a species record
+  // carries its full classification from the moment it is
+  // written, derived from the genome or vector it holds.
+  const cls = classificationOf(entry);
+  if (cls) {
+    entry.kingdom = cls.kingdom;
+    entry.beingType = cls.beingType;
+    entry.classification = cls;
+    if (typeof noteKingdomCrossed === "function") noteKingdomCrossed(cls.kingdom);
+  }
   speciesRegistry[entry.id] = entry;
   persistSpeciesRegistry();
   return entry;
+}
+
+/* ---------- Being Type and the taxonomy ladder (v68) ----------
+   Hayden's design, approved 2026-12-06: the old dawn
+   configuration, a being's shape named as one of two words,
+   is REPLACED by BEING TYPE, the format of the being's
+   genome: which trait slots exist and the ranges they may
+   take. The genome itself, the creature gen record and the
+   plant trait vector alike, stays exactly what Hayden's law
+   has always made it: an append-only, ordered record whose
+   traits are written at authoring and changed only in the
+   seed (plants) or at inheritance (creatures). Being Type
+   is a DERIVATION over that record, never a rewrite of it:
+   the same genome derives the same type in every save, and
+   an old save's beings derive their types from their bodies
+   at load, losslessly, because nothing the type names is
+   stored anywhere the body does not already carry it.
+
+   Above the type stands the KINGDOM, set at a lineage's
+   cellular origin and inherited: Bacteria, Archaea,
+   Protista, Fungi, Plantae, Animalia. The kingdom gates
+   the family of types a line can draw: Animalia opens the
+   animal formats, Plantae and Fungi their own. Below the
+   type, ORDER, FAMILY, and GENUS derive from trait
+   clustering: shared coarse trait patterns share a cluster
+   key, and the cluster's name is a pure function of its
+   key, so two saves meeting the same genome agree on its
+   whole ladder. SPECIES is the registry's own name. */
+const KINGDOMS = ["bacteria", "archaea", "protista", "fungi", "plantae", "animalia"];
+const KINGDOM_NAMES = { bacteria: "Bacteria", archaea: "Archaea", protista: "Protista",
+  fungi: "Fungi", plantae: "Plantae", animalia: "Animalia" };
+/* The format a type defines over a creature genome: allowed
+   values for the categorical slots it names, ranges for the
+   numeric ones, and required flags. A genome satisfies a
+   type when every named slot fits. Corporeal is the
+   unmarked embodied format: it names nothing, so every
+   animal genome satisfies it, and it is where a body lands
+   when no narrower format will have it. The exotic types
+   (Machine, Energy, Swarm) are formats a natural genome
+   never satisfies: they are reached only when a genome
+   record itself carries their mark, written by an editor
+   or an engineer's hand, never by the wild draw. */
+const BEING_TYPES = [
+  { id: "machine", name: "Machine", kingdoms: ["animalia"], exotic: true, format: { requires: ["machine"] } },
+  { id: "energy", name: "Energy", kingdoms: ["animalia"], exotic: true, format: { requires: ["energy"] } },
+  { id: "swarm", name: "Swarm", kingdoms: ["animalia"], exotic: true, format: { requires: ["swarm"] } },
+  { id: "aquatic", name: "Aquatic", kingdoms: ["animalia"], format: { locomotion: ["fins"] } },
+  { id: "avian", name: "Avian", kingdoms: ["animalia"], format: { flight: true } },
+  { id: "amphibia", name: "Amphibia", kingdoms: ["animalia"],
+    format: { locomotion: ["legs", "burrow"], skin: ["membrane", "hide", "scales"], requires: ["amphibious"] } },
+  { id: "entomologic", name: "Entomologic", kingdoms: ["animalia"],
+    format: { skin: ["chitin"], segments: [4, 6], locomotion: ["legs", "burrow", "wings"] } },
+  { id: "reptilian", name: "Reptilian", kingdoms: ["animalia"],
+    format: { skin: ["scales", "plates"], locomotion: ["legs", "burrow", "none"] } },
+  { id: "mammalian", name: "Mammalian", kingdoms: ["animalia"],
+    format: { skin: ["fur", "hide"], locomotion: ["legs", "burrow"] } },
+  { id: "corporeal", name: "Corporeal", kingdoms: ["animalia"], format: {} },
+  { id: "canopy", name: "Canopy", kingdoms: ["plantae"], plant: true, format: { height: [0.9, 2.6], vineMix: [0, 0.55] } },
+  { id: "creeper", name: "Creeper", kingdoms: ["plantae"], plant: true, format: { vineMix: [0.55, 1.6] } },
+  { id: "reed", name: "Reed", kingdoms: ["plantae"], plant: true, format: { waterNeed: [0.6, 1] } },
+  { id: "shrub", name: "Shrub", kingdoms: ["plantae"], plant: true, format: {} },
+  { id: "mycelial", name: "Mycelial", kingdoms: ["fungi"], plant: true, format: { spore: [0.55, 0.8], clusterDensity: [0.5, 1] } },
+  { id: "capbloom", name: "Capbloom", kingdoms: ["fungi"], plant: true, format: { spore: [0.55, 0.8] } }
+];
+const BEING_TYPE_BY_ID = {};
+for (const bt of BEING_TYPES) BEING_TYPE_BY_ID[bt.id] = bt;
+function beingTypeDef(id) { return BEING_TYPE_BY_ID[id] || null; }
+function beingTypeName(id) { const d = beingTypeDef(id); return d ? d.name : "Corporeal"; }
+/* The types a kingdom's lines can draw. The gate the whole
+   taxonomy hangs on: a Plantae line's format family holds
+   no animal type, an Animalia line's no plant. */
+function beingTypesForKingdom(kingdom) {
+  return BEING_TYPES.filter(t => t.kingdoms.includes(kingdom)).map(t => t.id);
+}
+function kingdomAllowsBeingType(kingdom, typeId) {
+  const d = beingTypeDef(typeId);
+  return !!d && d.kingdoms.includes(kingdom);
+}
+/* Does this creature genome satisfy this type's format?
+   Returns the verdict and, on refusal, the reasons in
+   words: the editor reads these aloud, so a refused edit
+   is never a silent block. */
+function beingFormatAllows(typeId, g) {
+  const d = beingTypeDef(typeId);
+  if (!d) return { ok: false, reasons: ["no such being type"] };
+  if (!g) return { ok: false, reasons: ["no genome"] };
+  if (d.plant) return { ok: false, reasons: [d.name + " is a plant format; this genome is an animal's"] };
+  const f = d.format || {}, reasons = [];
+  for (const flag of f.requires || []) if (!g[flag]) reasons.push(d.name + " requires the " + flag + " mark, which this genome does not carry");
+  if (f.flight && !(g.locomotion === "wings" || g.wings)) reasons.push(d.name + " requires true wings: a winged locomotion or a biped's wing pair");
+  for (const slot of ["locomotion", "skin", "mouth", "symmetry"])
+    if (f[slot] && !f[slot].includes(g[slot])) reasons.push(d.name + " cannot express a " + slot + " of " + g[slot] + " (its format allows " + f[slot].join(", ") + ")");
+  for (const slot of ["segments", "size", "eyes"])
+    if (f[slot] && (typeof g[slot] !== "number" || g[slot] < f[slot][0] || g[slot] > f[slot][1]))
+      reasons.push(d.name + " holds " + slot + " between " + f[slot][0] + " and " + f[slot][1] + "; this genome carries " + g[slot]);
+  return { ok: reasons.length === 0, reasons };
+}
+/* The derivation: the FIRST type, in specificity order,
+   whose format the body satisfies. Machine, Energy, and
+   Swarm read their marks first; then the water, the air,
+   the shore, the chitin shell, the scale, the fur; and
+   Corporeal takes whatever is left, because every animal
+   body is at least a body. Pure: same genome, same type,
+   in every save, forever. */
+function deriveBeingType(g) {
+  if (!g) return "corporeal";
+  for (const t of BEING_TYPES) {
+    if (t.plant) continue;
+    if (beingFormatAllows(t.id, g).ok) return t.id;
+  }
+  return "corporeal";
+}
+/* A genome's standing type: the stamp it carries when the
+   stamp is honest, the derivation when it is not. Reading
+   never writes; the stamps are laid down by generation,
+   inheritance, the dawn, the editor, and the migration. */
+function beingTypeOf(g) {
+  if (!g) return "corporeal";
+  if (g.beingType && beingTypeDef(g.beingType) && !beingTypeDef(g.beingType).plant) return g.beingType;
+  return deriveBeingType(g);
+}
+/* ----- The plant side of the ladder ----- */
+/* A plant line's kingdom: the spore-dominant lines are
+   Fungi, the rest Plantae, read off the vector itself, so
+   an old save's species take their kingdoms from their own
+   bodies exactly as creatures do. */
+function plantKingdomOf(t) {
+  if (!t) return "plantae";
+  return (t.spore || 0) >= 0.55 ? "fungi" : "plantae";
+}
+function plantFormatAllows(typeId, t) {
+  const d = beingTypeDef(typeId);
+  if (!d) return { ok: false, reasons: ["no such being type"] };
+  if (!t) return { ok: false, reasons: ["no trait vector"] };
+  if (!d.plant) return { ok: false, reasons: [d.name + " is an animal format; this vector is a plant's"] };
+  const f = d.format || {}, reasons = [];
+  for (const slot of Object.keys(f)) {
+    const v = typeof t[slot] === "number" ? t[slot] : 0;
+    if (v < f[slot][0] || v > f[slot][1])
+      reasons.push(d.name + " holds " + slot + " between " + f[slot][0] + " and " + f[slot][1] + "; this vector carries " + Math.round(v * 100) / 100);
+  }
+  return { ok: reasons.length === 0, reasons };
+}
+function derivePlantBeingType(t) {
+  if (!t) return "shrub";
+  const k = plantKingdomOf(t);
+  for (const bt of BEING_TYPES) {
+    if (!bt.plant || bt.kingdoms[0] !== k) continue;
+    if (plantFormatAllows(bt.id, t).ok) return bt.id;
+  }
+  return k === "fungi" ? "capbloom" : "shrub";
+}
+/* ----- The cellular kingdoms ----- */
+/* A cell line's kingdom, from its build at its origin:
+   a photosynthetic line that does not hunt is a young
+   Plantae; a hunting line is a young Animalia; a storing
+   absorber that neither hunts nor photosynthesizes leans
+   Fungi; the rest are Protista, the undifferentiated stem
+   every eukaryote line starts from. Bacteria and Archaea
+   are not cells at all in this pond: they are their own
+   entities, prokaryotic, nucleus-free, and no path in the
+   simulation has ever made a cell of one. */
+function deriveCellKingdom(org) {
+  const o = org || {};
+  if ((o.jaw || 0) > 0 || (o.spike || 0) > 0) return "animalia";
+  if ((o.chloroplast || 0) > 0) return "plantae";
+  if ((o.vacuole || 0) > 0) return "fungi";
+  return "protista";
+}
+/* ----- The ladder itself: Order, Family, Genus by
+   clustering. The cluster keys are coarse trait patterns;
+   the names are pure functions of the keys, drawn from the
+   game's own name tables, so the ladder is stable across
+   saves and sessions. ----- */
+const TAXON_ORDER_WORDS = ["Veloci", "Pelagi", "Terra", "Umbra", "Alti", "Profundi", "Rapidi", "Silenti",
+  "Feroci", "Mitisi", "Nocti", "Soli", "Venti", "Glaci", "Flori", "Rupi", "Aeri", "Maris", "Saxi", "Luti"];
+function taxonWord(key, suffix) {
+  const h = parseInt(genHashStr("taxon:" + key), 36);
+  return TAXON_ORDER_WORDS[Math.abs(h) % TAXON_ORDER_WORDS.length] + suffix;
+}
+function taxonGenusName(key) {
+  const rng = genAlea("taxon-genus:" + key);
+  return GENUS_A[Math.floor(rng() * GENUS_A.length)] + GENUS_B[Math.floor(rng() * GENUS_B.length)];
+}
+/* The full classification of a creature genome: kingdom
+   from its line (creatures are Animalia; their cellular
+   origin rides as originKingdom when a record knows it),
+   Being Type at the class rank, then the clusters. */
+function classificationForGen(g, originKingdom) {
+  const bt = beingTypeOf(g);
+  const orderKey = bt + "|" + (g.locomotion || "none");
+  const familyKey = orderKey + "|" + (g.mouth || "grazer");
+  const genusKey = familyKey + "|" + (g.skin || "hide");
+  return { kingdom: "animalia", originKingdom: originKingdom || null, beingType: bt,
+    order: taxonWord(orderKey, "formes"), family: taxonWord(familyKey, "idae"), genus: taxonGenusName(genusKey),
+    orderKey, familyKey, genusKey,
+    species: g.genus && g.epithet ? g.genus + " " + g.epithet : (g.speciesId || "an unnamed species") };
+}
+function classificationForTraits(t, speciesName) {
+  const bt = derivePlantBeingType(t);
+  const sub = t.substrate && t.substrate.water ? "water" : t.substrate && t.substrate.rock ? "rock" : "soil";
+  const bucket = v => Math.round((v || 0) * 4);
+  const orderKey = bt + "|" + sub;
+  const familyKey = orderKey + "|" + bucket(t.height);
+  const genusKey = familyKey + "|" + bucket(t.sprawl) + "|" + bucket(t.foliage);
+  return { kingdom: plantKingdomOf(t), originKingdom: null, beingType: bt,
+    order: taxonWord(orderKey, "formes"), family: taxonWord(familyKey, "idae"), genus: taxonGenusName(genusKey),
+    orderKey, familyKey, genusKey, species: speciesName || "an unnamed species" };
+}
+/* A registry entry's classification, computed on demand
+   from the genome or vector the entry carries: the entry
+   itself is never rewritten by the reading. */
+function classificationOf(entry) {
+  if (!entry) return null;
+  if (entry.genome) return classificationForGen(entry.genome, entry.originKingdom || null);
+  if (entry.traits) return classificationForTraits(entry.traits, entry.name);
+  return null;
+}
+/* The ladder on one line, the form the cards print. */
+function classificationLine(c) {
+  if (!c) return "";
+  return "Kingdom " + (KINGDOM_NAMES[c.kingdom] || c.kingdom) + " - " + beingTypeName(c.beingType) +
+    " - Order " + c.order + " - Family " + c.family + " - Genus " + c.genus + " - Species " + c.species;
 }
 
 /* ---------- Workstream B: the creature generator ----------
@@ -29959,6 +30296,12 @@ function generateGen2(seedStr, cond, opts) {
                max: Math.min(100, Math.round(thermoCenter + thermoWidth / 2)) };
   if (g.thermo.max - g.thermo.min < 12) { g.thermo.min = Math.max(0, g.thermo.min - 6); g.thermo.max = Math.min(100, g.thermo.max + 6); }
   g.senseJitter = [0.85 + rng() * 0.4, 0.85 + rng() * 0.4, 0.85 + rng() * 0.4, 0.85 + rng() * 0.4, 0.85 + rng() * 0.4];
+  // Being Type (v68): the format the body was authored
+  // in, derived from the finished build and stamped on
+  // it. The stamp is a reading, not a trait: the vector
+  // itself is untouched, and the derivation would land
+  // on the same word without it.
+  g.beingType = deriveBeingType(g);
   g.speciesId = "sp-" + genHashStr(genCanonical(g));
   const nm = speciesNameFor(g.speciesId, false);
   g.genus = nm.genus; g.epithet = nm.epithet;
@@ -29988,6 +30331,15 @@ function normalizeGen2(g) {
   if (g.amphibious === undefined) g.amphibious = false;
   if (g.thermo === undefined) g.thermo = null;
   if (g.senseJitter === undefined) g.senseJitter = [1, 1, 1, 1, 1];
+  // Being Type (v68): a gen record from an older save
+  // carries the retired shape word and no type. The type
+  // is derived from the body the record already describes
+  // (lossless: no stat, no measurement, no species id
+  // moves), the stamp is laid down, and the retired field
+  // is removed so nothing downstream can surface it.
+  if (!g.beingType || !beingTypeDef(g.beingType) || beingTypeDef(g.beingType).plant)
+    g.beingType = deriveBeingType(g);
+  if ("configuration" in g) delete g.configuration;
   return g;
 }
 /* Pure: the stats a build earns. Speed comes from locomotion,
@@ -30051,6 +30403,7 @@ function ensureCreatureGen(c, natural) {
         mouth: c.genome.diet === "meat" ? "jaw" : "grazer", eyes: 2, antennae: false,
         skin: "hide", pattern: "spots", skinHue: c.genome.hue || 120, claws: 1, shell: 0,
         spikes: 0, glow: 0, storage: 0 };
+      c.genome.gen.beingType = deriveBeingType(c.genome.gen);
       c.genome.gen.speciesId = "sp-derived-" + c.species;
       const nm = speciesNameFor(c.genome.gen.speciesId, false);
       c.genome.gen.genus = nm.genus; c.genome.gen.epithet = nm.epithet;
@@ -30144,6 +30497,11 @@ function inheritGen2(a, b, rand) {
     child.mutated = true;
   }
   const dA = genDistance(child, a), dB = genDistance(child, b);
+  // Being Type (v68): the child's format is read off its
+  // crossed body before its name is settled, since a fork
+  // across a format threshold is part of what the fork
+  // means.
+  child.beingType = deriveBeingType(child);
   if (Math.min(dA, dB) <= 0.34) {
     child.speciesId = dA <= dB ? a.speciesId : b.speciesId;
     child.genus = dA <= dB ? a.genus : b.genus;
@@ -30153,6 +30511,12 @@ function inheritGen2(a, b, rand) {
     const nm = speciesNameFor(child.speciesId, false);
     child.genus = nm.genus; child.epithet = nm.epithet;
     child.variantOf = dA <= dB ? a.speciesId : b.speciesId;
+    // Speciation (v68): the fork is recorded as it
+    // happens, parent and child both named, in the
+    // speciation log the Field Guide's genealogy reads.
+    if (typeof noteSpeciation === "function")
+      noteSpeciation({ parentId: child.variantOf, childId: child.speciesId, kind: "creature",
+        planetId: typeof currentMacroPlanetId !== "undefined" ? currentMacroPlanetId : null, via: "inheritance" });
   }
   registerSpecies({ id: child.speciesId, kind: "creature", name: child.genus + " " + child.epithet,
     homePlanetId: currentMacroPlanetId, niche: null, summary: genSummary(child) });
@@ -30223,7 +30587,7 @@ function limbPlanOf(g) {
 }
 /* The one anchor (v54): the manipulation appendage a body
    can build a technology with. The form follows the
-   configuration: hands on a biped frame, manipulative fins
+   body: hands on a biped frame, manipulative fins
    on a finned one, a digging limb cluster on a burrower,
    paired forelimbs on a legged one. A body with no limbs
    that can work has no appendage, and a sentient kind is
@@ -30411,15 +30775,16 @@ function sheetFromGen(g0, opts) {
   if (opts.sentient || g.biped) {
     // The dawn layer (v54): manipulation reads the body's
     // one anchor appendage. A biped's hands keep the exact
-    // standing formula; any other configuration reads its
-    // own appendage's strength. The configuration and the
-    // appendage's form ride the sheet.
+    // standing formula; any other body reads its own
+    // appendage's strength. The Being Type (v68) and the
+    // appendage's form ride the sheet where the shape word
+    // once did.
     const app = manipulationAppendageOf(g);
     sheet.sentient = {
       manipulation: g.biped ? Math.round((0.4 + remaining("arm") * 0.2 + (g.claws || 0) * 0.05) * 100) / 100
                             : (app ? app.strength : 0),
       appendage: app ? app.form : null,
-      configuration: g.configuration || (g.biped ? "humanoid" : "nonhumanoid"),
+      beingType: beingTypeOf(g),
       cooperation: Math.round((({ herd: 0.9, pack: 0.75, pair: 0.55, solitary: 0.25 }[sheet.social] || 0.5)) * 100) / 100,
       languageSeed: senseDominant
     };
@@ -30810,20 +31175,40 @@ function stepVacancy(dt) {
    conditions stand, the generator authors the sentient species
    FOR that world: biped-constrained, fitted to its domains,
    climate, and food web, so two worlds dawn different minds. */
-/* The dawn's first decision (v54): configuration. Before
-   any body is rolled, the dawn author decides whether this
-   world's people are humanoid or not, on a draw weighted
-   by the world itself: water worlds lean hard toward
-   finned non-humanoid peoples, dry plains lean humanoid,
-   and the body is then fitted inside the chosen
-   configuration. Bipedal stays the common base, not an
-   absolute: a humanoid dawn may add fins on a wet world or
-   wings where the flight math honestly lifts the body.
+/* The dawn's first decision (v54, reframed v68): Being
+   Type. Before any body is rolled, the dawn author draws
+   this world's people's Being Type from their kingdom
+   line, on a draw weighted by the world itself: water
+   worlds lean hard toward finned Aquatic peoples, dry
+   plains toward the embodied land formats, Corporeal the
+   common base among them, and the body is then fitted
+   inside the drawn format. Bipedal stays the common
+   frame inside the land formats, not an absolute: a
+   Corporeal dawn may add fins on a wet world or wings
+   where the flight math honestly lifts the body. The
+   drawn type proposes and the body disposes: the stamp
+   the finished genome carries is always the derivation
+   over the body actually built, so a dawn that aimed at
+   wings the air refused lands as the land people it is.
    One anchor never moves: every dawn kind carries a
    manipulation appendage its technology can be built
    with, and validateBuild judges it. */
-function dawnConfigurationChance(cond) {
+function dawnAquaticChance(cond) {
   return Math.max(0.05, Math.min(0.8, 0.10 + (cond.water || 0) * 0.8 - (cond.arid || 0) * 0.3));
+}
+/* The land formats' weights, read off the world: fur
+   thickens with the ice, scales with the heat and the
+   dry, the shore formats with the water that is left. */
+function drawDawnBeingType(cond, rng) {
+  if (rng() < dawnAquaticChance(cond)) return "aquatic";
+  return genPick(rng, [
+    ["corporeal", 5],
+    ["mammalian", 2 + (cond.ice || 0) * 3],
+    ["reptilian", 1.2 + (cond.heat || 0) * 2 + (cond.arid || 0)],
+    ["entomologic", 0.8],
+    ["avian", 0.7],
+    ["amphibia", 0.4 + (cond.water || 0) * 2.5]
+  ]);
 }
 function authorDawnSpecies(planetId, dawnIndex, condIn) {
   const rec = typeof findWorld === "function" ? findWorld(planetId) : null;
@@ -30831,40 +31216,76 @@ function authorDawnSpecies(planetId, dawnIndex, condIn) {
                               : planetConditions());
   const dark = 1 - Math.max(0, Math.min(1, cond.sol != null ? cond.sol : 0.5));
   const cfgRng = genAlea("firstshape:" + planetId + ":" + (dawnIndex || 0) + ":" + Math.round((cond.water || 0) * 20));
-  const configuration = cfgRng() < dawnConfigurationChance(cond) ? "nonhumanoid" : "humanoid";
+  const drawn = drawDawnBeingType(cond, cfgRng);
+  const seed = "dawn:" + planetId + ":" + (dawnIndex || 0);
   let g;
-  if (configuration === "humanoid") {
-    g = generateGen2("dawn:" + planetId + ":" + (dawnIndex || 0), cond, { biped: true, fit: { dark } });
-    // Fitted after the roll: a bright world gets eyes, a dark
-    // one gets feelers and a glow; a wet world gets a swimmer's
-    // secondary domain in its sheet through amphibious stock.
+  // The shared fitting: a bright world gets eyes, a dark
+  // one gets feelers and a glow.
+  const fitSenses = () => {
     if (dark > 0.6) { g.eyes = 1; g.antennae = true; if (!g.glow && cond.water > 0.3) g.glow = 1; }
     if (dark < 0.3) g.eyes = Math.max(g.eyes, 3);
+  };
+  if (drawn === "aquatic") {
+    g = generateGen2(seed, cond, { fit: { dark } });
+    // Fitted inside the format: a water world's people
+    // are finned and amphibious. On a dry world the draw
+    // is refused by the ground itself: the body walks,
+    // and the type it derives is a land type, because a
+    // dry world's peoples are never swimmers by accident.
+    // No dawn kind is a limbless drifter either, because
+    // the anchor demands limbs that can work.
+    if (cond.water > 0.55) { g.locomotion = "fins"; g.amphibious = true; }
+    else if (g.locomotion === "fins" || g.locomotion === "none") g.locomotion = "legs";
+    fitSenses();
+  } else if (drawn === "entomologic") {
+    g = generateGen2(seed, cond, { fit: { dark } });
+    // The chitin format: many segments under a hard skin,
+    // walking or digging, never swimming by accident.
+    g.skin = "chitin";
+    g.segments = 4 + Math.floor(cfgRng() * 3);
+    if (g.locomotion === "fins" || g.locomotion === "none") g.locomotion = "legs";
+    g.amphibious = false;
+    fitSenses();
+  } else if (drawn === "amphibia") {
+    g = generateGen2(seed, cond, { fit: { dark } });
+    // The shore format: legs that work on land, a body
+    // that keeps the water, a soft or plain skin.
+    if (g.locomotion !== "legs" && g.locomotion !== "burrow") g.locomotion = "legs";
+    g.amphibious = true;
+    if (g.skin !== "membrane" && g.skin !== "hide" && g.skin !== "scales") g.skin = "membrane";
+    fitSenses();
+  } else {
+    // The biped-framed formats: Corporeal the common base,
+    // Mammalian and Reptilian by their skins, Avian by the
+    // wings the flight math must honestly lift.
+    g = generateGen2(seed, cond, { biped: true, fit: { dark } });
+    if (drawn === "mammalian") g.skin = (cond.ice || 0) > 0.25 ? "fur" : (cfgRng() < 0.5 ? "fur" : "hide");
+    if (drawn === "reptilian") g.skin = (cond.arid || 0) > 0.5 || (cond.sol || 0) > 0.65 ? "plates" : "scales";
+    // The Corporeal fitting: the unmarked format wears
+    // the unmarked skin, the soft membrane no narrower
+    // format is named for; a body the roll already gave
+    // hide keeps it, and derives whatever hide derives.
+    if (drawn === "corporeal" && g.skin !== "hide" && g.skin !== "membrane") g.skin = "membrane";
+    fitSenses();
+    // A wet world gets a swimmer's secondary domain in
+    // its sheet through amphibious stock.
     if (cond.water > 0.55) g.amphibious = true;
-    // Added limbs (v54): on a dry world, some peoples grow
-    // wings, but only where the wings honestly lift the
-    // body by the flight math; otherwise they are dropped.
-    if (cond.water <= 0.55 && cfgRng() < 0.3) {
+    // Added limbs (v54): on a dry world, some peoples
+    // grow wings, and an Avian dawn always tries them,
+    // but only where the wings honestly lift the body by
+    // the flight math; otherwise they are dropped, and
+    // the type the body derives falls back to the land.
+    if (drawn === "avian" || (cond.water <= 0.55 && cfgRng() < 0.3)) {
       g.wings = true;
       const trial = sheetFromGen(g, { sentient: true });
       if (!(trial.domains && trial.domains.aviation > 0)) g.wings = false;
     }
-  } else {
-    g = generateGen2("dawn:" + planetId + ":" + (dawnIndex || 0), cond, { fit: { dark } });
-    // Fitted inside the configuration: a water world's
-    // people are finned and amphibious; a dry world's are
-    // never swimmers by accident; no dawn kind is a
-    // limbless drifter, because the anchor demands limbs
-    // that can work.
-    if (cond.water > 0.55) { g.locomotion = "fins"; g.amphibious = true; }
-    else if (g.locomotion === "fins") g.locomotion = "legs";
-    if (g.locomotion === "none") g.locomotion = "legs";
-    if (dark > 0.6) { g.eyes = 1; g.antennae = true; if (!g.glow && cond.water > 0.3) g.glow = 1; }
-    if (dark < 0.3) g.eyes = Math.max(g.eyes, 3);
   }
-  g.configuration = configuration;
+  // The stamp is the derivation over the finished body:
+  // the drawn format proposed, the body disposed.
+  g.beingType = deriveBeingType(g);
   g.sentientKind = true;
-  g.speciesId = "sp-" + genHashStr(genCanonical(g) + ":dawn:" + configuration);
+  g.speciesId = "sp-" + genHashStr(genCanonical(g) + ":dawn:" + g.beingType);
   const nm = speciesNameFor(g.speciesId, false);
   g.genus = nm.genus; g.epithet = nm.epithet;
   const legacy = legacyFromGen2(g, genAlea("legacy:" + g.speciesId));
@@ -31859,6 +32280,13 @@ function assignPlantSpecies(tree, seedBody) {
       parentSpeciesId, generation,
       summary: "height x" + traits.height.toFixed(1) + ", foliage " + Math.round(traits.foliage * 100) +
                "%, water need " + Math.round(traits.waterNeed * 100) + "%" });
+    // Speciation (v68): a seed's mutation carried the
+    // line across the standing threshold, and the fork
+    // is recorded beside the creature forks, parent and
+    // child both named.
+    if (parentSpeciesId && typeof noteSpeciation === "function")
+      noteSpeciation({ parentId: parentSpeciesId, childId: speciesId, kind: "plant",
+        planetId: currentMacroPlanetId, via: "seed" });
   }
   tree.traits = traits;
   tree.speciesId = speciesId;
@@ -32197,6 +32625,12 @@ function guideDetailHTML(e) {
   if (e.kind === "creature" && e.genome) {
     // The full sheet (v47), printed for the species' record.
     const s = sheetFromGen(e.genome, { niche: e.niche || null });
+    // The ladder (v68): the species' full classification,
+    // derived from its genome on the spot, and the fork
+    // that made it, when a fork did.
+    const cls = classificationOf(e);
+    if (cls) { h += "<div>Classification: " + classificationLine(cls) + "</div>"; noteLadderWitnessed(e.id); }
+    if (e.parentSpeciesId) h += "<div>Forked from " + ((speciesRegistry[e.parentSpeciesId] || {}).name || e.parentSpeciesId) + " - the parent line continues</div>";
     const domLine = Object.keys(s.domains).map(d => d + " " + Math.round(s.domains[d] * 100) + "%").join(", ") || "no domain it can prove";
     const limbLine = s.limbs.map(l => l.name).join(", ");
     h += "<div>Body: " + s.dims.length + " long, " + s.dims.width + " wide, " + s.dims.height + " tall, " + s.dims.weight + " kg" +
@@ -32214,7 +32648,7 @@ function guideDetailHTML(e) {
     if (s.nicheProps.length) h += "<div>Niche gifts: " + s.nicheProps.map(p => p.name).join(", ") + "</div>";
     if (s.sentient) h += "<div>The dawn layer: manipulation " + s.sentient.manipulation + ", cooperation " +
       s.sentient.cooperation + ", a language seeded in " + SENSE_LABELS[s.sentient.languageSeed] +
-      " - " + (s.sentient.configuration === "nonhumanoid" ? "non-humanoid" : "humanoid") +
+      " - " + beingTypeName(s.sentient.beingType) +
       ", working through " + (s.sentient.appendage || "no appendage") + "</div>";
     // Mutualism (v54): the bond is named on both entries.
     const mp = mutualPartnerOf(e.id);
@@ -32222,6 +32656,8 @@ function guideDetailHTML(e) {
   }
   if (e.kind === "plant" && e.traits) {
     const t = e.traits;
+    const clsP = classificationOf(e);
+    if (clsP) { h += "<div>Classification: " + classificationLine(clsP) + "</div>"; noteLadderWitnessed(e.id); }
     h += "<div>Genealogy: " + (e.parentSpeciesId ? "descended from " + ((speciesRegistry[e.parentSpeciesId] || {}).name || e.parentSpeciesId) : "a founding species") +
       ", generation " + (e.generation || 0) + "</div>";
     h += "<div>Seed ratio " + t.seedRatio.toFixed(2) + " - growth x" + t.growthRate.toFixed(2) +
@@ -33419,16 +33855,31 @@ function viewCardHTML(ctx) {
        contradiction on one screen. */
     return "<div class='card-head'>The Molecular Field</div>" + scoreLineHTML() +
       "<div class='card-sub'>Drift compatible atoms together slowly to bond them. Water first, then the building blocks of life.</div>" +
-      "<div class='ms'>Formed now: " + (found.length ? found.map(k => k + " x" + tally[k]).join(", ") : "none") + "</div>";
+      "<div class='ms'>Formed now: " + (found.length ? found.map(k => k + " x" + tally[k]).join(", ") : "none") + "</div>" +
+      // The Genome Lab door (v68): DNA lives in this view,
+      // the molecule this field's chemistry builds toward.
+      "<div class='ms'>DNA: the molecule the field builds toward. Its alphabet is four letters long, and every species in the region carries a sentence of it.</div>" +
+      "<div class='ms'>Genomes isolated: " + life.genomesIsolated + " - Edits: " + life.genomeEdits + " - Germline takes: " + life.germlineTakes + "</div>" +
+      "<button class='btn' data-dna-open='1'>Open the Genome Lab</button>";
   }
   if (ctx === "cellular") {
     const diets = { carnivore: 0, herbivore: 0, omnivore: 0 };
     for (const c of cells) diets[cellDiet(c)]++;
+    // The pond by kingdom (v68): every line in the medium
+    // carries one, cells and prokaryotes alike, and the
+    // ledger names them, because the kingdom is the first
+    // word of every lineage's ladder.
+    const kc = cellKingdomCounts();
     return "<div class='card-head'>The Living Medium</div>" + scoreLineHTML() +
       "<div class='card-sub'>Cells swim, eat, divide, and bind into colonies. A colony that endures becomes the seed of Regional life.</div>" +
       "<div class='stat-grid'>" + statPair("Cells", cells.length) + statPair("Food motes", cellFood.length) +
       statPair("Carnivores", diets.carnivore) + statPair("Herbivores", diets.herbivore) +
-      statPair("Omnivores", diets.omnivore) + statPair("Evolution pool", cellMeta.evo) + "</div>";
+      statPair("Omnivores", diets.omnivore) + statPair("Evolution pool", cellMeta.evo) + "</div>" +
+      "<div class='card-sub'>Kingdoms in the medium</div>" +
+      "<div class='stat-grid'>" +
+      statPair("Bacteria", kc.bacteria) + statPair("Archaea", kc.archaea) +
+      statPair("Protista", kc.protista) + statPair("Fungi", kc.fungi) +
+      statPair("Plantae", kc.plantae) + statPair("Animalia", kc.animalia) + "</div>";
   }
   if (ctx === "macro") {
     const p = currentMacroPlanet();
@@ -34018,6 +34469,13 @@ function creatureCardHTML(c, sentient) {
           ? statPair("Lost", c.lostLimbs.map(l => l.name + " (" + l.cause + ")").join(", ")) : "";
         const propsLine = s.nicheProps.length
           ? statPair("Niche gifts", s.nicheProps.map(p => p.name).join(", ")) : "";
+        // The ladder on the card (v68): Being Type and the
+        // full classification of this creature's genome,
+        // derived on the spot from the gen record it
+        // carries.
+        const clsLine = (c.genome && c.genome.gen)
+          ? statPair("Being Type", beingTypeName(beingTypeOf(c.genome.gen))) +
+            statPair("Classification", classificationLine(classificationForGen(c.genome.gen))) : "";
         const sentLine = s.sentient
           ? statPair("Hands", s.sentient.manipulation.toFixed(2)) + statPair("Cooperation", s.sentient.cooperation.toFixed(2)) +
             statPair("Language seed", SENSE_LABELS[s.sentient.languageSeed]) : "";
@@ -34030,7 +34488,7 @@ function creatureCardHTML(c, sentient) {
           (s.depthBand ? statPair("Depth band", s.depthBand) : "") +
           (s.altitudeBand ? statPair("Altitude band", s.altitudeBand) : "") +
           (s.burrowBreather ? statPair("Burrow breath", "breathes through its burrow") : "") +
-          statPair("Liability", s.liability.toFixed(2)) +
+          statPair("Liability", s.liability.toFixed(2)) + clsLine +
           // Age (v54): the stage of life, its share of the
           // span, and the scars the body carries.
           statPair("Age", (s.stage || "prime") + ", " + Math.round((s.ageFrac || 0) * 100) + "% of its span") +
@@ -35514,9 +35972,9 @@ function copyProfileLink() {
    player, each asset stamped with the save it came from. */
 const ASSET_BANK_KEY = "hwgame_asset_bank_v1";
 const ASSET_KINDS = [["cell", "Cells"], ["creature", "Creatures"], ["plant", "Plants"],
-  ["planet", "Planets"], ["moon", "Moons"], ["civ", "Civilizations"], ["tech", "Tech"], ["blueprint", "Blueprints"]];
+  ["planet", "Planets"], ["moon", "Moons"], ["civ", "Civilizations"], ["tech", "Tech"], ["blueprint", "Blueprints"], ["genome", "Genomes"]];
 const ASSET_KIND_NOUN = { cell: "Cell design", creature: "Creature species", plant: "Plant species",
-  planet: "Planet", moon: "Moon", civ: "Civilization", tech: "Tech artifact", blueprint: "Blueprint" };
+  planet: "Planet", moon: "Moon", civ: "Civilization", tech: "Tech artifact", blueprint: "Blueprint", genome: "Genome" };
 function assetKindLabel(kind) {
   const k = ASSET_KINDS.find(x => x[0] === kind);
   return k ? k[1] : "Assets";
@@ -35679,8 +36137,9 @@ function assetDetailHTML(a) {
   else if (a.kind === "plant") inner = assetPlantDetailHTML(p);
   else if (a.kind === "planet" || a.kind === "moon") inner = assetPlanetDetailHTML(p);
   else if (a.kind === "blueprint") inner = assetBlueprintDetailHTML(p);
+  else if (a.kind === "genome") inner = assetGenomeDetailHTML(p);
   const glyphs = { cell: "&#9673;", creature: "&#9822;", plant: "&#10047;", planet: "&#9679;",
-    moon: "&#9790;", civ: "&#9873;", tech: "&#9874;", blueprint: "&#9634;" };
+    moon: "&#9790;", civ: "&#9873;", tech: "&#9874;", blueprint: "&#9634;", genome: "&#10023;" };
   let meters = "";
   if (a.kind === "creature" && p.gen) meters = cardMeter("Size", p.gen.size || 0, 0, 1.2, (p.gen.size || 0).toFixed(2));
   if (a.kind === "plant" && p.traits) meters = cardMeter("Height", p.traits.height || 0, 0, 2.5, "x" + (p.traits.height || 0).toFixed(2)) +
@@ -35896,7 +36355,7 @@ function loadAssetTech(a) {
 }
 const ASSET_LOAD_LABELS = { cell: "Load into library", creature: "Place where I stand",
   plant: "Plant where I stand", planet: "Place in this system", moon: "Place in orbit", tech: "Load into Tech Bank",
-  blueprint: "Raise as hologram" };
+  blueprint: "Raise as hologram", genome: "Reintroduce in this region" };
 function loadAsset(id) {
   const a = assetBank.find(x => x.id === id);
   if (!a) return { ok: false, reason: "No such asset in the Bank." };
@@ -35912,6 +36371,7 @@ function loadAsset(id) {
   if (a.kind === "moon") return loadAssetMoon(a);
   if (a.kind === "tech") return loadAssetTech(a);
   if (a.kind === "blueprint") return loadAssetBlueprint(a);
+  if (a.kind === "genome") return loadAssetGenome(a);
   if (a.kind === "civ") return { ok: false, reason: "A civilization is a history, not cargo: it can be kept, shared, and uploaded, but never placed into another world." };
   return { ok: false, reason: "The Bank does not know how to load this kind yet." };
 }
@@ -40356,7 +40816,8 @@ const VIS_EVENT_TYPES = ["combine", "annihilation", "electron-capture", "moon-ca
   "quarantine", "cull-waters", "inoculation", "ecocide", "refugees", "blockade", "shortage", "depletion",
   "discharge", "occupation", "runaway", "band-rise",
   "golden-age", "comet-cult", "quiet-system", "founders-relic", "galactic-ghetto",
-  "accession", "refusal"];
+  "accession", "refusal",
+  "speciation", "genome-edit", "germline-take", "lineage-collapse"];
 const VIS_EVENT_FX = {
   "combine": "a binding flash and a chime-less pop of light at the join", "annihilation": "a white annihilation flash and a photon pair",
   "electron-capture": "the electron spirals in with a gold flash as hydrogen forms", "moon-capture": "a capture flash on the planet's rim and the moon's own orbit ring drawn in",
@@ -40413,7 +40874,11 @@ const VIS_EVENT_FX = {
   "founders-relic": "the relic raised at the capital: a small bright reliquary on the seat's card, an asset in the registry that can be lost with the capital it blesses",
   "galactic-ghetto": "the black flag's harbor lit in harbor-light over the tagged world: the name Galactic Ghetto written on the planet, and every Governor's targeting reading its deterrence",
   "accession": "the throne taken up: the banner's seat drawn in its ruler's color on the civ card, and the ruled panel opening on the civilization's own terms, its path's controls standing ready",
-  "refusal": "an institution's closed door: the proposal struck from the table in the ruled panel, the refusal written into the institution's memory where the next proposal will feel its coolness"
+  "refusal": "an institution's closed door: the proposal struck from the table in the ruled panel, the refusal written into the institution's memory where the next proposal will feel its coolness",
+  "speciation": "the fork flash: the child's lineage line drawn splitting from the parent's on the species card, and the new name spoken in the Chronicle",
+  "genome-edit": "the lab's edit light: the sequence strip re-letters itself locus by locus in the Genome Lab, and the edited creatures' bake re-derives on the surface in the same breath",
+  "germline-take": "the germline seal: a gold ring closes around the species' name in the lab and the Field Guide, and the lineage's future children are drawn from the new genome",
+  "lineage-collapse": "the collapse gutter: the region's edited line dims body by body on the surface, and the lab records the loss in the lineage's own entry"
 };
 for (const e of VIS_EVENT_TYPES) visRegister("event:" + e, VIS_EVENT_FX[e] || "a named event line and a flash at the site", "fx");
 /* No exemptions stand at this build: every enumerated
@@ -43769,7 +44234,13 @@ const SOUND_REGISTRY = {};
     // Ruled From Above (v67): a throne taken up seals
     // like a founding; an institution's refusal lands on
     // the deny's hard stop.
-    "accession": S("founding"), "refusal": R("deny")
+    "accession": S("founding"), "refusal": R("deny"),
+    // Being Type and DNA (v68): the fork speciates on
+    // the speciation figure; the edit lands on the bank's
+    // soft key; the germline take seals like the accession;
+    // the collapse breaks like a fracture.
+    "speciation": R("speciation"), "genome-edit": R("tech-bank"),
+    "germline-take": S("founding"), "lineage-collapse": R("fracture")
   };
   for (const t of VIS_EVENT_TYPES) SOUND_REGISTRY["event:" + t] = eventMap[t] || SIL("No sound mapping was authored for this event type.");
   for (const q of QP_DEFS) SOUND_REGISTRY["phenomenon-qp:" + q.id] = R("qp-" + q.id);
@@ -43855,6 +44326,15 @@ const SOUND_REGISTRY = {};
      enumeration; the entry exists so the event key resolves
      to a real recipe instead of silence. */
   SOUND_REGISTRY["isolation:tunneling"] = R("qp-tunneling");
+  /* v68: the Genome Lab's three acts carry sounds of
+     their own: isolation rises on the unearthed find's
+     chime, an edit lands on the bank's soft key, and a
+     fork speciates on the speciation figure. The lab keys
+     are not part of the sound audit's enumeration; the
+     entries exist so the keys resolve to real recipes. */
+  SOUND_REGISTRY["dna:isolate"] = R("fossil-unearthed");
+  SOUND_REGISTRY["dna:edit"] = R("tech-bank");
+  SOUND_REGISTRY["dna:fork"] = R("speciation");
 })();
 function soundAudit() {
   const types = [];
@@ -45423,7 +45903,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.66.0-ruled1",
+    version: "1.67.0-being1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -45436,7 +45916,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.66.0-ruled1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.67.0-being1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -46746,7 +47226,7 @@ if (typeof module !== "undefined" && module.exports) {
 /* v54 smoke-test exports: the living world. Childhood and
    aging, proto-tool omens, sonar rings, camouflage and
    mimicry, mutualism, endosymbiosis, chain specialization,
-   and the dawn's configuration. Property assignments, like
+   and the dawn's first decision. Property assignments, like
    the blocks above, because the main exports block replaces
    module.exports wholesale. */
 if (typeof module !== "undefined" && module.exports) {
@@ -46786,7 +47266,8 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.chainRoleOf = chainRoleOf;
   module.exports.chainSheetOf = chainSheetOf;
   module.exports.manipulationAppendageOf = manipulationAppendageOf;
-  module.exports.dawnConfigurationChance = dawnConfigurationChance;
+  module.exports.dawnAquaticChance = dawnAquaticChance;
+  module.exports.drawDawnBeingType = drawDawnBeingType;
 }
 
 /* ================================================================
@@ -49598,7 +50079,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.66.0-ruled1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.67.0-being1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -50673,7 +51154,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.66.0-ruled1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.67.0-being1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -52126,7 +52607,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.66.0-ruled1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.67.0-being1) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -55423,4 +55904,878 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.ruledCivHTML = ruledCivHTML;
   module.exports.ruledTermsLine = ruledTermsLine;
   module.exports.RULED_KEY = RULED_KEY;
+}
+
+/* ============================================================
+   BEING TYPE AND DNA (v68): the Genome Lab
+   ============================================================
+   Hayden's design, approved 2026-12-06. The taxonomy core
+   (kingdoms, being types, the ladder) stands with the
+   creature generator, where the genomes it reads are made.
+   What stands here is the working half: the DNA record,
+   its isolation, its editor, and the permanence roll.
+
+   A GENOME RECORD is a species' genome AS IT STANDS IN
+   ONE REGION: isolated from the Molecular view out of a
+   living creature, a seed, or a fossil, and filed against
+   (world, region, species). The same species in two
+   regions holds two records, and the two can diverge,
+   because each region's LINEAGE keeps its own germline:
+   the genome its future children are drawn from. The
+   species registry keeps the species' first recorded
+   form; the lineage is the region's living truth.
+
+   An EDIT works at locus detail inside what the being's
+   format can express, lands IMMEDIATELY in the living
+   regional population (the bake re-derives from the
+   edited genome in the same breath), and then resolves
+   on the SEEDED PERMANENCE ROLL named in the manual:
+   base 35 percent germline, plus 5 per locus past the
+   first, capped at 60. A SOMATIC take changes the
+   creatures alive now and fades with their generation:
+   the overlay dies with the last body carrying it. A
+   GERMLINE take rewrites the regional lineage forever,
+   and a germline take across the speciation distance
+   (0.34 of the genome, the standing inheritance
+   threshold; 0.30 for plants, theirs) or across a format
+   threshold FORKS the species on the spot: new name, new
+   ladder, new Field Guide entry, the parent line
+   continuing untouched, here and everywhere else.
+
+   Pushing carries failure weight, readable in the editor
+   before confirming, never a silent block: past 0.55 of
+   distance from the germline the lineage takes sterility
+   and deformity terms; past 0.80 it may COLLAPSE, the
+   region's edited line dying where it stands. The anchor
+   law binds the editor as it binds the dawn: an edit
+   whose build the judge refuses (a sentient kind stripped
+   of its working limbs, above all) is refused with the
+   judge's own words.
+
+   ACCESS: in Freeplay the god holds the editor from the
+   start (no walls). In Story it arrives through Genetic
+   Mastery (v57): a civilization holding the keystone
+   licenses the lab, and a civ so licensed can edit its
+   own regional lineages through civGenomeEdit, recorded
+   like any civ act. Fossil DNA reads through the same
+   editor, and de-extinction grows the edited sequence
+   when the fossil's edit took germline. Genomes are a
+   bankable asset class: a banked genome reintroduces
+   into the region the player stands in. */
+const BEING_KEY = "hwgame_being_v1";
+const DNA_RULES = { germlineBase: 0.35, germlinePerLocus: 0.05, germlineCap: 0.60,
+  speciationDistance: 0.34, plantSpeciationDistance: 0.30,
+  instabilityLine: 0.55, collapseLine: 0.80, collapseChance: 0.5 };
+function dnaCopy(x) { return JSON.parse(JSON.stringify(x)); }
+let beingStore = null;
+function freshBeingStore() { return { genomes: {}, lineages: {}, speciations: [], crossed: [], witnessed: [], seq: 0 }; }
+function ensureBeing() {
+  if (beingStore) return beingStore;
+  try {
+    const raw = localStorage.getItem(BEING_KEY);
+    if (raw) { const p = JSON.parse(raw); if (p && p.genomes && p.lineages) { beingStore = p; return beingStore; } }
+  } catch (e) { /* a fresh store below */ }
+  beingStore = freshBeingStore();
+  return beingStore;
+}
+function persistBeing() {
+  try { localStorage.setItem(BEING_KEY, JSON.stringify(beingStore)); } catch (e) { /* the store lives in memory */ }
+}
+function resetBeingForTest() {
+  beingStore = freshBeingStore();
+  try { localStorage.removeItem(BEING_KEY); } catch (e) { /* memory only */ }
+  return beingStore;
+}
+/* ----- the tandem counters' small doors ----- */
+function noteKingdomCrossed(k) {
+  if (!KINGDOMS.includes(k)) return false;
+  const s = ensureBeing();
+  if (s.crossed.includes(k)) return false;
+  s.crossed.push(k); life.kingdomsCrossed++; persistBeing();
+  return true;
+}
+function noteLadderWitnessed(id) {
+  if (!id) return false;
+  const s = ensureBeing();
+  if (s.witnessed.includes(id)) return false;
+  s.witnessed.push(id); life.laddersWitnessed++; persistBeing();
+  return true;
+}
+function noteSpeciation(rec) {
+  const s = ensureBeing();
+  s.speciations.push({ parentId: rec.parentId || null, childId: rec.childId || null,
+    kind: rec.kind || "creature", planetId: rec.planetId || null, via: rec.via || "inheritance",
+    rev: rec.planetId ? currentRev(rec.planetId) : 0 });
+  life.speciations++; persistBeing();
+}
+function speciationLog() { return ensureBeing().speciations.slice(); }
+/* The registry migration: species records written before
+   the ladder existed wake carrying their classification,
+   stamped from the genome or vector they already hold. */
+function migrateBeingRegistry() {
+  let stamped = 0;
+  for (const id of Object.keys(speciesRegistry)) {
+    const e = speciesRegistry[id];
+    const cls = classificationOf(e);
+    if (cls && (!e.classification || e.beingType !== cls.beingType || e.kingdom !== cls.kingdom)) {
+      e.kingdom = cls.kingdom; e.beingType = cls.beingType; e.classification = cls; stamped++;
+      noteKingdomCrossed(cls.kingdom);
+    }
+  }
+  if (stamped) persistSpeciesRegistry();
+  return stamped;
+}
+/* ----- regions, lineages, members ----- */
+function lineageKey(planetId, regionIdx, speciesId) { return planetId + ":" + (regionIdx | 0) + ":" + speciesId; }
+function regionNameOf(planetId, regionIdx) {
+  try { const rs = regionsOf(planetId); const r = rs && rs[regionIdx | 0]; if (r && r.name) return r.name; } catch (e) { /* the fallback below */ }
+  const w = typeof findWorld === "function" ? findWorld(planetId) : null;
+  return (w ? w.name : "the world") + ((regionIdx | 0) === 0 ? " Prime" : " region " + ((regionIdx | 0) + 1));
+}
+function genomeLineage(planetId, regionIdx, speciesId) {
+  const s = ensureBeing();
+  const direct = s.lineages[lineageKey(planetId, regionIdx, speciesId)];
+  if (direct) return direct;
+  // A forked lineage is keyed by the species it was
+  // isolated as; its current species is the fork's. The
+  // lookup follows the fork so the lineage's terms (its
+  // sterility above all) still read on the forked bodies.
+  for (const k of Object.keys(s.lineages)) {
+    const lin = s.lineages[k];
+    if (lin.planetId === planetId && (lin.regionIdx | 0) === (regionIdx | 0) && lin.currentSpeciesId === speciesId) return lin;
+  }
+  return null;
+}
+function ensureLineage(rec) {
+  const s = ensureBeing();
+  let lin = s.lineages[rec.lineageKey];
+  if (lin) return lin;
+  lin = { key: rec.lineageKey, planetId: rec.planetId, regionIdx: rec.regionIdx | 0, kind: rec.kind,
+    baseSpeciesId: rec.speciesId, currentSpeciesId: rec.speciesId,
+    germline: dnaCopy(rec.gen), somatic: null,
+    instability: { sterility: 0, deformity: 0 }, collapsed: false, forkedFrom: null, editCount: 0 };
+  s.lineages[rec.lineageKey] = lin;
+  persistBeing();
+  return lin;
+}
+function lineageOf(rec) { return ensureBeing().lineages[rec.lineageKey] || null; }
+function regionMembers(planetId, regionIdx, speciesId, kind) {
+  const scene = existingRegionScene(planetId, regionIdx);
+  if (!scene) return { scene: null, members: [] };
+  if (kind === "plant") return { scene, members: (scene.trees || []).filter(t => t && t.speciesId === speciesId) };
+  return { scene, members: (scene.creatures || []).filter(c => c && c.genome && c.genome.gen && c.genome.gen.speciesId === speciesId) };
+}
+function cellKingdomCounts() {
+  const out = { bacteria: 0, archaea: 0, protista: 0, fungi: 0, plantae: 0, animalia: 0 };
+  for (const c of cells) out[c.kingdom && out[c.kingdom] != null ? c.kingdom : deriveCellKingdom(c.org)]++;
+  for (const b of cellBacteria) out[b.kingdom === "archaea" ? "archaea" : "bacteria"]++;
+  return out;
+}
+/* ----- isolation ----- */
+function speciesPresentInRegion(planetId, regionIdx) {
+  const out = new Map();
+  const add = (speciesId, kind, source) => {
+    if (!speciesId) return;
+    const cur = out.get(speciesId) || { speciesId, kind, sources: [] };
+    if (!cur.sources.includes(source)) cur.sources.push(source);
+    out.set(speciesId, cur);
+  };
+  const scene = existingRegionScene(planetId, regionIdx);
+  if (scene) {
+    for (const c of scene.creatures || []) if (c && c.genome && c.genome.gen) add(c.genome.gen.speciesId, "creature", "living");
+    for (const t of scene.trees || []) if (t) add(t.speciesId, "plant", "living");
+    for (const b of scene.bodies || []) if (b && b.mat === "seed" && b.plantSpeciesId) add(b.plantSpeciesId, "plant", "seed");
+  }
+  const recs = typeof extinctionRecordsOf === "function" ? extinctionRecordsOf(planetId) : {};
+  for (const sid of Object.keys(recs)) if (recs[sid] && recs[sid].gen) add(sid, "creature", "fossil");
+  return [...out.values()].map(r => ({ speciesId: r.speciesId, kind: r.kind, sources: r.sources,
+    name: (speciesRegistry[r.speciesId] || {}).name || r.speciesId }));
+}
+function resolveSampleGen(planetId, regionIdx, speciesId, source) {
+  const entry = speciesRegistry[speciesId];
+  const kind = entry ? entry.kind : (speciesId.indexOf("pl-") === 0 ? "plant" : "creature");
+  const scene = existingRegionScene(planetId, regionIdx);
+  if (kind === "creature") {
+    if (source === "fossil") {
+      const rec = typeof extinctionRecordsOf === "function" ? extinctionRecordsOf(planetId)[speciesId] : null;
+      return rec && rec.gen ? { kind, gen: dnaCopy(rec.gen) } : null;
+    }
+    if (source !== "living" || !scene) return null;
+    const m = (scene.creatures || []).find(c => c && c.genome && c.genome.gen && c.genome.gen.speciesId === speciesId);
+    return m ? { kind, gen: dnaCopy(m.genome.gen) } : null;
+  }
+  if (source === "fossil") return null;
+  if (!scene) return null;
+  if (source === "seed") {
+    const b = (scene.bodies || []).find(b => b && b.mat === "seed" && b.plantSpeciesId === speciesId && b.plantTraits);
+    return b ? { kind, gen: dnaCopy(b.plantTraits) } : null;
+  }
+  const t = (scene.trees || []).find(t => t && t.speciesId === speciesId);
+  return t ? { kind, gen: dnaCopy(t.traits) } : null;
+}
+function isolateGenome(planetId, regionIdx, speciesId, source) {
+  const s = ensureBeing();
+  const key = lineageKey(planetId, regionIdx, speciesId);
+  const existing = Object.values(s.genomes).find(r => r.lineageKey === key);
+  if (existing) return { ok: true, record: existing, fresh: false };
+  const sample = resolveSampleGen(planetId, regionIdx, speciesId, source || "living");
+  if (!sample) return { ok: false, reason: "No " + (source || "living") + " sample of that species stands in " +
+    regionNameOf(planetId, regionIdx) + ": isolation samples what is here, a living body, a seed on the ground, or a fossil in the strata." };
+  const rec = { id: "gn-" + genHashStr(key + ":" + (s.seq + 1)), lineageKey: key, kind: sample.kind,
+    speciesId, planetId, regionIdx: regionIdx | 0, source: source || "living",
+    gen: sample.gen, rev: currentRev(planetId), isolatedAt: Date.now(), edits: [], bankedAssetId: null };
+  s.seq++; s.genomes[rec.id] = rec;
+  ensureLineage(rec);
+  life.genomesIsolated++;
+  if (typeof soundEvent === "function") soundEvent("dna:isolate");
+  persistBeing();
+  return { ok: true, record: rec, fresh: true };
+}
+function genomeRecord(id) { return ensureBeing().genomes[id] || null; }
+/* The derived sequence: the trait genome rendered in the
+   four-letter alphabet, a pure function of the canonical
+   genome, so the same genome spells the same molecule in
+   every save and an edit visibly re-letters it. The
+   manual says plainly that the sequence is a rendering of
+   the trait genome, not a second genome underneath it. */
+function dnaSequenceOf(gen, kind) {
+  let canon;
+  if (kind === "plant") canon = PLANT_NUMERIC.map(k => k + "=" + (typeof gen[k] === "number" ? Math.round(gen[k] * 1000) : gen[k])).join("|");
+  else canon = genCanonical(gen);
+  const rng = genAlea("dna-seq:" + canon);
+  let out = "";
+  for (let i = 0; i < 96; i++) out += "ATGC"[Math.floor(rng() * 4)];
+  return out;
+}
+/* ----- loci ----- */
+const CREATURE_LOCI = [
+  { id: "locomotion", label: "Locomotion", type: "cat", options: ["legs", "wings", "fins", "burrow", "none"] },
+  { id: "mouth", label: "Mouth", type: "cat", options: ["grazer", "jaw", "beak", "filter"] },
+  { id: "skin", label: "Skin", type: "cat", options: ["scales", "hide", "plates", "fur", "chitin", "membrane"] },
+  { id: "pattern", label: "Pattern", type: "cat", options: ["plain", "stripes", "spots", "mottled", "banded"] },
+  { id: "symmetry", label: "Symmetry", type: "cat", options: ["bilateral", "radial"] },
+  { id: "social", label: "Social order", type: "cat", options: ["solitary", "pair", "herd", "pack"] },
+  { id: "temperament", label: "Temperament", type: "cat", options: ["skittish", "wary", "bold", "aggressive"] },
+  { id: "cycle", label: "Cycle", type: "cat", options: ["diurnal", "nocturnal"] },
+  { id: "size", label: "Size", type: "num", min: 0.1, max: 1.2, step: 0.1 },
+  { id: "limbLen", label: "Limb length", type: "num", min: 0.6, max: 1.6, step: 0.15 },
+  { id: "segments", label: "Segments", type: "num", int: true, min: 2, max: 6, step: 1 },
+  { id: "eyes", label: "Eyes", type: "num", int: true, min: 1, max: 4, step: 1 },
+  { id: "claws", label: "Claws", type: "num", int: true, min: 0, max: 3, step: 1 },
+  { id: "spikes", label: "Spikes", type: "num", int: true, min: 0, max: 3, step: 1 },
+  { id: "shell", label: "Shell", type: "num", int: true, min: 0, max: 1, step: 1 },
+  { id: "glow", label: "Glow", type: "num", int: true, min: 0, max: 1, step: 1 },
+  { id: "storage", label: "Storage", type: "num", int: true, min: 0, max: 3, step: 1 },
+  { id: "litter", label: "Litter", type: "num", int: true, min: 1, max: 4, step: 1 },
+  { id: "antennae", label: "Antennae", type: "bool" },
+  { id: "extraWings", label: "Display wings", type: "bool" },
+  { id: "amphibious", label: "Amphibious", type: "bool" }
+];
+const PLANT_LOCI = [
+  { id: "seedRatio", label: "Seed ratio", type: "num", min: 0, max: 1.6, step: 0.15 },
+  { id: "growthRate", label: "Growth rate", type: "num", min: 0.25, max: 2.2, step: 0.2 },
+  { id: "height", label: "Height", type: "num", min: 0.25, max: 2.6, step: 0.25 },
+  { id: "foliage", label: "Foliage", type: "num", min: 0, max: 1.6, step: 0.15 },
+  { id: "waterNeed", label: "Water need", type: "num", min: 0, max: 1, step: 0.1 },
+  { id: "glow", label: "Glow", type: "num", min: 0, max: 1, step: 0.15 },
+  { id: "spore", label: "Spore", type: "num", min: 0, max: 0.8, step: 0.1 },
+  { id: "stackLimit", label: "Stack limit", type: "num", int: true, min: 1, max: 9, step: 1 },
+  { id: "seedYield", label: "Seed yield", type: "num", int: true, min: 1, max: 8, step: 1 },
+  { id: "clusterDensity", label: "Cluster density", type: "num", min: 0, max: 1, step: 0.1 },
+  { id: "sprawl", label: "Sprawl", type: "num", min: 0, max: 1.6, step: 0.15 },
+  { id: "selfSeedChance", label: "Self-seeding", type: "num", min: 0, max: 1, step: 0.1 },
+  { id: "deathSeedChance", label: "Death-seeding", type: "num", min: 0, max: 1, step: 0.1 },
+  { id: "harvestYield", label: "Harvest yield", type: "num", min: 0.2, max: 3, step: 0.3 },
+  { id: "seedLongevity", label: "Seed longevity", type: "num", min: 2000, max: 40000, step: 0, grow: 1.5 },
+  { id: "reproFactor", label: "Reproduction factor", type: "num", min: 0.25, max: 3, step: 0.25 },
+  { id: "serotiny", label: "Serotiny", type: "num", min: 0, max: 1, step: 0.1 },
+  { id: "vineMix", label: "Vine mix", type: "num", min: 0, max: 1.6, step: 0.15 }
+];
+function lociOf(kind) { return kind === "plant" ? PLANT_LOCI : CREATURE_LOCI; }
+function applyLocusEdit(gen, locus, e) {
+  if (locus.type === "cat") {
+    if (e.mode !== "set") return { ok: false, reason: locus.label + " is a categorical locus: it is set to a value, never amplified or suppressed" };
+    if (!locus.options.includes(e.value)) return { ok: false, reason: locus.label + " cannot take the value " + e.value };
+    gen[locus.id] = e.value;
+    return { ok: true };
+  }
+  if (locus.type === "bool") {
+    if (e.mode === "set") gen[locus.id] = !!e.value;
+    else if (e.mode === "amplify") gen[locus.id] = true;    // amplify expresses the locus
+    else if (e.mode === "suppress") gen[locus.id] = false; // suppress silences it
+    else return { ok: false, reason: "unknown edit mode " + e.mode };
+    return { ok: true };
+  }
+  if (e.mode === "set") {
+    const v = Number(e.value);
+    if (!isFinite(v)) return { ok: false, reason: locus.label + " needs a number" };
+    if (v < locus.min || v > locus.max)
+      return { ok: false, reason: locus.label + " lives between " + locus.min + " and " + locus.max + " in the genome's own ranges; " + v + " is outside them" };
+    gen[locus.id] = locus.int ? Math.round(v) : Math.round(v * 1000) / 1000;
+    return { ok: true };
+  }
+  const dir = e.mode === "amplify" ? 1 : e.mode === "suppress" ? -1 : 0;
+  if (!dir) return { ok: false, reason: "unknown edit mode " + e.mode };
+  const cur = typeof gen[locus.id] === "number" ? gen[locus.id] : locus.min;
+  let v = locus.grow ? (dir > 0 ? cur * locus.grow : cur / locus.grow) : cur + dir * locus.step;
+  v = Math.max(locus.min, Math.min(locus.max, v));
+  gen[locus.id] = locus.int ? Math.round(v) : Math.round(v * 1000) / 1000;
+  return { ok: true };
+}
+/* The preview: the whole consequence of an edit set,
+   computed without touching anything, so the editor can
+   read it aloud before anyone confirms. */
+function previewGenomeEdit(rec, edits) {
+  const lin = lineageOf(rec);
+  if (!lin) return { ok: false, reasons: ["no regional lineage stands for this record"] };
+  if (lin.collapsed) return { ok: false, reasons: ["this regional lineage has collapsed: its line here is finished, and no edit will be taken on it"] };
+  const base = lin.somatic ? lin.somatic.gen : lin.germline;
+  const cand = dnaCopy(base);
+  const byId = {};
+  for (const l of lociOf(rec.kind)) byId[l.id] = l;
+  const reasons = [], applied = [];
+  for (const e of edits || []) {
+    const locus = byId[e.locus];
+    if (!locus) { reasons.push("the " + rec.kind + " genome has no locus named " + e.locus); continue; }
+    const r = applyLocusEdit(cand, locus, e);
+    if (!r.ok) reasons.push(r.reason); else applied.push(e.locus);
+  }
+  if (reasons.length) return { ok: false, reasons };
+  if (!applied.length) return { ok: false, reasons: ["no locus was changed: an edit that changes nothing takes nothing"] };
+  let distance, currentType, candidateType;
+  if (rec.kind === "creature") {
+    distance = genDistance(cand, lin.germline);
+    currentType = deriveBeingType(lin.germline);
+    candidateType = deriveBeingType(cand);
+    cand.beingType = candidateType;
+    // The anchor law, the editor's one hard refusal: the
+    // build judge's provenance findings govern synthesis,
+    // not editing, but a sentient kind stripped of the
+    // appendage its technology is built with is refused
+    // in the judge's own words, for creatures as for
+    // dawns.
+    const verdict = validateBuild(cand);
+    const anchor = verdict.violations.filter(v => v.indexOf("manipulation appendage") >= 0);
+    if (anchor.length) return { ok: false, reasons: anchor.map(v => "the build judge refuses it: " + v),
+      candidate: cand, distance: Math.round(distance * 1000) / 1000, currentType, candidateType, crossesFormat: candidateType !== currentType };
+  } else {
+    distance = plantDistance(cand, lin.germline);
+    currentType = derivePlantBeingType(lin.germline);
+    candidateType = derivePlantBeingType(cand);
+  }
+  const d = Math.round(distance * 1000) / 1000;
+  const sterility = d > DNA_RULES.instabilityLine ? Math.min(0.6, Math.round((d - DNA_RULES.instabilityLine) * 1.34 * 100) / 100) : 0;
+  const deformity = d > DNA_RULES.instabilityLine ? Math.min(0.5, Math.round((d - DNA_RULES.instabilityLine) * 1.1 * 100) / 100) : 0;
+  // The deformity is written into the candidate itself:
+  // the senses jitter worse, visibly, on the sheet.
+  if (deformity > 0 && rec.kind === "creature" && Array.isArray(cand.senseJitter))
+    cand.senseJitter = cand.senseJitter.map(j => Math.round(Math.min(2, j * (1 + deformity)) * 1000) / 1000);
+  return { ok: true, candidate: cand, distance: d, currentType, candidateType,
+    crossesFormat: candidateType !== currentType, sterility, deformity,
+    speciationDistance: rec.kind === "plant" ? DNA_RULES.plantSpeciationDistance : DNA_RULES.speciationDistance,
+    collapseRisk: d > DNA_RULES.collapseLine, lociChanged: applied };
+}
+function germlineChanceFor(lociCount) {
+  return Math.round(Math.min(DNA_RULES.germlineCap, DNA_RULES.germlineBase + DNA_RULES.germlinePerLocus * Math.max(0, lociCount - 1)) * 100) / 100;
+}
+/* ----- applying takes to living bodies ----- */
+function applyGenToCreature(c, gen, stamp) {
+  const per = dnaCopy(gen);
+  const legacy = legacyFromGen2(per, genAlea("editapply:" + per.speciesId + ":" + (stamp || "germ")));
+  legacy.gen = per;
+  legacy.speciesId = per.speciesId;
+  c.genome = legacy;
+  c.somaticStamp = stamp || null;
+  const entry = speciesRegistry[per.speciesId];
+  if (entry) c.speciesName = entry.name;
+}
+function applyToMembers(rec, searchSpeciesId, gen, stamp, newSpeciesId) {
+  const found = regionMembers(rec.planetId, rec.regionIdx, searchSpeciesId, rec.kind);
+  const ids = [];
+  for (const m of found.members) {
+    if (rec.kind === "creature") applyGenToCreature(m, gen, stamp);
+    else { m.traits = dnaCopy(gen); m.somaticStamp = stamp || null; if (newSpeciesId) m.speciesId = newSpeciesId; }
+    ids.push(m.id);
+  }
+  return ids;
+}
+function pruneSomatic(rec, lin) {
+  if (!lin.somatic) return;
+  const scene = existingRegionScene(rec.planetId, rec.regionIdx);
+  if (!scene) return;
+  let alive;
+  if (rec.kind === "creature")
+    alive = new Set((scene.creatures || []).filter(c => c && c.somaticStamp === lin.somatic.stamp).map(c => c.id));
+  else
+    alive = new Set((scene.trees || []).filter(t => t && t.somaticStamp === lin.somatic.stamp).map(t => t.id));
+  lin.somatic.members = (lin.somatic.members || []).filter(id => alive.has(id));
+  if (!lin.somatic.members.length) { lin.somatic = null; persistBeing(); }
+}
+function noteSomaticDeath(c) {
+  const s = ensureBeing();
+  for (const key of Object.keys(s.lineages)) {
+    const lin = s.lineages[key];
+    if (lin.somatic && lin.somatic.stamp === c.somaticStamp) {
+      lin.somatic.members = (lin.somatic.members || []).filter(id => id !== c.id);
+      if (!lin.somatic.members.length) lin.somatic = null;
+      persistBeing();
+      return;
+    }
+  }
+}
+/* The sterility term reproduction reads: the worst of the
+   lineage's germline damage and, for a stamped body, its
+   somatic damage. */
+function lineageSterilityFor(c) {
+  if (!c || !c.genome || !c.genome.gen) return 0;
+  const lin = genomeLineage(currentMacroPlanetId, currentRegionIdx, c.genome.gen.speciesId);
+  if (!lin || lin.collapsed) return 0;
+  let st = lin.instability ? lin.instability.sterility || 0 : 0;
+  if (lin.somatic && c.somaticStamp === lin.somatic.stamp)
+    st = Math.max(st, lin.somatic.instability ? lin.somatic.instability.sterility || 0 : 0);
+  return st;
+}
+/* ----- the fork ----- */
+function forkLineage(rec, lin, candidate) {
+  const oldId = lin.currentSpeciesId;
+  const oldEntry = speciesRegistry[oldId] || {};
+  let newGen, newId, nm;
+  if (rec.kind === "creature") {
+    newGen = dnaCopy(candidate);
+    newId = "sp-" + genHashStr(genCanonical(newGen) + ":fork:" + rec.id + ":" + lin.editCount);
+    nm = speciesNameFor(newId, false);
+    newGen.speciesId = newId; newGen.genus = nm.genus; newGen.epithet = nm.epithet; newGen.variantOf = oldId;
+    newGen.beingType = deriveBeingType(newGen);
+    registerSpecies({ id: newId, kind: "creature", name: nm.genus + " " + nm.epithet, homePlanetId: rec.planetId,
+      niche: oldEntry.niche || null, genome: newGen, parentSpeciesId: oldId, summary: genSummary(newGen) });
+  } else {
+    newGen = dnaCopy(candidate);
+    newId = "pl-" + genHashStr(JSON.stringify(newGen).slice(0, 120) + ":fork:" + rec.id + ":" + lin.editCount);
+    nm = speciesNameFor(newId, true);
+    registerSpecies({ id: newId, kind: "plant", name: nm.genus + " " + nm.epithet, homePlanetId: rec.planetId,
+      niche: null, traits: newGen, parentSpeciesId: oldId, generation: (oldEntry.generation || 0) + 1,
+      summary: oldEntry.summary || "" });
+  }
+  lin.germline = newGen;
+  lin.currentSpeciesId = newId;
+  lin.forkedFrom = oldId;
+  applyToMembers(rec, oldId, newGen, null, rec.kind === "plant" ? newId : null);
+  noteSpeciation({ parentId: oldId, childId: newId, kind: rec.kind, planetId: rec.planetId, via: "edit" });
+  life.editForkedSpecies++;
+  if (typeof drakeEvent === "function")
+    drakeEvent("A genome edit forked " + (oldEntry.name || oldId) + " in " + regionNameOf(rec.planetId, rec.regionIdx) +
+      ": " + nm.genus + " " + nm.epithet + " stands as a new species, and the parent line continues.", true);
+  return newId;
+}
+/* ----- the editor's engine ----- */
+function dnaAccess() {
+  if (!storyMode) return { ok: true, via: "freeplay" };
+  const holder = (typeof civs !== "undefined" ? civs : []).find(c => c && !c.extinct && hasKeystone(c, "genetic"));
+  if (holder) return { ok: true, via: "keystone", civ: holder };
+  return { ok: false, reason: "In Story, the Genome Lab opens through Genetic Mastery: a civilization of this save must hold the keystone, " +
+    "earned on the Cov'Tech road, before any hand writes a genome here. In Freeplay the god holds the editor from the start." };
+}
+function applyGenomeEdit(genomeId, edits, opts) {
+  opts = opts || {};
+  const s = ensureBeing();
+  const rec = s.genomes[genomeId];
+  if (!rec) return { ok: false, reasons: ["no genome record by that id"] };
+  if (!opts.civ) { const acc = dnaAccess(); if (!acc.ok) return { ok: false, reasons: [acc.reason] }; }
+  const lin = ensureLineage(rec);
+  pruneSomatic(rec, lin);
+  const pv = previewGenomeEdit(rec, edits);
+  if (!pv.ok) return { ok: false, reasons: pv.reasons, preview: pv };
+  const chance = germlineChanceFor(new Set(pv.lociChanged).size);
+  const germline = genAlea("dna-roll:" + rec.id + ":" + lin.editCount + ":" + currentRev(rec.planetId))() < chance;
+  const stampBase = { rev: currentRev(rec.planetId), actor: opts.actor || (opts.civ ? opts.civ.name : "the god"),
+    loci: pv.lociChanged.slice(), distance: pv.distance };
+  const speciesName = (speciesRegistry[lin.currentSpeciesId] || {}).name || lin.currentSpeciesId;
+  if (pv.crossesFormat && !germline) {
+    rec.edits.push(Object.assign({}, stampBase, { outcome: "format-held" }));
+    persistBeing();
+    return { ok: false, outcome: "format-held", chance, preview: pv,
+      reasons: ["the edit crosses from " + beingTypeName(pv.currentType) + " into " + beingTypeName(pv.candidateType) +
+        ", and the permanence roll came up somatic against a " + Math.round(chance * 100) + " percent germline chance: " +
+        "a shape worn for one generation cannot change a lineage's format, so the edit does not take. Only a germline take carries a format crossing."] };
+  }
+  if (pv.collapseRisk && genAlea("dna-collapse:" + rec.id + ":" + lin.editCount)() < DNA_RULES.collapseChance) {
+    const found = regionMembers(rec.planetId, rec.regionIdx, lin.currentSpeciesId, rec.kind);
+    const lost = found.members.length;
+    if (rec.kind === "creature") { for (const c of found.members.slice()) killCreature(c, "collapse"); }
+    else if (found.scene) for (const t of found.members.slice()) {
+      const i = found.scene.trees.indexOf(t); if (i >= 0) found.scene.trees.splice(i, 1);
+    }
+    if (germline) lin.collapsed = true;
+    lin.somatic = null;
+    rec.edits.push(Object.assign({}, stampBase, { outcome: "collapse" }));
+    lin.editCount++; life.genomeEdits++;
+    if (typeof soundEvent === "function") soundEvent("event:lineage-collapse");
+    if (typeof drakeEvent === "function")
+      drakeEvent("The " + speciesName + " lineage of " + regionNameOf(rec.planetId, rec.regionIdx) +
+        " collapsed under an edit pushed past the collapse line: " + lost + " of its line died where they stood.", true);
+    persistBeing();
+    return { ok: true, outcome: "collapse", chance, preview: pv, lost };
+  }
+  if (germline) {
+    life.germlineTakes++;
+    let newSpeciesId = null;
+    const threshold = rec.kind === "plant" ? DNA_RULES.plantSpeciationDistance : DNA_RULES.speciationDistance;
+    if (pv.crossesFormat || pv.distance > threshold) newSpeciesId = forkLineage(rec, lin, pv.candidate);
+    else { lin.germline = pv.candidate; applyToMembers(rec, lin.currentSpeciesId, pv.candidate, null, null); }
+    if (pv.distance > DNA_RULES.instabilityLine) lin.instability = { sterility: pv.sterility, deformity: pv.deformity };
+    lin.somatic = null;
+    rec.edits.push(Object.assign({}, stampBase, { outcome: newSpeciesId ? "germline-fork" : "germline" }));
+    lin.editCount++; life.genomeEdits++;
+    if (typeof soundEvent === "function") { soundEvent("event:germline-take"); if (newSpeciesId) soundEvent("event:speciation"); }
+    persistBeing();
+    return { ok: true, outcome: newSpeciesId ? "germline-fork" : "germline", chance, preview: pv, newSpeciesId };
+  }
+  const stamp = "som-" + rec.id + "-" + lin.editCount;
+  const memberIds = rec.source === "fossil" ? [] : applyToMembers(rec, lin.currentSpeciesId, pv.candidate, stamp, null);
+  lin.somatic = { gen: pv.candidate, stamp, members: memberIds,
+    instability: { sterility: pv.sterility, deformity: pv.deformity } };
+  rec.edits.push(Object.assign({}, stampBase, { outcome: "somatic" }));
+  lin.editCount++; life.genomeEdits++;
+  if (typeof soundEvent === "function") soundEvent("event:genome-edit");
+  persistBeing();
+  return { ok: true, outcome: "somatic", chance, preview: pv, members: memberIds.length };
+}
+/* The civ door (v57's keystone at work): a civilization
+   holding Genetic Mastery edits its own regional
+   lineages, and the act is recorded like any civ act. */
+function civGenomeEdit(civ, planetId, regionIdx, speciesId, edits) {
+  if (!civ || civ.extinct) return { ok: false, reasons: ["no living civilization stands behind that hand"] };
+  if (!hasKeystone(civ, "genetic"))
+    return { ok: false, reasons: [civ.name + " does not hold Genetic Mastery: its hands are not licensed to write genomes."] };
+  if (civ.homePlanetId !== planetId && !(civ.colonies || []).some(c => c.planetId === planetId))
+    return { ok: false, reasons: [civ.name + " does not hold this world."] };
+  const s = ensureBeing();
+  let rec = Object.values(s.genomes).find(r => r.lineageKey === lineageKey(planetId, regionIdx, speciesId));
+  if (!rec) {
+    const iso = isolateGenome(planetId, regionIdx, speciesId, "living");
+    if (!iso.ok) return { ok: false, reasons: [iso.reason] };
+    rec = iso.record;
+  }
+  const r = applyGenomeEdit(rec.id, edits, { civ, actor: civ.name });
+  if (r.ok && typeof drakeEvent === "function")
+    drakeEvent(civ.name + " edited the genome of " + ((speciesRegistry[speciesId] || {}).name || speciesId) +
+      " in " + regionNameOf(planetId, regionIdx) + ": the edit took " + r.outcome + ".", r.outcome !== "somatic");
+  return r;
+}
+/* Fossil DNA through the editor: when a fossil's isolated
+   genome carries a germline edit, de-extinction grows the
+   edited sequence. */
+function fossilEditedGenome(planetId, speciesId) {
+  const s = ensureBeing();
+  for (const id of Object.keys(s.genomes)) {
+    const rec = s.genomes[id];
+    if (rec.kind !== "creature" || rec.source !== "fossil" || rec.planetId !== planetId || rec.speciesId !== speciesId) continue;
+    const lin = s.lineages[rec.lineageKey];
+    if (lin && !lin.forkedFrom && lin.editCount > 0 &&
+        rec.edits.some(e => e.outcome === "germline" || e.outcome === "germline-fork"))
+      return dnaCopy(lin.germline);
+  }
+  return null;
+}
+/* ----- the Bank: genomes as an asset class ----- */
+function buildGenomePayload(rec) {
+  const lin = lineageOf(rec);
+  const gen = lin ? lin.germline : rec.gen;
+  const entry = speciesRegistry[rec.speciesId] || {};
+  const cls = rec.kind === "creature" ? classificationForGen(gen) : classificationForTraits(gen, entry.name);
+  return { schemaVersion: 1, genomeRecordId: rec.id, kind: rec.kind, speciesId: rec.speciesId,
+    name: entry.name || rec.speciesId, gen: dnaCopy(gen), legacy: null,
+    beingType: cls.beingType, classification: cls, sequence: dnaSequenceOf(gen, rec.kind),
+    regionName: regionNameOf(rec.planetId, rec.regionIdx) };
+}
+function saveGenomeToBank(genomeId) {
+  const rec = ensureBeing().genomes[genomeId];
+  if (!rec) return { ok: false, reason: "no such genome record" };
+  const a = saveAsset("genome", (speciesRegistry[rec.speciesId] || {}).name || rec.speciesId,
+    buildGenomePayload(rec), { sourceId: rec.id });
+  rec.bankedAssetId = a.id;
+  persistBeing();
+  if (typeof showToast === "function") showToast("The genome of " + a.name + " is filed in the Bank.");
+  return a;
+}
+function assetGenomeDetailHTML(p) {
+  return statPair("Kind", p.kind) + statPair("Species", p.name || p.speciesId) +
+    statPair("Being Type", beingTypeName(p.beingType)) +
+    (p.classification ? statPair("Classification", classificationLine(p.classification)) : "") +
+    statPair("Isolated in", p.regionName || "a region") +
+    "<div class='ms'>Sequence: " + escHTML((p.sequence || "").slice(0, 48)) + "...</div>";
+}
+function loadAssetGenome(a) {
+  const p = (a && a.payload) || {};
+  if (!p.gen) return { ok: false, reason: "This genome asset carries no sequence." };
+  const planetId = currentMacroPlanetId, regionIdx = currentRegionIdx;
+  if (!planetId) return { ok: false, reason: "Open a world and stand in its region first: a genome is reintroduced into a region, not into the void." };
+  const s = ensureBeing();
+  const key = lineageKey(planetId, regionIdx, p.speciesId);
+  let lin = s.lineages[key];
+  if (!lin) {
+    lin = { key, planetId, regionIdx: regionIdx | 0, kind: p.kind, baseSpeciesId: p.speciesId,
+      currentSpeciesId: p.speciesId, germline: dnaCopy(p.gen), somatic: null,
+      instability: { sterility: 0, deformity: 0 }, collapsed: false, forkedFrom: null, editCount: 0 };
+    s.lineages[key] = lin;
+  } else { lin.germline = dnaCopy(p.gen); lin.collapsed = false; }
+  if (p.kind === "creature") {
+    if (!speciesRegistry[p.speciesId])
+      registerSpecies({ id: p.speciesId, kind: "creature", name: p.name || p.speciesId, homePlanetId: planetId,
+        niche: null, genome: dnaCopy(p.gen), summary: genSummary(p.gen) });
+    const c1 = spawnCreatureFromPayload({ gen: dnaCopy(p.gen), legacy: null, speciesId: p.speciesId, name: p.name });
+    const c2 = spawnCreatureFromPayload({ gen: dnaCopy(p.gen), legacy: null, speciesId: p.speciesId, name: p.name });
+    persistBeing();
+    const spawned = [c1, c2].filter(Boolean).length;
+    if (spawned && typeof showToast === "function")
+      showToast("The genome walks " + regionNameOf(planetId, regionIdx) + " again, reintroduced from the Bank.");
+    return { ok: spawned > 0, spawned, reason: spawned ? undefined : "The reintroduction could not spawn on this ground." };
+  }
+  const sb = spawnBody("seed", W / 2, macroDatumY() - 40, 0, 0);
+  if (sb) { sb.plantTraits = dnaCopy(p.gen); sb.plantSpeciesId = p.speciesId; sb.plantMutated = false; }
+  persistBeing();
+  if (sb && typeof showToast === "function")
+    showToast("The genome is seeded into " + regionNameOf(planetId, regionIdx) + " from the Bank.");
+  return { ok: !!sb, reason: sb ? undefined : "No seed could be set on this ground." };
+}
+/* ----- the lab surface ----- */
+let dnaUi = { speciesId: null, source: "living", genomeId: null, ops: {}, msg: "" };
+function dnaEditsFromUi() {
+  const edits = [];
+  for (const id of Object.keys(dnaUi.ops)) {
+    const v = dnaUi.ops[id];
+    if (!v) continue;
+    if (v === "amp") edits.push({ locus: id, mode: "amplify" });
+    else if (v === "sup") edits.push({ locus: id, mode: "suppress" });
+    else if (v.indexOf("set:") === 0) {
+      const raw = v.slice(4);
+      edits.push({ locus: id, mode: "set", value: raw === "true" ? true : raw === "false" ? false : (isNaN(Number(raw)) ? raw : Number(raw)) });
+    }
+  }
+  return edits;
+}
+function dnaPreviewText(pv) {
+  if (!pv) return "";
+  if (!pv.ok) return "Refused: " + pv.reasons.join(" ");
+  let t = "Distance from the germline: " + pv.distance + ". " + beingTypeName(pv.currentType) + " holds";
+  if (pv.crossesFormat) t += ", and this edit crosses into " + beingTypeName(pv.candidateType) +
+    ": only a germline take can carry it, and a germline take forks the species";
+  const th = pv.distance > (pv.speciationDistance || 0.34);
+  if (!pv.crossesFormat && th) t += ", and past the speciation distance: a germline take forks the species here";
+  if (pv.sterility > 0) t += "; instability rides it: a sterility term of " + pv.sterility + " and deformity of " + pv.deformity;
+  if (pv.collapseRisk) t += "; past the collapse line at " + DNA_RULES.collapseLine + ": the lineage may not survive this edit at all";
+  return t + ".";
+}
+function dnaPanelHTML() {
+  const acc = dnaAccess();
+  if (!acc.ok) return "<div class='card-sub'>" + escHTML(acc.reason) + "</div>";
+  const planetId = currentMacroPlanetId, regionIdx = currentRegionIdx;
+  if (!planetId) return "<div class='card-sub'>Open a world first: the lab works on the region you stand in.</div>";
+  const present = speciesPresentInRegion(planetId, regionIdx);
+  let h = "<div class='card-sub'>Region: <b>" + escHTML(regionNameOf(planetId, regionIdx)) + "</b>. " +
+    "A genome belongs to its species in this region; another region's record of the same species is its own.</div>";
+  if (!present.length)
+    return h + "<div class='card-sub'>No species stands in this region to sample: no living body, no seed, no fossil. Bring life here first.</div>";
+  if (!dnaUi.speciesId || !present.some(p => p.speciesId === dnaUi.speciesId)) dnaUi.speciesId = present[0].speciesId;
+  const sel = present.find(p => p.speciesId === dnaUi.speciesId);
+  h += "<div class='stat-grid'>" + statPair("Species", "<select data-dna-species='1'>" +
+    present.map(p => "<option value='" + p.speciesId + "'" + (p.speciesId === dnaUi.speciesId ? " selected" : "") + ">" +
+      escHTML(p.name) + " (" + p.kind + ")</option>").join("") + "</select>") +
+    statPair("Sample", "<select data-dna-source='1'>" +
+      sel.sources.map(src => "<option value='" + src + "'" + (src === dnaUi.source ? " selected" : "") + ">" + src + "</option>").join("") + "</select>") + "</div>";
+  if (!sel.sources.includes(dnaUi.source)) dnaUi.source = sel.sources[0];
+  const s = ensureBeing();
+  const rec = dnaUi.genomeId ? s.genomes[dnaUi.genomeId] : null;
+  if (!rec || rec.speciesId !== dnaUi.speciesId || rec.planetId !== planetId || rec.regionIdx !== (regionIdx | 0)) {
+    h += "<button class='btn' data-dna-act='isolate'>Isolate the genome</button>";
+    return h;
+  }
+  const lin = ensureLineage(rec);
+  const eff = lin.somatic ? lin.somatic.gen : lin.germline;
+  const cls = rec.kind === "creature" ? classificationForGen(lin.germline) : classificationForTraits(lin.germline, (speciesRegistry[rec.speciesId] || {}).name);
+  h += "<div class='card-sub'><b>" + escHTML((speciesRegistry[rec.speciesId] || {}).name || rec.speciesId) + "</b> - isolated from a " + rec.source + " sample</div>";
+  h += "<div class='ms'>Classification: " + escHTML(classificationLine(cls)) + "</div>";
+  const seq = dnaSequenceOf(eff, rec.kind);
+  h += "<div class='ms' style='font-family:monospace;word-break:break-all'>Sequence: " +
+    seq.match(/.{1,8}/g).map(g => "<span title='a locus segment'>" + g + "</span>").join(" ") + "</div>";
+  h += "<div class='ms'>Germline: " + beingTypeName(rec.kind === "creature" ? deriveBeingType(lin.germline) : derivePlantBeingType(lin.germline)) +
+    (lin.somatic ? " - a somatic edit stands on " + lin.somatic.members.length + " living bodies and fades with them" : "") +
+    (lin.instability.sterility > 0 ? " - sterility term " + lin.instability.sterility + ", deformity " + lin.instability.deformity : "") +
+    (lin.collapsed ? " - this lineage has collapsed here" : "") + "</div>";
+  h += "<div class='card-sub'>Edit the loci. Categorical loci are set; numeric loci are amplified or suppressed a step at a time; " +
+    "a marked locus can be expressed or silenced. The permanence roll stands at " + Math.round(DNA_RULES.germlineBase * 100) +
+    " percent germline, plus " + Math.round(DNA_RULES.germlinePerLocus * 100) + " per locus past the first, capped at " + Math.round(DNA_RULES.germlineCap * 100) + ".</div>";
+  for (const locus of lociOf(rec.kind)) {
+    const cur = eff[locus.id];
+    let control;
+    if (locus.type === "cat")
+      control = "<select data-dna-locus='" + locus.id + "'><option value=''>leave: " + escHTML(String(cur)) + "</option>" +
+        locus.options.filter(o => o !== cur).map(o => "<option value='set:" + o + "'>set: " + o + "</option>").join("") + "</select>";
+    else if (locus.type === "bool")
+      control = "<select data-dna-locus='" + locus.id + "'><option value=''>leave: " + (cur ? "expressed" : "silent") + "</option>" +
+        "<option value='set:true'>express</option><option value='set:false'>silence</option></select>";
+    else
+      control = "<select data-dna-locus='" + locus.id + "'><option value=''>leave: " + cur + "</option>" +
+        "<option value='amp'>amplify</option><option value='sup'>suppress</option></select>";
+    h += "<div class='stat-grid'>" + statPair(locus.label, control) + "</div>";
+  }
+  h += "<div style='display:flex;gap:8px;flex-wrap:wrap;margin-top:8px'>" +
+    "<button class='btn' data-dna-act='preview'>Read the consequences</button>" +
+    "<button class='btn' data-dna-act='apply'>Apply the edit</button>" +
+    "<button class='btn' data-dna-act='bank'>Save genome to Bank</button>" +
+    "<button class='btn' data-dna-act='back'>Another species</button></div>";
+  return h;
+}
+function renderDnaLab() {
+  const b = document.getElementById("dnaBody");
+  if (b) b.innerHTML = dnaPanelHTML();
+  const m = document.getElementById("dnaMsg");
+  if (m) m.textContent = dnaUi.msg || "";
+}
+function openDnaLab() {
+  dnaUi.msg = "";
+  renderDnaLab();
+  const ov = document.getElementById("dnaOverlay");
+  if (ov) ov.style.display = "flex";
+}
+function closeDnaLab() {
+  const ov = document.getElementById("dnaOverlay");
+  if (ov) ov.style.display = "none";
+}
+function dnaUiIsolate() {
+  const r = isolateGenome(currentMacroPlanetId, currentRegionIdx, dnaUi.speciesId, dnaUi.source);
+  if (!r.ok) { dnaUi.msg = r.reason; renderDnaLab(); return; }
+  dnaUi.genomeId = r.record.id; dnaUi.ops = {};
+  dnaUi.msg = r.fresh ? "The genome is isolated: the molecule of this species in this region, ready on the bench."
+                      : "This species' genome in this region already stands isolated; its record is on the bench.";
+  renderDnaLab();
+}
+function dnaUiPreview() {
+  const rec = genomeRecord(dnaUi.genomeId);
+  if (!rec) return;
+  dnaUi.msg = dnaPreviewText(previewGenomeEdit(rec, dnaEditsFromUi()));
+  renderDnaLab();
+}
+function dnaUiApply() {
+  const rec = genomeRecord(dnaUi.genomeId);
+  if (!rec) return;
+  const r = applyGenomeEdit(rec.id, dnaEditsFromUi(), {});
+  if (!r.ok) dnaUi.msg = "The edit did not take: " + (r.reasons || []).join(" ");
+  else if (r.outcome === "collapse") dnaUi.msg = "The lineage collapsed: " + r.lost + " of its line died where they stood. The parent species elsewhere is untouched.";
+  else if (r.outcome === "germline-fork") dnaUi.msg = "A germline take, and a fork: " + ((speciesRegistry[r.newSpeciesId] || {}).name || r.newSpeciesId) +
+    " stands as a new species in this region. The parent line continues.";
+  else if (r.outcome === "germline") dnaUi.msg = "A germline take (the roll stood against a " + Math.round(r.chance * 100) +
+    " percent chance): this region's lineage is rewritten from this generation on.";
+  else dnaUi.msg = "A somatic take: the creatures alive now carry the edit, and it fades as their generation dies. The germline is untouched.";
+  if (r.ok) dnaUi.ops = {};
+  renderDnaLab();
+}
+function dnaUiBank() {
+  const rec = genomeRecord(dnaUi.genomeId);
+  if (!rec) return;
+  const a = saveGenomeToBank(rec.id);
+  dnaUi.msg = a && a.id ? "The genome is filed in the Saved Player Asset Bank, ready to reintroduce into a region." : "The Bank refused the genome.";
+  renderDnaLab();
+}
+if (typeof document !== "undefined" && document.addEventListener) {
+  document.addEventListener("click", (ev) => {
+    const t = ev.target;
+    if (!t || !t.closest) return;
+    if (t.closest("[data-dna-open]")) { openDnaLab(); return; }
+    if (t.closest("#dnaExit")) { closeDnaLab(); return; }
+    const act = t.closest("[data-dna-act]");
+    if (!act) return;
+    const a = act.getAttribute("data-dna-act");
+    if (a === "isolate") dnaUiIsolate();
+    else if (a === "preview") dnaUiPreview();
+    else if (a === "apply") dnaUiApply();
+    else if (a === "bank") dnaUiBank();
+    else if (a === "back") { dnaUi.genomeId = null; dnaUi.ops = {}; dnaUi.msg = ""; renderDnaLab(); }
+  });
+  document.addEventListener("change", (ev) => {
+    const t = ev.target;
+    if (!t || !t.getAttribute) return;
+    if (t.getAttribute("data-dna-species") != null) {
+      dnaUi.speciesId = t.value; dnaUi.genomeId = null; dnaUi.ops = {}; dnaUi.msg = ""; renderDnaLab();
+    } else if (t.getAttribute("data-dna-source") != null) {
+      dnaUi.source = t.value;
+    } else if (t.getAttribute("data-dna-locus") != null) {
+      dnaUi.ops[t.getAttribute("data-dna-locus")] = t.value;
+    }
+  });
+}
+/* Registry treatments (v68): the lab surface, every being
+   type, and every kingdom carry a named visual treatment,
+   and the lab's three acts carry sounds, so nothing the
+   build adds is an invisible system. */
+visRegister("dna:lab", "the Genome Lab surface: the sequence strip re-lettering itself over the locus rows, the lineage state read in plain lines", "ui");
+for (const bt of BEING_TYPES)
+  visRegister("being:" + bt.id, "the " + bt.name + " format read on the species card and the Field Guide ladder: the type named beside the body it formats", "ui");
+for (const k of KINGDOMS)
+  visRegister("kingdom:" + k, "the " + KINGDOM_NAMES[k] + " kingdom named in the Cellular ledger's kingdom counts and at the head of every ladder", "ui");
+
+
+/* v68 smoke-test exports: Being Type, the taxonomy
+   ladder, kingdoms down to Cellular, and the Genome Lab.
+   Property assignments, like the blocks above, because
+   the main exports block replaces module.exports
+   wholesale. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.BEING_KEY = BEING_KEY;
+  module.exports.DNA_RULES = DNA_RULES;
+  module.exports.KINGDOMS = KINGDOMS;
+  module.exports.KINGDOM_NAMES = KINGDOM_NAMES;
+  module.exports.BEING_TYPES = BEING_TYPES;
+  module.exports.BEING_TYPE_BY_ID = BEING_TYPE_BY_ID;
+  module.exports.beingTypeDef = beingTypeDef;
+  module.exports.beingTypeName = beingTypeName;
+  module.exports.beingTypesForKingdom = beingTypesForKingdom;
+  module.exports.kingdomAllowsBeingType = kingdomAllowsBeingType;
+  module.exports.beingFormatAllows = beingFormatAllows;
+  module.exports.deriveBeingType = deriveBeingType;
+  module.exports.beingTypeOf = beingTypeOf;
+  module.exports.plantKingdomOf = plantKingdomOf;
+  module.exports.plantFormatAllows = plantFormatAllows;
+  module.exports.derivePlantBeingType = derivePlantBeingType;
+  module.exports.deriveCellKingdom = deriveCellKingdom;
+  module.exports.cellKingdomCounts = cellKingdomCounts;
+  module.exports.classificationForGen = classificationForGen;
+  module.exports.classificationForTraits = classificationForTraits;
+  module.exports.classificationOf = classificationOf;
+  module.exports.classificationLine = classificationLine;
+  module.exports.ensureBeing = ensureBeing;
+  module.exports.resetBeingForTest = resetBeingForTest;
+  module.exports.noteKingdomCrossed = noteKingdomCrossed;
+  module.exports.noteLadderWitnessed = noteLadderWitnessed;
+  module.exports.noteSpeciation = noteSpeciation;
+  module.exports.speciationLog = speciationLog;
+  module.exports.migrateBeingRegistry = migrateBeingRegistry;
+  module.exports.lineageKey = lineageKey;
+  module.exports.regionNameOf = regionNameOf;
+  module.exports.genomeLineage = genomeLineage;
+  module.exports.speciesPresentInRegion = speciesPresentInRegion;
+  module.exports.isolateGenome = isolateGenome;
+  module.exports.genomeRecord = genomeRecord;
+  module.exports.dnaSequenceOf = dnaSequenceOf;
+  module.exports.CREATURE_LOCI = CREATURE_LOCI;
+  module.exports.PLANT_LOCI = PLANT_LOCI;
+  module.exports.lociOf = lociOf;
+  module.exports.previewGenomeEdit = previewGenomeEdit;
+  module.exports.germlineChanceFor = germlineChanceFor;
+  module.exports.dnaAccess = dnaAccess;
+  module.exports.applyGenomeEdit = applyGenomeEdit;
+  module.exports.civGenomeEdit = civGenomeEdit;
+  module.exports.fossilEditedGenome = fossilEditedGenome;
+  module.exports.lineageSterilityFor = lineageSterilityFor;
+  module.exports.buildGenomePayload = buildGenomePayload;
+  module.exports.saveGenomeToBank = saveGenomeToBank;
+  module.exports.assetGenomeDetailHTML = assetGenomeDetailHTML;
+  module.exports.loadAssetGenome = loadAssetGenome;
+  module.exports.dnaPanelHTML = dnaPanelHTML;
+  module.exports.dnaPreviewText = dnaPreviewText;
+  module.exports.openDnaLab = openDnaLab;
+  module.exports.closeDnaLab = closeDnaLab;
+  // The sterility term's door: reproduction itself, so
+  // the suite can read the term where births pass.
+  module.exports.reproduce = reproduce;
 }

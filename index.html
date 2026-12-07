@@ -203,8 +203,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 /* The feature sheets share ONE geometry and ONE panel class
    (GUI pass 4.9): a sheet anchored bottom-center of the stage,
    learned once and used by every feature surface. */
-#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay,#ruledOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
-#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open,#ruledOverlay.open{display:block}
+#dnaOverlay,#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay,#ruledOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
+#dnaOverlay.open,#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open,#ruledOverlay.open{display:block}
 #possTouch[hidden]{display:none}
 #possName{font-weight:700;color:var(--gold)}
 #possMissionLine{color:var(--muted);font-size:13px}
@@ -358,8 +358,8 @@ canvas{display:block;touch-action:none;cursor:crosshair}
    The overlay spans the stage inset so a tall panel anchors
    to the bottom and scrolls inside itself instead of
    clipping its top off the stage. */
-#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay,#ruledOverlay{top:10px;width:min(960px,96vw);z-index:12}
-#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open,#ruledOverlay.open{display:flex;flex-direction:column;justify-content:flex-end}
+#dnaOverlay,#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay,#ruledOverlay{top:10px;width:min(960px,96vw);z-index:12}
+#dnaOverlay.open,#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open,#ruledOverlay.open{display:flex;flex-direction:column;justify-content:flex-end}
 .sheet-panel{max-width:min(960px,96vw);max-height:min(92dvh,100%);overflow-y:auto;overscroll-behavior:contain;min-height:0}
 /* Layering (v31): the sheet layer (bank, panels, feature
    sheets) sits strictly above the console and stage chrome,
@@ -971,6 +971,14 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <p class="bank-hint">The god's hand does not reach here: no brush, no spawning, no possession while the ruled view stands. The toggle on this panel's head steps between the god's view and the ruler's, both directions, with the ruling and the universe exactly as they stood. The banner's own benches open in its own context from inside.</p>
       </div>
     </div>
+    <div id="dnaOverlay">
+      <div class="accel-panel sheet-panel">
+        <div class="bank-head"><h2>The Genome Lab</h2><button class="x" id="dnaExit" type="button">Return to the field</button></div>
+        <div id="dnaBody"></div>
+        <div id="dnaMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:10px"></div>
+        <p class="bank-hint">A genome belongs to its species in one region. Isolate it here, read its ladder, edit its loci, and let the permanence roll decide what the lineage keeps. What the roll keeps somatic fades with the generation that wears it; what it keeps germline is forever, here, and only here.</p>
+      </div>
+    </div>
     <div class="panel" id="journeyPanel">
       <button class="x" data-close="journeyPanel">Close</button>
       <h2>Journey</h2><div id="pointsLine" style="color:var(--gold)"></div>
@@ -1351,6 +1359,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <option value="crisis">Crisis and Consequence</option>
         <option value="events">Civilization Events</option>
         <option value="ruled">Ruled From Above</option>
+        <option value="being">Being Type and DNA</option>
         <option value="keystones">Physics Keystones</option>
         <option value="biokeystones">Bio Keystones</option>
         <option value="cosmickeystones">Cosmic Keystones</option>
@@ -1518,6 +1527,14 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <p>While you rule, the banner's <b>Governor stands down</b> from exactly three offices: the draft, the Factory yard, and the zones. It keeps everything else, and goes on keeping it in plain sight: energy infrastructure, diplomacy, defense, research counsel, the regional advance, and the orbital yards. The <b>god tools are absent</b> in this mode: no brush touches the canvas, nothing spawns, and no possession begins while the ruled view stands; the Hand itself leaves the stage. One toggle, the panel's own head, steps between the god's view and the ruler's in both directions, and the ruling, its standing orders, and the universe persist across it untouched. The banner's own systems open <b>as the banner</b> from inside: its Factory and Workshop on its own worlds, its Blueprints, Build works, Tech Bank, and Trade Bank on its card, all in their civ context. Two kinds of banner cannot be ruled at all, and the card says why: a <b>rogue</b> banner, which broke away to rule itself, and a banner flying the <b>black flag</b> from its home world. One throne at a time, in Story and in Freeplay alike; if the ruled banner dies, by conquest, collapse, or absorption, the <b>succession</b> opens in the ruled interface: a dropdown of the surviving banners the rule may lawfully pass to, or the road back to the god's view.</p>
       <p>Chaos &amp; Order carries <b>edicts</b> now: standing laws a civilization lives under, granted by the god's hand from the card, decreed from the throne under Governed, or adopted as charters under Guided, and revocable by the hand that the card and the panel offer. The first catalog holds four. <b>Open Borders</b> pays trade a tenth richer and lets the refugee road carry half again as many of the banner's people. <b>War Economy</b> runs the benches richer and marches draft orders faster. The <b>Research Charter</b> deepens every discovery roll. <b>Standing Quarantine</b> seals the banner's borders in law: no haul touching its worlds carries sickness across, and a sick refugee flow turns back at its worlds, the crisis machinery reading the edict exactly as it reads a seal. Edicts are the banner's own law: they stand on after a throne is released, while mandates, budgets, queues, and draft orders are the throne's instruments and lapse with the rule. The milestones of the interface are counted as they land: thrones taken up, proposals refused, draft orders fulfilled, charters stood through their span, and first launches between the stars made under a ruler's hand.</p>
       </div>
+      <div class="manual-section" data-manual="being" hidden>
+        <h3>Being Type and DNA</h3>
+        <p>Every being carries a BEING TYPE: the format of its genome, which trait slots exist and the ranges they may take. The types are Reptilian, Mammalian, Avian, Amphibia, Entomologic, Aquatic, and Corporeal, the unmarked embodied format, with the Plantae and Fungi body-plan families (Canopy, Creeper, Reed, Shrub; Mycelial, Capbloom) on the green side, and the exotic Machine, Energy, and Swarm formats at the edge. A being's type is DERIVED from its genome, never assigned: the same genome derives the same type in every save, and an old save's beings derive theirs from their bodies at load, losing nothing. At a dawn, the type is drawn first, weighted by the world (water worlds dawn Aquatic peoples; dry plains dawn the land formats), and the body is fitted inside it; every dawn kind keeps a manipulation appendage, as it always has.</p>
+        <p>Above the type stands the KINGDOM, set at a lineage's cellular origin and inherited: Bacteria, Archaea, Protista, Fungi, Plantae, Animalia. Bacteria and Archaea are prokaryotes: no nucleus, and no road from them to a creature. Protista is the single-cell eukaryote stem. Fungi, Plantae, and Animalia lines are the ones that can cross into Macro life, and the kingdom gates the family: a Plantae line can no more draw an Aquatic format than a fish can photosynthesize. Below the type, ORDER, FAMILY, and GENUS derive from trait clustering: lineages whose coarse trait patterns match share a genus, a family, an order, and the names are pure functions of the pattern, so two saves meeting the same genome agree on its whole ladder. The full classification stands in the Field Guide and on the species card. When a seed's mutation pushes a genome across the speciation distance (thirty-four hundredths of the genome; thirty hundredths for a plant's vector), the offspring line FORKS: a new species, a new ladder where the clustering says so, the parent line continuing, the fork recorded.</p>
+        <p>DNA lives in the Molecular view, in the Genome Lab. From there you ISOLATE the genome of any species present in the region you stand in, sampled from a living creature, a seed on the ground, or a fossil in the strata. The record belongs to that species IN THAT REGION: the same species in two regions holds two records, and they can diverge. The isolated molecule opens in the EDITOR at locus detail: categorical loci are set, numeric loci are amplified or suppressed a step at a time, marked loci are expressed or silenced, all inside what the being's format can express. An edit the format cannot express is refused with its reason, and a sentient kind can never be edited out of its working limbs: the anchor law binds the editor as it binds the dawn.</p>
+        <p>Effects are IMMEDIATE: the living regional population re-derives from the edited genome in the same breath, stats, behavior, and bake alike. Then the PERMANENCE ROLL resolves, seeded and named here so it can be checked: the germline chance stands at thirty-five percent, plus five percent per locus past the first, capped at sixty percent. A SOMATIC take changes the creatures alive now and fades with their generation; the population reverts as they die. A GERMLINE take rewrites the regional lineage forever, and a germline take across the speciation distance or a format threshold forks the species on the spot, in this region only: the parent species elsewhere is untouched. Pushing carries failure weight, readable in the lab before you confirm: past fifty-five hundredths of distance from the germline, sterility and deformity terms ride the lineage; past eighty hundredths, the lineage may collapse where it stands. The sequence the lab shows is a rendering of the trait genome in the four-letter alphabet, a pure function of it: edit the genome and the molecule re-letters itself.</p>
+        <p>Access: in Freeplay the god holds the editor from the start. In Story it arrives through Genetic Mastery: a civilization holding that keystone licenses the lab, and such a civilization can edit its own regional lineages itself, recorded like any of its acts. Fossil DNA reads through the same editor, and de-extinction grows the edited sequence when the fossil's edit took germline. Genomes are a bankable asset class: file one in the Saved Player Asset Bank and reintroduce it into the region you stand in, through the same release machinery as any asset.</p>
+      </div>
       <div class="manual-section" data-manual="keystones" hidden>
       <h3>Physics Keystones</h3>
       <p>A finding pays a term. A keystone opens a family of making, and a civilization earns one the way it earns findings: at settlement, when the right notable stands seasoned on a world it holds, the discovery roll is offered to the keystone first. Nuclear Energy came first, from uranium, plutonium, or a witnessed decay. The physics keystones stand beside it now.</p>
@@ -1548,7 +1565,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <div class="manual-section" data-manual="theothers" hidden>
       <h3>The Others</h3>
       <p>Some worlds were lived on before. A world's deep past is seeded from the world itself, and hard worlds keep their dead better: a planet standing at an extreme of heat or ice, or near airless, or near waterless, is likelier to carry a <b>precursor ruin</b> than a gentle one. A ruin holds exactly three findings. The first two are <b>reverse-engineered findings</b>: working knowledge dug out of dead hands, lattices, engines, vaults, and ledgers, paying their terms like any finding a civilization holds. No living process catalogues them; they are never in the discovery pools, on any world, at any roll. The third, deepest yield is the <b>Precursor Frame</b>, a keystone earnable no other way: a way of framing hulls that makes every ship the holder builds, fitted or rolled, stand at a quarter again the durability the same design and materials would otherwise give. No other keystone grants a durability term. A ruin is dug by <b>excavation</b>: a project on the holding civilization's settlement, priced in energy, one finding raised per two settlements of digging, until the ruin stands exhausted and is a monument rather than a mine. The Governor of the holding banner opens digs on its own, and the ruin line stands on the planet card in plain words, with the Excavate action where a banner holds the world.</p>
-      <p>And some worlds rise alone. An uncolonized world whose ecosphere stands ready, all seven dawn conditions holding, can dawn a civilization of its own on the revolution clock, with no hand involved at any step: the dawn is the ordinary dawn, authored to its world under the ordinary configuration law, and at the moment of waking the world seals itself, as a locked ecosphere does. The wild kind then climbs alone, one step of the Cov'Tech questline a revolution, until the ordinary founding gate raises its civilization: seeded name, banner, traits, configuration, and a findings path through the same machinery every raised banner uses. A wild-born civilization is no lesser thing: same Governor, same economy, same discovery, keystones, and trade, and its Governor digs its own ruins on the same fair terms. A wild dawn never fires on a world a living civilization holds, and never on the story home. The first time any banner makes contact with a wild-born people, by signal or by landing, the meeting is flagged as the <b>Wild Contact</b>, once, and the banner that made it earns the badge of that name; the banner that digs a ruin to its deepest secret earns <b>Precursor Heir</b>.</p>
+      <p>And some worlds rise alone. An uncolonized world whose ecosphere stands ready, all seven dawn conditions holding, can dawn a civilization of its own on the revolution clock, with no hand involved at any step: the dawn is the ordinary dawn, authored to its world under the ordinary being type law, and at the moment of waking the world seals itself, as a locked ecosphere does. The wild kind then climbs alone, one step of the Cov'Tech questline a revolution, until the ordinary founding gate raises its civilization: seeded name, banner, traits, being type, and a findings path through the same machinery every raised banner uses. A wild-born civilization is no lesser thing: same Governor, same economy, same discovery, keystones, and trade, and its Governor digs its own ruins on the same fair terms. A wild dawn never fires on a world a living civilization holds, and never on the story home. The first time any banner makes contact with a wild-born people, by signal or by landing, the meeting is flagged as the <b>Wild Contact</b>, once, and the banner that made it earns the badge of that name; the banner that digs a ruin to its deepest secret earns <b>Precursor Heir</b>.</p>
       </div>
       <div class="manual-section" data-manual="dyson" hidden>
       <h3>The Dyson Accord</h3>
@@ -1623,7 +1640,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.66.0-ruled1",
+    version: "1.67.0-being1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1637,6 +1654,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.66.0-ruled1"></script>
+<script src="game.js?v=1.67.0-being1"></script>
 </body>
 </html>
