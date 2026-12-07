@@ -1063,13 +1063,23 @@ canvas{display:block;touch-action:none;cursor:crosshair}
       <button class="x" data-close="discPanel">Close</button>
       <h2>Discoveries</h2>
       <div class="bank-controls">
-        <div class="grp grow"><label for="discRegisterSel">Register</label><select id="discRegisterSel"><option value="planets">Known Planets</option><option value="civs">Known Civilizations</option><option value="events">Events</option></select></div>
+        <div class="grp grow"><label for="discRegisterSel">Register</label><select id="discRegisterSel"><option value="planets">Known Planets</option><option value="civs">Known Civilizations</option><option value="events">Events</option><option value="chronicle">Chronicle</option></select></div>
       </div>
       <div class="bank-controls">
         <div class="grp grow"><label for="discFilterSel">Filter</label><select id="discFilterSel"></select></div>
         <div class="grp grow"><label for="discSortSel">Sort</label><select id="discSortSel"></select></div>
       </div>
       <div id="discList"></div>
+    </div>
+    <div class="panel" id="marketPanel">
+      <button class="x" data-close="marketPanel">Close</button>
+      <h2>Galaxy Market</h2>
+      <div id="marketList"></div>
+    </div>
+    <div class="panel" id="chroniclePanel">
+      <button class="x" data-close="chroniclePanel">Close</button>
+      <h2>The Chronicle</h2>
+      <div id="chronicleList"></div>
     </div>
     <div class="panel" id="isoPanel">
       <button class="x" data-close="isoPanel">Close</button>
@@ -1406,6 +1416,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <option value="presence">Planetary Presence</option>
         <option value="spirit">Spiritual Ascension</option>
         <option value="chatter">Conscious Chatter</option>
+        <option value="legacy">Legacy</option>
         <option value="keystones">Physics Keystones</option>
         <option value="biokeystones">Bio Keystones</option>
         <option value="cosmickeystones">Cosmic Keystones</option>
@@ -1604,6 +1615,15 @@ canvas{display:block;touch-action:none;cursor:crosshair}
         <p>The banners think about everything their records hold. WAR: the wars being fought now, read off the fleets in flight and the blockades standing; the wars already fought, with their wins, their losses, and their buried, read off the banner's own ledger; and the wars being considered, read off the council's real targeting, and spoken always as rumor, never as fact. DIPLOMACY: what the banner remembers of the others, deed by deed, the treaties standing, the summits struck, the trust earned and the trust spent. SPIRIT: the banner's Purpose, its motto quoted outright, its mantras repeated and argued about, its prophets unanswered, and the phenomena it has witnessed, read in its own interpretation. TRADE: the routes and their worth, the goods and their prices, the shortages teaching their names, the embargoes standing. TECH: the findings by name, the keystones held, the licenses and their royalties. PLACES: the worlds held and the worlds coveted, the haunted regions, the capital's seat, a golden age while it lasts. A line may editorialize. It may never invent a fact, a name, or a number its record does not carry.</p>
         <p>The feed keeps a few hundred thoughts and lets the oldest go. Its filters are dropdowns, as everywhere in this glass: a system, a planet, a chatter type, the voices (all of them, or the sentient only), and the sort, newest first or oldest first. The filters compose, so a feed can be narrowed to one people's war talk on one world, and widened again with the same hand.</p>
       </div>
+      <div class="manual-section" data-manual="legacy" hidden>
+        <h3>Legacy</h3>
+        <p>The Galaxy Market is the board where every held good is priced by the banner that holds it, live: the same good costs differently under different holders, scarcities, and embargoes, and the board moves as settlements move prices. Read it from a civ card. Buy through it with cash, or on margin when the treasury falls short. Governors read the same board: where the dearest holder stands well above the cheapest, a Governor buys low, and the board notes the flow.</p>
+        <p>The Chronicle is each banner's ordered book: founding, wars, treaties, successions, phenomena and how they were read, schisms, prophets, crises, and the endings of its worlds, all written by the systems that lived them and nothing invented at read time. It opens from the civ card, filters by kind, and the whole universe's Chronicle stands in the Discoveries family beside the events.</p>
+        <p>Four endings can close a universe: Ascension, when a banner's pooled spiritual power, deepened by every adherent its faith holds, passes the named threshold; Hegemony, when one banner holds the named share of the galaxy's held worlds; Wealth, when treasury and lifetime trade together pass the named line; and Knowledge, when one line holds the named share of everything the universe has catalogued. An ending is offered, never forced: refuse it and the universe plays on, the refusal written in the book, and the offer may return. Accept, and the universe closes on a scored Legacy Record, worlds, peoples, discoveries, wealth, faith, and time, kept in the profile forever. The Ascension is attempted, not assumed: a coherent faith stands the better chance, and a failed attempt leaves Haunted worlds and a Quiet System behind.</p>
+        <p>Debt is a named state, not a number going red: a banner owes when the market's margin, or another door that names a creditor, carries it past its treasury. Interest accrues each settlement. Past half its carrying capacity the debt erodes compliance; at the capacity, held too long, comes default, which writes its lines in memory and Chronicle and shuts the credit door until the debt is repaid. The civ card and the market board print debt plainly.</p>
+        <p>A faith can outlive its banner: when a civ falls, its Purpose persists in the diaspora and the minorities who carry its marker, counted by its adherents and spoken of still. A living banner whose ground those adherents stand on may adopt the orphaned faith through the door on its card. Sacred sites rise where a great phenomenon was witnessed, where a prophet stood, or where a people was founded, and pilgrim roads run to the sites a banner honors, banking spiritual power and offerings on each completed journey, and cut by blockade or quarantine like any road.</p>
+        <p>Over ages a civ's speech drifts: its motto is heard in new words, and the drift is written in its Chronicle. The market keeps its own book of names: Market Maker for the hand that captures spread at the board, Trade Baron for a lifetime of trade, Arms Dealer for weapons-grade volume, and Typhoid Merchant, no compliment, for the roads that carried sickness into clean worlds.</p>
+      </div>
       <div class="manual-section" data-manual="keystones" hidden>
       <h3>Physics Keystones</h3>
       <p>A finding pays a term. A keystone opens a family of making, and a civilization earns one the way it earns findings: at settlement, when the right notable stands seasoned on a world it holds, the discovery roll is offered to the keystone first. Nuclear Energy came first, from uranium, plutonium, or a witnessed decay. The physics keystones stand beside it now.</p>
@@ -1709,7 +1729,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.70.0-chatter1",
+    version: "1.71.0-legacy1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1723,6 +1743,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.70.0-chatter1"></script>
+<script src="game.js?v=1.71.0-legacy1"></script>
 </body>
 </html>

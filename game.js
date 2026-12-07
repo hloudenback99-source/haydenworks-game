@@ -2011,6 +2011,20 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // filter families the player has ever driven.
              chatterBubbles: 0, chatterHeard: 0, chatterMantras: 0,
              chatterFiltersUsed: 0,
+             // Legacy (v72): market flows the Governors
+             // arbitraged, player-directed buys at the board,
+             // the crowns the market names (Maker, Baron,
+             // Arms Dealer, Typhoid Merchant), Chronicles
+             // opened, endings offered and taken by kind,
+             // defaults written, faiths adopted after their
+             // founder's death, pilgrim journeys completed,
+             // and drift lines recorded.
+             legacyArbFlows: 0, legacyMarketBuys: 0, legacySpreadVolume: 0,
+             legacyMarketMaker: 0, legacyTradeBaron: 0, legacyArmsDealer: 0,
+             legacyTyphoid: 0, legacyChronicles: 0, legacyEndingsOffered: 0,
+             legacyEndingsTaken: 0, legacyEndingAscension: 0, legacyEndingHegemony: 0,
+             legacyEndingWealth: 0, legacyEndingKnowledge: 0, legacyDefaults: 0,
+             legacyFaithAdoptions: 0, legacyPilgrimRoutes: 0, legacyDriftLines: 0,
              treesGrown: 0, logsMade: 0, creaturesBorn: 0, creaturesDied: 0,
              extinctions: 0, generations: 1,
              nichesFilled: 0, flag_full_chain: 0, flag_world_whole: 0,
@@ -8498,6 +8512,14 @@ function settleCivRevolution(civ) {
   // and a throne left empty by a death is named. A banner
   // no one rules steps exactly as it always has.
   if (typeof stepRuled === "function") stepRuled(civ);
+  // Legacy steps last with the year (v72): the market's
+  // Governors read the board, debts accrue their interest
+  // and erode what they must, the culture drifts a hair,
+  // the dead faiths are counted and the pilgrims walk, and
+  // the endings are weighed. A universe with no market, no
+  // debt, and no ending standing settles exactly as it
+  // always has.
+  if (typeof stepLegacy === "function") stepLegacy(civ);
   // The tech bank settles with the year (v18): a civ set to
   // auto-manage works its own bank here, one step or upgrade.
   autoManageTech(civ);
@@ -9455,6 +9477,9 @@ function resolveConquest(civ, targetId, roll, opts) {
     soundEvent("event:conquest");
     soundStinger("victory", { seedStr: civ.seed });
     noteWar(civ, defender, true, atkCas, defCas);
+    // Legacy (v72): the war enters both Chronicles with
+    // its dead counted, through the one guarded door.
+    if (typeof noteLegacyWar === "function") noteLegacyWar(civ, defender, true, atkCas, defCas, targetId);
     // The dead of the conquest feed the haunting (v70).
     if (typeof noteSpiritWar === "function")
       noteSpiritWar(targetId, Math.round((atkCas + defCas) / SPIRIT_RULES.warCasualtyDivisor));
@@ -9473,6 +9498,7 @@ function resolveConquest(civ, targetId, roll, opts) {
   drakeEvent(worldName(targetId) + " holds against the fleet of " + civ.name + ". The conquest fails, and the failure is remembered on both sides.", true);
   soundStinger("defeat", { seedStr: civ.seed });
   noteWar(civ, defender, false, Math.round(securityPop(civ) * 0.08 * casA), defender ? Math.round(securityPop(defender) * 0.03 * casD) : 0);
+  if (typeof noteLegacyWar === "function") noteLegacyWar(civ, defender, false, Math.round(securityPop(civ) * 0.08 * casA), defender ? Math.round(securityPop(defender) * 0.03 * casD) : 0, targetId);
   // Even a failed conquest's dead feed the haunting (v70).
   if (typeof noteSpiritWar === "function")
     noteSpiritWar(targetId, Math.round((Math.round(securityPop(civ) * 0.08 * casA) +
@@ -10212,6 +10238,8 @@ function civCardHTML(planetId) {
   if (ruled) h += discHTML("civ-ruled", "Ruled From Above", ruled);
   const spirit = (typeof spiritCivHTML === "function") ? spiritCivHTML(civ, planetId) : "";
   if (spirit) h += discHTML("civ-spirit", "Spiritual Ascension", spirit);
+  const legacy = (typeof legacyCivHTML === "function") ? legacyCivHTML(civ, planetId) : "";
+  if (legacy) h += discHTML("civ-legacy", "Legacy", legacy);
   h += discHTML("civ-features", "Features", featureLinesHTML(civ, planetId));
   const law = planetLawHTML(planetId);
   if (law) h += discHTML("civ-law", "Law and the Underworld", law);
@@ -22064,7 +22092,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.70.0-chatter1",
+    version: "1.71.0-legacy1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23467,6 +23495,18 @@ function rawServerCounters() {
     // catalog entries ride the Consolidation push).
     chatterBubbles: life.chatterBubbles, chatterHeard: life.chatterHeard,
     chatterMantras: life.chatterMantras, chatterFiltersUsed: life.chatterFiltersUsed,
+    // Legacy (v72, additive; the server catalog entries
+    // for the Market Maker, Trade Baron, Arms Dealer, and
+    // Typhoid Merchant names ride the Consolidation push).
+    legacyArbFlows: life.legacyArbFlows, legacyMarketBuys: life.legacyMarketBuys,
+    legacySpreadVolume: life.legacySpreadVolume, legacyMarketMaker: life.legacyMarketMaker,
+    legacyTradeBaron: life.legacyTradeBaron, legacyArmsDealer: life.legacyArmsDealer,
+    legacyTyphoid: life.legacyTyphoid, legacyChronicles: life.legacyChronicles,
+    legacyEndingsOffered: life.legacyEndingsOffered, legacyEndingsTaken: life.legacyEndingsTaken,
+    legacyEndingAscension: life.legacyEndingAscension, legacyEndingHegemony: life.legacyEndingHegemony,
+    legacyEndingWealth: life.legacyEndingWealth, legacyEndingKnowledge: life.legacyEndingKnowledge,
+    legacyDefaults: life.legacyDefaults, legacyFaithAdoptions: life.legacyFaithAdoptions,
+    legacyPilgrimRoutes: life.legacyPilgrimRoutes, legacyDriftLines: life.legacyDriftLines,
     flag_anomaly: ach["anomaly"] ? 1 : 0,
     flag_extinction: ach["extinction-event"] ? 1 : 0,
     flag_circle_of_life: ach["circle-of-life"] ? 1 : 0,
@@ -33025,6 +33065,9 @@ function explorerHTML(layer, filter) {
   // save's firings and silhouettes for the rest; the profile
   // layer shows the lifetime collection across every save.
   if (typeof eventExplorerSection === "function") h += eventExplorerSection(layer, filter);
+  // Legacy (v72): the profile layer carries the closed
+  // universes and their scored records, permanently.
+  if (typeof legacyExplorerSection === "function") h += legacyExplorerSection(layer, filter);
   return h;
 }
 function renderExplorer() {
@@ -34922,12 +34965,18 @@ function viewCommands(ctx) {
     if (typeof unlockAllActive === "function" && unlockAllActive())
       out.push(cmd("Seed Perfect Ecosphere", () => { seedPerfectEcosphere(); }, { sub: "Unlock All: a dawn-ready world, authored whole", primary: true }));
     if (discoveriesAccess()) out.push(cmd("Discoveries", () => openDiscoveries(), { sub: "Known worlds and peoples" }));
+    // Legacy (v72): the market board and the universe's
+    // book stand beside the Discoveries wherever they do.
+    if (discoveriesAccess() && typeof openMarketBoard === "function") out.push(cmd("Galaxy Market", () => openMarketBoard(), { sub: "Live prices across every banner" }));
+    if (discoveriesAccess() && typeof openChroniclePanel === "function") out.push(cmd("Chronicle", () => openChroniclePanel(null), { sub: "The book of the universe" }));
     out.push(bank);
     return out;
   }
   if (ctx === "planetary") {
     const out = [
       cmd("Discoveries", () => openDiscoveries(), { sub: "Known worlds and peoples", primary: false }),
+      cmd("Galaxy Market", () => openMarketBoard(), { sub: "Live prices across every banner", primary: false }),
+      cmd("Chronicle", () => openChroniclePanel(null), { sub: "The book of the universe", primary: false }),
       bank
     ];
     /* Card focus (v31, 4.6): the selection zone stands one
@@ -35535,16 +35584,34 @@ function discFilterOptions(register) {
       ["passive", "Passive"], ["permanent", "Permanent"], ["one-time", "One-time"], ["repeatable", "Repeatable"],
       ["ultra", "Ultra Rare"]];
   }
+  if (register === "chronicle") {
+    // Legacy (v72): the universe's book, filtered by the
+    // kind of line, the kinds drawn from the lines that
+    // stand in it.
+    const opts = [["all", "Every kind of line"]];
+    if (typeof legacyChronicleKinds === "function")
+      for (const k of legacyChronicleKinds()) opts.push([k.id, k.name]);
+    return opts;
+  }
   return [["all", "All known civilizations"], ["living", "Living"], ["extinct", "Extinct"], ["govern", "Govern"], ["guide", "Guide"],
     ["stage1", "Stage 1"], ["stage2", "Stage 2"], ["stage3", "Stage 3"], ["stage4", "Stage 4"], ["stage5", "Stage 5"]];
 }
 function discSortOptions(register) {
   if (register === "events") return [["name", "Sort: Name"], ["rarity", "Sort: Rarity"], ["recent", "Sort: Most recent"]];
+  if (register === "chronicle") return [["recent", "Sort: Most recent"], ["oldest", "Sort: Oldest first"]];
   return register === "planets"
     ? [["name", "Sort: Name"], ["size", "Sort: Size"], ["distance", "Sort: Distance"]]
     : [["name", "Sort: Name"], ["stage", "Sort: Stage"], ["population", "Sort: Population"]];
 }
 function discFiltered() {
+  if (discRegister === "chronicle") {
+    // Legacy (v72): the universe Chronicle, every civ's
+    // book read as one, each line carrying its banner.
+    let rows = (typeof universeChronicleLines === "function") ? universeChronicleLines() : [];
+    if (discFilter !== "all") rows = rows.filter(r => r.kind === discFilter);
+    rows.sort((a, b) => discSort === "oldest" ? (a.rev - b.rev) || (a.seq - b.seq) : (b.rev - a.rev) || (b.seq - a.seq));
+    return rows;
+  }
   if (discRegister === "events") {
     let rows = (typeof eventRegisterRows === "function") ? eventRegisterRows() : [];
     if (discFilter === "witnessed") rows = rows.filter(r => r.witnessed);
@@ -35624,9 +35691,11 @@ function renderDisc() {
       ? (r.witnessed
           ? "<span class='dr-name'>" + r.name + "</span><span class='dr-state'>" + r.rarityLabel + " - witnessed at " + r.where + ", revolution " + r.rev + "</span>"
           : "<span class='dr-name'>An unwitnessed event</span><span class='dr-state'>" + r.rarityLabel + " - " + r.fragment + "</span>")
+      : discRegister === "chronicle"
+      ? "<span class='dr-name'>" + escHTML(r.civName) + "</span><span class='dr-state'>" + escHTML(r.kindName) + " - revolution " + r.rev + " - " + escHTML(r.text) + "</span>"
       : "<span class='dr-name'>" + r.name + "</span><span class='dr-state'>Stage " + r.stage + (r.extinct ? " - extinct" : "") + "</span>";
     return "<div class='disc-row'><div class='dr-head' data-expand='" + r.id + "'>" + head + "</div>" +
-      (open ? "<div class='disc-detail'>" + (discRegister === "planets" ? discPlanetDetail(r) : discRegister === "events" ? discEventDetail(r) : discCivDetail(r)) + "</div>" : "") + "</div>";
+      (open ? "<div class='disc-detail'>" + (discRegister === "planets" ? discPlanetDetail(r) : discRegister === "events" ? discEventDetail(r) : discRegister === "chronicle" ? "<div class='ms'>" + escHTML(r.text) + "</div>" : discCivDetail(r)) + "</div>" : "") + "</div>";
   }).join("");
 }
 function openDiscoveries() {
@@ -44406,7 +44475,8 @@ const SOUND_EXTRA_TYPES = ["ui:select", "ui:back", "ui:deny", "ui:tool", "life:b
   "presence:stage", "presence:region", "presence:attention", "tips:show",
   "spirit:purpose", "spirit:rite", "spirit:phenomenon", "spirit:schism",
   "spirit:prophet", "spirit:cleanse", "spirit:haunted",
-  "chatter:bubble", "chatter:feed"];
+  "chatter:bubble", "chatter:feed",
+  "legacy:market", "legacy:chronicle", "legacy:ending", "legacy:debt", "legacy:faith", "legacy:pilgrim"];
 const SOUND_REGISTRY = {};
 (function buildSoundRegistry() {
   const R = (recipe) => ({ recipe }), S = (song) => ({ song }), SIL = (reason) => ({ silent: reason });
@@ -44542,7 +44612,16 @@ const SOUND_REGISTRY = {};
     // Conscious Chatter (v71): a thought surfaces on the
     // proposal's open hand, soft as speech overheard; the
     // feed's first opening rings the milestone bell once.
-    "chatter:bubble": R("proposal"), "chatter:feed": R("milestone")
+    "chatter:bubble": R("proposal"), "chatter:feed": R("milestone"),
+    // Legacy (v72): a market flow rings the bank; the
+    // Chronicle opens on the milestone bell; an ending
+    // closes on the founding song; a default falls on the
+    // deny; an adopted faith answers with the proposal's
+    // open hand; a pilgrim road walks to the colonization
+    // swell, as every road in this game does.
+    "legacy:market": R("tech-bank"), "legacy:chronicle": R("milestone"),
+    "legacy:ending": S("founding"), "legacy:debt": R("deny"),
+    "legacy:faith": R("proposal"), "legacy:pilgrim": R("colonization")
   };
   for (const k of SOUND_EXTRA_TYPES) SOUND_REGISTRY[k] = extra[k];
   for (const v of ["quantum", "particle", "molecular", "cellular", "macro", "planetary", "menu"]) SOUND_REGISTRY["bed:" + v] = { bed: v };
@@ -46148,7 +46227,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.70.0-chatter1",
+    version: "1.71.0-legacy1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -46161,7 +46240,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.70.0-chatter1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.71.0-legacy1): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -50329,7 +50408,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.70.0-chatter1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.71.0-legacy1). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -51404,7 +51483,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.70.0-chatter1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.71.0-legacy1) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -52089,6 +52168,9 @@ function stepDiploCrisis(civ) {
   life.crisesWeathered++;
   drakeEvent("The " + (cr.kind === "succession" ? "succession" : "legitimacy") + " crisis of " + civ.name +
     " ends: " + successor.name + " takes the seat, derived from the capital's own history as it stands now.", true);
+  // Legacy (v72): the succession enters the Chronicle
+  // with the new seat's name, through the guarded door.
+  if (typeof noteLegacySuccession === "function") noteLegacySuccession(civ, cr.kind, successor);
   soundEvent("diplo:summit");
 }
 /* The conquest hook, called from the win branch after the
@@ -52857,7 +52939,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.70.0-chatter1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.71.0-legacy1) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -57055,7 +57137,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.reproduce = reproduce;
 }
 
-/* ================= PLANETARY PRESENCE (v69, 1.70.0-chatter1) =================
+/* ================= PLANETARY PRESENCE (v69, 1.71.0-legacy1) =================
    The orrery learns to be a place. Three systems, one build.
 
    THE PLANET STAGE is the missing middle of the zoom ladder:
@@ -57965,7 +58047,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.resetPresenceForTest = resetPresenceForTest;
 }
 
-/* ================= SPIRITUAL ASCENSION (v70, 1.70.0-chatter1) =================
+/* ================= SPIRITUAL ASCENSION (v70, 1.71.0-legacy1) =================
    A species' perceived purpose defines its civilization.
    When a sentient species forms its first civilization,
    the civ gains a spirit: eight ratios leaned between
@@ -59287,7 +59369,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.spiritConsec
 if (typeof module !== "undefined" && module.exports) module.exports.consecrateHauntedWorld = consecrateHauntedWorld;
 if (typeof module !== "undefined" && module.exports) module.exports.spiritCivHTML = spiritCivHTML;
 
-/* ================= CONSCIOUS CHATTER (v71, 1.70.0-chatter1) =================
+/* ================= CONSCIOUS CHATTER (v71, 1.71.0-legacy1) =================
    Hayden's design: the player can hear thoughts. A creature,
    a ship, or a held planet surfaces a speech bubble of one
    or two sentences, generated from the speaker's REAL live
@@ -60100,3 +60182,1359 @@ if (typeof module !== "undefined" && module.exports) module.exports.chatterAttac
 if (typeof module !== "undefined" && module.exports) module.exports.buildChatterWidget = buildChatterWidget;
 if (typeof module !== "undefined" && module.exports) module.exports.chatterWidgetEl = chatterWidgetEl;
 if (typeof module !== "undefined" && module.exports) module.exports.renderChatterWidget = renderChatterWidget;
+
+/* ================= LEGACY (v72, 1.71.0-legacy1) =================
+   What a universe leaves behind, and what it owes while
+   it lives. Five systems and three riders:
+
+   THE GALAXY MARKET: a board that reads the shipped
+   price machinery live, one good at a time, one buyer at
+   a time, so the same good stands at different prices
+   under different holders and the spread between the
+   dearest and the cheapest is there to be read. Governors
+   read it too: a Governor facing a named spread buys low
+   through the market door, and the board notes the flow.
+   The market door (marketBuy) settles a single good the
+   way a haul settles it: the price from priceGood, the
+   money into the seller's Trade Bank, the import landed,
+   diffusion rolled, the deed remembered. Player-directed
+   buys at a spread feed the Market Maker crown; lifetime
+   trade value feeds the Trade Baron crown; weapons-grade
+   volume feeds the Arms Dealer crown; a banner whose
+   sickness reaches clean worlds is counted a Typhoid
+   Merchant. All four names are client counters here:
+   neither the badge registry (30) nor the milestone
+   catalog (76) holds a slot for them, so their catalog
+   entries ride the Consolidation push, as every name
+   since the Trade Bank's has.
+
+   THE CHRONICLE: every civilization's ordered book. It
+   is AGGREGATED from the records the shipped systems
+   already keep (the founding record, the treaty book,
+   the event firings, the diplomacy memory's lines, the
+   crisis blockade book, the prophet's record) and from
+   this build's own book, where the guarded hooks land
+   (wars from the conquest resolution, successions from
+   the seat's crisis, and every Legacy act). Nothing is
+   authored at read time; the book is the accumulated
+   record, rendered. The universe Chronicle is the same
+   books read as one, and it stands in the Discoveries
+   family as the fourth register.
+
+   ENDINGS: four conditions, each OFFERED when it stands
+   and never forced. Ascension is the spiritual route:
+   pooled faith past the line, omens thickening on the
+   approach, and an attempt that can fail, leaving
+   Haunted worlds and a Quiet System behind it. Closing
+   writes the scored Legacy Record to the profile layer,
+   where it stands permanently.
+
+   DEBT: a named state with a creditor of record. The
+   live door is the market's margin: a buyer short of the
+   price borrows the shortfall from the seller. Interest
+   accrues per settlement; past half the carrying
+   capacity the debt erodes compliance; at capacity for
+   a named span the banner defaults, the creditor
+   remembers a breaking, and the credit door shuts until
+   the debt is repaid.
+
+   CULTURAL DRIFT: the whole civ's slow wander, recorded
+   as motto variants and Chronicle lines on a named
+   cadence, a record-and-terms system whose terms land
+   in the Legacy score's faith component.
+
+   THE RIDERS: a dead civ's faith persists in its
+   diaspora, counted by its adherents and adoptable by a
+   living banner through the card's door; sacred sites
+   rise where phenomena, prophets, and foundings mark a
+   world; pilgrim routes run between a banner's worlds
+   and the sites it honors, banking spiritual power and
+   a little income, and a blockade cuts them like any
+   route.
+
+   LAZY LAW, as everywhere since v63: a universe with no
+   market flow, no debt, no drift due, and no ending
+   standing settles exactly as it always has. */
+const LEGACY_KEY = "hwgame_legacy_v1";
+const LEGACY_PROFILE_KEY = "hwgame_legacy_profile_v1";
+const LEGACY_RULES = {
+  // The market: the spread a Governor arbitrages, the
+  // saving it must clear, and the crowns' named volumes.
+  arbSpread: 1.5, arbMinSaving: 5,
+  marketMakerVolume: 300, tradeBaronVolume: 5000,
+  armsDealerVolume: 400, typhoidWorlds: 3,
+  // Debt: the interest on the standing amount, the
+  // carrying capacity in settlements of income, the
+  // share of it past which compliance erodes and the
+  // erosion itself, the span at capacity before a
+  // default, and the card's repay chunk.
+  debtInterestRate: 0.05, debtIncomeMultiple: 4,
+  debtShareLine: 0.5, debtErosion: 2, debtDefaultSpan: 3,
+  repayChunk: 25,
+  // Endings: the shares and lines each condition reads.
+  hegemonyShare: 0.6, hegemonyMinWorlds: 3,
+  wealthLine: 2500, knowledgeShare: 0.75, knowledgeMinCatalog: 8,
+  ascensionLine: 150, ascensionNearShare: 0.8,
+  ascensionBaseChance: 0.35, ascensionCoherenceSlope: 0.5,
+  offerReturnSettles: 10,
+  // Pilgrims and drift: the journey's span and yields,
+  // and the cadence of a people's slow wander.
+  pilgrimSpan: 3, pilgrimPower: 2, pilgrimIncome: 4,
+  driftSpan: 12,
+  // The books' own caps.
+  bookCap: 160, flowsCap: 24
+};
+const LEGACY_ENDINGS = [
+  { id: "ascension", name: "Ascension" }, { id: "hegemony", name: "Hegemony" },
+  { id: "wealth", name: "Wealth" }, { id: "knowledge", name: "Knowledge" }
+];
+function legacyEndingName(id) {
+  const e = LEGACY_ENDINGS.find(x => x.id === id);
+  return e ? e.name : id;
+}
+const LEGACY_CHRONICLE_KINDS = [
+  { id: "founding", name: "Foundings" }, { id: "war", name: "Wars" },
+  { id: "treaty", name: "Treaties" }, { id: "succession", name: "Successions" },
+  { id: "phenomenon", name: "Phenomena" }, { id: "event", name: "Events" },
+  { id: "schism", name: "Schisms" }, { id: "prophet", name: "Prophets" },
+  { id: "crisis", name: "Crises" }, { id: "spirit", name: "Spirit" },
+  { id: "market", name: "Market" }, { id: "debt", name: "Debt" },
+  { id: "drift", name: "Drift" }, { id: "faith", name: "Faiths" },
+  { id: "pilgrim", name: "Pilgrims" }, { id: "ending", name: "Endings" },
+  { id: "record", name: "Records" }
+];
+function legacyKindName(id) {
+  const k = LEGACY_CHRONICLE_KINDS.find(x => x.id === id);
+  return k ? k.name : id;
+}
+
+/* ----- The stores ----- */
+let legacyStore = null;
+function freshLegacyStore() {
+  return { book: {}, debts: {}, tradeValue: {}, armsVolume: {}, salesSeen: {},
+    typhoidCounted: {}, baronCrowned: {}, armsCrowned: {},
+    playerTradeVolume: 0, flows: [], offers: [], declined: {},
+    closed: null, faiths: {}, adoptions: {}, sacred: {}, pilgrims: [],
+    drift: {}, firingSeqSeen: 0, seq: 0 };
+}
+function ensureLegacy() {
+  if (legacyStore) return legacyStore;
+  legacyStore = freshLegacyStore();
+  try {
+    const raw = localStorage.getItem(LEGACY_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && typeof p === "object") {
+        const f = freshLegacyStore();
+        for (const k of Object.keys(f)) if (p[k] !== undefined) f[k] = p[k];
+        legacyStore = f;
+      }
+    }
+  } catch (e) {}
+  return legacyStore;
+}
+function persistLegacy() {
+  if (!legacyStore) return;
+  try { localStorage.setItem(LEGACY_KEY, JSON.stringify(legacyStore)); } catch (e) {}
+}
+function resetLegacyForTest() { legacyStore = freshLegacyStore(); persistLegacy(); }
+function legacyStoreOf() { return ensureLegacy(); }
+let legacyProfile = null;
+function freshLegacyProfile() { return { universes: [] }; }
+function ensureLegacyProfile() {
+  if (legacyProfile) return legacyProfile;
+  legacyProfile = freshLegacyProfile();
+  try {
+    const raw = localStorage.getItem(LEGACY_PROFILE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && Array.isArray(p.universes)) legacyProfile = { universes: p.universes };
+    }
+  } catch (e) {}
+  return legacyProfile;
+}
+function persistLegacyProfile() {
+  if (!legacyProfile) return;
+  try { localStorage.setItem(LEGACY_PROFILE_KEY, JSON.stringify(legacyProfile)); } catch (e) {}
+}
+function resetLegacyProfileForTest() { legacyProfile = freshLegacyProfile(); persistLegacyProfile(); }
+function legacyProfileOf() { return ensureLegacyProfile(); }
+
+/* ----- The Chronicle: this build's own book, and the
+   aggregation of every book the game already keeps ----- */
+function chronicleAdd(civId, kind, text, rev) {
+  const S = ensureLegacy();
+  const key = civId || "__universe";
+  if (!Array.isArray(S.book[key])) S.book[key] = [];
+  const book = S.book[key];
+  book.push({ seq: ++S.seq, rev: rev || 0, kind, text });
+  while (book.length > LEGACY_RULES.bookCap) book.shift();
+  persistLegacy();
+  return book[book.length - 1];
+}
+/* The guarded doors the shipped systems call: a war, from
+   the conquest resolution itself, with its dead counted;
+   a succession, from the seat's crisis as it closes. */
+function noteLegacyWar(attacker, defender, won, atkCas, defCas, targetId) {
+  if (!attacker) return;
+  const rev = targetId != null ? currentRev(targetId) : 0;
+  const world = targetId != null ? worldName(targetId) : "a world";
+  chronicleAdd(attacker.id, "war", won
+    ? attacker.name + " made war on " + world + " and took it: " + (atkCas || 0) + " of its own fell, and " + (defCas || 0) + " of the defenders."
+    : attacker.name + " made war on " + world + " and was thrown back: " + (atkCas || 0) + " of its own fell, and " + (defCas || 0) + " of the defenders.", rev);
+  if (defender) chronicleAdd(defender.id, "war", won
+    ? world + " fell to " + attacker.name + ": " + (defCas || 0) + " of " + defender.name + " fell defending it, and " + (atkCas || 0) + " of the attackers."
+    : defender.name + " held " + world + " against " + attacker.name + ": " + (defCas || 0) + " of its own fell, and " + (atkCas || 0) + " of the attackers.", rev);
+}
+function noteLegacySuccession(civ, kind, successor) {
+  if (!civ) return;
+  const rev = currentRev(civ.homePlanetId);
+  if (kind === "succession")
+    chronicleAdd(civ.id, "succession", "The succession of " + civ.name + " ends: " +
+      (successor ? successor.name : "a successor") + " takes the seat.", rev);
+  else
+    chronicleAdd(civ.id, "record", "The legitimacy crisis of " + civ.name + " ends: " +
+      (successor ? successor.name : "a successor") + " takes the seat.", rev);
+}
+/* One civ's book, whole: the founding record, the Purpose,
+   the treaty book, the firings, the memory's lines, the
+   blockade book, the prophet's record, and this build's
+   own lines, in the order the revolutions left them. */
+function chronicleLinesFor(civ) {
+  if (!civ) return [];
+  const out = [];
+  let n = 0;
+  const push = (rev, kind, text) => out.push({ civId: civ.id, civName: civ.name,
+    kind, kindName: legacyKindName(kind), rev: rev || 0, text, seq: n++ });
+  push(civ.foundedRev || 0, "founding", civ.name + " was founded on " + worldName(civ.homePlanetId) + ".");
+  const sp = (typeof spiritOf === "function") ? spiritOf(civ) : null;
+  if (sp && sp.purpose)
+    push(civ.foundedRev || 0, "spirit", civ.name + " found its Purpose: " + sp.purpose + " \"" + (sp.motto || "") + "\"");
+  if (typeof treatiesFor === "function") {
+    for (const t of treatiesFor(civ.id)) {
+      const partner = civs.find(c => c.id === treatyPartnerId(t, civ.id)) || null;
+      const kindName = (typeof TREATY_KINDS !== "undefined" && TREATY_KINDS[t.kind]) ? TREATY_KINDS[t.kind].name : t.kind;
+      push(t.signedRev || 0, "treaty", civ.name + " and " + (partner ? partner.name : "another banner") + " sign the " + kindName + ".");
+      if (t.broken) {
+        const breaker = civs.find(c => c.id === t.brokenBy) || null;
+        push(t.brokenRev || 0, "treaty", (breaker ? breaker.name : "A banner") + " breaks the " + kindName + " it signed with " + (partner ? partner.name : "another banner") + ".");
+      }
+    }
+  }
+  if (typeof ensureEvents === "function") {
+    const ES = ensureEvents();
+    for (const f of (ES.firings || [])) {
+      if (f.civId !== civ.id) continue;
+      const isPhenomenon = typeof SPIRIT_PHENOMENA_FAMILY !== "undefined" && !!SPIRIT_PHENOMENA_FAMILY[f.eventId];
+      let text = f.name + " came to pass at " + (f.where || "the world") + ".";
+      if (isPhenomenon && typeof spiritInterpretation === "function") {
+        const interp = spiritInterpretation(civ, f);
+        const reading = { omen: "an omen", promise: "a promise", weather: "weather", sign: "a sign" }[interp.reading] || "a sign";
+        text += " " + civ.name + " read it as " + reading + (interp.unexplained ? ", and no one could say why it came" : "") + ".";
+      }
+      push(f.rev || 0, isPhenomenon ? "phenomenon" : "event", text);
+    }
+  }
+  if (civ.memory && typeof civ.memory === "object") {
+    for (const otherId of Object.keys(civ.memory)) {
+      const m = civ.memory[otherId];
+      if (!m || !Array.isArray(m.lines)) continue;
+      for (const line of m.lines)
+        push(line.rev || 0, /schism|variant Purpose/.test(line.text || "") ? "schism" : "record", line.text);
+    }
+  }
+  const blockades = (civ.crisis && Array.isArray(civ.crisis.blockades)) ? civ.crisis.blockades : [];
+  for (const b of blockades) {
+    const partner = civs.find(c => c.id === b.partnerId) || null;
+    push(b.sinceRev || 0, "crisis", civ.name + " laid a blockade on " + (partner ? partner.name : "a rival banner") + ": the routes are cut, and the shelves learn the missing goods by name.");
+  }
+  if (sp && sp.prophet) {
+    const p = sp.prophet;
+    const prev = (civ.foundedRev || 0) + Math.max(0, (p.aroseSettle || 0) - (sp.foundedSettle || 0));
+    push(prev, "prophet", p.choice
+      ? "The prophet " + p.name + ", preaching " + p.movement + ", was " + p.choice + " by the seat of " + civ.name + "."
+      : "A prophet arose in " + civ.name + ": " + p.name + ", preaching " + p.movement + ", stands unanswered.");
+  }
+  const S = ensureLegacy();
+  for (const line of (S.book[civ.id] || []))
+    out.push({ civId: civ.id, civName: civ.name, kind: line.kind,
+      kindName: legacyKindName(line.kind), rev: line.rev || 0, text: line.text, seq: n++ });
+  out.sort((a, b) => (a.rev - b.rev) || (a.seq - b.seq));
+  return out;
+}
+/* The universe's book: every civ's lines read as one,
+   with the universe's own lines (a faith outliving its
+   banner, an ending closing) standing under their own
+   name. */
+function universeChronicleLines() {
+  const out = [];
+  for (const civ of civs) out.push.apply(out, chronicleLinesFor(civ));
+  const S = ensureLegacy();
+  for (const line of (S.book["__universe"] || []))
+    out.push({ civId: "__universe", civName: "The Universe", kind: line.kind,
+      kindName: legacyKindName(line.kind), rev: line.rev || 0, text: line.text, seq: 100000 + line.seq });
+  out.sort((a, b) => (a.rev - b.rev) || (a.seq - b.seq));
+  out.forEach((l, i) => { l.id = (l.civId || "u") + ":" + i; });
+  return out;
+}
+function legacyChronicleKinds() {
+  const present = new Set(universeChronicleLines().map(l => l.kind));
+  return LEGACY_CHRONICLE_KINDS.filter(k => present.has(k.id));
+}
+
+/* ----- The Galaxy Market ----- */
+/* Every good any living banner holds, by its key. */
+function marketGoods() {
+  const byKey = {};
+  for (const civ of civs) {
+    if (!civ || civ.extinct) continue;
+    for (const g of tradeGoodsOf(civ)) if (!byKey[g.key]) byKey[g.key] = g;
+  }
+  return Object.keys(byKey).map(k => byKey[k]).sort((a, b) => a.name.localeCompare(b.name));
+}
+/* The offers on one good for one buyer: every holder's
+   price, computed by the shipped machinery at the moment
+   of the read, cheapest first. */
+function marketOffers(goodKey, buyer) {
+  const out = [];
+  if (!buyer) return out;
+  for (const civ of civs) {
+    if (!civ || civ.extinct || civ === buyer) continue;
+    const good = tradeGoodsOf(civ).find(g => g.key === goodKey);
+    if (!good) continue;
+    out.push({ civ, good, price: priceGood(civ, buyer, good) });
+  }
+  out.sort((a, b) => a.price - b.price);
+  return out;
+}
+/* Have these two banners met? The market, like the treaty
+   table, trades between banners who know each other. */
+function marketMet(a, b) {
+  if (!a || !b) return false;
+  return (a.foreign || []).some(f => f.civId === b.id) || (b.foreign || []).some(f => f.civId === a.id);
+}
+/* The market door: one good, settled the way a haul
+   settles it. The buyer pays from its treasury; a buyer
+   short of the price may buy on margin, and the
+   shortfall becomes debt owed to the seller. */
+function marketBuy(buyer, seller, goodKey, opts) {
+  opts = opts || {};
+  if (!buyer || buyer.extinct) return { ok: false, reason: "No living banner buys." };
+  if (!seller || seller.extinct || seller === buyer) return { ok: false, reason: "No other living banner sells." };
+  const good = tradeGoodsOf(seller).find(g => g.key === goodKey);
+  if (!good) return { ok: false, reason: seller.name + " holds no such good to sell." };
+  if (tradeGoodsOf(buyer).some(g => g.key === goodKey))
+    return { ok: false, reason: buyer.name + " already holds " + good.name + ": the market sells what a banner lacks." };
+  if (typeof embargoBlocks === "function" && embargoBlocks(seller, buyer, good))
+    return { ok: false, reason: "An embargo stands between these banners on " + good.name + ": the good does not move on the open market." };
+  const price = priceGood(seller, buyer, good);
+  /* The spread this trade executes at: the dearest price
+     any other banner lacking the good would pay this
+     seller for it, against the price this buyer pays.
+     The board's own range, read off the shipped
+     machinery for every pair. */
+  let dearest = price;
+  for (const other of civs) {
+    if (!other || other.extinct || other === buyer || other === seller) continue;
+    if (tradeGoodsOf(other).some(g => g.key === goodKey)) continue;
+    dearest = Math.max(dearest, priceGood(seller, other, good));
+  }
+  const spread = Math.max(0, dearest - price);
+  const cash = Math.min(buyer.energyStored || 0, price);
+  const short = price - cash;
+  if (short > 0) {
+    if (!opts.margin)
+      return { ok: false, reason: buyer.name + " cannot carry the price: " + price + " asked, " + (buyer.energyStored || 0) + " in the treasury. Buy on margin, or not at all." };
+    const debt = legacyDebtOf(buyer);
+    if (debt && debt.defaulted)
+      return { ok: false, reason: buyer.name + " stands in default: the credit door is shut until the debt is repaid." };
+    if ((debt ? debt.amount : 0) + short > debtCapacity(buyer))
+      return { ok: false, reason: "The margin runs past " + buyer.name + "'s carrying capacity: the market will not lend further." };
+  }
+  buyer.energyStored = (buyer.energyStored || 0) - cash;
+  if (short > 0) incurDebt(buyer, seller, short, "a margin purchase of " + good.name + " at the Galaxy Market");
+  const tb = tradeBankOf(seller);
+  tb.pendingIncome += price;
+  tb.sales.push({ settle: seller.settleCount, buyerId: buyer.id, buyerName: buyer.name,
+    items: [{ key: good.key, name: good.name, price }], total: price });
+  if (tb.sales.length > 24) tb.sales.splice(0, tb.sales.length - 24);
+  life.goodsExported++;
+  if (!seller.firstExportDone) { seller.firstExportDone = true; awardBadge(seller, "first-exporter"); }
+  addImport(buyer, good, seller);
+  maybeDiffuse(buyer, seller, good);
+  if (typeof recordMemory === "function") {
+    if (good.cls === "vice")
+      recordMemory(buyer, seller, "viceSold", seller.name + " sold us the bright hunger: " + good.name + ".");
+    if (good.cls === "medicine" && typeof pandemicTermsFor === "function" && pandemicTermsFor(buyer, buyer.homePlanetId))
+      recordMemory(buyer, seller, "cured", seller.name + " sent medicine while our world burned: " + good.name + ".");
+  }
+  const S = ensureLegacy();
+  S.flows.unshift({ settle: buyer.settleCount || 0, buyerId: buyer.id, buyerName: buyer.name,
+    sellerId: seller.id, sellerName: seller.name, goodKey: good.key, goodName: good.name,
+    price, spread, byPlayer: !!opts.byPlayer, governor: !!opts.governor, margin: short > 0 });
+  while (S.flows.length > LEGACY_RULES.flowsCap) S.flows.pop();
+  chronicleAdd(buyer.id, "market", buyer.name + " bought " + good.name + " from " + seller.name +
+    " at the Galaxy Market for " + price + (short > 0 ? ", on margin" : "") + ".", currentRev(buyer.homePlanetId));
+  chronicleAdd(seller.id, "market", seller.name + " sold " + good.name + " to " + buyer.name +
+    " at the Galaxy Market for " + price + ".", currentRev(seller.homePlanetId));
+  if (opts.byPlayer) {
+    life.legacyMarketBuys++;
+    life.legacySpreadVolume += spread;
+    S.playerTradeVolume += price;
+    if (!life.legacyMarketMaker && life.legacySpreadVolume >= LEGACY_RULES.marketMakerVolume) {
+      life.legacyMarketMaker = 1;
+      drakeEvent("MARKET MAKER: the hand at the board has captured " + life.legacySpreadVolume +
+        " in spread across its directed trades, and the market learns its name.", true);
+      soundEvent("legacy:market");
+    }
+    if (!S.baronCrowned.__player && S.playerTradeVolume >= LEGACY_RULES.tradeBaronVolume) {
+      S.baronCrowned.__player = true;
+      life.legacyTradeBaron++;
+      drakeEvent("TRADE BARON: the hand at the board has moved " + S.playerTradeVolume +
+        " in directed trade, and the name stands in the market's book.", true);
+    }
+  }
+  soundEvent("trade:sale", {});
+  drakeEvent(seller.name + " sells " + good.name + " to " + buyer.name + " at the Galaxy Market for " + price +
+    (short > 0 ? " (on margin: " + short + " owed)" : "") + ".", false);
+  persistLegacy(); persistCivs();
+  if (typeof syncProgress === "function") syncProgress();
+  return { ok: true, price, spread, margin: short };
+}
+/* The Governor's arbitrage: the shipped price machinery
+   is a buyer's price, so the spread on the board is
+   between what this banner pays for a good it lacks and
+   what a needier banner would pay the same seller for
+   it. Where that spread stands at the named ratio, the
+   Governor buys low and holds the good for the dearer
+   road. One good a settlement, cash only, between
+   banners who have met. */
+function stepMarketArbitrage(civ) {
+  if ((civ.energyStored || 0) <= 0) return;
+  const mine = new Set(tradeGoodsOf(civ).map(g => g.key));
+  let best = null;
+  for (const g of marketGoods()) {
+    if (mine.has(g.key)) continue;
+    const offers = marketOffers(g.key, civ).filter(o => marketMet(civ, o.civ));
+    if (!offers.length) continue;
+    const cheap = offers[0];
+    if (cheap.price > (civ.energyStored || 0)) continue;
+    let dear = cheap.price, dearBuyer = null;
+    for (const other of civs) {
+      if (!other || other.extinct || other === civ || other === cheap.civ) continue;
+      if (tradeGoodsOf(other).some(x => x.key === g.key)) continue;
+      const p = priceGood(cheap.civ, other, g);
+      if (p > dear) { dear = p; dearBuyer = other; }
+    }
+    if (!dearBuyer) continue;
+    if (dear < cheap.price * LEGACY_RULES.arbSpread) continue;
+    const saving = dear - cheap.price;
+    if (saving < LEGACY_RULES.arbMinSaving) continue;
+    if (!best || saving > best.saving) best = { good: g, cheap, dear, dearBuyer, saving };
+  }
+  if (!best) return;
+  const res = marketBuy(civ, best.cheap.civ, best.good.key, { governor: true });
+  if (res.ok) {
+    life.legacyArbFlows++;
+    drakeEvent("The Governor of " + civ.name + " reads the Galaxy Market and buys " + best.good.name +
+      " low from " + best.cheap.civ.name + " at " + res.price + ", against the " + best.dear +
+      " that " + best.dearBuyer.name + " would pay for it: the board notes the flow.", false);
+  }
+}
+
+/* ----- Debt ----- */
+function legacyDebtOf(civ) {
+  if (!civ) return null;
+  return ensureLegacy().debts[civ.id] || null;
+}
+/* The carrying capacity: a named multiple of a settlement's
+   income, floored so a young banner can owe a little. */
+function debtCapacity(civ) {
+  const income = (civ.goodsIncome || 0) + (civ.tradeIncome || 0) + 10;
+  return Math.max(50, income * LEGACY_RULES.debtIncomeMultiple);
+}
+function debtShare(civ) {
+  const d = legacyDebtOf(civ);
+  return d ? d.amount / debtCapacity(civ) : 0;
+}
+/* The one door into debt: a creditor of record, an amount,
+   and the spending that implied it, written in both books. */
+function incurDebt(civ, creditor, amount, why) {
+  if (!civ || civ.extinct || !(amount > 0)) return null;
+  const S = ensureLegacy();
+  let rec = S.debts[civ.id];
+  if (!rec) {
+    rec = { amount: 0, creditorId: creditor ? creditor.id : null,
+      creditorName: creditor ? creditor.name : "the market",
+      sinceSettle: civ.settleCount || 0, defaulted: false, overSettles: 0 };
+    S.debts[civ.id] = rec;
+  }
+  rec.amount += amount;
+  const rev = currentRev(civ.homePlanetId);
+  chronicleAdd(civ.id, "debt", civ.name + " takes on debt: " + amount + " owed to " +
+    rec.creditorName + ", for " + why + ". The standing debt is " + rec.amount + ".", rev);
+  if (creditor && creditor !== civ)
+    chronicleAdd(creditor.id, "debt", civ.name + " now owes " + creditor.name + " " + amount +
+      ", for " + why + ".", rev);
+  persistLegacy();
+  return rec;
+}
+function doDefault(civ, rec) {
+  rec.defaulted = true;
+  life.legacyDefaults++;
+  const creditor = rec.creditorId ? civs.find(c => c.id === rec.creditorId) || null : null;
+  const rev = currentRev(civ.homePlanetId);
+  if (creditor && typeof recordMemory === "function")
+    recordMemory(creditor, civ, "broken", civ.name + " defaulted on the debt it owed us: " +
+      rec.amount + ", standing past its carrying capacity, and the market remembers.");
+  chronicleAdd(civ.id, "debt", civ.name + " DEFAULTS on " + rec.amount + " owed to " + rec.creditorName +
+    ": the debt stood at its carrying capacity too long, and the credit door shuts until it is repaid.", rev);
+  if (creditor) chronicleAdd(creditor.id, "debt", civ.name + " defaults on the " + rec.amount +
+    " it owed " + creditor.name + ". The breaking is remembered.", rev);
+  drakeEvent(civ.name + " defaults on " + rec.amount + " owed to " + rec.creditorName +
+    ": the credit door shuts, and every creditor's book carries the line.", true);
+  soundEvent("legacy:debt");
+}
+function stepDebt(civ) {
+  const S = ensureLegacy();
+  const rec = S.debts[civ.id];
+  if (!rec) return;
+  if (rec.amount > 0) rec.amount += Math.ceil(rec.amount * LEGACY_RULES.debtInterestRate);
+  const share = debtShare(civ);
+  if (share > LEGACY_RULES.debtShareLine)
+    civ.compliance = drakeClamp100((civ.compliance || 0) - LEGACY_RULES.debtErosion);
+  if (share >= 1) rec.overSettles = (rec.overSettles || 0) + 1;
+  else rec.overSettles = 0;
+  if (!rec.defaulted && rec.overSettles >= LEGACY_RULES.debtDefaultSpan) doDefault(civ, rec);
+  if (rec.amount <= 0) delete S.debts[civ.id];
+  persistLegacy();
+}
+/* Repayment: treasury to the creditor's bank, through the
+   same pending line a haul pays into. A cleared default
+   reopens the credit door, and both books say so. */
+function repayDebt(civ, amount) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner repays." };
+  const S = ensureLegacy();
+  const rec = S.debts[civ.id];
+  if (!rec) return { ok: false, reason: civ.name + " owes nothing." };
+  const pay = Math.min(amount || 0, civ.energyStored || 0, rec.amount);
+  if (pay <= 0) return { ok: false, reason: "Nothing to pay with: the treasury stands at " + (civ.energyStored || 0) + "." };
+  civ.energyStored -= pay;
+  const creditor = rec.creditorId ? civs.find(c => c.id === rec.creditorId) || null : null;
+  if (creditor) tradeBankOf(creditor).pendingIncome += pay;
+  rec.amount -= pay;
+  const rev = currentRev(civ.homePlanetId);
+  if (rec.amount <= 0) {
+    const wasDefaulted = rec.defaulted;
+    delete S.debts[civ.id];
+    chronicleAdd(civ.id, "debt", civ.name + " clears its debt to " + rec.creditorName +
+      " in full." + (wasDefaulted ? " The credit door stands open again." : ""), rev);
+    drakeEvent(civ.name + " clears its debt to " + rec.creditorName + "." +
+      (wasDefaulted ? " The credit door stands open again." : ""), true);
+  } else {
+    chronicleAdd(civ.id, "debt", civ.name + " repays " + pay + " to " + rec.creditorName +
+      ": " + rec.amount + " still stands.", rev);
+  }
+  persistLegacy(); persistCivs();
+  if (typeof syncProgress === "function") syncProgress();
+  return { ok: true, paid: pay, remaining: rec.amount > 0 ? rec.amount : 0 };
+}
+
+/* ----- Endings ----- */
+/* What a line knows: its own distinct findings and
+   keystones, against the catalog the whole universe has
+   catalogued between them. */
+function knowledgeShares() {
+  const catalog = new Set();
+  for (const civ of civs) {
+    if (!civ) continue;
+    for (const f of (civ.findings || [])) if (f) catalog.add(f.kind + ":" + f.id);
+  }
+  const keystoneIds = (typeof KEYSTONE_DEFS !== "undefined") ? Object.keys(KEYSTONE_DEFS) : [];
+  const total = catalog.size + keystoneIds.length;
+  const shareOf = civ => {
+    const mine = new Set();
+    for (const f of (civ.findings || [])) if (f) mine.add(f.kind + ":" + f.id);
+    let keys = 0;
+    if (typeof hasKeystone === "function") for (const id of keystoneIds) if (hasKeystone(civ, id)) keys++;
+    return total > 0 ? (mine.size + keys) / total : 0;
+  };
+  return { total, shareOf };
+}
+function wealthScore(civ) {
+  const S = ensureLegacy();
+  return Math.round((civ.energyStored || 0) + (S.tradeValue[civ.id] || 0));
+}
+/* The faith's adherents across the galaxy: the diaspora
+   minorities carrying its marker, and the peoples of the
+   living banners who hold it, by birth or by adoption. */
+function faithAdherents(purpose) {
+  if (!purpose) return 0;
+  let total = 0;
+  if (typeof minoritiesAt === "function") {
+    const worlds = (typeof planets !== "undefined" ? planets : []).concat(typeof moons !== "undefined" ? moons : []);
+    for (const w of worlds) for (const m of minoritiesAt(w.id)) if (m.faith === purpose) total += m.pop || 0;
+  }
+  const S = ensureLegacy();
+  for (const civ of civs) {
+    if (!civ || civ.extinct) continue;
+    const own = civ.spirit && civ.spirit.purpose;
+    if (own === purpose || S.adoptions[civ.id] === purpose) total += totalPop(civ);
+  }
+  return Math.round(total);
+}
+function faithKeyOf(civ) {
+  const S = ensureLegacy();
+  return S.adoptions[civ.id] || (civ.spirit ? civ.spirit.purpose : null);
+}
+/* The pooled light: the banner's own spiritual power,
+   deepened by every adherent its faith holds abroad. */
+function pooledSpiritualPower(civ) {
+  if (!civ || civ.extinct || typeof spiritPower !== "function") return 0;
+  return spiritPower(civ) + Math.floor(faithAdherents(faithKeyOf(civ)) / 50);
+}
+/* The conditions as they stand, each with its candidate. */
+function endingConditions() {
+  const out = [];
+  const S = ensureLegacy();
+  if (S.closed) return out;
+  const living = civs.filter(c => c && !c.extinct);
+  const heldTotal = living.reduce((s, c) => s + heldWorldIds(c).length, 0);
+  const knowledge = knowledgeShares();
+  for (const civ of living) {
+    const held = heldWorldIds(civ).length;
+    if (heldTotal >= LEGACY_RULES.hegemonyMinWorlds && held > 0 && held / heldTotal >= LEGACY_RULES.hegemonyShare)
+      out.push({ kind: "hegemony", civ });
+    if (wealthScore(civ) >= LEGACY_RULES.wealthLine)
+      out.push({ kind: "wealth", civ });
+    if (knowledge.total >= LEGACY_RULES.knowledgeMinCatalog && knowledge.shareOf(civ) >= LEGACY_RULES.knowledgeShare)
+      out.push({ kind: "knowledge", civ });
+    if (pooledSpiritualPower(civ) >= LEGACY_RULES.ascensionLine)
+      out.push({ kind: "ascension", civ });
+  }
+  return out;
+}
+function stepEndings() {
+  const S = ensureLegacy();
+  if (S.closed) return;
+  for (const cond of endingConditions()) {
+    const key = cond.kind + ":" + cond.civ.id;
+    if (S.offers.some(o => o.kind === cond.kind && o.civId === cond.civ.id)) continue;
+    const declinedAt = S.declined[key];
+    if (declinedAt != null && (cond.civ.settleCount || 0) - declinedAt < LEGACY_RULES.offerReturnSettles) continue;
+    S.offers.push({ kind: cond.kind, civId: cond.civ.id, offeredSettle: cond.civ.settleCount || 0 });
+    life.legacyEndingsOffered++;
+    chronicleAdd(cond.civ.id, "ending", "The " + legacyEndingName(cond.kind) + " stands open to " +
+      cond.civ.name + ": the condition is met, and the universe waits on the word.", currentRev(cond.civ.homePlanetId));
+    drakeEvent("THE " + legacyEndingName(cond.kind).toUpperCase() + " STANDS OPEN: " + cond.civ.name +
+      " has met the condition. The ending is offered, never forced: close the universe, or play on.", true);
+    soundEvent("legacy:ending");
+  }
+  persistLegacy();
+}
+function declineEnding(kind, civId) {
+  const S = ensureLegacy();
+  const i = S.offers.findIndex(o => o.kind === kind && o.civId === civId);
+  if (i < 0) return { ok: false, reason: "No such ending stands offered." };
+  const civ = civs.find(c => c.id === civId) || null;
+  S.offers.splice(i, 1);
+  S.declined[kind + ":" + civId] = civ ? (civ.settleCount || 0) : 0;
+  if (civ) chronicleAdd(civ.id, "ending", "The " + legacyEndingName(kind) + " was offered to " +
+    civ.name + ", and refused: the universe plays on, and the offer may return.", currentRev(civ.homePlanetId));
+  drakeEvent("The " + legacyEndingName(kind) + " is refused" + (civ ? " by " + civ.name : "") +
+    ": the universe plays on, and the offer may return.", true);
+  persistLegacy();
+  return { ok: true };
+}
+/* The scored Legacy: named components, and their sum. */
+function legacyScoreFor(civ) {
+  const S = ensureLegacy();
+  const knowledge = knowledgeShares();
+  let keystones = 0;
+  if (typeof hasKeystone === "function" && typeof KEYSTONE_DEFS !== "undefined")
+    for (const id of Object.keys(KEYSTONE_DEFS)) if (hasKeystone(civ, id)) keystones++;
+  const drift = S.drift[civ.id];
+  const components = {
+    worlds: heldWorldIds(civ).length * 100,
+    peoples: totalPop(civ),
+    discoveries: (civ.findings || []).length * 25 + keystones * 100,
+    wealth: wealthScore(civ),
+    faith: (typeof spiritPower === "function" ? spiritPower(civ) : 0) * 2 +
+      (drift ? drift.variants.length * 2 : 0) + Math.floor(faithAdherents(faithKeyOf(civ)) / 10),
+    time: (civ.settleCount || 0) * 5
+  };
+  const total = Object.keys(components).reduce((s, k) => s + components[k], 0);
+  return { components, total };
+}
+function closeUniverse(kind, civ) {
+  const S = ensureLegacy();
+  const score = legacyScoreFor(civ);
+  const digest = universeChronicleLines().slice(-5).map(l => l.text);
+  const record = { kind, civId: civ.id, civName: civ.name,
+    rev: currentRev(civ.homePlanetId), settle: civ.settleCount || 0,
+    score: score.total, components: score.components, digest };
+  ensureLegacyProfile().universes.push(record);
+  persistLegacyProfile();
+  S.closed = { kind, civId: civ.id, settle: civ.settleCount || 0 };
+  S.offers = S.offers.filter(o => !(o.kind === kind && o.civId === civ.id));
+  life.legacyEndingsTaken++;
+  const capKey = "legacyEnding" + kind.charAt(0).toUpperCase() + kind.slice(1);
+  if (typeof life[capKey] === "number") life[capKey] = 1;
+  chronicleAdd(civ.id, "ending", "The universe closes on the " + legacyEndingName(kind) + " of " + civ.name +
+    ": its legacy scores " + score.total + " (worlds " + score.components.worlds + ", peoples " +
+    score.components.peoples + ", discoveries " + score.components.discoveries + ", wealth " +
+    score.components.wealth + ", faith " + score.components.faith + ", time " + score.components.time + ").",
+    record.rev);
+  chronicleAdd(null, "ending", "A universe ends: the " + legacyEndingName(kind) + " of " + civ.name +
+    ", scored at " + score.total + ", stands in the permanent record.", record.rev);
+  drakeEvent("THE UNIVERSE CLOSES: the " + legacyEndingName(kind) + " of " + civ.name +
+    " scores " + score.total + ". The record stands in the profile, permanently.", true);
+  soundEvent("legacy:ending");
+  persistLegacy();
+  if (typeof syncProgress === "function") syncProgress();
+  return record;
+}
+/* A failed Ascension: the light breaks, the worlds it
+   breaks on go Haunted, and the system goes Quiet. */
+function failAscension(civ) {
+  const worlds = heldWorldIds(civ).slice(0, 2);
+  for (const pid of worlds) {
+    if (typeof noteSpiritWar === "function" && typeof hauntedRawScore === "function")
+      noteSpiritWar(pid, Math.max(0, SPIRIT_RULES.hauntThreshold - hauntedRawScore(pid)) + 30);
+  }
+  const home = civ.homePlanetId;
+  const sysId = (typeof systemOfWorld === "function") ? systemOfWorld(home) : null;
+  const def = (typeof EVENT_DEF_BY_ID !== "undefined") ? EVENT_DEF_BY_ID["quiet-system"] : null;
+  if (def && typeof fireEvent === "function" && sysId)
+    fireEvent(def, { systemId: sysId, planetId: home, where: worldName(home), rev: currentRev(home) });
+  chronicleAdd(civ.id, "ending", "The Ascension of " + civ.name + " FAILS: the pooled light breaks, " +
+    worlds.map(worldName).join(" and ") + " wake Haunted, and the system falls Quiet.", currentRev(home));
+  drakeEvent("THE ASCENSION FAILS: " + civ.name + " reached for the threshold and the light broke. " +
+    "Its worlds wake Haunted, and its system falls Quiet.", true);
+}
+function acceptEnding(kind, civId) {
+  const S = ensureLegacy();
+  const offer = S.offers.find(o => o.kind === kind && o.civId === civId);
+  if (!offer) return { ok: false, reason: "No such ending stands offered." };
+  const civ = civs.find(c => c.id === civId) || null;
+  if (!civ || civ.extinct) return { ok: false, reason: "The banner that earned it is gone." };
+  if (kind === "ascension") {
+    const sp = spiritOf(civ);
+    let coherence = 0;
+    if (sp) { for (const ax of SPIRIT_AXES) coherence += Math.abs((sp.ratios[ax.id] || 0.5) - 0.5) * 2; coherence /= SPIRIT_AXES.length; }
+    const chance = LEGACY_RULES.ascensionBaseChance + coherence * LEGACY_RULES.ascensionCoherenceSlope;
+    const roll = drakeSeededRng("legacy-ascension:" + civ.id + ":" + (civ.settleCount || 0))();
+    S.offers = S.offers.filter(o => o !== offer);
+    if (roll >= chance) {
+      S.declined["ascension:" + civ.id] = civ.settleCount || 0;
+      failAscension(civ);
+      persistLegacy();
+      return { ok: true, attempted: true, succeeded: false };
+    }
+    const record = closeUniverse(kind, civ);
+    return { ok: true, attempted: true, succeeded: true, record };
+  }
+  const record = closeUniverse(kind, civ);
+  return { ok: true, record };
+}
+
+/* ----- Cultural drift ----- */
+const LEGACY_DRIFT_EPITHETS = ["the Long Way", "the New Tongue", "the Far Hearth", "the Second Telling", "the Quiet Custom", "the Open Road"];
+function driftMottoVariant(civ, index) {
+  const sp = spiritOf(civ);
+  const motto = sp ? sp.motto : "";
+  const rng = drakeSeededRng("legacy-drift:" + civ.id + ":" + index);
+  const pool = [];
+  if (typeof spiritMantras === "function")
+    for (const m of spiritMantras(civ)) for (const w of String(m.line || "").split(/\s+/)) if (w.length >= 4) pool.push(w.replace(/[^A-Za-z'-]/g, ""));
+  if (sp && sp.purpose) for (const w of String(sp.purpose).split(/\s+/)) if (w.length >= 4) pool.push(w);
+  const words = String(motto || "").split(/\s+/);
+  const candidates = [];
+  words.forEach((w, i) => { if (w.length >= 4) candidates.push(i); });
+  if (candidates.length && pool.length) {
+    const wi = candidates[Math.floor(rng() * candidates.length)];
+    const swap = pool[Math.floor(rng() * pool.length)];
+    if (swap && swap.toLowerCase() !== words[wi].toLowerCase()) {
+      words[wi] = swap;
+      return words.join(" ");
+    }
+  }
+  return (motto || civ.name) + ", " + LEGACY_DRIFT_EPITHETS[Math.floor(rng() * LEGACY_DRIFT_EPITHETS.length)];
+}
+function stepLegacyDrift(civ) {
+  const S = ensureLegacy();
+  let rec = S.drift[civ.id];
+  if (!rec) { rec = { index: 0, variants: [], lastSettle: civ.settleCount || 0 }; S.drift[civ.id] = rec; }
+  if ((civ.settleCount || 0) - rec.lastSettle < LEGACY_RULES.driftSpan) return;
+  rec.lastSettle = civ.settleCount || 0;
+  rec.index++;
+  const variant = driftMottoVariant(civ, rec.index);
+  rec.variants.push({ settle: civ.settleCount || 0, text: variant });
+  life.legacyDriftLines++;
+  chronicleAdd(civ.id, "drift", "The speech of " + civ.name + " drifts: the motto is now heard as \"" +
+    variant + "\", where the founders said \"" + (spiritOf(civ) ? spiritOf(civ).motto : "") + "\".", currentRev(civ.homePlanetId));
+  persistLegacy();
+}
+
+/* ----- Faith outliving its civ, and sacred geography ----- */
+function stepFaiths() {
+  const S = ensureLegacy();
+  for (const civ of civs) {
+    if (!civ || !civ.spirit || !civ.spirit.purpose) continue;
+    const key = civ.spirit.purpose;
+    let faith = S.faiths[key];
+    if (!faith) {
+      faith = { purpose: key, motto: civ.spirit.motto || "", founderCivId: civ.id,
+        founderName: civ.name, dead: false };
+      S.faiths[key] = faith;
+    }
+    if (civ.extinct && !faith.dead) {
+      faith.dead = true;
+      const adherents = faithAdherents(key);
+      chronicleAdd(null, "faith", "The faith of " + faith.founderName + " (\"" + key + "\") outlives its banner: " +
+        adherents + " adherents still keep it, in diaspora and in the minorities who carried it abroad.",
+        currentRev(civ.homePlanetId));
+      drakeEvent("The faith of " + faith.founderName + " outlives its banner: " + adherents +
+        " adherents still keep \"" + key + "\", and it stands in the record as a living thing.", true);
+      soundEvent("legacy:faith");
+    }
+  }
+  persistLegacy();
+}
+function adoptableFaithsFor(civ) {
+  const S = ensureLegacy();
+  if (!civ || civ.extinct) return [];
+  const held = new Set(heldWorldIds(civ));
+  const out = [];
+  for (const key of Object.keys(S.faiths)) {
+    const faith = S.faiths[key];
+    if (!faith.dead) continue;
+    if (S.adoptions[civ.id] === key) continue;
+    if (civ.spirit && civ.spirit.purpose === key) continue;
+    let stands = false;
+    if (typeof minoritiesAt === "function")
+      for (const pid of held) if (minoritiesAt(pid).some(m => m.faith === key)) { stands = true; break; }
+    if (stands) out.push(faith);
+  }
+  return out;
+}
+function adoptFaith(civ, purpose) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner adopts." };
+  const S = ensureLegacy();
+  const faith = S.faiths[purpose];
+  if (!faith) return { ok: false, reason: "No such faith stands in the record." };
+  if (!faith.dead) return { ok: false, reason: "That faith's banner still stands: a living faith is joined by conversion, not adoption." };
+  if (S.adoptions[civ.id] === purpose) return { ok: false, reason: civ.name + " already keeps that faith." };
+  if (!adoptableFaithsFor(civ).some(f => f.purpose === purpose))
+    return { ok: false, reason: "The faith does not stand on " + civ.name + "'s ground: no minority of its adherents holds on the banner's worlds." };
+  S.adoptions[civ.id] = purpose;
+  life.legacyFaithAdoptions++;
+  chronicleAdd(civ.id, "faith", civ.name + " adopts the orphaned faith: \"" + purpose +
+    "\", first spoken by " + faith.founderName + ", whose banner is gone.", currentRev(civ.homePlanetId));
+  chronicleAdd(null, "faith", "The faith \"" + purpose + "\" is taken up by " + civ.name +
+    ": the dead founder's Purpose walks under a new banner.", currentRev(civ.homePlanetId));
+  drakeEvent(civ.name + " adopts the orphaned faith of " + faith.founderName + ": \"" + purpose +
+    "\" walks under a new banner.", true);
+  soundEvent("legacy:faith");
+  persistLegacy();
+  if (typeof syncProgress === "function") syncProgress();
+  return { ok: true };
+}
+const LEGACY_SITE_EPITHETS = { phenomenon: "the Witnessed", prophet: "the Prophet's Ground", founding: "the First Hearth" };
+function sacredSiteOf(planetId) { return ensureLegacy().sacred[planetId] || null; }
+function makeSacredSite(planetId, kind, civId) {
+  const S = ensureLegacy();
+  if (S.sacred[planetId]) return S.sacred[planetId];
+  const site = { name: worldName(planetId) + ", " + (LEGACY_SITE_EPITHETS[kind] || "the Witnessed"),
+    kind, rev: currentRev(planetId), civId: civId || null };
+  S.sacred[planetId] = site;
+  const line = worldName(planetId) + " is named sacred: " + site.name + ", where " +
+    (kind === "phenomenon" ? "a great phenomenon was witnessed" : kind === "prophet" ? "a prophet stood" : "a people was founded") + ".";
+  if (civId) chronicleAdd(civId, "faith", line, site.rev);
+  else chronicleAdd(null, "faith", line, site.rev);
+  persistLegacy();
+  return site;
+}
+function stepSacred() {
+  const S = ensureLegacy();
+  if (typeof ensureEvents === "function") {
+    const firings = ensureEvents().firings || [];
+    for (let i = S.firingSeqSeen; i < firings.length; i++) {
+      const f = firings[i];
+      if (f && f.planetId != null && ["epic", "legendary", "ultra"].indexOf(f.rarity) >= 0)
+        makeSacredSite(f.planetId, "phenomenon", f.civId);
+    }
+    S.firingSeqSeen = firings.length;
+  }
+  for (const civ of civs) {
+    if (!civ || civ.extinct) continue;
+    const home = civ.homePlanetId;
+    if (S.sacred[home]) continue;
+    if (civ.spirit && (civ.spirit.prophet || civ.spirit.movement)) makeSacredSite(home, "prophet", civ.id);
+    else if ((civ.stage || 1) >= 5) makeSacredSite(home, "founding", civ.id);
+  }
+  persistLegacy();
+}
+/* Pilgrim routes: a banner's road to a site it honors.
+   A journey completes on the named span, banking
+   spiritual power and a little income; a blockade or a
+   sealed world cuts the road like any other. */
+function pilgrimRouteBlocked(route) {
+  if (typeof crisisQuarantined === "function" && crisisQuarantined(route.toId)) return true;
+  const holder = (typeof civForPlanet === "function") ? civForPlanet(route.toId) : null;
+  const civ = civs.find(c => c.id === route.civId) || null;
+  if (holder && civ && holder !== civ && typeof crisisBlockadeBetweenCivs === "function" &&
+      crisisBlockadeBetweenCivs(civ, holder)) return true;
+  return false;
+}
+function startPilgrimRoute(civ, planetId) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner sends pilgrims." };
+  const S = ensureLegacy();
+  const site = S.sacred[planetId];
+  if (!site) return { ok: false, reason: worldName(planetId) + " is not a sacred site." };
+  if (S.pilgrims.some(r => r.civId === civ.id && r.toId === planetId))
+    return { ok: false, reason: "The pilgrim road to " + site.name + " already stands." };
+  const honors = site.civId === civ.id || heldWorldIds(civ).indexOf(planetId) >= 0 ||
+    (typeof minoritiesAt === "function" && minoritiesAt(planetId).some(m => m.faith === faithKeyOf(civ)));
+  if (!honors) return { ok: false, reason: civ.name + " does not honor " + site.name + ": the site is not its own, not on its ground, and not of its faith." };
+  const route = { id: "pil" + (++S.seq), civId: civ.id, fromId: civ.homePlanetId, toId: planetId,
+    sinceSettle: civ.settleCount || 0, journeys: 0, lastJourneySettle: civ.settleCount || 0 };
+  S.pilgrims.push(route);
+  chronicleAdd(civ.id, "pilgrim", "The pilgrim road opens: " + civ.name + " sends its faithful from " +
+    worldName(route.fromId) + " to " + site.name + ".", currentRev(civ.homePlanetId));
+  drakeEvent("The pilgrim road opens: " + civ.name + " sends pilgrims to " + site.name + ".", false);
+  soundEvent("legacy:pilgrim");
+  persistLegacy();
+  return { ok: true, route };
+}
+function stepPilgrims(civ) {
+  const S = ensureLegacy();
+  for (const route of S.pilgrims) {
+    if (route.civId !== civ.id) continue;
+    if (pilgrimRouteBlocked(route)) continue;
+    if ((civ.settleCount || 0) - route.lastJourneySettle < LEGACY_RULES.pilgrimSpan) continue;
+    route.lastJourneySettle = civ.settleCount || 0;
+    route.journeys++;
+    const sp = spiritOf(civ);
+    if (sp) sp.powerBank = (sp.powerBank || 0) + LEGACY_RULES.pilgrimPower;
+    civ.energyStored = (civ.energyStored || 0) + LEGACY_RULES.pilgrimIncome;
+    life.legacyPilgrimRoutes++;
+    const site = S.sacred[route.toId];
+    chronicleAdd(civ.id, "pilgrim", "A pilgrim journey of " + civ.name + " completes at " +
+      (site ? site.name : worldName(route.toId)) + ": the road banks " + LEGACY_RULES.pilgrimPower +
+      " in spiritual power and " + LEGACY_RULES.pilgrimIncome + " in offerings.", currentRev(civ.homePlanetId));
+  }
+  persistLegacy();
+}
+
+/* ----- The settlement step ----- */
+/* The trade books' slow counts: lifetime value off the
+   settlement's own goods line, weapons-grade volume off
+   the sales the bank remembers, and the sickness a
+   banner carried into clean worlds. */
+function stepLegacyBooks(civ) {
+  const S = ensureLegacy();
+  S.tradeValue[civ.id] = (S.tradeValue[civ.id] || 0) + (civ.goodsIncome || 0);
+  if (!S.baronCrowned[civ.id] && S.tradeValue[civ.id] >= LEGACY_RULES.tradeBaronVolume) {
+    S.baronCrowned[civ.id] = true;
+    life.legacyTradeBaron++;
+    chronicleAdd(civ.id, "market", civ.name + " is named TRADE BARON in the market's book: " +
+      Math.round(S.tradeValue[civ.id]) + " in lifetime trade stands behind the name.", currentRev(civ.homePlanetId));
+    drakeEvent("TRADE BARON: " + civ.name + " has moved " + Math.round(S.tradeValue[civ.id]) +
+      " in lifetime trade, and the market's book carries the name.", true);
+  }
+  const tb = (typeof tradeBankOf === "function") ? tradeBankOf(civ) : null;
+  if (tb && Array.isArray(tb.sales)) {
+    if (!Array.isArray(S.salesSeen[civ.id])) S.salesSeen[civ.id] = [];
+    const seen = S.salesSeen[civ.id];
+    for (const sale of tb.sales) {
+      const fp = (sale.settle || 0) + "|" + (sale.buyerId || "") + "|" + (sale.total || 0) + "|" +
+        (sale.items || []).map(i => i.key + ":" + i.price).join(",");
+      if (seen.indexOf(fp) >= 0) continue;
+      seen.push(fp);
+      for (const item of (sale.items || [])) {
+        const parts = String(item.key || "").split(":");
+        if (parts[0] === "element" && typeof FISSION_ELEMENTS !== "undefined" && FISSION_ELEMENTS.indexOf(parts[1]) >= 0)
+          S.armsVolume[civ.id] = (S.armsVolume[civ.id] || 0) + (item.price || 0);
+      }
+    }
+    if (seen.length > 96) seen.splice(0, seen.length - 96);
+    if (!S.armsCrowned[civ.id] && (S.armsVolume[civ.id] || 0) >= LEGACY_RULES.armsDealerVolume) {
+      S.armsCrowned[civ.id] = true;
+      life.legacyArmsDealer++;
+      chronicleAdd(civ.id, "market", civ.name + " is named ARMS DEALER in the market's book: " +
+        Math.round(S.armsVolume[civ.id]) + " in weapons-grade trade stands behind the name.", currentRev(civ.homePlanetId));
+      drakeEvent("ARMS DEALER: " + civ.name + " has moved " + Math.round(S.armsVolume[civ.id]) +
+        " in weapons-grade goods, and the market's book carries the name in a darker ink.", true);
+    }
+  }
+  const spread = (civ.crisis && Array.isArray(civ.crisis.spreadWorlds)) ? civ.crisis.spreadWorlds.length : 0;
+  if (!S.typhoidCounted[civ.id] && spread >= LEGACY_RULES.typhoidWorlds) {
+    S.typhoidCounted[civ.id] = true;
+    life.legacyTyphoid++;
+    chronicleAdd(civ.id, "market", civ.name + " is named TYPHOID MERCHANT in the market's book: its roads carried " +
+      "sickness into " + spread + " clean worlds, and the name is not a compliment.", currentRev(civ.homePlanetId));
+    drakeEvent("TYPHOID MERCHANT: the roads of " + civ.name + " carried sickness into " + spread +
+      " clean worlds, and the market's book carries the name in a darker ink.", true);
+  }
+  persistLegacy();
+}
+function stepLegacy(civ) {
+  if (!civ || civ.extinct) return;
+  stepLegacyBooks(civ);
+  stepDebt(civ);
+  stepLegacyDrift(civ);
+  stepPilgrims(civ);
+  stepMarketArbitrage(civ);
+  stepFaiths();
+  stepSacred();
+  stepEndings();
+  persistLegacy();
+}
+
+/* The Ascension near its threshold: the phenomena
+   intensify, through the shipped events door. */
+registerEvent({
+  id: "ascension-approach",
+  name: "The Ascension Nears",
+  desc: "Near the threshold, the sky answers the pooled light more and more often.",
+  class: "repeatable", rarity: "legendary", weight: 1,
+  condition: ctx => {
+    const civ = ctx.civ;
+    if (!civ || civ.extinct || !civ.spirit) return false;
+    const pooled = pooledSpiritualPower(civ);
+    return pooled >= LEGACY_RULES.ascensionLine * LEGACY_RULES.ascensionNearShare && pooled < LEGACY_RULES.ascensionLine;
+  },
+  onFire: (ctx) => {
+    const civ = ctx.civ;
+    const sp = spiritOf(civ);
+    if (sp) sp.powerBank = (sp.powerBank || 0) + 1;
+    chronicleAdd(civ.id, "phenomenon", "Near the Ascension threshold, the phenomena over " +
+      civ.name + " intensify: the pooled light draws the sky's attention.", ctx.rev);
+  }
+});
+
+/* ----- The civ card section ----- */
+function legacyCivHTML(civ, planetId) {
+  if (!civ) return "";
+  const S = ensureLegacy();
+  const h = [];
+  const debt = S.debts[civ.id];
+  if (debt) {
+    h.push("<div class=\"q-row\"><span>Debt</span><b class=\"" + (debt.defaulted ? "danger" : "") + "\">" +
+      debt.amount + " owed to " + escHTML(debt.creditorName) + (debt.defaulted ?
+      " (DEFAULTED: the credit door is shut until repaid)" : "") + "</b></div>");
+    h.push("<div class=\"q-row\"><span>Debt load</span><b>" + Math.round(debtShare(civ) * 100) +
+      "% of carrying capacity (" + debtCapacity(civ) + ")</b></div>");
+    h.push("<button type=\"button\" class=\"disc-act\" data-legacy-repay=\"" + civ.id + "\">Repay debt (up to " +
+      LEGACY_RULES.repayChunk + ")</button>");
+  }
+  const drift = S.drift[civ.id];
+  if (drift && drift.variants.length) {
+    const last = drift.variants[drift.variants.length - 1];
+    h.push("<div class=\"q-row\"><span>Motto, as now spoken</span><b>" + escHTML(last.text) + "</b></div>");
+  }
+  const faith = S.faiths[civ.spirit ? civ.spirit.purpose : ""];
+  if (faith && faith.dead)
+    h.push("<div class=\"q-row\"><span>Its faith</span><b>Outlives the banner elsewhere; " +
+      faithAdherents(faith.purpose) + " adherents still keep it</b></div>");
+  const adopted = S.adoptions[civ.id];
+  if (adopted)
+    h.push("<div class=\"q-row\"><span>Adopted faith</span><b>" + escHTML(adopted) + ", from " +
+      escHTML((S.faiths[adopted] || {}).founderName || "a fallen banner") + "</b></div>");
+  const adoptable = adoptableFaithsFor(civ);
+  if (adoptable.length) {
+    h.push("<label class=\"macro-note\">Adopt an orphaned faith <select id=\"legacyFaithSel-" + civ.id + "\">" +
+      adoptable.map(f => "<option value=\"" + escHTML(f.purpose) + "\">" + escHTML(f.purpose) +
+        " (of " + escHTML(f.founderName) + ")</option>").join("") + "</select></label>");
+    h.push("<button type=\"button\" class=\"disc-act\" data-legacy-adopt=\"" + civ.id + "\">Adopt this faith</button>");
+  }
+  for (const offer of S.offers.filter(o => o.civId === civ.id)) {
+    h.push("<div class=\"q-row\"><span>Ending offered</span><b>The " + legacyEndingName(offer.kind) +
+      " stands open to " + escHTML(civ.name) + "</b></div>");
+    h.push("<button type=\"button\" class=\"disc-act\" data-legacy-accept=\"" + offer.kind + ":" + civ.id +
+      "\">Close the universe on the " + legacyEndingName(offer.kind) + "</button>");
+    h.push("<button type=\"button\" class=\"disc-act\" data-legacy-decline=\"" + offer.kind + ":" + civ.id +
+      "\">Refuse and play on</button>");
+  }
+  const sites = Object.keys(S.sacred).filter(pid => S.sacred[pid].civId === civ.id || heldWorldIds(civ).indexOf(pid) >= 0);
+  if (sites.length) {
+    h.push("<div class=\"q-row\"><span>Sacred sites</span><b>" +
+      sites.map(pid => escHTML(S.sacred[pid].name)).join("; ") + "</b></div>");
+    h.push("<label class=\"macro-note\">Pilgrim road to <select id=\"legacyPilgrimSel-" + civ.id + "\">" +
+      sites.map(pid => "<option value=\"" + pid + "\">" + escHTML(S.sacred[pid].name) + "</option>").join("") +
+      "</select></label>");
+    h.push("<button type=\"button\" class=\"disc-act\" data-legacy-pilgrim=\"" + civ.id + "\">Open the pilgrim road</button>");
+  }
+  h.push("<button type=\"button\" class=\"disc-act\" data-legacy-chronicle=\"" + civ.id + "\">Open the Chronicle of " + escHTML(civ.name) + "</button>");
+  h.push("<button type=\"button\" class=\"disc-act\" data-legacy-market=\"" + civ.id + "\">Open the Galaxy Market (buying as " + escHTML(civ.name) + ")</button>");
+  return h.join("");
+}
+
+/* ----- The market board ----- */
+let marketState = { buyerId: null, goodKey: null, credit: "margin" };
+function openMarketBoard(buyerId) {
+  marketState.buyerId = buyerId || marketState.buyerId || null;
+  const p = (typeof czEl === "function") ? czEl("marketPanel") : document.getElementById("marketPanel");
+  if (p) p.classList.add("open");
+  renderMarketBoard();
+}
+function marketBoardHTML() {
+  const S = ensureLegacy();
+  const living = civs.filter(c => c && !c.extinct);
+  if (!living.length) return "<div class=\"disc-empty\">No living banner trades.</div>";
+  let buyer = living.find(c => c.id === marketState.buyerId) || living[0];
+  marketState.buyerId = buyer.id;
+  const goods = marketGoods();
+  let good = goods.find(g => g.key === marketState.goodKey) || goods[0] || null;
+  marketState.goodKey = good ? good.key : null;
+  const h = [];
+  h.push("<div class=\"disc-filters\"><label>Buying banner <select id=\"marketBuyerSel\">" +
+    living.map(c => "<option value=\"" + c.id + "\"" + (c.id === buyer.id ? " selected" : "") + ">" +
+      escHTML(c.name) + "</option>").join("") + "</select></label>" +
+    "<label>Good <select id=\"marketGoodSel\">" +
+    (goods.length ? goods.map(g => "<option value=\"" + escHTML(g.key) + "\"" +
+      (good && g.key === good.key ? " selected" : "") + ">" + escHTML(g.name) + "</option>").join("") :
+      "<option value=\"\">No goods held</option>") + "</select></label>" +
+    "<label>Payment <select id=\"marketCreditSel\"><option value=\"margin\"" +
+    (marketState.credit === "margin" ? " selected" : "") + ">Margin allowed</option><option value=\"cash\"" +
+    (marketState.credit === "cash" ? " selected" : "") + ">Cash only</option></select></label></div>");
+  const bDebt = S.debts[buyer.id];
+  h.push("<div class=\"disc-empty\">" + escHTML(buyer.name) + ": treasury " + (buyer.energyStored || 0) +
+    (bDebt ? "; DEBT " + bDebt.amount + " owed to " + escHTML(bDebt.creditorName) +
+      (bDebt.defaulted ? " (DEFAULTED)" : "") : "; no debt") + ".</div>");
+  if (good) {
+    const offers = marketOffers(good.key, buyer);
+    if (!offers.length) h.push("<div class=\"disc-empty\">No other banner holds " + escHTML(good.name) + " to sell.</div>");
+    for (const o of offers) {
+      const d = S.debts[o.civ.id];
+      h.push("<div class=\"disc-row\"><span class=\"disc-name\">" + escHTML(o.civ.name) + "</span>" +
+        "<span class=\"disc-meta\">" + escHTML(good.name) + " at " + o.price +
+        (d ? " · debt " + d.amount : "") + "</span>" +
+        "<button type=\"button\" class=\"disc-act\" data-market-buy=\"" + o.civ.id + "|" + escHTML(good.key) + "\">Buy</button></div>");
+    }
+  } else {
+    h.push("<div class=\"disc-empty\">No good is held anywhere: the board is bare.</div>");
+  }
+  const flows = S.flows.slice(0, 8);
+  if (flows.length) {
+    h.push("<div class=\"disc-group\">Recent flows</div>");
+    for (const f of flows)
+      h.push("<div class=\"disc-empty\">" + escHTML(f.buyerName) + " bought " + escHTML(f.goodName) + " from " +
+        escHTML(f.sellerName) + " at " + f.price + (f.spread ? " (spread " + f.spread + ")" : "") +
+        (f.governor ? " · Governor arbitrage" : "") + (f.byPlayer ? " · directed" : "") +
+        (f.margin ? " · on margin" : "") + "</div>");
+  }
+  if (S.pilgrims.length) {
+    h.push("<div class=\"disc-group\">Pilgrim routes</div>");
+    for (const r of S.pilgrims) {
+      const site = S.sacred[r.toId];
+      h.push("<div class=\"disc-empty\">" + escHTML((civs.find(c => c.id === r.civId) || {}).name || "A fallen banner") +
+        " walks to " + escHTML(site ? site.name : worldName(r.toId)) + ": " + r.journeys + " journeys" +
+        (pilgrimRouteBlocked(r) ? " · BLOCKED" : "") + "</div>");
+    }
+  }
+  h.push("<div class=\"disc-empty\">Directed spread captured: " + life.legacySpreadVolume +
+    " of " + LEGACY_RULES.marketMakerVolume + " toward Market Maker. Directed volume: " +
+    Math.round(S.playerTradeVolume) + " of " + LEGACY_RULES.tradeBaronVolume + " toward Trade Baron.</div>");
+  return h.join("");
+}
+function renderMarketBoard() {
+  const el = document.getElementById("marketList");
+  if (el) el.innerHTML = marketBoardHTML();
+  wireLegacyUI();
+}
+
+/* ----- The Chronicle panel ----- */
+let chronicleState = { civId: null, kind: "all" };
+function openChroniclePanel(civId) {
+  chronicleState.civId = civId || chronicleState.civId || null;
+  if (!life.legacyChronicles) {
+    life.legacyChronicles = 1;
+    drakeEvent("The first Chronicle is opened: the accumulated record of a banner, read as it was written.", true);
+  }
+  const p = (typeof czEl === "function") ? czEl("chroniclePanel") : document.getElementById("chroniclePanel");
+  if (p) p.classList.add("open");
+  renderChroniclePanel();
+  if (typeof syncProgress === "function") syncProgress();
+}
+function chroniclePanelHTML() {
+  const living = civs.filter(c => c && !c.extinct);
+  const dead = civs.filter(c => c && c.extinct);
+  const all = living.concat(dead);
+  if (!all.length) return "<div class=\"disc-empty\">No banner has a Chronicle yet.</div>";
+  let civ = all.find(c => c.id === chronicleState.civId) || all[0];
+  chronicleState.civId = civ.id;
+  const kinds = legacyChronicleKinds();
+  const h = [];
+  h.push("<div class=\"disc-filters\"><label>Banner <select id=\"chronicleCivSel\">" +
+    all.map(c => "<option value=\"" + c.id + "\"" + (c.id === civ.id ? " selected" : "") + ">" +
+      escHTML(c.name) + (c.extinct ? " (fallen)" : "") + "</option>").join("") + "</select></label>" +
+    "<label>Kind <select id=\"chronicleKindSel\"><option value=\"all\"" +
+    (chronicleState.kind === "all" ? " selected" : "") + ">All kinds</option>" +
+    kinds.map(k => "<option value=\"" + k.id + "\"" + (chronicleState.kind === k.id ? " selected" : "") + ">" +
+      k.name + "</option>").join("") + "</select></label></div>");
+  let lines = chronicleLinesFor(civ);
+  if (chronicleState.kind !== "all") lines = lines.filter(l => l.kind === chronicleState.kind);
+  if (!lines.length) return h.join("") + "<div class=\"disc-empty\">Nothing stands in this book yet.</div>";
+  for (const l of lines)
+    h.push("<div class=\"disc-row\"><span class=\"disc-name\">" + escHTML(l.kindName) + " · Rev " + l.rev +
+      "</span><span class=\"disc-meta\">" + escHTML(l.text) + "</span></div>");
+  return h.join("");
+}
+function renderChroniclePanel() {
+  const el = document.getElementById("chronicleList");
+  if (el) el.innerHTML = chroniclePanelHTML();
+  wireLegacyUI();
+}
+
+/* ----- The profile layer: past universes ----- */
+function legacyExplorerSection(layer, filter) {
+  if (layer !== "profile") return "";
+  const P = ensureLegacyProfile();
+  const h = [];
+  h.push("<div class=\"disc-group\">Past universes</div>");
+  if (!P.universes.length)
+    return h.join("") + "<div class=\"disc-empty\">No universe has closed yet. An ending, once offered and taken, writes its record here, permanently.</div>";
+  for (let i = P.universes.length - 1; i >= 0; i--) {
+    const r = P.universes[i];
+    h.push("<div class=\"disc-row\"><span class=\"disc-name\">The " + legacyEndingName(r.kind) + " of " +
+      escHTML(r.civName) + "</span><span class=\"disc-meta\">Legacy " + r.score + " · worlds " +
+      r.components.worlds + ", peoples " + r.components.peoples + ", discoveries " + r.components.discoveries +
+      ", wealth " + r.components.wealth + ", faith " + r.components.faith + ", time " + r.components.time + "</span></div>");
+  }
+  return h.join("");
+}
+
+/* ----- Wiring ----- */
+function wireLegacyUI() {
+  const q = (sel) => document.querySelectorAll(sel);
+  q("[data-market-buy]").forEach(btn => {
+    if (btn.__legacyWired) return;
+    btn.__legacyWired = true;
+    btn.addEventListener("click", () => {
+      const parts = btn.getAttribute("data-market-buy").split("|");
+      const buyer = civs.find(c => c.id === marketState.buyerId) || null;
+      const seller = civs.find(c => c.id === parts[0]) || null;
+      if (!buyer || !seller) return;
+      const res = marketBuy(buyer, seller, parts.slice(1).join("|"), { byPlayer: true, margin: marketState.credit === "margin" });
+      if (!res.ok) drakeEvent(res.reason, true);
+      renderMarketBoard();
+    });
+  });
+  const bind = (id, fn) => {
+    const el = document.getElementById(id);
+    if (el && !el.__legacyWired) { el.__legacyWired = true; el.addEventListener("change", fn); }
+  };
+  bind("marketBuyerSel", e => { marketState.buyerId = e.target.value; renderMarketBoard(); });
+  bind("marketGoodSel", e => { marketState.goodKey = e.target.value; renderMarketBoard(); });
+  bind("marketCreditSel", e => { marketState.credit = e.target.value; renderMarketBoard(); });
+  bind("chronicleCivSel", e => { chronicleState.civId = e.target.value; renderChroniclePanel(); });
+  bind("chronicleKindSel", e => { chronicleState.kind = e.target.value; renderChroniclePanel(); });
+}
+document.addEventListener("click", (e) => {
+  const t = e.target && e.target.closest ? e.target.closest(
+    "[data-legacy-chronicle],[data-legacy-market],[data-legacy-repay],[data-legacy-adopt],[data-legacy-pilgrim],[data-legacy-accept],[data-legacy-decline]") : null;
+  if (!t) return;
+  const after = () => { if (typeof renderCivCard === "function") renderCivCard(); renderMarketBoard(); };
+  if (t.hasAttribute("data-legacy-chronicle")) { openChroniclePanel(t.getAttribute("data-legacy-chronicle")); return; }
+  if (t.hasAttribute("data-legacy-market")) { openMarketBoard(t.getAttribute("data-legacy-market")); return; }
+  if (t.hasAttribute("data-legacy-repay")) {
+    const civ = civs.find(c => c.id === t.getAttribute("data-legacy-repay"));
+    if (civ) { const r = repayDebt(civ, LEGACY_RULES.repayChunk); if (!r.ok) drakeEvent(r.reason, true); }
+    after(); return;
+  }
+  if (t.hasAttribute("data-legacy-adopt")) {
+    const civ = civs.find(c => c.id === t.getAttribute("data-legacy-adopt"));
+    const sel = civ ? document.getElementById("legacyFaithSel-" + civ.id) : null;
+    if (civ && sel) { const r = adoptFaith(civ, sel.value); if (!r.ok) drakeEvent(r.reason, true); }
+    after(); return;
+  }
+  if (t.hasAttribute("data-legacy-pilgrim")) {
+    const civ = civs.find(c => c.id === t.getAttribute("data-legacy-pilgrim"));
+    const sel = civ ? document.getElementById("legacyPilgrimSel-" + civ.id) : null;
+    if (civ && sel) { const r = startPilgrimRoute(civ, sel.value); if (!r.ok) drakeEvent(r.reason, true); }
+    after(); return;
+  }
+  if (t.hasAttribute("data-legacy-accept") || t.hasAttribute("data-legacy-decline")) {
+    const attr = t.hasAttribute("data-legacy-accept") ? "data-legacy-accept" : "data-legacy-decline";
+    const parts = t.getAttribute(attr).split(":");
+    const kind = parts[0], civId = parts.slice(1).join(":");
+    const r = attr === "data-legacy-accept" ? acceptEnding(kind, civId) : declineEnding(kind, civId);
+    if (!r.ok) drakeEvent(r.reason, true);
+    after(); return;
+  }
+});
+
+/* ----- Registry treatments ----- */
+visRegister("legacy:market", { label: "Galaxy Market flow", draw(g, x, y, t, s) {
+  g.fillStyle = "rgba(255,214,120,0.9)"; g.fillRect(x - 1, y - 1, 2, 2);
+  const a = 0.5 + 0.5 * Math.sin(t / 300);
+  g.strokeStyle = "rgba(255,214,120," + (0.35 + 0.4 * a).toFixed(3) + ")";
+  g.beginPath(); g.moveTo(x - s, y); g.lineTo(x + s, y); g.stroke();
+} });
+visRegister("legacy:chronicle", { label: "Chronicle line", draw(g, x, y, t, s) {
+  g.fillStyle = "rgba(230,225,210,0.85)";
+  g.fillRect(x - s * 0.6, y - 1, s * 1.2, 1);
+  g.fillRect(x - s * 0.6, y + 2, s * 0.8, 1);
+} });
+visRegister("legacy:ending", { label: "Ending offered", draw(g, x, y, t, s) {
+  const a = 0.5 + 0.5 * Math.sin(t / 500);
+  g.strokeStyle = "rgba(255,240,200," + (0.4 + 0.5 * a).toFixed(3) + ")";
+  g.beginPath(); g.arc(x, y, s * (0.7 + 0.2 * a), 0, Math.PI * 2); g.stroke();
+} });
+visRegister("legacy:debt", { label: "Debt shadow", draw(g, x, y, t, s) {
+  g.fillStyle = "rgba(190,60,60,0.5)";
+  g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s, y + s); g.lineTo(x - s, y + s); g.closePath(); g.fill();
+} });
+visRegister("legacy:faith", { label: "Orphaned faith", draw(g, x, y, t, s) {
+  const a = 0.5 + 0.5 * Math.sin(t / 650);
+  g.fillStyle = "rgba(190,170,255," + (0.5 + 0.4 * a).toFixed(3) + ")";
+  g.beginPath(); g.arc(x, y, 2 + a, 0, Math.PI * 2); g.fill();
+} });
+visRegister("legacy:pilgrim", { label: "Pilgrim road", draw(g, x, y, t, s) {
+  g.strokeStyle = "rgba(210,200,255,0.7)";
+  g.setLineDash([3, 3]);
+  g.beginPath(); g.moveTo(x - s, y + s * 0.4); g.lineTo(x + s, y - s * 0.4); g.stroke();
+  g.setLineDash([]);
+} });
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.LEGACY_RULES = LEGACY_RULES;
+  module.exports.LEGACY_ENDINGS = LEGACY_ENDINGS;
+  module.exports.ensureLegacy = ensureLegacy;
+  module.exports.resetLegacyForTest = resetLegacyForTest;
+  module.exports.ensureLegacyProfile = ensureLegacyProfile;
+  module.exports.resetLegacyProfileForTest = resetLegacyProfileForTest;
+  module.exports.chronicleLinesFor = chronicleLinesFor;
+  module.exports.universeChronicleLines = universeChronicleLines;
+  module.exports.legacyChronicleKinds = legacyChronicleKinds;
+  module.exports.noteLegacyWar = noteLegacyWar;
+  module.exports.noteLegacySuccession = noteLegacySuccession;
+  module.exports.marketGoods = marketGoods;
+  module.exports.marketOffers = marketOffers;
+  module.exports.marketBuy = marketBuy;
+  module.exports.stepMarketArbitrage = stepMarketArbitrage;
+  module.exports.legacyDebtOf = legacyDebtOf;
+  module.exports.debtCapacity = debtCapacity;
+  module.exports.debtShare = debtShare;
+  module.exports.incurDebt = incurDebt;
+  module.exports.repayDebt = repayDebt;
+  module.exports.endingConditions = endingConditions;
+  module.exports.pooledSpiritualPower = pooledSpiritualPower;
+  module.exports.faithAdherents = faithAdherents;
+  module.exports.faithKeyOf = faithKeyOf;
+  module.exports.declineEnding = declineEnding;
+  module.exports.acceptEnding = acceptEnding;
+  module.exports.legacyScoreFor = legacyScoreFor;
+  module.exports.adoptFaith = adoptFaith;
+  module.exports.adoptableFaithsFor = adoptableFaithsFor;
+  module.exports.sacredSiteOf = sacredSiteOf;
+  module.exports.startPilgrimRoute = startPilgrimRoute;
+  module.exports.pilgrimRouteBlocked = pilgrimRouteBlocked;
+  module.exports.stepLegacy = stepLegacy;
+  module.exports.legacyCivHTML = legacyCivHTML;
+  module.exports.openMarketBoard = openMarketBoard;
+  module.exports.openChroniclePanel = openChroniclePanel;
+  module.exports.legacyExplorerSection = legacyExplorerSection;
+}
