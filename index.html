@@ -18,7 +18,12 @@ input[type=range]{width:130px;accent-color:var(--cyan)}
 input[type=text],input[type=email],input[type=password]{background:var(--btn);border:1px solid var(--line);border-radius:8px;padding:10px;width:100%}
 label{font-size:12px;color:var(--muted);display:block;margin-bottom:4px}
 /* Login */
-#loginView{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:20px}
+#loginView{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:20px;position:relative;overflow:hidden}
+#loginVoxelBg{position:absolute;inset:0;width:100%;height:100%;z-index:0;opacity:.85;filter:brightness(.72) blur(1.2px)}
+#loginView .login-card{position:relative;z-index:1}
+#loginVoxelNote{color:var(--muted);font-size:11.5px;text-align:center}
+#menuVoxelBg{position:fixed;inset:0;width:100%;height:100%;z-index:20;opacity:0;pointer-events:none;transition:opacity .8s ease;filter:brightness(.8)}
+#menuVoxelBg.on{opacity:1}
 .login-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px;width:min(380px,94vw)}
 .login-card h1{margin:0 0 4px;font-size:26px}.login-card p{color:var(--muted);margin:0 0 18px}
 .field{margin-bottom:14px}.pw-wrap{position:relative}.pw-wrap input{padding-right:64px}
@@ -42,7 +47,9 @@ canvas{display:block;touch-action:none;cursor:crosshair}
    bottom, the last two shown stacked above it, fading. */
 #toastStack{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none;z-index:6;max-width:92%}
 #toast{background:var(--card);border:1px solid var(--gold);color:var(--gold);padding:10px 16px;border-radius:10px;opacity:0;transition:.3s;font-size:14px;text-align:center}
-#tipCard{position:fixed;left:18px;bottom:18px;z-index:60;width:min(320px,86vw);background:var(--card);border:1px solid var(--gold);border-radius:14px;padding:12px 14px;color:var(--ink);box-shadow:0 10px 30px rgba(0,0,0,.45)}
+#tipCard{margin-top:10px;background:var(--card2,rgba(255,255,255,.04));border:1px solid var(--gold);border-radius:12px;padding:10px 12px;color:var(--ink)}
+#tipBell{background:none;border:1px solid var(--gold);color:var(--gold);border-radius:999px;padding:2px 10px;font-size:12px;cursor:pointer;margin-left:8px}
+#tipBell[hidden]{display:none}
 #tipCard[hidden]{display:none}
 #tipCard .tip-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}
 #tipCard .tip-title{font-weight:700;color:var(--gold);font-size:13px;letter-spacing:.04em;text-transform:uppercase}
@@ -264,6 +271,11 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
 .ws-item{padding:5px 10px;font-size:12px;border-radius:8px}
 .ws-item.sel{outline:2px solid var(--gold);font-weight:700}
 .ws-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#voxelNotice{position:absolute;left:50%;transform:translateX(-50%);bottom:52px;z-index:40;max-width:min(520px,90%);background:rgba(10,16,26,.92);border:1px solid var(--gold);border-radius:12px;padding:10px 14px;color:#eaf4ff;font-size:13px;line-height:1.45;display:flex;gap:10px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+#voxelNotice[hidden]{display:none}
+#voxelNotice button{flex:none;background:none;border:1px solid var(--gold);color:var(--gold);border-radius:999px;padding:4px 12px;cursor:pointer;font-size:12.5px}
+#phaseBanner{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;color:#eaf4ff;background:rgba(8,14,24,.55);border:1px solid rgba(160,200,255,.25);border-radius:999px;padding:5px 16px;font-size:13px;letter-spacing:.05em;text-transform:uppercase}
+#phaseBanner[hidden]{display:none}
 #surfaceLabel{position:absolute;top:10px;left:10px;z-index:3;background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:6px 10px;font-size:13px;font-weight:600;display:none}
 .tile:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .tile.sel::after{content:"\2713";position:absolute;top:4px;right:7px;color:var(--cyan);font-size:13px;font-weight:700}
@@ -665,13 +677,23 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 #minimapPanel.pinned{border-color:rgba(215,179,106,.55)}
 #minimapCanvas{display:block;width:var(--mm-w,264px);height:var(--mm-h,146px);border-radius:8px;background:rgba(4,8,16,.6);cursor:pointer;touch-action:none}
 #minimapChip{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:11}
-/* Conscious Chatter (v71): the feed widget, born only
+/* ChattR (v71): the feed widget, born only
    when the first civilization opens the ear. It stands
    on the LEFT hand of the glass, midway down, in the
    family's flat card material; the world thinks behind
    it. Its filters are dropdowns, per the UI law. */
 #chatterWidget{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:var(--cluster-w,300px);max-height:64dvh;display:flex;flex-direction:column;gap:8px;background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,#7fc8ff);border-radius:14px;padding:10px 12px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06);z-index:11;font-size:13px;animation:guiSpring .22s ease-out}
-.chatter-head{display:flex;align-items:baseline;gap:8px;flex:none}
+.chatter-head{display:flex;align-items:baseline;gap:8px;flex:none;cursor:pointer}
+.chatter-count{color:var(--gold);font-size:11.5px;font-weight:700}
+.chatter-scope{color:var(--muted);font-size:12px;line-height:1.45;padding:6px 2px;border-bottom:1px solid var(--line)}
+#orgPanel{position:absolute;left:14px;top:64px;width:min(300px,84vw);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;color:var(--ink);box-shadow:0 10px 30px rgba(0,0,0,.4);z-index:31}
+#orgPanel[hidden]{display:none}
+#orgPanel .org-title{font-weight:700;letter-spacing:.03em}
+#orgPanel .org-sub{color:var(--muted);font-size:12px;margin:2px 0 8px}
+#orgPanel .org-seq{font-family:ui-monospace,monospace;font-size:11px;word-break:break-all;color:var(--muted);margin:6px 0}
+#orgPanel .org-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+#orgPanel .org-tree{font-size:12.5px;line-height:1.5;margin-top:8px;max-height:220px;overflow:auto}
+#orgPanel .org-tree .org-node{padding-left:calc(var(--d,0)*14px)}
 .chatter-title{font-weight:700;letter-spacing:.03em;color:var(--view-accent,var(--ink))}
 .chatter-sub{font-size:11px;color:var(--muted)}
 .chatter-filters{display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:none}
@@ -735,6 +757,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <body>
 
 <div id="loginView">
+  <canvas id="loginVoxelBg" aria-hidden="true"></canvas>
   <form class="login-card" id="loginForm">
     <h1>OddOdyssey</h1>
     <p>Sign in with your HaydenWorks account.</p>
@@ -746,6 +769,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
     <button class="primary" type="submit">Sign in</button>
     <div><button type="button" class="linkish" id="forgotBtn">Forgot password</button></div>
     <div id="loginMsg" role="status"></div>
+    <div id="loginVoxelNote" hidden>The living backdrop could not start on this device; the classic backdrop stands in its place.</div>
   </form>
 </div>
 
@@ -754,6 +778,8 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
     <canvas id="stage"></canvas>
     <canvas id="voxelStage"></canvas>
     <div id="surfaceLabel"></div>
+    <div id="phaseBanner" hidden></div>
+    <div id="voxelNotice" hidden><span id="voxelNoticeText"></span><button id="voxelRetryBtn" type="button">Try the voxel view again</button></div>
     <div id="storyBar"><span class="sb-label" id="storyPhaseLabel">Story</span><span class="sb-btns"><button id="storyTreeBtn2" type="button">Progression</button><button id="storyExitBtn" type="button">Exit Story</button></span></div>
     <div id="storyCard"><div class="sc-title">STORY GOAL</div><div id="storyGoalText"></div></div>
     <div class="center-overlay" id="checkpointOverlay">
@@ -769,11 +795,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <div class="center-card"><div class="mode-tag">A STRONGER DEVICE MADE THIS SAVE</div><h2>Born on a stronger device</h2><p id="tierWarnText">This save was born under a stronger device tier than this device reads.</p><button class="primary" id="tierWarnAnywayBtn" type="button">Open anyway</button><button id="tierWarnSafetyBtn" type="button" style="margin-top:8px;width:100%">Open in the safety performance setting</button><button id="tierWarnSettingsBtn" type="button" style="margin-top:8px;width:100%">Open device settings</button></div>
     </div>
     <div id="toastStack"><div class="toast-prev" id="toastPrev2"></div><div class="toast-prev" id="toastPrev1"></div><div id="toast"></div></div>
-    <div id="tipCard" hidden>
-      <div class="tip-head"><span class="tip-title" id="tipTitle"></span><button class="tip-x" id="tipCloseX" type="button" aria-label="Close tip">&times;</button></div>
-      <div class="tip-text" id="tipText"></div>
-      <div class="tip-actions"><button id="tipNotAgain" type="button">Not again</button></div>
-    </div>
     <div class="bank-overlay" id="bankOverlay">
       <div class="bank-panel">
         <div class="bank-head"><h2>Particle Bank<span id="bankCount"></span></h2><button class="x" id="bankClose" type="button">Close</button></div>
@@ -1282,7 +1303,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         </div>
         <div id="civCard" hidden></div>
         <div id="planetInfo" class="planet-card" hidden>
-          <div class="pc-head"><span id="planetInfoText"></span></div>
+          <div class="pc-head"><span id="planetInfoText"></span><button id="tipBell" type="button" hidden>Tips</button></div>
           <div id="planetGameCard"></div>
           <div class="pc-eco"><span id="ecoScoreLine"></span><span id="ecoWarnFlag"></span></div>
           <div id="ecoWarnings"></div>
@@ -1296,6 +1317,11 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
           </div>
           <div id="ecoCard"></div>
           <div id="planetPresence"></div>
+          <div id="tipCard" hidden>
+            <div class="tip-head"><span class="tip-title" id="tipTitle"></span><button class="tip-x" id="tipCloseX" type="button" aria-label="Close tip">&times;</button></div>
+            <div class="tip-text" id="tipText"></div>
+            <div class="tip-actions"><button id="tipNotAgain" type="button">Not again</button></div>
+          </div>
           <div id="worldDataCard"></div>
           <div class="pc-foot"><button id="removePlanetBtn" type="button">Remove planet</button></div>
         </div>
@@ -1303,6 +1329,17 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <div id="consoleCard"></div>
       </div>
     </div>
+    </div>
+    <div id="orgPanel" hidden>
+      <div class="org-title" id="orgTitle">Isolated organism</div>
+      <div class="org-sub" id="orgSub"></div>
+      <div class="org-seq" id="orgSeq"></div>
+      <div class="org-actions">
+        <button class="btn" type="button" data-org-act="editor">Open in Genome Editor</button>
+        <button class="btn" type="button" data-org-act="tree">Ancestral Tree</button>
+        <button class="btn" type="button" data-org-act="release">Back to the region</button>
+      </div>
+      <div class="org-tree" id="orgTree" hidden></div>
     </div>
     <button class="parent-chip" id="parentInfo" type="button" data-gui="chip">Info</button>
     <div class="cluster" id="clusterHand" data-gui="cluster">
@@ -1390,7 +1427,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <div class="grp grow"><label for="gsSafetySel">Safety performance</label><select id="gsSafetySel"><option value="off">Off</option><option value="on">On</option><option value="auto">Auto on a weaker device</option></select><div id="gsSafetyNote" style="color:var(--muted);font-size:11px;max-width:220px">A reduced-load mode for worlds born on stronger devices: the deepest shed, the Mobile render scale, capped effects. Auto wakes it when a save born under a stronger tier is opened on this device.</div></div>
         <div class="grp grow"><label for="gsParticleLimitSel">Visible particle limit</label><select id="gsParticleLimitSel"><option value="0">Unlimited</option><option value="4000">4,000</option><option value="2000">2,000</option><option value="1000">1,000</option><option value="500">500</option><option value="250">250</option></select><div style="color:var(--muted);font-size:11px;max-width:170px">Visual only: caps how many pieces are drawn in a view. The simulation still runs everything.</div></div>
         <div class="grp grow"><label for="gsLightingSel">Lighting style</label><select id="gsLightingSel"><option value="dynamic">Dynamic light field</option><option value="flat">Flat Classic</option></select></div>
-        <div class="grp grow"><label for="gsVoxelSel">Regional renderer</label><select id="gsVoxelSel"><option value="2d">Canvas 2D</option><option value="voxel">Voxel</option></select><div id="gsVoxelNote" style="color:var(--muted);font-size:11px;max-width:220px">The Voxel skin renders the Regional view as an orbitable voxel diorama over the same simulation, and carries voxel models to the Factory drydock, the Unfolded depth, and deep-space phenomena. Canvas 2D is the classic renderer and stays the default.</div></div>
+        <div class="grp grow"><label for="gsVoxelSel">Regional renderer</label><select id="gsVoxelSel"><option value="2d">Canvas 2D</option><option value="voxel">Voxel</option></select><div id="gsVoxelNote" style="color:var(--muted);font-size:11px;max-width:220px">The Voxel skin renders the Regional view as an orbitable voxel diorama over the same simulation, and carries voxel models to the Factory drydock, the Unfolded depth, and deep-space phenomena. Voxel is the shipped default renderer; Canvas 2D is the classic alternative, chosen by hand or standing in only with a notice when the voxel view cannot start.</div></div>
         <div class="grp grow"><label for="gsResponseSel">Screen response</label><select id="gsResponseSel"><option value="off">Off</option><option value="subtle">Subtle</option><option value="full">Full</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">When lightning strikes or a mountain blows, the stage itself answers with a small shift, capped and decaying. Panels never move. Reduced Motion stills it entirely.</div></div>
         <div class="grp grow"><label for="gsTrailsSel">Trails</label><select id="gsTrailsSel"><option value="off">Off</option><option value="on">On</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">The master switch for every trail in the game. Off is how a fresh profile stands. Each view's trail type is chosen in the Lens, and choosing one opens this switch.</div></div>
       </div>
@@ -1401,6 +1438,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       </div>
       <div class="settings-sec">TIPS</div>
       <div class="bank-controls">
+        <div class="grp grow"><label for="gsChatterSel">ChattR frequency</label><select id="gsChatterSel"><option value="full">Full</option><option value="relaxed">Relaxed</option><option value="quiet">Quiet</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">How often the world's thoughts surface in ChattR. Full gathers every 2.5 seconds with an 80 percent speak chance; Relaxed gathers every 5 seconds at 60 percent; Quiet every 10 seconds at 32 percent.</div></div>
         <div class="grp grow"><label for="gsTipsSel">Popup tips</label><select id="gsTipsSel"><option value="on">On</option><option value="off">Off</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">Tips appear the first time you meet a system. Each tip can be closed for now, or retired for good with its Not again button. Turning tips off here silences the whole system.</div></div>
       </div>
       <div class="settings-sec">UNLOCK ALL</div>
@@ -1415,6 +1453,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 </div>
 
 <canvas id="menuBgCanvas"></canvas>
+<canvas id="menuVoxelBg" aria-hidden="true"></canvas>
 <div id="vignetteCaption" aria-hidden="true"></div>
 <div id="menuLayer">
   <div class="menu-panel" id="menuPanel">
@@ -1497,7 +1536,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <option value="being">Being Type and DNA</option>
         <option value="presence">Planetary Presence</option>
         <option value="spirit">Spiritual Ascension</option>
-        <option value="chatter">Conscious Chatter</option>
+        <option value="chatter">ChattR</option>
         <option value="legacy">Legacy</option>
         <option value="openuniverse">Open Universe</option>
         <option value="keystones">Physics Keystones</option>
@@ -1679,6 +1718,8 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <p>DNA lives in the Molecular view, in the Genome Lab. From there you ISOLATE the genome of any species present in the region you stand in, sampled from a living creature, a seed on the ground, or a fossil in the strata. The record belongs to that species IN THAT REGION: the same species in two regions holds two records, and they can diverge. The isolated molecule opens in the EDITOR at locus detail: categorical loci are set, numeric loci are amplified or suppressed a step at a time, marked loci are expressed or silenced, all inside what the being's format can express. An edit the format cannot express is refused with its reason, and a sentient kind can never be edited out of its working limbs: the anchor law binds the editor as it binds the dawn.</p>
         <p>Effects are IMMEDIATE: the living regional population re-derives from the edited genome in the same breath, stats, behavior, and bake alike. Then the PERMANENCE ROLL resolves, seeded and named here so it can be checked: the germline chance stands at thirty-five percent, plus five percent per locus past the first, capped at sixty percent. A SOMATIC take changes the creatures alive now and fades with their generation; the population reverts as they die. A GERMLINE take rewrites the regional lineage forever, and a germline take across the speciation distance or a format threshold forks the species on the spot, in this region only: the parent species elsewhere is untouched. Pushing carries failure weight, readable in the lab before you confirm: past fifty-five hundredths of distance from the germline, sterility and deformity terms ride the lineage; past eighty hundredths, the lineage may collapse where it stands. The sequence the lab shows is a rendering of the trait genome in the four-letter alphabet, a pure function of it: edit the genome and the molecule re-letters itself.</p>
         <p>Access: in Freeplay the god holds the editor from the start. In Story it arrives through Genetic Mastery: a civilization holding that keystone licenses the lab, and such a civilization can edit its own regional lineages itself, recorded like any of its acts. Fossil DNA reads through the same editor, and de-extinction grows the edited sequence when the fossil's edit took germline. Genomes are a bankable asset class: file one in the Saved Player Asset Bank and reintroduce it into the region you stand in, through the same release machinery as any asset.</p>
+        <p>The zoom ladder reaches into life itself. In the Regional view, zoom <b>into a plant or a creature</b> and the ladder crosses into a <b>Cellular view of that organism</b>: its own cells, through the same Cellular machinery, seeded from that organism's actual genome record. Zoom further and the <b>Molecular view shows that organism's DNA</b>, the isolated strand, spelled from its genome by the same derivation the Genome Lab reads. The isolated subject stands named on its panel, with two doors. <b>Open in Genome Editor</b> puts that exact genome on the Genome Lab's bench, and its edits flow through the lab's standing doors: somatic and germline, the seeded permanence roll, the anchor law, instability and all. <b>Ancestral Tree</b> draws the lineage of that DNA from the records the world keeps: the ancestors it descends from through speciation forks and germline edits, and the descendants that descend from it, every node named and stamped with the revolution of its instance. Zooming back out returns to the region with the organism still standing selected under its ring.</p>
+        <p>The generated forms of this world, its creatures and its ships alike, are drawn to a <b>sci-fi realism standard</b>. Silhouettes run angular and segmented: plating and chitin, hard edges, tapered limbs and hull lines, and no rounded cartoon proportions. Shading is directional, off the standing light, with occluded undersides and a rim of light on the lit edge. Surface detail is linework read off the records themselves: panel seams where a ship's components meet, segment bands and musculature where a creature's limbs say so, and a ship's wear drawn from its wear record. Color stays derived from the records, the coat, the materials, the banner, but the treatment desaturates the base and saves its saturation for true accents: a genome's bioluminescence, an electric fitting's engine glow, a warning light. Eyes and sensors are small functional points and strips. None of this touches a record: the genomes, the component lists, the stats, and every fingerprint of record stand byte-identical under the new drawing.</p>
       </div>
       <div class="manual-section" data-manual="presence" hidden>
         <h3>Planetary Presence</h3>
@@ -1687,6 +1728,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <p>TIPS appear the first time you meet a system: a new view, the stage, the first war, the first world that needs you. The X on a tip closes it for now; it may return in a later session. The Not again button retires that tip forever, on every save under your profile. Game Settings carries the master switch: with popup tips off there, no tip ever appears.</p>
         <p>A world that NEEDS ATTENTION wears a small caution mark above it in the orrery. The conditions are the living ones, in the order the mark judges them: a Dishonored Discharge turning a garrison, a pandemic burning, a terraforming runaway, a blockade cutting a banner's routes, an ecocide standing, and a capital on the road between worlds. One mark stands per world, for the gravest condition standing; the world's card lists every reason. The mark appears the moment its condition starts and clears the moment it resolves.</p>
         <p>When a world's standing changes, the orrery shows it. A banner planted bursts in the banner's colors. A world under a standing battle or a blockade burns with a war glow for exactly as long as the state stands. A world in peril (a battle overhead, a pandemic at high severity, a runaway sky) pulses amber while the peril stands. A world that falls flashes its collapse, and a siege lifted or a seal released settles in quiet light. No more than twenty-four of these flares stand at once; the oldest gives way first.</p>
+        <p>The Planetary zoom descends in <b>three named phases</b>, and the banner over the glass names the phase you stand in as you cross it. <b>Phase One, the Total System View</b>, is the system whole and minimal: the star, the worlds on their orbits, their names, nothing more worn on the sleeve. Zoom into one world and you cross into <b>Phase Two, the Planetary View</b>: the one world centered, with <b>circle bands radiating around it</b>. Each band is real twice over. It is a <b>gravity and orbit band</b>, derived from the world's own mass of seeds and from its moons' orbit records, and the moons stand in their bands where their orbits put them. And it is a <b>field of strategy</b>: orbital structures and patrols ride the inner reach, a blockade's cut is drawn where a blockade stands, and a ship in transit between worlds stands in the transit band at its true progress along its road, so the field of activity between the world and its moons and the traffic around it reads at a glance. The info box enumerates the same objects the bands show. Zoom deeper still, past the standing dwell, and you cross into <b>Phase Three, the Regional View</b>: the world's regions over its face, each selectable, each a door down into the Regional view itself. Backing out walks the same phases in reverse.</p>
       </div>
       <div class="manual-section" data-manual="spirit" hidden>
         <h3>Spiritual Ascension</h3>
@@ -1697,11 +1739,13 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <p>War leaves a residue a world can measure. A planet that has seen much war accrues a HAUNTED factor from the war record itself: battles, conquests, mass death, and martyrs. While the factor stands, a named share of the world's regions are uncolonizable, the regions where the fighting happened first, and the colonization door refuses them with its reason. Haunted regions wear a pale cold fill and a small cross on the Planet Stage, read as haunted in the region list, and the world's need of attention names the haunting among its reasons. A banner of the fitting spirit, strong in Ritual and Afterlife, or merciful in the named combination, can work a CLEANSING over a span of settlements, lifting the haunting region by region at real cost; a banner without the fit cannot cleanse at all. Left alone, the factor decays slowly across the generations. And a darker spirit, high in Belief, low in Inclusive, strong in Ritual, may instead CONSECRATE a haunted world, drawing power from its silence for as long as the haunting stands.</p>
       </div>
       <div class="manual-section" data-manual="chatter" hidden>
-        <h3>Conscious Chatter</h3>
-        <p>The world thinks, and once it has a civilization, you can hear it. The Conscious Chat widget stands on the left hand of the glass, and it does not exist until the first civilization appears in the instance: there is no feed before there is anyone to think in sentences. From that hour on, every thought the world surfaces lands in the feed, carrying its speaker's name, its planet, its region, and its system, so a voice can always be placed.</p>
+        <h3>ChattR</h3>
+        <p>The world thinks, and once it has a civilization, you can hear it. The ChattR widget stands on the left hand of the glass, and it does not exist until the first civilization appears in the instance: there is no feed before there is anyone to think in sentences. From that hour on, every thought the world surfaces lands in the feed, carrying its speaker's name, its planet, its region, and its system, so a voice can always be placed.</p>
         <p>Thoughts also stand where they are thought. A creature, a ship, or a held planet may wear a speech bubble for a few seconds, saying its one or two sentences where you can see the thinker. A creature thinks off its own life: what it hunts, what it flees, its hunger, its thirst, its sickness, the weather standing over it, the ground it walks. The unsentient think in instinct and sensation, in fragments. The sentient think in full sentences, with opinions, and a sentient of a standing banner often thinks its people's thoughts instead of its belly's. A ship thinks about its route, its orders, and the state of its hull. A planet thinks in its banner's voice.</p>
         <p>The banners think about everything their records hold. WAR: the wars being fought now, read off the fleets in flight and the blockades standing; the wars already fought, with their wins, their losses, and their buried, read off the banner's own ledger; and the wars being considered, read off the council's real targeting, and spoken always as rumor, never as fact. DIPLOMACY: what the banner remembers of the others, deed by deed, the treaties standing, the summits struck, the trust earned and the trust spent. SPIRIT: the banner's Purpose, its motto quoted outright, its mantras repeated and argued about, its prophets unanswered, and the phenomena it has witnessed, read in its own interpretation. TRADE: the routes and their worth, the goods and their prices, the shortages teaching their names, the embargoes standing. TECH: the findings by name, the keystones held, the licenses and their royalties. PLACES: the worlds held and the worlds coveted, the haunted regions, the capital's seat, a golden age while it lasts. A line may editorialize. It may never invent a fact, a name, or a number its record does not carry.</p>
         <p>The feed keeps a few hundred thoughts and lets the oldest go. Its filters are dropdowns, as everywhere in this glass: a system, a planet, a chatter type, the voices (all of them, or the sentient only), and the sort, newest first or oldest first. The filters compose, so a feed can be narrowed to one people's war talk on one world, and widened again with the same hand.</p>
+        <p>ChattR has a pace, and it is yours to set. The <b>ChattR frequency</b> dropdown in Game Settings carries three settings. <b>Full</b> is the world's shipped voice: the gather runs every two and a half seconds and a tick speaks on an eighty percent chance. <b>Relaxed</b>, the standing default, gathers every five seconds and speaks on a sixty percent chance. <b>Quiet</b> gathers every ten seconds and speaks on a thirty-two percent chance. A thought bubble stands for <b>sixteen seconds</b> before it fades, long enough to read where it was thought. The widget itself stands <b>collapsed to its title bar</b>, with a count of new thoughts beside the name, and opens only when you touch the title; the record keeps gathering either way. And the display is <b>scoped to the view you stand in</b>: in the Regional view you hear the creatures and peoples of the visible world, in the Planetary and Solar views the voices of the system in view, in the stack views the voices of the world whose stack stands open. The history keeps every thought from everywhere; the widget says plainly when thoughts from beyond the view are being held back, and flipping the view flips what you hear.</p>
+        <p>One law governs every floating widget on the glass: <b>opening one collapses the others</b>. ChattR, the Lens, the mini-map, and the Hand and World clusters all answer to the one door, so the scene never drowns under panels. The <b>info box is the exception</b>: it never collapses under the law, and nothing opening collapses it. Tips live in the info box now: when the box stands expanded, a standing tip reads inside it as its overlay, and a <b>tip bell</b> on the box carries the count of tips waiting while you are elsewhere. Touching the bell, or expanding the box, brings the waiting tips up inside it, with the same two doors as ever: the cross closes a tip for the session, and Not again retires it for good. Nothing tips outside the info box anymore.</p>
       </div>
       <div class="manual-section" data-manual="legacy" hidden>
         <h3>Legacy</h3>
@@ -1808,6 +1852,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <div class="manual-section" data-manual="voxel" hidden>
       <h3>The Voxel Skin</h3>
       <p>The Voxel Skin is a second renderer for the Regional view, chosen in Game Settings under Graphics (Regional renderer: Canvas 2D or Voxel). It changes nothing underneath: the same simulation steps, the same tools land through the same doors, and a world saved under the skin loads byte-identical under either renderer. Canvas 2D stays the default, and if the voxel renderer cannot start on your device, the game falls back to Canvas 2D on its own and says so under the setting.</p>
+        <p>Since the view1 build, <b>Voxel is the default renderer</b> of the Regional view, by direct ruling: a fresh profile stands in voxel with no toggle touched, and the Game Settings dropdown remains only as the player's own override. The kill-criteria gate that once stood between the skin and the default is superseded by that ruling; its measurements stand above as history. And the fallback is <b>announced, never silent</b>: if the voxel view cannot start on a device, because the browser offers no WebGL2, the renderer fails to arrive, or Reduced Motion stands it down, a notice over the Regional view says so in plain words, names the reason, and offers the road back, while the classic 2D view stands in. The 2D look is reachable only as your own dropdown choice or through that announced fallback, never as a quiet substitution. The same voxel machinery stands behind the welcome screen and the game menus as a <b>living diorama</b>: a slow, quiet voxel landscape in the game's own palette and strata, dimmed behind the sign-in card and the menu panels, still under Reduced Motion, and standing down to the classic backdrop, with a small line on the card saying so, when WebGL cannot start.</p>
       <ul class="info-list">
         <li><b>The diorama.</b> The region stands as a slab of voxels, ten world pixels to an edge and forty eight deep, extruded from the ground itself: each column's height is the heightfield's, and its colors are the deposit stack's own blended colors, the same ones the flat renderer paints. Standing water fills its pools as a translucent volume. Trees, industry, loose bodies, and creatures stand in the scene as voxel forms derived from the same records the flat renderer reads; creature figures are simple, readable stand-ins at this pass, built from the creature's own size and coat.</li>
         <li><b>Working in the skin.</b> The hand in use is the hand that works: with a tool selected, press and drag on the diorama and the stroke lands where the ray falls, through every gate the flat view keeps (locks, fog, thrones, and eco-locks included). The Navigate hand owns the camera instead: drag to orbit, wheel to draw closer, right-drag or shift-drag to pan. Swipe and drag are the same gesture, as everywhere in the game.</li>
@@ -1935,7 +1980,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.80.0-open2",
+    version: "1.81.0-view1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1949,6 +1994,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.80.0-open2"></script>
+<script src="game.js?v=1.81.0-view1"></script>
 </body>
 </html>

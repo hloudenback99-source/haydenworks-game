@@ -2010,7 +2010,7 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              spiritPhenomenaSituational: 0, spiritSchisms: 0, spiritProphets: 0,
              spiritProphetEmbraced: 0, spiritProphetExiled: 0, spiritProphetExecuted: 0,
              spiritCleansings: 0, spiritConsecrations: 0,
-             // Conscious Chatter (v71): bubbles witnessed,
+             // ChattR (v71): bubbles witnessed,
              // entries heard across the instance's whole
              // life, mantras quoted in the feed, and the
              // filter families the player has ever driven.
@@ -2042,6 +2042,10 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // seeded worlds colonized through colony
              // management, and worlds destroyed (slots reopened).
              open2Clusters: 0, open2PhaseAdvances: 0, open2Colonies: 0, open2Destroyed: 0,
+             // The view build (v82): first ChattR frequency
+             // change, first organism isolated by the smart
+             // zoom, first ancestral tree viewed.
+             chattrFreqChanges: 0, organismsIsolated: 0, ancestralTreesViewed: 0,
              // Consolidation (v74): findings and keystones
              // catalogued across the instance, the peak of
              // keystones one banner held at once, monopolies
@@ -7961,7 +7965,7 @@ function foundCivilization(planetId) {
   // new civilization is the world's second story, not its echo.
   if (planet && planet.ruined) { planet.ruined = false; persistPlanets(); }
   civs.push(civ);
-  // Conscious Chatter (v71): the first civilization in
+  // ChattR (v71): the first civilization in
   // the instance opens the world's thoughts to the
   // player's ear. Later foundings pass the same door
   // and find it already open.
@@ -18633,6 +18637,15 @@ function drawPlanetary() {
     endCamera();
     return;
   }
+  // The Planetary View (v82, Phase Two): one world
+  // centered in its bands replaces the orrery whole
+  // while the focus stands.
+  if (typeof planetFocusActive === "function" && planetFocusActive()) {
+    if (passAdmits("planets")) drawPlanetFocus();
+    endCamera();
+    return;
+  }
+  if (typeof syncPhaseBanner === "function") syncPhaseBanner();
   // The formation band (v12): a faint green annulus around the
   // star, as wide as the sol makes it. Seeds live inside it or
   // suffer outside it.
@@ -19854,7 +19867,7 @@ function drawCreature(c) {
   // is the body the sheet describes.
   const lostLegs = (c.lostLimbs || []).filter(l => l.type === "leg" || l.type === "digger").length;
   const drawnLimbs = Math.max(0, g.limbs - lostLegs);
-  ctx.strokeStyle = "hsl(" + g.hue + ",45%,32%)"; ctx.lineWidth = 2.2;
+  ctx.strokeStyle = "hsl(" + g.hue + ",30%,27%)"; ctx.lineWidth = 2.6;
   for (let i = 0; i < drawnLimbs; i++) {
     const off = (i - (drawnLimbs - 1) / 2) * (r * 1.5 / Math.max(1, drawnLimbs - 1 || 1));
     const swing = Math.sin(gPhase + i * gait.phaseStep) * r * 0.42 * gait.swingScale;
@@ -19891,8 +19904,23 @@ function drawCreature(c) {
       ctx.restore();
     }
   }
-  ctx.fillStyle = texCoatBase(g);
-  ctx.beginPath(); ctx.ellipse(c.x, c.y, r, r * 0.72, 0, 0, 6.29); ctx.fill();
+  /* Sci-fi realism (v82): the body is a plated, segmented
+     silhouette, not a blob: an angular seg path whose
+     segments are the genome's own segment count, seam
+     lines at the segment boundaries, a rim of light on
+     the lit edge, and the record's coat desaturated in
+     the treatment layer only. */
+  ctx.fillStyle = sfToneColor(texCoatBase(g));
+  sfSegPath(ctx, c.x, c.y, r, r * 0.72, Math.max(6, ((g2 && g2.segments) || 3) * 2), c.id || 0);
+  ctx.fill();
+  ctx.strokeStyle = sfToneColor(texCoatDark(g)); ctx.lineWidth = 1.1;
+  const segN = Math.max(2, (g2 && g2.segments) || 3);
+  for (let k = 1; k < segN; k++) {
+    const sx = c.x - r + (2 * r * k) / segN;
+    ctx.beginPath(); ctx.moveTo(sx, c.y - r * 0.52); ctx.lineTo(sx, c.y + r * 0.52); ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(230,242,255,0.5)"; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.ellipse(c.x, c.y, r * 0.97, r * 0.7, 0, Math.PI * 1.08, Math.PI * 1.6); ctx.stroke();
   ctx.fillStyle = texCoatDark(g);
   if (g2 && (g2.pattern === "stripes" || g2.pattern === "bands")) {
     for (let k = -1; k <= 1; k++) ctx.fillRect(c.x + k * r * 0.5 - r * 0.09, c.y - r * 0.68, r * 0.18, r * 1.36);
@@ -19913,14 +19941,16 @@ function drawCreature(c) {
     ctx.strokeStyle = "hsl(" + g.hue + ",35%,30%)"; ctx.lineWidth = 2.4;
     ctx.beginPath(); ctx.ellipse(c.x, c.y - r * 0.08, r * 0.92, r * 0.6, 0, Math.PI, 6.29); ctx.stroke();
   }
-  ctx.fillStyle = "hsla(" + g.hue + ",60%,78%,0.8)";
+  // The underside sits in occlusion now, not in pastel.
+  ctx.fillStyle = "hsla(" + g.hue + ",30%,24%,0.55)";
   ctx.beginPath(); ctx.ellipse(c.x - c.dir * r * 0.1, c.y + r * 0.3, r * 0.55, r * 0.3, 0, 0, 6.29); ctx.fill();
   // Aging (v54): past prime the coat greys in step with the
   // elder curve, and every scar the sheet counts draws as a
   // pale seam across the body that earned it.
   if (ageNow.elder > 0) {
     ctx.fillStyle = "hsla(220,8%,82%," + (0.55 * ageNow.elder).toFixed(3) + ")";
-    ctx.beginPath(); ctx.ellipse(c.x, c.y, r, r * 0.72, 0, 0, 6.29); ctx.fill();
+    sfSegPath(ctx, c.x, c.y, r, r * 0.72, Math.max(6, ((g2 && g2.segments) || 3) * 2), c.id || 0);
+    ctx.fill();
   }
   if (c.scars > 0) {
     ctx.strokeStyle = "hsla(30,25%,88%,0.75)"; ctx.lineWidth = 1.3;
@@ -19948,12 +19978,13 @@ function drawCreature(c) {
     ctx.strokeStyle = "hsla(190,95%,72%," + Math.min(0.9, 0.25 + (c.revealT || 0) / 90).toFixed(3) + ")"; ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.ellipse(c.x, c.y, r * 1.25, r * 0.95, 0, 0, 6.29); ctx.stroke();
   }
-  // Eyes toward the facing direction.
+  // Eyes are sensors now (v82): small dark strips with a
+  // single lit point each, never the big cartoon eye.
   for (const [ex, ey] of [[0.52, -0.28], [0.78, -0.08]]) {
-    ctx.fillStyle = "#fff";
-    ctx.beginPath(); ctx.arc(c.x + c.dir * r * ex, c.y + r * ey, r * 0.17, 0, 6.29); ctx.fill();
-    ctx.fillStyle = "#10151d";
-    ctx.beginPath(); ctx.arc(c.x + c.dir * r * ex + c.dir * r * 0.06, c.y + r * ey, r * 0.09, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "#0b0f14";
+    ctx.fillRect(c.x + c.dir * r * ex - r * 0.1, c.y + r * ey - r * 0.05, r * 0.2, r * 0.1);
+    ctx.fillStyle = "hsl(" + ((g.hue + 40) % 360) + ",85%,68%)";
+    ctx.beginPath(); ctx.arc(c.x + c.dir * r * ex + c.dir * r * 0.03, c.y + r * ey, Math.max(0.8, r * 0.045), 0, 6.29); ctx.fill();
   }
   if (c.sickT > 0) {
     ctx.fillStyle = "rgba(110,200,90,0.9)";
@@ -19989,7 +20020,7 @@ function drawSentient(c) {
   const gaitS = gaitOf(g);
   const bobS = Math.sin(c.walk * gaitS.strideFreq * gaitS.bobFreq + (c.id || 0)) * r * gaitS.bobAmp * 0.6;
   const hipY = gy - legLen + bobS, shoulderY = hipY - torsoLen, headY = shoulderY - headR * 0.95;
-  const dark = "hsl(" + g.hue + ",45%,32%)", mid = "hsl(" + g.hue + ",55%,55%)";
+  const dark = "hsl(" + g.hue + ",30%,27%)", mid = "hsl(" + g.hue + ",34%,50%)";
   ctx.lineWidth = 2.4; ctx.lineCap = "round";
   // Bioluminescence (v50): the dawn kind glows under the
   // same law as every other animal.
@@ -20027,20 +20058,31 @@ function drawSentient(c) {
     const handX = shX + swing, handY = shoulderY + torsoLen * 0.8;
     ctx.beginPath(); ctx.moveTo(shX, shoulderY); ctx.lineTo(elX, elY); ctx.lineTo(handX, handY); ctx.stroke();
   }
-  // Torso: an upright rounded trunk.
+  // Torso (v82): a tapered, plated trunk, wide at the
+  // hips and hard-shouldered, with its seam across.
   ctx.fillStyle = mid;
-  ctx.beginPath(); ctx.ellipse(c.x, (hipY + shoulderY) / 2, r * 0.46, torsoLen * 0.55, 0, 0, 6.29); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(c.x - r * 0.48, hipY); ctx.lineTo(c.x - r * 0.3, shoulderY);
+  ctx.lineTo(c.x + r * 0.3, shoulderY); ctx.lineTo(c.x + r * 0.48, hipY);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = dark; ctx.lineWidth = 1.1;
+  ctx.beginPath(); ctx.moveTo(c.x - r * 0.4, (hipY + shoulderY) / 2); ctx.lineTo(c.x + r * 0.4, (hipY + shoulderY) / 2); ctx.stroke();
+  ctx.strokeStyle = "rgba(230,242,255,0.45)";
+  ctx.beginPath(); ctx.moveTo(c.x + c.dir * r * 0.3, shoulderY); ctx.lineTo(c.x + c.dir * r * 0.46, hipY); ctx.stroke();
   // What it carries rides in front of the torso.
   if (c.carrying === "seed") { ctx.fillStyle = "#8a6b3a"; ctx.beginPath(); ctx.arc(c.x + c.dir * r * 0.4, hipY - torsoLen * 0.3, r * 0.2, 0, 6.29); ctx.fill(); }
   if (c.carrying === "log") { ctx.fillStyle = "#6e4f2a"; ctx.fillRect(c.x - r * 0.7, shoulderY - r * 0.24, r * 1.4, r * 0.3); }
-  // Head, with eyes toward the facing direction.
+  // Head (v82): a plated six-segment helm, and sensor
+  // eyes: small dark strips with a lit point, never the
+  // big cartoon eye.
   ctx.fillStyle = mid;
-  ctx.beginPath(); ctx.arc(c.x, headY, headR, 0, 6.29); ctx.fill();
+  sfSegPath(ctx, c.x, headY, headR, headR * 0.94, 6, c.id || 0);
+  ctx.fill();
   for (const [ex, ey] of [[0.34, -0.08], [0.72, -0.08]]) {
-    ctx.fillStyle = "#fff";
-    ctx.beginPath(); ctx.arc(c.x + c.dir * headR * ex - headR * 0.2, headY + headR * ey, headR * 0.2, 0, 6.29); ctx.fill();
-    ctx.fillStyle = "#10151d";
-    ctx.beginPath(); ctx.arc(c.x + c.dir * headR * ex - headR * 0.2 + c.dir * headR * 0.07, headY + headR * ey, headR * 0.1, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "#0b0f14";
+    ctx.fillRect(c.x + c.dir * headR * ex - headR * 0.32, headY + headR * ey - headR * 0.06, headR * 0.24, headR * 0.12);
+    ctx.fillStyle = "hsl(" + ((g.hue + 40) % 360) + ",85%,68%)";
+    ctx.beginPath(); ctx.arc(c.x + c.dir * headR * ex - headR * 0.18, headY + headR * ey, Math.max(0.8, headR * 0.06), 0, 6.29); ctx.fill();
   }
   if (c.sickT > 0) {
     ctx.fillStyle = "rgba(110,200,90,0.9)";
@@ -20111,7 +20153,7 @@ function loop(t) {
     // The condition field (v28) breathes on its own fixed cadence
     // after the view's own step, in every view that carries one.
     stepActiveField(Math.min(rawDt, 2));
-    // Conscious Chatter (v71): the world's thoughts gather
+    // ChattR (v71): the world's thoughts gather
     // on their own cadence in every view, once the first
     // civilization has opened the ear.
     if (typeof stepChatter === "function") stepChatter(Math.min(rawDt, 2));
@@ -20125,6 +20167,7 @@ function loop(t) {
   // Thought bubbles (v71) ride over the drawn world in
   // screen space, under the brush ring.
   if (typeof drawChatterBubbles === "function") drawChatterBubbles();
+  if (typeof drawOrgReturnMark === "function") drawOrgReturnMark();
   if (view !== "accelerator" && view !== "workshop") drawBrushRing();   // the cursor's footprint rides on top of every view (v16)
   texFrameEnd();
   if ((frame++ & 7) === 0) {
@@ -20969,6 +21012,10 @@ canvas.addEventListener("wheel", e => {
     // out of the stage returns to the orrery, and out of a
     // region lands back on the stage.
     if (typeof stageWheelCrossing === "function" && stageWheelCrossing(view, f, sc, pos(e))) return;
+    // The smart zoom into life (v82): in over an organism
+    // at the deepest Regional camera crosses into its
+    // cells; the organism's own doors unwind it.
+    if (typeof orgWheelCrossing === "function" && orgWheelCrossing(view, f, sc, pos(e))) return;
     // The Unfold (v62): the unfolded depth is the body's own
     // band below Planetary. Zooming out past its floor folds
     // back to the parent view; zooming in past the deepest
@@ -21015,6 +21062,7 @@ canvas.addEventListener("pointermove", e => {
         // Planetary Presence (v69): the pinch takes the
         // stage's doors the same way the wheel does.
         if (typeof stagePinchCrossing === "function" && stagePinchCrossing(view, want, sc, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })) { pinchState = { d, scale: camOf(view).scale }; return; }
+        if (typeof orgPinchCrossing === "function" && orgPinchCrossing(view, want, sc, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })) { pinchState = { d, scale: camOf(view).scale }; return; }
         // The Unfold (v62), the pinch form of the wheel law:
         // out past the floor folds back; in past the deepest
         // camera over a body crosses into its unfolded view.
@@ -21434,6 +21482,12 @@ function switchView(v, silent) {
   // its tip at the door.
   if (v !== "planetary" && typeof clearPlanetStageSilent === "function") clearPlanetStageSilent();
   if (typeof tipTrigger === "function") tipTrigger("view:" + v);
+  // The view build (v82): the organism isolation follows
+  // the view, the voxel notice re-reads, and the phase
+  // banner follows the Planetary phases.
+  if (typeof orgViewSync === "function") orgViewSync(v);
+  if (typeof syncVoxelNotice === "function") syncVoxelNotice();
+  if (typeof syncPhaseBanner === "function") syncPhaseBanner();
 }
 
 /* ----- The GUI structural pass (v21) -----
@@ -22397,7 +22451,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.80.0-open2",
+    version: "1.81.0-view1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23809,7 +23863,7 @@ function rawServerCounters() {
     spiritProphetExecuted: life.spiritProphetExecuted,
     spiritCleansings: life.spiritCleansings,
     spiritConsecrations: life.spiritConsecrations,
-    // Conscious Chatter (v71, additive; the server
+    // ChattR (v71, additive; the server
     // catalog entries ride the Consolidation push).
     chatterBubbles: life.chatterBubbles, chatterHeard: life.chatterHeard,
     chatterMantras: life.chatterMantras, chatterFiltersUsed: life.chatterFiltersUsed,
@@ -23830,6 +23884,8 @@ function rawServerCounters() {
     openCivsCreated: life.openCivsCreated, openCivsCopied: life.openCivsCopied,
     openThirdSlot: life.openThirdSlot, openBenefitLinks: life.openBenefitLinks,
     openEcoEdits: life.openEcoEdits, openMinigames: life.openMinigames,
+    chattrFreqChanges: life.chattrFreqChanges, organismsIsolated: life.organismsIsolated,
+    ancestralTreesViewed: life.ancestralTreesViewed,
     open2Clusters: life.open2Clusters, open2PhaseAdvances: life.open2PhaseAdvances,
     open2Colonies: life.open2Colonies, open2Destroyed: life.open2Destroyed,
     // Consolidation (v74, additive; the server catalog
@@ -33124,11 +33180,34 @@ function shadeHex(hex, f) {
 }
 function drawBakeGrid(g, bake, cx, cy, cell) {
   if (!bake) return;
+  /* Sci-fi realism (v82): the hull channels are drawn
+     desaturated in the treatment layer, the glow channel
+     (v5, the electric fitting's own light) keeps its full
+     saturation as a true accent, and panel seams are
+     stroked along the component boundaries, where one
+     cell's value gives way to another's. The bake itself,
+     its hash, and every record under it are untouched:
+     both LODs and the drydock read this one adapter. */
   for (let y = 0; y < bake.h; y++) for (let x = 0; x < bake.w; x++) {
     const v = bake.cells[y * bake.w + x];
     if (!v) continue;
-    g.fillStyle = bakeCellColor(bake, v);
+    const col = bakeCellColor(bake, v);
+    g.fillStyle = v === 5 ? col : sfToneColor(col);
     g.fillRect(cx + (x - bake.w / 2) * cell, cy + (y - bake.h / 2) * cell, Math.max(1, cell), Math.max(1, cell));
+  }
+  if (cell >= 1.1 && g.strokeStyle !== undefined) {
+    g.strokeStyle = "rgba(6,10,16,0.55)"; g.lineWidth = 1;
+    g.beginPath();
+    for (let y = 0; y < bake.h; y++) for (let x = 0; x < bake.w; x++) {
+      const v = bake.cells[y * bake.w + x];
+      if (!v) continue;
+      const px = cx + (x - bake.w / 2) * cell, py = cy + (y - bake.h / 2) * cell;
+      const vr = x + 1 < bake.w ? bake.cells[y * bake.w + x + 1] : 0;
+      const vd = y + 1 < bake.h ? bake.cells[(y + 1) * bake.w + x] : 0;
+      if (vr !== v) { g.moveTo(px + cell, py); g.lineTo(px + cell, py + cell); }
+      if (vd !== v) { g.moveTo(px, py + cell); g.lineTo(px + cell, py + cell); }
+    }
+    g.stroke();
   }
 }
 /* The Design Studio: four channels, four dropdowns. Style sets
@@ -45045,7 +45124,7 @@ const SOUND_REGISTRY = {};
     "spirit:phenomenon": R("anomaly-pass"), "spirit:schism": R("rogue"),
     "spirit:prophet": R("wild-dawn"), "spirit:cleanse": R("proposal"),
     "spirit:haunted": R("extinction"),
-    // Conscious Chatter (v71): a thought surfaces on the
+    // ChattR (v71): a thought surfaces on the
     // proposal's open hand, soft as speech overheard; the
     // feed's first opening rings the milestone bell once.
     "chatter:bubble": R("proposal"), "chatter:feed": R("milestone"),
@@ -46240,12 +46319,12 @@ function wireFanChip(parent) {
     pressed = false;
     const wasFan = guiFan.active;
     guiFanRelease();
-    if (!wasFan) { guiSuppressClickUntil = Date.now() + 400; guiToggle(parent); }
+    if (!wasFan) { guiSuppressClickUntil = Date.now() + 400; guiPlayerToggle(parent); }
   });
   chip.addEventListener("pointercancel", () => { pressed = false; guiFanRelease(); });
   chip.addEventListener("click", () => {
     if (Date.now() < guiSuppressClickUntil) return;
-    guiToggle(parent);
+    guiPlayerToggle(parent);
   });
 }
 function wirePlainChip(parent) {
@@ -46267,7 +46346,7 @@ function wirePlainChip(parent) {
   chip.addEventListener("pointercancel", endSwipe);
   chip.addEventListener("click", () => {
     if (Date.now() < guiSuppressClickUntil) return;
-    guiToggle(parent);
+    guiPlayerToggle(parent);
   });
 }
 
@@ -46619,7 +46698,10 @@ function wireGui() {
     });
   }
   const mmChip = czEl("minimapChip");
-  if (mmChip && mmChip.addEventListener) mmChip.addEventListener("click", () => setMinimapCollapsed(false));
+  if (mmChip && mmChip.addEventListener) mmChip.addEventListener("click", () => {
+    if (typeof widgetLawSetOpen === "function") widgetLawSetOpen("minimap", true);
+    else setMinimapCollapsed(false);
+  });
   const mmTgl = czEl("minimapToggleBtn");
   if (mmTgl && mmTgl.addEventListener) mmTgl.addEventListener("click", () => setMinimapEnabled(!minimapEnabledState()));
   const mmCv = czEl("minimapCanvas");
@@ -46680,7 +46762,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.80.0-open2",
+    version: "1.81.0-view1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -57885,6 +57967,7 @@ function enterPlanetStage(worldId, opts) {
   if (!stageIsHomeWorld(worldId))
     return { ok: false, reason: world.name + " stands in another system: the stage opens only over the home system's worlds." };
   if (view !== "planetary") switchView("planetary", true);
+  planetFocus = { worldId: null, engagedAt: 0 };
   selectPlanet(worldId);
   const n = regionCountFor(world);
   let idx = opts.regionIdx != null ? opts.regionIdx : regionSelFor(worldId);
@@ -57903,7 +57986,211 @@ function exitPlanetStage() {
   if (view === "planetary") renderPlanetInfo();
   return true;
 }
-function clearPlanetStageSilent() { stageState.worldId = null; stageState.fromMacro = false; }
+function clearPlanetStageSilent() { stageState.worldId = null; stageState.fromMacro = false; planetFocus.worldId = null; }
+
+/* ----- The Planetary View: Phase Two of the descent
+   (v82, Hayden's three-phase ruling, 2026-12-07). The
+   Planetary zoom now descends in three named phases.
+   Phase One, the Total System View, is the orrery as
+   shipped. Phase Two, the Planetary View, centers one
+   world with circle bands radiating around it: each band
+   is a gravity and orbit band derived from the world's
+   own records, and a field of strategy drawn from the
+   standing records of structures, patrols, blockades,
+   and ships in transit. Phase Three, the Regional View,
+   is the Planet Stage as shipped. ----- */
+let planetFocus = { worldId: null, engagedAt: 0 };
+function planetFocusActive() {
+  return !!(planetFocus.worldId && typeof view !== "undefined" && view === "planetary" &&
+    typeof stageActive === "function" && !stageActive());
+}
+function enterPlanetFocus(worldId) {
+  const world = findWorld(worldId);
+  if (!world) return { ok: false, reason: "No such world." };
+  if (!stageIsHomeWorld(worldId))
+    return { ok: false, reason: world.name + " stands in another system: the Planetary View opens only over the home system's worlds." };
+  if (view !== "planetary") switchView("planetary", true);
+  if (stageActive()) exitPlanetStage();
+  selectPlanet(worldId);
+  planetFocus = { worldId, engagedAt: Date.now() };
+  resetCamera("planetary");
+  soundEvent("presence:stage");
+  renderPlanetInfo();
+  syncPhaseBanner();
+  return { ok: true, worldId };
+}
+function exitPlanetFocus() {
+  if (!planetFocus.worldId) return false;
+  planetFocus = { worldId: null, engagedAt: 0 };
+  if (view === "planetary") renderPlanetInfo();
+  syncPhaseBanner();
+  return true;
+}
+/* The phase the player stands in, named as Hayden named
+   them. The banner over the glass carries the same name. */
+function planetaryPhase() {
+  if (typeof view === "undefined" || view !== "planetary") return null;
+  if (typeof stageActive === "function" && stageActive()) return "regional";
+  if (planetFocus.worldId) return "planetary";
+  return "system";
+}
+const PLANETARY_PHASE_NAMES = { system: "Total System View", planetary: "Planetary View", regional: "Regional View" };
+function planetaryPhaseName() {
+  const p = planetaryPhase();
+  return p ? PLANETARY_PHASE_NAMES[p] : "";
+}
+let phaseBannerShown = "";
+function syncPhaseBanner() {
+  try {
+    const el = document.getElementById("phaseBanner");
+    if (!el) return;
+    const name = (typeof view !== "undefined" && view === "planetary") ? planetaryPhaseName() : "";
+    const world = planetFocus.worldId ? findWorld(planetFocus.worldId) : (stageActive() ? findWorld(stageState.worldId) : null);
+    const txt = name ? (world && planetaryPhase() !== "system" ? name + " · " + world.name : name) : "";
+    if (txt !== phaseBannerShown) {
+      phaseBannerShown = txt;
+      el.textContent = txt;
+      el.hidden = !txt;
+    }
+  } catch (e) { /* a partial DOM leaves the banner unwritten, never broken */ }
+}
+/* The bands of the Planetary View, derived from the
+   world's own records and nothing else. The gravity band
+   reads the world's mass of seeds; each moon's band reads
+   its orbit record; the transit field closes the figure.
+   Radii are in stage units around the centered world. */
+function planetBands(world) {
+  if (!world) return [];
+  const R = stageRadius();
+  const seedMass = Math.max(1, world.seedCount || 1);
+  const gravR = R * (1.10 + 0.05 * seedMass);
+  const bands = [{ id: "gravity", kind: "gravity", name: "Gravity well", rIn: R, rOut: gravR }];
+  const ms = moonsOf(world.id).slice().sort((a, b) => (ensureOrbit(a, 0).a || 0) - (ensureOrbit(b, 0).a || 0));
+  let lastR = gravR;
+  ms.forEach((m, i) => {
+    const a = ensureOrbit(m, 0).a || 0;
+    const r = gravR + 26 + i * 30 + (a % 1) * 12;
+    bands.push({ id: "moon:" + m.id, kind: "moon", name: m.name + " orbit", moonId: m.id, rIn: r - 7, rOut: r + 7, r });
+    lastR = r + 7;
+  });
+  bands.push({ id: "reach", kind: "strategy", name: "Orbital reach", rIn: gravR, rOut: lastR });
+  bands.push({ id: "transit", kind: "transit", name: "Transit field", rIn: lastR, rOut: lastR + 46 });
+  return bands;
+}
+/* The objects the bands show, enumerated for the info
+   box from the same records the drawing reads: the two
+   lists can never disagree. */
+function planetFocusObjects(world) {
+  if (!world) return [];
+  const out = [];
+  for (const m of moonsOf(world.id)) out.push({ kind: "moon", name: m.name, detail: "in its orbit band" });
+  for (const civ of civs) {
+    if (!civ || civ.extinct) continue;
+    for (const st of orbitalOf(civ)) {
+      if (st.planetId !== world.id) continue;
+      const d = ORBITAL_DEFS[st.kind];
+      out.push({ kind: "structure", name: (d ? d.name : st.kind) + " of " + civ.name, detail: "rides the orbital reach" });
+    }
+  }
+  for (const sh of ships) {
+    if (!sh) continue;
+    if (sh.mission === "patrol" && (sh.planetId || sh.fromId) === world.id)
+      out.push({ kind: "patrol", name: "A patrol of " + ((sh.civ && sh.civ.name) || "a banner"), detail: "holds the gravity band" });
+    else if (sh.fromId === world.id || sh.toId === world.id)
+      out.push({ kind: "transit", name: "A ship in transit " + (sh.toId === world.id ? "to" : "from") + " " + world.name,
+        detail: "stands in the transit field at " + Math.round(Math.max(0, Math.min(1, sh.t || 0)) * 100) + " percent of its road" });
+  }
+  const holder = typeof civForPlanet === "function" ? civForPlanet(world.id) : null;
+  const cutter = typeof blockadeAgainst === "function" ? blockadeAgainst(holder) : null;
+  if (cutter) out.push({ kind: "blockade", name: "Blockade by " + cutter.name, detail: "cuts the orbital reach" });
+  return out;
+}
+/* The Planetary View drawing: one world centered, its
+   bands around it, its moons in their bands, and the
+   traffic of its field standing where the records put
+   it. Drawn in the planetary camera's own space. */
+function drawPlanetFocus() {
+  const world = findWorld(planetFocus.worldId);
+  if (!world) { exitPlanetFocus(); return; }
+  const c = stageCenter(), R = stageRadius();
+  const bands = planetBands(world);
+  const grav = bands.find(b => b.kind === "gravity");
+  const transit = bands.find(b => b.kind === "transit");
+  if (passAdmits("planets")) {
+    for (const b of bands) {
+      ctx.save();
+      ctx.beginPath(); ctx.arc(c.x, c.y, b.kind === "moon" ? b.r : b.rOut, 0, 6.29);
+      ctx.strokeStyle = b.kind === "gravity" ? "rgba(140,190,255,0.5)"
+        : b.kind === "moon" ? "rgba(200,220,255,0.35)"
+        : b.kind === "transit" ? "rgba(255,200,120,0.30)" : "rgba(150,230,170,0.28)";
+      ctx.lineWidth = b.kind === "gravity" ? 1.6 : 1;
+      ctx.stroke();
+      ctx.fillStyle = "rgba(210,230,255,0.75)";
+      ctx.font = "10.5px Inter, sans-serif"; ctx.textAlign = "left";
+      ctx.fillText(b.name, c.x + 8, c.y - (b.kind === "moon" ? b.r : b.rOut) - 4);
+      ctx.restore();
+    }
+    drawPlanetDisc(world, { x: c.x, y: c.y, r: R }, true);
+    for (const b of bands) {
+      if (b.kind !== "moon") continue;
+      const m = findWorld(b.moonId);
+      if (!m) continue;
+      const ang = m.moonAngle || 0;
+      const mx = c.x + Math.cos(ang) * b.r, my = c.y + Math.sin(ang) * b.r;
+      drawPlanetDisc(m, { x: mx, y: my, r: 6 + (m.seedCount || 1) * 1.6 }, m.id === selectedPlanetId);
+    }
+    // The field of strategy: structures on the reach,
+    // patrols in the gravity band, transits in their field.
+    const layout = planetLayout(planets, selectedPlanetId, W, H);
+    const wpos = layout[world.id];
+    let si = 0;
+    for (const civ of civs) {
+      if (!civ || civ.extinct) continue;
+      for (const st of orbitalOf(civ)) {
+        if (st.planetId !== world.id) continue;
+        const ang = si * 2.4 + 0.7; si++;
+        const rr = (grav.rOut + transit.rIn) / 2;
+        const sx = c.x + Math.cos(ang) * rr, sy = c.y + Math.sin(ang) * rr;
+        ctx.save();
+        ctx.strokeStyle = "rgba(160,200,255,0.5)";
+        ctx.beginPath(); ctx.arc(sx, sy, 8, 0, 6.29); ctx.stroke();
+        ctx.fillStyle = "#cfe4ff"; ctx.font = "bold 7px Inter,sans-serif"; ctx.textAlign = "center";
+        const d = ORBITAL_DEFS[st.kind];
+        ctx.fillText(d ? d.glyph : "Or", sx, sy + 2.4);
+        ctx.restore();
+      }
+    }
+    for (const sh of ships) {
+      if (!sh) continue;
+      let rr = null, ang = null;
+      if (sh.mission === "patrol" && (sh.planetId || sh.fromId) === world.id) {
+        rr = (R + grav.rOut) / 2; ang = sh.patrolA || 0;
+      } else if (sh.fromId === world.id || sh.toId === world.id) {
+        const other = findWorld(sh.fromId === world.id ? sh.toId : sh.fromId);
+        const opos = other && layout[other.id];
+        if (!opos || !wpos) continue;
+        ang = Math.atan2(opos.y - wpos.y, opos.x - wpos.x);
+        const frac = sh.fromId === world.id ? (sh.t || 0) : 1 - (sh.t || 0);
+        rr = R + (transit.rOut - R) * Math.max(0, Math.min(1, frac));
+      } else continue;
+      const sx = c.x + Math.cos(ang) * rr, sy = c.y + Math.sin(ang) * rr;
+      ctx.save();
+      ctx.translate(sx, sy); ctx.rotate(ang + Math.PI / 2);
+      ctx.fillStyle = "#ffd9a0";
+      ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(4, 5); ctx.lineTo(-4, 5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    const holder = typeof civForPlanet === "function" ? civForPlanet(world.id) : null;
+    const cutter = typeof blockadeAgainst === "function" ? blockadeAgainst(holder) : null;
+    if (cutter) {
+      ctx.save();
+      ctx.beginPath(); ctx.arc(c.x, c.y, (grav.rOut + transit.rIn) / 2, 0, 6.29);
+      ctx.strokeStyle = "rgba(255,90,80,0.55)"; ctx.lineWidth = 3; ctx.setLineDash([10, 7]); ctx.stroke();
+      ctx.restore();
+    }
+  }
+  syncPhaseBanner();
+}
 /* Down from the stage into one of its regions: the same
    road the planet card's Visit button walks, through the
    shipped doors, fog law and all. */
@@ -57939,7 +58226,9 @@ function stagePointerDown(p) {
   if (stageState.worldId !== selectedPlanetId) { enterPlanetStage(selectedPlanetId); return true; }
   const idx = stageRegionAtPoint(stageState.worldId, p.x, p.y);
   if (idx >= 0) { enterStageRegion(idx); return true; }
+  const wid = stageState.worldId;
   exitPlanetStage();
+  enterPlanetFocus(wid);
   return true;
 }
 
@@ -57958,13 +58247,26 @@ function stageWheelCrossing(v, f, sc, screenPt) {
         if (Date.now() - stageState.engagedAt >= PRESENCE.dwellMs) enterStageRegion(stageState.regionIdx);
         return true;
       }
+      /* Backing out of the stage lands on the Planetary
+         View of the same world (v82): the phases unwind
+         in the order they wound. */
+      const wid = stageState.worldId;
       exitPlanetStage();
+      enterPlanetFocus(wid);
+      return true;
+    }
+    if (planetFocusActive()) {
+      if (f > 1) {
+        if (Date.now() - planetFocus.engagedAt >= PRESENCE.dwellMs) enterPlanetStage(planetFocus.worldId);
+        return true;
+      }
+      exitPlanetFocus();
       setCamScale("planetary", Math.max(CAM_MIN, camOf("planetary").scale * f), screenPt);
       return true;
     }
     if (f > 1 && sc >= CAM_MAX - 1e-6) {
       const t = typeof pickUnfoldTargetAt === "function" ? pickUnfoldTargetAt(screenToWorld(screenPt, "planetary")) : null;
-      if (t && (t.kind === "planet" || t.kind === "moon")) { enterPlanetStage(t.ref.id); return true; }
+      if (t && (t.kind === "planet" || t.kind === "moon")) { enterPlanetFocus(t.ref.id); return true; }
     }
     return false;
   }
@@ -57984,8 +58286,17 @@ function stageSliderCrossing(curView, band, pos) {
       if (!stageState.worldId || stageState.worldId !== selectedPlanetId) {
         const w = currentPlanet();
         if (!w || !stageIsHomeWorld(w.id)) return false;
-        enterPlanetStage(w.id);
-        setCamScale("planetary", 1);
+        /* The slider descends the phases in order (v82):
+           the focus first, then the stage, then the region. */
+        if (!planetFocusActive() || planetFocus.worldId !== w.id) {
+          enterPlanetFocus(w.id);
+          setCamScale("planetary", 1);
+          return true;
+        }
+        if (pos <= PRESENCE.passThroughPos || Date.now() - planetFocus.engagedAt >= PRESENCE.dwellMs) {
+          enterPlanetStage(w.id);
+          setCamScale("planetary", 1);
+        } else setCamScale("planetary", 1);
         return true;
       }
       if (pos <= PRESENCE.passThroughPos || Date.now() - stageState.engagedAt >= PRESENCE.dwellMs) {
@@ -57994,6 +58305,7 @@ function stageSliderCrossing(curView, band, pos) {
       return true;
     }
     if (band > bandP && stageState.worldId) { exitPlanetStage(); return false; }
+    if (band > bandP && planetFocus.worldId) { exitPlanetFocus(); return false; }
     return false;
   }
   if (curView === "macro" && band === bandP) { stageBackFromMacro(); return true; }
@@ -58003,7 +58315,10 @@ function stageDetentCrossing(curView, v) {
   if (curView === "planetary" && v === "macro") {
     if (stageActive()) { enterStageRegion(stageState.regionIdx); return true; }
     const w = currentPlanet();
-    if (w && stageIsHomeWorld(w.id)) { enterPlanetStage(w.id); return true; }
+    if (w && stageIsHomeWorld(w.id)) {
+      if (planetFocusActive() && planetFocus.worldId === w.id) { enterPlanetStage(w.id); return true; }
+      enterPlanetFocus(w.id); return true;
+    }
     return false;
   }
   if (curView === "macro" && v === "planetary") { stageBackFromMacro(); return true; }
@@ -58357,8 +58672,16 @@ function renderPresenceWidget(p) {
   if (zb) zb.style.display = presenceWidgetState.expanded ? "" : "none";
   if (!presenceWidgetState.expanded) { el.innerHTML = ""; return; }
   const shapes = stageRegionShapes(p.id);
+  let focusHtml = "";
+  if (typeof planetFocusActive === "function" && planetFocusActive() && planetFocus.worldId === p.id) {
+    const objs = planetFocusObjects(p);
+    focusHtml = "<div class='ms'><b>Planetary View</b> - the bands around " + escHTML(p.name) + "</div>" +
+      planetBands(p).map(b => "<div class='pp-attn' style='color:var(--muted)'>" + escHTML(b.name) + "</div>").join("") +
+      (objs.length ? objs.map(o => "<div class='pp-attn'>" + escHTML(o.name) + " - " + escHTML(o.detail) + "</div>").join("")
+                   : "<div class='pp-attn' style='color:var(--muted)'>No traffic stands in its field.</div>");
+  }
   const reasons = attentionReasonsFor(p.id);
-  let h = "";
+  let h = focusHtml;
   if (reasons.length)
     h += "<div class='ms'><b>Needs attention</b></div>" + reasons.map(r => "<div class='pp-attn'>&#9888; " + r.label + "</div>").join("");
   h += "<div class='ms'><b>Regions</b> - " + shapes.length + (shapes.length === 1 ? " region" : " regions") + ". Choose one to stand in it, or take the Zoom to Regional View and pick it on the disc.</div>";
@@ -58369,6 +58692,7 @@ function renderPresenceWidget(p) {
     return "<button type='button' class='pp-region' data-presence-region='" + s.idx + "'><span>" + s.name + "</span><span>" + holderTxt + "</span></button>";
   }).join("");
   el.innerHTML = h;
+  if (typeof renderTipCard === "function") renderTipCard();
 }
 function presenceWidgetRegionIds() {
   const el = document.getElementById("planetPresence");
@@ -58475,6 +58799,18 @@ function maybeShowTip(id) {
   showTipCard(id);
   return true;
 }
+/* Tips live in the info box (v82, Hayden's widget law):
+   a tip that fires while the player is elsewhere waits
+   on the box's bell with its count; engaging the bell or
+   expanding the box shows the pending tips inside the
+   box as its overlay. The render door below is the only
+   place a tip becomes visible, and it can only become
+   visible inside the box. */
+let tipBellEngaged = false;
+function tipPendingCount() { return (currentTipId ? 1 : 0) + tipQueue.length; }
+function tipBoxOpen() {
+  return tipBellEngaged || !!(typeof presenceWidgetState !== "undefined" && presenceWidgetState && presenceWidgetState.expanded);
+}
 function showTipCard(id) {
   currentTipId = id;
   tipsSessionClosed.add(id);
@@ -58482,6 +58818,12 @@ function showTipCard(id) {
   soundEvent("tips:show");
 }
 function renderTipCard() {
+  const bell = (typeof document !== "undefined") ? document.getElementById("tipBell") : null;
+  if (bell) {
+    const n = tipPendingCount();
+    bell.hidden = n === 0;
+    bell.textContent = n > 0 ? "Tips (" + n + ")" : "Tips";
+  }
   const card = document.getElementById("tipCard");
   if (!card) return;
   const tip = TIPS.find(t => t.id === currentTipId);
@@ -58490,7 +58832,34 @@ function renderTipCard() {
   const text = document.getElementById("tipText");
   if (title) title.textContent = tip.title;
   if (text) text.textContent = tip.text;
-  card.hidden = false;
+  card.hidden = !tipBoxOpen();
+}
+/* The info box's own expand door: the box auto-expands
+   on selection as shipped, and this is the named road
+   the bell and the tests walk. Expanding the box shows
+   any tip standing on it. The box never collapses under
+   the widget law; this door is the player's own hand. */
+function setInfoBoxExpanded(open) {
+  /* Render first: the presence widget auto-expands when it
+     first stands on a world, and that settle must land before
+     the caller's word, or a collapse ordered on a fresh box
+     would be undone by its own first render. */
+  if (typeof renderPlanetInfo === "function") renderPlanetInfo();
+  if (typeof presenceWidgetState !== "undefined" && presenceWidgetState)
+    presenceWidgetState.expanded = !!open;
+  if (open) tipBellEngaged = true;
+  if (typeof renderPresenceWidget === "function" && typeof selectedPlanetId === "function")
+    renderPresenceWidget(findWorld(selectedPlanetId()));
+  renderTipCard();
+  return tipBoxOpen();
+}
+function tipBellEngage() {
+  tipBellEngaged = true;
+  if (typeof presenceWidgetState !== "undefined" && presenceWidgetState)
+    presenceWidgetState.expanded = true;
+  if (typeof renderPlanetInfo === "function") renderPlanetInfo();
+  renderTipCard();
+  return tipPendingCount();
 }
 function currentTip() { return currentTipId; }
 function advanceTipQueue() {
@@ -58527,6 +58896,7 @@ function tipsSessionResetForTest() {
   tipsSessionClosed = new Set();
   currentTipId = null;
   tipQueue.length = 0;
+  tipBellEngaged = false;
   renderTipCard();
 }
 function resetTipsForTest() {
@@ -58535,6 +58905,7 @@ function resetTipsForTest() {
   tipsSessionClosed = new Set();
   currentTipId = null;
   tipQueue.length = 0;
+  tipBellEngaged = false;
   renderTipCard();
 }
 function resetPresenceForTest() {
@@ -58553,7 +58924,8 @@ visRegister("presence:war-glow", "a red rim glow breathing around a world under 
 visRegister("presence:peril-pulse", "an amber pulse around a world in peril: a battle overhead, a pandemic at high severity, or a runaway sky, standing exactly while the peril stands", "fx");
 visRegister("presence:collapse-flare", "a world fallen: a dark ring collapsing inward over the disc with ash motes sinking through it", "fx");
 visRegister("presence:settle-flare", "a siege lifted or a seal released: a soft gold ring and rising motes over the world, the quiet after consequence", "fx");
-visRegister("tips:card", "the tip card: a small gold-bordered card at the stage's corner carrying a first-time lesson, its close-for-now cross, and its Not again retirement button", "fx");
+visRegister("tips:card", "the tip overlay inside the info box: a small gold-bordered card standing in the planet info box carrying a first-time lesson, its close-for-now cross, and its Not again retirement button; nothing tips outside the info box", "fx");
+visRegister("tips:bell", "the tip notifications bell on the info box: a gold pill naming the count of tips waiting for a player who is elsewhere, standing exactly while tips wait", "ui");
 
 /* ----- Wiring: the card's buttons, the settings switch,
    the widget's rows, and the Zoom to Regional View. ----- */
@@ -58565,6 +58937,8 @@ visRegister("tips:card", "the tip card: a small gold-bordered card at the stage'
     if (na && na.addEventListener) na.addEventListener("click", () => tipNotAgain());
     const gs = document.getElementById("gsTipsSel");
     if (gs && gs.addEventListener) gs.addEventListener("change", () => setTipsEnabled(gs.value !== "off"));
+    const bell = document.getElementById("tipBell");
+    if (bell && bell.addEventListener) bell.addEventListener("click", () => tipBellEngage());
     const zb = document.getElementById("zoomRegionalBtn");
     if (zb && zb.addEventListener) zb.addEventListener("click", () => { enterPlanetStage(selectedPlanetId); });
     const pp = document.getElementById("planetPresence");
@@ -59956,7 +60330,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.spiritCivHTM
    records hold (wars current, past, and intended; the
    diplomacy it remembers; its Purpose, motto, and mantras;
    its trade, its tech, its places). Every bubble also lands
-   in the Conscious Chat widget, a feed on the LEFT hand of
+   in the ChattR widget, a feed on the LEFT hand of
    the glass that exists only after the first civilization
    appears in the instance. A line may editorialize; it may
    never invent a fact, a name, or a number its source
@@ -59965,12 +60339,45 @@ const CHATTER_KEY = "hwgame_chatter_v1";
 const CHATTER_RULES = {
   historyCap: 300,     // feed entries kept; the oldest evicted
   bubbleCap: 5,        // bubbles standing in a view at once
-  bubbleLife: 7,       // seconds a bubble stands before fading
+  bubbleLife: 16,      // BUBBLE_FADE_SECONDS: seconds a thought bubble stands before fading (v82: sixteen, more than double the shipped seven, so a thought can be read where it was thought)
   tickSeconds: 2.5,    // the generation cadence
   speakChance: 0.8,    // a tick's chance of a thought surfacing
   entityCooldown: 45,  // seconds before one creature or ship speaks again
   civCooldown: 18      // seconds before one banner speaks again
 };
+/* ChattR frequency (v82): a Game Settings dropdown.
+   Full is the shipped voice of the world; Relaxed, the
+   new default, doubles the gather cadence and softens
+   the speak chance; Quiet stretches the cadence fourfold
+   and lets most ticks pass in silence. The numbers are
+   the law and the manual states them. */
+const CHATTER_FREQ = {
+  full:    { label: "Full",    tickMult: 1, chanceMult: 1 },
+  relaxed: { label: "Relaxed", tickMult: 2, chanceMult: 0.75 },
+  quiet:   { label: "Quiet",   tickMult: 4, chanceMult: 0.4 }
+};
+function chatterFreq() {
+  const f = ensureChatter().freq;
+  return CHATTER_FREQ[f] ? f : "relaxed";
+}
+function chatterTickSeconds() { return CHATTER_RULES.tickSeconds * CHATTER_FREQ[chatterFreq()].tickMult; }
+function chatterSpeakChance() { return CHATTER_RULES.speakChance * CHATTER_FREQ[chatterFreq()].chanceMult; }
+function setChatterFreq(v) {
+  const S = ensureChatter();
+  const nv = CHATTER_FREQ[v] ? v : "relaxed";
+  if (S.freq === nv) { syncChatterSetting(); return S.freq; }
+  S.freq = nv;
+  life.chattrFreqChanges = (life.chattrFreqChanges || 0) + 1;
+  persistChatter();
+  syncChatterSetting();
+  return S.freq;
+}
+function syncChatterSetting() {
+  try {
+    const sel = document.getElementById("gsChatterSel");
+    if (sel) sel.value = chatterFreq();
+  } catch (e) { /* a partial DOM leaves the setting unwired, never broken */ }
+}
 const CHATTER_TYPES = [
   { id: "war", name: "War" }, { id: "diplomacy", name: "Diplomacy" },
   { id: "spirit", name: "Spirit" }, { id: "trade", name: "Trade" },
@@ -59980,7 +60387,7 @@ const CHATTER_TYPES = [
 const CHATTER_FILTER_FAMILIES = ["system", "planet", "type", "scope", "sort"];
 let chatterStore = null;
 function freshChatterStore() {
-  return { unlocked: false, seq: 0, entries: [],
+  return { unlocked: false, seq: 0, entries: [], freq: "relaxed", seenSeq: 0,
     filters: { system: "all", planet: "all", type: "all", scope: "all", sort: "recent" },
     usedFilters: [] };
 }
@@ -60010,6 +60417,7 @@ function resetChatterForTest() {
   chatterCoolMap.clear();
   chatterClock = 0; chatterTickN = 0;
   chatterDomBuilt = false; chatterEl = null; chatterOptionSig = "";
+  chattrExpanded = false;
   persistChatter();
 }
 function chatterStoreOf() { return ensureChatter(); }
@@ -60081,6 +60489,30 @@ function chatterFilteredEntries() {
     (f.scope !== "sentient" || e.sentient));
   if (f.sort === "recent") out.reverse();
   return out;
+}
+/* View scoping (v82, Hayden's ruling): the DISPLAY of
+   ChattR, the feed list and the bubbles alike, shows only
+   the sources within the current view. In Regional, the
+   creatures and civs of the visible world; in the
+   Planetary and Solar views, the planets and civs of the
+   system in view; in the Galaxy view, the whole universe
+   is the view; in the stack views, the sources of the
+   world whose stack stands open. The history STORE still
+   records everything: the record is not the display. */
+function chatterEntryInView(e) {
+  if (!e) return false;
+  if (typeof view === "undefined") return true;
+  if (view === "macro") return e.planetId === currentMacroPlanetId;
+  if (view === "planetary" || view === "solar")
+    return typeof viewedSystemId === "undefined" || e.systemId === viewedSystemId;
+  if (view === "galaxy") return true;
+  return e.planetId === (typeof selectedPlanetId !== "undefined" ? selectedPlanetId : e.planetId);
+}
+function chatterDisplayedEntries() {
+  return chatterFilteredEntries().filter(chatterEntryInView);
+}
+function chatterHeldBackCount() {
+  return chatterFilteredEntries().length - chatterDisplayedEntries().length;
 }
 
 /* ----- The composers. Each takes a live record and
@@ -60455,7 +60887,8 @@ function chatterAttachBubble(entry, ref) {
   if (!entry || !ref) return false;
   const bubbleCapNow = Math.min(CHATTER_RULES.bubbleCap, (typeof perfBubbleCap === "function") ? perfBubbleCap() : Infinity);
   if (chatterBubbleList.length >= bubbleCapNow) chatterBubbleList.shift();
-  chatterBubbleList.push({ kind: ref.kind, id: ref.id, text: entry.text, ttl: CHATTER_RULES.bubbleLife });
+  chatterBubbleList.push({ kind: ref.kind, id: ref.id, text: entry.text, ttl: CHATTER_RULES.bubbleLife,
+    planetId: entry.planetId || null, systemId: entry.systemId || null });
   life.chatterBubbles++;
   soundEvent("chatter:bubble");
   return true;
@@ -60498,6 +60931,12 @@ function drawChatterBubbles() {
   if (!chatterBubbleList.length) return;
   if (view !== "macro" && view !== "planetary") return;
   for (const b of chatterBubbleList) {
+    /* View scoping (v82): a bubble stands only in the view
+       its speaker belongs to. In Regional, the visible
+       world; in the system views, the system in view. The
+       store remembers everything; the display is scoped. */
+    if (view === "macro" && b.planetId && b.planetId !== currentMacroPlanetId) continue;
+    if (view === "planetary" && b.systemId && typeof viewedSystemId !== "undefined" && b.systemId !== viewedSystemId) continue;
     let pt = null, lift = 34;
     if (b.kind === "creature" && view === "macro") {
       const c = creatures.find(x => x.id === b.id);
@@ -60608,11 +61047,11 @@ function stepChatter(dt) {
     if (nv <= 0) chatterCoolMap.delete(k); else chatterCoolMap.set(k, nv);
   }
   chatterClock += dt;
-  if (chatterClock < CHATTER_RULES.tickSeconds) return;
+  if (chatterClock < chatterTickSeconds()) return;
   chatterClock = 0;
   chatterTickN++;
   const rng = drakeSeededRng("chatter:" + (S.seq * 131 + chatterTickN * 17 + S.entries.length));
-  if (rng() > CHATTER_RULES.speakChance) return;
+  if (rng() > chatterSpeakChance()) return;
   chatterSpeakOnce(rng);
 }
 /* ----- The unlock: the first civilization in the
@@ -60625,7 +61064,7 @@ function unlockChatter() {
   buildChatterWidget();
   soundEvent("chatter:feed");
   if (typeof drakeEvent === "function")
-    drakeEvent("The world begins to think aloud, and the ear is open: Conscious Chat stands on the left hand of the glass.", false);
+    drakeEvent("The world begins to think aloud, and the ear is open: ChattR stands on the left hand of the glass.", false);
 }
 function noteChatterCivAppeared(civ) { unlockChatter(); }
 
@@ -60642,8 +61081,9 @@ function buildChatterWidget() {
   const el = document.createElement("div");
   el.id = "chatterWidget";
   el.innerHTML =
-    "<div class='chatter-head'><span class='chatter-title'>Conscious Chat</span>" +
+    "<div class='chatter-head' data-chattr-head='1' title='Open or close ChattR'><span class='chatter-title'>ChattR</span><span class='chatter-count' id='chatterCount'></span>" +
     "<span class='chatter-sub'>the world, thinking aloud</span></div>" +
+    "<div class='chatter-body' id='chatterBody' hidden>" +
     "<div class='chatter-filters'>" +
     "<label>System <select id='chatterSystemSel'></select></label>" +
     "<label>Planet <select id='chatterPlanetSel'></select></label>" +
@@ -60652,7 +61092,7 @@ function buildChatterWidget() {
     "<option value='sentient'>Sentient only</option></select></label>" +
     "<label>Sort <select id='chatterSortSel'><option value='recent'>Recent first</option>" +
     "<option value='oldest'>Oldest first</option></select></label>" +
-    "</div><div class='chatter-feed' id='chatterFeed'></div>";
+    "</div><div class='chatter-feed' id='chatterFeed'></div></div>";
   if (layer && typeof layer.appendChild === "function") layer.appendChild(el);
   chatterEl = el;
   chatterDomBuilt = true;
@@ -60695,12 +61135,23 @@ function renderChatterFeed() {
   if (!chatterDomBuilt) return;
   const feed = document.getElementById("chatterFeed");
   if (!feed) return;
-  const entries = chatterFilteredEntries();
+  const S = ensureChatter();
+  const countEl = document.getElementById("chatterCount");
+  if (countEl) {
+    const unread = S.entries.filter(e => e.seq > (S.seenSeq || 0)).length;
+    countEl.textContent = chattrExpanded ? "" : (unread > 0 ? unread + " new" : "");
+  }
+  const held = chatterHeldBackCount();
+  const entries = chatterDisplayedEntries();
+  const scopeLine = held > 0
+    ? "<div class='chatter-scope'>" + held + (held === 1 ? " thought" : " thoughts") +
+      " from beyond this view " + (held === 1 ? "is" : "are") + " held back by the view scope: ChattR shows only the voices of the view you stand in. The record keeps them all.</div>"
+    : "";
   if (!entries.length) {
-    feed.innerHTML = "<div class='chatter-empty'>No thoughts under this sky yet. The world is still gathering them.</div>";
+    feed.innerHTML = scopeLine + "<div class='chatter-empty'>No thoughts under this sky yet. The world is still gathering them.</div>";
     return;
   }
-  feed.innerHTML = entries.map(e => {
+  feed.innerHTML = scopeLine + entries.map(e => {
     const tname = (CHATTER_TYPES.find(t => t.id === e.type) || {}).name || e.type;
     return "<div class='chatter-entry'>" +
       "<div class='chatter-meta'><span class='chatter-name'>" + escHTML(e.name) + "</span>" +
@@ -60708,6 +61159,25 @@ function renderChatterFeed() {
       "<div class='chatter-place'>" + escHTML(e.planetName) + " · " + escHTML(e.regionName) + " · " + escHTML(e.systemName) + "</div>" +
       "<div class='chatter-text'>" + escHTML(e.text) + "</div></div>";
   }).join("");
+}
+/* ChattR stands collapsed to its title bar by default
+   (v82): it expands only when the player engages the
+   title, and collapsing returns it to the title alone.
+   Expanding never changes what the view scope or the
+   frequency allows it to show; it changes only the
+   widget's footprint. Opening also marks the feed read. */
+let chattrExpanded = false;
+function chattrIsExpanded() { return chattrExpanded; }
+function setChattrExpanded(open) {
+  chattrExpanded = !!open;
+  const body = (typeof document !== "undefined") ? document.getElementById("chatterBody") : null;
+  if (body) body.hidden = !chattrExpanded;
+  if (chattrExpanded) {
+    const S = ensureChatter();
+    if (S.seenSeq !== S.seq) { S.seenSeq = S.seq; persistChatter(); }
+  }
+  renderChatterFeed();
+  return chattrExpanded;
 }
 let chatterWired = false;
 function wireChatterUI() {
@@ -60723,6 +61193,15 @@ function wireChatterUI() {
       if (fam) setChatterFilter(fam, t.value);
     } catch (e) {}
   });
+  document.addEventListener("click", ev => {
+    try {
+      const t = ev.target;
+      if (t && t.closest && t.closest("[data-chattr-head]")) {
+        if (typeof widgetLawToggle === "function") widgetLawToggle("chattr");
+        else setChattrExpanded(!chattrExpanded);
+      }
+    } catch (e) {}
+  });
 }
 if (typeof document !== "undefined" && document.addEventListener) wireChatterUI();
 
@@ -60730,7 +61209,7 @@ visRegister("chatter:bubble",
   "a thought made visible: a rounded speech bubble with a tail stands over the thinking creature, ship, or held world for its named seconds, then fades as its time runs out",
   ["regional", "planetary"]);
 visRegister("chatter:feed",
-  "the Conscious Chat widget on the left hand of the glass: every thought lands as a feed entry naming its speaker, its planet, its region, and its system, under five dropdowns (system, planet, type, voices, sort)",
+  "the ChattR widget on the left hand of the glass: every thought lands as a feed entry naming its speaker, its planet, its region, and its system, under five dropdowns (system, planet, type, voices, sort); the widget stands collapsed to its title bar until the player opens it",
   ["gui", "widget-layer"]);
 
 if (typeof module !== "undefined" && module.exports) module.exports.CHATTER_RULES = CHATTER_RULES;
@@ -64673,7 +65152,14 @@ const VOXEL_KEY = "hwgame_voxel_v1";
 let voxelStore = null;
 function ensureVoxel() {
   if (voxelStore) return voxelStore;
-  voxelStore = { skin: "2d" };
+  /* v82: Voxel is the shipped default renderer for the
+     Regional view (Hayden's ruling, 2026-12-07): a fresh
+     profile presents voxel with no toggle touched. Canvas
+     2D remains as the player's explicit dropdown choice or
+     the announced fallback. The 1.74 kill-criteria gate on
+     becoming default is superseded by that ruling; its
+     measurements stand as history in the manual. */
+  voxelStore = { skin: "voxel" };
   try {
     const raw = localStorage.getItem(VOXEL_KEY);
     if (raw) {
@@ -64699,13 +65185,13 @@ function voxelSkinActive() {
 }
 function voxelNoteText() {
   if (voxelSkinSetting() !== "voxel")
-    return "The Voxel skin renders the Regional view as an orbitable voxel diorama over the same simulation, and carries voxel models to the Factory drydock, the Unfolded depth, and deep-space phenomena. Canvas 2D is the classic renderer and stays the default.";
+    return "Canvas 2D is the classic renderer, chosen by hand here. Voxel is the shipped default: it renders the Regional view as an orbitable voxel diorama over the same simulation, and carries voxel models to the Factory drydock, the Unfolded depth, and deep-space phenomena.";
   if (voxelReducedMotion())
-    return "The Voxel skin is chosen, and rests while Reduced Motion stands: the Regional view renders flat until motion returns to full.";
+    return "The Voxel skin is on, and rests while Reduced Motion stands: the Regional view renders flat until motion returns to full, and the standing notice over the view says so.";
   if (voxelThreeState === "failed")
-    return "The voxel renderer could not start on this device (" + voxelFailReason + "). Canvas 2D stands in its place, and the game is otherwise untouched.";
+    return "The voxel view could not start on this device (" + voxelFailReason + "). Canvas 2D stands in its place, a notice over the Regional view says so plainly, and the game is otherwise untouched.";
   if (voxelThreeState === "ready") return "The Voxel skin is on: the Regional view stands as a voxel diorama, and voxel models ride the drydock, the Unfolded depth, and deep-space phenomena.";
-  return "The Voxel skin is loading: the flat renderer stands until the voxel scene is ready.";
+  return "The Voxel skin is loading: the flat renderer stands until the voxel scene is ready, and a notice over the view says so if the wait runs long.";
 }
 function syncVoxelSetting() {
   try {
@@ -64975,7 +65461,8 @@ function voxelModelFromBake(bake) {
     const v = bake.cells[y * bake.w + x];
     if (!v) continue;
     filled++;
-    const hex = bakeCellColor(bake, v) || "#8899aa";
+    const rawHex = bakeCellColor(bake, v) || "#8899aa";
+    const hex = v === 5 ? rawHex : (typeof sfToneColor === "function" ? sfToneColor(rawHex) : rawHex);
     const hgt = VOXEL_BAKE_HEIGHTS[v] || 2;
     for (let z = 0; z < hgt; z++) voxels.push({ x, y: z, z: bake.h - 1 - y, hex });
   }
@@ -65049,10 +65536,15 @@ function voxelFail(reason) {
   voxelFailReason = reason;
   voxelHideStage();
   syncVoxelSetting();
+  if (typeof syncVoxelNotice === "function") syncVoxelNotice();
 }
-function voxelEnsureThree() {
-  if (voxelThreeState === "loading" || voxelThreeState === "ready" || voxelThreeState === "failed") return voxelThreeState;
+let voxelLoadStartedAt = 0;
+function voxelEnsureThree(force) {
+  if (voxelThreeState === "loading" || voxelThreeState === "ready") return voxelThreeState;
+  if (voxelThreeState === "failed" && !force) return voxelThreeState;
+  if (voxelThreeState === "failed") { voxelThreeState = "idle"; voxelFailReason = ""; }
   voxelThreeState = "loading";
+  voxelLoadStartedAt = Date.now();
   try {
     if (typeof document === "undefined" || !document.baseURI) throw new Error("no document base for the module path");
     const url = new URL("vendor/three.module.js", document.baseURI).href;
@@ -65061,7 +65553,8 @@ function voxelEnsureThree() {
       voxelThree = m;
       voxelThreeState = "ready";
       syncVoxelSetting();
-    }).catch(e => voxelFail("the vendored three.js module did not load"));
+      if (typeof syncVoxelNotice === "function") syncVoxelNotice();
+    }).catch(e => { if (voxelThreeState === "loading") voxelFail("the vendored three.js module did not load"); });
   } catch (e) {
     voxelFail("the vendored three.js module could not be requested");
   }
@@ -65091,6 +65584,15 @@ function voxelInitScene() {
   try { cv = document.getElementById("voxelStage"); } catch (e) { /* no DOM */ }
   if (!cv) return false;
   try {
+    /* v82 preflight: the vendored three.js build draws
+       through WebGL2 only, so ask the browser plainly
+       before promising the scene. A browser without
+       WebGL2 (older Safari, a GPU blocklist, hardware
+       acceleration off) gets the precise reason, and the
+       announced fallback, never a silent flat view. */
+    let gl2 = null;
+    try { const probe = document.createElement("canvas"); gl2 = probe.getContext("webgl2"); } catch (e) { gl2 = null; }
+    if (!gl2) { voxelFail("this browser does not offer WebGL2, which the voxel view needs to draw"); return false; }
     const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1));
     const scene = new THREE.Scene();
@@ -65202,10 +65704,16 @@ function voxelSyncDynamics() {
     if (typeof coat !== "string" || !coat) coat = "#9a7b4f";
     const r = Math.max(0.5, (c.r || 6) / edge);
     const cx = c.x / edge, cy = yOf(c.y || groundY(c.x)), cz = 10 + hash01("voxz:c" + c.id) * 28;
-    const dark = coat.charAt(0) === "#" ? hexLerp(coat, "#000000", 0.25) : coat;
-    if (nc + 3 <= 900) {
-      voxelPutInstance(voxelScene.creatureMesh, nc++, cx, cy + r * 0.9, cz, r * 2.1, r * 1.05, r * 1.1, coat);
-      voxelPutInstance(voxelScene.creatureMesh, nc++, cx + (c.dir || 1) * r * 1.15, cy + r * 1.55, cz, r * 0.85, r * 0.8, r * 0.85, coat);
+    const toned = (typeof sfToneColor === "function") ? sfToneColor(coat) : coat;
+    const dark = toned.charAt(0) === "#" ? hexLerp(toned, "#000000", 0.3) : toned;
+    if (nc + 4 <= 900) {
+      /* Sci-fi realism (v82): the figure is segmented and
+         tapered, a rear segment stepping down behind the
+         main segment and a small hard head, where the old
+         figure stood as three soft blocks. */
+      voxelPutInstance(voxelScene.creatureMesh, nc++, cx - (c.dir || 1) * r * 0.85, cy + r * 0.78, cz, r * 1.05, r * 0.78, r * 0.95, dark);
+      voxelPutInstance(voxelScene.creatureMesh, nc++, cx + (c.dir || 1) * r * 0.25, cy + r * 0.92, cz, r * 1.45, r * 1.0, r * 1.05, toned);
+      voxelPutInstance(voxelScene.creatureMesh, nc++, cx + (c.dir || 1) * r * 1.3, cy + r * 1.42, cz, r * 0.58, r * 0.52, r * 0.58, dark);
       voxelPutInstance(voxelScene.creatureMesh, nc++, cx, cy + r * 0.22, cz, r * 1.8, r * 0.45, r * 0.9, dark);
     }
   }
@@ -65289,7 +65797,12 @@ function voxelRenderScene() {
 function voxelDrawFrame() {
   if (typeof view === "undefined" || view !== "macro" || !voxelSkinActive()) { voxelHideStage(); return false; }
   if (voxelThreeState === "failed") { voxelHideStage(); return false; }
-  if (voxelThreeState !== "ready") { voxelEnsureThree(); voxelHideStage(); return false; }
+  if (voxelThreeState !== "ready") {
+    voxelEnsureThree();
+    if (voxelThreeState === "loading" && voxelLoadStartedAt && Date.now() - voxelLoadStartedAt > 6000)
+      voxelFail("the voxel renderer took too long to arrive");
+    voxelHideStage(); return false;
+  }
   if (!voxelInitScene()) { voxelHideStage(); return false; }
   const t0 = (typeof performance !== "undefined" ? performance.now() : Date.now());
   voxelSyncScene();
@@ -65463,7 +65976,7 @@ function voxelSwarmShellDraw(st, R) {
   if (!spr) return false;
   const S = R * 2.75;
   const a = ctx.globalAlpha;
-  ctx.globalAlpha = Math.max(0.15, Math.min(0.95, (st.dyson.progress || 0) / 100));
+  ctx.globalAlpha = Math.max(0.15, Math.min(0.95, (dyson.progress || 0) / 100));
   ctx.drawImage(spr, st.x - S / 2, st.y - S / 2, S, S);
   ctx.globalAlpha = a;
   return true;
@@ -65632,7 +66145,7 @@ visRegister("voxel:flare-front", "A solar flare's front as an arc of voxel fire 
 visRegister("voxel:annihilation-bloom", "A venting hull's annihilation bloom as a burst cloud of violet voxels.", "fx");
 
 function resetVoxelForTest() {
-  voxelStore = { skin: "2d" };
+  voxelStore = { skin: "voxel" };
   persistVoxel();
   voxelHideStage();
   voxelSpriteCache.clear();
@@ -68282,6 +68795,612 @@ if (typeof module !== "undefined" && module.exports) {
     open2SeedCluster, open2Colonize, open2Conquer, open2StartTerraform, open2StartLaser,
     open2LaserEligible, open2DestroyWorld, open2StepProjects, open2ControlBoard,
     renderOpen2Panel, stepOpenUniverse
+  });
+}
+
+
+/* ================= THE VIEW BUILD (v82, 1.81.0-view1) =================
+   Hayden's directives of 2026-12-07, 21:48 to 21:54 CT:
+   ChattR (the rename, the frequency law, the longer fade,
+   the view-scoped display, the collapsed title), the
+   widget law (one open at a time, the info box excepted,
+   tips living in the info box on its bell), the smart
+   zoom into life, the Planetary View between the system
+   and the region, the voxel default with its announced
+   fallback, the living voxel backdrops, and the sci-fi
+   realism of the generated forms. The ChattR, tips, and
+   Planetary pieces stand with their own systems above;
+   what stands here is the shared widget law door, the
+   voxel notice, the organism zoom, the backdrops, the
+   style treatment's helpers, and the section's wiring. */
+
+/* ----- The widget law: one open at a time -----
+   Opening any one floating widget collapses every other
+   open floating widget at the same moment, through this
+   one shared door. The covered set: ChattR, the Lens,
+   the mini-map, and the Hand and World clusters. The
+   info box is the exception by ruling: it never
+   collapses under this law and nothing opening collapses
+   it, so it is not in the set, and neither is the Menu
+   cluster, the settings sheet, or any full screen. A
+   pinned cluster keeps the shipped pin exemption: the
+   law does not fold what the player has pinned open. */
+const WIDGET_LAW_IDS = ["chattr", "lens", "minimap", "hand", "world"];
+function widgetLawIsOpen(id) {
+  if (id === "chattr") return typeof chattrIsExpanded === "function" ? chattrIsExpanded() : false;
+  if (id === "minimap") return typeof minimapVisible === "function" ? minimapVisible() : false;
+  return typeof guiOpen !== "undefined" && !!guiOpen[id];
+}
+function widgetLawSetOne(id, open) {
+  if (id === "chattr") { if (typeof setChattrExpanded === "function") setChattrExpanded(open); return; }
+  if (id === "minimap") { if (typeof setMinimapCollapsed === "function") setMinimapCollapsed(!open); return; }
+  if (typeof guiSetOpen === "function") guiSetOpen(id, open);
+}
+function widgetLawPinned(id) {
+  if (id === "chattr" || id === "minimap") return false;
+  return typeof guiPinned === "function" ? guiPinned(id) : false;
+}
+function widgetLawSetOpen(id, open) {
+  if (!WIDGET_LAW_IDS.includes(id)) return false;
+  if (open) {
+    for (const other of WIDGET_LAW_IDS) {
+      if (other === id) continue;
+      if (widgetLawIsOpen(other) && !widgetLawPinned(other)) widgetLawSetOne(other, false);
+    }
+  }
+  widgetLawSetOne(id, open);
+  return widgetLawIsOpen(id);
+}
+function widgetLawToggle(id) { return widgetLawSetOpen(id, !widgetLawIsOpen(id)); }
+function widgetLawOpenIds() { return WIDGET_LAW_IDS.filter(widgetLawIsOpen); }
+/* The player's own chip door: opening a covered cluster
+   walks the law; closing one, and the exempt parents,
+   keep the shipped toggle. guiToggle itself is
+   untouched, so every other caller keeps its meaning. */
+function guiPlayerToggle(parent) {
+  const covered = parent === "hand" || parent === "world" || parent === "lens";
+  if (covered && typeof guiOpen !== "undefined" && !guiOpen[parent]) {
+    widgetLawSetOpen(parent, true);
+    return guiOpen[parent];
+  }
+  return guiToggle(parent);
+}
+
+/* ----- The voxel notice: the fallback is announced -----
+   When the voxel skin should present and cannot (the
+   renderer failed, the load ran long, or Reduced Motion
+   stands it down), a plain notice stands over the view
+   naming what happened and offering the road back. The
+   2D view is never a silent substitution again: this is
+   the fix for the defect Hayden reported live on
+   2026-12-07, where every failure path in the chain
+   converged on a settings note no player reads while
+   playing, and the flat renderer quietly stood in. */
+let voxelNoticeShown = "";
+function voxelNoticeState() {
+  if (typeof voxelSkinSetting !== "function" || voxelSkinSetting() !== "voxel") return null;
+  if (typeof voxelReducedMotion === "function" && voxelReducedMotion())
+    return { kind: "resting", text: "The voxel view rests while Reduced Motion stands: the classic 2D view is standing in. The voxel view returns when motion returns to full in Game Settings." };
+  if (typeof voxelThreeState !== "undefined" && voxelThreeState === "failed")
+    return { kind: "failed", text: "The voxel view could not start on this device (" + voxelFailReason + "). The classic 2D view is standing in; nothing else is affected." };
+  if (typeof voxelThreeState !== "undefined" && voxelThreeState === "loading" &&
+      typeof voxelLoadStartedAt !== "undefined" && voxelLoadStartedAt && Date.now() - voxelLoadStartedAt > 6000)
+    return { kind: "loading", text: "The voxel view is taking a long while to arrive; the classic 2D view stands in until it lands." };
+  return null;
+}
+function syncVoxelNotice() {
+  try {
+    const el = document.getElementById("voxelNotice");
+    if (!el) return;
+    const gv = document.getElementById("gameView");
+    const inGame = !gv || gv.style.display === "flex" || gv.style.display === "";
+    const st = inGame ? voxelNoticeState() : null;
+    const key = st ? st.kind + ":" + st.text : "";
+    if (key === voxelNoticeShown) return;
+    voxelNoticeShown = key;
+    const tx = document.getElementById("voxelNoticeText");
+    if (tx && st) tx.textContent = st.text;
+    el.hidden = !st;
+  } catch (e) { /* a partial DOM leaves the notice unwritten, never broken */ }
+}
+function voxelRetry() {
+  if (typeof voxelThreeState !== "undefined" && voxelThreeState === "failed") {
+    voxelScene.renderer = null; voxelScene.scene = null; voxelScene.fieldKey = "";
+    voxelEnsureThree(true);
+  }
+  syncVoxelNotice();
+  return typeof voxelThreeState !== "undefined" ? voxelThreeState : "idle";
+}
+
+/* ----- The smart zoom into life -----
+   In the Regional view, zooming into a plant or a
+   creature crosses into a Cellular view of that
+   organism, seeded from its own genome record through
+   the shipped isolation door; zooming further shows
+   that organism's DNA in the Molecular view, the
+   isolated strand, with the Genome Editor and the
+   Ancestral Tree standing on its panel. The dwell
+   discipline of the Planet Stage applies at the
+   organism threshold too. */
+let orgZoom = { active: false, planetId: null, regionIdx: 0, kind: null, entityId: null,
+  speciesId: null, genomeId: null, enteredAt: 0, phase: null };
+let orgReturnMark = { entityId: null, at: 0 };
+function orgZoomState() { return orgZoom; }
+function pickOrganismAt(screenPt) {
+  if (typeof view === "undefined" || view !== "macro") return null;
+  const wp = screenToWorld(screenPt, "macro");
+  let best = null, bestD = 30;
+  for (const c of creatures) {
+    if (!c || !c.genome || !c.genome.gen) continue;
+    const d = Math.hypot(c.x - wp.x, c.y - wp.y);
+    if (d < bestD) { bestD = d; best = { kind: "creature", entityId: c.id, speciesId: c.genome.gen.speciesId, x: c.x, y: c.y }; }
+  }
+  for (const t of trees) {
+    if (!t || !t.speciesId) continue;
+    const d = Math.hypot(t.x - wp.x, (t.y || 0) - wp.y);
+    if (d < bestD) { bestD = d; best = { kind: "plant", entityId: t.id || null, speciesId: t.speciesId, x: t.x, y: t.y || 0 }; }
+  }
+  return best;
+}
+function enterOrganismZoom(pick) {
+  if (!pick) return { ok: false, reason: "No organism stands under the pointer." };
+  const planetId = currentMacroPlanetId, regionIdx = currentRegionIdx;
+  const r = isolateGenome(planetId, regionIdx, pick.speciesId, "living");
+  if (!r.ok) { showToast(r.reason); return r; }
+  orgZoom = { active: true, planetId, regionIdx, kind: pick.kind, entityId: pick.entityId,
+    speciesId: pick.speciesId, genomeId: r.record.id, enteredAt: Date.now(), phase: "cellular" };
+  if (r.fresh) life.organismsIsolated = (life.organismsIsolated || 0) + 1;
+  selectPlanet(planetId);
+  switchView("cellular");
+  renderOrgPanel();
+  return { ok: true, genomeId: r.record.id };
+}
+function exitOrganismZoom(toMacro) {
+  if (!orgZoom.active) return false;
+  const z = orgZoom;
+  orgZoom = { active: false, planetId: null, regionIdx: 0, kind: null, entityId: null,
+    speciesId: null, genomeId: null, enteredAt: 0, phase: null };
+  const panel = (typeof document !== "undefined") ? document.getElementById("orgPanel") : null;
+  if (panel) panel.hidden = true;
+  if (toMacro) {
+    orgReturnMark = { entityId: z.entityId, at: Date.now() };
+    if (z.planetId && z.planetId !== currentMacroPlanetId) setMacroPlanet(z.planetId);
+    goToView("macro");
+    if (z.regionIdx !== currentRegionIdx) setMacroRegion(z.regionIdx);
+  }
+  return true;
+}
+/* If another door carries the player out of the stack
+   while a subject stands isolated, the isolation ends
+   with the journey: restored to the region with its
+   ring when the road leads home, released silently
+   otherwise. */
+function orgViewSync(v) {
+  if (!orgZoom.active) return;
+  if (v === "cellular" || v === "molecular") { renderOrgPanel(); return; }
+  if (v === "macro") {
+    orgReturnMark = { entityId: orgZoom.entityId, at: Date.now() };
+    const z = orgZoom;
+    orgZoom = { active: false, planetId: null, regionIdx: 0, kind: null, entityId: null,
+      speciesId: null, genomeId: null, enteredAt: 0, phase: null };
+    if (z.planetId && z.planetId !== currentMacroPlanetId) setMacroPlanet(z.planetId);
+    if (z.regionIdx !== currentRegionIdx) setMacroRegion(z.regionIdx);
+    const panel = (typeof document !== "undefined") ? document.getElementById("orgPanel") : null;
+    if (panel) panel.hidden = true;
+    return;
+  }
+  exitOrganismZoom(false);
+}
+function orgWheelCrossing(v, f, sc, screenPt) {
+  if (v === "macro" && f > 1 && sc >= CAM_MAX - 1e-6) {
+    const pick = pickOrganismAt(screenPt);
+    if (!pick) return false;
+    enterOrganismZoom(pick);
+    return true;
+  }
+  if (v === "cellular" && orgZoom.active && orgZoom.phase === "cellular") {
+    if (f > 1 && sc >= CAM_MAX - 1e-6) {
+      if (Date.now() - orgZoom.enteredAt >= PRESENCE.dwellMs) {
+        orgZoom.phase = "molecular";
+        orgZoom.enteredAt = Date.now();
+        switchView("molecular");
+        renderOrgPanel();
+      }
+      return true;
+    }
+    if (f < 1 && sc <= CAM_MIN + 1e-6) { exitOrganismZoom(true); return true; }
+  }
+  if (v === "molecular" && orgZoom.active && orgZoom.phase === "molecular") {
+    if (f < 1 && sc <= CAM_MIN + 1e-6) {
+      orgZoom.phase = "cellular";
+      orgZoom.enteredAt = Date.now();
+      switchView("cellular");
+      renderOrgPanel();
+      return true;
+    }
+  }
+  return false;
+}
+function orgPinchCrossing(v, want, sc, midPt) {
+  return orgWheelCrossing(v, want > sc ? 1.12 : 1 / 1.12, sc, midPt);
+}
+function orgGenomeHash() {
+  if (!orgZoom.genomeId) return "";
+  const rec = genomeRecord(orgZoom.genomeId);
+  if (!rec) return "";
+  return rec.kind === "plant" ? genHashStr(dnaSequenceOf(rec.gen, "plant")) : genHashStr(genCanonical(rec.gen));
+}
+/* The ancestral tree: the lineage of the isolated DNA,
+   read from the records the world keeps. Ancestors
+   through the speciation log and the lineage's own fork
+   record, the subject itself, its recorded edits, and
+   its descendants likewise, every node named and
+   stamped with the revolution of its instance. */
+function orgAncestralTree(genomeId) {
+  const rec = genomeRecord(genomeId);
+  if (!rec) return [];
+  const name = id => (speciesRegistry[id] || {}).name || id;
+  const nodes = [];
+  const log = speciationLog();
+  const seen = new Set();
+  const walkUp = (sid, depth) => {
+    if (depth > 6 || seen.has("u" + sid)) return;
+    seen.add("u" + sid);
+    for (const e of log) {
+      if (e.childId === sid && e.parentId) {
+        walkUp(e.parentId, depth + 1);
+        nodes.push({ depth: depth, label: name(e.parentId), stamp: "parent line · rev " + (e.rev || 0) + " · by " + (e.via || "inheritance"), kind: "ancestor" });
+      }
+    }
+  };
+  walkUp(rec.speciesId, 1);
+  const lin = lineageOf(rec);
+  if (lin && lin.forkedFrom && lin.forkedFrom !== rec.speciesId && !seen.has("u" + lin.forkedFrom))
+    nodes.push({ depth: 1, label: name(lin.forkedFrom), stamp: "the line this genome forked from", kind: "ancestor" });
+  nodes.push({ depth: 0, label: name(rec.speciesId), stamp: "isolated rev " + (rec.rev || 0) + " · " + rec.kind + " · from a " + rec.source + " sample", kind: "self" });
+  for (const e of rec.edits || [])
+    nodes.push({ depth: 1, label: "Edit: " + (e.outcome || "an edit"), stamp: "rev " + (e.rev || 0) + " · " + ((e.edits || []).length) + " loci touched", kind: "edit" });
+  const walkDown = (sid, depth) => {
+    if (depth > 6 || seen.has("d" + sid)) return;
+    seen.add("d" + sid);
+    for (const e of log) {
+      if (e.parentId === sid && e.childId) {
+        nodes.push({ depth: depth, label: name(e.childId), stamp: "descendant line · rev " + (e.rev || 0) + " · by " + (e.via || "inheritance"), kind: "descendant" });
+        walkDown(e.childId, depth + 1);
+      }
+    }
+  };
+  walkDown(lin && lin.currentSpeciesId ? lin.currentSpeciesId : rec.speciesId, 1);
+  return nodes;
+}
+function renderOrgPanel() {
+  const panel = (typeof document !== "undefined") ? document.getElementById("orgPanel") : null;
+  if (!panel) return;
+  if (!orgZoom.active) { panel.hidden = true; return; }
+  const rec = genomeRecord(orgZoom.genomeId);
+  if (!rec) { panel.hidden = true; return; }
+  const entry = speciesRegistry[rec.speciesId] || {};
+  const title = document.getElementById("orgTitle");
+  const sub = document.getElementById("orgSub");
+  const seq = document.getElementById("orgSeq");
+  if (title) title.textContent = "Isolated: " + (entry.name || rec.speciesId);
+  if (sub) sub.textContent = rec.kind + (entry.beingType ? " · " + entry.beingType : "") +
+    " · " + regionNameOf(rec.planetId, rec.regionIdx) + " · " + worldName(rec.planetId) +
+    (orgZoom.phase === "molecular" ? " · its DNA, in the Molecular view" : " · its cells, in the Cellular view");
+  if (seq) seq.textContent = dnaSequenceOf(rec.gen, rec.kind);
+  panel.hidden = false;
+}
+function orgShowTree() {
+  const tree = (typeof document !== "undefined") ? document.getElementById("orgTree") : null;
+  if (!tree || !orgZoom.genomeId) return [];
+  const nodes = orgAncestralTree(orgZoom.genomeId);
+  tree.innerHTML = nodes.map(n =>
+    "<div class='org-node' style='--d:" + n.depth + "'><b>" + escHTML(n.label) + "</b> <span style='color:var(--muted)'>" +
+    escHTML(n.stamp) + "</span></div>").join("");
+  tree.hidden = false;
+  life.ancestralTreesViewed = (life.ancestralTreesViewed || 0) + 1;
+  return nodes;
+}
+function openOrgGenomeEditor() {
+  if (!orgZoom.genomeId) return { ok: false, reason: "No genome stands isolated." };
+  const rec = genomeRecord(orgZoom.genomeId);
+  if (!rec) return { ok: false, reason: "The isolated record is gone." };
+  if (rec.planetId !== currentMacroPlanetId) setMacroPlanet(rec.planetId);
+  if (rec.regionIdx !== currentRegionIdx) setMacroRegion(rec.regionIdx);
+  dnaUi.speciesId = rec.speciesId;
+  dnaUi.source = rec.source || "living";
+  dnaUi.genomeId = rec.id;
+  dnaUi.ops = {};
+  openDnaLab();
+  return { ok: true, genomeId: rec.id };
+}
+/* The returned organism keeps its ring for a few
+   seconds: the 1.68 highlight discipline, the selection
+   standing where the zoom left it. */
+function drawOrgReturnMark() {
+  if (!orgReturnMark.entityId || Date.now() - orgReturnMark.at > 6000) return;
+  if (typeof view === "undefined" || view !== "macro") return;
+  const c = creatures.find(x => x.id === orgReturnMark.entityId);
+  const t = c || trees.find(x => x.id === orgReturnMark.entityId);
+  if (!t) return;
+  const pt = worldToScreen({ x: t.x, y: t.y || 0 }, "macro");
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,210,120,0.9)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(pt.x, pt.y - 6, 16 + 3 * Math.sin(Date.now() / 240), 0, 6.29); ctx.stroke();
+  ctx.restore();
+}
+
+/* ----- The living voxel backdrops -----
+   The welcome screen and the game menus stand over a
+   slow voxel diorama built by the same machinery as the
+   Regional skin: a synthetic field in the game's own
+   palette and strata, meshed by voxelMeshField itself.
+   Presentation only: low resolution, a slow drift,
+   a single still frame under Reduced Motion, and the
+   classic flat backdrop, announced on the login card,
+   when WebGL cannot start. */
+function backdropField() {
+  const cols = 46, depth = 20;
+  const heights = new Int16Array(cols * depth);
+  const waterTop = new Int16Array(cols * depth).fill(-1);
+  const colBands = new Array(cols);
+  const ground = "#7a9a52", sand = "#c2b280", rock = "#6f6a63";
+  for (let cx = 0; cx < cols; cx++) {
+    colBands[cx] = [{ rows: 1, hex: cx % 7 === 3 ? sand : ground }, { rows: 1, hex: rock }];
+  }
+  let maxRows = 0;
+  for (let cz = 0; cz < depth; cz++) for (let cx = 0; cx < cols; cx++) {
+    const u = cx / cols, v = cz / depth;
+    let h = 7 + Math.round(4.5 * Math.sin(u * 5.1 + v * 2.3) + 3.5 * Math.cos(v * 6.7 - u * 1.9) + 2 * Math.sin((u + v) * 11.0));
+    if (cx > 30 && cx < 40 && cz > 4 && cz < 12) h = Math.min(h, 5);
+    h = Math.max(2, Math.min(15, h));
+    heights[cz * cols + cx] = h;
+    if (h < 6) waterTop[cz * cols + cx] = 6;
+    if (h > maxRows) maxRows = h;
+  }
+  return { key: "backdrop", cols, depth, edge: 14, floorY: 0, datum: 0, heights, waterTop, colBands,
+    maxRows, bedrock: hexLerp(ground, "#0c0a09", 0.7), bedrockDark: hexLerp(ground, "#000000", 0.55), memoryBytes: 0 };
+}
+const backdropScenes = {};
+function backdropMakeScene(canvasId) {
+  if (backdropScenes[canvasId]) return backdropScenes[canvasId];
+  const THREE = voxelThree;
+  if (!THREE || typeof document === "undefined") return null;
+  const cv = document.getElementById(canvasId);
+  if (!cv) return null;
+  let gl2 = null;
+  try { const probe = document.createElement("canvas"); gl2 = probe.getContext("webgl2"); } catch (e) { gl2 = null; }
+  if (!gl2) return null;
+  try {
+    const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: false, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(1);
+    renderer.setSize(640, 360, false);
+    const scene = new THREE.Scene();
+    let skyHex = "#5f9ec9";
+    try { const spec = backgroundSpec("macro"); if (spec && spec.stops && spec.stops.length) skyHex = spec.stops[0]; } catch (e) {}
+    scene.background = new THREE.Color(skyHex);
+    scene.add(new THREE.HemisphereLight(0xd8ecff, 0x4a3a26, 1.05));
+    const sun = new THREE.DirectionalLight(0xfff1d6, 1.3);
+    sun.position.set(60, 120, 45);
+    scene.add(sun);
+    const field = backdropField();
+    const mesh = voxelMeshField(field);
+    const build = (data, opts) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
+      g.setAttribute("normal", new THREE.BufferAttribute(data.normals, 3));
+      g.setAttribute("color", new THREE.BufferAttribute(data.colors, 3));
+      g.setIndex(new THREE.BufferAttribute(data.indices, 1));
+      return new THREE.Mesh(g, new THREE.MeshLambertMaterial(Object.assign({ vertexColors: true, side: THREE.DoubleSide }, opts || {})));
+    };
+    scene.add(build(mesh.opaque, {}));
+    scene.add(build(mesh.water, { transparent: true, opacity: 0.72 }));
+    const treesMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({}), 40);
+    treesMesh.frustumCulled = false;
+    const scratch = new THREE.Object3D(), col = new THREE.Color();
+    let ti = 0;
+    for (let i = 0; i < 46 && ti < 40; i += 3) {
+      const cx = 2 + ((i * 13) % 42), cz = 2 + ((i * 7) % 15);
+      const h = field.heights[cz * field.cols + cx];
+      if (field.waterTop[cz * field.cols + cx] > h) continue;
+      scratch.position.set(cx + 0.5, h + 1.1, cz + 0.5); scratch.scale.set(0.5, 2.2, 0.5); scratch.rotation.set(0, 0, 0); scratch.updateMatrix();
+      treesMesh.setMatrixAt(ti, scratch.matrix); treesMesh.setColorAt(ti, col.set("#4a3421")); ti++;
+      scratch.position.set(cx + 0.5, h + 2.9, cz + 0.5); scratch.scale.set(1.7, 1.6, 1.7); scratch.updateMatrix();
+      treesMesh.setMatrixAt(ti, scratch.matrix); treesMesh.setColorAt(ti, col.set("#3f6d35")); ti++;
+    }
+    treesMesh.count = ti;
+    scene.add(treesMesh);
+    const camera = new THREE.PerspectiveCamera(42, 640 / 360, 0.1, 2000);
+    const rec = { renderer, scene, camera, field, t: Math.random() * 40, canvas: cv };
+    backdropScenes[canvasId] = rec;
+    return rec;
+  } catch (e) { return null; }
+}
+function backdropRender(rec, dt) {
+  rec.t += dt * 0.05;
+  const f = rec.field;
+  const tx = f.cols / 2, ty = f.maxRows * 0.4, tz = f.depth / 2;
+  const dist = Math.max(f.cols, 40) * 1.05, yaw = -0.62 + Math.sin(rec.t * 0.35) * 0.07;
+  rec.camera.position.set(tx + Math.cos(0.82) * Math.sin(yaw) * dist, ty + Math.sin(0.82) * dist, tz + Math.cos(0.82) * Math.cos(yaw) * dist);
+  rec.camera.lookAt(tx, ty, tz);
+  rec.renderer.render(rec.scene, rec.camera);
+}
+let backdropLoginState = "idle";   // idle | ready | failed
+let backdropRaf = 0, backdropLastTs = 0;
+function backdropVisible(canvasId) {
+  const cv = (typeof document !== "undefined") ? document.getElementById(canvasId) : null;
+  if (!cv) return false;
+  if (canvasId === "loginVoxelBg") {
+    const lv = document.getElementById("loginView");
+    return !!lv && lv.style.display !== "none";
+  }
+  return cv.classList.contains("on");
+}
+function backdropTick(ts) {
+  backdropRaf = 0;
+  const dt = Math.min(0.05, Math.max(0.001, (ts - backdropLastTs) / 1000 || 0.016));
+  backdropLastTs = ts;
+  let anyLive = false;
+  for (const id of ["loginVoxelBg", "menuVoxelBg"]) {
+    if (!backdropVisible(id)) continue;
+    const rec = backdropScenes[id];
+    if (!rec) continue;
+    anyLive = true;
+    if (!voxelReducedMotion() || !rec.stillDrawn) { backdropRender(rec, dt); rec.stillDrawn = voxelReducedMotion(); }
+  }
+  const menuOn = typeof menuIsOpen === "function" && menuIsOpen();
+  const loginOn = backdropVisible("loginVoxelBg");
+  if (anyLive || menuOn || loginOn) backdropRaf = requestAnimationFrame(backdropTick);
+}
+function backdropKick() {
+  if (!backdropRaf && typeof requestAnimationFrame === "function") {
+    backdropLastTs = (typeof performance !== "undefined" ? performance.now() : Date.now());
+    backdropRaf = requestAnimationFrame(backdropTick);
+  }
+}
+function backdropStart() {
+  voxelEnsureThree();
+  const iv = setInterval(() => {
+    if (typeof voxelThreeState !== "undefined" && voxelThreeState === "ready") {
+      clearInterval(iv);
+      const login = backdropMakeScene("loginVoxelBg");
+      backdropLoginState = login ? "ready" : "failed";
+      const note = document.getElementById("loginVoxelNote");
+      if (note) note.hidden = backdropLoginState !== "failed";
+      const menu = backdropMakeScene("menuVoxelBg");
+      if (menu) {
+        const syncMenu = () => {
+          const cv = document.getElementById("menuVoxelBg");
+          if (cv) cv.classList.toggle("on", typeof menuIsOpen === "function" && menuIsOpen());
+        };
+        setInterval(syncMenu, 600);
+      }
+      backdropKick();
+    } else if (typeof voxelThreeState !== "undefined" && voxelThreeState === "failed") {
+      clearInterval(iv);
+      backdropLoginState = "failed";
+      const note = document.getElementById("loginVoxelNote");
+      if (note) note.hidden = false;
+    }
+  }, 300);
+  setTimeout(() => clearInterval(iv), 20000);
+}
+function backdropState() {
+  return { login: backdropLoginState, scenes: Object.keys(backdropScenes) };
+}
+
+/* ----- The sci-fi realism treatment (helpers) -----
+   The generated forms are drawn angular, segmented, and
+   lit, with their colors derived from their records and
+   desaturated in the treatment layer only. These helpers
+   are the treatment's shared arithmetic; the drawing
+   doors themselves (the creature and sentient figures,
+   the ship bake's two LODs, the drydock, the voxel
+   figures) apply it where they draw. No record changes:
+   genomes, component lists, stats, and fingerprints of
+   record stand byte-identical under the new drawing. */
+function sfDesat(hex, amt) {
+  const n = parseInt(String(hex || "#888888").replace("#", ""), 16);
+  if (isNaN(n)) return hex;
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const l = Math.round(0.35 * r + 0.45 * g + 0.2 * b);
+  const mix = (c) => Math.max(0, Math.min(255, Math.round(c + (l - c) * amt)));
+  return "#" + ((1 << 24) + (mix(r) << 16) + (mix(g) << 8) + mix(b)).toString(16).slice(1);
+}
+function sfTone(hex) { return sfDesat(hex, 0.38); }
+function sfToneColor(color) {
+  if (typeof color !== "string") return color;
+  if (color.charAt(0) === "#") return sfTone(color);
+  const m = /^hsl\((\d+),\s*(\d+)%?,\s*(\d+)%?\)$/.exec(color.trim());
+  if (m) return "hsl(" + m[1] + "," + Math.round(parseInt(m[2], 10) * 0.62) + "%," + Math.round(parseInt(m[3], 10) * 0.94) + "%)";
+  const rgb = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(color.trim());
+  if (rgb) {
+    const hex = "#" + [rgb[1], rgb[2], rgb[3]].map(v => parseInt(v, 10).toString(16).padStart(2, "0")).join("");
+    return sfTone(hex);
+  }
+  return color;
+}
+function sfShade(hex, f) {
+  const n = parseInt(String(hex || "#888888").replace("#", ""), 16);
+  if (isNaN(n)) return hex;
+  const cl = (c) => Math.max(0, Math.min(255, Math.round(c * f)));
+  return "#" + ((1 << 24) + (cl((n >> 16) & 255) << 16) + (cl((n >> 8) & 255) << 8) + cl(n & 255)).toString(16).slice(1);
+}
+/* An angular, segmented silhouette path in place of the
+   cartoon ellipse: n plated segments around the body's
+   axes, each vertex pulled by a deterministic per-index
+   taper so the outline reads as chitin and plating. */
+function sfSegPath(g, x, y, rx, ry, segs, taperSeed) {
+  const n = Math.max(4, segs | 0);
+  g.beginPath();
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const taper = 1 - 0.16 * Math.abs(Math.sin(a * 0.5 + (taperSeed || 0)));
+    const px = x + Math.cos(a) * rx * taper, py = y + Math.sin(a) * ry * taper;
+    if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+  }
+  g.closePath();
+}
+
+/* ----- Registry: the build's visible new things ----- */
+visRegister("presence:focus-bands", "the Planetary View: one world centered with its circle bands radiating around it, the gravity well read from its mass of seeds, its moons standing in their orbit bands, its structures and patrols in the reach, its transits in the transit field, and a blockade drawn as a dashed red cut", ["planetary"]);
+visRegister("presence:phase-banner", "the phase banner over the Planetary glass: a small pill naming the phase the player stands in, Total System View, Planetary View, or Regional View, with the world's name in the deeper phases", ["planetary", "ui"]);
+visRegister("voxel:notice", "the voxel fallback notice: a plain card over the Regional view naming that the voxel view could not start and that the 2D view stands in, with the reason and a Try again button; it stands exactly while the skin cannot present", ["macro", "ui"]);
+visRegister("org:isolation-panel", "the isolated organism panel: the subject's name, kind, place, and spelled DNA standing over the stack views while the smart zoom holds it, with its Genome Editor and Ancestral Tree doors", ["cellular", "molecular", "ui"]);
+visRegister("org:ancestral-tree", "the ancestral tree: the isolated genome's ancestors, its recorded edits, and its descendants, indented by depth, every node named and stamped with its revolution", ["cellular", "molecular", "ui"]);
+visRegister("org:return-ring", "the returned organism's ring: a gold ring breathing around the creature or plant the smart zoom came home to, standing for a few seconds after the return to the region", ["macro"]);
+visRegister("backdrop:voxel-login", "the living voxel diorama behind the welcome card: a slow voxel landscape in the game's own palette and strata, dimmed and depth-softened behind the sign-in card, still under Reduced Motion", ["menu", "ui"]);
+visRegister("backdrop:voxel-menu", "the living voxel diorama behind the game menus: the welcome diorama's calmer sibling standing behind the menu panels in the same palette", ["menu", "ui"]);
+visRegister("style:scifi-forms", "the sci-fi realism treatment on the generated forms: angular segmented silhouettes, panel seams and segment bands read off the records, directional shading with rim light, desaturated record colors with saturation reserved for true accents, and small functional eyes and sensors", ["macro", "planetary", "ui"]);
+
+/* ----- Wiring: the section's own doors ----- */
+if (typeof document !== "undefined" && document.addEventListener) {
+  document.addEventListener("click", ev => {
+    try {
+      const t = ev.target;
+      if (!t || !t.closest) return;
+      if (t.closest("#voxelRetryBtn")) { voxelRetry(); return; }
+      const orgBtn = t.closest("[data-org-act]");
+      if (orgBtn) {
+        const a = orgBtn.getAttribute("data-org-act");
+        if (a === "editor") openOrgGenomeEditor();
+        else if (a === "tree") orgShowTree();
+        else if (a === "release") exitOrganismZoom(true);
+      }
+    } catch (e) {}
+  });
+  document.addEventListener("change", ev => {
+    try {
+      const t = ev.target;
+      if (t && t.id === "gsChatterSel") setChatterFreq(t.value);
+    } catch (e) {}
+  });
+  // The voxel module warms at boot when the skin stands
+  // chosen, so the Regional view and the backdrops are
+  // not paying the load on first sight; the backdrops
+  // start with the page.
+  try {
+    if (typeof voxelSkinSetting === "function" && voxelSkinSetting() === "voxel") voxelEnsureThree();
+    if (typeof syncChatterSetting === "function") syncChatterSetting();
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => backdropStart());
+    else backdropStart();
+  } catch (e) {}
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    WIDGET_LAW_IDS, widgetLawIsOpen, widgetLawSetOpen, widgetLawToggle, widgetLawOpenIds, guiPlayerToggle,
+    voxelNoticeState, syncVoxelNotice, voxelRetry,
+    orgZoomState, pickOrganismAt, enterOrganismZoom, exitOrganismZoom, orgWheelCrossing, orgPinchCrossing,
+    orgAncestralTree, orgShowTree, openOrgGenomeEditor, orgGenomeHash, renderOrgPanel,
+    backdropField, backdropState, backdropMakeScene,
+    sfDesat, sfTone, sfShade, sfSegPath, sfToneColor, renderChatterFeed,
+    planetFocusActive, enterPlanetFocus, exitPlanetFocus, planetBands, planetFocusObjects,
+    planetaryPhase, planetaryPhaseName, syncPhaseBanner,
+    setInfoBoxExpanded, tipBoxOpen, tipPendingCount, tipBellEngage,
+    chatterFreq, setChatterFreq, chatterTickSeconds, chatterSpeakChance, CHATTER_FREQ,
+    chatterDisplayedEntries, chatterHeldBackCount, chatterEntryInView,
+    chattrIsExpanded, setChattrExpanded
   });
 }
 
