@@ -2037,6 +2037,11 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // entries taken at the arena doors.
              openCivsCreated: 0, openCivsCopied: 0, openThirdSlot: 0,
              openBenefitLinks: 0, openEcoEdits: 0, openMinigames: 0,
+             // Open Universe corrected model (v81): seeding
+             // clusters witnessed, phase advances witnessed,
+             // seeded worlds colonized through colony
+             // management, and worlds destroyed (slots reopened).
+             open2Clusters: 0, open2PhaseAdvances: 0, open2Colonies: 0, open2Destroyed: 0,
              // Consolidation (v74): findings and keystones
              // catalogued across the instance, the peak of
              // keystones one banner held at once, monopolies
@@ -22392,7 +22397,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.79.0-tier1",
+    version: "1.80.0-open2",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23825,6 +23830,8 @@ function rawServerCounters() {
     openCivsCreated: life.openCivsCreated, openCivsCopied: life.openCivsCopied,
     openThirdSlot: life.openThirdSlot, openBenefitLinks: life.openBenefitLinks,
     openEcoEdits: life.openEcoEdits, openMinigames: life.openMinigames,
+    open2Clusters: life.open2Clusters, open2PhaseAdvances: life.open2PhaseAdvances,
+    open2Colonies: life.open2Colonies, open2Destroyed: life.open2Destroyed,
     // Consolidation (v74, additive; the server catalog
     // entries ride the Consolidation catalog delta).
     findingsCatalogued: life.findingsCatalogued, keystonesCatalogued: life.keystonesCatalogued,
@@ -46673,7 +46680,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.79.0-tier1",
+    version: "1.80.0-open2",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -46686,7 +46693,7 @@ function __hwguiProbe() {
 }
 
 /* =====================================================================
-   THE SOLAR VIEW (v61, 1.79.0-tier1): the top of the scale ladder.
+   THE SOLAR VIEW (v61, 1.80.0-open2): the top of the scale ladder.
 
    PART 1, THE STAR MAP. Solar is a view of adjacent star systems.
    Neighbor systems are records in a per-save systems store; the home
@@ -50970,7 +50977,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ================================================================
-   THE UNFOLDED ZOOM (v62, game 1.79.0-tier1). Hayden's
+   THE UNFOLDED ZOOM (v62, game 1.80.0-open2). Hayden's
    directive of 2026-12-05: zooming IN far enough on a body
    in Planetary or Solar opens its UNFOLDED view, a
    full-fidelity local scene of that body and its immediate
@@ -52048,7 +52055,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.memoryHTML = memoryHTML;
 }
 
-/* ================= DIPLOMATIC IMPORTANCE (v64, 1.79.0-tier1) =================
+/* ================= DIPLOMATIC IMPORTANCE (v64, 1.80.0-open2) =================
    Chaos & Order gave every people a nature. This build gives
    the nature a court: high-value assets, one registry for
    every banner and every gang, whose worth is read off the
@@ -53504,7 +53511,7 @@ visRegister("diplo:audit", "the quiet ledger line: a symptom total with no name 
 visRegister("diplo:dependency", "the lifeline good named in the registry on the card, and the re-strategizing recorded when one is cut", "civ card");
 
 
-/* ================= CRISIS & CONSEQUENCE (v65, 1.79.0-tier1) =================
+/* ================= CRISIS & CONSEQUENCE (v65, 1.80.0-open2) =================
    The endgame learns consequence. A pandemic is no longer
    weather a banner merely suffers: its holder answers it,
    with a seal, a cull, or a program of needles. Industry
@@ -57703,7 +57710,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.reproduce = reproduce;
 }
 
-/* ================= PLANETARY PRESENCE (v69, 1.79.0-tier1) =================
+/* ================= PLANETARY PRESENCE (v69, 1.80.0-open2) =================
    The orrery learns to be a place. Three systems, one build.
 
    THE PLANET STAGE is the missing middle of the zoom ladder:
@@ -58617,7 +58624,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.resetPresenceForTest = resetPresenceForTest;
 }
 
-/* ================= SPIRITUAL ASCENSION (v70, 1.79.0-tier1) =================
+/* ================= SPIRITUAL ASCENSION (v70, 1.80.0-open2) =================
    A species' perceived purpose defines its civilization.
    When a sentient species forms its first civilization,
    the civ gains a spirit: eight ratios leaned between
@@ -59940,7 +59947,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.spiritConsec
 if (typeof module !== "undefined" && module.exports) module.exports.consecrateHauntedWorld = consecrateHauntedWorld;
 if (typeof module !== "undefined" && module.exports) module.exports.spiritCivHTML = spiritCivHTML;
 
-/* ================= CONSCIOUS CHATTER (v71, 1.79.0-tier1) =================
+/* ================= CONSCIOUS CHATTER (v71, 1.80.0-open2) =================
    Hayden's design: the player can hear thoughts. A creature,
    a ship, or a held planet surfaces a speech bubble of one
    or two sentences, generated from the speaker's REAL live
@@ -60755,7 +60762,7 @@ if (typeof module !== "undefined" && module.exports) module.exports.buildChatter
 if (typeof module !== "undefined" && module.exports) module.exports.chatterWidgetEl = chatterWidgetEl;
 if (typeof module !== "undefined" && module.exports) module.exports.renderChatterWidget = renderChatterWidget;
 
-/* ================= LEGACY (v72, 1.79.0-tier1) =================
+/* ================= LEGACY (v72, 1.80.0-open2) =================
    What a universe leaves behind, and what it owes while
    it lives. Five systems and three riders:
 
@@ -62115,7 +62122,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 
-/* ================= OPEN UNIVERSE (v73, 1.79.0-tier1) =================
+/* ================= OPEN UNIVERSE (v73, 1.80.0-open2) =================
    The full multiplayer, as Hayden defined it (2026-12-07
    01:09 to 01:10 CT): the match modes are MINIGAMES, and
    the multiplayer itself is an MMO feature, the Open
@@ -62331,16 +62338,17 @@ function openStarterPlanets() {
   for (const s of openStarterSystems()) for (const p of s.planets) out.push({ planet: p, system: s });
   return out;
 }
-function openGalaxyOpen(gi) { return openGalaxyPhase(gi) <= ensureOpen().phase; }
+function openGalaxyOpen(gi) { return true; } // Corrected model (v81, Hayden 2026-12-07): every galaxy stands present in its universe from the first day; phases are generation quotas, not unlocks.
 function openUniverseStats() {
   const U = openUniverse();
   const S = ensureOpen();
   let openSystems = 0;
   for (const g of U.galaxies) if (g.phase <= S.phase) openSystems += g.systems.length;
-  return { galaxies: U.galaxies.length, systems: U.systemCount, planets: U.planetCount,
+  return { galaxies: U.galaxies.length, systems: U.systemCount,
+    planets: U.planetCount + (typeof open2FormedCount === "function" ? open2FormedCount() : 0),
     capSystems: OPEN_RULES.capSystems, capPlanets: OPEN_RULES.capPlanets,
     phase: S.phase, phases: OPEN_RULES.phaseGalaxies.length,
-    openGalaxies: OPEN_RULES.phaseGalaxies[S.phase - 1], openSystems,
+    openGalaxies: U.galaxies.length, openSystems,
     starterSystems: openStarterSystems().length, starterPlanets: openStarterPlanets().length };
 }
 
@@ -62594,7 +62602,7 @@ function openStandOnWorld(openPlanetId) {
   const p = document.getElementById("openPanel");
   if (p) p.classList.remove("open");
   if (typeof switchView === "function") switchView("planetary", true);
-  showToast(civ.name + " stands on " + found.planet.name + ". The shared world's rules bind here: the Creator works on your own worlds, and terrain answers after eco-lock.");
+  showToast(civ.name + " stands on " + found.planet.name + ". The shared world's rules bind here: there is no Creator in this universe; the colony management interface is the only hand.");
   return { ok: true, liveId, planet: found.planet };
 }
 
@@ -62604,6 +62612,11 @@ function openStandOnWorld(openPlanetId) {
    Outside the mode the gate does not exist. */
 function openCreatorGate(livePlanetId) {
   if (!openActive) return { ok: true };
+  // Corrected model (v81, Hayden 2026-12-07): there is NO
+  // Intelligent Creator in the Open Universe at all. Play
+  // runs through the colony management interface; the god
+  // tools are absent in this mode, not merely gated.
+  return { ok: false, reason: "There is no Intelligent Creator in the Open Universe: a player is a civilization here, not a god. Worlds are colonized, conquered, and terraformed through colony management, and new worlds come only from the universe's own seeding." };
   const S = ensureOpen();
   const civ = openActiveCiv();
   if (!civ) return { ok: false, reason: "No civilization of yours stands in the Open Universe yet: create one on the Open Universe screen before the Intelligent Creator can work here." };
@@ -62661,6 +62674,10 @@ function openOnTerraformComplete(planet) {
    player stands in. */
 function openTerrainGate(livePlanetId, regionIdx, countAct) {
   if (!openActive) return { ok: true };
+  // Corrected model (v81): terrain brushes do not exist in
+  // the Open Universe. A held world's ground is worked by
+  // terraforming projects through colony management.
+  return { ok: false, reason: "Terrain brushes do not exist in the Open Universe: a held world is terraformed by colony projects through colony management, never by a god hand." };
   const g = openCreatorGate(livePlanetId);
   if (!g.ok) return g;
   if (!openEcoLocked(g.planet.id))
@@ -62980,12 +62997,8 @@ function openPaletteStateForPlanet(openPlanetId) {
   const mine = !!(civ && occ === civ.id);
   const eco = openEcoLocked(openPlanetId);
   return { inMode: true, occupiedBy: occ, ecoLocked: eco,
-    creator: mine ? { ok: true } : { ok: false, reason: civ
-      ? "The Intelligent Creator works only on worlds " + civ.name + " occupies."
-      : "No civilization of yours stands in the Open Universe yet." },
-    terrain: mine && eco ? { ok: true } : { ok: false, reason: !mine
-      ? "Terrain answers only on worlds your civilization occupies."
-      : "Terrain answers only after eco-lock on this world." } };
+    creator: { ok: false, reason: "There is no Intelligent Creator in the Open Universe: play runs through colony management." },
+    terrain: { ok: false, reason: "Terrain brushes do not exist in the Open Universe: terraforming runs as colony projects." } };
 }
 
 /* ----- The Open Universe surface ----- */
@@ -63031,11 +63044,11 @@ function renderOpenPanel() {
   const stats = openUniverseStats();
   const h = [];
   if (openUi.msg) h.push("<div class='ms'>" + escHTML(openUi.msg) + "</div>");
-  h.push("<div class='ms'>Phase " + stats.phase + " of " + stats.phases + " stands open: " +
-    stats.openGalaxies + " of " + stats.galaxies + " galaxies, " + stats.openSystems + " systems. " +
-    "The whole universe will hold at most " + stats.capSystems + " systems and " + stats.capPlanets +
-    " planets. Season " + S.season + ". In Phase 1 no other player is in this universe yet but you: " +
-    "what needs other players rides a later phase, and says so.</div>");
+  h.push("<div class='ms'>Seven universes stand in the Open Universe, sixteen galaxies in each, " +
+    "all present from the first day. Each universe ages in phases: the universe seeds worlds until " +
+    "the phase's quota stands met, then advances. Season " + S.season + ". No other player is in " +
+    "these universes yet but you: live hosting by HaydenWorks is server work a later phase wires, " +
+    "and nothing here pretends otherwise.</div>");
   /* The galaxy browser */
   const gal = openGalaxyById(openUi.galaxyId) || openUniverse().galaxies[0];
   openUi.galaxyId = gal.id;
@@ -63043,7 +63056,7 @@ function renderOpenPanel() {
     openUniverse().galaxies.map(g => "<option value='" + g.id + "'" + (g.id === gal.id ? " selected" : "") + ">" +
       escHTML(g.name) + (g.phase <= S.phase ? "" : " (Phase " + g.phase + ")") + "</option>").join("") +
     "</select></label></div>");
-  if (gal.phase > S.phase) {
+  if (false) { // Corrected model (v81): no galaxy is locked; phases are generation quotas.
     h.push("<div class='ms'>" + escHTML(gal.name) + " opens in Phase " + gal.phase + ". Its systems stand in the record, locked, until then.</div>");
   } else {
     for (const sys of gal.systems) {
@@ -63119,7 +63132,7 @@ function renderOpenPanel() {
   h.push("<div class='cre-kind'>Minigames</div>");
   for (const m of OPEN_MINIGAMES) {
     h.push("<div class='disc-row'><div class='dr-head'><span class='dr-name'>" + escHTML(m.name) + "</span></div>" +
-      "<div class='disc-detail'><div class='ms'>" + escHTML(m.blurb) + " Played locally in Phase 1; live matchmaking rides a later phase.</div>" +
+      "<div class='disc-detail'><div class='ms'>" + escHTML(m.blurb) + " Played locally; live matchmaking rides a later phase.</div>" +
       "<div class='cre-controls'><button type='button' class='feat-btn' data-open-play='" + m.id + "'>Play " + escHTML(m.name) + "</button></div></div></div>");
   }
   if (S.minigames.length) {
@@ -63302,7 +63315,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   CONSOLIDATION (v74, 1.79.0-tier1): the record-keeping build.
+   CONSOLIDATION (v74, 1.80.0-open2): the record-keeping build.
    The Canon Timeline, the Findings and Phenomena registers,
    every remaining milestone wired to its real counter, the
    Naturalist's Journal, Photo Mode and Caption History,
@@ -64602,7 +64615,7 @@ if (typeof module !== "undefined" && module.exports) {
   });
 }
 
-/* ================= THE VOXEL SKIN (v75, 1.79.0-tier1) =================
+/* ================= THE VOXEL SKIN (v75, 1.80.0-open2) =================
    Hayden's ruling (2026-12-06 16:45 to 16:52 CT, scope
    extended 22:14 CT): the voxel treatment ships as a SKIN,
    a renderer over the existing simulation, never a
@@ -65888,7 +65901,7 @@ if (typeof module !== "undefined") {
 }
 
 
-/* ================= THE VISUAL FEEL PASS (v77, 1.79.0-tier1) =================
+/* ================= THE VISUAL FEEL PASS (v77, 1.80.0-open2) =================
    The last feature build before the Playthrough, and a
    PRESENTATION pass end to end: it changes how the game
    looks and moves, never what it simulates. Every system
@@ -67389,7 +67402,7 @@ if (typeof module !== "undefined") {
   });
 }
 
-/* ================= THE DEVICE-TIER PLANET BUDGET AND SAVE-DEVICE DISCLOSURE (v80, 1.79.0-tier1) =================
+/* ================= THE DEVICE-TIER PLANET BUDGET AND SAVE-DEVICE DISCLOSURE (v80, 1.80.0-open2) =================
    Hayden's rulings of 2026-12-07, closing the
    Playthrough's defect D7. The old universal PLANET_MAX
    of six was a multiplayer concept misplaced in the
@@ -67743,6 +67756,532 @@ if (typeof module !== "undefined") {
     tierWarnChoose, tierPendingOf, tierResumePending,
     tierSafetySetting, tierSetSafety, tierSafetyActive, tierApplySafety, syncTierSafetyUI,
     tierStoreOf: ensureTier, resetTierForTest
+  });
+}
+
+/* ================= OPEN UNIVERSE, THE CORRECTED MODEL (v81, 1.80.0-open2) =================
+   Hayden's rulings of 2026-12-07, superseding the Phase 1
+   shape above. Phase 1 modeled phases as galaxy unlocks
+   inside ONE universe. The corrected model: SEVEN
+   universes, sixteen galaxies in each, all present from
+   the first day. A universe ages in PHASES, and a phase
+   is a GENERATION QUOTA: the universe periodically
+   shoots clusters of planet seeds from its center to
+   random galaxies, the seeds form planets and moons
+   through the game's own formation machinery, and when
+   the phase's planet and moon quotas stand met the
+   universe advances. The final phase carries a
+   per-galaxy cap on planets and moons PRESENT. Players
+   never create worlds here: there is no Intelligent
+   Creator in this mode (the gates above now refuse
+   outright, in this mode only), and everything a
+   player's civilization does runs through COLONY
+   MANAGEMENT: colonize a seeded world, conquer a held
+   one through the shipped war machinery, terraform a
+   held world through colony projects, trade, research.
+   Destruction is earned: a civilization holding the
+   Planetary Laser badge may fire it, as a colony
+   project with a cost and a charge time, and the world
+   busts into cosmic dust and particles, reopening its
+   slot for that phase: the dust is the seed stock, and
+   a later cluster in that galaxy forms from it first.
+
+   STATE: the Phase 1 record migrates. The store's live
+   fields ARE the active universe's context; per-universe
+   snapshots stand in ou2meta.contexts, and Universe One
+   inherits the Phase 1 record whole (roster, copies,
+   links, occupancy) with its provenance intact. The
+   roster cap of three is PER UNIVERSE: the Phase 1
+   record shape carries one roster per context, so each
+   universe holds its own three seats. That is the
+   choice the record shape makes, stated plainly.
+
+   THE NETWORKING BOUNDARY, as the manual states it:
+   these universes are hosted live by HaydenWorks in
+   the full design; that hosting is server infrastructure
+   a later phase wires. In this build the universes are
+   true on this device: the seeding cadence is a local
+   step standing in for the hosted server's clock, and
+   no other player is present. Nothing pretends
+   otherwise. */
+const OPEN2_UNIVERSES = [
+  { id: "ou-u1", name: "Prime Expanse" }, { id: "ou-u2", name: "Second Dawn" },
+  { id: "ou-u3", name: "Third Veil" }, { id: "ou-u4", name: "Fourth Tide" },
+  { id: "ou-u5", name: "Fifth Crown" }, { id: "ou-u6", name: "Sixth Deep" },
+  { id: "ou-u7", name: "Seventh Silence" }
+];
+const OPEN2_PHASES = [
+  { planets: 18, moons: 9 }, { planets: 24, moons: 12 }, { planets: 30, moons: 15 },
+  { planets: 36, moons: 18 }, { planets: 42, moons: 21 }, { planets: 48, moons: 24 },
+  { planets: 54, moons: 27 }
+];
+const OPEN2_FINAL_CAP = { planets: 40, moons: 24 };
+const OPEN2_TERRAFORM = { cost: 24, steps: 3 };
+const OPEN2_LASER = { cost: 40, charge: 2, badge: "not-a-moon", badgeName: "That's Not a Moon (the Planetary Laser badge)" };
+const OPEN2_CTX_FIELDS = ["phase", "season", "seasonTick", "seq", "civs", "activeCivId",
+  "occupancy", "eco", "ecoArm", "liveMap", "links", "imports", "showcase", "minigames"];
+function open2FreshState() {
+  return { ledger: [], formed: [], dust: [], projects: [], destroyedDerived: [],
+    overrides: {}, slotCredits: 0, formedSeq: 0, dustSeq: 0 };
+}
+function open2Snapshot(S) {
+  const ctx = {};
+  for (const k of OPEN2_CTX_FIELDS) ctx[k] = JSON.parse(JSON.stringify(S[k] === undefined ? null : S[k]));
+  ctx.ou2 = JSON.parse(JSON.stringify(S.ou2 || open2FreshState()));
+  return ctx;
+}
+function open2ApplyCtx(S, ctx) {
+  for (const k of OPEN2_CTX_FIELDS) if (ctx[k] !== null && ctx[k] !== undefined) S[k] = JSON.parse(JSON.stringify(ctx[k]));
+  S.ou2 = JSON.parse(JSON.stringify(ctx.ou2 || open2FreshState()));
+}
+/* Migration and context keeping. The first call on any
+   store (a Phase 1 record included) builds the universe
+   table: Universe One takes the standing record whole. */
+function open2Ensure() {
+  const S = ensureOpen();
+  if (S.ou2meta && S.ou2) return S;
+  if (!S.ou2) S.ou2 = open2FreshState();
+  const meta = { activeUniverseId: "ou-u1", contexts: {} };
+  meta.contexts["ou-u1"] = open2Snapshot(S);
+  S.ou2meta = meta;
+  persistOpen();
+  return S;
+}
+function open2ActiveUniverseId() { open2Ensure(); return ensureOpen().ou2meta.activeUniverseId; }
+function open2UniverseDef(id) { return OPEN2_UNIVERSES.find(u => u.id === id) || OPEN2_UNIVERSES[0]; }
+function open2State() { open2Ensure(); return ensureOpen().ou2; }
+function open2FormedCount() {
+  const S = openStore;
+  return S && S.ou2 ? S.ou2.formed.length : 0;
+}
+function open2SetUniverse(id) {
+  const S = open2Ensure();
+  if (!OPEN2_UNIVERSES.some(u => u.id === id)) return { ok: false, reason: "No such universe stands in the Open Universe." };
+  const meta = S.ou2meta;
+  if (meta.activeUniverseId === id) return { ok: true, universe: open2UniverseDef(id), already: true };
+  meta.contexts[meta.activeUniverseId] = open2Snapshot(S);
+  meta.activeUniverseId = id;
+  if (!meta.contexts[id]) {
+    const fresh = freshOpenStore();
+    for (const k of OPEN2_CTX_FIELDS) S[k] = fresh[k];
+    S.entered = true;
+    S.ou2 = open2FreshState();
+    meta.contexts[id] = open2Snapshot(S);
+  } else open2ApplyCtx(S, meta.contexts[id]);
+  persistOpen();
+  if (typeof renderOpenPanel === "function") renderOpenPanel();
+  return { ok: true, universe: open2UniverseDef(id) };
+}
+/* Phase state, derived from the ledger, never hand-set. */
+function open2PhaseCounts(phase) {
+  const st = open2State();
+  let planets = 0, moons = 0;
+  for (const e of st.ledger) if (e.kind === "cluster" && e.phase === phase) { planets += e.planets || 0; moons += e.moons || 0; }
+  return { planets, moons };
+}
+function open2Phase() {
+  for (let p = 1; p <= OPEN2_PHASES.length; p++) {
+    const c = open2PhaseCounts(p), q = OPEN2_PHASES[p - 1];
+    if (c.planets < q.planets || c.moons < q.moons) return p;
+  }
+  return OPEN2_PHASES.length + 1;
+}
+function open2PhaseQuota(phase) { return OPEN2_PHASES[phase - 1] || null; }
+/* Present counts, per galaxy: the derived geography's
+   worlds (minus destroyed ones) plus formed worlds. */
+function open2GalaxyOf(worldId) {
+  const st = open2State();
+  const f = st.formed.find(w => w.id === worldId);
+  if (f) return f.galaxyId;
+  const found = openPlanetById(worldId);
+  return found ? found.galaxy.id : null;
+}
+function open2PresentPlanets(galaxyId) {
+  const st = open2State();
+  let n = 0;
+  const g = openGalaxyById(galaxyId);
+  if (g) for (const s of g.systems) for (const p of s.planets) if (!st.destroyedDerived.includes(p.id)) n++;
+  for (const w of st.formed) if (w.galaxyId === galaxyId) n++;
+  return n;
+}
+function open2PresentMoons(galaxyId) {
+  const st = open2State();
+  let n = 0;
+  for (const w of st.formed) if (w.galaxyId === galaxyId) n += (w.moons || []).length;
+  return n;
+}
+function open2WorldExists(worldId) {
+  const st = open2State();
+  if (st.formed.some(w => w.id === worldId)) return true;
+  if (st.destroyedDerived.includes(worldId)) return false;
+  return !!openPlanetById(worldId);
+}
+function open2WorldState(worldId) {
+  const st = open2State();
+  const f = st.formed.find(w => w.id === worldId);
+  if (f) return f;
+  const found = openPlanetById(worldId);
+  if (!found) return null;
+  return Object.assign({}, found.planet, st.overrides[worldId] || {});
+}
+/* Formation through the shipped machinery: the same
+   record maker the seed-cluster formation door uses,
+   with its deep-past stamp. */
+function open2FormWorld(galaxy, system, rng, fromDust) {
+  const st = open2State();
+  const id = "ou2-w" + (++st.formedSeq);
+  const name = system.name + " " + ["f", "g", "h", "i", "j", "k"][st.formed.length % 6] + "-" + st.formedSeq;
+  const rec = makePlanetRecord(id, name, OPEN_PLANET_HUES[Math.floor(rng() * OPEN_PLANET_HUES.length)]);
+  if (typeof ensurePrecursorRuin === "function") ensurePrecursorRuin(rec);
+  rec.water = Math.round(rng() * 100) / 100; rec.ice = Math.round(rng() * 60) / 100;
+  rec.atmosphere = Math.round(rng() * 100) / 100; rec.heat = Math.round(rng() * 100) / 100;
+  const world = { id, name, galaxyId: galaxy.id, systemId: system.id, hue: rec.hue,
+    water: rec.water, ice: rec.ice, atmosphere: rec.atmosphere, heat: rec.heat,
+    seedCount: rec.seedCount, moons: [], fromDust: !!fromDust, phase: open2Phase() };
+  st.formed.push(world);
+  return world;
+}
+function open2FormMoon(world, rng) {
+  const rec = makePlanetRecord(world.id + "-m" + (world.moons.length + 1),
+    world.name + " Moon" + (world.moons.length > 0 ? " " + (world.moons.length + 1) : ""), world.hue);
+  if (typeof ensurePrecursorRuin === "function") ensurePrecursorRuin(rec);
+  const moon = { id: rec.id, name: rec.name, water: rec.water, ice: rec.ice,
+    atmosphere: rec.atmosphere, heat: rec.heat };
+  world.moons.push(moon);
+  return moon;
+}
+/* The seeding door: one cluster, shot from the center
+   of the universe to a galaxy, forming what the phase's
+   remaining quota allows. Dust galaxies are served
+   first: destruction's stock is spent before fresh seed. */
+function open2SeedCluster(opts) {
+  opts = opts || {};
+  const S = open2Ensure();
+  const st = S.ou2;
+  const phase = open2Phase();
+  if (phase > OPEN2_PHASES.length)
+    return { ok: false, reason: "This universe stands complete: every phase's generation quota is met, and no more worlds will form in it." };
+  const rng = drakeSeededRng("open2-seed:" + S.ou2meta.activeUniverseId + ":" + st.ledger.length + ":" + (opts.salt || ""));
+  let galaxy = null, fromDust = false;
+  if (opts.galaxyId) galaxy = openGalaxyById(opts.galaxyId);
+  if (!galaxy && st.dust.length) { galaxy = openGalaxyById(st.dust[0].galaxyId); fromDust = !!galaxy; }
+  if (!galaxy) galaxy = openUniverse().galaxies[Math.floor(rng() * OPEN_RULES.galaxies)];
+  // The per-galaxy cap on worlds present (named for the
+  // final phase, where it binds hardest; seeding honors
+  // it in every phase, because a galaxy's present count
+  // cannot lawfully pass it at any age): a capped galaxy
+  // is skipped, the skip recorded, and the cluster walks on.
+  {
+    let tries = 0;
+    while (galaxy && open2PresentPlanets(galaxy.id) >= OPEN2_FINAL_CAP.planets && tries < OPEN_RULES.galaxies) {
+      st.ledger.push({ kind: "skip", phase, galaxyId: galaxy.id, season: S.season,
+        reason: "The galaxy stands at the cap of " + OPEN2_FINAL_CAP.planets + " planets present." });
+      galaxy = openUniverse().galaxies[Math.floor(rng() * OPEN_RULES.galaxies)];
+      fromDust = false; tries++;
+    }
+    if (galaxy && open2PresentPlanets(galaxy.id) >= OPEN2_FINAL_CAP.planets)
+      return { ok: false, reason: "Every galaxy stands at the cap of worlds present: the cluster has nowhere lawful to fall." };
+  }
+  const counts = open2PhaseCounts(phase), quota = OPEN2_PHASES[phase - 1];
+  const remP = Math.max(0, quota.planets - counts.planets), remM = Math.max(0, quota.moons - counts.moons);
+  let nP = Math.min(2 + Math.floor(rng() * 2), remP);
+  let nM = Math.min(1 + Math.floor(rng() * 2), remM);
+  nP = Math.min(nP, Math.max(0, OPEN2_FINAL_CAP.planets - open2PresentPlanets(galaxy.id)));
+  nM = Math.min(nM, Math.max(0, OPEN2_FINAL_CAP.moons - open2PresentMoons(galaxy.id)));
+  if (nP <= 0 && nM <= 0)
+    return { ok: false, reason: "The phase's quota stands met on both counts: the universe is advancing, and this cluster waits for the new phase." };
+  const formedIds = [];
+  let firstWorld = null;
+  for (let i = 0; i < nP; i++) {
+    const system = galaxy.systems[Math.floor(rng() * galaxy.systems.length)];
+    const w = open2FormWorld(galaxy, system, rng, fromDust);
+    formedIds.push(w.id); if (!firstWorld) firstWorld = w;
+  }
+  if (nM > 0) {
+    const host = firstWorld || st.formed.filter(w => w.galaxyId === galaxy.id).slice(-1)[0];
+    if (host) for (let i = 0; i < nM; i++) open2FormMoon(host, rng);
+    else nM = 0;
+  }
+  if (fromDust) {
+    const di = st.dust.findIndex(d => d.galaxyId === galaxy.id);
+    if (di >= 0) st.dust.splice(di, 1);
+  }
+  const entry = { kind: "cluster", phase, galaxyId: galaxy.id, galaxyName: galaxy.name,
+    planets: nP, moons: nM, worldIds: formedIds, fromDust, season: S.season };
+  st.ledger.push(entry);
+  life.open2Clusters++;
+  const phaseAfter = open2Phase();
+  if (phaseAfter > phase) {
+    life.open2PhaseAdvances++;
+    st.ledger.push({ kind: "advance", fromPhase: phase, toPhase: Math.min(phaseAfter, OPEN2_PHASES.length), season: S.season });
+  }
+  persistOpen();
+  soundEvent("event:planet-founding");
+  if (typeof syncProgress === "function") syncProgress();
+  if (typeof renderOpenPanel === "function") renderOpenPanel();
+  return { ok: true, entry, phaseBefore: phase, phaseAfter };
+}
+/* Colony management: colonize, conquer, terraform. */
+function open2Colonize(worldId) {
+  const S = open2Ensure();
+  const civ = openActiveCiv();
+  if (!civ) return { ok: false, reason: "No civilization of yours stands in this universe yet: create one before it can colonize." };
+  if (!open2WorldExists(worldId)) return { ok: false, reason: "No such world stands in this universe." };
+  if (S.occupancy[worldId])
+    return { ok: false, reason: "That world is already held: a held world is taken by conquest, not by a colony ship." };
+  S.occupancy[worldId] = civ.id;
+  life.open2Colonies++;
+  persistOpen();
+  soundEvent("open:civ");
+  if (typeof syncProgress === "function") syncProgress();
+  if (typeof renderOpenPanel === "function") renderOpenPanel();
+  return { ok: true, civ, worldId };
+}
+function open2Conquer(worldId) {
+  const S = open2Ensure();
+  const civ = openActiveCiv();
+  if (!civ) return { ok: false, reason: "No civilization of yours stands in this universe yet." };
+  const holder = S.occupancy[worldId];
+  if (!holder) return { ok: false, reason: "That world stands unheld: colonize it; there is no banner to conquer." };
+  if (holder === civ.id) return { ok: false, reason: "That world already flies " + civ.name + "'s banner." };
+  const clash = openPlayCosmicClash();
+  if (!clash.ok) return clash;
+  if (clash.won) {
+    S.occupancy[worldId] = civ.id;
+    S.ou2.ledger.push({ kind: "conquest", phase: open2Phase(), galaxyId: open2GalaxyOf(worldId),
+      worldId, from: holder, to: civ.id, season: S.season });
+    persistOpen();
+  }
+  if (typeof renderOpenPanel === "function") renderOpenPanel();
+  return { ok: true, won: clash.won, worldId };
+}
+function open2StartTerraform(worldId, targets) {
+  const S = open2Ensure();
+  const st = S.ou2;
+  const civ = openActiveCiv();
+  if (!civ) return { ok: false, reason: "No civilization of yours stands in this universe yet." };
+  if (!open2WorldExists(worldId)) return { ok: false, reason: "No such world stands in this universe." };
+  if (S.occupancy[worldId] !== civ.id)
+    return { ok: false, reason: "Colony projects run only on worlds your civilization holds: that one is not " + civ.name + "'s." };
+  if (st.projects.some(p => p.kind === "terraform" && p.worldId === worldId))
+    return { ok: false, reason: "A terraforming project already runs on that world." };
+  if ((civ.treasury || 0) < OPEN2_TERRAFORM.cost)
+    return { ok: false, reason: "A terraforming project costs " + OPEN2_TERRAFORM.cost + " from the treasury, and " + civ.name + " holds " + Math.round(civ.treasury || 0) + "." };
+  civ.treasury = Math.round(((civ.treasury || 0) - OPEN2_TERRAFORM.cost) * 100) / 100;
+  const t = targets || (typeof TERRAFORM_RULES !== "undefined" && TERRAFORM_RULES.garden) || { atmosphere: 0.6, water: 0.6, heat: 0.45 };
+  const project = { kind: "terraform", worldId, civId: civ.id, stepsLeft: OPEN2_TERRAFORM.steps,
+    targets: { atmosphere: clamp01(t.atmosphere != null ? t.atmosphere : 0.6),
+      water: clamp01(t.water != null ? t.water : 0.6), heat: clamp01(t.heat != null ? t.heat : 0.45) } };
+  st.projects.push(project);
+  persistOpen();
+  if (typeof renderOpenPanel === "function") renderOpenPanel();
+  return { ok: true, project };
+}
+/* The Planetary Laser: badge-gated, a colony project
+   with a cost and a charge time. Destruction busts the
+   world into cosmic dust and reopens its slot. */
+function open2LaserEligible(civ) {
+  return !!(civ && (hasBadge(civ, OPEN2_LASER.badge) || (civ.laserTier || 1) >= 2));
+}
+function open2StartLaser(worldId) {
+  const S = open2Ensure();
+  const st = S.ou2;
+  const civ = openActiveCiv();
+  if (!civ) return { ok: false, reason: "No civilization of yours stands in this universe yet." };
+  if (!open2LaserEligible(civ))
+    return { ok: false, reason: civ.name + " holds no planetary laser: firing requires the " + OPEN2_LASER.badgeName + ", earned through the Weapons of War machinery. Without the badge, the colony office will not even open the firing ledger." };
+  if (!open2WorldExists(worldId)) return { ok: false, reason: "No such world stands in this universe." };
+  if (st.projects.some(p => p.kind === "laser" && p.worldId === worldId))
+    return { ok: false, reason: "A laser project already charges against that world." };
+  if ((civ.treasury || 0) < OPEN2_LASER.cost)
+    return { ok: false, reason: "A laser firing costs " + OPEN2_LASER.cost + " from the treasury, and " + civ.name + " holds " + Math.round(civ.treasury || 0) + "." };
+  civ.treasury = Math.round(((civ.treasury || 0) - OPEN2_LASER.cost) * 100) / 100;
+  const project = { kind: "laser", worldId, civId: civ.id, stepsLeft: OPEN2_LASER.charge };
+  st.projects.push(project);
+  persistOpen();
+  if (typeof renderOpenPanel === "function") renderOpenPanel();
+  return { ok: true, project };
+}
+function open2DestroyWorld(worldId, civId) {
+  const S = open2Ensure();
+  const st = S.ou2;
+  const state = open2WorldState(worldId);
+  if (!state) return { ok: false, reason: "No such world stands in this universe." };
+  const galaxyId = open2GalaxyOf(worldId);
+  const formed = st.formed.find(w => w.id === worldId);
+  const nMoons = formed ? (formed.moons || []).length : 0;
+  const dust = { id: "ou2-dust" + (++st.dustSeq), galaxyId, systemId: formed ? formed.systemId : (openPlanetById(worldId) || {}).systemId || null,
+    name: state.name + " dust", fromWorld: worldId, moons: nMoons, season: S.season };
+  st.dust.push(dust);
+  if (formed) st.formed.splice(st.formed.indexOf(formed), 1);
+  else st.destroyedDerived.push(worldId);
+  if (S.occupancy[worldId] === civId || S.occupancy[worldId]) delete S.occupancy[worldId];
+  const credit = 1 + nMoons;
+  st.slotCredits += credit;
+  st.ledger.push({ kind: "destruction", phase: open2Phase(), galaxyId, worldId,
+    moons: nMoons, slotCredit: credit, dustId: dust.id, season: S.season });
+  life.open2Destroyed++;
+  persistOpen();
+  soundEvent("event:planet-founding");
+  if (typeof syncProgress === "function") syncProgress();
+  return { ok: true, dust, slotCredit: credit, moons: nMoons };
+}
+/* Projects step on the season cadence (the wrapped
+   step below) and on the suite's direct door. */
+function open2StepProjects() {
+  const S = open2Ensure();
+  const st = S.ou2;
+  if (!st.projects.length) return { stepped: 0 };
+  const done = [];
+  for (const p of st.projects) {
+    p.stepsLeft--;
+    if (p.stepsLeft <= 0) done.push(p);
+  }
+  for (const p of done) {
+    st.projects.splice(st.projects.indexOf(p), 1);
+    if (p.kind === "terraform") {
+      const f = st.formed.find(w => w.id === p.worldId);
+      if (f) Object.assign(f, p.targets);
+      else st.overrides[p.worldId] = Object.assign({}, st.overrides[p.worldId] || {}, p.targets);
+      st.ledger.push({ kind: "terraform", phase: open2Phase(), galaxyId: open2GalaxyOf(p.worldId), worldId: p.worldId, season: S.season });
+    } else if (p.kind === "laser") open2DestroyWorld(p.worldId, p.civId);
+  }
+  persistOpen();
+  if (typeof renderOpenPanel === "function") renderOpenPanel();
+  return { stepped: done.length };
+}
+const open2BaseStep = stepOpenUniverse;
+stepOpenUniverse = function (civ) { const r = open2BaseStep(civ); open2StepProjects(); return r; };
+/* The turf war ledger: per banner, worlds held, and
+   the trade and technology shares of the universe's
+   standing totals, ranked. It reads only the records:
+   occupancy, treasuries, and the tech scores the
+   records carry. */
+function open2ControlBoard(galaxyId) {
+  const S = open2Ensure();
+  const rows = new Map();
+  for (const civ of S.civs) rows.set(civ.id, { civId: civ.id, name: civ.name, worlds: 0,
+    treasury: civ.treasury || 0, tech: (civ.storySnapshot && civ.storySnapshot.techScore) || civ.techScore || 0 });
+  for (const wid of Object.keys(S.occupancy)) {
+    if (galaxyId && open2GalaxyOf(wid) !== galaxyId) continue;
+    const r = rows.get(S.occupancy[wid]);
+    if (r) r.worlds++;
+  }
+  const all = Array.from(rows.values());
+  const tT = all.reduce((a, r) => a + r.treasury, 0), tK = all.reduce((a, r) => a + r.tech, 0);
+  for (const r of all) {
+    r.tradeShare = tT > 0 ? Math.round((r.treasury / tT) * 1000) / 10 : 0;
+    r.techShare = tK > 0 ? Math.round((r.tech / tK) * 1000) / 10 : 0;
+  }
+  all.sort((a, b) => (b.worlds - a.worlds) || (b.tradeShare - a.tradeShare) || (b.techShare - a.techShare));
+  return { galaxyId: galaxyId || null, rows: all };
+}
+/* The corrected-model surface, under the Phase 1 panel. */
+let open2Ui = { msg: "" };
+function renderOpen2Panel() {
+  const elx = document.getElementById("open2List");
+  if (!elx) return;
+  const S = open2Ensure();
+  const st = S.ou2;
+  const uid = S.ou2meta.activeUniverseId;
+  const phase = open2Phase();
+  const h = [];
+  h.push("<div class='cre-kind'>The corrected universe: " + escHTML(open2UniverseDef(uid).name) + "</div>");
+  if (open2Ui.msg) h.push("<div class='ms'>" + escHTML(open2Ui.msg) + "</div>");
+  h.push("<div class='disc-filters'><label>Universe <select id='open2UniverseSel'>" +
+    OPEN2_UNIVERSES.map(u => "<option value='" + u.id + "'" + (u.id === uid ? " selected" : "") + ">" +
+      escHTML(u.name) + "</option>").join("") + "</select></label></div>");
+  if (phase <= OPEN2_PHASES.length) {
+    const c = open2PhaseCounts(phase), q = OPEN2_PHASES[phase - 1];
+    h.push("<div class='ms'>Phase " + phase + " of " + OPEN2_PHASES.length + ": " + c.planets + " of " +
+      q.planets + " planets and " + c.moons + " of " + q.moons + " moons formed this phase. " +
+      "Seeding continues until both quotas stand met. Freed slots standing: " + st.slotCredits + ".</div>");
+  } else h.push("<div class='ms'>This universe stands complete: every phase's quota is met.</div>");
+  h.push("<div class='cre-controls'><button type='button' class='feat-btn' id='open2SeedBtn'>Call a seeding cluster</button></div>");
+  if (st.dust.length)
+    h.push("<div class='ms'>Cosmic dust stands in: " + st.dust.map(d => escHTML(d.name) + " (" +
+      escHTML((openGalaxyById(d.galaxyId) || {}).name || "") + ")").join("; ") + ". The next cluster in such a galaxy forms from the dust first.</div>");
+  if (st.formed.length) {
+    h.push("<div class='cre-kind'>Seeded worlds in this universe</div>");
+    const civ = openActiveCiv();
+    for (const w of st.formed) {
+      const holder = S.occupancy[w.id] ? openCivById(S.occupancy[w.id]) : null;
+      h.push("<div class='disc-row'><div class='dr-head'><span class='dr-name'>" + escHTML(w.name) + "</span>" +
+        "<span class='dr-state'>" + escHTML((openGalaxyById(w.galaxyId) || {}).name || "") + " - " +
+        (holder ? "held by " + escHTML(holder.name) : "unheld") + (w.moons.length ? " - " + w.moons.length + " moon(s)" : "") +
+        "</span></div><div class='disc-detail'><div class='ms'>Water " + Math.round(w.water * 100) +
+        ", atmosphere " + Math.round(w.atmosphere * 100) + ", heat " + Math.round(w.heat * 100) + ".</div>" +
+        "<div class='cre-controls'>" +
+        (!holder ? "<button type='button' class='feat-btn' data-open2-colonize='" + w.id + "'>Colonize</button>" : "") +
+        (holder && civ && holder.id !== civ.id ? "<button type='button' class='feat-btn' data-open2-conquer='" + w.id + "'>Conquer</button>" : "") +
+        (holder && civ && holder.id === civ.id ? "<button type='button' class='feat-btn' data-open2-terraform='" + w.id + "'>Terraform (colony project)</button>" : "") +
+        (civ ? "<button type='button' class='feat-btn' data-open2-laser='" + w.id + "'>Planetary laser</button>" : "") +
+        "</div></div></div>");
+    }
+  }
+  if (st.projects.length)
+    h.push("<div class='ms'>Colony projects running: " + st.projects.map(p =>
+      escHTML(p.kind) + " on " + escHTML((open2WorldState(p.worldId) || {}).name || p.worldId) +
+      " (" + p.stepsLeft + " step(s) left)").join("; ") + ".</div>");
+  const board = open2ControlBoard(null);
+  if (board.rows.length) {
+    h.push("<div class='cre-kind'>The turf war ledger</div>");
+    for (const r of board.rows)
+      h.push("<div class='ms'>" + escHTML(r.name) + ": " + r.worlds + " world(s), trade share " +
+        r.tradeShare + ", technology share " + r.techShare + ".</div>");
+  }
+  const recent = st.ledger.slice(-5).reverse();
+  if (recent.length)
+    h.push("<div class='ms'>Seeding ledger, latest: " + recent.map(e =>
+      escHTML(e.kind) + (e.galaxyName ? " in " + escHTML(e.galaxyName) : "") +
+      (e.planets ? " (" + e.planets + " planets, " + (e.moons || 0) + " moons)" : "")).join("; ") + ".</div>");
+  elx.innerHTML = h.join("");
+}
+const open2BaseRender = renderOpenPanel;
+renderOpenPanel = function () { open2BaseRender(); renderOpen2Panel(); };
+(function wireOpen2Panel() {
+  const list = document.getElementById("open2List");
+  if (!list) return;
+  list.addEventListener("change", e => {
+    if (e.target && e.target.id === "open2UniverseSel") {
+      const r = open2SetUniverse(e.target.value);
+      open2Ui.msg = r.ok ? "You stand in " + r.universe.name + "." : r.reason;
+      renderOpenPanel();
+    }
+  });
+  list.addEventListener("click", e => {
+    const t = e.target;
+    if (!t) return;
+    const fail = r => { if (r && !r.ok && r.reason) { open2Ui.msg = r.reason; renderOpenPanel(); showToast(r.reason); } };
+    if (t.id === "open2SeedBtn") { const r = open2SeedCluster({}); if (r.ok) open2Ui.msg = "A cluster fell in " + r.entry.galaxyName + ": " + r.entry.planets + " planets, " + r.entry.moons + " moons."; fail(r); renderOpenPanel(); return; }
+    if (!t.dataset) return;
+    if (t.dataset.open2Colonize) { const r = open2Colonize(t.dataset.open2Colonize); fail(r); renderOpenPanel(); return; }
+    if (t.dataset.open2Conquer) { const r = open2Conquer(t.dataset.open2Conquer); if (r.ok) open2Ui.msg = r.won ? "The world is taken." : "The conquest failed: the banner stands."; fail(r); renderOpenPanel(); return; }
+    if (t.dataset.open2Terraform) { const r = open2StartTerraform(t.dataset.open2Terraform); fail(r); renderOpenPanel(); return; }
+    if (t.dataset.open2Laser) { const r = open2StartLaser(t.dataset.open2Laser); fail(r); renderOpenPanel(); return; }
+  });
+})();
+
+visRegister("open2:seed-cluster", { label: "Seeding cluster", draw(g, x, y, t, s) {
+  const a = 0.5 + 0.5 * Math.sin(t / 600);
+  g.fillStyle = "rgba(190,225,255," + (0.4 + 0.5 * a).toFixed(3) + ")";
+  for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(x + (i - 2) * s * 0.35, y + Math.sin(i * 2.1) * s * 0.3, 1.6 + a, 0, Math.PI * 2); g.fill(); }
+} });
+visRegister("open2:dust", { label: "Cosmic dust field", draw(g, x, y, t, s) {
+  const a = 0.5 + 0.5 * Math.sin(t / 900);
+  g.fillStyle = "rgba(200,180,150," + (0.25 + 0.3 * a).toFixed(3) + ")";
+  for (let i = 0; i < 7; i++) { g.beginPath(); g.arc(x + Math.cos(i * 1.7) * s * 0.5, y + Math.sin(i * 2.3) * s * 0.4, 1.2 + a, 0, Math.PI * 2); g.fill(); }
+} });
+
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    OPEN2_UNIVERSES, OPEN2_PHASES, OPEN2_FINAL_CAP, OPEN2_TERRAFORM, OPEN2_LASER,
+    open2Ensure, open2SetUniverse, open2ActiveUniverseId, open2UniverseDef, open2State,
+    open2Phase, open2PhaseCounts, open2PhaseQuota, open2FormedCount,
+    open2PresentPlanets, open2PresentMoons, open2WorldExists, open2WorldState, open2GalaxyOf,
+    open2SeedCluster, open2Colonize, open2Conquer, open2StartTerraform, open2StartLaser,
+    open2LaserEligible, open2DestroyWorld, open2StepProjects, open2ControlBoard,
+    renderOpen2Panel, stepOpenUniverse
   });
 }
 

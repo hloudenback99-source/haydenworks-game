@@ -1116,6 +1116,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <button class="x" data-close="openPanel">Close</button>
       <h2>Open Universe</h2>
       <div id="openList"></div>
+      <div id="open2List"></div>
     </div>
     <div class="panel" id="isoPanel">
       <button class="x" data-close="isoPanel">Close</button>
@@ -1713,12 +1714,13 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       </div>
       <div class="manual-section" data-manual="openuniverse" hidden>
         <h3>Open Universe</h3>
-        <p>The Open Universe is the shared world: sixteen galaxies under one sky, opening in seven phases. The first phase stands open now, with two galaxies, six starter systems, and eighteen starter planets. The whole universe will never hold more than ninety-six systems and three hundred twenty planets: the caps are written into its founding rules, and the galaxies and systems of later phases stand visible and locked, each naming the phase that opens it, until their phase arrives.</p>
-        <p>You do not enter as the god. Before you play, you create a civilization on the creation screen: a name, a homeworld among the starter planets, and a people shaped through the same species generator the dawns use, its genome shown and its Being Type derived from the body the generator builds. Its spiritual profile derives as any founding's does, Purpose and motto included. You may hold three civilizations at most. An empty seat may instead take a copy of a civilization you saved from a Story save: the copy is a snapshot of that moment, and from then on the two are separate forever. Nothing either version does ever reaches the other.</p>
-        <p>The rules of the shared world are stricter than the sandbox, and they bind only here. The Intelligent Creator, the god tools, works only on planets your active civilization occupies: anywhere else the hand refuses, and says why. Terrain editing inside a planet's regions opens only after eco-lock: eco-lock your homeworld from the Open Universe screen, the two-step act by which your civilization stabilizes its world, and its regions answer your tools region by region. Story and Freeplay keep their own law untouched: there, there are no walls.</p>
-        <p>Your Open civilizations do not stand alone. Each may draw a benefit link from one of your saved Story civilizations: the stronger the Story civilization stands in its own record, its worlds, its discoveries, and its spiritual power, the greater the trade income and the keener the discovery the link yields. The benefit flows one way only, into the Open civilization, and the link refreshes every three seasons against the Story record as it then stands. A Story civilization you raised by hand pays rent here.</p>
-        <p>The match modes stand as minigames beside the universe: the Cellular Arena, where cell designs meet head to head; the Test Tank Trials, where creature designs run the trial enclosure; and Cosmic Clash, where ship designs fight a real battle under the battle machinery. In this first phase these are played locally, against generated or imported opponents across your own table. Live matchmaking against other players' designs rides a later phase, and nothing in this phase pretends otherwise: no other player is in this universe yet but you.</p>
-        <p>Your public profile showcases your saved assets, every kind the Bank keeps, with their share links where they have been uploaded. Only assets saved from Story may be imported into the multiplayer surfaces; a Freeplay asset is refused at that door, by name, so the shared world's record of what was honestly raised stays clean.</p>
+        <p>The Open Universe is the shared world, and it is not one universe but seven, each holding sixteen galaxies, every galaxy present from the first day. Nothing is locked behind a phase. Instead, each universe ages in phases, seven in all, and a phase is a promise of new worlds: again and again the universe shoots clusters of planet seeds out from its center to random galaxies, and the seeds form planets and moons by the same formation machinery the sandbox uses. Seeding continues until the phase's planet and moon generation quotas stand met, and then the universe advances to the next phase and seeds anew. In the final phase there is a cap on how many planets and moons may stand present in any one galaxy, and a galaxy at its cap is skipped when a cluster falls. A universe's seeding ledger records every cluster, every skip, and every advance, and its phase is read from that ledger, never set by hand.</p>
+        <p>You do not enter as the god. There is no Intelligent Creator in the Open Universe: a player is a civilization here, and everything a civilization does runs through the colony management interface. Before you play, you create a civilization on the creation screen: a name, a homeworld among the starter planets, and a people shaped through the same species generator the dawns use, its genome shown and its Being Type derived from the body the generator builds. Its spiritual profile derives as any founding's does, Purpose and motto included. You may hold three civilizations in a universe. An empty seat may instead take a copy of a civilization you saved from a Story save: the copy is a snapshot of that moment, and from then on the two are separate forever.</p>
+        <p>Once your civilization stands, it grows the way civilizations do, not the way gods do. It colonizes seeded worlds no banner holds. It conquers held worlds through the war machinery. It terraforms the worlds it holds through colony projects, which cost from the treasury and take their time, in place of any creator brush. It trades, and it researches. The turf war ledger keeps the score of the whole universe: for every banner, the worlds it holds and its shares of the universe's trade and technology, ranked for all to read.</p>
+        <p>Destruction exists, but it is earned. A civilization holding the Planetary Laser badge, won through the Weapons of War machinery, may charge a firing as a colony project, at a cost, over a charge time. A destroyed world busts into cosmic dust and particles, which stand in its system as a named field, and its moons are destroyed with it. The destruction reopens the world's slot for that phase of the universe: the caps count worlds present, not worlds ever made, and the dust is the seed stock, so the next cluster that falls in that galaxy forms from the dust first. What a laser unmakes, the universe may remake, and the turf war goes on.</p>
+        <p>Your Open civilizations do not stand alone. Each may draw a benefit link from one of your saved Story civilizations: the stronger the Story civilization stands in its own record, the greater the trade income and the keener the discovery the link yields. The benefit flows one way only, and the link refreshes every three seasons against the Story record as it then stands.</p>
+        <p>The match modes stand as minigames beside the universes: the Cellular Arena, the Test Tank Trials, and Cosmic Clash. They are played locally in this build. The full design hosts these universes live, by HaydenWorks, forever ongoing, with many players in one universe at the same time: that hosting is server work a later phase wires, and nothing in this build pretends another player is here when none is. What stands here is true on this device: seven universes, their phases, their seeding, and your civilizations' wars over finite ground.</p>
+        <p>Your public profile showcases your saved assets, every kind the Bank keeps, with their share links where they have been uploaded. Only assets saved from Story may be imported into the multiplayer surfaces; a Freeplay asset is refused at that door, by name.</p>
       </div>
       <div class="manual-section" data-manual="keystones" hidden>
       <h3>Physics Keystones</h3>
@@ -1933,7 +1935,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.79.0-tier1",
+    version: "1.80.0-open2",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1947,6 +1949,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.79.0-tier1"></script>
+<script src="game.js?v=1.80.0-open2"></script>
 </body>
 </html>
