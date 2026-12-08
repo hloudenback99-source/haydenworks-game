@@ -1528,6 +1528,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <option value="sentience">Sentience and Tech</option>
         <option value="civilizations">Civilizations</option>
         <option value="trade">The Trade Bank</option>
+        <option value="fleet">The Fleet</option>
         <option value="agency">Agency and Politics</option>
         <option value="diplo">Diplomatic Importance</option>
         <option value="crisis">Crisis and Consequence</option>
@@ -1674,6 +1675,15 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <h3>The Trade Bank</h3>
       <p>Beside the Cov'Tech Bank and the Blueprint Bank, every civilization keeps a Trade Bank, and its goods are born only from sources the banner actually holds: the elements and compounds it catalogued as findings on worlds still under its flag, and the worked goods of the industry it has raised. A good stands as deep as its source stands in the world's own ledger. Lose the source world, and the good leaves the bank, and the loss is written down.</p>
       <p>There is no price list. A good is worth its rarity times the buyer's need, computed at the moment of trade: a sole holder prices at monopoly, while a buyer who already holds the good barely pays, a sick world pays dearly for medicine, an energy-poor world for fuel, a world of low Citycraft for worked materials. When a hauler completes its run to another banner's world, the buyer takes the seller's goods it lacks at that price; the money pays at the seller's next settlement as goods income, its own named line beside the routes. Imports act while they last: medicine holds a world's sickness down, nuclear fuel burns in reactors at a partial effect for a banner without the keystone, a performance compound runs the benches harder, and an imported vice can start a habit in a clean people. Every purchase also rolls diffusion: the buyer may learn the source itself, elements fastest and worked goods slowest, so monopolies decay through trade. And a banner of the Trade Web holding an element may mint its currency on that element's standard, its trust read from the backing's rarity and depth, until a Governor under pressure debases it and inflation takes its cut.</p>
+      </div>
+      <div class="manual-section" data-manual="fleet" hidden>
+      <h3>The Fleet</h3>
+      <p>A ship is more than its numbers. Every fitting a design carries grants an <b>ability</b>, named on the design card beside its stats: a hull grants its Pressure Frame, an engine its drive (Cruise Drive for a fan drive, Rocket Burn for a rocket heart, Reactor Drive for a reactor heart), an electric heart its Grid Discipline or, for a photovoltaic array, its Sun Harvest, and so on through Deep Holds, Armament, the Buttressed Frame, Dead Reckoning, and Far Sight. Abilities are not decoration. The battle line, the transit machinery, the colony landing, the scout's arrival, and the espionage book all read them, and a design flies differently for what it carries.</p>
+      <p>Named combinations of fittings grant <b>special abilities</b> no single part grants. Shield Wall (a photovoltaic heart, a structure fitting, and a weapon) weighs its fleet's strength an eighth again heavier wherever it stands in the line. Long Watch (a photovoltaic heart, a store, and a mechanism) lands a colony design surer, its people's patience a landing system of its own. Surveyor's Eye (a photovoltaic heart, a device, and a mechanism) charts twice as far at a scout's arrival. Silent Running (a rocket engine and a device, and no weapon aboard) halves the discovery of its banner's espionage. Sun Runner (a rocket engine drinking from a photovoltaic heart) advances its transits a fifth again beyond even Rocket Burn. Every special asks for a rocket heart or a photovoltaic one, so no design buildable from older stock can hold one, and ships built before these fittings existed fly exactly as they always did.</p>
+      <p>Every kind of ship also carries a <b>format</b>: the standing a civilization must hold before its yard may design it, a Drake stage floor, a tech level floor, and, for the spiritual kinds, a floor of lived faith, all read from the same progression the rest of the game climbs. A format is a fact about the civilization, so it binds in Story and in Freeplay alike, and the Factory pane names the unmet gate rather than merely refusing. A people's first ships are the Survey Satellite and the Rocket, and they are strict about their making: both drink from photovoltaic generation, the Rocket wants a rocket-class engine besides, and the Satellite wants a mechanism or a device aboard. Validation names what is missing or wrongly combined, and there is no flying it anyway.</p>
+      <p>The catalog grows by discovery and invention down the climb: scouts and colony ships and the great Generation Ships; haulers and their kin, freighters, merchantmen, tankers, couriers, free traders, refueling tenders, and ammunition ships; war hulls split by purpose, warships, escorts, strike craft, orbital guards, commerce raiders, and siege hulks; the law's own hulls, police cutters and prisoner transports; the diplomatic kinds, envoy cutters, embassy ships, and capital transports; the civilian kinds, passenger liners, orbital ferries, and construction ships; the quiet kinds, recon ships, rescue ships, and spy ships; and the spiritual kinds, mission ships and pilgrim ships, which a civilization with no spiritual life never fields. Some kinds also require an ability by format: a recon ship must carry Far Sight, a refueling tender a power-routing ability, and validation says so plainly when a design that is legal on power and thrust still lacks what its kind requires.</p>
+      <p>The Blueprint Bank raises <b>orbital and interplanetary structures</b> through the same Build machinery, each behind its own format and each doing real work or not standing at all: stations, habitats, defense platforms, shipyards, and relays as before; power stations feeding the energy ledger of their world, and asteroid mines in two sizes feeding it too; storage depots deepening the value of the routes that end at their worlds; manufactories lifting a banner's industry; orbital ship factories lifting the yard's validated electric output by a quarter while one stands; bastions and bulwarks stiffening a world's defense in the conquest reckoning; temples on a world and temples in orbit feeding the spirit of their people, the orbital temple doubling what a pilgrim journey banks when it ends there; and hyper-loops, raised between two held worlds, doubling the pace of every transit flown between them.</p>
+      <p>In the Total System View, ships and structures stand as colored dots in their banner's colors, each carrying its colony flag above it, and a gold mark rides the high-value assets: an army in transit or garrisoned, a diplomatic procession, a religious procession. In the Planetary View and at the Regional stage, the same records stand in voxel, hulls and structures alike, drawn by the same machinery that draws the worlds themselves.</p>
       </div>
       <div class="manual-section" data-manual="agency" hidden>
       <h3>Agency and Politics</h3>
@@ -1980,7 +1990,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.81.0-view1",
+    version: "1.82.0-fleet1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -1994,6 +2004,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.81.0-view1"></script>
+<script src="game.js?v=1.82.0-fleet1"></script>
 </body>
 </html>

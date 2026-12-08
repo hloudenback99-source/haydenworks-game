@@ -2046,6 +2046,13 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // change, first organism isolated by the smart
              // zoom, first ancestral tree viewed.
              chattrFreqChanges: 0, organismsIsolated: 0, ancestralTreesViewed: 0,
+             // The fleet build (v83): designs built carrying
+             // a special ability, designs built on rocket
+             // engines and on photovoltaic hearts, first
+             // builds of a kind for their civ, and orbital
+             // or interplanetary structures raised.
+             fleetAbilityShips: 0, fleetRocketShips: 0, fleetPvShips: 0,
+             fleetKindsOpened: 0, orbitalRaised: 0,
              // Consolidation (v74): findings and keystones
              // catalogued across the instance, the peak of
              // keystones one banner held at once, monopolies
@@ -7683,6 +7690,21 @@ function planetEnergy(planetId, civ) {
   // fire, and it is honestly less than owned fire.
   else if (tradeTerms(civ).nuclearImport)
     sources.reactor = Math.round(TRADE_RULES.nuclearRefScore * NUCLEAR_RULES.reactorGenPerScore * TRADE_RULES.nuclearPartial * 10) / 10;
+  // The orbital works (v83): a Power Station over this
+  // world is a named source of its own, and the asteroid
+  // mines working this world's belt burn their volatiles
+  // into the same ledger, the small mine and the strip
+  // mine at their own rates. Both terms exist only while
+  // the structures stand, read before any halt exactly as
+  // the reactor is, so a world with neither reads the
+  // ledger it always read.
+  if (typeof orbitalCountAt === "function") {
+    const plants = orbitalCountAt(civ, planetId, "powerplant");
+    if (plants) sources.powerplant = plants * FLEET_RULES.powerplantGen;
+    const mines = orbitalCountAt(civ, planetId, "mine") * FLEET_RULES.mineGen +
+      orbitalCountAt(civ, planetId, "stripmine") * FLEET_RULES.stripMineGen;
+    if (mines) sources.beltmines = mines;
+  }
   // A Military Draft or a Peaceful Proposal (v27) halts this
   // world's energy production for its revolution: every
   // source reads zero while the halt stands.
@@ -8183,6 +8205,12 @@ function routeValue(civ, aId, bId) {
   if (typeof orbitalCountAt === "function") {
     if (orbitalCountAt(civ, aId, "station") + orbitalCountAt(civ, bId, "station") > 0) v *= 1 + ORBITAL_RULES.stationRouteBonus;
     if (orbitalCountAt(civ, aId, "relay") + orbitalCountAt(civ, bId, "relay") > 0) v *= 1 + ORBITAL_RULES.relayRouteBonus;
+    // The Interplanetary Depot (v83): warehoused goods on
+    // the road pay their smaller term the same way, per
+    // end holding one. No depot, no term: the route reads
+    // exactly as it always has.
+    const depots = orbitalCountAt(civ, aId, "depot") + orbitalCountAt(civ, bId, "depot");
+    if (depots) v *= 1 + FLEET_RULES.depotRouteBonus * depots;
   }
   // Entanglement coordination (v57): a civ holding linked
   // instruments coordinates the route instantly at any
@@ -8989,7 +9017,12 @@ function stepShips(dt) {
       const pos = shipPos(ship); ship.ux = pos.ux; ship.uy = pos.uy;
       continue;
     }
-    ship.t += step * 0.0011 * ship.speed;
+    // The transit door (v83): Rocket Burn, Sun Runner, and
+    // the Hyper-Way read here, beside the shipped speed
+    // term. shipTransitFactor is exactly 1 on every road
+    // flown before this build, so every old trajectory
+    // stands unchanged.
+    ship.t += step * 0.0011 * ship.speed * shipTransitFactor(ship);
     const pos = shipPos(ship); ship.ux = pos.ux; ship.uy = pos.uy;
     // An anomaly in the path chews on any ship whose civilization
     // has not yet learned to bend around them (Trade Web, stage 4).
@@ -9208,6 +9241,12 @@ function resolveColonyArrival(ship, roll) {
   if (ship.factoryDesignId) {
     const fd = factoryDesignById(civ, ship.factoryDesignId);
     if (fd && fd.manual) chance += factoryColonyBonus(fd);
+    // The Long Watch (v83): a colony design carrying the
+    // special ability lands surer still, by its named
+    // term, whoever fitted her. No design carried it
+    // before this build, so every old landing reads as
+    // it always has.
+    if (fd && designAbilities(civ, fd).specialIds.includes("long-watch")) chance += FLEET_RULES.longWatchBonus;
   }
   chance = Math.min(0.95, chance);
   const r = roll === undefined ? drakeRng() : roll;
@@ -9454,10 +9493,15 @@ function conquestStrengths(civ, targetId, roll) {
   // side's strength (v23): each factor is exactly 1 until the
   // bank or the Factory gives it something to read.
   let atk = securityPop(civ) * orderSecMult(civ) * Math.max(1, civ.warTier) * (0.7 + civ.fortitude / 100) * (0.9 + r * 0.2)
-    * weaponDamageFactor(civ) * factoryWarFactor(civ) * deviceTargetingFactor(civ) * warArmamentFactor(civ);
+    * weaponDamageFactor(civ) * factoryWarFactor(civ) * deviceTargetingFactor(civ) * warArmamentFactor(civ)
+    // The Shield Wall (v83): a special ability read in the
+    // same factor row. abilityWarFactor is exactly 1 for
+    // any civ fielding no Shield Wall design, which is
+    // every civ whose bank holds no photovoltaic array.
+    * abilityWarFactor(civ);
   let def = 0;
   if (defender) def = securityPop(defender) * orderSecMult(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2)
-    * weaponDamageFactor(defender) * factoryWarFactor(defender) * deviceTargetingFactor(defender)
+    * weaponDamageFactor(defender) * factoryWarFactor(defender) * deviceTargetingFactor(defender) * abilityWarFactor(defender)
     // Nuclear armament and deterrence (v38): a nuclear
     // defender at tier 2 or better is weighed heavier in
     // every attacker's council, by both named factors.
@@ -9497,6 +9541,14 @@ function conquestStrengths(civ, targetId, roll) {
   if (defender && typeof orbitalCountAt === "function") {
     const platforms = orbitalCountAt(defender, targetId, "defense");
     if (platforms) def *= 1 + ORBITAL_RULES.defensePerPlatform * platforms;
+    // The bastion and the bulwark (v83): the military
+    // installation and the defensive work weigh in the
+    // same row, at their own terms. Neither stood before
+    // this build, so every old defense reads unchanged.
+    const bastions = orbitalCountAt(defender, targetId, "bastion");
+    if (bastions) def *= 1 + FLEET_RULES.bastionDefense * bastions;
+    const bulwarks = orbitalCountAt(defender, targetId, "bulwark");
+    if (bulwarks) def *= 1 + FLEET_RULES.bulwarkDefense * bulwarks;
   }
   return { atk, def, defender, recapture };
 }
@@ -10065,45 +10117,26 @@ function drawDrakeSpace(layout) {
     if (!dkShips) continue;
     const civ = civs.find(c => c.id === ship.civId);
     const pos = shipPos(ship);
-    // A civ-colored trail (v26): a short luminous wake behind
-    // the mote, in the civ's ramp glow channel. Presentation
-    // only: the previous position rides on the ship record
-    // and is never saved. A smuggling hull (v63) flies dark:
-    // no wake in its banner's glow, the whole point of her.
-    if (civ && ship.mission !== "smuggle" && typeof ship._tx === "number" && Math.hypot(pos.x - ship._tx, pos.y - ship._ty) < 60) {
-      ctx.strokeStyle = civRampFor(civ).glow; ctx.globalAlpha = 0.45; ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.moveTo(ship._tx, ship._ty); ctx.lineTo(pos.x, pos.y); ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
+    // The previous-position record rides on the ship as it
+    // always has (presentation state, never saved), and the
+    // cargo-pip fade still settles on its own clock; in the
+    // Total System View neither is drawn, by the phase law.
     ship._tx = pos.x; ship._ty = pos.y;
-    // Cargo pips (v56): a hauler that has just completed a
-    // goods sale flies with one pip per good sold, in its
-    // banner's glow color beside the hull, fading as the
-    // run settles. Presentation only, like the trail.
-    if (civ && ship.cargoPips > 0 && (ship.cargoFade || 0) > 0) {
-      ctx.fillStyle = civRampFor(civ).glow;
-      for (let i = 0; i < ship.cargoPips; i++) {
-        ctx.globalAlpha = ship.cargoFade * 0.9;
-        ctx.beginPath(); ctx.arc(pos.x - 9 - i * 4.5, pos.y + 7, 1.6, 0, 6.29); ctx.fill();
-      }
-      ctx.globalAlpha = 1;
+    if (ship.cargoPips > 0 && (ship.cargoFade || 0) > 0) {
       ship.cargoFade = Math.max(0, ship.cargoFade - 0.01);
       if (ship.cargoFade <= 0) ship.cargoPips = 0;
     }
-    // The LOD bake (v22): a designed class flies as its baked
-    // sprite, silhouette, two-tone, and glow. Undesigned hulls
-    // keep the plain diamond. A Factory ship flies its own
-    // simplified bake (v23): the same design, baked small.
-    const fdShip = (civ && ship.factoryDesignId) ? factoryDesignById(civ, ship.factoryDesignId) : null;
-    const bake = civ ? (fdShip ? bakeFactoryShip(civ, fdShip, false) : bakeForDesign(civ, ship.cls, "lod")) : null;
-    if (bake && typeof voxelPlanetaryShipDraw === "function" && voxelPlanetaryShipDraw(bake, pos)) continue;
-    if (bake) { drawBakeGrid(ctx, bake, pos.x, pos.y, 1.15); continue; }
-    ctx.beginPath();
-    ctx.moveTo(pos.x + 5, pos.y); ctx.lineTo(pos.x, pos.y - 3.5);
-    ctx.lineTo(pos.x - 5, pos.y); ctx.lineTo(pos.x, pos.y + 3.5);
-    ctx.lineTo(pos.x + 5, pos.y);
-    ctx.fillStyle = civ ? civ.bannerColor : "#cfe4ff"; ctx.fill();
-    ctx.beginPath(); ctx.arc(pos.x, pos.y, 1.4, 0, 6.29); ctx.fillStyle = "#ffffff"; ctx.fill();
+    // Phase One form (v83): a ship in the Total System
+    // View renders only as its banner's colored dot, the
+    // colony flag above it, and the gold indicator when
+    // she is an army in transit. Her bake and her voxel
+    // form stand deeper in, in the Planetary View and the
+    // Unfolded depth, where hulls have room to be hulls.
+    drawSystemDot({ x: pos.x, y: pos.y, color: civ ? civ.bannerColor : "#cfe4ff",
+      // A smuggling hull (v63) flies dark: a bare dim dot,
+      // no flag flown, the whole point of her.
+      bare: ship.mission === "smuggle",
+      marker: ship.mission === "conquest" ? "army" : null });
   }
   // Lasers (v17): the armed planet's reach ring, and the beams
   // themselves, brief and bright, drawn from the firing platform.
@@ -10355,7 +10388,9 @@ function civCardHTML(planetId) {
         return d ? " - " + k + ": " + d.name + " (durability " + d.durability + ", speed " + d.speed + ")" : "";
       }).join("") + "</div>" +
       (civ.factory && civ.factory.designs.length
-        ? civ.factory.designs.map(d => "<div class='ms'>Factory: " + d.name + " (" + (SHIP_KINDS[d.kind] ? SHIP_KINDS[d.kind].name : d.kind) + ") - durability " + d.stats.durability + ", speed " + d.stats.speed + "</div>").join("")
+        ? civ.factory.designs.map(d => { const ab = designAbilities(civ, d); return "<div class='ms'>Factory: " + d.name + " (" + (SHIP_KINDS[d.kind] ? SHIP_KINDS[d.kind].name : d.kind) + ") - durability " + d.stats.durability + ", speed " + d.stats.speed +
+            (ab.abilities.length ? " - " + ab.abilities.map(a => a.name).join(", ") : "") +
+            (ab.specials.length ? " - <b>" + ab.specials.map(s => s.name).join(", ") + "</b>" : "") + "</div>"; }).join("")
         : ""));
   }
   h += discHTML("civ-colonies", "Colonies and Rogues",
@@ -15608,6 +15643,24 @@ const ORBITAL_DEFS = {
   defense:  { name: "Defense Platform", minStage: 4, minTech: 4, cost: 25, glyph: "Df" },
   shipyard: { name: "Orbital Shipyard", minStage: 4, minTech: 4, cost: 45, glyph: "Sy" },
   relay:    { name: "Trade Relay",      minStage: 4, minTech: 4, cost: 20, glyph: "Rl" },
+  /* The orbital and interplanetary works (v83, Hayden's
+     ruling of 2026-12-07 22:09 CT): every structure here
+     works through a shipped door, named in its card, or
+     it would not stand in this table. Formats gate on the
+     same standing as the ships: Drake stage, tech level,
+     and, for the temples, spiritual power; the bastion
+     and the bulwark also ask a war tier. */
+  powerplant: { name: "Power Station", minStage: 4, minTech: 5, cost: 40, glyph: "Pw" },
+  mine:     { name: "Asteroid Mine",    minStage: 4, minTech: 4, cost: 25, glyph: "Mn" },
+  stripmine:{ name: "Asteroid Strip Mine", minStage: 5, minTech: 5, cost: 55, glyph: "Sm" },
+  depot:    { name: "Interplanetary Depot", minStage: 4, minTech: 4, cost: 35, glyph: "Dp" },
+  manufactory: { name: "Orbital Manufactory", minStage: 5, minTech: 5, cost: 50, glyph: "Mf" },
+  shipfactory: { name: "Orbital Ship Factory", minStage: 5, minTech: 5, cost: 60, glyph: "Sf" },
+  bastion:  { name: "Military Bastion", minStage: 4, minTech: 4, minWar: 2, cost: 35, glyph: "Bs" },
+  bulwark:  { name: "Planetary Bulwark", minStage: 3, minTech: 3, minWar: 1, cost: 20, glyph: "Bw" },
+  temple:   { name: "Planetary Temple", minStage: 3, minTech: 3, minSpirit: 15, cost: 30, glyph: "Tp" },
+  otemple:  { name: "Orbital Temple",   minStage: 5, minTech: 5, minSpirit: 25, cost: 45, glyph: "Ot" },
+  hyperloop:{ name: "Hyper-Way Link",   minStage: 5, minTech: 5, cost: 50, glyph: "Hw", link: true },
 };
 const ORBITAL_RULES = { defensePerPlatform: 0.08, stationRouteBonus: 0.10, relayRouteBonus: 0.05,
   habitatGrowth: 0.4, maxPerPlanet: 6, surplusReserve: 150 };
@@ -15620,21 +15673,49 @@ function orbitalOf(civ) { if (!civ) return []; if (!Array.isArray(civ.orbital)) 
 function orbitalCountAt(civ, planetId, kind) {
   return orbitalOf(civ).filter(o => o.planetId === planetId && (!kind || o.kind === kind)).length;
 }
+/* A civ's structures of one kind, across every world it
+   holds (v83): the count the civ-wide doors read. */
+function orbitalCountKind(civ, kind) {
+  return orbitalOf(civ).filter(o => o.kind === kind).length;
+}
+/* The berths a world offers its banner's works (v83):
+   the shipped cap, lifted by the Construction Ship
+   design's door when the civ fields one. */
+function orbitalCapFor(civ) {
+  let cap = ORBITAL_RULES.maxPerPlanet;
+  if (civ && typeof preferredFactoryDesign === "function" && preferredFactoryDesign(civ, "builder")) cap += FLEET_RULES.builderOrbitBonus;
+  return cap;
+}
 function orbitalQualifies(civ, kind) {
   const d = ORBITAL_DEFS[kind];
   if (!d || !civ || civ.extinct) return false;
-  return civ.stage >= d.minStage && civTechLevel(civ) >= d.minTech;
+  if (civ.stage < d.minStage || civTechLevel(civ) < d.minTech) return false;
+  if (d.minWar && (civ.warTier || 0) < d.minWar) return false;
+  if (d.minSpirit && (typeof spiritualStanding !== "function" || spiritualStanding(civ).power < d.minSpirit)) return false;
+  return true;
 }
-function placeOrbital(civ, planetId, kind) {
+function placeOrbital(civ, planetId, kind, opts) {
+  opts = opts || {};
   const d = ORBITAL_DEFS[kind];
   if (!d || !orbitalQualifies(civ, kind)) return null;
   if (!findWorld(planetId)) return null;
-  if (orbitalOf(civ).filter(o => o.planetId === planetId).length >= ORBITAL_RULES.maxPerPlanet) return null;
-  if (orbitalCountAt(civ, planetId, kind) > 0) return null;
+  if (orbitalOf(civ).filter(o => o.planetId === planetId).length >= orbitalCapFor(civ)) return null;
+  if (d.link) {
+    // A Hyper-Way joins two worlds the civ holds: the
+    // record anchors at one end and names the other, and
+    // a pair already joined is not joined twice.
+    const other = opts.linkTo ? findWorld(opts.linkTo) : null;
+    if (!other || other.id === planetId) return null;
+    if (civForPlanet(other.id) !== civ) return null;
+    if (orbitalOf(civ).some(o => o.kind === "hyperloop" &&
+      ((o.planetId === planetId && o.linkTo === other.id) || (o.planetId === other.id && o.linkTo === planetId)))) return null;
+  } else if (orbitalCountAt(civ, planetId, kind) > 0) return null;
   if ((civ.energyStored || 0) < d.cost + ORBITAL_RULES.surplusReserve) return null;
   civ.energyStored -= d.cost;
-  const s = { id: "orb-" + civ.id + "-" + kind + "-" + planetId, civId: civ.id, planetId, kind, builtSettle: civ.settleCount || 0 };
+  const s = { id: "orb-" + civ.id + "-" + kind + "-" + planetId + (d.link ? "-" + opts.linkTo : ""), civId: civ.id, planetId, kind, builtSettle: civ.settleCount || 0 };
+  if (d.link) s.linkTo = opts.linkTo;
   orbitalOf(civ).push(s);
+  life.orbitalRaised = (life.orbitalRaised || 0) + 1;
   persistCivs();
   return s;
 }
@@ -15644,10 +15725,19 @@ function placeOrbital(civ, planetId, kind) {
 function governorOrbitalBuild(civ) {
   if (!civ || civ.extinct || !(civ.colonies || []).length) return null;
   const held = [civ.homePlanetId, ...civ.colonies.map(c => c.planetId)];
-  for (const kind of ["shipyard", "defense", "station", "habitat", "relay"]) {
+  for (const kind of ["shipyard", "defense", "station", "habitat", "relay",
+    "powerplant", "mine", "depot", "bulwark", "bastion", "temple", "manufactory", "stripmine", "shipfactory", "otemple"]) {
     if (!orbitalQualifies(civ, kind)) continue;
     for (const pid of held) {
       const s = placeOrbital(civ, pid, kind);
+      if (s) return s;
+    }
+  }
+  // The Hyper-Way (v83) is raised last and by pairs: the
+  // home world joined to the first colony not yet linked.
+  if (orbitalQualifies(civ, "hyperloop")) {
+    for (const pid of held.slice(1)) {
+      const s = placeOrbital(civ, civ.homePlanetId, "hyperloop", { linkTo: pid });
       if (s) return s;
     }
   }
@@ -15678,16 +15768,15 @@ function orbitalLayout() {
   return out;
 }
 function drawOrbitalStructures() {
+  // Phase One form (v83): in the Total System View a
+  // structure renders only as its banner's colored dot,
+  // flag above, garrison indicator where the work is a
+  // military one. The layout is unchanged, so what is
+  // drawn is still exactly what can be picked; the voxel
+  // forms stand in the Planetary View and the stage.
   for (const o of orbitalLayout()) {
-    const d = ORBITAL_DEFS[o.struct.kind];
-    ctx.save();
-    ctx.strokeStyle = "rgba(160,200,255,0.35)";
-    ctx.beginPath(); ctx.arc(o.x, o.y, o.r + 2.5, 0, 6.29); ctx.stroke();
-    ctx.fillStyle = "#16233c";
-    ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, 6.29); ctx.fill();
-    ctx.fillStyle = "#cfe4ff"; ctx.font = "bold 6.5px Inter,sans-serif"; ctx.textAlign = "center";
-    ctx.fillText(d ? d.glyph : "Or", o.x, o.y + 2.2);
-    ctx.restore();
+    drawSystemDot({ x: o.x, y: o.y, color: o.civ ? o.civ.bannerColor : "#cfe4ff",
+      marker: (o.struct.kind === "bastion" || o.struct.kind === "defense" || o.struct.kind === "bulwark") ? "garrison" : null });
   }
   ctx.textAlign = "left";
 }
@@ -18702,6 +18791,9 @@ function drawPlanetary() {
   // Drake (v14): trade threads, ships, anomalies, and comets
   // share the same sky as the worlds.
   drawDrakeSpace(layout);
+  // The processions (v83): the seat in flight and the
+  // pilgrims on their road take their Phase One dots.
+  if (passAdmits("ships") && typeof drawSystemProcessions === "function") drawSystemProcessions();
   // The Battle Spectacle (v21): the staged fight and its
   // debris draw over the same sky.
   if (passAdmits("ships")) drawBattle(ctx);
@@ -22451,7 +22543,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.81.0-view1",
+    version: "1.82.0-fleet1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23886,6 +23978,12 @@ function rawServerCounters() {
     openEcoEdits: life.openEcoEdits, openMinigames: life.openMinigames,
     chattrFreqChanges: life.chattrFreqChanges, organismsIsolated: life.organismsIsolated,
     ancestralTreesViewed: life.ancestralTreesViewed,
+    // The fleet build (v83, additive keys, same whitelist
+    // pattern; any server catalog entries ride a later
+    // catalog push, as the pattern has always run).
+    fleetAbilityShips: life.fleetAbilityShips, fleetRocketShips: life.fleetRocketShips,
+    fleetPvShips: life.fleetPvShips, fleetKindsOpened: life.fleetKindsOpened,
+    orbitalRaised: life.orbitalRaised,
     open2Clusters: life.open2Clusters, open2PhaseAdvances: life.open2PhaseAdvances,
     open2Colonies: life.open2Colonies, open2Destroyed: life.open2Destroyed,
     // Consolidation (v74, additive; the server catalog
@@ -24188,7 +24286,16 @@ const WORKSHOP_ITEMS = {
   // test's amplification and noise rejection.
   sensor:      { name: "Sensor Eye",   tier: { device: true }, r: 9,  mass: 0.8, color: "#8affc1", dur: 40, aperture: 1 },
   sigcoil:     { name: "Signal Coil",  tier: { device: true }, r: 10, mass: 1.0, color: "#ffb35a", dur: 45, gain: 0.5 },
-  lattice:     { name: "Logic Lattice", tier: { device: true }, r: 10, mass: 1.2, color: "#b8a2ff", dur: 55, lattice: 0.4 }
+  lattice:     { name: "Logic Lattice", tier: { device: true }, r: 10, mass: 1.2, color: "#b8a2ff", dur: 55, lattice: 0.4 },
+  // Fleet stock (v83): the two parts the first ships are
+  // made of. The Rocket Nozzle is what an engine build
+  // drinks its fire through when it carries no fan: the
+  // Engine test judges it as a rocket, its own class of
+  // drive. The Photovoltaic Cell drinks light instead of
+  // motion: bound with Battery Cells it banks Power as a
+  // photovoltaic array, the second way to make a charge.
+  nozzle:      { name: "Rocket Nozzle", tier: { level: 2 }, r: 10, mass: 1.4, color: "#c7ccd4", dur: 70 },
+  pvcell:      { name: "Photovoltaic Cell", tier: { level: 3 }, r: 10, mass: 0.7, color: "#3a6ad8", dur: 35, pv: 14 }
 };
 const TECH_RULES = {
   linkReach: 16,           // parts bind when their edges come this close
@@ -24574,7 +24681,34 @@ function evalEngineAssembly(asm) {
     }
     if (maxGap < Math.PI) fans.push({ hub: i, blades: blades.length });
   }
-  if (!fans.length) return fail("No fan: three or more blades bound to one hub are what fire can turn.");
+  if (!fans.length) {
+    // The rocket branch (v83): an engine with no fan can
+    // still be an engine, if it drinks its fire through a
+    // Rocket Nozzle. Thrust is the fuel's power falling off
+    // with distance from the nozzle, the jet's own rule
+    // turned around: the fire does not reach a fan, it
+    // leaves. A build with neither fan nor nozzle keeps
+    // the shipped refusal, word for word.
+    const nozzles = [];
+    parts.forEach((p, i) => { if (p.item === "nozzle") nozzles.push(i); });
+    if (nozzles.length) {
+      let thrust = 0;
+      for (const ni of nozzles) for (const f of fuels) {
+        const d = Math.hypot(parts[ni].x - parts[f].x, parts[ni].y - parts[f].y);
+        thrust += WORKSHOP_ITEMS[parts[f].item].power * Math.max(0, 1 - d / TECH_RULES.engineRange);
+      }
+      if (thrust > 1) {
+        const pct = Math.min(1, thrust / (TECH_RULES.engineMaxSpin * 2));
+        const score = Math.round(40 + 110 * pct);
+        return { pass: true, stepId: "engine", mode: "rocket", score, thrust: Math.round(thrust * 10) / 10,
+          durability: assemblyDurability(parts), materials: assemblyMaterials(parts),
+          reason: "No fan, and none needed: the nozzle drinks the fire whole and throws it astern, thrust " +
+            (Math.round(thrust * 10) / 10) + ". The Engine banks " + score + " as a rocket." };
+      }
+      return fail("The nozzle starves: its fuel stands too far off to feed it. Fire falls off with distance: build closer.", { thrust });
+    }
+    return fail("No fan: three or more blades bound to one hub are what fire can turn.");
+  }
   const spins = fans.map(fan => {
     let force = 0;
     for (const f of fuels) {
@@ -24606,14 +24740,43 @@ function evalPowerAssembly(asm) {
   const comps = wsComponents(parts, links);
   const compOf = new Map();
   comps.forEach((comp, ci) => comp.forEach(i => compOf.set(i, ci)));
-  const coils = [], magnets = [], cells = [];
+  const coils = [], magnets = [], cells = [], pvs = [];
   parts.forEach((p, i) => {
     if (p.item === "coil") coils.push(i);
     else if (p.item === "magnet") magnets.push(i);
     else if (p.item === "cell") cells.push(i);
+    else if (p.item === "pvcell") pvs.push(i);
   });
-  if (!coils.length || !magnets.length)
+  if (!coils.length || !magnets.length) {
+    // The photovoltaic branch (v83): an array of
+    // Photovoltaic Cells bound with Battery Cells makes
+    // its charge from light, not motion. Two or more
+    // panels in one bound assembly with the cells that
+    // hold their drink: the same storage judgment as the
+    // generator's, the same filing line. A bench with no
+    // panels keeps the shipped refusal, word for word.
+    if (pvs.length) {
+      if (pvs.length < 2)
+        return fail("One panel is a toy. A photovoltaic array is two or more Photovoltaic Cells, bound into one assembly with the cells that hold their charge.", { pvs: pvs.length });
+      if (!cells.length)
+        return fail("Generation is not storage. Add Battery Cells, bound into the same assembly, to hold the charge.");
+      const home = compOf.get(pvs[0]);
+      if (home === undefined || !pvs.every(i => compOf.get(i) === home) || !cells.some(i => compOf.get(i) === home))
+        return fail("The panels and their cells must stand bound in one assembly, or the charge has nowhere honest to go.");
+      let charge = 0;
+      for (const i of pvs) charge += WORKSHOP_ITEMS.pvcell.pv || 0;
+      let capacity = 0;
+      for (const ci of cells) if (compOf.get(ci) === home) capacity += WORKSHOP_ITEMS.cell.capacity;
+      const stored = Math.min(charge * 0.85, capacity);
+      if (stored < TECH_RULES.powerStoreThreshold)
+        return fail("The light fades to " + stored.toFixed(1) + " once the drinking stops, under the " + TECH_RULES.powerStoreThreshold + " line. More cells, wired in, hold more.", { charge, stored });
+      const score = Math.round(50 + stored * 1.2 + pvs.length * 4);
+      return { pass: true, stepId: "power", mode: "photovoltaic", score, charge, stored,
+        durability: assemblyDurability(parts), materials: assemblyMaterials(parts),
+        reason: "The panels drink the light: " + charge.toFixed(1) + " charge made, " + stored.toFixed(1) + " still held after the drinking stops. Power banks " + score + " as a photovoltaic array." };
+    }
     return fail("A generator is a coil and a magnet in relative motion, bound into one assembly. This bench holds no such pair.");
+  }
   if (!cells.length)
     return fail("Generation is not storage. Add Battery Cells, bound into the same assembly, to hold the charge.");
   let charge = 0;
@@ -25871,36 +26034,82 @@ const FACTORY_RULES = {
    electric): trade carries, so it stores; security fights,
    so it mounts a weapon. Structure and analog are optional
    fittings on any kind. One weapon hardpoint per hull in
-   this build: the weapon slot is the cap, stated plainly. */
+   this build: the weapon slot is the cap, stated plainly.
+
+   FORMATS (v83, Hayden's ruling of 2026-12-07 22:09 CT):
+   every kind also carries a format, the standing a
+   civilization must hold before its yard may design it:
+   a Drake stage floor, a tech level floor, and, for the
+   spiritual kinds, a spiritual standing floor, all read
+   from the shipped progression machinery (civ.stage,
+   civTechLevel, spiritPower and the rite book), never a
+   parallel track. A format is simulation, like a tech
+   level: it binds in Story and Freeplay alike, and the
+   Factory pane names the unmet gate. Component-class and
+   ability requirements ride the format too, and are
+   judged at validation, where the fittings are known. */
 const SHIP_KINDS = {
-  scout:      { name: "Scout",        cls: "scout",   family: "civilian", needs: [] },
-  colony:     { name: "Colony Ship",  cls: "colony",  family: "civilian", needs: [] },
+  scout:      { name: "Scout",        cls: "scout",   family: "civilian", needs: [], format: { stage: 2, tech: 2 } },
+  colony:     { name: "Colony Ship",  cls: "colony",  family: "civilian", needs: [], format: { stage: 2, tech: 2 } },
   // The Generation Ship (v61): the crossing drive that needs no
   // antimatter. It carries a people between stars at honest cost
   // in time and endurance, and it is one of the three gates of
   // the Interstellar stage.
-  generation: { name: "Generation Ship", cls: "colony", family: "civilian", needs: [] },
-  hauler:     { name: "Bulk Hauler",  cls: "hauler",  family: "trade",    needs: ["storage"] },
-  tanker:     { name: "Tanker",       cls: "hauler",  family: "trade",    needs: ["storage"] },
-  courier:    { name: "Courier",      cls: "hauler",  family: "trade",    needs: ["storage"] },
-  freetrader: { name: "Free Trader",  cls: "hauler",  family: "trade",    needs: ["storage"] },
-  warship:    { name: "Warship",      cls: "warship", family: "security", needs: ["weapon"] },
-  escort:     { name: "Escort",       cls: "warship", family: "security", needs: ["weapon"] },
-  strike:     { name: "Strike Craft", cls: "warship", family: "security", needs: ["weapon"] },
-  guard:      { name: "Orbital Guard", cls: "warship", family: "security", needs: ["weapon"] },
+  generation: { name: "Generation Ship", cls: "colony", family: "civilian", needs: [], format: { stage: 6, tech: 5 } },
+  hauler:     { name: "Bulk Hauler",  cls: "hauler",  family: "trade",    needs: ["storage"], format: { stage: 3, tech: 3 } },
+  tanker:     { name: "Tanker",       cls: "hauler",  family: "trade",    needs: ["storage"], format: { stage: 3, tech: 3 } },
+  courier:    { name: "Courier",      cls: "hauler",  family: "trade",    needs: ["storage"], format: { stage: 3, tech: 3 } },
+  freetrader: { name: "Free Trader",  cls: "hauler",  family: "trade",    needs: ["storage"], format: { stage: 3, tech: 3 } },
+  warship:    { name: "Warship",      cls: "warship", family: "security", needs: ["weapon"], format: { stage: 2, tech: 2 } },
+  escort:     { name: "Escort",       cls: "warship", family: "security", needs: ["weapon"], format: { stage: 3, tech: 3 } },
+  strike:     { name: "Strike Craft", cls: "warship", family: "security", needs: ["weapon"], format: { stage: 3, tech: 3 } },
+  guard:      { name: "Orbital Guard", cls: "warship", family: "security", needs: ["weapon"], format: { stage: 3, tech: 3 } },
   // The Police Cutter (v27): law enforcement, NOT a warship.
   // Family "law" keeps it out of the security family's
   // Weapons of War gate entirely; it needs no weapon artifact
   // (an interdiction fitting rides the device slot instead),
   // and building or flying one never advances Weapons of War.
-  police:     { name: "Police Cutter", cls: "warship", family: "law", needs: [] },
+  police:     { name: "Police Cutter", cls: "warship", family: "law", needs: [], format: { stage: 2, tech: 2 } },
   // The Capital Transport (v64): the seat of power made
   // physical. A moving capital rides this hull family: the
   // Leader and Cabinet, or the Charter and Assembly Seat,
   // under escort, with both worlds exposed while it flies.
   // Colony class, like the Generation Ship: it carries a
   // seat, not an army, and bakes like one.
-  capital:    { name: "Capital Transport", cls: "colony", family: "civilian", needs: [] }
+  capital:    { name: "Capital Transport", cls: "colony", family: "civilian", needs: [], format: { stage: 5, tech: 5 } },
+  /* ----- The fleet catalog (v83): the kinds a civ earns
+     as it climbs. The first ships are the Satellite and
+     the Rocket, and they are strict about their making:
+     photovoltaic hearts, and for the Rocket a rocket-class
+     engine, judged at validation. The rest are discovered
+     and invented down the climb, each behind its format. */
+  satellite:  { name: "Survey Satellite", cls: "scout", family: "civilian", needs: [],
+    format: { stage: 2, tech: 2, compClass: { electric: "photovoltaic" }, anyOf: ["analog", "device"] } },
+  rocket:     { name: "Rocket",       cls: "scout",   family: "civilian", needs: [],
+    format: { stage: 2, tech: 2, compClass: { engine: "rocket", electric: "photovoltaic" } } },
+  freighter:  { name: "Freighter",    cls: "hauler",  family: "trade",    needs: ["storage"], format: { stage: 4, tech: 4 } },
+  merchant:   { name: "Merchantman",  cls: "hauler",  family: "trade",    needs: ["storage", "device"], format: { stage: 4, tech: 4 } },
+  supplier:   { name: "Refueling Tender", cls: "hauler", family: "trade", needs: ["storage"],
+    format: { stage: 4, tech: 4, abilities: [["grid", "sun-harvest"]] } },
+  ammo:       { name: "Ammunition Ship", cls: "hauler", family: "security", needs: ["storage", "weapon"], format: { stage: 4, tech: 4 } },
+  envoy:      { name: "Envoy Cutter", cls: "scout",   family: "civilian", needs: ["device"], format: { stage: 4, tech: 4 } },
+  embassy:    { name: "Embassy Ship", cls: "colony",  family: "civilian", needs: ["device", "structure"], format: { stage: 5, tech: 5 } },
+  raider:     { name: "Commerce Raider", cls: "warship", family: "security", needs: ["weapon"], format: { stage: 4, tech: 4 } },
+  siege:      { name: "Siege Hulk",   cls: "warship", family: "security", needs: ["weapon", "structure"], format: { stage: 5, tech: 5 } },
+  mission:    { name: "Mission Ship", cls: "scout",   family: "civilian", needs: ["analog"],
+    format: { stage: 3, tech: 3, spirit: 15 } },
+  pilgrim:    { name: "Pilgrim Ship", cls: "colony",  family: "civilian", needs: ["analog"],
+    format: { stage: 4, tech: 3, spirit: 25 } },
+  liner:      { name: "Passenger Liner", cls: "colony", family: "civilian", needs: ["structure"], format: { stage: 4, tech: 4 } },
+  ferry:      { name: "Orbital Ferry", cls: "colony", family: "civilian", needs: [], format: { stage: 3, tech: 3 } },
+  recon:      { name: "Recon Ship",   cls: "scout",   family: "civilian", needs: ["device"],
+    format: { stage: 4, tech: 4, abilities: ["sight"] } },
+  rescue:     { name: "Rescue Ship",  cls: "scout",   family: "civilian", needs: ["device", "analog"],
+    format: { stage: 4, tech: 4, abilities: ["sight"] } },
+  spy:        { name: "Spy Ship",     cls: "scout",   family: "civilian", needs: ["device"],
+    format: { stage: 4, tech: 5, abilities: ["sight"] } },
+  warden:     { name: "Prisoner Transport", cls: "hauler", family: "law", needs: ["storage", "structure"], format: { stage: 4, tech: 4 } },
+  builder:    { name: "Construction Ship", cls: "hauler", family: "civilian", needs: ["structure", "storage"], format: { stage: 4, tech: 4 } }
 };
 /* The Factory itself: open at the second world in Story and
    simulation contexts; open for any founded civilization in
@@ -25955,16 +26164,99 @@ function factoryKindNeed(civ, kindId) {
     case "guard":
       return ((civ.warTier || 0) >= 2 && (civ.colonies || []).length >= 1) ? yes
         : no("unlocks at Weapons of War tier 2 (Orbital Fleets), with a second world to stand over");
+    /* The fleet catalog's needs (v83): the occasion that
+       calls each new kind into being, read the same way
+       as every need above. */
+    case "satellite": case "rocket":
+      return civ.stage >= 2 ? yes : no("unlocks at First Orbit (Drake stage 2): the first ships a people ever makes");
+    case "freighter":
+      return routesFor(civ).length > 0 ? yes : no("unlocks when this civ opens its first trade route: freight is trade with a bigger hold");
+    case "merchant":
+      return routesFor(civ).length > 0 ? yes : no("unlocks when this civ opens its first trade route: a merchant keeps the road's books as she flies it");
+    case "supplier":
+      return routesFor(civ).length > 0 || (dyson.shares[civ.id] || 0) > 0 ? yes
+        : no("unlocks when something must be fed on the road: a trade route to tend, or a Dyson share to service");
+    case "ammo":
+      return (civ.warTier || 0) >= 2 ? yes : no("unlocks at Weapons of War tier 2 (Orbital Fleets): fleets at that reach eat ordnance faster than any world can hand it up");
+    case "envoy":
+      return civ.contactDone ? yes : no("unlocks when this civ has made first contact: there is no one to send an envoy to before that");
+    case "embassy":
+      return (civ.colonies || []).length >= 1 ? yes : no("unlocks when this civ holds a second world: an embassy is a seat planted abroad");
+    case "raider":
+      return (civ.warTier || 0) >= 2 ? yes : no("unlocks at Weapons of War tier 2 (Orbital Fleets): raiding is war flown at trade's addresses");
+    case "siege":
+      return (civ.warTier || 0) >= 3 ? yes : no("unlocks at Weapons of War tier 3 (Interplanetary Strike): a siege is a war carried to a world's doorstep and left there");
+    case "mission": case "pilgrim": {
+      const st = spiritualStanding(civ);
+      const need = kindId === "pilgrim" ? 25 : 15;
+      return (st.power >= need && st.ritesStanding >= 1) ? yes
+        : no("unlocks when this civ's faith stands lived-in: spiritual power " + need + " or better, with a rite standing (this civ reads " +
+          st.power + ", with " + st.ritesStanding + (st.ritesStanding === 1 ? " rite" : " rites") + " standing)");
+    }
+    case "liner":
+      return (civ.colonies || []).length >= 1 ? yes : no("unlocks when this civ holds a second world: a liner carries people where there are people to carry them to");
+    case "ferry":
+      return (civ.colonies || []).length >= 1 ? yes : no("unlocks when this civ holds a second world: a ferry runs between worlds, and needs two ends");
+    case "recon":
+      return (civ.scouted || []).length > 0 ? yes
+        : no("unlocks when this civ has first charted a world beyond its own sky: recon is scouting flown as a profession");
+    case "rescue":
+      return (civ.attempts || 0) > 0 ? yes
+        : no("unlocks when this civ has first reached for another world: rescue is an answer, and the question comes first");
+    case "spy":
+      return espionageCapable(civ) ? yes
+        : no("unlocks when this civ can run espionage (stage " + ESPIONAGE_RULES.stageMin + " and a best device tag of " + ESPIONAGE_RULES.deviceMin + "): a spy ship is espionage with a hull around it");
+    case "warden":
+      return civ.robbedOnce ? yes : no("unlocks when this civ suffers its first robbery: prisoners, like law, answer crime");
+    case "builder":
+      return (civ.blueprints || []).length > 0 || (civ.orbital || []).length > 0 ? yes
+        : no("unlocks when this civ first raises a structure of its own, from its Blueprint Bank or in orbit: construction flies to work that exists");
   }
   return no("No such kind.");
 }
-/* In Freeplay every kind stands open (no walls); elsewhere a
-   kind opens exactly when its need is met. */
+/* A kind's FORMAT state (v83): the standing floors of its
+   format, read from the shipped progression machinery.
+   A format binds in every mode, Story and Freeplay alike:
+   it is simulation, the way a tech level is simulation,
+   and the refusal always names the unmet floor. The
+   component-class and ability clauses of a format are
+   judged at validation, where the fittings are known. */
+function kindFormatState(civ, kindId) {
+  const def = SHIP_KINDS[kindId];
+  if (!def || !civ) return { open: false, reason: "No such kind." };
+  const f = def.format || {};
+  if (f.stage && (civ.stage || 1) < f.stage)
+    return { open: false, reason: "its format wants Drake stage " + f.stage + " (" + (DRAKE_STAGE_NAMES[f.stage] || "stage " + f.stage) +
+      "): this civ stands at stage " + (civ.stage || 1) };
+  if (f.tech && civTechLevel(civ) < f.tech)
+    return { open: false, reason: "its format wants tech level " + f.tech + ": this civ's line reads tech level " + civTechLevel(civ) };
+  if (f.spirit) {
+    const st = spiritualStanding(civ);
+    if (st.power < f.spirit || st.ritesStanding < 1)
+      return { open: false, reason: "its format wants a lived-in faith: spiritual power " + f.spirit + " or better with a rite standing (this civ reads " +
+        st.power + ", with " + st.ritesStanding + (st.ritesStanding === 1 ? " rite" : " rites") + " standing)" };
+  }
+  return { open: true, reason: "" };
+}
+/* A kind stands open when its format is met and, in
+   Story, when its need has arrived. In Freeplay the need
+   is the yard's own patience, waived as it always was;
+   the format is not waived anywhere, because a civ's
+   standing is a fact about the civ, not about the mode.
+   In Story the refusal names the NEED first, the occasion
+   the pane has named since the Factory opened, and the
+   format behind it when the occasion has arrived and the
+   standing has not: both gates are always named, in the
+   order a player meets them. */
 function factoryKindState(civ, kindId) {
   if (!SHIP_KINDS[kindId]) return { open: false, reason: "No such kind." };
-  if (!storyMode) return { open: true, reason: "" };
-  const need = factoryKindNeed(civ, kindId);
-  return { open: need.met, reason: need.reason };
+  if (storyMode) {
+    const need = factoryKindNeed(civ, kindId);
+    if (!need.met) return { open: false, reason: need.reason };
+  }
+  const fmt = kindFormatState(civ, kindId);
+  if (!fmt.open) return fmt;
+  return { open: true, reason: "" };
 }
 /* Ship stats read off the fitted components: the hull's
    durability (stiffened by structure, steadied by analog
@@ -26043,11 +26335,50 @@ function validateFactoryBuild(civ, kindId, comps) {
   // refusal names what is missing, as every refusal here does.
   if (arts.engine && (arts.engine.materials || {}).nucfuel > 0 && !hasKeystone(civ, "nuclear"))
     return { ok: false, reason: "Nuclear fuel in the engine: " + arts.engine.name + " burns nuclear fuel, and only a civilization holding the Nuclear Energy keystone may fly it." };
+  /* The format's fitting clauses (v83): a kind may demand
+     a component CLASS (a rocket is not a rocket on a fan
+     drive, and a satellite does not fly on a dynamo), an
+     either-or fitting, or an ABILITY the finished design
+     must carry. Each refusal names what is missing or
+     wrongly combined; there is no fly-it-anyway. */
+  const fmt = def.format || {};
+  if (fmt.compClass) {
+    for (const slot of Object.keys(fmt.compClass)) {
+      const want = fmt.compClass[slot];
+      const got = slot === "engine" ? engineClassOf(arts.engine) : slot === "electric" ? electricClassOf(arts.electric) : null;
+      if (got !== null && got !== want)
+        return { ok: false, reason: "Wrongly combined: a " + def.name + " wants a " + want + "-class " + slot + ", and " +
+          (arts[slot] ? arts[slot].name : "the fitted " + slot) + " is " + got + "-class. " +
+          (slot === "engine" && want === "rocket" ? "Bank an engine built around a Rocket Nozzle." :
+           slot === "electric" && want === "photovoltaic" ? "Bank Power as a photovoltaic array: Photovoltaic Cells bound with Battery Cells." : "") };
+    }
+  }
+  if (Array.isArray(fmt.anyOf) && fmt.anyOf.length && !fmt.anyOf.some(s => arts[s]))
+    return { ok: false, reason: "A " + def.name + " must carry at least one of " + fmt.anyOf.join(" or ") +
+      ": an eye or a mechanism, something to think with. Fit one from the bank." };
+  if (Array.isArray(fmt.abilities) && fmt.abilities.length) {
+    const ab = abilitiesForComponents(civ, comps);
+    for (const req of fmt.abilities) {
+      const wants = Array.isArray(req) ? req : [req];
+      if (!wants.some(id => ab.ids.includes(id)))
+        return { ok: false, reason: "A " + def.name + " must carry the " +
+          wants.map(id => SHIP_ABILITIES[id] ? SHIP_ABILITIES[id].name : id).join(" or ") +
+          " ability: fit the part that grants it (" +
+          wants.map(id => SHIP_ABILITIES[id] ? SHIP_ABILITIES[id].slot : "its slot").join(" or ") + ")." };
+    }
+  }
   const drawEngine = Math.round((arts.engine.score || 0) * FACTORY_RULES.engineDrawFactor);
   const draw = drawEngine + (arts.weapon ? FACTORY_RULES.weaponDraw : 0) + (arts.storage ? FACTORY_RULES.storageDraw : 0)
     + (arts.structure ? FACTORY_RULES.structureDraw : 0) + (arts.analog ? FACTORY_RULES.analogDraw : 0)
     + (arts.device ? FACTORY_RULES.deviceDraw : 0);
-  const output = arts.electric.score || 0;
+  // An Orbital Ship Factory (v83) feeds this yard: the
+  // heart's effective output stands a quarter higher
+  // wherever one flies over the civ's worlds, the stated
+  // constraint the structure lifts. No factory, no lift:
+  // the number is the artifact's own score, as shipped.
+  const baseOutput = arts.electric.score || 0;
+  const output = (typeof orbitalCountKind === "function" && orbitalCountKind(civ, "shipfactory") > 0)
+    ? Math.round(baseOutput * FLEET_RULES.shipfactoryOutputFactor) : baseOutput;
   if (output < draw)
     return { ok: false, reason: "Underpowered: " + arts.electric.name + " makes " + output + ", but this build draws " + draw +
       " (engine " + drawEngine + (arts.weapon ? ", weapon " + FACTORY_RULES.weaponDraw : "") + "). Fit a stronger electric artifact, or a thriftier engine.", draw, output };
@@ -26104,6 +26435,14 @@ function buildFactoryShip(planetId, kindId, comps, name, opts) {
       device: comps.device || null },
     stats, wear: 0, manual: !opts.auto, auto: !!opts.auto,
     builtRev: Math.max(0, currentRev(civ.homePlanetId) || 0) };
+  // The fleet counters (v83, tandem rule: counted in the
+  // same pass the design joins the roster, from the same
+  // derived ability read the card prints).
+  const designAb = designAbilities(civ, design);
+  if (designAb.specialIds.length) life.fleetAbilityShips = (life.fleetAbilityShips || 0) + 1;
+  if (designAb.ids.includes("rocket-burn")) life.fleetRocketShips = (life.fleetRocketShips || 0) + 1;
+  if (designAb.ids.includes("sun-harvest")) life.fleetPvShips = (life.fleetPvShips || 0) + 1;
+  if (!civ.factory.designs.some(d => d.kind === kindId)) life.fleetKindsOpened = (life.fleetKindsOpened || 0) + 1;
   civ.factory.designs.push(design);
   drakeEvent(civ.name + " launches the " + SHIP_KINDS[kindId].name + " " + design.name + " from its Factory: durability " + stats.durability +
     ", speed " + stats.speed + (stats.firepower ? ", firepower " + stats.firepower : "") + (stats.cargo ? ", cargo " + stats.cargo : "") + ".", false);
@@ -26128,8 +26467,15 @@ function preferredFactoryDesign(civ, kindId) {
    everything else. */
 function factoryDesignForMission(civ, mission, fromId, toId) {
   if (!civ || !civ.factory) return null;
-  if (mission === "scout") return preferredFactoryDesign(civ, "scout");
-  if (mission === "colony") return preferredFactoryDesign(civ, "colony");
+  // The shipped kinds stand first in every chain (v83):
+  // the fleet catalog's kinds answer only where the
+  // shipped preference holds nothing, so every mission
+  // ever flown on the old roster flies the same hull.
+  if (mission === "scout") return preferredFactoryDesign(civ, "scout") || preferredFactoryDesign(civ, "recon") ||
+    preferredFactoryDesign(civ, "spy") || preferredFactoryDesign(civ, "rescue") || preferredFactoryDesign(civ, "envoy") ||
+    preferredFactoryDesign(civ, "mission") || preferredFactoryDesign(civ, "satellite") || preferredFactoryDesign(civ, "rocket");
+  if (mission === "colony") return preferredFactoryDesign(civ, "colony") || preferredFactoryDesign(civ, "pilgrim") ||
+    preferredFactoryDesign(civ, "liner") || preferredFactoryDesign(civ, "ferry") || preferredFactoryDesign(civ, "embassy");
   if (mission === "conquest") return preferredFactoryDesign(civ, "warship");
   if (mission === "patrol")
     return preferredFactoryDesign(civ, "guard") || preferredFactoryDesign(civ, "escort") || preferredFactoryDesign(civ, "warship");
@@ -26147,7 +26493,9 @@ function factoryDesignForMission(civ, mission, fromId, toId) {
       if (f) return f;
     }
     return preferredFactoryDesign(civ, "hauler") || preferredFactoryDesign(civ, "tanker") ||
-           preferredFactoryDesign(civ, "courier") || preferredFactoryDesign(civ, "freetrader");
+           preferredFactoryDesign(civ, "courier") || preferredFactoryDesign(civ, "freetrader") ||
+           preferredFactoryDesign(civ, "freighter") || preferredFactoryDesign(civ, "merchant") ||
+           preferredFactoryDesign(civ, "supplier") || preferredFactoryDesign(civ, "warden") || preferredFactoryDesign(civ, "builder");
   }
   return null;
 }
@@ -26157,7 +26505,11 @@ function factoryDesignForMission(civ, mission, fromId, toId) {
 function tradeQualityFactor(civ) {
   if (!civ || !civ.factory) return 1;
   let best = 0, deviceBest = 0;
-  for (const kind of ["hauler", "tanker", "courier", "freetrader"]) {
+  // The fleet catalog's trade kinds read in the same
+  // pass (v83): a civ holding none of them, which is
+  // every civ saved before this build, reads exactly
+  // the shipped number.
+  for (const kind of ["hauler", "tanker", "courier", "freetrader", "freighter", "merchant", "supplier"]) {
     const d = preferredFactoryDesign(civ, kind);
     if (d && d.manual) {
       best = Math.max(best, (d.stats.cargo || 0) + (d.stats.endurance || 0));
@@ -26209,7 +26561,224 @@ function deviceTargetingFactor(civ) {
    here: the fitting is physical, not a formula bonus. */
 function deviceDetectionReach(design) {
   if (!design || !design.stats) return 0;
-  return (design.stats.device || 0) * FACTORY_RULES.deviceReachFactor;
+  let reach = (design.stats.device || 0) * FACTORY_RULES.deviceReachFactor;
+  // The Surveyor's Eye (v83): a design carrying the special
+  // ability reads its instruments twice as far. The special
+  // wants a photovoltaic heart, which no bank held before
+  // this build, so every reach ever read before reads
+  // exactly as it always has.
+  if (design.civId && reach > 0) {
+    const civ = civs.find(c => c.id === design.civId);
+    if (civ && designAbilities(civ, design).specials.some(s => s.id === "surveyors-eye")) reach *= FLEET_RULES.surveyorReachFactor;
+  }
+  return reach;
+}
+
+/* ================= ABILITIES: PARTS GRANT MORE THAN STATS (v83) =================
+   Hayden's ruling of 2026-12-07 21:55 CT, the principle
+   studied from a reference game's ship-assembly update,
+   with nothing of that game's names, text, or designs
+   carried over: a fitted part defines an ABILITY beside
+   its stats, and named combinations of parts define
+   SPECIAL ABILITIES no single part holds. Abilities are
+   derived, never stored: a design's set is read off its
+   fitted artifacts, by class, every time it is asked, so
+   a saved design reads the same set forever.
+
+   The component classes are read off the banked
+   artifact's materials, the shipped identity an artifact
+   already carries: an engine banked with nuclear fuel in
+   its making is a reactor, one banked with a Rocket
+   Nozzle is a rocket, and every other engine is a fan
+   drive; an electric banked with two or more
+   Photovoltaic Cells in its making is a photovoltaic
+   array, and every other is a dynamo heart.
+
+   The doors are real, and each is named where it stands:
+   the battle machinery reads Shield Wall through
+   abilityWarFactor, beside the shipped factors; the
+   transit machinery reads Rocket Burn and Sun Runner in
+   stepShips, and the Hyper-Way in the same step; the
+   colony machinery reads Long Watch at a landing; the
+   detection read above reads the Surveyor's Eye; the
+   espionage machinery reads Silent Running in its
+   discovery roll. The class abilities with no new teeth
+   name the shipped stat paths they summarize (the hull's
+   frame IS its durability, read by every launch and
+   battle; the device's sight IS its detection reach),
+   and the report says so plainly. Every new tooth is
+   gated on a component class no bank held before this
+   build (a rocket engine, a photovoltaic array), so a
+   design built from the old stock flies exactly the
+   numbers it always flew. */
+const FLEET_RULES = {
+  pvCellMin: 2,            // photovoltaic cells in an artifact's making that make it an array
+  shieldWallFactor: 1.12,  // battle strength for a side fielding a Shield Wall design
+  longWatchBonus: 0.10,    // landing chance a Long Watch colony design adds
+  surveyorReachFactor: 2,  // detection reach multiplier under the Surveyor's Eye
+  silentDiscoveryFactor: 0.5, // espionage discovery chance under Silent Running
+  rocketBurnFactor: 1.5,   // transit advance multiplier under Rocket Burn
+  sunRunnerFactor: 1.2,    // a further transit multiplier under Sun Runner
+  hyperloopFactor: 2,      // transit advance multiplier between Hyper-Way linked worlds
+  shipfactoryOutputFactor: 1.25, // a ship factory's lift on its civ's Factory power budget
+  builderOrbitBonus: 2,    // extra orbital berths a Construction Ship design grants its civ
+  depotRouteBonus: 0.04,   // route value term per end of a route holding a depot
+  powerplantGen: 10,       // energy a Power Station adds to its world's generation
+  mineGen: 6, stripMineGen: 14, // energy an asteroid mine's volatiles add, by size
+  manufactoryIndustry: 0.02, manufactoryIndustryCap: 0.06, // industry term per Orbital Manufactory
+  bastionDefense: 0.12, bulwarkDefense: 0.05 // conquest defense terms, per structure
+};
+function engineClassOf(art) {
+  if (!art) return "fan";
+  const m = art.materials || {};
+  if ((m.nucfuel || 0) > 0) return "reactor";
+  if ((m.nozzle || 0) > 0) return "rocket";
+  return "fan";
+}
+function electricClassOf(art) {
+  if (!art) return "dynamo";
+  const m = art.materials || {};
+  return (m.pvcell || 0) >= FLEET_RULES.pvCellMin ? "photovoltaic" : "dynamo";
+}
+/* One ability per fitted slot, in the game's own voice.
+   The blurb names the door the ability works through. */
+const SHIP_ABILITIES = {
+  frame:          { name: "Pressure Frame", slot: "hull", blurb: "The hull's durability, read at every launch and in every battle line." },
+  cruise:         { name: "Cruise Drive", slot: "engine", blurb: "A fan drive's pace, read by the transit machinery as the ship's speed." },
+  "rocket-burn":  { name: "Rocket Burn", slot: "engine", blurb: "A rocket drive throws its fire astern: transits flown by this design advance half again as fast." },
+  "reactor-drive":{ name: "Reactor Drive", slot: "engine", blurb: "A reactor heart: the shipped nuclear speed and endurance factors, read in the design's stats." },
+  grid:           { name: "Grid Discipline", slot: "electric", blurb: "A dynamo heart's endurance, read by every system the design's stats feed." },
+  "sun-harvest":  { name: "Sun Harvest", slot: "electric", blurb: "A photovoltaic heart: the design drinks light, and the combinations below open to it." },
+  holds:          { name: "Deep Holds", slot: "storage", blurb: "The fitted store's cargo, read by the trade quality the route pays." },
+  armament:       { name: "Armament", slot: "weapon", blurb: "The fitted weapon's firepower, read by the strength helpers and the battle line." },
+  buttress:       { name: "Buttressed Frame", slot: "structure", blurb: "The structure fitting's stiffening, read in the hull's durability term." },
+  reckoning:      { name: "Dead Reckoning", slot: "analog", blurb: "The mechanism's steadiness, read in the hull's durability term." },
+  sight:          { name: "Far Sight", slot: "device", blurb: "The fitted device's detection reach, read by scouts at their arrival and by the targeting helpers." }
+};
+/* The special abilities: named combinations, exact
+   conditions, evaluated over a design's fittings. Every
+   one wants a photovoltaic array or a rocket engine
+   among its conditions, the two classes this build adds,
+   which is what keeps every older design's numbers
+   exactly where they stood. */
+const SPECIAL_ABILITIES = {
+  "shield-wall":    { name: "Shield Wall", wants: "a photovoltaic heart, a structure fitting, and a weapon fitted",
+    blurb: "The fleet's strength weighs an eighth again heavier wherever a design carrying it stands in the line." },
+  "long-watch":     { name: "Long Watch", wants: "a photovoltaic heart, a store fitted, and a mechanism fitted",
+    blurb: "A colony design carrying it lands surer: its people's patience is a landing system of its own." },
+  "surveyors-eye":  { name: "Surveyor's Eye", wants: "a photovoltaic heart, a device fitted, and a mechanism fitted",
+    blurb: "Its instruments chart twice as far at a scout's arrival." },
+  "silent-running": { name: "Silent Running", wants: "a rocket engine and a device fitted, and no weapon aboard",
+    blurb: "Its banner's espionage is half as likely to be discovered, flown dark as this hull flies." },
+  "sun-runner":     { name: "Sun Runner", wants: "a rocket engine drinking from a photovoltaic heart",
+    blurb: "Transits flown by this design advance a fifth again beyond even Rocket Burn." }
+};
+function abilityForSlot(slot, art) {
+  if (!art) return null;
+  switch (slot) {
+    case "hull": return "frame";
+    case "engine": { const c = engineClassOf(art); return c === "rocket" ? "rocket-burn" : c === "reactor" ? "reactor-drive" : "cruise"; }
+    case "electric": return electricClassOf(art) === "photovoltaic" ? "sun-harvest" : "grid";
+    case "storage": return "holds";
+    case "weapon": return "armament";
+    case "structure": return "buttress";
+    case "analog": return "reckoning";
+    case "device": return "sight";
+  }
+  return null;
+}
+/* A design's full set, read off its fittings: the slot
+   abilities in slot order, then the specials its
+   combination earns. Works on any record carrying a
+   components map, a roster design or the Factory pane's
+   preview alike. */
+function abilitiesForComponents(civ, comps) {
+  const abilities = [], specials = [];
+  if (!civ || !comps) return { abilities, specials, ids: [], specialIds: [] };
+  const fitted = {};
+  for (const slot of FACTORY_SLOTS) {
+    const key = comps[slot] || null;
+    if (!key) { fitted[slot] = null; continue; }
+    const art = findBankArtifact(civ.tech, key);
+    fitted[slot] = art;
+    const id = abilityForSlot(slot, art);
+    if (id && SHIP_ABILITIES[id]) abilities.push({ id, name: SHIP_ABILITIES[id].name, slot, from: art.name });
+  }
+  const engClass = fitted.engine ? engineClassOf(fitted.engine) : null;
+  const eleClass = fitted.electric ? electricClassOf(fitted.electric) : null;
+  const has = id => abilities.some(a => a.id === id);
+  const grant = id => { if (SPECIAL_ABILITIES[id]) specials.push({ id, name: SPECIAL_ABILITIES[id].name }); };
+  if (eleClass === "photovoltaic" && fitted.structure && fitted.weapon) grant("shield-wall");
+  if (eleClass === "photovoltaic" && fitted.storage && fitted.analog) grant("long-watch");
+  if (eleClass === "photovoltaic" && fitted.device && fitted.analog) grant("surveyors-eye");
+  if (engClass === "rocket" && fitted.device && !fitted.weapon) grant("silent-running");
+  if (engClass === "rocket" && eleClass === "photovoltaic") grant("sun-runner");
+  return { abilities, specials, ids: abilities.map(a => a.id), specialIds: specials.map(s => s.id) };
+}
+function designAbilities(civ, design) {
+  if (!design || !design.components) return { abilities: [], specials: [], ids: [], specialIds: [] };
+  return abilitiesForComponents(civ, design.components);
+}
+function civFieldsSpecial(civ, specialId, kinds) {
+  if (!civ || !civ.factory || !Array.isArray(civ.factory.designs)) return false;
+  for (const kind of kinds) {
+    const d = preferredFactoryDesign(civ, kind);
+    if (d && designAbilities(civ, d).specialIds.includes(specialId)) return true;
+  }
+  return false;
+}
+/* The battle door: a side fielding a Shield Wall design
+   among its preferred security hulls weighs heavier, by
+   the named factor, in every strength comparison the
+   game runs. Exactly 1 for every civ without one, which
+   is every civ whose bank holds no photovoltaic array. */
+function abilityWarFactor(civ) {
+  return civFieldsSpecial(civ, "shield-wall", ["warship", "escort", "strike", "guard", "raider", "siege", "ammo"])
+    ? FLEET_RULES.shieldWallFactor : 1;
+}
+/* The espionage door: a banner fielding a Silent Running
+   design is discovered half as often. Exactly 1 without
+   one, and no rocket engine existed before this build. */
+function silentRunningFactor(civ) {
+  return civFieldsSpecial(civ, "silent-running", ["spy", "scout", "recon", "envoy", "mission", "satellite", "rocket"])
+    ? FLEET_RULES.silentDiscoveryFactor : 1;
+}
+/* The transit door, read in stepShips beside the shipped
+   speed term: Rocket Burn and Sun Runner off the design
+   the hull flies, and the Hyper-Way term between the two
+   worlds it joins. Exactly 1 on every road ever flown
+   before this build. */
+function hyperloopFactorFor(civ, fromId, toId) {
+  if (!civ || !fromId || !toId || fromId === toId) return 1;
+  const hit = orbitalOf(civ).some(o => o.kind === "hyperloop" &&
+    ((o.planetId === fromId && o.linkTo === toId) || (o.planetId === toId && o.linkTo === fromId)));
+  return hit ? FLEET_RULES.hyperloopFactor : 1;
+}
+function shipTransitFactor(ship) {
+  if (!ship) return 1;
+  const civ = civs.find(c => c.id === ship.civId);
+  if (!civ) return 1;
+  let f = hyperloopFactorFor(civ, ship.fromId, ship.toId);
+  if (ship.factoryDesignId) {
+    const fd = factoryDesignById(civ, ship.factoryDesignId);
+    if (fd) {
+      const ab = designAbilities(civ, fd);
+      if (ab.ids.includes("rocket-burn")) f *= FLEET_RULES.rocketBurnFactor;
+      if (ab.specialIds.includes("sun-runner")) f *= FLEET_RULES.sunRunnerFactor;
+    }
+  }
+  return f;
+}
+/* A civ's spiritual standing, in the shipped machinery's
+   own terms: its spiritual power, and how many of its
+   rites stand. The spiritual kinds and structures gate
+   on this, never on a parallel track. */
+function spiritualStanding(civ) {
+  if (!civ) return { power: 0, ritesStanding: 0 };
+  const sp = spiritOf(civ);
+  let standing = 0;
+  if (sp && sp.rites) for (const id of Object.keys(sp.rites)) if (sp.rites[id].standing) standing++;
+  return { power: spiritPower(civ), ritesStanding: standing };
 }
 /* The bake (v23): a Factory design bakes through the same
    adapted pipeline as any class, from a transient class
@@ -26244,6 +26813,10 @@ function autoManageFactory(civ) {
   for (const kindId of Object.keys(SHIP_KINDS)) {
     if (preferredFactoryDesign(civ, kindId)) continue;
     if (!factoryKindNeed(civ, kindId).met) continue;
+    // The auto yard respects the format too (v83): a
+    // civ's standing binds its Governor's yard exactly
+    // as it binds the player's hand.
+    if (!kindFormatState(civ, kindId).open) continue;
     const def = SHIP_KINDS[kindId];
     const pick = tag => {
       let bestE = null;
@@ -26338,10 +26911,18 @@ function renderFactoryPanel() {
   const comps = facComponentsFromPanel();
   const v = av.open ? validateFactoryBuild(civ, facSession.kind, comps) : { ok: false, reason: av.reason };
   const statsEl = document.getElementById("facStats");
-  if (statsEl) statsEl.textContent = v.ok
-    ? "Balanced: durability " + v.stats.durability + ", speed " + v.stats.speed + ", endurance " + v.stats.endurance +
-      ", firepower " + v.stats.firepower + ", cargo " + v.stats.cargo + ". Power draw " + v.draw + " of " + v.output + " made."
-    : v.reason;
+  if (statsEl) {
+    if (v.ok) {
+      // The abilities the fittings grant (v83), printed
+      // beside the stats they stand next to: the slot
+      // abilities, then any special the combination earns.
+      const ab = abilitiesForComponents(civ, comps);
+      statsEl.textContent = "Balanced: durability " + v.stats.durability + ", speed " + v.stats.speed + ", endurance " + v.stats.endurance +
+        ", firepower " + v.stats.firepower + ", cargo " + v.stats.cargo + ". Power draw " + v.draw + " of " + v.output + " made." +
+        (ab.abilities.length ? " Abilities: " + ab.abilities.map(a => a.name).join(", ") + "." : "") +
+        (ab.specials.length ? " Special: " + ab.specials.map(s => s.name).join(", ") + "." : "");
+    } else statsEl.textContent = v.reason;
+  }
   const buildBtn = document.getElementById("facBuildBtn");
   if (buildBtn) buildBtn.disabled = !v.ok;
   const nameEl = document.getElementById("facName");
@@ -26363,9 +26944,11 @@ function renderFactoryPanel() {
   const roster = document.getElementById("facRoster");
   if (roster) {
     roster.innerHTML = civ.factory.designs.length
-      ? civ.factory.designs.map(d => "<div class='ms'>" + SHIP_KINDS[d.kind].name + " <b>" + d.name + "</b> - durability " + d.stats.durability +
+      ? civ.factory.designs.map(d => { const ab = designAbilities(civ, d); return "<div class='ms'>" + SHIP_KINDS[d.kind].name + " <b>" + d.name + "</b> - durability " + d.stats.durability +
           ", speed " + d.stats.speed + ", endurance " + d.stats.endurance + ", firepower " + d.stats.firepower + ", cargo " + d.stats.cargo +
-          (d.auto ? " (auto-managed)" : "") + (preferredFactoryDesign(civ, d.kind) === d ? " - <b>preferred</b>" : "") + "</div>").join("")
+          (ab.abilities.length ? " - " + ab.abilities.map(a => a.name).join(", ") : "") +
+          (ab.specials.length ? " - <b>" + ab.specials.map(s => s.name).join(", ") + "</b>" : "") +
+          (d.auto ? " (auto-managed)" : "") + (preferredFactoryDesign(civ, d.kind) === d ? " - <b>preferred</b>" : "") + "</div>"; }).join("")
       : "<div class='ms'>No Factory designs yet. The rolled classes fly alone.</div>";
   }
   const msg = document.getElementById("facMsg");
@@ -27528,9 +28111,9 @@ function dysonStarLine() {
 function swarmStrengths(attacker, defender, roll) {
   const r = roll === undefined ? 0.5 : roll;
   return { atk: securityPop(attacker) * orderSecMult(attacker) * Math.max(1, attacker.warTier) * (0.7 + attacker.fortitude / 100) * (0.9 + r * 0.2)
-             * weaponDamageFactor(attacker) * factoryWarFactor(attacker) * deviceTargetingFactor(attacker),
+             * weaponDamageFactor(attacker) * factoryWarFactor(attacker) * deviceTargetingFactor(attacker) * abilityWarFactor(attacker),
            def: securityPop(defender) * orderSecMult(defender) * Math.max(1, defender.warTier) * (0.7 + defender.fortitude / 100) * 1.15 * (0.9 + r * 0.2)
-             * weaponDamageFactor(defender) * factoryWarFactor(defender) * deviceTargetingFactor(defender) };
+             * weaponDamageFactor(defender) * factoryWarFactor(defender) * deviceTargetingFactor(defender) * abilityWarFactor(defender) };
 }
 /* opts: the same Battle Spectacle lever contract as
    resolveConquest (v21). */
@@ -34918,7 +35501,18 @@ const SELECTION_CARDS = {
       relay: "Trade: routes touching this world pay the relay term (" + Math.round(ORBITAL_RULES.relayRouteBonus * 100) + "% richer).",
       habitat: "Population: this world grows by the habitat term (+" + ORBITAL_RULES.habitatGrowth + " growth) each settlement.",
       defense: "Defense: this world's defense weighs " + Math.round(ORBITAL_RULES.defensePerPlatform * 100) + "% heavier per platform in any conquest.",
-      shipyard: "Industry: the Factory reads this yard exactly as a ground shipyard, durability bonus and all." }[s.kind] || "";
+      shipyard: "Industry: the Factory reads this yard exactly as a ground shipyard, durability bonus and all.",
+      powerplant: "Energy: this world's generation carries the power station term (+" + FLEET_RULES.powerplantGen + ").",
+      mine: "Energy: the belt's volatiles burn into this world's ledger (+" + FLEET_RULES.mineGen + ").",
+      stripmine: "Energy: the belt is worked open, and its volatiles burn into this world's ledger (+" + FLEET_RULES.stripMineGen + ").",
+      depot: "Trade: routes touching this world pay the depot term (" + Math.round(FLEET_RULES.depotRouteBonus * 100) + "% richer per depot end).",
+      manufactory: "Industry: production across the banner reads the manufactory term (+" + Math.round(FLEET_RULES.manufactoryIndustry * 100) + "% each, capped).",
+      shipfactory: "Industry: the Factory's power budget over this banner stands a quarter higher: hearts make more here.",
+      bastion: "Defense: this world's defense weighs " + Math.round(FLEET_RULES.bastionDefense * 100) + "% heavier in any conquest, and its garrison flies the marker in the system view.",
+      bulwark: "Defense: this world's defense weighs " + Math.round(FLEET_RULES.bulwarkDefense * 100) + "% heavier in any conquest.",
+      temple: "Spirit: ritual infrastructure. This banner's spiritual power counts the temple with its standing rites.",
+      otemple: "Spirit: ritual infrastructure in orbit, and the hallowed end of a pilgrim road: journeys of this banner ending here bank the road's power again.",
+      hyperloop: "Transit: hulls flying between this world and " + (s.linkTo ? worldName(s.linkTo) : "its far end") + " advance twice as fast: the Hyper-Way carries them." }[s.kind] || "";
     return cardShell({
       glyph: "&#9673;", title: escHTML(def.name),
       kind: "Orbital structure - " + (civ ? civ.name : "Unknown banner"),
@@ -38536,6 +39130,12 @@ if (typeof module !== "undefined" && module.exports) {
     factoryAvailability, factoryKindNeed, factoryKindState, factoryStatsFor, validateFactoryBuild,
     factoryShipName, buildFactoryShip, factoryDesignById, preferredFactoryDesign, factoryDesignForMission,
     tradeQualityFactor, factoryWarFactor, factoryColonyBonus, bakeFactoryShip, autoManageFactory,
+    // The fleet build (v83): formats, abilities, and the
+    // phase rendering enumeration.
+    FLEET_RULES, SHIP_ABILITIES, SPECIAL_ABILITIES, kindFormatState, spiritualStanding,
+    engineClassOf, electricClassOf, abilityForSlot, abilitiesForComponents, designAbilities,
+    abilityWarFactor, silentRunningFactor, hyperloopFactorFor, shipTransitFactor,
+    orbitalCountKind, orbitalCapFor, systemDots, planetFocusObjects,
     enterFactory, exitFactory, renderFactoryPanel, buildFromFactoryPanel, facComponentsFromPanel,
     get facSession() { return facSession; },
     refreshViewOptions };
@@ -42018,7 +42618,7 @@ function attackPirateWorld(civ, planetId, roll, opts) {
   if (!civ || civ.extinct || !planet || !planet.pirate) return null;
   const r = roll === undefined ? drakeRng() : roll;
   const atk = securityPop(civ) * orderSecMult(civ) * Math.max(1, civ.warTier) * (0.7 + civ.fortitude / 100) * (0.9 + r * 0.2)
-    * weaponDamageFactor(civ) * factoryWarFactor(civ) * deviceTargetingFactor(civ) * (opts.atkMult || 1);
+    * weaponDamageFactor(civ) * factoryWarFactor(civ) * deviceTargetingFactor(civ) * abilityWarFactor(civ) * (opts.atkMult || 1);
   const def = planet.pirate.strength * PIRATE_RULES.defensePerStrength;
   if (atk > def) {
     const pop = planet.pirate.pop;
@@ -46762,7 +47362,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.81.0-view1",
+    version: "1.82.0-fleet1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -49097,11 +49697,17 @@ function blueprintTerms(civ) {
   const res = mine.filter(r => r.category === "Residential");
   const ind = mine.filter(r => r.category === "Industrial");
   const bestRes = res.reduce((m, r) => Math.max(m, r.score || 0), 0);
+  // The Orbital Manufactory (v83): industry flown above
+  // the worlds adds its own term to the same production
+  // number, capped, and counted in the open beside the
+  // ground term. No manufactory, no term.
+  const manu = civ && typeof orbitalCountKind === "function" ? orbitalCountKind(civ, "manufactory") : 0;
+  const manuTerm = Math.min(FLEET_RULES.manufactoryIndustryCap, manu * FLEET_RULES.manufactoryIndustry);
   return { structures: mine.length, residential: res.length, industrial: ind.length,
-    bestResidentialScore: bestRes,
+    bestResidentialScore: bestRes, manufactories: manu,
     housingGrowth: Math.round(Math.min(2, res.length * 0.4) * (0.5 + bestRes / 100) * 100) / 100,
     housingCompliance: res.length >= 2 ? 0.3 : 0,
-    industryProduction: Math.round(Math.min(0.12, ind.length * 0.03) * 1000) / 1000 };
+    industryProduction: Math.round((Math.min(0.12, ind.length * 0.03) + manuTerm) * 1000) / 1000 };
 }
 function blueprintCardHTML(civ) {
   const cc = citycraftOf(civ);
@@ -50476,7 +51082,12 @@ function attemptEspionage(agent, target, roll, discoveryRoll) {
     agent.findings.push(copy);
   }
   const dr = discoveryRoll === undefined ? drakeRng() : discoveryRoll;
-  if (dr < ESPIONAGE_RULES.discoveryChance) {
+  // Silent Running (v83): an agent fielding a design that
+  // carries the special ability is discovered at half the
+  // standing chance. silentRunningFactor is exactly 1 for
+  // every banner without one, and no rocket engine existed
+  // before this build to grant it.
+  if (dr < ESPIONAGE_RULES.discoveryChance * silentRunningFactor(agent)) {
     op.discovered = true;
     life.espionageCaught++;
     recordMemory(target, agent, "espionage", agent.name + " was caught spying on us: their instruments were found in our " + pick.name + " work.");
@@ -58105,6 +58716,104 @@ function planetFocusObjects(world) {
   if (cutter) out.push({ kind: "blockade", name: "Blockade by " + cutter.name, detail: "cuts the orbital reach" });
   return out;
 }
+/* ----- Phase One traffic: the dot enumeration (v83,
+   Hayden's rendering ruling of 2026-12-07 22:09 CT).
+   In the Total System View, ships and structures render
+   ONLY as colored dots: a dot in its banner's color, the
+   colony flag flying above it, and, for a high-value
+   colony asset, a gold indicator: an army in transit or
+   garrisoned, a diplomatic procession, a religious
+   procession. This enumeration is the one source both
+   the drawing and the info reads derive from, so what
+   the system shows and what the game can name never
+   disagree. Positions come from the same helpers the
+   drawing has always used (shipPos, orbitalLayout, the
+   planet layout), so a dot stands exactly where its
+   hull or structure stands. ----- */
+function systemDots() {
+  const out = [];
+  const layout = planetLayout(planets, selectedPlanetId, W, H);
+  for (const ship of ships) {
+    if (!ship) continue;
+    const civ = civs.find(c => c.id === ship.civId);
+    const pos = shipPos(ship);
+    if (!pos) continue;
+    out.push({ type: "ship", ref: ship, civ: civ || null, x: pos.x, y: pos.y,
+      color: civ ? civ.bannerColor : "#cfe4ff",
+      marker: ship.mission === "conquest" ? "army" : null,
+      label: "A ship of " + (civ ? civ.name : "a lost fleet") + " (" + ship.mission + ")" });
+  }
+  for (const o of orbitalLayout()) {
+    const d = ORBITAL_DEFS[o.struct.kind];
+    out.push({ type: "structure", ref: o.struct, civ: o.civ, x: o.x, y: o.y,
+      color: o.civ ? o.civ.bannerColor : "#cfe4ff",
+      marker: (o.struct.kind === "bastion" || o.struct.kind === "defense" || o.struct.kind === "bulwark") ? "garrison" : null,
+      label: (d ? d.name : o.struct.kind) + " of " + (o.civ ? o.civ.name : "a fallen banner") });
+  }
+  if (typeof ensureDiplo === "function") {
+    ensureDiplo();
+    for (const cv of diploStore.convoys) {
+      if (!cv || cv.kind !== "capital") continue;
+      const a = layout[cv.fromId], b = layout[cv.toId];
+      if (!a || !b) continue;
+      const total = Math.max(1, convoyRevs(cv.fromId, cv.toId));
+      const frac = Math.max(0, Math.min(1, 1 - (cv.revsLeft || 0) / total));
+      const civ = civs.find(c => c.id === cv.civId);
+      out.push({ type: "convoy", ref: cv, civ: civ || null,
+        x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac,
+        color: civ ? civ.bannerColor : "#cfe4ff", marker: "diplomacy",
+        label: "The seat of " + (civ ? civ.name : "a banner") + " in procession" });
+    }
+  }
+  if (typeof ensureLegacy === "function") {
+    const S = ensureLegacy();
+    (S.pilgrims || []).forEach((r, i) => {
+      const b = layout[r.toId];
+      if (!b) return;
+      const civ = civs.find(c => c.id === r.civId);
+      out.push({ type: "pilgrims", ref: r, civ: civ || null,
+        x: b.x + 10 + (i % 3) * 5, y: b.y - 12 - (i % 2) * 5,
+        color: civ ? civ.bannerColor : "#e8d9a0", marker: "pilgrimage",
+        label: "Pilgrims of " + (civ ? civ.name : "a banner") + " on the road to " + worldName(r.toId) });
+    });
+  }
+  return out;
+}
+/* The processions of Phase One (v83): the seat in flight
+   and the pilgrims on their road are not ships in the
+   ships array, so the Drake space pass never meets them;
+   they take their dots here, from the same enumeration. */
+function drawSystemProcessions() {
+  for (const d of systemDots()) {
+    if (d.type !== "convoy" && d.type !== "pilgrims") continue;
+    drawSystemDot(d);
+  }
+}
+
+/* One dot, drawn the one way: the banner's color, its
+   flag above it, and the gold indicator when the asset
+   is one of the high-value kind. */
+function drawSystemDot(d) {
+  ctx.save();
+  if (d.bare) ctx.globalAlpha = 0.45;
+  ctx.beginPath(); ctx.arc(d.x, d.y, 3, 0, 6.29);
+  ctx.fillStyle = d.color; ctx.fill();
+  ctx.beginPath(); ctx.arc(d.x, d.y, 1.2, 0, 6.29); ctx.fillStyle = "#ffffff"; ctx.fill();
+  if (d.bare) { ctx.restore(); return; }
+  // The colony flag: a short pole and a pennant in the
+  // same banner color, standing above the dot.
+  ctx.strokeStyle = "rgba(230,238,248,0.8)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(d.x, d.y - 3); ctx.lineTo(d.x, d.y - 11); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(d.x, d.y - 11); ctx.lineTo(d.x + 6, d.y - 8.5); ctx.lineTo(d.x, d.y - 6); ctx.closePath();
+  ctx.fillStyle = d.color; ctx.fill();
+  if (d.marker) {
+    ctx.beginPath();
+    ctx.moveTo(d.x, d.y - 19); ctx.lineTo(d.x + 3.4, d.y - 15.5); ctx.lineTo(d.x, d.y - 12); ctx.lineTo(d.x - 3.4, d.y - 15.5); ctx.closePath();
+    ctx.strokeStyle = "#ffd76a"; ctx.lineWidth = 1.4; ctx.stroke();
+  }
+  ctx.restore();
+}
+
 /* The Planetary View drawing: one world centered, its
    bands around it, its moons in their bands, and the
    traffic of its field standing where the records put
@@ -58151,6 +58860,14 @@ function drawPlanetFocus() {
         const ang = si * 2.4 + 0.7; si++;
         const rr = (grav.rOut + transit.rIn) / 2;
         const sx = c.x + Math.cos(ang) * rr, sy = c.y + Math.sin(ang) * rr;
+        // The voxel treatment (v83): in the Planetary View
+        // a structure stands as its voxel form, baked by
+        // the shipped sprite door. Where the voxel
+        // renderer cannot stand, the shipped glyph mark
+        // stands instead, the flat fallback as ever.
+        const spr = (typeof voxelModelCanvas === "function" && typeof voxelModelForStruct === "function")
+          ? voxelModelCanvas("pstruct:" + st.kind, voxelModelForStruct(st.kind), 96) : null;
+        if (spr) { ctx.drawImage(spr, sx - 15, sy - 15, 30, 30); continue; }
         ctx.save();
         ctx.strokeStyle = "rgba(160,200,255,0.5)";
         ctx.beginPath(); ctx.arc(sx, sy, 8, 0, 6.29); ctx.stroke();
@@ -58174,6 +58891,15 @@ function drawPlanetFocus() {
         rr = R + (transit.rOut - R) * Math.max(0, Math.min(1, frac));
       } else continue;
       const sx = c.x + Math.cos(ang) * rr, sy = c.y + Math.sin(ang) * rr;
+      // The voxel treatment (v83): a ship in the bands
+      // flies her voxel sprite, from the same bake the
+      // system view's traffic reads. The flat wedge
+      // stands where the voxel renderer cannot.
+      const shCiv = civs.find(cc => cc.id === sh.civId);
+      const shFd = (shCiv && sh.factoryDesignId) ? factoryDesignById(shCiv, sh.factoryDesignId) : null;
+      const shBake = shCiv ? (shFd ? bakeFactoryShip(shCiv, shFd, false) : bakeForDesign(shCiv, sh.cls, "lod")) : null;
+      if (shBake && typeof voxelPlanetaryShipDraw === "function" && voxelPlanetaryShipDraw(shBake, { x: sx, y: sy })) continue;
+      if (shBake) { drawBakeGrid(ctx, shBake, sx, sy, 1.15); continue; }
       ctx.save();
       ctx.translate(sx, sy); ctx.rotate(ang + Math.PI / 2);
       ctx.fillStyle = "#ffd9a0";
@@ -58649,6 +59375,52 @@ function drawPlanetStage() {
   ctx.textAlign = "left";
   for (const fx of presenceFXFor(world.id)) drawPresenceFXAt(fx, c.x, c.y, R);
   if (planetAttention(world.id)) drawCautionMark(c.x, c.y - Rfull - 52);
+  drawStageTraffic(world, c, R, regT);
+}
+
+/* ----- Phase Three traffic (v83): the staged world's
+   own works and hulls, standing over its face once the
+   regions settle. Structures ride the disc's upper arc
+   and ships bound to or from the world stand at its rim,
+   all as voxel sprites from the shipped bake doors, the
+   same forms the Planetary View flies; where the voxel
+   renderer cannot stand, small flat marks stand instead.
+   The records are the same ones the bands enumerate. */
+function drawStageTraffic(world, c, R, regT) {
+  if (!world || regT < 1) return;
+  let i = 0;
+  for (const civ of civs) {
+    if (!civ || civ.extinct) continue;
+    for (const st of orbitalOf(civ)) {
+      if (st.planetId !== world.id) continue;
+      const ang = -Math.PI * 0.82 + i * 0.34; i++;
+      const sx = c.x + Math.cos(ang) * R * 1.13, sy = c.y + Math.sin(ang) * R * 1.13;
+      const spr = (typeof voxelModelCanvas === "function" && typeof voxelModelForStruct === "function")
+        ? voxelModelCanvas("pstruct:" + st.kind, voxelModelForStruct(st.kind), 96) : null;
+      if (spr) { ctx.drawImage(spr, sx - 11, sy - 11, 22, 22); continue; }
+      ctx.save();
+      ctx.beginPath(); ctx.arc(sx, sy, 3, 0, 6.29);
+      ctx.fillStyle = civ.bannerColor; ctx.fill();
+      ctx.restore();
+    }
+  }
+  let j = 0;
+  for (const sh of ships) {
+    if (!sh || (sh.fromId !== world.id && sh.toId !== world.id)) continue;
+    const ang = Math.PI * 0.78 - j * 0.3; j++;
+    const sx = c.x + Math.cos(ang) * R * 1.13, sy = c.y + Math.sin(ang) * R * 1.13;
+    const shCiv = civs.find(cc => cc.id === sh.civId);
+    const shFd = (shCiv && sh.factoryDesignId) ? factoryDesignById(shCiv, sh.factoryDesignId) : null;
+    const shBake = shCiv ? (shFd ? bakeFactoryShip(shCiv, shFd, false) : bakeForDesign(shCiv, sh.cls, "lod")) : null;
+    const shSpr = shBake && typeof voxelModelCanvas === "function"
+      ? voxelModelCanvas("pship:" + shBake.hash, voxelModelFromBake(shBake), 96) : null;
+    if (shSpr) { ctx.drawImage(shSpr, sx - 12, sy - 12, 24, 24); continue; }
+    if (shBake) { drawBakeGrid(ctx, shBake, sx, sy, 0.9); continue; }
+    ctx.save();
+    ctx.beginPath(); ctx.arc(sx, sy, 2.6, 0, 6.29);
+    ctx.fillStyle = shCiv ? shCiv.bannerColor : "#cfe4ff"; ctx.fill();
+    ctx.restore();
+  }
 }
 
 /* ----- The info widget: the presence block ----- */
@@ -59303,6 +60075,12 @@ function spiritPower(civ) {
   coherence /= SPIRIT_AXES.length;
   let standing = 0;
   for (const id of Object.keys(sp.rites || {})) if (sp.rites[id].standing) standing++;
+  // Temples (v83): a temple standing over a world this
+  // banner holds, on the ground or in orbit, is ritual
+  // infrastructure and counts with the standing rites
+  // under the same cap. A banner with no temples reads
+  // the power it always read.
+  if (typeof orbitalCountKind === "function") standing += orbitalCountKind(civ, "temple") + orbitalCountKind(civ, "otemple");
   let consecration = 0;
   const S = ensureSpirit();
   for (const pid of Object.keys(S.haunt)) {
@@ -62175,7 +62953,13 @@ function stepPilgrims(civ) {
     route.lastJourneySettle = civ.settleCount || 0;
     route.journeys++;
     const sp = spiritOf(civ);
-    if (sp) sp.powerBank = (sp.powerBank || 0) + LEGACY_RULES.pilgrimPower;
+    // The Orbital Temple (v83): a journey ending at a
+    // world where the road's own banner keeps a temple in
+    // orbit banks the road's power again: the hallowed
+    // end of the road. No temple, the road pays as shipped.
+    const templeBonus = (typeof orbitalCountAt === "function" && orbitalCountAt(civ, route.toId, "otemple") > 0)
+      ? LEGACY_RULES.pilgrimPower : 0;
+    if (sp) sp.powerBank = (sp.powerBank || 0) + LEGACY_RULES.pilgrimPower + templeBonus;
     civ.energyStored = (civ.energyStored || 0) + LEGACY_RULES.pilgrimIncome;
     life.legacyPilgrimRoutes++;
     const site = S.sacred[route.toId];
@@ -65490,6 +66274,44 @@ function voxelModelForStruct(kind) {
     for (let x = -3; x <= 3; x++) for (let z = -2; z <= 2; z++) if (Math.abs(x) + Math.abs(z) <= 3) add(x, 0, z, steel);
     for (let x = -2; x <= 2; x++) for (let z = -1; z <= 1; z++) if (Math.abs(x) + Math.abs(z) <= 2) add(x, 1, z, steel);
     add(0, 2, 0, gold); add(0, 3, 0, gold);
+  } else if (kind === "shipfactory") {
+    // The gantry of the shipyard, with a hull frame
+    // standing in it and a panel wing drinking light.
+    for (let x = -5; x <= 5; x++) { add(x, 0, -3, steel); add(x, 4, -3, steel); add(x, 0, 3, steel); add(x, 4, 3, steel); if (x % 5 === 0) for (let y = 1; y < 4; y++) { add(x, y, -3, steel); add(x, y, 3, steel); } }
+    for (let x = -3; x <= 3; x++) add(x, 2, 0, gold);
+    for (let x = -6; x <= -4; x++) for (let z = -1; z <= 1; z++) add(x, 2, z, "#3a6ad8");
+  } else if (kind === "powerplant") {
+    for (let x = -5; x <= 5; x++) for (let z = -2; z <= 2; z++) if ((x + z) % 2 === 0) add(x, 1, z, "#3a6ad8");
+    for (let x = -5; x <= 5; x += 5) { add(x, 0, 0, steel); add(x, 2, 0, steel); }
+    add(0, 0, 0, steel); add(0, 2, 0, gold);
+  } else if (kind === "mine" || kind === "stripmine") {
+    const R = kind === "stripmine" ? 4 : 3, rock = "#6a7078";
+    for (let x = -R; x <= R; x++) for (let z = -2; z <= 2; z++)
+      if (Math.abs(x) + Math.abs(z) <= R + 1 && (x * 7 + z * 13) % 3 !== 0) add(x, 0, z, (x + z) % 4 === 0 ? gold : rock);
+    add(-1, 1, 0, steel); add(0, 1, 0, steel); add(0, 2, 0, gold);
+    if (kind === "stripmine") { add(3, 1, 1, steel); add(3, 2, 1, gold); add(-3, 1, -1, steel); }
+  } else if (kind === "temple" || kind === "otemple") {
+    for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) if (Math.max(Math.abs(x), Math.abs(z)) === 3) add(x, 0, z, pale);
+    for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) if (Math.max(Math.abs(x), Math.abs(z)) === 2) add(x, 1, z, pale);
+    add(0, 2, 0, gold); add(0, 3, 0, gold); add(0, 4, 0, gold);
+    if (kind === "otemple") { add(4, 0, 0, steel); add(-4, 0, 0, steel); add(0, 0, 4, steel); add(0, 0, -4, steel); }
+  } else if (kind === "hyperloop") {
+    for (let y = 0; y < 5; y++) { add(-4, y, 0, steel); add(4, y, 0, steel); }
+    for (let x = -4; x <= 4; x++) add(x, 5, 0, gold);
+    add(-4, 6, 0, pale); add(4, 6, 0, pale);
+  } else if (kind === "bastion" || kind === "bulwark") {
+    const R = kind === "bastion" ? 3 : 2;
+    for (let x = -R; x <= R; x++) for (let z = -R; z <= R; z++) if (Math.max(Math.abs(x), Math.abs(z)) === R) { add(x, 0, z, steel); add(x, 1, z, steel); }
+    add(0, 0, 0, steel); add(0, 1, 0, steel); add(0, 2, 0, gold);
+    if (kind === "bastion") { add(R, 2, R, gold); add(-R, 2, -R, gold); }
+  } else if (kind === "depot") {
+    for (let x = -3; x <= 3; x += 2) for (let z = -2; z <= 2; z += 2) { add(x, 0, z, steel); add(x, 1, z, (x + z) % 4 === 0 ? gold : pale); }
+    add(0, 2, 0, gold);
+  } else if (kind === "manufactory") {
+    for (let x = -4; x <= 4; x++) for (let z = -2; z <= 2; z++) if (Math.max(Math.abs(x) / 2, Math.abs(z)) >= 1.5 || z === -2) add(x, 0, z, steel);
+    for (let x = -4; x <= 4; x += 2) add(x, 1, -2, steel);
+    add(3, 1, 1, steel); add(3, 2, 1, steel); add(3, 3, 1, gold);
+    add(-3, 1, 1, pale);
   } else {
     for (let y = 0; y < 5; y++) add(0, y, 0, steel);
     add(0, 5, 0, pale); add(1, 5, 0, pale); add(-1, 5, 0, pale); add(0, 5, 1, pale); add(0, 5, -1, pale);
@@ -68799,7 +69621,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 
-/* ================= THE VIEW BUILD (v82, 1.81.0-view1) =================
+/* ================= THE VIEW BUILD (v82, 1.82.0-fleet1) =================
    Hayden's directives of 2026-12-07, 21:48 to 21:54 CT:
    ChattR (the rename, the frequency law, the longer fade,
    the view-scoped display, the collapsed title), the
@@ -69351,6 +70173,9 @@ visRegister("org:ancestral-tree", "the ancestral tree: the isolated genome's anc
 visRegister("org:return-ring", "the returned organism's ring: a gold ring breathing around the creature or plant the smart zoom came home to, standing for a few seconds after the return to the region", ["macro"]);
 visRegister("backdrop:voxel-login", "the living voxel diorama behind the welcome card: a slow voxel landscape in the game's own palette and strata, dimmed and depth-softened behind the sign-in card, still under Reduced Motion", ["menu", "ui"]);
 visRegister("backdrop:voxel-menu", "the living voxel diorama behind the game menus: the welcome diorama's calmer sibling standing behind the menu panels in the same palette", ["menu", "ui"]);
+visRegister("fleet:system-dot", "a ship or structure in the Total System View: a colored dot in its banner's color, the colony flag flying above it, and nothing more, the minimal face of the first phase", ["sprite", "ui"]);
+visRegister("fleet:system-marker", "the gold diamond indicator standing over a system dot for a high-value colony asset: an army in transit or garrisoned, a diplomatic procession, a religious procession", ["sprite", "ui"]);
+visRegister("fleet:band-voxel", "a ship or structure in the Planetary View bands and over the Regional stage: its voxel form baked from the same records and bakes the flat views read, in the sci-fi treatment", ["sprite", "voxel"]);
 visRegister("style:scifi-forms", "the sci-fi realism treatment on the generated forms: angular segmented silhouettes, panel seams and segment bands read off the records, directional shading with rim light, desaturated record colors with saturation reserved for true accents, and small functional eyes and sensors", ["macro", "planetary", "ui"]);
 
 /* ----- Wiring: the section's own doors ----- */
