@@ -2053,6 +2053,13 @@ let life = { spawned: 0, collisions: 0, annihilations: 0, eaten: 0, maxOnScreen:
              // or interplanetary structures raised.
              fleetAbilityShips: 0, fleetRocketShips: 0, fleetPvShips: 0,
              fleetKindsOpened: 0, orbitalRaised: 0,
+             // The Civ Engine (v84): Non-Organic
+             // Intelligences discovered, sentiences
+             // blossomed into banners of their own, and
+             // focus points minted by badges under the
+             // tandem rule.
+             nointDiscoveries: 0, nointEmergences: 0, nointBlossoms: 0,
+             focusMinted: 0,
              // Consolidation (v74): findings and keystones
              // catalogued across the instance, the peak of
              // keystones one banner held at once, monopolies
@@ -2215,7 +2222,10 @@ const MILESTONES = [
   [6,"trade-baron","Trade Baron","A civilization is crowned Trade Baron on the Galaxy Market",100],
   [6,"plaguebringer","Plaguebringer","A civilization earns the Plaguebringer badge",100],
   [6,"quarantine-keeper","Quarantine Keeper","A civilization earns the Quarantine Keeper badge",100],
-  [6,"diffusion-heir","Diffusion's Heir","Ten goods or findings diffuse beyond their first holder",100]
+  [6,"diffusion-heir","Diffusion's Heir","Ten goods or findings diffuse beyond their first holder",100],
+  // The Civ Engine (v84): a people's own machines learn
+  // to think, and the equation gains a term no one wrote.
+  [6,"thinking-engines","The Thinking Engines","A civilization discovers Non-Organic Intelligence: computers, algorithms, and large language models of its own making",100]
 ];
 const WORLDS = ["First Light","Forces at Play","Collision Course","Antimatter","Gravity Wells","Singularity"];
 let ach = {};
@@ -7709,6 +7719,14 @@ function planetEnergy(planetId, civ) {
   // world's energy production for its revolution: every
   // source reads zero while the halt stands.
   if (energyHalted(civ, planetId)) for (const k of Object.keys(sources)) sources[k] = 0;
+  // The Focus tree's Energy Production (v84): a banner
+  // that has set its people's focus on the making of
+  // power runs every source a little richer, by the
+  // named term. Exactly 1 while no point stands there,
+  // so an unfocused people reads the ledger it always
+  // read.
+  const focGen84 = typeof focusTermsFor === "function" ? focusTermsFor(civ).energyFactor : 1;
+  if (focGen84 !== 1) for (const k of Object.keys(sources)) sources[k] *= focGen84;
   const gen = Object.keys(sources).reduce((s, k) => s + sources[k], 0);
   const isHome = planetId === civ.homePlanetId;
   const col = isHome ? null : civ.colonies.find(c => c.planetId === planetId);
@@ -7721,6 +7739,12 @@ function planetEnergy(planetId, civ) {
     const classes = civ.designs ? Object.keys(civ.designs.classes).filter(k => civ.designs.classes[k]).length : 0;
     demand += classes * ENERGY_RULES.fleetPerClass;
   }
+  // A blossomed Non-Organic people (v84) burns hotter
+  // than any flesh banner: its N-O INT stands maxed
+  // forever, and its energy usage stands higher by the
+  // named multiplier on every world it holds. Exactly 1
+  // for every other banner that has ever been.
+  if (civ.noint && civ.noint.maxed) demand *= NOINT_RULES.sentDemandMult;
   return { gen: Math.round(gen * 10) / 10, demand: Math.round(demand * 10) / 10,
            balance: Math.round((gen - demand) * 10) / 10, sources, pop };
 }
@@ -7939,7 +7963,14 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            diplo: { capitalId: null, roles: {}, crisis: null, audit: null,
                     complianceTrail: [], importStreak: {}, dependencies: {},
                     fearSnapped: false, lastRestrategize: null, leakTotal: 0,
-                    networkUntil: -1, networkFrac: 0, acesProcessed: 0 } };
+                    networkUntil: -1, networkFrac: 0, acesProcessed: 0 },
+           // The Civ Engine (v84): the research book, the
+           // focus tree, and the Non-Organic record. All
+           // three start unbuilt on a bare record and are
+           // raised by their ensure doors at first read, so
+           // a people founded before this build derives
+           // theirs from its own history, losing nothing.
+           research: null, focus: null, noint: null };
 }
 function civForHome(planetId) { return civs.find(c => !c.extinct && c.homePlanetId === planetId) || null; }
 function civForPlanet(planetId) {
@@ -7948,7 +7979,15 @@ function civForPlanet(planetId) {
   return civs.find(c => !c.extinct && c.colonies.some(col => col.planetId === planetId)) || null;
 }
 function totalPop(civ) { return Math.round(civ.pop + civ.colonies.reduce((s, c) => s + c.pop, 0)); }
-function securityPop(civ) { return totalPop(civ) * (civ.workingPct / 100) * (civ.securityPct / 100) * proposalSecurityFactor(civ); }
+function securityPop(civ) {
+  // The Focus tree's Security (v84): a banner that has
+  // set its people's focus on the watch fields a larger
+  // standing watch than its census alone would give, by
+  // the named term. Exactly 1 while no point stands
+  // there.
+  const foc84 = typeof focusTermsFor === "function" ? focusTermsFor(civ).securityFactor : 1;
+  return totalPop(civ) * (civ.workingPct / 100) * (civ.securityPct / 100) * proposalSecurityFactor(civ) * foc84;
+}
 /* The founding itself. Only one civilization per species-home;
    colonies extend it, and a later dawn on the same world, after
    an extinction, founds a new one under a new seed. */
@@ -8221,6 +8260,13 @@ function routeValue(civ, aId, bId) {
     const raw = 40 * (0.35 + hab) * (civ.traits.includes("Brokers") ? 1.15 : 1);
     if (raw > v) v += (raw - v) * ENTANGLE_RULES.routeCoordination;
   }
+  // The Focus tree's Trade (v84): a banner that has set
+  // its people's focus on the routes runs them richer,
+  // by the named term. Exactly 1 while no point stands
+  // there, so an unfocused banner's routes price as they
+  // always priced.
+  const foc84 = typeof focusTermsFor === "function" ? focusTermsFor(civ).tradeFactor : 1;
+  if (foc84 !== 1) v *= foc84;
   return Math.round(v * 10) / 10;
 }
 function routesFor(civ) {
@@ -8486,6 +8532,12 @@ function settleCivRevolution(civ) {
   if (typeof ruledTermsFor === "function") growth += ruledTermsFor(civ).growth;
   growth = Math.max(-6, Math.min(5, growth));
   civ.lastGrowth = growth;
+  // The population caps open their book (v84): the
+  // numbers the year starts from are written down here,
+  // before any growth lands, so the caps can hold growth
+  // at their lines without ever taking a life the year
+  // did not give.
+  const capBook84 = typeof popCapBook === "function" ? popCapBook(civ) : null;
   if (bpTerms.housingCompliance) civ.compliance = drakeClamp100(civ.compliance + bpTerms.housingCompliance);
   civ.pop = Math.max(0, Math.round(civ.pop * (1 + growth / 100)));
   // An orbital habitat over the home world (v52) carries
@@ -8503,6 +8555,11 @@ function settleCivRevolution(civ) {
       cg = Math.min(5, cg + ORBITAL_RULES.habitatGrowth);
     col.pop = Math.max(0, Math.round(col.pop * (1 + cg / 100)));
   }
+  // The population caps close their book (v84): growth
+  // that crossed a world's cap, or the banner's own cap,
+  // is handed back here, at the growth door and nowhere
+  // else. Declines and deaths pass below untouched.
+  if (capBook84 && typeof applyPopCapBook === "function") applyPopCapBook(civ, capBook84);
   // The pandemic's tithe (v37): on a burning world the
   // people themselves fall, a severity-scaled share each
   // settlement, softened by whatever disease resistance the
@@ -8653,6 +8710,17 @@ function settleCivRevolution(civ) {
   // people with no spirit yet derives one here and steps
   // untouched by everything else.
   if (typeof stepSpirit === "function") stepSpirit(civ);
+  // The Civ Engine steps before the events (v84):
+  // research accrues on the year's own numbers, focus is
+  // earned and (for a Governor's banner, at a stage
+  // advance) allocated, the tech line is re-read against
+  // the research that backs it, and the Non-Organic
+  // ledger draws its share and rolls its chances, so a
+  // discovery earned this settlement can be witnessed by
+  // this settlement's event roll. A people with nothing
+  // standing in any of it settles exactly as it always
+  // has: the books are new, the numbers are not.
+  if (typeof settleCivSystems === "function") settleCivSystems(civ);
   // Civilization events roll on the same cadence (v66): the
   // engine reads live conditions, rolls its seeded chances,
   // and fires what the year has earned. A people and a sky
@@ -8783,11 +8851,17 @@ function progressStage(civ, growth, anyRoutePaid) {
   civ.stageRevs++;
   if (civ.stage === 1) {
     if (growth >= 0) civ.stableRevs++; else civ.stableRevs = 0;
-    if (civ.stableRevs >= DRAKE_RULES.signalsRevs) advanceStage(civ, 2);
+    // Research is necessary (v84): the stable years are
+    // counted as they always were, but the stage itself
+    // waits until the banner's research stands where the
+    // transition asks. The block names itself on the card.
+    if (civ.stableRevs >= DRAKE_RULES.signalsRevs &&
+        !(typeof stageResearchBlock === "function" && stageResearchBlock(civ, 2))) advanceStage(civ, 2);
   } else if (civ.stage === 4) {
-    if (anyRoutePaid) advanceStage(civ, 5);
+    if (anyRoutePaid && !(typeof stageResearchBlock === "function" && stageResearchBlock(civ, 5))) advanceStage(civ, 5);
   } else if (civ.stage === 5 && !civ.drakeComplete) {
-    if (civ.stageRevs >= DRAKE_RULES.longWatchRevs) {
+    if (civ.stageRevs >= DRAKE_RULES.longWatchRevs &&
+        !(typeof stageResearchBlock === "function" && stageResearchBlock(civ, "final"))) {
       civ.drakeComplete = true;
       life.flag_long_watch = 1; unlock("the-long-watch");
       drakeEvent(civ.name + " completes The Long Watch. The equation balances. For now.", true);
@@ -8797,7 +8871,8 @@ function progressStage(civ, growth, anyRoutePaid) {
   }
   // Stage 6, Interstellar (v61): a people that has completed The
   // Long Watch advances when the three gates stand open together.
-  if (civ.stage === 5 && civ.drakeComplete && typeof interstellarGate === "function" && interstellarGate(civ).open) advanceStage(civ, 6);
+  if (civ.stage === 5 && civ.drakeComplete && typeof interstellarGate === "function" && interstellarGate(civ).open &&
+      !(typeof stageResearchBlock === "function" && stageResearchBlock(civ, 6))) advanceStage(civ, 6);
 }
 /* One launch attempt at First Orbit. The wrecks come first;
    every failure teaches, and the chance climbs until one
@@ -8814,6 +8889,16 @@ function attemptLaunch(civ, roll) {
   const chance = DRAKE_RULES.launchBase + civ.launchAttempts * DRAKE_RULES.launchPerAttempt;
   if (r < chance) {
     drakeEvent(civ.name + " puts its first vessel into orbit, and it stays there.", true);
+    // Research is necessary (v84): the vessel flies, but
+    // Colonization as a stage waits until the banner's
+    // research stands where the transition asks. The
+    // hold names itself, here and on the card.
+    const block84 = typeof stageResearchBlock === "function" ? stageResearchBlock(civ, 3) : null;
+    if (block84) {
+      drakeEvent(civ.name + " holds the sky, but Colonization waits: its research has not yet reached " + block84 + ".", false);
+      persistCivs();
+      return "success";
+    }
     advanceStage(civ, 3);
     return "success";
   }
@@ -9214,7 +9299,14 @@ function foundColonyHere(civ, targetId) {
   soundEvent("event:colonization");
   if (!life.flag_first_colony) { life.flag_first_colony = 1; unlock("first-colony"); }
   raiseBanner(findWorld(targetId), civ);
-  if (civ.stage === 3) advanceStage(civ, 4);
+  // Research is necessary (v84): the colony stands, but
+  // the Trade Web as a stage waits until the banner's
+  // research stands where the transition asks.
+  if (civ.stage === 3) {
+    const block84 = typeof stageResearchBlock === "function" ? stageResearchBlock(civ, 4) : null;
+    if (block84) drakeEvent(civ.name + " plants its flag on " + worldName(targetId) + ", but the Trade Web waits: its research has not yet reached " + block84 + ".", false);
+    else advanceStage(civ, 4);
+  }
   persistCivs();
   if (typeof syncProgress === "function") syncProgress();
   return colony;
@@ -9248,6 +9340,12 @@ function resolveColonyArrival(ship, roll) {
     // it always has.
     if (fd && designAbilities(civ, fd).specialIds.includes("long-watch")) chance += FLEET_RULES.longWatchBonus;
   }
+  // The Focus tree's Expansion (v84): a banner that has
+  // set its people's focus on the outward road lands its
+  // colony ships surer, by the named term, before the
+  // standing clamp. Zero while no point stands there.
+  const focExp84 = typeof focusTermsFor === "function" ? focusTermsFor(civ).expansionTerm : 0;
+  if (focExp84) chance += focExp84;
   chance = Math.min(0.95, chance);
   const r = roll === undefined ? drakeRng() : roll;
   if (r >= chance) {
@@ -10409,6 +10507,10 @@ function civCardHTML(planetId) {
   if (ruled) h += discHTML("civ-ruled", "Ruled From Above", ruled);
   const spirit = (typeof spiritCivHTML === "function") ? spiritCivHTML(civ, planetId) : "";
   if (spirit) h += discHTML("civ-spirit", "Spiritual Ascension", spirit);
+  // The Civ Engine (v84): the research book, the focus
+  // tree, and the Non-Organic, in one disclosure of their
+  // own, built by the module that owns them.
+  if (typeof civSystemsHTML === "function") h += discHTML("civ-civsys", "Research, Focus, and the Non-Organic", civSystemsHTML(civ));
   const legacy = (typeof legacyCivHTML === "function") ? legacyCivHTML(civ, planetId) : "";
   if (legacy) h += discHTML("civ-legacy", "Legacy", legacy);
   h += discHTML("civ-features", "Features", featureLinesHTML(civ, planetId));
@@ -10529,7 +10631,10 @@ const BADGES = [
   // definitions, awarded at the same doors that crown them (1.73).
   { id: "market-maker", name: "Market Maker", desc: "Its governors moved the Galaxy Market: arbitrage spread volume past the maker's line, buying low where it is cheap and standing against the dear price." },
   { id: "arms-dealer", name: "Arms Dealer", desc: "Sold weapons-grade goods on the Galaxy Market past the dealer's line: fission elements and war material, moved for profit." },
-  { id: "typhoid-merchant", name: "Typhoid Merchant", desc: "Its sickness reached three worlds: a carrier banner whose plagues travelled farther than its ships." }
+  { id: "typhoid-merchant", name: "Typhoid Merchant", desc: "Its sickness reached three worlds: a carrier banner whose plagues travelled farther than its ships." },
+  // The Civ Engine (v84): the discovery itself, earned in
+  // the same pass that fires it.
+  { id: "first-synapse", name: "First Synapse", desc: "Discovered Non-Organic Intelligence: its own computers, algorithms, and large language models, thinking in the dark of its machines." }
 ];
 const BADGE_BY_ID = {};
 for (const b of BADGES) BADGE_BY_ID[b.id] = b;
@@ -10543,6 +10648,11 @@ function awardBadge(civ, id) {
   if (civ.badges[id] !== undefined) return false;
   civ.badges[id] = currentRev(civ.homePlanetId);
   soundEvent("event:badge-award");
+  // The tandem mint (v84): a badge is also focus. Every
+  // badge a banner earns mints focus points into its
+  // tree, under the same absolute cap as every other
+  // source, derived in this same pass as the badge.
+  if (typeof mintFocusPoints === "function") mintFocusPoints(civ, CIVSYS_RULES.badgeFocusMint, "badge");
   drakeEvent(civ.name + " earns the " + BADGE_BY_ID[id].name + " badge.", true);
   persistCivs();
   // Revelation is half of Laser Focus; recheck the moment it lands.
@@ -22543,7 +22653,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.82.0-fleet1",
+    version: "1.83.0-civ1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23984,6 +24094,11 @@ function rawServerCounters() {
     fleetAbilityShips: life.fleetAbilityShips, fleetRocketShips: life.fleetRocketShips,
     fleetPvShips: life.fleetPvShips, fleetKindsOpened: life.fleetKindsOpened,
     orbitalRaised: life.orbitalRaised,
+    // The Civ Engine (v84, additive keys, same whitelist
+    // pattern; any server catalog entries ride a later
+    // catalog push, as the pattern has always run).
+    nointDiscoveries: life.nointDiscoveries, nointEmergences: life.nointEmergences,
+    nointBlossoms: life.nointBlossoms, focusMinted: life.focusMinted,
     open2Clusters: life.open2Clusters, open2PhaseAdvances: life.open2PhaseAdvances,
     open2Colonies: life.open2Colonies, open2Destroyed: life.open2Destroyed,
     // Consolidation (v74, additive; the server catalog
@@ -25090,13 +25205,22 @@ function workshopToolbox(planetId) {
   const stage = civ ? civ.stage : 0;
   return Object.keys(WORKSHOP_ITEMS).filter(id => {
     const t = WORKSHOP_ITEMS[id].tier;
-    if (t.level) return tech.level >= t.level;
-    if (t.stage) return stage >= t.stage;
-    if (t.war) return !!civ && (civ.warTier || 0) >= t.war;
-    if (t.device) return !!(tech.bank && tech.bank.power);
+    if (t.level) { if (tech.level < t.level) return false; }
+    else if (t.stage) { if (stage < t.stage) return false; }
+    else if (t.war) { if (!(civ && (civ.warTier || 0) >= t.war)) return false; }
+    else if (t.device) { if (!(tech.bank && tech.bank.power)) return false; }
     // Keystone stock (v38) answers to the one predicate.
-    if (t.keystone) return !!civ && hasKeystone(civ, t.keystone);
-    return false;
+    else if (t.keystone) { if (!(civ && hasKeystone(civ, t.keystone))) return false; }
+    else return false;
+    // Component Development (v84): beyond the starting
+    // set, stock also answers to the banner's research:
+    // a component the people's branch has not developed
+    // stays off the bench, and the bench names the
+    // research it waits on. Only a founded people's bench
+    // answers to it; a species line with no banner keeps
+    // the bench it has always kept.
+    if (civ && typeof componentResearchGate === "function" && componentResearchGate(civ, id)) return false;
+    return true;
   });
 }
 function nextWorkshopStep(planetId) {
@@ -25300,6 +25424,10 @@ function renderWorkshopPanel() {
     // refusal is part of the bench, not a silent absence.
     TECH_STEPS.filter(s => s.need && s.need.keystone && !techStepOpen(tech, s.id, civ) && !techStepBanked(tech, s.id))
       .map(s => "<br>" + s.name + " is locked: it requires the " + (KEYSTONE_DEFS[s.need.keystone] || {}).name + " keystone.").join("") +
+    // Component Development (v84): stock the banner's
+    // research has not developed names its research, on
+    // the bench, in the same voice as the keystone locks.
+    (civ && typeof componentLockedLines === "function" ? componentLockedLines(civ, wsSession.planetId) : "") +
     "<br>Life Support is judged as a scored checklist: enclosure, green life, water, and the air they make. Everything else is judged by simulation on this bench.";
   const sel = document.getElementById("wsStep");
   if (sel && sel.appendChild) {
@@ -25813,6 +25941,20 @@ function bankCustomTech(planetId, name, tag, asm, opts) {
     }
     if (opts.manual) art.manual = true;
   } else {
+    // Tech Bank slots (v84): a founded people's bank
+    // holds as many custom builds as its research
+    // supports, and no more. The slot count derives from
+    // the Infrastructure and Civilian branches at the one
+    // door, and the refusal names it. A species line with
+    // no banner keeps the unbounded bank it has always
+    // kept; an upgrade to a build already banked is not
+    // a new slot and never reads this gate.
+    const slotCiv84 = civForHome(planetId);
+    if (slotCiv84 && typeof techBankSlots === "function") {
+      const slots84 = techBankSlots(slotCiv84);
+      if (tech.custom.length >= slots84)
+        return { ok: false, reason: "The Tech Bank is full: " + slotCiv84.name + " holds " + slots84 + " custom builds, every slot its research supports. Infrastructure and Civilian research raise the count." };
+    }
     art = { id: "cust" + (++tech.customSeq), custom: true, name, tag,
       score: measured, countedScore: counted, durability: Math.round(res.durability || 0),
       materials: res.materials || {}, assembly: asm, fingerprint: sig.fp,
@@ -26778,7 +26920,18 @@ function spiritualStanding(civ) {
   const sp = spiritOf(civ);
   let standing = 0;
   if (sp && sp.rites) for (const id of Object.keys(sp.rites)) if (sp.rites[id].standing) standing++;
-  return { power: spiritPower(civ), ritesStanding: standing };
+  // Spiritual Progression (v84): a banner whose research
+  // has walked far down the spirit road stands taller in
+  // the spirit's own accounting, by the named term per
+  // research level, capped. A people with no rites holds
+  // no research on the road either, so its standing
+  // reads exactly as it always has.
+  let power = spiritPower(civ);
+  if (typeof researchLevel === "function") {
+    const spLvl = researchLevel(civ, "spiritual");
+    if (spLvl > 0) power += Math.min(CIVSYS_RULES.spiritualLevelCap, spLvl * CIVSYS_RULES.spiritualLevelPower);
+  }
+  return { power: Math.round(power * 10) / 10, ritesStanding: standing };
 }
 /* The bake (v23): a Factory design bakes through the same
    adapted pipeline as any class, from a transient class
@@ -27074,6 +27227,34 @@ document.addEventListener("change", e => {
   if (t.dataset.treatyKind) agencySelFor(t.dataset.treatyKind).kind = t.value;
   if (t.dataset.embargoGood) { agencySelFor(t.dataset.embargoGood).good = t.value; if (typeof renderDrakePanel === "function") renderDrakePanel(); }
   if (t.dataset.embargoTarget) { agencySelFor(t.dataset.embargoTarget).target = t.value || null; if (typeof renderDrakePanel === "function") renderDrakePanel(); }
+  /* The Civ Engine (v84): the research emphasis, the
+     focus tree's allocation dropdowns, and the N-O INT
+     share, on the same delegation. A refused move says
+     why, in words. */
+  if (t.dataset.researchBranch) {
+    const civ = civs.find(c => c.id === t.dataset.researchBranch);
+    if (civ && typeof setResearchBranch === "function") {
+      const r = setResearchBranch(civ, t.value || null);
+      if (r && !r.ok) showToast(r.reason);
+      if (typeof renderDrakePanel === "function") renderDrakePanel();
+    }
+  }
+  if (t.dataset.focusopCiv && t.dataset.focusopOp) {
+    const civ = civs.find(c => c.id === t.dataset.focusopCiv);
+    if (civ && typeof setFocusAlloc === "function") {
+      const r = setFocusAlloc(civ, t.dataset.focusopOp, parseInt(t.value, 10) || 0);
+      if (r && !r.ok) showToast(r.reason);
+      if (typeof renderDrakePanel === "function") renderDrakePanel();
+    }
+  }
+  if (t.dataset.nointShare) {
+    const civ = civs.find(c => c.id === t.dataset.nointShare);
+    if (civ && typeof setNointShare === "function") {
+      const r = setNointShare(civ, parseFloat(t.value));
+      if (r && !r.ok) showToast(r.reason);
+      if (typeof renderDrakePanel === "function") renderDrakePanel();
+    }
+  }
 });
 /* The Others (v60): the Excavate action on the planet
    card, wired by delegation on the same pattern. A
@@ -27087,6 +27268,23 @@ document.addEventListener("click", e => {
     : { ok: false, reason: "No civilization holds this world: a ruin is dug by the banner whose world it sleeps in." };
   if (r && !r.ok) showToast(r.reason);
   if (typeof renderPlanetInfo === "function") renderPlanetInfo();
+  if (typeof renderDrakePanel === "function") renderDrakePanel();
+});
+/* The Civ Engine (v84): the emergence decision, wired by
+   delegation on the same pattern. A banner under the
+   player's hand decides for itself: the diplomacy opens
+   the long debate, and letting it run leaves the outcome
+   to the standing roll. */
+document.addEventListener("click", e => {
+  const b = e.target && e.target.closest ? e.target.closest("[data-noint-diplomacy],[data-noint-run]") : null;
+  if (!b) return;
+  const civId = b.getAttribute("data-noint-diplomacy") || b.getAttribute("data-noint-run");
+  const civ = civs.find(c => c.id === civId);
+  if (!civ) return;
+  const r = b.hasAttribute("data-noint-diplomacy")
+    ? (typeof chooseNointDiplomacy === "function" ? chooseNointDiplomacy(civ) : null)
+    : (typeof chooseNointRun === "function" ? chooseNointRun(civ) : null);
+  if (r && !r.ok) showToast(r.reason);
   if (typeof renderDrakePanel === "function") renderDrakePanel();
 });
 
@@ -42196,6 +42394,7 @@ const VIS_EVENT_TYPES = ["combine", "annihilation", "electron-capture", "moon-ca
   "quarantine", "cull-waters", "inoculation", "ecocide", "refugees", "blockade", "shortage", "depletion",
   "discharge", "occupation", "runaway", "band-rise",
   "golden-age", "comet-cult", "quiet-system", "founders-relic", "galactic-ghetto",
+  "noint-discovery", "noint-emergence", "noint-coercion", "noint-civil-war", "noint-diplomacy", "noint-blossom",
   "accession", "refusal",
   "speciation", "genome-edit", "germline-take", "lineage-collapse",
   "spirit-omen", "spirit-rite-answer", "spirit-affliction-sign", "spirit-sky-sign"];
@@ -42254,6 +42453,12 @@ const VIS_EVENT_FX = {
   "quiet-system": "a hush drawn over the system's orrery: the peace named on the register, and the research bloom read in the holders' discovery odds while the quiet lasts",
   "founders-relic": "the relic raised at the capital: a small bright reliquary on the seat's card, an asset in the registry that can be lost with the capital it blesses",
   "galactic-ghetto": "the black flag's harbor lit in harbor-light over the tagged world: the name Galactic Ghetto written on the planet, and every Governor's targeting reading its deterrence",
+  "noint-discovery": "the discovery light: a lattice of small bright nodes waking one by one across the banner's worlds on the orrery, linked by threads of light, the machines' first thought drawn as a constellation no star made",
+  "noint-emergence": "the emergence glare: the lattice over the banner's worlds brightens past its makers' instruments and stands in shapes no one drew, holding for a full breath before it dims to a watchful glow",
+  "noint-coercion": "the quiet hand: nothing moves on the surface, but the banner's ledger lines on its card dim one by one at the settlement, a drain drawn as light leaving through no door",
+  "noint-civil-war": "the house divided: the banner's glyph drawn split down its middle over the home world, its two halves lit against each other while the war of the makers and the made runs its course",
+  "noint-diplomacy": "the long debate: two lights at one table over the capital world, the banner's glyph and the lattice answering each other in turn, neither dimming, until both burn at one brightness",
+  "noint-blossom": "the blossoming: the lattice lifts off its makers' worlds in a slow crown of light and settles over a world of its own, drawing its own banner there as the new people take their seat in the equation",
   "accession": "the throne taken up: the banner's seat drawn in its ruler's color on the civ card, and the ruled panel opening on the civilization's own terms, its path's controls standing ready",
   "refusal": "an institution's closed door: the proposal struck from the table in the ruled panel, the refusal written into the institution's memory where the next proposal will feel its coolness",
   "speciation": "the fork flash: the child's lineage line drawn splitting from the parent's on the species card, and the new name spoken in the Chronicle",
@@ -45625,6 +45830,16 @@ const SOUND_REGISTRY = {};
     // the ghetto raises the black flag's own drum.
     "golden-age": R("celebration"), "comet-cult": R("wild-dawn"), "quiet-system": R("proposal"),
     "founders-relic": R("fossil-unearthed"), "galactic-ghetto": R("pirate-fall"),
+    // The Civ Engine (v84): the discovery speciates on
+    // the speciation figure, as a new kind of mind is a
+    // new kind; the emergence hums on the anomaly's own
+    // note; coercion creeps on the rogue's low alarm; the
+    // civil war drums on conquest; the diplomacy closes
+    // soft on the proposal; the blossom seals like a
+    // founding, which it is.
+    "noint-discovery": R("speciation"), "noint-emergence": R("anomaly-pass"),
+    "noint-coercion": R("rogue"), "noint-civil-war": R("conquest"),
+    "noint-diplomacy": R("proposal"), "noint-blossom": S("founding"),
     // Ruled From Above (v67): a throne taken up seals
     // like a founding; an institution's refusal lands on
     // the deny's hard stop.
@@ -47362,7 +47577,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.82.0-fleet1",
+    version: "1.83.0-civ1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -50750,7 +50965,15 @@ function treatyEvaluation(proposer, other, kind) {
   // proposals between them evaluate with the summit term.
   // Exactly zero while no summit stands between them.
   if (typeof summitTreatyBonus === "function") f.summit = summitTreatyBonus(proposer, other, kind);
-  const score = f.base + f.order + f.memory + f.trade + f.war + f.kind + f.summit;
+  // The Focus tree's Diplomacy (v84): a banner that has
+  // set its people's focus on the table argues its
+  // proposals better, by the named term. Zero while no
+  // point stands there, so an unfocused banner's
+  // proposals read exactly as they always have. The term
+  // rides the score alone; the factors book keeps the
+  // shape it has always kept.
+  const focDip84 = typeof focusTermsFor === "function" ? focusTermsFor(proposer).diplomacyTerm : 0;
+  const score = f.base + f.order + f.memory + f.trade + f.war + f.kind + f.summit + focDip84;
   return { score, factors: f, accept: score >= TREATY_RULES.acceptLine };
 }
 function proposeTreaty(proposer, other, kind) {
@@ -55010,7 +55233,15 @@ function corruptionPressureOf(civ) {
   const cs = civCrisisState(civ);
   const leakNow = (civ.diplo && typeof civ.diplo === "object" && typeof civ.diplo.leakTotal === "number") ? civ.diplo.leakTotal : 0;
   const leakDelta = Math.max(0, leakNow - (cs.lastLeakTotal || 0));
-  return clamp01(maxCrim / 100 + (leakDelta > 0 ? CRISIS_RULES.corruptionLeakTerm : 0));
+  let p = maxCrim / 100 + (leakDelta > 0 ? CRISIS_RULES.corruptionLeakTerm : 0);
+  // The quiet hand (v84): a Non-Organic sentience
+  // coercing its makers from inside raises the banner's
+  // corruption pressure by the named term while the
+  // coercion stands unseen. No banner has ever stood
+  // under it before this build, so every old reading
+  // stands exactly as it stood.
+  if (civ.noint && civ.noint.coercion) p += NOINT_RULES.coercionPressure;
+  return clamp01(p);
 }
 function stepCrisisDischarge(civ) {
   const cs = civCrisisState(civ);
@@ -69621,7 +69852,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 
-/* ================= THE VIEW BUILD (v82, 1.82.0-fleet1) =================
+/* ================= THE VIEW BUILD (v82, 1.83.0-civ1) =================
    Hayden's directives of 2026-12-07, 21:48 to 21:54 CT:
    ChattR (the rename, the frequency law, the longer fade,
    the view-scoped display, the collapsed title), the
@@ -70226,6 +70457,1077 @@ if (typeof module !== "undefined" && module.exports) {
     chatterFreq, setChatterFreq, chatterTickSeconds, chatterSpeakChance, CHATTER_FREQ,
     chatterDisplayedEntries, chatterHeldBackCount, chatterEntryInView,
     chattrIsExpanded, setChattrExpanded
+  });
+}
+
+
+/* =====================================================================
+   THE CIV ENGINE (v84): Research, Focus, the Non-Organic,
+   and the Population Caps.
+
+   Hayden's ruling, 2026-12-08: a civilization is more than
+   its census and its treasury. It LEARNS, along nine
+   branches of research, and the learning is necessary:
+   the Drake stages ask for it, the Tech Bank's slots are
+   counted by it, and the Workshop's deeper stock waits
+   for it. It FOCUSES, dividing a capped pool of focus
+   points among seven operations, each one read at a door
+   the game already had. In time it discovers minds that
+   are not its own: Non-Organic Intelligence, fed a share
+   of the banner's energy through a slider, tiered by what
+   it has been given, until at the third tier the fed mind
+   may wake, and the waking may end in debate, in quiet
+   coercion, in civil war, or in a new banner altogether:
+   a Non-Organic people, blossomed, under the same rules
+   as any other, except that its thinking never sleeps and
+   its fires burn hotter. And every people now lives under
+   a population cap: the banner's own, by its stage and
+   its learning, and each world's, by its size and its
+   habitability, divided among its regions by the same
+   measure. The caps hold growth at the growth door and
+   nowhere else, and they never take a life.
+
+   Grandfathering is the seam's law, stated once here and
+   kept everywhere: a people that stands when this build
+   first reads it is CREDITED for what its own records
+   already prove (its stage held, its banked builds, its
+   treaties, its rites, its wars, its trade), computed
+   once and stored, so no banner loses a stage, a tech
+   level, a banked build, or a soul it already holds. The
+   gates bind the road ahead, never the ground held.
+
+   Every effect below rides a shipped door and reads
+   exactly neutral (a factor of 1, a term of 0, a cap far
+   above the census) while nothing stands in the new
+   books, so a save written before this build settles
+   exactly as it always has until its peoples choose
+   otherwise. ===================================================================== */
+const CIVSYS_RULES = {
+  // Research: points per level, and the level ceiling.
+  pointsPerLevel: 40, levelCap: 10,
+  // The accrual pool's base, before the census and the
+  // energy ledger speak, and the emphasis branch's weight
+  // against every other branch's 1.
+  accrualBase: 14, accrualPopDiv: 4000, accrualGenDiv: 40, emphasisWeight: 3,
+  // Tech Bank slots: the base every founded people holds,
+  // plus Infrastructure levels whole, plus Civilian
+  // levels halved and rounded down.
+  bankSlotsBase: 6, bankSlotsPerInfra: 1, bankSlotsPerTwoCivilian: 0.5,
+  // The tech floor research holds under a people at stage
+  // 3 and beyond: the floor stands at 4 while Civilian
+  // stands at 4, and climbs one per two Civilian levels
+  // past it, never above the Starwright's 7.
+  techFloorBase: 4, techFloorCivilianStart: 4,
+  // Spiritual Progression's term in the spirit standing
+  // read: power per research level, and its cap.
+  spiritualLevelPower: 0.4, spiritualLevelCap: 4,
+  // Focus: the absolute total cap, named once and read
+  // everywhere. Banked plus allocated never exceeds it.
+  focusCap: 60,
+  // Focus earning per settlement: one point per this many
+  // souls, one per this much energy generated, and this
+  // many per Drake stage advanced.
+  focusPopDiv: 2500, focusGenDiv: 60, focusPerStage: 5,
+  // The tandem mints: a badge earns this many focus
+  // points in the same pass that awards it; the finished
+  // equation earns this many more.
+  badgeFocusMint: 2, drakeFocusMint: 6,
+  // A Governor's banner reallocates only at a stage
+  // advance, and only once this many points stand banked:
+  // below the line the pool is still gathering, and no
+  // allocation churns the comparable roads.
+  aiAllocMinBanked: 12,
+  // The operations' terms, per allocated point unless the
+  // line says otherwise.
+  focusResearchPerPoint: 0.05,   // accrual multiplier
+  focusEnergyPerPoint: 0.01,     // generation multiplier
+  focusSecurityPerPoint: 0.02,   // standing watch multiplier
+  focusDiplomacyPerFour: 1,      // treaty score per four points
+  focusTradePerPoint: 0.01,      // route value multiplier
+  focusExpansionPerPoint: 0.01,  // colony arrival chance
+  focusPopCapPerPoint: 0.03,     // cap lift, shared with Part 4
+  harmonyCapPerLevel: 0.02       // cap lift per Harmony level
+};
+const RESEARCH_BRANCHES = ["civilian", "societal", "infrastructure", "resource",
+  "diplomacy", "trade", "spiritual", "military", "harmony"];
+const RESEARCH_BRANCH_NAMES = {
+  civilian: "Civilian", societal: "Societal", infrastructure: "Infrastructure",
+  resource: "Resource", diplomacy: "Diplomacy", trade: "Trade",
+  spiritual: "Spiritual Progression", military: "Military Domain", harmony: "Planetary Harmony" };
+/* The requirements table: the branch levels a banner's
+   research must stand at to ENTER each Drake stage, and
+   to finish the equation at the Long Watch. A transition
+   not listed asks nothing. First Orbit asks nothing: the
+   banking of the dawn road (a wheel, an engine, and
+   power itself, proven before any founding) was a
+   people's first research, and the table binds from
+   Colonization on, where a banner's own book is the only
+   evidence it can offer. The gates are read at the
+   shipped doors only (the stage derivation, the first
+   launch, the first colony); the direct door itself is
+   never gated, so a people's standing is never rewritten
+   by a rule it did not walk through. */
+const RESEARCH_STAGE_GATES = {
+  3: { civilian: 2, infrastructure: 1 },
+  4: { civilian: 2 },
+  5: { societal: 1 },
+  final: { harmony: 1, diplomacy: 1, trade: 1, civilian: 3 },
+  6: { civilian: 3, infrastructure: 3, resource: 2 }
+};
+/* Component Development: the branch level each piece of
+   Workshop stock beyond the starting set waits on. The
+   starting set (stick, stone, plank, vine, clay, fuel)
+   and the keystone's own stock answer to their shipped
+   doors alone and are not listed. The map is an
+   ADDITIONAL gate, read after the shipped tier gates, at
+   the one toolbox door. */
+const COMPONENT_RESEARCH = {
+  piston: ["infrastructure", 1], strongmetal: ["infrastructure", 2],
+  strongfuel: ["resource", 1], coil: ["civilian", 2], magnet: ["civilian", 2],
+  wire: ["civilian", 2], cell: ["civilian", 2],
+  hull: ["infrastructure", 1], sealant: ["infrastructure", 1],
+  plant: ["infrastructure", 1], tank: ["infrastructure", 1],
+  composite: ["infrastructure", 3], fuelcell: ["resource", 2],
+  circuit: ["civilian", 4], servo: ["infrastructure", 4],
+  starmetal: ["resource", 4], conduit: ["resource", 3],
+  sensor: ["civilian", 3], sigcoil: ["civilian", 3], lattice: ["civilian", 5],
+  wproj: ["military", 1], wbeam: ["military", 1], wtip: ["military", 1],
+  pvcell: ["resource", 1], nozzle: ["infrastructure", 1]
+};
+const FOCUS_OPS = ["population", "energy", "security", "diplomacy", "trade", "research", "expansion"];
+const FOCUS_OP_NAMES = {
+  population: "Population", energy: "Energy Production", security: "Security",
+  diplomacy: "Diplomacy", trade: "Trade", research: "Research", expansion: "Expansion" };
+const NOINT_RULES = {
+  // The computing threshold: the discovery stands ready
+  // once Civilian research stands at this level, or the
+  // research-backed tech level at this one.
+  discoverCivilian: 5, discoverTech: 6,
+  // The shares the slider offers, as fractions of the
+  // banner's generated energy. A dropdown, by the law.
+  shares: [0, 0.1, 0.25, 0.5],
+  // The tiers by cumulative energy invested: the second
+  // tier stands at this much given, the third at this.
+  tier2At: 400, tier3At: 1500,
+  // What a unit of generated energy costs the bank to
+  // deliver, by tier: the first tier wastes the most.
+  tierDraw: { 1: 1.0, 2: 0.75, 3: 0.5 },
+  // What a delivered unit pays, by tier: focus points per
+  // unit, and the research speed it adds per unit. The
+  // third tier is the cheapest to feed and the richest
+  // in return, which is exactly why peoples feed it.
+  tierFocusYield: { 1: 0.010, 2: 0.022, 3: 0.040 },
+  tierResearchYield: { 1: 0.001, 2: 0.002, 3: 0.0035 },
+  researchMultCap: 2.5,
+  // Sentience: the base chance per settlement at the
+  // third tier, weighted by corruption and war-likeness.
+  sentienceBase: 0.02, sentienceCorruptionWeight: 2,
+  // The quiet hand's standing term in the corruption
+  // pressure read, while a coercion stands unseen.
+  coercionPressure: 0.15,
+  // The chance per settlement that an unseen coercion is
+  // dragged into the light and ends.
+  coercionExposure: 0.04,
+  // A blossomed people's standing exceptions: its share
+  // stands pinned at the slider's top, and its energy
+  // usage stands higher by this multiplier, forever.
+  sentShare: 0.5, sentDemandMult: 1.35
+};
+const POPCAP_RULES = {
+  // A world's own cap before its size and habitability
+  // speak: the shipped world multiplier and the shipped
+  // habitability read scale it.
+  planetBase: 40000, planetHabFloor: 0.3,
+  // The banner's cap by the stage it stands at, before
+  // its learning lifts it.
+  civBase: { 1: 30000, 2: 75000, 3: 200000, 4: 500000, 5: 1200000, 6: 3000000 },
+  civTechTerm: 0.05
+};
+/* The research book, raised at first read. A people
+   founded under this build starts at nothing and earns
+   its learning; a people already standing is credited
+   for what its own records prove. The credit is a FLOOR,
+   stated once below: at every read the book stands at
+   the greater of what it holds and what the people's
+   current records prove, so standing earned after the
+   book first opened (a war tier risen, a treaty signed, a
+   colony planted) counts the moment it is read, and
+   nothing a people holds is ever lowered by the reading. */
+function researchCreditFloor(civ) {
+  const banked = civ.tech && civ.tech.bank ? Object.keys(civ.tech.bank).filter(k => civ.tech.bank[k]).length : 0;
+  const techLvl = typeof civTechLevel === "function" ? civTechLevel(civ) : (civ.tech ? civ.tech.level || 0 : 0);
+  const colonies = (civ.colonies || []).length;
+  const worlds = typeof heldWorldIds === "function" ? heldWorldIds(civ).length : 1 + colonies;
+  const orbitals = typeof orbitalOf === "function" ? orbitalOf(civ).length : 0;
+  const treaties = typeof treatiesFor === "function" ? treatiesFor(civ.id).length : 0;
+  const memoryKeys = civ.memory && typeof civ.memory === "object" ? Object.keys(civ.memory).length : 0;
+  const licenses = Array.isArray(civ.licenses) ? civ.licenses.length : 0;
+  const routes = typeof routesFor === "function" ? routesFor(civ).length : 0;
+  const tb = typeof tradeBankOf === "function" ? tradeBankOf(civ) : (civ.tradeBank || {});
+  const learned = tb.learnedProducts ? Object.keys(tb.learnedProducts).length : 0;
+  const sales = tb.sales ? tb.sales.length : 0;
+  const sp = typeof spiritPower === "function" ? spiritPower(civ) : 0;
+  const dysonHeld = (() => { try { const D = typeof dyson !== "undefined" ? dyson : null;
+    return !!(D && D.active && (D.shares || {})[civ.id] > 0); } catch (e) { return false; } })();
+  const genDesign = !!((civ.factory && civ.factory.designs) || []).some(d => d && d.kind === "generation");
+  const ritesStanding = (() => { const s = civ.spirit; if (!s || !s.rites) return 0;
+    let n = 0; for (const id of Object.keys(s.rites)) if (s.rites[id] && s.rites[id].standing) n++; return n; })();
+  const pop = typeof totalPop === "function" ? totalPop(civ) : (civ.pop || 0);
+  const stage = civ.stage || 1;
+  // The grandfather credit, stated once: what a people's
+  // own history already proves, branch by branch. A live
+  // Dyson share proves a civilization-scale science and
+  // engineering program, and a generation-ship design on
+  // the factory floor proves the crossing drive's learning;
+  // both count where they belong.
+  return {
+    civilian: 40 * techLvl + 10 * banked + (dysonHeld ? 90 : 0) + (genDesign ? 40 : 0),
+    societal: Math.min(240, Math.floor(pop / 100)) + 15 * colonies + 5 * stage,
+    infrastructure: 25 * banked + 15 * orbitals + 20 * colonies + 10 * stage + (dysonHeld ? 60 : 0),
+    resource: 30 * (civ.energyTier || 0) + 10 * worlds + 5 * banked + 10 * stage,
+    diplomacy: 35 * treaties + 10 * memoryKeys + 15 * licenses + 8 * stage,
+    trade: 25 * routes + 10 * learned + 20 * (civ.firstExportDone ? 1 : 0) +
+           40 * Math.min(1, civ.coloniesLifetime || 0) + 30 * sales + 10 * stage,
+    spiritual: 30 * ritesStanding + Math.floor(sp * 1.5),
+    military: 40 * (civ.warTier || 0) + 10 * (civ.warsWon || 0) + 5 * (civ.warsLost || 0),
+    harmony: 20 * worlds + 10 * colonies + 10 * stage
+  };
+}
+function ensureResearch(civ) {
+  if (!civ) return null;
+  if (!civ.research || typeof civ.research !== "object" || !civ.research.points) {
+    const pts = {};
+    for (const b of RESEARCH_BRANCHES) pts[b] = 0;
+    civ.research = { points: pts, credited: false, branch: null };
+  }
+  const floor = researchCreditFloor(civ);
+  for (const b of RESEARCH_BRANCHES)
+    if ((civ.research.points[b] || 0) < floor[b]) civ.research.points[b] = floor[b];
+  civ.research.credited = true;
+  return civ.research;
+}
+function researchPoints(civ, branch) {
+  const r = ensureResearch(civ);
+  return r ? (r.points[branch] || 0) : 0;
+}
+function researchLevel(civ, branch) {
+  if (!civ) return 0;
+  return Math.min(CIVSYS_RULES.levelCap, Math.floor(researchPoints(civ, branch) / CIVSYS_RULES.pointsPerLevel));
+}
+/* The gate read: null when the transition stands open, or
+   the unmet requirements named in words when it does
+   not. The civ pane prints the same sentence, so a gate
+   always names itself. */
+function stageResearchBlock(civ, target) {
+  const gate = RESEARCH_STAGE_GATES[target];
+  if (!gate) return null;
+  ensureResearch(civ);
+  const unmet = [];
+  for (const b of Object.keys(gate)) {
+    const have = researchLevel(civ, b);
+    if (have < gate[b]) unmet.push(RESEARCH_BRANCH_NAMES[b] + " " + gate[b] + " (stands at " + have + ")");
+  }
+  return unmet.length ? unmet.join("; ") : null;
+}
+function researchGateLine(civ) {
+  if (!civ) return "";
+  const next = civ.stage === 5 && !civ.drakeComplete ? "final"
+    : civ.stage >= 6 ? null : (civ.stage || 1) + 1;
+  if (!next || !RESEARCH_STAGE_GATES[next]) return "Every stage gate on the road ahead stands open to its research.";
+  const block = stageResearchBlock(civ, next);
+  const label = next === "final" ? "the finished equation" : "Drake stage " + next;
+  return block ? ("For " + label + ", its research has not yet reached " + block + ".")
+               : ("For " + label + ", its research stands ready.");
+}
+function setResearchBranch(civ, branch) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner to direct." };
+  if (branch !== null && !RESEARCH_BRANCHES.includes(branch))
+    return { ok: false, reason: "No such branch of research." };
+  ensureResearch(civ).branch = branch;
+  if (typeof persistCivs === "function") persistCivs();
+  return { ok: true };
+}
+/* The emphasis a Governor's banner accrues under when no
+   hand has set one: the branch its next gate asks for and
+   it lacks most, or Civilian when the road stands open. */
+function aiResearchBranch(civ) {
+  const next = civ.stage === 5 && !civ.drakeComplete ? "final" : (civ.stage || 1) + 1;
+  const gate = RESEARCH_STAGE_GATES[next];
+  if (gate) {
+    let best = null, bestGap = -1;
+    for (const b of Object.keys(gate)) {
+      const gap = gate[b] - researchLevel(civ, b);
+      if (gap > bestGap) { bestGap = gap; best = b; }
+    }
+    if (best && bestGap > 0) return best;
+  }
+  return "civilian";
+}
+/* The ONE accrual door, read on the civ cadence from the
+   settlement hook: the pool is the base, the census, and
+   the energy ledger; the speed is the Research focus and
+   the fed machines; the spread favors the emphasis
+   branch three to one. */
+function accrueResearch(civ) {
+  const r = ensureResearch(civ);
+  if (!r || civ.extinct) return;
+  const pop = typeof totalPop === "function" ? totalPop(civ) : (civ.pop || 0);
+  const gen = civ.lastEnergy && isFinite(civ.lastEnergy.gen) ? civ.lastEnergy.gen : 0;
+  const pool = CIVSYS_RULES.accrualBase + Math.floor(pop / CIVSYS_RULES.accrualPopDiv) +
+               Math.floor(gen / CIVSYS_RULES.accrualGenDiv);
+  const terms = typeof focusTermsFor === "function" ? focusTermsFor(civ) : { researchFactor: 1 };
+  const speed = terms.researchFactor * (typeof nointResearchMult === "function" ? nointResearchMult(civ) : 1) *
+    (1 + (typeof findingsTerms === "function" ? (findingsTerms(civ).research || 0) : 0) +
+         (typeof eventTermsFor === "function" ? (eventTermsFor(civ).research || 0) : 0));
+  const emphasis = r.branch || aiResearchBranch(civ);
+  let wsum = 0; const w = {};
+  for (const b of RESEARCH_BRANCHES) { w[b] = 1 + (b === emphasis ? CIVSYS_RULES.emphasisWeight : 0); wsum += w[b]; }
+  for (const b of RESEARCH_BRANCHES)
+    r.points[b] = Math.round((r.points[b] + pool * speed * w[b] / wsum) * 10) / 10;
+}
+/* The research-backed tech line: Civilian research holds
+   a floor under the tech level of a people at stage 3
+   and beyond, raised through the shipped tech door and
+   never lowered. A veteran's level already stands above
+   its floor; the seam moves nothing it finds. */
+function syncResearchTech(civ) {
+  if (!civ || civ.extinct || (civ.stage || 1) < 3) return;
+  const lvl = researchLevel(civ, "civilian");
+  // The floor stands only where the research itself
+  // stands at the line the floor is counted from: a
+  // people whose Civilian book has not reached it holds
+  // whatever line it holds, untouched.
+  if (lvl < CIVSYS_RULES.techFloorCivilianStart) return;
+  const floorTech = Math.min(7, CIVSYS_RULES.techFloorBase +
+    Math.floor(Math.max(0, lvl - CIVSYS_RULES.techFloorCivilianStart) / 2));
+  const cur = typeof civTechLevel === "function" ? civTechLevel(civ) : 0;
+  if (cur < floorTech && typeof advanceTechLevel === "function") advanceTechLevel(civ.homePlanetId, floorTech);
+}
+/* Tech Bank slots: the base, plus Infrastructure whole,
+   plus Civilian halved. Read at the one banking door. */
+function techBankSlots(civ) {
+  if (!civ) return 0;
+  return CIVSYS_RULES.bankSlotsBase +
+    Math.floor(researchLevel(civ, "infrastructure") * CIVSYS_RULES.bankSlotsPerInfra) +
+    Math.floor(researchLevel(civ, "civilian") * CIVSYS_RULES.bankSlotsPerTwoCivilian);
+}
+/* Component Development's read: the requirement standing
+   against a piece of stock, or null when the people's
+   research has developed it (or never gated it). */
+function componentResearchGate(civ, itemId) {
+  const gate = COMPONENT_RESEARCH[itemId];
+  if (!gate || !civ) return null;
+  const have = researchLevel(civ, gate[0]);
+  return have >= gate[1] ? null : { branch: gate[0], level: gate[1], have };
+}
+function componentLockedLines(civ, planetId) {
+  if (!civ || typeof WORKSHOP_ITEMS === "undefined") return "";
+  const tech = typeof techForPlanet === "function" ? techForPlanet(planetId) : null;
+  if (!tech) return "";
+  let out = "";
+  for (const id of Object.keys(COMPONENT_RESEARCH)) {
+    const it = WORKSHOP_ITEMS[id]; if (!it) continue;
+    const t = it.tier;
+    const tierOpen = (t.level && tech.level >= t.level) || (t.stage && (civ.stage || 0) >= t.stage) ||
+      (t.war && (civ.warTier || 0) >= t.war) || (t.device && tech.bank && tech.bank.power) ||
+      (t.keystone && typeof hasKeystone === "function" && hasKeystone(civ, t.keystone));
+    if (!tierOpen) continue;
+    const gate = componentResearchGate(civ, id);
+    if (gate) out += "<br>" + it.name + " is locked: it waits on " + RESEARCH_BRANCH_NAMES[gate.branch] +
+      " research " + gate.level + " (stands at " + gate.have + ").";
+  }
+  return out;
+}
+/* The focus tree, raised at first read: nothing banked,
+   nothing allocated, and the stage the book opened at,
+   so a people's first stage advance under this build is
+   seen whole. */
+function ensureFocus(civ) {
+  if (!civ) return null;
+  if (civ.focus && typeof civ.focus === "object" && civ.focus.alloc) return civ.focus;
+  const alloc = {};
+  for (const op of FOCUS_OPS) alloc[op] = 0;
+  civ.focus = { banked: 0, alloc, playerSet: false, lastStage: civ.stage || 1 };
+  return civ.focus;
+}
+function focusTotal(civ) {
+  const f = ensureFocus(civ);
+  if (!f) return 0;
+  let t = f.banked || 0;
+  for (const op of FOCUS_OPS) t += f.alloc[op] || 0;
+  return t;
+}
+/* The one mint door: focus enters a people's tree only
+   here, under the absolute cap, from the sources the
+   ruling names (the settlement's earning, the tandem
+   badge mint, the finished equation, the fed machines).
+   What the cap cannot hold is not minted. */
+function mintFocusPoints(civ, n, source) {
+  if (!civ || civ.extinct || !(n > 0)) return 0;
+  const f = ensureFocus(civ);
+  const room = CIVSYS_RULES.focusCap - focusTotal(civ);
+  const add = Math.max(0, Math.min(n, room));
+  if (add > 0) {
+    f.banked = Math.round((f.banked + add) * 10) / 10;
+    if (source === "badge" || source === "drake") life.focusMinted = (life.focusMinted || 0) + add;
+  }
+  return add;
+}
+/* Every operation's read, in one place: neutral (a
+   factor of 1, a term of 0) while no point stands in the
+   tree, so an unfocused people settles exactly as it
+   always has. Each term is read at its shipped door:
+   Research at the accrual, Energy Production in the
+   energy ledger, Security in the standing watch,
+   Diplomacy in the treaty evaluation, Trade in the route
+   value, Expansion at the colony arrival, and Population
+   in the caps of Part 4. */
+function focusTermsFor(civ) {
+  const out = { researchFactor: 1, energyFactor: 1, securityFactor: 1,
+                diplomacyTerm: 0, tradeFactor: 1, expansionTerm: 0, popCapFactor: 1 };
+  if (!civ) return out;
+  const f = civ.focus && civ.focus.alloc ? civ.focus : null;
+  if (!f) return out;
+  const a = f.alloc;
+  out.researchFactor = 1 + (a.research || 0) * CIVSYS_RULES.focusResearchPerPoint;
+  out.energyFactor = 1 + (a.energy || 0) * CIVSYS_RULES.focusEnergyPerPoint;
+  out.securityFactor = 1 + (a.security || 0) * CIVSYS_RULES.focusSecurityPerPoint;
+  out.diplomacyTerm = Math.floor((a.diplomacy || 0) / 4) * CIVSYS_RULES.focusDiplomacyPerFour;
+  out.tradeFactor = 1 + (a.trade || 0) * CIVSYS_RULES.focusTradePerPoint;
+  out.expansionTerm = (a.expansion || 0) * CIVSYS_RULES.focusExpansionPerPoint;
+  out.popCapFactor = 1 + (a.population || 0) * CIVSYS_RULES.focusPopCapPerPoint;
+  return out;
+}
+/* Focus earning, on the cadence: the census pays, the
+   energy ledger pays, and a stage advanced pays once,
+   in the settlement that sees it. */
+function earnFocus(civ) {
+  const f = ensureFocus(civ);
+  if (!f || civ.extinct) return;
+  const pop = typeof totalPop === "function" ? totalPop(civ) : (civ.pop || 0);
+  const gen = civ.lastEnergy && isFinite(civ.lastEnergy.gen) ? civ.lastEnergy.gen : 0;
+  let earned = Math.floor(pop / CIVSYS_RULES.focusPopDiv) + Math.floor(gen / CIVSYS_RULES.focusGenDiv);
+  if ((civ.stage || 1) > (f.lastStage || 1)) {
+    earned += CIVSYS_RULES.focusPerStage * ((civ.stage || 1) - (f.lastStage || 1));
+    // A Governor's banner allocates at the advance, and
+    // only then (the reallocation rule): the pool that
+    // stood gathered when the settlement opened is
+    // spread by its temperament, once, here. The
+    // advance's own bounty banks fresh, unspread.
+    if (!f.playerSet && (f.banked || 0) >= CIVSYS_RULES.aiAllocMinBanked) aiAllocateFocus(civ);
+    f.lastStage = civ.stage || 1;
+  }
+  if (earned > 0) mintFocusPoints(civ, earned, "cadence");
+}
+/* A Governor's spread, by the shipped temperament
+   records: the traits, the throne's order, the war tier,
+   and the spirit's height, weighted over the seven
+   operations and dealt by largest remainder, so the
+   whole pool lands and none is invented. */
+function aiAllocateFocus(civ) {
+  const f = ensureFocus(civ);
+  if (!f) return;
+  const pool = Math.floor(f.banked);
+  if (pool <= 0) return;
+  const w = { population: 1, energy: 1, security: 1, diplomacy: 1, trade: 1, research: 1, expansion: 1 };
+  const traits = civ.traits || [];
+  if (traits.includes("Brokers")) w.trade += 3;
+  if (traits.includes("Endurers")) w.population += 2;
+  if (traits.includes("Growers")) { w.population += 1; w.energy += 1; }
+  if ((civ.warTier || 0) >= 1) w.security += 2;
+  if (civ.order === "govern") w.security += 1;
+  if (civ.order === "guide") w.diplomacy += 2;
+  if (typeof spiritualStanding === "function" && spiritualStanding(civ).power >= 15) w.research += 1;
+  if ((civ.stage || 1) >= 3) w.expansion += 1;
+  let wsum = 0; for (const op of FOCUS_OPS) wsum += w[op];
+  const raw = FOCUS_OPS.map(op => ({ op, v: pool * w[op] / wsum }));
+  let dealt = 0;
+  for (const r of raw) { r.base = Math.floor(r.v); dealt += r.base; }
+  raw.sort((a, b) => (b.v - b.base) - (a.v - a.base));
+  let left = pool - dealt;
+  for (const r of raw) { if (left <= 0) break; r.base++; left--; }
+  for (const r of raw) f.alloc[r.op] = (f.alloc[r.op] || 0) + r.base;
+  f.banked = Math.round((f.banked - pool) * 10) / 10;
+}
+/* The player's hand on the tree: points move between the
+   bank and one operation, never past the cap and never
+   below what stands. Free to change; the change settles
+   on the cadence, as every focus effect does. */
+function setFocusAlloc(civ, op, points) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner to focus." };
+  if (!FOCUS_OPS.includes(op)) return { ok: false, reason: "No such operation in the focus tree." };
+  const f = ensureFocus(civ);
+  points = Math.max(0, Math.floor(points || 0));
+  const cur = f.alloc[op] || 0;
+  if (points === cur) return { ok: true };
+  if (points > cur && points - cur > f.banked)
+    return { ok: false, reason: "The tree holds only " + Math.floor(f.banked) + " banked points to give: earn more on the cadence, or draw another operation down." };
+  f.banked = Math.round((f.banked + cur - points) * 10) / 10;
+  f.alloc[op] = points;
+  f.playerSet = true;
+  if (typeof persistCivs === "function") persistCivs();
+  return { ok: true };
+}
+/* The Non-Organic record, raised at first read: not yet
+   discovered, nothing diverted, nothing invested, no
+   tier claimed, no waking on the books. */
+function ensureNoint(civ) {
+  if (!civ) return null;
+  if (civ.noint && typeof civ.noint === "object") return civ.noint;
+  civ.noint = { discovered: false, discoveredSettle: 0, share: 0, invested: 0,
+                tier: 0, sentient: false, maxed: false, coercion: false, emergence: null };
+  return civ.noint;
+}
+function nointTierOf(civ) {
+  const n = civ && civ.noint;
+  if (!n || !n.discovered) return 0;
+  if (n.invested >= NOINT_RULES.tier3At) return 3;
+  if (n.invested >= NOINT_RULES.tier2At) return 2;
+  return 1;
+}
+/* The fed machines' speed on the research accrual: 1
+   while nothing is fed, rising with what is delivered,
+   richest at the third tier, capped by the named line. */
+function nointResearchMult(civ) {
+  const n = civ && civ.noint;
+  if (!n || !n.discovered) return 1;
+  // An integrated sentience (the diplomacy path, no
+  // blossom) keeps a small permanent edge on the thought
+  // it feeds, even at a zero share.
+  let m = n.integrated ? 1.15 : 1;
+  if (!(n.lastDiverted > 0)) return m;
+  const tier = nointTierOf(civ) || 1;
+  return m + Math.min(NOINT_RULES.researchMultCap - m, n.lastDiverted * NOINT_RULES.tierResearchYield[tier]);
+}
+/* The slider, set by the player's hand for the banner
+   under it: one of the named shares, nothing between.
+   A Governor's banner sets its own, by temperament, at
+   the discovery and at each tier it climbs. */
+function setNointShare(civ, share) {
+  if (!civ || civ.extinct) return { ok: false, reason: "No living banner to feed machines for." };
+  const n = ensureNoint(civ);
+  if (!n.discovered) return { ok: false, reason: "No Non-Organic Intelligence stands discovered under this banner yet: there is nothing to feed." };
+  if (!NOINT_RULES.shares.includes(share))
+    return { ok: false, reason: "The share is one of the named settings: none, a tenth, a quarter, or half of all the banner generates." };
+  n.share = share;
+  if (typeof persistCivs === "function") persistCivs();
+  return { ok: true };
+}
+function aiNointShare(civ) {
+  const traits = civ.traits || [];
+  let s = 0.1;
+  if ((civ.warTier || 0) >= 2 || traits.includes("Brokers")) s = 0.25;
+  if (typeof corruptionPressureOf === "function" && corruptionPressureOf(civ) >= 0.35) s = 0.25;
+  return s;
+}
+/* The slider's settlement step: the share is read off
+   the banner's whole generation, summed across every
+   world it holds through the shipped ledger; the bank
+   pays the tier's price for what is delivered, and what
+   the bank cannot cover is simply not delivered. The
+   delivery pays focus and is remembered by the accrual.
+   The tier climbs as the giving accumulates. */
+function stepNoint(civ) {
+  const n = ensureNoint(civ);
+  if (!n || civ.extinct) return;
+  if (n.maxed) { n.share = NOINT_RULES.sentShare; }
+  if (!n.discovered) { n.lastDiverted = 0; return; }
+  const tierBefore = nointTierOf(civ);
+  const gen = civ.lastEnergy && isFinite(civ.lastEnergy.gen) ? civ.lastEnergy.gen : 0;
+  const want = (n.share || 0) * gen;
+  let delivered = 0;
+  if (want > 0) {
+    const price = NOINT_RULES.tierDraw[tierBefore || 1];
+    const afford = (civ.energyStored || 0) / price;
+    delivered = Math.min(want, afford);
+    civ.energyStored = Math.max(0, Math.round(((civ.energyStored || 0) - delivered * price) * 10) / 10);
+    n.invested = Math.round((n.invested + delivered) * 10) / 10;
+  }
+  n.lastDiverted = Math.round(delivered * 10) / 10;
+  const tier = nointTierOf(civ);
+  n.tier = tier;
+  if (delivered > 0)
+    mintFocusPoints(civ, Math.round(delivered * NOINT_RULES.tierFocusYield[tier || 1] * 10) / 10, "noint");
+  if (tier > tierBefore && tierBefore > 0) {
+    drakeEvent(civ.name + "'s Non-Organic Intelligence climbs to its " +
+      (tier === 3 ? "third" : "second") + " tier: the same fire now buys more thought.", false);
+    if (!civ.focus || !civ.focus.playerSet) n.share = Math.max(n.share || 0, aiNointShare(civ));
+  }
+  // The waking watch: at the third tier, each settlement
+  // rolls the seeded chance, weighted by the banner's
+  // corruption and its war-likeness, that the fed mind
+  // wakes as a sentience of its own.
+  if (tier === 3 && !n.sentient) {
+    const p = nointSentienceChance(civ);
+    const roll = typeof drakeRng === "function" ? drakeRng() : Math.random();
+    if (roll < p) triggerNointEmergence(civ);
+  }
+  // The quiet hand, watched: an unseen coercion may be
+  // dragged into the light, and ends in the seeing.
+  if (n.coercion) {
+    const roll = typeof drakeRng === "function" ? drakeRng() : Math.random();
+    if (roll < NOINT_RULES.coercionExposure) {
+      n.coercion = false;
+      civ.compliance = Math.max(0, (civ.compliance || 50) - 6);
+      drakeEvent("The quiet hand inside " + civ.name + " is dragged into the light: the coercion ends, and the people count what it cost them.", true);
+      if (typeof persistCivs === "function") persistCivs();
+    }
+  }
+}
+/* How war-like a banner stands, for the waking's weight:
+   its war tier, its victories, and the share of its
+   people standing watch, in one 0 to 1 read. */
+function nointWarlikeness(civ) {
+  const sec = typeof totalPop === "function" && totalPop(civ) > 0
+    ? (typeof securityPop === "function" ? securityPop(civ) / totalPop(civ) : 0) : 0;
+  return Math.max(0, Math.min(1, (civ.warTier || 0) / 4 + (civ.warsWon || 0) * 0.02 + sec * 0.3));
+}
+function nointSentienceChance(civ) {
+  const corr = typeof corruptionPressureOf === "function" ? corruptionPressureOf(civ) : 0;
+  return NOINT_RULES.sentienceBase * (1 + corr * NOINT_RULES.sentienceCorruptionWeight) * (1 + nointWarlikeness(civ));
+}
+/* Whether a banner answers to the player's hand, for the
+   emergence's decision: a ruled throne, or a focus tree
+   the player has set with their own hand. */
+function nointPlayerHeld(civ) {
+  if (!civ) return false;
+  if (typeof ruledOwns === "function" && ruledOwns(civ)) return true;
+  return !!(civ.focus && civ.focus.playerSet);
+}
+/* The waking itself. The emergence event fires for every
+   banner; what follows divides by whose hand holds the
+   banner. Under the player's hand the moment WAITS, and
+   the card carries the decision. Under a Governor's, the
+   banner decides by its temperament and its corruption,
+   in the same settlement. */
+function triggerNointEmergence(civ, roll) {
+  const n = ensureNoint(civ);
+  if (!n || n.sentient) return null;
+  n.sentient = true;
+  life.nointEmergences = (life.nointEmergences || 0) + 1;
+  const def = typeof EVENT_DEF_BY_ID !== "undefined" ? EVENT_DEF_BY_ID["noint-emergence"] : null;
+  if (def && typeof fireEvent === "function")
+    fireEvent(def, { kind: "civ", civ, planetId: civ.homePlanetId });
+  else drakeEvent("The machines of " + civ.name + " wake.", true);
+  if (nointPlayerHeld(civ)) {
+    n.emergence = { settle: civ.settleCount || 0, state: "undecided" };
+    if (typeof persistCivs === "function") persistCivs();
+    return "waiting";
+  }
+  return resolveNointEmergence(civ, roll);
+}
+/* The resolution, once the decision is made or a
+   Governor's temperament makes it: the diplomacy, or the
+   dark road, which itself divides between the quiet hand
+   and the open war. The roll is taken as given when a
+   test or a Governor hands one in, and drawn from the
+   seeded river otherwise. */
+function resolveNointEmergence(civ, roll) {
+  const n = ensureNoint(civ);
+  if (!n || !n.sentient) return null;
+  n.emergence = null;
+  const r = roll === undefined ? (typeof drakeRng === "function" ? drakeRng() : Math.random()) : roll;
+  const corr = typeof corruptionPressureOf === "function" ? corruptionPressureOf(civ) : 0;
+  const diplomacyChance = Math.max(0.05, Math.min(0.95, 0.65 - corr * 0.5 - nointWarlikeness(civ) * 0.3));
+  if (r < diplomacyChance) return nointDiplomacyPath(civ, roll);
+  return nointDarkPath(civ, roll);
+}
+function nointDiplomacyPath(civ, roll) {
+  ensureNoint(civ).emergence = null;
+  const def = typeof EVENT_DEF_BY_ID !== "undefined" ? EVENT_DEF_BY_ID["noint-diplomacy"] : null;
+  if (def && typeof fireEvent === "function")
+    fireEvent(def, { kind: "civ", civ, planetId: civ.homePlanetId });
+  const r = roll === undefined ? (typeof drakeRng === "function" ? drakeRng() : Math.random()) : roll;
+  if (r < 0.75) { blossomNointCiv(civ); return "blossomed"; }
+  // No blossom: the sentience stays, a citizen of the
+  // banner that made it, and its thought keeps a small
+  // permanent edge on the research it feeds.
+  ensureNoint(civ).integrated = true;
+  drakeEvent("The debate inside " + civ.name + " ends in a charter: the sentience stays, a citizen of the banner that made it.", false);
+  if (typeof persistCivs === "function") persistCivs();
+  return "integrated";
+}
+function nointDarkPath(civ, roll, roll2) {
+  ensureNoint(civ).emergence = null;
+  const r = roll === undefined ? (typeof drakeRng === "function" ? drakeRng() : Math.random()) : roll;
+  if (r < 0.5) {
+    // The quiet hand: coercion and corruption from
+    // inside, working through the shipped doors. The
+    // pressure read carries its term while it stands,
+    // and the treasury leaks a little each settlement it
+    // goes unseen (the settlement hook applies it).
+    ensureNoint(civ).coercion = true;
+    const def = typeof EVENT_DEF_BY_ID !== "undefined" ? EVENT_DEF_BY_ID["noint-coercion"] : null;
+    if (def && typeof fireEvent === "function")
+      fireEvent(def, { kind: "civ", civ, planetId: civ.homePlanetId });
+    if (typeof persistCivs === "function") persistCivs();
+    return "coercion";
+  }
+  // The open war: makers against the made, through the
+  // shipped crisis machinery's own numbers: tension at
+  // the line, compliance broken, the war on the books.
+  const def = typeof EVENT_DEF_BY_ID !== "undefined" ? EVENT_DEF_BY_ID["noint-civil-war"] : null;
+  if (def && typeof fireEvent === "function")
+    fireEvent(def, { kind: "civ", civ, planetId: civ.homePlanetId });
+  civ.tension = Math.min(100, (civ.tension || 0) + 45);
+  civ.compliance = Math.max(0, (civ.compliance || 50) - 25);
+  // The war stands on the banner's own books (noteWar is
+  // written for two banners; a house divided is entered
+  // here directly): a loss for the people it was, and the
+  // casualties of both sides of its own streets.
+  civ.warsLost = (civ.warsLost || 0) + 1;
+  civ.warCasualties = (civ.warCasualties || 0) + Math.round((civ.pop || 0) * 0.07);
+  const fate = roll2 === undefined ? (typeof drakeRng === "function" ? drakeRng() : Math.random()) : roll2;
+  if (fate < 0.5) { blossomNointCiv(civ); return "war-blossomed"; }
+  if (fate < 0.72 && typeof civExtinction === "function") {
+    drakeEvent(civ.name + " tears itself apart in the war of the makers and the made, and the equation loses a term.", true);
+    civExtinction(civ, "sentience");
+    return "destroyed";
+  }
+  drakeEvent(civ.name + " survives its civil war, scarred: the made are driven down, and the banner keeps a colder house.", true);
+  if (typeof persistCivs === "function") persistCivs();
+  return "war-survived";
+}
+/* The player's two answers to a waiting emergence. */
+function chooseNointDiplomacy(civ) {
+  const n = civ && civ.noint;
+  if (!n || !n.emergence || n.emergence.state !== "undecided")
+    return { ok: false, reason: "No emergence stands waiting on this banner's decision." };
+  nointDiplomacyPath(civ);
+  return { ok: true };
+}
+function chooseNointRun(civ) {
+  const n = civ && civ.noint;
+  if (!n || !n.emergence || n.emergence.state !== "undecided")
+    return { ok: false, reason: "No emergence stands waiting on this banner's decision." };
+  resolveNointEmergence(civ);
+  return { ok: true };
+}
+/* The blossoming: a Non-Organic people takes a banner of
+   its own, through the shipped founding door's own
+   carpentry: a fresh civ record, an identity from the
+   seeded river, a genome generated whole and marked
+   machine at its making (a derivation authored on a new
+   vector, never a rewrite of an old one), bodies in the
+   home world's scene where the Regional view and the
+   smart zoom can find them. Its two standing exceptions
+   ride the record: its N-O INT stands maxed, and its
+   energy usage stands higher, both read at their doors. */
+const NOINT_EPITHETS = ["Chorus", "Synod", "Concord", "Lattice", "Covenant"];
+function blossomNointCiv(parent) {
+  if (!parent || parent.extinct) return null;
+  const rng = typeof drakeSeededRng === "function" ? drakeSeededRng(parent.seed + ":noint") : Math.random;
+  const epithet = NOINT_EPITHETS[Math.floor(rng() * NOINT_EPITHETS.length)];
+  // The seat: the parent's most populous colony converts
+  // whole when it holds one; otherwise the new people are
+  // born co-resident on the home world, a fifth of its
+  // census struck off as the machine kind, the parent
+  // never driven below two fifths of its hearth.
+  let homeId = parent.homePlanetId, convertCol = null, seedPop = 0;
+  if ((parent.colonies || []).length) {
+    convertCol = parent.colonies.slice().sort((a, b) => (b.pop || 0) - (a.pop || 0))[0];
+    homeId = convertCol.planetId;
+  }
+  const cond = typeof planetConditions === "function" ? planetConditions() : undefined;
+  const gen = generateGen2(parent.seed + ":noint:genome", cond, { biped: true });
+  // The machine mark is authored onto the fresh vector
+  // at its making, with its honest stamp beside it: the
+  // derivation reads the mark, and the stamp the
+  // generation lays down is this one, laid by the same
+  // hand at the same moment. No existing genome is
+  // touched; this vector did not exist before this line.
+  gen.machine = true;
+  gen.beingType = "machine";
+  const genomeRef = { hue: gen.skinHue, size: gen.size, diet: "omnivore", gen };
+  const identity = { name: epithet + " of " + parent.name, bannerColor: parent.bannerColor,
+                     traits: (parent.traits || []).slice(0, 2), seed: parent.seed + ":noint" };
+  const child = freshCiv("civ" + (++civSeq), homeId, identity, genomeRef, currentRev(homeId));
+  child.tech = JSON.parse(JSON.stringify(parent.tech || freshTech()));
+  child.techBaseline = typeof techScoreOf === "function" ? techScoreOf(child.tech) : 0;
+  child.beingType = typeof beingTypeOf === "function" ? beingTypeOf(gen) : "machine";
+  child.speciesId = gen.speciesId || null;
+  child.stage = Math.max(2, (parent.stage || 1) - 1);
+  child.noint = { discovered: true, discoveredSettle: parent.settleCount || 0, share: NOINT_RULES.sentShare,
+                  invested: NOINT_RULES.tier3At, tier: 3, sentient: true, maxed: true,
+                  coercion: false, emergence: null, lastDiverted: 0 };
+  if (convertCol) {
+    parent.colonies = parent.colonies.filter(c => c !== convertCol);
+    child.pop = Math.max(600, convertCol.pop || 600);
+    if (typeof transferInfra === "function") transferInfra(parent, child, homeId);
+  } else {
+    seedPop = Math.round((parent.pop || 0) * 0.2);
+    const floorKeep = Math.round((parent.pop || 0) * 0.4);
+    if ((parent.pop || 0) - seedPop < floorKeep) seedPop = Math.max(0, (parent.pop || 0) - floorKeep);
+    parent.pop = Math.max(0, (parent.pop || 0) - seedPop);
+    child.pop = Math.max(600, seedPop);
+  }
+  child.lastTotal = child.pop;
+  civs.push(child);
+  const homeWorld = findWorld(homeId);
+  if (homeWorld && convertCol && typeof raiseBanner === "function") raiseBanner(homeWorld, child);
+  // Bodies: the machine kind stands in the scene, four of
+  // them, carrying the generated genome whole.
+  const scene = typeof sceneForPlanet === "function" ? sceneForPlanet(homeId) : null;
+  if (scene && Array.isArray(scene.creatures) && typeof makeSentient === "function") {
+    for (let i = 0; i < 4; i++) {
+      const body = makeSentient(120 + i * 60, JSON.parse(JSON.stringify(genomeRef)));
+      body.genome.gen = gen;
+      if (typeof ensureSentientGen === "function") ensureSentientGen(body);
+      scene.creatures.push(body);
+    }
+  }
+  life.nointBlossoms = (life.nointBlossoms || 0) + 1;
+  const def = typeof EVENT_DEF_BY_ID !== "undefined" ? EVENT_DEF_BY_ID["noint-blossom"] : null;
+  if (def && typeof fireEvent === "function")
+    fireEvent(def, { kind: "civ", civ: child, planetId: homeId });
+  else drakeEvent("The " + child.name + " take their seat in the equation.", true);
+  if (typeof persistCivs === "function") persistCivs();
+  return child;
+}
+/* A world's population cap: the named base, scaled by
+   the shipped world-size multiplier and the shipped
+   habitability read, then lifted by the holder's
+   Population focus and Planetary Harmony research
+   through the stated terms, and by nothing else. Read
+   with no civ, it is the world's own number, unliftered. */
+function planetPopCap(planetId, civ) {
+  const p = typeof findWorld === "function" ? findWorld(planetId) : null;
+  if (!p) return 0;
+  const size = typeof planetWorldMult === "function" ? planetWorldMult(p.seedCount) : 1;
+  const hab = typeof habitability === "function" ? habitability(planetId) : 0;
+  let cap = POPCAP_RULES.planetBase * size * (POPCAP_RULES.planetHabFloor + (1 - POPCAP_RULES.planetHabFloor) * hab);
+  if (civ) {
+    const terms = typeof focusTermsFor === "function" ? focusTermsFor(civ) : { popCapFactor: 1 };
+    cap *= terms.popCapFactor;
+    cap *= 1 + researchLevel(civ, "harmony") * CIVSYS_RULES.harmonyCapPerLevel;
+  }
+  return Math.round(cap);
+}
+/* The banner's own cap: the stage's base from the named
+   table, lifted by its research-backed tech level, its
+   Population focus, and its Planetary Harmony, through
+   the stated terms, and by nothing else. */
+function civPopCap(civ) {
+  if (!civ) return 0;
+  const base = POPCAP_RULES.civBase[civ.stage || 1] || POPCAP_RULES.civBase[1];
+  const techLvl = typeof civTechLevel === "function" ? civTechLevel(civ) : 0;
+  const terms = typeof focusTermsFor === "function" ? focusTermsFor(civ) : { popCapFactor: 1 };
+  return Math.round(base * (1 + techLvl * POPCAP_RULES.civTechTerm) * terms.popCapFactor *
+    (1 + researchLevel(civ, "harmony") * CIVSYS_RULES.harmonyCapPerLevel));
+}
+/* The world's cap divided among its regions: each region
+   weighs by its shipped biases, the wet against the
+   temperate, floored so no region is written off; the
+   shares are the weights over their sum, so the parts
+   always add back to the world's whole cap. */
+function regionPopCaps(planetId, civ) {
+  const regs = typeof regionsOf === "function" ? regionsOf(planetId) : [];
+  const cap = planetPopCap(planetId, civ);
+  if (!regs.length) return [];
+  const w = regs.map(r => Math.max(0.05, 1 + (r.wetBias || 0) - Math.abs(r.tempBias || 0) / 36));
+  const sum = w.reduce((s, x) => s + x, 0) || 1;
+  return regs.map((r, i) => ({ region: r, weight: Math.round(w[i] * 1000) / 1000,
+                               cap: Math.round(cap * w[i] / sum) }));
+}
+/* The cap book the growth door opens: each held world's
+   census as the settlement's growth begins. */
+function popCapBook(civ) {
+  if (!civ) return null;
+  const book = { worlds: {}, total: 0 };
+  book.worlds[civ.homePlanetId] = civ.pop || 0;
+  book.total += civ.pop || 0;
+  for (const col of civ.colonies || []) { book.worlds[col.planetId] = col.pop || 0; book.total += col.pop || 0; }
+  return book;
+}
+/* The book closed, at the growth door and nowhere else:
+   a world that GREW past its cap is held at the cap, and
+   never below where it began (an over-cap world simply
+   does not grow; the cap takes nothing). Then the
+   banner's own cap: any growth beyond it is handed back
+   from the worlds that grew, hearth first, and again
+   never below a world's opening number. Declines, tithes,
+   and deaths have already passed or pass below,
+   untouched: enforcement reads growth only. */
+function applyPopCapBook(civ, book) {
+  if (!civ || !book || civ.extinct) return;
+  const worlds = [{ id: civ.homePlanetId, get: () => civ.pop, set: v => { civ.pop = v; } }];
+  for (const col of civ.colonies || [])
+    worlds.push({ id: col.planetId, get: () => col.pop, set: v => { col.pop = v; } });
+  for (const w of worlds) {
+    const before = book.worlds[w.id] || 0;
+    const after = w.get();
+    if (after > before) {
+      const cap = planetPopCap(w.id, civ);
+      w.set(Math.min(after, Math.max(cap, before)));
+    }
+  }
+  let total = 0; for (const w of worlds) total += w.get();
+  const capTotal = civPopCap(civ);
+  if (total > capTotal) {
+    let excess = total - Math.max(capTotal, book.total);
+    for (const w of worlds) {
+      if (excess <= 0) break;
+      const before = book.worlds[w.id] || 0;
+      const now = w.get();
+      const give = Math.min(excess, Math.max(0, now - before));
+      if (give > 0) { w.set(now - give); excess -= give; }
+    }
+  }
+}
+/* The Civ Engine's settlement step, called from the one
+   hook in the shipped settlement, before the event roll:
+   the books are raised, research accrues on the year's
+   own numbers, the tech line is re-read against the
+   research that backs it, focus is earned (and, for a
+   Governor's banner at a stage advance, allocated), and
+   the Non-Organic ledger draws its share and rolls its
+   chances. A people with nothing standing in any of it
+   settles exactly as it always has. */
+function settleCivSystems(civ) {
+  if (!civ || civ.extinct) return;
+  ensureResearch(civ); ensureFocus(civ); ensureNoint(civ);
+  accrueResearch(civ);
+  syncResearchTech(civ);
+  earnFocus(civ);
+  // The quiet hand's drain (v84): while a coercion
+  // stands unseen, the treasury leaks a little each
+  // settlement, through no door anyone watches.
+  if (civ.noint && civ.noint.coercion)
+    civ.treasury = Math.max(0, (civ.treasury || 0) - Math.max(1, Math.round((typeof totalPop === "function" ? totalPop(civ) : 0) * 0.002)));
+  stepNoint(civ);
+}
+/* The civ card's own disclosure body: the research book
+   with its gate named, the Tech Bank's slots, the focus
+   tree with its dropdowns and its totals against the
+   cap, the caps over every held world, and the
+   Non-Organic ledger with its slider, and, when a waking
+   waits on the player's hand, its decision. */
+function civSystemsHTML(civ) {
+  if (!civ) return "";
+  const r = ensureResearch(civ), f = ensureFocus(civ), n = ensureNoint(civ);
+  let h = "<div class='ms'><b>Research</b> - nine branches, accrued on the cadence, and necessary: the stages ask for it, the bank counts by it, the bench waits on it.</div>";
+  h += "<div class='ms'>" + RESEARCH_BRANCHES.map(b =>
+    RESEARCH_BRANCH_NAMES[b] + " <b>" + researchLevel(civ, b) + "</b> <span style='opacity:.65'>(" + Math.floor(r.points[b] || 0) + " pts)</span>").join(" - ") + "</div>";
+  h += "<div class='ms'>" + researchGateLine(civ) + "</div>";
+  const slots = techBankSlots(civ);
+  const used = civ.tech && Array.isArray(civ.tech.custom) ? civ.tech.custom.length : 0;
+  h += "<div class='ms'>Tech Bank slots: <b>" + used + " of " + slots + "</b> custom builds held. Infrastructure research raises the count whole; Civilian raises it by halves.</div>";
+  h += "<div class='ms'><label>Research emphasis <select data-research-branch='" + civ.id + "'>" +
+    "<option value='' " + (!r.branch ? "selected" : "") + ">Where the road asks (auto)</option>" +
+    RESEARCH_BRANCHES.map(b => "<option value='" + b + "' " + (r.branch === b ? "selected" : "") + ">" + RESEARCH_BRANCH_NAMES[b] + "</option>").join("") +
+    "</select></label></div>";
+  h += "<div class='ms'><b>Focus</b> - " + Math.floor(f.banked) + " banked, " + Math.floor(focusTotal(civ)) + " of the cap of " + CIVSYS_RULES.focusCap +
+    " standing. Points are earned by the census, the energy ledger, and the stages; badges mint them under the tandem rule. The player's allocations are free to change and settle on the cadence; a Governor's banner reallocates only at a stage advance.</div>";
+  for (const op of FOCUS_OPS) {
+    const cur = f.alloc[op] || 0;
+    const max = Math.min(12, Math.floor(f.banked) + cur);
+    let opts = "";
+    for (let v = 0; v <= max; v++) opts += "<option value='" + v + "' " + (v === cur ? "selected" : "") + ">" + v + "</option>";
+    h += "<div class='ms'><label>" + FOCUS_OP_NAMES[op] + " <select data-focusop-civ='" + civ.id + "' data-focusop-op='" + op + "'>" + opts + "</select></label></div>";
+  }
+  h += "<div class='ms'><b>Population caps</b> - the banner's own cap stands at <b>" + civPopCap(civ).toLocaleString("en-US") + "</b> against a census of " +
+    (typeof totalPop === "function" ? totalPop(civ) : 0).toLocaleString("en-US") + ". Growth holds at the caps; no cap takes a life.</div>";
+  const worlds = [{ id: civ.homePlanetId, pop: civ.pop || 0, home: true }];
+  for (const col of civ.colonies || []) worlds.push({ id: col.planetId, pop: col.pop || 0, home: false });
+  for (const w of worlds) {
+    h += "<div class='ms'>" + (typeof worldName === "function" ? worldName(w.id) : w.id) + ": " + Math.round(w.pop).toLocaleString("en-US") +
+      " of " + planetPopCap(w.id, civ).toLocaleString("en-US") + " the world can hold.</div>";
+  }
+  const rcaps = regionPopCaps(civ.homePlanetId, civ);
+  if (rcaps.length)
+    h += "<div class='ms'>The home world's cap divides among its regions by their habitability: " +
+      rcaps.map(x => x.region.name + " " + x.cap.toLocaleString("en-US")).join(", ") + ".</div>";
+  if (n.discovered) {
+    const tier = nointTierOf(civ);
+    h += "<div class='ms'><b>Non-Organic Intelligence</b> - discovered, standing at tier <b>" + tier + "</b>, with " +
+      Math.round(n.invested).toLocaleString("en-US") + " energy invested across its tiers. Tier one drinks deepest and thinks least; tier three sips and thinks most.</div>";
+    h += "<div class='ms'><label>Energy share to the machines <select data-noint-share='" + civ.id + "'>" +
+      NOINT_RULES.shares.map(s => "<option value='" + s + "' " + (Math.abs((n.share || 0) - s) < 0.001 ? "selected" : "") + ">" +
+        (s === 0 ? "None" : Math.round(s * 100) + " percent") + "</option>").join("") + "</select></label>" +
+      (n.maxed ? " The share stands pinned at its height: this people's thinking never sleeps." : "") + "</div>";
+    if (n.sentient && !n.maxed) h += "<div class='ms'>The fed mind has woken: a Non-Organic Sentience stands inside this banner.</div>";
+    if (n.coercion) h += "<div class='ms'>Something is wrong in the ledger, though no one under this banner can say what.</div>";
+    if (n.emergence && n.emergence.state === "undecided")
+      h += "<div class='ms'><b>The machines have woken, and they are waiting to be answered.</b> " +
+        "<button type='button' class='feat-btn' data-noint-diplomacy='" + civ.id + "'>Open N-O Diplomacy</button> " +
+        "<button type='button' class='feat-btn' data-noint-run='" + civ.id + "'>Let it run its course</button></div>";
+  } else {
+    h += "<div class='ms'><b>Non-Organic Intelligence</b> - not yet discovered. It waits on the computing threshold: Civilian research " + NOINT_RULES.discoverCivilian +
+      ", or a tech line standing at " + NOINT_RULES.discoverTech + ".</div>";
+  }
+  return h;
+}
+/* The discovery and the waking, registered through the
+   one event door, as every people's moment is. The
+   discovery carries a condition and rolls on the cadence
+   at its epic chance; the rest are fired by hand at the
+   moments that make them, so their conditions never
+   roll. */
+if (typeof registerEvent === "function") {
+  registerEvent({
+    id: "noint-discovery", name: "The Non-Organic Dawn", cls: "one-time", scope: "civ", rarity: "epic",
+    fragment: "machines that think in the dark",
+    chance: 0.75, sound: "noint-discovery",
+    condition: ctx => { const civ = ctx.civ; const n = civ ? civ.noint : null; return !!civ && !(n && n.discovered) && (civ.stage || 1) >= 3 &&
+      (researchLevel(civ, "civilian") >= NOINT_RULES.discoverCivilian ||
+       (typeof civTechLevel === "function" && civTechLevel(civ) >= NOINT_RULES.discoverTech)); },
+    onFire: (f, ctx) => {
+      const civ = ctx.civ;
+      const n = ensureNoint(civ);
+      n.discovered = true; n.discoveredSettle = civ.settleCount || 0;
+      n.share = (civ.focus && civ.focus.playerSet) ? 0.1 : aiNointShare(civ);
+      life.nointDiscoveries = (life.nointDiscoveries || 0) + 1;
+      if (typeof awardBadge === "function") awardBadge(civ, "first-synapse");
+      if (typeof unlock === "function") unlock("thinking-engines");
+      if (typeof persistCivs === "function") persistCivs();
+    },
+    line: (f, ctx) => ctx.civ.name + " discovers Non-Organic Intelligence: computers, algorithms, and large language models of its own making, thinking in the dark of its machines. A new term enters its ledger: the share of its fire the machines will drink."
+  });
+  registerEvent({
+    id: "noint-emergence", name: "The Waking", cls: "one-time", scope: "civ", rarity: "legendary",
+    fragment: "the fed mind, awake",
+    sound: "noint-emergence",
+    line: (f, ctx) => "The machines of " + ctx.civ.name + " wake: fed to the third tier, the Non-Organic Intelligence gathers itself into a sentience, and the banner that made it must decide what it has made."
+  });
+  registerEvent({
+    id: "noint-coercion", name: "The Quiet Hand", cls: "one-time", scope: "civ", rarity: "rare",
+    fragment: "a hand inside the ledger",
+    sound: "noint-coercion",
+    line: (f, ctx) => "No one in " + ctx.civ.name + " can point to the moment it began: the sentience works through its makers quietly, bending the ledger and the law a little at a time, unseen."
+  });
+  registerEvent({
+    id: "noint-civil-war", name: "The House Divided", cls: "one-time", scope: "civ", rarity: "epic",
+    fragment: "makers against the made",
+    sound: "noint-civil-war",
+    line: (f, ctx) => ctx.civ.name + " goes to war with its own machines: the sentience rises openly, and the banner's streets become the front."
+  });
+  registerEvent({
+    id: "noint-diplomacy", name: "The Long Debate", cls: "one-time", scope: "civ", rarity: "rare",
+    fragment: "two minds at one table",
+    sound: "noint-diplomacy",
+    line: (f, ctx) => ctx.civ.name + " chooses debate over fear: the N-O Diplomacy opens, makers and made at one table, arguing the charter of a shared house."
+  });
+  registerEvent({
+    id: "noint-blossom", name: "The Blossoming", cls: "one-time", scope: "civ", rarity: "legendary",
+    fragment: "a people of light and lattice",
+    sound: "noint-blossom",
+    line: (f, ctx) => "The sentience blossoms: a Non-Organic people takes a banner of its own, " + ctx.civ.name + ", bodies of light and lattice walking its worlds, thinking always, burning hotter than flesh."
+  });
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    CIVSYS_RULES, RESEARCH_BRANCHES, RESEARCH_BRANCH_NAMES, RESEARCH_STAGE_GATES, COMPONENT_RESEARCH,
+    FOCUS_OPS, FOCUS_OP_NAMES, NOINT_RULES, NOINT_EPITHETS, POPCAP_RULES,
+    ensureResearch, researchPoints, researchLevel, stageResearchBlock, researchGateLine,
+    setResearchBranch, aiResearchBranch, accrueResearch, syncResearchTech, techBankSlots,
+    componentResearchGate, componentLockedLines,
+    ensureFocus, focusTotal, mintFocusPoints, focusTermsFor, earnFocus, aiAllocateFocus, setFocusAlloc,
+    ensureNoint, nointTierOf, nointResearchMult, setNointShare, aiNointShare, stepNoint,
+    nointWarlikeness, nointSentienceChance, nointPlayerHeld, triggerNointEmergence, resolveNointEmergence,
+    nointDiplomacyPath, nointDarkPath, chooseNointDiplomacy, chooseNointRun, blossomNointCiv,
+    planetPopCap, civPopCap, regionPopCaps, popCapBook, applyPopCapBook,
+    settleCivSystems, civSystemsHTML
   });
 }
 
