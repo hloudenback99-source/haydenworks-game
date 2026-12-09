@@ -10536,7 +10536,10 @@ function civCardHTML(planetId) {
   h += "<div class='stat-grid'>" +
     statPair("Population", totalPop(civ)) + statPair("Working", Math.round(civ.workingPct) + "%") +
     statPair("Security", Math.round(civ.securityPct) + "%") + statPair("Compliance", Math.round(civ.compliance)) +
-    statPair("Fortitude", Math.round(civ.fortitude)) + statPair("Resources", Math.round(civ.resources * 100) + "%") + "</div>";
+    statPair("Fortitude", Math.round(civ.fortitude)) + statPair("Resources", Math.round(civ.resources * 100) + "%") +
+    statPair("Civ Wealth", typeof civWealth === "function" ? civWealth(civ).wealth : "?") + "</div>";
+  if (typeof civWealth === "function")
+    h += "<div class='ms'>Civ Wealth is the comparison figure, never spendable: " + escHTML(wealthLegsLine(civWealth(civ))) + ". The treasury stays the spendable money.</div>";
   if (civ.compliance < 25 || civ.negGrowthRevs >= 2)
     h += "<div class='card-warn'>On the path to extinction: compliance is failing, the working population thins, and births slow. Feed their world, their trade, and their sky.</div>";
   h += discHTML("civ-econ", "Economy and Energy", drakeFactorsHTML(civ) + energyLineHTML(civ) + dysonLineHTML(civ) +
@@ -22539,7 +22542,8 @@ const MENU_SCREENS = { menu: "screenMenu", story: "screenStory", saves: "screenS
   start: "screenStart", single: "screenSingle", how: "screenHow", minigames: "screenMinigames",
   setupsave: "screenSetupSave", setupgfx: "screenSetupGfx", multi: "screenMulti",
   mpprofile: "screenMpProfile", mpciv: "screenMpCiv", mpimport: "screenMpImport",
-  mpcreator: "screenMpCreator", mpuniverse: "screenMpUniverse", lobby: "screenLobby" };
+  mpcreator: "screenMpCreator", mpuniverse: "screenMpUniverse", lobby: "screenLobby",
+  mpreveal: "screenMpReveal", mpfaith: "screenMpFaith" };
 function showMenuPage(name) {
   for (const k of Object.keys(MENU_SCREENS)) {
     const s = el(MENU_SCREENS[k]);
@@ -22772,7 +22776,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.85.1-dens1",
+    version: "1.86.0-wire1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -37216,6 +37220,7 @@ function buildCivPayload(civ) {
     const w = findWorld(pid);
     return { name: worldName(pid), kind: w ? (w.moonOf ? "moon" : "planet") : "planet" };
   };
+  const speciesGenome = typeof genomeForCivSpecies === "function" ? genomeForCivSpecies(civ) : null;
   const worlds = [{ name: worldRec(civ.homePlanetId).name, kind: worldRec(civ.homePlanetId).kind, home: true }]
     .concat((civ.colonies || []).map(c => { const r = worldRec(c.planetId); return { name: r.name, kind: r.kind, home: false }; }));
   return { schemaVersion: 1,
@@ -37241,7 +37246,23 @@ function buildCivPayload(civ) {
       compliance: Math.round(civ.compliance || 0), fortitude: Math.round(civ.fortitude || 0),
       production: Math.round(civ.production || 0), tradeIncome: Math.round(civ.tradeIncome || 0) },
     revolutionsSurvived: Math.max(0, (currentRev(civ.homePlanetId) || 0) - (civ.foundedRev || 0)),
-    warTier: civ.warTier || 0, energyTier: civ.energyTier || 0 };
+    warTier: civ.warTier || 0, energyTier: civ.energyTier || 0,
+    // The species record (v88): an imported civilization
+    // carries its sentient species with it into the
+    // shared sky, genome, derivation, and faith alike,
+    // because the multiplayer creation law derives the
+    // civ from the creature. Additive, as every Bank
+    // field is: records written before this build lack
+    // it, and readers treat its absence honestly.
+    speciesId: civ.speciesId || (speciesGenome && speciesGenome.speciesId) || null,
+    speciesName: civ.speciesName || (speciesGenome ? ((speciesGenome.genus || "") + " " + (speciesGenome.epithet || "")).trim() || null : null),
+    beingType: civ.beingType || (speciesGenome && speciesGenome.beingType) || null,
+    temperament: civ.temperament || (speciesGenome && speciesGenome.temperament) || null,
+    genome: speciesGenome,
+    spirit: (() => { const sp = civ.spirit || (typeof spiritOf === "function" ? spiritOf(civ) : null);
+      return sp ? { ratios: sp.ratios, purpose: sp.purpose,
+      purposeWord: sp.purposeWord, motto: sp.motto,
+      faithName: sp.faithName || null } : null; })() };
 }
 function buildTechPayload(art, tech) {
   art = art || {};
@@ -47710,7 +47731,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.85.1-dens1",
+    version: "1.86.0-wire1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -54329,6 +54350,11 @@ function diploCivHTML(civ) {
   const d = civDiploState(civ);
   const mine = diploAssetsOf(civ);
   let h = "";
+  if (typeof civWealth === "function") {
+    const w = civWealth(civ);
+    h += "<div class='ms'><b>Civ Wealth " + w.wealth + "</b> - the comparison figure other banners are measured against: " +
+      escHTML(wealthLegsLine(w)) + ". It is never spendable; the treasury is.</div>";
+  }
   if (!mine.length) {
     h += "<div class='ms'>No seat of power stands for this banner yet: no Leader holds a capital, no Charter underwrites its laws, no General rides with its fleet.</div>";
     h += "<div class='ms'><button type='button' class='feat-btn' data-diplo-raise='" + civ.id + "'>Raise the seat of power</button></div>";
@@ -64084,6 +64110,8 @@ function enterOpenUniverse() {
   soundEvent("open:enter");
   openPanelEl();
   renderOpenPanel();
+  if (typeof ouNetEnterUniverse === "function")
+    ouNetEnterUniverse(typeof open2ActiveUniverseId === "function" ? open2ActiveUniverseId() : null).catch(() => {});
   showToast("The Open Universe. Phase " + S.phase + " stands open: " +
     OPEN_RULES.phaseGalaxies[S.phase - 1] + " of " + OPEN_RULES.galaxies + " galaxies.");
   return { ok: true, phase: S.phase };
@@ -64113,7 +64141,10 @@ function openSetPhase(n) {
 
 
 /* ----- The roster: creation, copy, and the seats ----- */
-function openCivById(id) { return ensureOpen().civs.find(c => c.id === id) || null; }
+function openCivById(id) {
+  return ensureOpen().civs.find(c => c.id === id) ||
+    (typeof ouNetForeignCiv === "function" ? ouNetForeignCiv(id) : null);
+}
 function openActiveCiv() {
   const S = ensureOpen();
   return S.civs.find(c => c.id === S.activeCivId) || S.civs[0] || null;
@@ -64734,6 +64765,7 @@ function openCivCardHTML(civ) {
     statPair("Purpose", escHTML(civ.spirit ? civ.spirit.purpose : "")) +
     statPair("Motto", escHTML(civ.spirit ? civ.spirit.motto : "")) +
     statPair("Treasury", String(Math.round(civ.treasury || 0))) +
+    statPair("Civ Wealth", typeof openCivWealth === "function" ? openCivWealth(civ).wealth : "?") +
     statPair("Founded", "Season " + (civ.createdSeason || 0)) + "</div>";
   if (civ.genomeText) h += "<div class='ms'>Genome: " + escHTML(civ.genomeText.slice(0, 90)) + "...</div>";
   if (civ.copiedFrom) h += "<div class='ms'>" + escHTML(openProvenanceLine(civ)) + "</div>";
@@ -64760,9 +64792,10 @@ function renderOpenPanel() {
   if (openUi.msg) h.push("<div class='ms'>" + escHTML(openUi.msg) + "</div>");
   h.push("<div class='ms'>Seven universes stand in the Open Universe, sixteen galaxies in each, " +
     "all present from the first day. Each universe ages in phases: the universe seeds worlds until " +
-    "the phase's quota stands met, then advances. Season " + S.season + ". No other player is in " +
+    "the phase's quota stands met, then advances. Season " + S.season + ". " +
+    (typeof ouNetOpenLine === "function" ? ouNetOpenLine(S) : "No other player is in " +
     "these universes yet but you: live hosting by HaydenWorks is server work a later phase wires, " +
-    "and nothing here pretends otherwise.</div>");
+    "and nothing here pretends otherwise.") + "</div>");
   /* The galaxy browser */
   const gal = openGalaxyById(openUi.galaxyId) || openUniverse().galaxies[0];
   openUi.galaxyId = gal.id;
@@ -64988,6 +65021,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.exitOpenUniverse = exitOpenUniverse;
   module.exports.openSetPhase = openSetPhase;
   module.exports.openCivById = openCivById;
+  module.exports.openCivCardHTML = openCivCardHTML;
   module.exports.openActiveCiv = openActiveCiv;
   module.exports.openSetActiveCiv = openSetActiveCiv;
   module.exports.openGenerateSpecies = openGenerateSpecies;
@@ -69871,6 +69905,7 @@ function open2FormMoon(world, rng) {
    remaining quota allows. Dust galaxies are served
    first: destruction's stock is spent before fresh seed. */
 function open2SeedCluster(opts) {
+  if (typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetTick();
   opts = opts || {};
   const S = open2Ensure();
   const st = S.ou2;
@@ -69939,6 +69974,7 @@ function open2SeedCluster(opts) {
 }
 /* Colony management: colonize, conquer, terraform. */
 function open2Colonize(worldId) {
+  if (typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetColonize(worldId);
   const S = open2Ensure();
   const civ = openActiveCiv();
   if (!civ) return { ok: false, reason: "No civilization of yours stands in this universe yet: create one before it can colonize." };
@@ -69954,6 +69990,7 @@ function open2Colonize(worldId) {
   return { ok: true, civ, worldId };
 }
 function open2Conquer(worldId) {
+  if (typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetConquer(worldId);
   const S = open2Ensure();
   const civ = openActiveCiv();
   if (!civ) return { ok: false, reason: "No civilization of yours stands in this universe yet." };
@@ -69972,6 +70009,7 @@ function open2Conquer(worldId) {
   return { ok: true, won: clash.won, worldId };
 }
 function open2StartTerraform(worldId, targets) {
+  if (typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetTerraform(worldId);
   const S = open2Ensure();
   const st = S.ou2;
   const civ = openActiveCiv();
@@ -70000,6 +70038,7 @@ function open2LaserEligible(civ) {
   return !!(civ && (hasBadge(civ, OPEN2_LASER.badge) || (civ.laserTier || 1) >= 2));
 }
 function open2StartLaser(worldId) {
+  if (typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetDestroy(worldId);
   const S = open2Ensure();
   const st = S.ou2;
   const civ = openActiveCiv();
@@ -70048,8 +70087,13 @@ function open2StepProjects() {
   const S = open2Ensure();
   const st = S.ou2;
   if (!st.projects.length) return { stepped: 0 };
+  /* Server-held projects step through the server (v88):
+     each call is one step of the project on the server's
+     record, and the mirror follows its answers. */
+  for (const p of st.projects.filter(p => p.server)) ouNetStepProject(p);
   const done = [];
   for (const p of st.projects) {
+    if (p.server) continue;
     p.stepsLeft--;
     if (p.stepsLeft <= 0) done.push(p);
   }
@@ -70074,6 +70118,9 @@ stepOpenUniverse = function (civ) { const r = open2BaseStep(civ); open2StepProje
    occupancy, treasuries, and the tech scores the
    records carry. */
 function open2ControlBoard(galaxyId) {
+  const srv = typeof ouNetLedgerRows === "function" ? ouNetLedgerRows(galaxyId) : null;
+  if (srv) return { galaxyId: galaxyId || null, rows: srv, totals: { worlds: srv.reduce((a, r) => a + r.worlds, 0),
+    treasury: srv.reduce((a, r) => a + r.treasury, 0), tech: srv.reduce((a, r) => a + r.tech, 0) } };
   const S = open2Ensure();
   const rows = new Map();
   for (const civ of S.civs) rows.set(civ.id, { civId: civ.id, name: civ.name, worlds: 0,
@@ -70088,6 +70135,8 @@ function open2ControlBoard(galaxyId) {
   for (const r of all) {
     r.tradeShare = tT > 0 ? Math.round((r.treasury / tT) * 1000) / 10 : 0;
     r.techShare = tK > 0 ? Math.round((r.tech / tK) * 1000) / 10 : 0;
+    const rc = openCivById(r.civId);
+    r.wealth = rc && !rc.foreign ? openCivWealth(rc).wealth : null;
   }
   all.sort((a, b) => (b.worlds - a.worlds) || (b.tradeShare - a.tradeShare) || (b.techShare - a.techShare));
   return { galaxyId: galaxyId || null, rows: all };
@@ -70100,14 +70149,22 @@ function renderOpen2Panel() {
   const S = open2Ensure();
   const st = S.ou2;
   const uid = S.ou2meta.activeUniverseId;
-  const phase = open2Phase();
+  const phaseRec = typeof ouNetPhase === "function" ? ouNetPhase(uid) : null;
+  const phase = phaseRec ? phaseRec.n : open2Phase();
   const h = [];
   h.push("<div class='cre-kind'>The corrected universe: " + escHTML(open2UniverseDef(uid).name) + "</div>");
   if (open2Ui.msg) h.push("<div class='ms'>" + escHTML(open2Ui.msg) + "</div>");
   h.push("<div class='disc-filters'><label>Universe <select id='open2UniverseSel'>" +
     OPEN2_UNIVERSES.map(u => "<option value='" + u.id + "'" + (u.id === uid ? " selected" : "") + ">" +
       escHTML(u.name) + "</option>").join("") + "</select></label></div>");
-  if (phase <= OPEN2_PHASES.length) {
+  if (phaseRec) {
+    const cnt = (typeof ouNet !== "undefined" && ouNet.countsByUniverse && ouNet.countsByUniverse[uid]) || { planets: 0, moons: 0 };
+    if (phase <= OPEN2_PHASES.length)
+      h.push("<div class='ms'>Phase " + phase + " of " + OPEN2_PHASES.length + " on the server's ledger: " +
+        cnt.planets + " of " + phaseRec.planets + " planets and " + cnt.moons + " of " + phaseRec.moons +
+        " moons stand formed. The server seeds until both quotas stand met.</div>");
+    else h.push("<div class='ms'>This universe stands complete on the server's ledger: every phase's quota is met.</div>");
+  } else if (phase <= OPEN2_PHASES.length) {
     const c = open2PhaseCounts(phase), q = OPEN2_PHASES[phase - 1];
     h.push("<div class='ms'>Phase " + phase + " of " + OPEN2_PHASES.length + ": " + c.planets + " of " +
       q.planets + " planets and " + c.moons + " of " + q.moons + " moons formed this phase. " +
@@ -70144,13 +70201,22 @@ function renderOpen2Panel() {
     h.push("<div class='cre-kind'>The turf war ledger</div>");
     for (const r of board.rows)
       h.push("<div class='ms'>" + escHTML(r.name) + ": " + r.worlds + " world(s), trade share " +
-        r.tradeShare + ", technology share " + r.techShare + ".</div>");
+        r.tradeShare + ", technology share " + r.techShare +
+        (r.wealth != null ? ", Civ Wealth " + r.wealth : "") + ".</div>");
   }
-  const recent = st.ledger.slice(-5).reverse();
-  if (recent.length)
-    h.push("<div class='ms'>Seeding ledger, latest: " + recent.map(e =>
-      escHTML(e.kind) + (e.galaxyName ? " in " + escHTML(e.galaxyName) : "") +
-      (e.planets ? " (" + e.planets + " planets, " + (e.moons || 0) + " moons)" : "")).join("; ") + ".</div>");
+  const serverLog = (typeof ouNet !== "undefined" && typeof ouNetForActiveUniverse === "function" &&
+    ouNetForActiveUniverse()) ? (ouNet.logByUniverse[uid] || null) : null;
+  if (serverLog && serverLog.length) {
+    h.push("<div class='ms'>Shared ledger, latest: " + serverLog.slice(0, 5).map(e =>
+      escHTML(e.kind) + (e.detail && e.detail.civName ? " by " + escHTML(e.detail.civName) : "") +
+      (e.worldId ? " on " + escHTML((open2WorldState(e.worldId) || {}).name || e.worldId) : "")).join("; ") + ".</div>");
+  } else {
+    const recent = st.ledger.slice(-5).reverse();
+    if (recent.length)
+      h.push("<div class='ms'>Seeding ledger, latest: " + recent.map(e =>
+        escHTML(e.kind) + (e.galaxyName ? " in " + escHTML(e.galaxyName) : "") +
+        (e.planets ? " (" + e.planets + " planets, " + (e.moons || 0) + " moons)" : "")).join("; ") + ".</div>");
+  }
   elx.innerHTML = h.join("");
 }
 const open2BaseRender = renderOpenPanel;
@@ -72162,6 +72228,8 @@ function menuSaveProfile() {
   const M = ensureMp();
   M.profile = { name, colorName: color.name, colorHue: color.hue, at: Date.now() };
   persistMp();
+  if (typeof ouSyncProfileUp === "function")
+    ouSyncProfileUp().then(r => { if (r && r.ok) showToast("Profile synced with the hosted server layer."); }).catch(() => {});
   showToast("Multiplayer profile saved: " + name + ", flying " + color.name + ".");
   const next = menuFlow.afterProfile;
   menuFlow.afterProfile = null;
@@ -72180,19 +72248,14 @@ function menuCivRecorded() {
   showMenuPage("mpuniverse");
 }
 function menuCreatorCreate() {
-  const inp = el("navCivNameInput");
-  const name = inp ? String(inp.value || "").trim().slice(0, 60) : "";
-  if (!name) { showToast("Your civilization needs a name before it can stand in the shared sky."); return false; }
-  const color = menuBannerColor(el("navCivColorSel") ? el("navCivColorSel").value : 42);
-  const temp = el("navCivTempSel");
-  const M = ensureMp();
-  M.seq = (M.seq || 0) + 1;
-  persistMp();
-  menuFlow.pendingCiv = { source: "creator", name, color: { name: color.name, hue: color.hue },
-    typePref: temp ? temp.value : "any", roll: M.seq };
-  showToast(name + " is written. Choose its first universe.");
-  menuCivRecorded();
-  return true;
+  /* The 1.84 creator's free picks are superseded (v88,
+     Hayden 2026-12-08): the creature comes first, always.
+     This door routes: with a revealed creature and its
+     faith in hand it finishes the founding; without one
+     it opens the DNA builder in the Molecular view. */
+  if (typeof menuCreation !== "undefined" && menuCreation.gen && menuCreation.spirit) return menuCreatorFinish();
+  menuDnaStart();
+  return false;
 }
 function renderMenuImport() {
   const box = el("navMpImportList");
@@ -72200,8 +72263,8 @@ function renderMenuImport() {
   let assets = [];
   try { assets = openStoryCivAssets(); } catch (e) { assets = []; }
   if (!assets.length) {
-    box.innerHTML = "<p style='color:var(--muted)'>No Story civilizations stand in the Asset Bank yet. Save one from a Story world, or create your first in the Civ Creator.</p>" +
-      "<button class='menu-btn' type='button' data-goto-creator='1'>Open the Civ Creator</button>";
+    box.innerHTML = "<p style='color:var(--muted)'>No Story civilizations stand in the Asset Bank yet. Save one from a Story world, or create your creature first in the DNA builder.</p>" +
+      "<button class='menu-btn' type='button' data-goto-creator='1'>Open the DNA builder</button>";
     return;
   }
   box.innerHTML = assets.map(a => "<div class='save-row'><div><b>" + escHTML(a.name || "Unnamed") + "</b>" +
@@ -72281,6 +72344,114 @@ function menuPickSpawnWorld(seedKey) {
   for (const x of tied) { const k = rng(); if (k < pickKey) { pickKey = k; pick = x; } }
   return pick.w;
 }
+/* The record builders (v88): the founding's shaping with
+   the standing-on-the-world step separated out, because
+   the online founding builds the record first, saves it
+   to the server, and only then learns its world from the
+   server's spawn answer. world may be null on that road;
+   the caller stands the record on the world it is given.
+   The created path runs two roads: a pending record that
+   carries its genome (the DNA builder's reveal) builds
+   from the genome, its derived spirit, and its derived
+   traits verbatim; a pending record without one runs the
+   shipped generator road, which needs its world. */
+function menuBuildCivFromPending(pend, world) {
+  if (!pend) return null;
+  if (pend.source === "import") return menuBuildCopyRecord(pend.assetId, world);
+  return menuBuildCreatedRecord(pend, world);
+}
+function menuBuildCreatedRecord(pend, world) {
+  const S = ensureOpen();
+  const name = String(pend.name || "").trim().slice(0, 60);
+  if (!name) return null;
+  let gen = null, legacy = null, rollsUsed = 0, spirit = null, traits = null;
+  if (pend.genome) {
+    gen = JSON.parse(JSON.stringify(pend.genome));
+    if (pend.legacy) legacy = { stature: pend.legacy.stature || 1, diet: pend.legacy.diet || "plants",
+      lifespan: pend.legacy.lifespan || 0, cultivation: pend.legacy.cultivation || 0, gen };
+    else { legacy = legacyFromGen2(gen, genAlea("legacy:" + gen.speciesId)); legacy.gen = gen; }
+    spirit = pend.spirit ? JSON.parse(JSON.stringify(pend.spirit)) : null;
+    traits = (pend.traits || []).slice();
+  } else {
+    if (!world) return null;
+    const shaped = openGenerateSpecies(world.planet, pend.roll || 0, pend.typePref || "any");
+    gen = shaped.authored.gen; legacy = shaped.authored.legacy; rollsUsed = shaped.rollsUsed;
+  }
+  const id = "ouciv" + (++S.seq);
+  if (!spirit) {
+    const civLike = { id, seed: "open:" + id, homePlanetId: null,
+      beingType: gen.beingType,
+      genomeRef: { hue: isFinite(gen.hue) ? gen.hue : 40, size: legacy.stature || 1, diet: "plants" } };
+    spirit = openDeriveSpirit(civLike);
+  }
+  if (!traits) traits = menuDeriveCivTraits(gen, spirit);
+  return { id, name, copiedFrom: null,
+    speciesName: (gen.genus || "") + " " + (gen.epithet || ""), beingType: gen.beingType,
+    temperament: gen.temperament || null, traits,
+    genome: JSON.parse(JSON.stringify(gen)), genomeText: genCanonical(gen),
+    homePlanetId: world ? world.id : null, systemId: world ? world.systemId : null,
+    galaxyId: world ? world.galaxyId : null,
+    spirit, treasury: 0, createdSeason: S.season, rollsUsed,
+    bannerColor: pend.color || null, spawnedByMenu: true };
+}
+/* The import road (v88): the copy carries its species
+   with it. A Bank record written from this build on
+   carries the genome, the derivation, and the faith, and
+   the copy takes all three verbatim; an older record
+   carries none of them, and the copy derives its spirit
+   the shipped way and says, in its provenance, that the
+   genome was not in the Bank record. */
+function menuBuildCopyRecord(assetId, world) {
+  const S = ensureOpen();
+  const asset = assetBank.find(a => a.id === assetId);
+  if (!asset || asset.kind !== "civ" || !asset.origin || asset.origin.mode !== "story") return null;
+  const snapshot = JSON.parse(JSON.stringify(asset));
+  const p = snapshot.payload || {};
+  const id = "ouciv" + (++S.seq);
+  let genome = null, beingType = null, speciesName = null, spirit = null, traits = [];
+  if (p.genome) {
+    genome = JSON.parse(JSON.stringify(p.genome));
+    beingType = p.beingType || genome.beingType || null;
+    speciesName = p.speciesName || (((genome.genus || "") + " " + (genome.epithet || "")).trim() || null);
+    traits = (p.traits || []).slice();
+  }
+  if (p.spirit && p.spirit.ratios) {
+    spirit = { ratios: p.spirit.ratios, purpose: p.spirit.purpose, purposeWord: p.spirit.purposeWord,
+      motto: p.spirit.motto, faithName: p.spirit.faithName || null, emphasis: null, foundedSettle: S.season };
+  } else {
+    const civLike = { id, seed: "open-copy:" + asset.id, homePlanetId: null, beingType,
+      genomeRef: genome ? { hue: isFinite(genome.hue) ? genome.hue : 40, size: 1, diet: "plants" } : null };
+    spirit = openDeriveSpirit(civLike);
+  }
+  return { id, name: p.name || snapshot.name || "Unnamed",
+    copiedFrom: { assetId: asset.id, saveName: asset.origin.saveName || "Story", civName: p.name || snapshot.name || "",
+      genomeCarried: !!genome },
+    speciesName: speciesName || p.name || snapshot.name || "Unnamed", beingType, traits,
+    temperament: p.temperament || (genome && genome.temperament) || null,
+    genome, genomeText: genome ? genCanonical(genome) : null,
+    storySnapshot: { stage: p.stage != null ? p.stage : null, stageName: p.stageName || "",
+      orderWord: p.orderWord || "", worlds: (p.worlds || []).map(w => w.name),
+      findings: (p.findings || []).length, techScore: p.techScore || 0 },
+    homePlanetId: world ? world.id : null, systemId: world ? world.systemId : null,
+    galaxyId: world ? world.galaxyId : null,
+    spirit, treasury: 0, createdSeason: S.season, rollsUsed: 0, spawnedByMenu: true };
+}
+function menuStandCivOnWorld(civ, world, how) {
+  const S = ensureOpen();
+  civ.homePlanetId = world.id;
+  civ.systemId = world.systemId;
+  civ.galaxyId = world.galaxyId;
+  S.civs.push(civ);
+  S.occupancy[civ.homePlanetId] = civ.id;
+  if (!S.activeCivId) S.activeCivId = civ.id;
+  if (how === "copy") life.openCivsCopied++; else life.openCivsCreated++;
+  if (S.civs.length === OPEN_RULES.maxCivs) life.openThirdSlot++;
+  persistOpen();
+  soundEvent(how === "copy" ? "open:copy" : "open:civ");
+  if (typeof syncProgress === "function") syncProgress();
+  renderOpenPanel();
+  return civ;
+}
 /* The spawn's founding, creator path: the shipped
    founding's own shaping (openGenerateSpecies and
    openDeriveSpirit, the same record, the same counters),
@@ -72289,65 +72460,18 @@ function menuPickSpawnWorld(seedKey) {
    the world was the universe's own; the player only
    arrives on it. */
 function menuSpawnCreate(pend, world) {
-  const S = ensureOpen();
-  const name = String(pend.name || "").trim().slice(0, 60);
-  if (!name) return null;
-  const shaped = openGenerateSpecies(world.planet, pend.roll || 0, pend.typePref || "any");
-  const gen = shaped.authored.gen, legacy = shaped.authored.legacy;
-  const id = "ouciv" + (++S.seq);
-  const civLike = { id, seed: "open:" + id, homePlanetId: null,
-    beingType: gen.beingType,
-    genomeRef: { hue: isFinite(gen.hue) ? gen.hue : 40, size: legacy.stature || 1, diet: "plants" } };
-  const spirit = openDeriveSpirit(civLike);
-  const civ = { id, name, copiedFrom: null,
-    speciesName: (gen.genus || "") + " " + (gen.epithet || ""), beingType: gen.beingType,
-    genome: JSON.parse(JSON.stringify(gen)), genomeText: genCanonical(gen),
-    homePlanetId: world.id, systemId: world.systemId, galaxyId: world.galaxyId,
-    spirit, treasury: 0, createdSeason: S.season, rollsUsed: shaped.rollsUsed,
-    bannerColor: pend.color || null, spawnedByMenu: true };
-  S.civs.push(civ);
-  S.occupancy[civ.homePlanetId] = id;
-  if (!S.activeCivId) S.activeCivId = id;
-  life.openCivsCreated++;
-  if (S.civs.length === OPEN_RULES.maxCivs) life.openThirdSlot++;
-  persistOpen();
-  soundEvent("open:civ");
-  if (typeof syncProgress === "function") syncProgress();
-  renderOpenPanel();
-  return civ;
+  const civ = menuBuildCreatedRecord(pend, world);
+  if (!civ) return null;
+  return menuStandCivOnWorld(civ, world, "create");
 }
 /* The spawn's founding, import path: the shipped copy's
    own shaping (a deep clone of the Bank record, the
    provenance riding on it), standing on the spawn world
    instead of a starter world. */
 function menuSpawnCopy(assetId, world) {
-  const S = ensureOpen();
-  const asset = assetBank.find(a => a.id === assetId);
-  if (!asset || asset.kind !== "civ" || !asset.origin || asset.origin.mode !== "story") return null;
-  const snapshot = JSON.parse(JSON.stringify(asset));
-  const p = snapshot.payload || {};
-  const id = "ouciv" + (++S.seq);
-  const civLike = { id, seed: "open-copy:" + asset.id, homePlanetId: null, beingType: null, genomeRef: null };
-  const spirit = openDeriveSpirit(civLike);
-  const civ = { id, name: p.name || snapshot.name || "Unnamed",
-    copiedFrom: { assetId: asset.id, saveName: asset.origin.saveName || "Story", civName: p.name || snapshot.name || "" },
-    speciesName: p.name || snapshot.name || "Unnamed", beingType: null,
-    genome: null, genomeText: null,
-    storySnapshot: { stage: p.stage != null ? p.stage : null, stageName: p.stageName || "",
-      orderWord: p.orderWord || "", worlds: (p.worlds || []).map(w => w.name),
-      findings: (p.findings || []).length, techScore: p.techScore || 0 },
-    homePlanetId: world.id, systemId: world.systemId, galaxyId: world.galaxyId,
-    spirit, treasury: 0, createdSeason: S.season, rollsUsed: 0, spawnedByMenu: true };
-  S.civs.push(civ);
-  S.occupancy[civ.homePlanetId] = id;
-  if (!S.activeCivId) S.activeCivId = id;
-  life.openCivsCopied++;
-  if (S.civs.length === OPEN_RULES.maxCivs) life.openThirdSlot++;
-  persistOpen();
-  soundEvent("open:copy");
-  if (typeof syncProgress === "function") syncProgress();
-  renderOpenPanel();
-  return civ;
+  const civ = menuBuildCopyRecord(assetId, world);
+  if (!civ) return null;
+  return menuStandCivOnWorld(civ, world, "copy");
 }
 function menuMaterializeCiv(universeId) {
   const pend = menuFlow.pendingCiv;
@@ -72368,11 +72492,23 @@ function menuEnsureLobbyCiv() {
   if (!menuFlow.pendingCiv) return false;
   let uid = OPEN2_UNIVERSES[0].id;
   try { const S = ensureOpen(); if (S.ou2meta && S.ou2meta.activeUniverseId) uid = S.ou2meta.activeUniverseId; } catch (e) { /* first universe */ }
+  if (typeof ouNetOnline === "function" && ouNetOnline()) {
+    ouNetSpawnFlow(uid, { enter: false, after: () => showMenuPage("lobby") });
+    return true;
+  }
   return menuMaterializeCiv(uid).ok;
 }
 function menuUniverseGo() {
   const sel = el("navUniverseSel");
   const uid = sel && sel.value ? sel.value : OPEN2_UNIVERSES[0].id;
+  if (typeof ouNetOnline === "function" && ouNetOnline()) {
+    if (menuFlow.pendingCiv) { ouNetSpawnFlow(uid); return true; }
+    if (!mpAnyCiv()) { menuFlow.afterCiv = "open"; showMenuPage("mpciv"); return false; }
+    open2SetUniverse(uid);
+    hideMenu();
+    enterOpenUniverse();
+    return true;
+  }
   open2SetUniverse(uid);
   const S = ensureOpen();
   if (!S.civs.length) {
@@ -72450,6 +72586,8 @@ function menuCreatePrivateMatch(kind) {
   M.matches.push(rec);
   persistMp();
   renderLobby();
+  if (typeof ouSyncMatchUp === "function")
+    ouSyncMatchUp(rec).then(r => { if (r && r.ok) { renderLobby(); showToast("Match synced with the hosted server layer: " + name + " stands there under its durable id."); } }).catch(() => {});
   showToast("Match created: " + name + ". Its code is " + code + ".");
   return rec;
 }
@@ -72524,7 +72662,8 @@ function renderLobby() {
       action = "<span class='sm'>You stand in this match.</span>";
     else
       action = "<span class='sm'>Locked: " + MENU_SECURITY_LABELS[rec.security] + (rec.security === "invite" ? ". Join with its code below." : ".") + "</span>";
-    const codeLine = mine ? "<div class='sm'>Code " + rec.code + " · " + rec.link + "</div>" : "";
+    const codeLine = mine ? "<div class='sm'>Code " + rec.code + " · " + rec.link +
+      (rec.serverId ? " · Synced with the hosted server layer" + (rec.serverCode ? ", server join code " + rec.serverCode : "") : "") + "</div>" : "";
     return "<div class='save-row'><div><b>" + escHTML(rec.name) + "</b>" +
       "<div class='sm'>" + kindLine + " · Security: " + MENU_SECURITY_LABELS[rec.security] +
       " · Host: " + escHTML(rec.host) + " · " + rec.players.length + (rec.players.length === 1 ? " player" : " players") + "</div>" +
@@ -72741,6 +72880,10 @@ function menuOnShow(name) {
   if (name === "mpimport") renderMenuImport();
   if (name === "mpuniverse") renderMenuUniverse();
   if (name === "lobby") renderLobby();
+  if (name === "multi" || name === "lobby") ouNetRefreshNotes();
+  if (name === "mpreveal") renderMenuReveal();
+  if (name === "mpfaith") renderMenuFaith();
+  if (name === "mpcreator") renderMenuCreator();
   if (name === "mpprofile") {
     const p = mpProfile();
     const inp = el("navMpNameInput");
@@ -72773,8 +72916,8 @@ function menuOnShow(name) {
     on("navLobbyBtn", "click", () => menuMultiplayerDoor("lobby"));
     on("navMpProfileSave", "click", () => menuSaveProfile());
     on("navMpImportBtn", "click", () => showMenuPage("mpimport"));
-    on("navMpCreatorBtn", "click", () => showMenuPage("mpcreator"));
-    on("navCivCreateBtn", "click", () => menuCreatorCreate());
+    on("navMpCreatorBtn", "click", () => menuDnaStart());
+    on("navCivCreateBtn", "click", () => menuCreatorFinish());
     on("navUniverseGo", "click", () => menuUniverseGo());
     on("navLobbyCreateMatch", "click", () => menuCreatePrivateMatch("minigame"));
     on("navLobbyCreateUni", "click", () => menuCreatePrivateMatch("universe"));
@@ -72789,12 +72932,14 @@ function menuOnShow(name) {
       const b = e.target && e.target.closest ? e.target.closest("[data-import-asset]") : null;
       if (b) { menuImportPick(b.getAttribute("data-import-asset")); return; }
       const g = e.target && e.target.closest ? e.target.closest("[data-goto-creator]") : null;
-      if (g) showMenuPage("mpcreator");
+      if (g) menuDnaStart();
     });
     const joinList = document.getElementById("navLobbyJoinList");
     if (joinList && joinList.addEventListener) joinList.addEventListener("click", e => {
       const j = e.target && e.target.closest ? e.target.closest("[data-join-match]") : null;
       if (j) { menuJoinMatch(j.getAttribute("data-join-match")); return; }
+      const js = e.target && e.target.closest ? e.target.closest("[data-join-server]") : null;
+      if (js) { menuJoinServerMatch(js.getAttribute("data-join-server")); return; }
       const en = e.target && e.target.closest ? e.target.closest("[data-enter-universe]") : null;
       if (en) {
         const rec = ensureMp().matches.find(m => m.id === en.getAttribute("data-enter-universe"));
@@ -72821,7 +72966,8 @@ function menuOnShow(name) {
     /* Dropdowns filled once, from the shipped lists. */
     menuFillSelect(document.getElementById("navMpColorSel"), MENU_BANNER_COLORS.map(c => [String(c[1]), c[0]]));
     menuFillSelect(document.getElementById("navCivColorSel"), MENU_BANNER_COLORS.map(c => [String(c[1]), c[0]]));
-    menuFillSelect(document.getElementById("navCivTempSel"), OPEN_TYPE_OPTIONS.map(o => [o[0], o[1]]));
+    /* The temperament fill is gone (v88): the free pick
+       was superseded by the derivation. */
     menuFillSelect(document.getElementById("navLobbyGameSel"), OPEN_MINIGAMES.map(m => [m.id, m.name]));
     const uniSel = document.getElementById("navUniverseSel");
     if (uniSel) {
@@ -73118,10 +73264,933 @@ if (typeof module !== "undefined" && module.exports) {
     menuBenchGenome, menuPlayMinigame, mpAnyCiv, menuMultiplayerDoor, menuMultiplayerGate, menuSaveProfile,
     menuCreatorCreate, menuImportPick, menuSpawnWorlds, menuWorldLoc, menuPickSpawnWorld,
     menuSpawnCreate, menuSpawnCopy, menuMaterializeCiv, menuEnsureLobbyCiv, menuUniverseGo,
+    menuBuildCivFromPending, menuBuildCreatedRecord, menuBuildCopyRecord, menuStandCivOnWorld,
     menuMatchCode, menuCreatePrivateMatch, menuJoinMatch, menuJoinByCode, menuEnterPrivateUniverse,
     menuClearPrivateSession, menuPrivateCreatorOpen, backdropMakeVistaScene, vistaCubeData, menuBackdropStart, menuLogout,
     MENU_BANNER_COLORS, MENU_SECURITY_LABELS,
     BUBBLE_BRANCHES, BUBBLE_CLUSTERS, BUBBLE_CHIPS, bubbleStateOf, bubbleSetBranch, bubbleApply, bubbleSyncChips, bubbleSections, bubbleSyncSurfaces, bubbleChainEl
+  });
+}
+
+
+/* ============================================================
+   THE WIRE BUILD (v88, 1.86.0-wire1)
+   Hayden's rulings of 2026-12-08 and 2026-12-09, in three
+   parts. Part 3 stands first because Parts 1 and 2 read
+   it: Civ Wealth, one derived reference number for every
+   civilization, in single player and multiplayer alike.
+   Part 2: the multiplayer creation rework, creature
+   first, the blind DNA builder in the Molecular view,
+   the religion step, and civ traits that derive. Part 1:
+   the client wired to the hosted server layer, the local
+   model standing as the honest offline fallback.
+   ============================================================ */
+
+/* ---------- Civ Wealth (Part 3) ----------
+   One number, derived, never spent: the treasury stays
+   the spendable money, and Civ Wealth is the comparison
+   figure other banners are measured against. The formula
+   is one formula everywhere, stated whole:
+
+     holdings = treasury + banked assets
+     trade    = 5 x the trade actually flowing
+     scale    = population x (0.5 + 0.25 x stage)
+                x (1 + research standing / 60) / 100
+     wealth   = holdings + trade + scale, rounded
+
+   Each context reads the legs off its own records. A
+   main-game civilization: its treasury is its stored
+   energy, its banked assets are the Cov'Tech Bank's
+   counted worth (techScoreOf, the same sum the Bank
+   itself reports), its trade is the sum of its active
+   routes' values through routesFor, its population is
+   totalPop, its stage its Drake stage, its research
+   standing the sum of its nine branch levels. An Open
+   civilization: its treasury is its Open treasury, its
+   banked assets its record's tech score, its trade the
+   per-season term actually flowing through its Story
+   benefit link, its population the standing census of
+   the worlds it holds (each world's seed stock read as
+   seedCount x 1000 people, the same reading the server
+   makes from the worlds table), its stage the stage its
+   record carries (a copy carries its Story stage; a
+   created banner stands at stage 1 until its record says
+   otherwise), and its research standing read off its
+   tech score at ten points of tech to a level, capped
+   where the main game's sum caps. The server computes
+   the identical formula in the ledger route from the
+   same fields, so the number agrees everywhere it is
+   read. */
+const WEALTH_RULES = { tradeCapital: 5, popPerWorldSeed: 1000, openResearchPerTech: 10, researchCap: 90 };
+function wealthOf(inp) {
+  const treasury = +inp.treasury || 0, banked = +inp.banked || 0;
+  const holdings = treasury + banked;
+  const trade = WEALTH_RULES.tradeCapital * (+inp.tradeFlow || 0);
+  const stageW = 0.5 + 0.25 * (inp.stage || 1);
+  const researchW = 1 + (+inp.research || 0) / 60;
+  const scale = Math.round((+inp.population || 0) * stageW * researchW / 100);
+  return { wealth: Math.round(holdings + trade + scale),
+    holdings: Math.round(holdings * 100) / 100, trade: Math.round(trade * 100) / 100, scale,
+    treasury, banked, tradeFlow: +inp.tradeFlow || 0, population: +inp.population || 0,
+    stage: inp.stage || 1, research: +inp.research || 0 };
+}
+function wealthInputsForCiv(civ) {
+  if (!civ) return wealthOf({});
+  let banked = 0, research = 0, tradeFlow = 0;
+  try { banked = techScoreOf(techOf(civ) || freshTech()); } catch (e) { banked = 0; }
+  try { ensureResearch(civ); for (const b of RESEARCH_BRANCHES) research += researchLevel(civ, b); } catch (e) { research = 0; }
+  try { for (const r of routesFor(civ)) tradeFlow += r.value || 0; } catch (e) { tradeFlow = 0; }
+  return { treasury: civ.energyStored || 0, banked, tradeFlow,
+    population: totalPop(civ), stage: civ.stage || 1, research };
+}
+function civWealth(civ) { return wealthOf(wealthInputsForCiv(civ)); }
+function openWealthPopulation(civ) {
+  const S = ensureOpen();
+  let pop = 0;
+  for (const wid of Object.keys(S.occupancy || {})) {
+    if (S.occupancy[wid] !== civ.id) continue;
+    const w = open2WorldState(wid);
+    if (w) pop += (w.seedCount || 0) * WEALTH_RULES.popPerWorldSeed;
+  }
+  return pop;
+}
+function openCivTechScore(civ) {
+  if (!civ) return 0;
+  if (typeof civ.techScore === "number") return civ.techScore;
+  return (civ.storySnapshot && civ.storySnapshot.techScore) || 0;
+}
+function wealthInputsForOpenCiv(civ) {
+  if (!civ) return wealthOf({});
+  const S = ensureOpen();
+  const link = S.links[civ.id] || null;
+  const tech = openCivTechScore(civ);
+  return { treasury: civ.treasury || 0, banked: tech,
+    tradeFlow: link ? (link.tradeTerm || 0) : 0,
+    population: openWealthPopulation(civ),
+    stage: (civ.storySnapshot && civ.storySnapshot.stage) || civ.stage || 1,
+    research: Math.min(WEALTH_RULES.researchCap, Math.floor(tech / WEALTH_RULES.openResearchPerTech)) };
+}
+function openCivWealth(civ) { return wealthOf(wealthInputsForOpenCiv(civ)); }
+function wealthLegsLine(w) {
+  return "holdings " + Math.round(w.holdings) + " (treasury " + Math.round(w.treasury) +
+    ", banked " + Math.round(w.banked) + "), trade " + Math.round(w.trade) +
+    " (flow " + Math.round(w.tradeFlow * 10) / 10 + "), scale " + Math.round(w.scale) +
+    " (population " + Math.round(w.population) + ", stage " + w.stage + ", research " + Math.round(w.research) + ")";
+}
+
+/* ---------- The creation rework (Part 2) ----------
+   Hayden, 2026-12-08 22:21 to 22:24 CT. When a new civ
+   is created in multiplayer, its creature is defined
+   first: import from Story mode (the species genome and
+   its derived traits ride with the copy) or create, in
+   the blind DNA builder in the Molecular view, where the
+   player designs the genome by its letters and learns
+   what it makes only at the reveal. The genome decides
+   the species traits; the spirituality traits derive
+   with the creature traits, as in-game; the player then
+   names their religion and edits a limited set of its
+   traits (one emphasis, strengthened or softened, or
+   left as derived); the civ traits derive from the
+   species and the religion; and the player's direct
+   customization is the civ's name, its banner color,
+   and the faith's name and emphasis. Nothing else is
+   picked. The free temperament and format picks of the
+   1.84 Civ Creator are gone. */
+const DNA_CODONS = ["ATG", "GCT", "TAC", "CGA", "AGT", "TCG", "GAC", "CTA"];
+const DNA_STRAND_SLOTS = 12;
+const DNA_BUILDER_COND = { water: 0.5, arid: 0.5, heat: 0.5, ice: 0.2, sol: 0.55 };
+const menuCreation = { strand: [], gen: null, legacy: null, spirit: null, traits: null, seq: "" };
+function menuDnaSequence() { return menuCreation.strand.map(i => DNA_CODONS[i] || DNA_CODONS[0]).join(""); }
+function menuDnaFreshStrand() {
+  const M = ensureMp();
+  M.seq = (M.seq || 0) + 1;
+  persistMp();
+  const rng = drakeSeededRng("dnabuild:init:" + M.seq + ":" + Date.now());
+  menuCreation.strand = [];
+  for (let i = 0; i < DNA_STRAND_SLOTS; i++)
+    menuCreation.strand.push(Math.floor(rng() * DNA_CODONS.length) % DNA_CODONS.length);
+  menuCreation.gen = null; menuCreation.legacy = null; menuCreation.spirit = null; menuCreation.traits = null;
+  return menuCreation.strand;
+}
+function menuDnaStart() {
+  if (!menuCreation.strand.length) menuDnaFreshStrand();
+  hideMenu();
+  if (typeof switchView === "function") switchView("molecular");
+  renderDnaBuildPanel();
+  const p = el("dnaBuildPanel");
+  if (p) p.hidden = false;
+  return true;
+}
+function menuDnaClose() {
+  const p = el("dnaBuildPanel");
+  if (p) p.hidden = true;
+}
+function renderDnaBuildPanel() {
+  const row = el("dnaCodonRow");
+  if (row && !row.children.length) {
+    row.innerHTML = menuCreation.strand.map((v, i) =>
+      "<label class='dna-slot'><span>Gene " + (i + 1) + "</span><select data-dna-slot='" + i + "'>" +
+      DNA_CODONS.map((c, ci) => "<option value='" + ci + "'" + (ci === v ? " selected" : "") + ">" + c + "</option>").join("") +
+      "</select></label>").join("");
+  } else if (row) {
+    for (const sel of row.querySelectorAll("select[data-dna-slot]")) {
+      const i = +sel.getAttribute("data-dna-slot");
+      if (menuCreation.strand[i] != null) sel.value = String(menuCreation.strand[i]);
+    }
+  }
+  const beads = el("dnaBeads");
+  if (beads) beads.innerHTML = menuDnaSequence().split("").map(b =>
+    "<span class='dna-bead dna-" + b + "'>" + b + "</span>").join("");
+  const msg = el("dnaBuildMsg");
+  if (msg) msg.textContent = "";
+}
+function menuDnaShuffle() {
+  const M = ensureMp();
+  M.seq = (M.seq || 0) + 1;
+  persistMp();
+  const rng = drakeSeededRng("dnabuild:shuffle:" + M.seq + ":" + Date.now());
+  for (let i = 0; i < menuCreation.strand.length; i++)
+    menuCreation.strand[i] = Math.floor(rng() * DNA_CODONS.length) % DNA_CODONS.length;
+  renderDnaBuildPanel();
+  return menuDnaSequence();
+}
+/* Author a people from a strand of letters, through the
+   shipped generator and the dawn's own finishing: the
+   stamp is the derivation over the finished body, the
+   names are the species machinery's, the legacy is the
+   shipped sheet's. No format is drawn first and nothing
+   is fitted to a wish: the strand decides. A strand that
+   makes a body with no way to work a world is refused in
+   plain words, and the player shapes the strand again. */
+function menuAuthorFromSequence(seq) {
+  const g = generateGen2("dnabuild:" + seq, DNA_BUILDER_COND, {});
+  if (!g || g.locomotion === "none")
+    return { ok: false, reason: "That strand makes a drifter: a body with no limbs, no fins, and no way to work a world. No civilization rises from it. Change the strand and reveal again." };
+  g.beingType = deriveBeingType(g);
+  g.sentientKind = true;
+  g.speciesId = "sp-" + genHashStr(genCanonical(g) + ":dawn:" + g.beingType);
+  const nm = speciesNameFor(g.speciesId, false);
+  g.genus = nm.genus; g.epithet = nm.epithet;
+  const legacy = legacyFromGen2(g, genAlea("legacy:" + g.speciesId));
+  legacy.gen = g;
+  const sheet = sheetFromGen(g, { sentient: true });
+  legacy.stature = Math.max(0.8, Math.min(1.4, sheet.dims.height / 24));
+  legacy.cultivation = Math.round((0.35 + (sheet.sentient ? sheet.sentient.cooperation : 0.5) * 0.55) * 100) / 100;
+  legacy.lifespan = 420 + Math.round(sheet.dims.weight * 2);
+  return { ok: true, gen: g, legacy, sheet };
+}
+function menuCreationCivLike(gen, legacy) {
+  return { id: "mpciv-pending", seed: "mpcreate:" + menuCreation.seq, homePlanetId: null,
+    beingType: gen.beingType,
+    genomeRef: { hue: isFinite(gen.hue) ? gen.hue : 40, size: legacy.stature || 1, diet: legacy.diet || "plants" } };
+}
+function menuDnaReveal() {
+  const seq = menuDnaSequence();
+  menuCreation.seq = seq;
+  const r = menuAuthorFromSequence(seq);
+  if (!r.ok) {
+    const msg = el("dnaBuildMsg");
+    if (msg) msg.textContent = r.reason;
+    showToast(r.reason);
+    return r;
+  }
+  menuCreation.gen = r.gen;
+  menuCreation.legacy = r.legacy;
+  menuCreation.spirit = openDeriveSpirit(menuCreationCivLike(r.gen, r.legacy));
+  menuCreation.traits = null;
+  menuDnaClose();
+  showMenu();
+  showMenuPage("mpreveal");
+  return { ok: true, gen: r.gen };
+}
+function renderMenuReveal() {
+  const box = el("navRevealBody");
+  if (!box) return;
+  const g = menuCreation.gen, legacy = menuCreation.legacy;
+  if (!g) { box.innerHTML = "<p style='color:var(--muted)'>No creature stands revealed yet. The strand comes first.</p>"; return; }
+  const cls = classificationForGen(g);
+  box.innerHTML =
+    "<p>The strand has spoken. Your people are <b>" + escHTML((g.genus || "") + " " + (g.epithet || "")) + "</b>, " +
+    "a " + escHTML(beingTypeName(g.beingType)) + " people: " + escHTML(cls.order) + ", " + escHTML(cls.family) + ".</p>" +
+    "<p style='color:var(--muted);font-size:13px'>Temperament: " + escHTML(g.temperament || "wary") +
+    ". Diet: " + escHTML((legacy && legacy.diet) || "plants") +
+    ". Stature: " + (legacy ? Math.round((legacy.stature || 1) * 100) / 100 : 1) +
+    ". None of this was chosen; the genome decided, and the civilization's traits will derive from this body and its faith.</p>";
+}
+/* The religion step's one permitted edit: a single
+   emphasis, one axis of the derived profile strengthened
+   or softened by the named step, or the profile left
+   exactly as derived. The Purpose and the motto are
+   then regenerated from the edited profile through the
+   shipped generators, so the faith the civ carries is
+   the faith its words describe. */
+const MENU_FAITH_STEP = 0.06;
+function menuFaithApply(gen, legacy, spirit, faithName, emphasis) {
+  const ratios = Object.assign({}, spirit.ratios);
+  if (emphasis && emphasis.axis && emphasis.dir && emphasis.dir !== "leave" &&
+      ratios[emphasis.axis] != null) {
+    const d = emphasis.dir === "strengthen" ? MENU_FAITH_STEP : -MENU_FAITH_STEP;
+    ratios[emphasis.axis] = Math.round(Math.max(SPIRIT_RULES.leanFloor,
+      Math.min(SPIRIT_RULES.leanCeil, ratios[emphasis.axis] + d)) * 1000) / 1000;
+  }
+  const civLike = menuCreationCivLike(gen, legacy);
+  civLike.spirit = { ratios };
+  const purpose = spiritPurposeFor(ratios);
+  const motto = spiritMottoFor(civLike, purpose);
+  return { ratios, purpose: purpose.text, purposeWord: purpose.word, motto,
+    faithName: faithName || "", emphasis: emphasis || null };
+}
+function renderMenuFaith() {
+  const box = el("navFaithDerived");
+  if (!box) return;
+  const sp = menuCreation.spirit, g = menuCreation.gen;
+  if (!sp || !g) { box.innerHTML = "<p style='color:var(--muted)'>The creature comes first: its faith derives from its body.</p>"; return; }
+  const leans = spiritTopLeans(sp.ratios, 3).map(l =>
+    escHTML((SPIRIT_AXES.find(a => a.id === l.axis) || {}).name || l.axis) + " leans " + escHTML(l.pole === "high" ?
+      (SPIRIT_AXES.find(a => a.id === l.axis) || {}).high || "" : (SPIRIT_AXES.find(a => a.id === l.axis) || {}).low || "")).join("; ");
+  box.innerHTML = "<p>Their spirit, derived from the creature: Purpose, <b>" + escHTML(sp.purpose) + "</b> " +
+    "Motto: " + escHTML(sp.motto) + "</p>" +
+    "<p style='color:var(--muted);font-size:13px'>Strongest leans: " + leans + ". Name the faith, and if you wish, " +
+    "bend one lean a single step. The rest stands as derived.</p>";
+  const axisSel = el("navFaithAxisSel");
+  if (axisSel && !axisSel.options.length)
+    axisSel.innerHTML = SPIRIT_AXES.map(a => "<option value='" + a.id + "'>" + escHTML(a.name) + "</option>").join("");
+}
+function menuFaithSave() {
+  const g = menuCreation.gen, legacy = menuCreation.legacy;
+  if (!g || !menuCreation.spirit) { showToast("The creature comes first."); return false; }
+  const nameInp = el("navFaithNameInput");
+  let faithName = nameInp ? String(nameInp.value || "").trim().slice(0, 60) : "";
+  if (!faithName) {
+    const p = menuCreation.spirit;
+    faithName = p.purposeWord ? "The Way of " + p.purpose.replace(/\.$/, "") : "The " + (g.genus || "People") + " Faith";
+  }
+  const axisSel = el("navFaithAxisSel"), dirSel = el("navFaithDirSel");
+  const emphasis = { axis: axisSel ? axisSel.value : null, dir: dirSel ? dirSel.value : "leave" };
+  menuCreation.spirit = menuFaithApply(g, legacy, menuCreation.spirit, faithName, emphasis);
+  menuCreation.traits = menuDeriveCivTraits(g, menuCreation.spirit);
+  showMenuPage("mpcreator");
+  return true;
+}
+/* Civ traits, derived: one from the body's format, one
+   from its temperament, one from the faith's strongest
+   lean, in the game's own trait words, duplicates
+   folded. Nothing here is a menu. */
+function menuDeriveCivTraits(gen, spirit) {
+  const typeTraits = { aquatic: "Tidebound", avian: "Wayfarers", entomologic: "Delvers",
+    amphibia: "Tidebound", mammalian: "Endurers", reptilian: "Emberkin", corporeal: "Keepers",
+    machine: "Stonewrought" };
+  const tempTraits = { docile: "Keepers", skittish: "Keepers", wary: "Endurers", bold: "Wayfarers", fierce: "Emberkin", aggressive: "Emberkin" };
+  const leanTraits = { belief: "Star-Watchers", ritual: "Star-Watchers", tradition: "Stonewrought",
+    material: "Brokers", afterlife: "Emberkin", proselytism: "Wayfarers", righteous: "Stonewrought", body: "Delvers" };
+  const out = [];
+  const push = w => { if (w && !out.includes(w)) out.push(w); };
+  push(typeTraits[gen.beingType] || "Keepers");
+  push(tempTraits[gen.temperament] || "Endurers");
+  if (spirit && spirit.ratios) {
+    const top = spiritTopLeans(spirit.ratios, 1)[0];
+    if (top) push(leanTraits[top.axis] || "Keepers");
+  }
+  return out;
+}
+function renderMenuCreator() {
+  const box = el("navCivDerived");
+  if (!box) return;
+  const g = menuCreation.gen, sp = menuCreation.spirit;
+  if (!g || !sp) { box.innerHTML = "<p style='color:var(--muted)'>The creature and its faith come first; the civilization derives from them.</p>"; return; }
+  const traits = menuCreation.traits || menuDeriveCivTraits(g, sp);
+  box.innerHTML =
+    "<p><b>" + escHTML((g.genus || "") + " " + (g.epithet || "")) + "</b>, " + escHTML(beingTypeName(g.beingType)) +
+    ", " + escHTML(g.temperament || "wary") + " by temperament.</p>" +
+    "<p style='font-size:13px'>Faith: <b>" + escHTML(sp.faithName || "Unnamed") + "</b>. " + escHTML(sp.purpose) + "</p>" +
+    "<p style='font-size:13px'>Civilization traits, derived from the species and the faith: <b>" +
+    traits.map(escHTML).join(", ") + "</b>. Yours to choose are only the name below and the banner's color.</p>";
+}
+/* The founding's last step: name and banner, the two
+   identity choices the ruling leaves in the player's
+   hand. Everything else on the pending record was
+   derived upstream. */
+function menuCreatorFinish() {
+  const g = menuCreation.gen, sp = menuCreation.spirit;
+  if (!g || !sp) { showToast("The creature comes first: shape the strand in the DNA builder."); menuDnaStart(); return false; }
+  const inp = el("navCivNameInput");
+  const name = inp ? String(inp.value || "").trim().slice(0, 60) : "";
+  if (!name) { showToast("Your civilization needs a name before it can stand in the shared sky."); return false; }
+  const color = menuBannerColor(el("navCivColorSel") ? el("navCivColorSel").value : 42);
+  menuFlow.pendingCiv = { source: "creator", name, color: { name: color.name, hue: color.hue },
+    genome: JSON.parse(JSON.stringify(g)), speciesName: (g.genus || "") + " " + (g.epithet || ""),
+    beingType: g.beingType, temperament: g.temperament || "wary",
+    legacy: menuCreation.legacy ? { stature: menuCreation.legacy.stature || 1, diet: menuCreation.legacy.diet || "plants",
+      lifespan: menuCreation.legacy.lifespan || 0, cultivation: menuCreation.legacy.cultivation || 0 } : null,
+    spirit: JSON.parse(JSON.stringify(sp)), traits: (menuCreation.traits || menuDeriveCivTraits(g, sp)).slice() };
+  showToast(name + " is written. Choose its first universe.");
+  menuCivRecorded();
+  return true;
+}
+/* The species genome behind a banked Story civilization,
+   for the payload the Bank carries from this build on:
+   the genome record when one stands isolated, a living
+   sentient body of the species when one stands in the
+   home scene, else the shipped sampling door. Absence
+   is honest: a null here means the Bank record carries
+   the traits and the stage, and says its genome was not
+   in the record. */
+function genomeForCivSpecies(civ) {
+  if (!civ) return null;
+  try {
+    const s = ensureBeing();
+    for (const id of Object.keys(s.genomes || {})) {
+      const rec = s.genomes[id];
+      if (rec && rec.speciesId === civ.speciesId && rec.gen) return JSON.parse(JSON.stringify(rec.gen));
+    }
+  } catch (e) { /* no being store */ }
+  try {
+    const scene = sceneForPlanet(civ.homePlanetId);
+    if (scene && scene.creatures) {
+      const c = scene.creatures.find(x => x.kind === "sentient" && x.genome && x.genome.gen &&
+        (!civ.speciesId || x.genome.gen.speciesId === civ.speciesId));
+      if (c) return JSON.parse(JSON.stringify(c.genome.gen));
+    }
+  } catch (e) { /* no scene */ }
+  try {
+    if (civ.speciesId && typeof resolveSampleGen === "function") {
+      const sample = resolveSampleGen(civ.homePlanetId, 0, civ.speciesId, "living");
+      if (sample && sample.gen) return JSON.parse(JSON.stringify(sample.gen));
+    }
+  } catch (e) { /* no sample */ }
+  return null;
+}
+
+/* ---------- The wire (Part 1) ----------
+   The hosted server layer is live (Hayden's steps of
+   2026-12-08: migration 035 run, the game function
+   redeployed, the authenticated smoke passed end to
+   end). This module is the client's half of the
+   contract in server/SERVER-LAYER-DESIGN.md, section 9:
+   the multiplayer profile syncs up and down; Open
+   Universe entry reads the chosen universe from the
+   server, claims its spawn through the server (the
+   server picks the world), and plays on the server's
+   world records; colonize, conquer, terraform, and
+   destroy submit as server actions and the server's
+   plain-language refusal is surfaced verbatim; the turf
+   board reads the server ledger; the history reads the
+   server log; lobby matches created locally sync up and
+   adopt the server's durable id, and the join list reads
+   server matches alongside local ones.
+
+   The fallback law stands untouched: no session, or a
+   server that does not answer, and the surface says so
+   plainly (the shipped honesty line) while the local
+   model plays on. Nothing ever pretends to be shared
+   when it is not. A server ANSWER that refuses is the
+   authority's word and is shown as written; the client
+   invents no local bypass around it. The Open Universe
+   rules are the server's as much as the client's: no
+   player planet creation anywhere in this module,
+   colony management only, destruction behind the laser
+   badge the server checks on the civ record it holds. */
+const ouNet = { reachable: null, profileSynced: false,
+  universeOnline: {}, phaseByUniverse: {}, countsByUniverse: {}, ledgerByUniverse: {},
+  logByUniverse: {}, serverMatches: null, foreignCivs: [] };
+function ouNetSession() {
+  try { return (typeof session !== "undefined" && session && session.access_token) ? session : null; }
+  catch (e) { return null; }
+}
+function ouNetOnline() {
+  return !!(ouNetSession() && typeof DEPLOY !== "undefined" && DEPLOY && DEPLOY.live) && ouNet.reachable !== false;
+}
+function ouNetStatusLine() {
+  if (!ouNetSession())
+    return "You are not signed in, so multiplayer stands on this device for now: your profile, civilizations, and matches are kept here, and nothing pretends to be shared.";
+  if (ouNet.reachable === false)
+    return "The hosted server layer did not answer, so multiplayer stands on this device for now: your profile, civilizations, and matches are kept here, and nothing pretends to be shared.";
+  return "The hosted server layer answers: your profile, civilizations, and matches sync with it, and the Open Universes below are the shared sky, seeded and ruled server-side. HaydenWorks hosts them live.";
+}
+function ouNetOpenLine(S) {
+  if (ouNetForActiveUniverse())
+    return "The shared sky is live: this universe's worlds, phases, and ledger come from the hosted server, and every other banner standing here is another player's. HaydenWorks hosts the sky; the server's word rules it.";
+  return "No other player is in these universes yet but you: live hosting by HaydenWorks is server work a later phase wires, and nothing here pretends otherwise.";
+}
+async function ouApi(path, method, body) {
+  if (!ouNetSession()) return { ok: false, status: 0, body: { error: "no_session" } };
+  try {
+    const res = await apiFetch(path, method || "GET", body);
+    if (res && res.status === 0) { ouNet.reachable = false; return { ok: false, status: 0, body: res.body || {} }; }
+    if (res) ouNet.reachable = true;
+    return res;
+  } catch (e) {
+    ouNet.reachable = false;
+    return { ok: false, status: 0, body: { error: "unreachable", message: "The hosted server did not answer." } };
+  }
+}
+function ouNetForActiveUniverse() {
+  if (!ouNetOnline()) return false;
+  const uid = typeof open2ActiveUniverseId === "function" ? open2ActiveUniverseId() : null;
+  return !!(uid && ouNet.universeOnline[uid]);
+}
+function ouNetPhase(uid) {
+  const p = ouNet.phaseByUniverse[uid];
+  return p && typeof p.n === "number" ? p : null;
+}
+/* The civ record the server holds, verbatim plus the
+   stamps the server's own gates read: the badge list as
+   an array (the laser gate), the laser tier, the tech
+   score at top level, and the trade term actually
+   flowing, which the server's wealth leg reads. */
+function ouCivPayload(civ) {
+  const payload = JSON.parse(JSON.stringify(civ));
+  payload.schemaVersion = 1;
+  if (typeof payload.treasury !== "number") payload.treasury = civ.treasury || 0;
+  if (typeof payload.techScore !== "number") payload.techScore = openCivTechScore(civ);
+  payload.badges = Object.keys(civ.badges || {});
+  if (typeof open2LaserEligible === "function" && open2LaserEligible(civ) && !payload.badges.includes(OPEN2_LASER.badge))
+    payload.badges.push(OPEN2_LASER.badge);
+  payload.laserTier = civ.laserTier || 1;
+  const S = ensureOpen();
+  const link = S.links[civ.id] || null;
+  payload.wealthStanding = { tradeFlow: link ? (link.tradeTerm || 0) : 0 };
+  return payload;
+}
+async function ouSaveCiv(civ, uid) {
+  if (!ouNetOnline() || !civ) return { ok: false, status: 0, body: {} };
+  const res = await ouApi("/api/ou/civ", "POST", { universeId: uid || open2ActiveUniverseId(), civId: civ.id, payload: ouCivPayload(civ) });
+  if (res.ok) civ.serverSavedAt = Date.now();
+  return res;
+}
+function ouNetSaveCivSoon(civ) {
+  if (!ouNetForActiveUniverse() || !civ) return;
+  ouSaveCiv(civ, open2ActiveUniverseId()).catch(() => {});
+}
+function ouRegisterForeign(civId, profileId) {
+  if (!civId || openCivLocal(civId)) return null;
+  let rec = ouNet.foreignCivs.find(c => c.id === civId);
+  if (!rec) {
+    rec = { id: civId, name: "A foreign banner", foreign: true, profileId: profileId || null,
+      homePlanetId: null, speciesName: null, beingType: null, treasury: 0, spirit: null, storySnapshot: null };
+    ouNet.foreignCivs.push(rec);
+  }
+  const rows = ouNet.ledgerByUniverse[open2ActiveUniverseId()] || [];
+  const row = rows.find(r => r.civId === civId);
+  if (row && row.name) rec.name = row.name;
+  return rec;
+}
+function ouNetForeignCiv(id) { return ouNet.foreignCivs.find(c => c.id === id) || null; }
+function openCivLocal(id) { return ensureOpen().civs.find(c => c.id === id) || null; }
+function ouAdoptServerWorld(w) {
+  if (!w || !w.id) return null;
+  const st = open2State();
+  let rec = st.formed.find(x => x.id === w.id);
+  const shaped = { id: w.id, name: w.name, galaxyId: w.galaxyId, systemId: w.systemId,
+    hue: w.hue, water: w.water, ice: w.ice, atmosphere: w.atmosphere, heat: w.heat,
+    seedCount: w.seedCount, moons: Array.isArray(w.moons) ? w.moons : [], fromDust: !!w.fromDust,
+    phase: w.phase, server: true };
+  if (rec) Object.assign(rec, shaped); else { rec = shaped; st.formed.push(rec); }
+  const S = ensureOpen();
+  if (w.holderCivId) {
+    S.occupancy[w.id] = w.holderCivId;
+    if (!openCivLocal(w.holderCivId)) ouRegisterForeign(w.holderCivId, w.holderProfileId);
+  } else if (S.occupancy[w.id]) delete S.occupancy[w.id];
+  return rec;
+}
+async function ouSyncProfileDown() {
+  const res = await ouApi("/api/ou/profile", "GET");
+  if (res.ok && res.body && res.body.profile) {
+    const M = ensureMp();
+    if (res.body.profile.displayName && (!M.profile || !M.profile.name)) {
+      M.profile = { name: String(res.body.profile.displayName).slice(0, 40), createdAt: M.profile ? M.profile.createdAt : Date.now() };
+      persistMp();
+    }
+    ouNet.profileSynced = true;
+  }
+  return res;
+}
+async function ouSyncProfileUp() {
+  const M = ensureMp();
+  if (!M.profile || !M.profile.name || !ouNetOnline()) return { ok: false, status: 0, body: {} };
+  const res = await ouApi("/api/ou/profile", "POST", { displayName: M.profile.name });
+  if (res.ok) ouNet.profileSynced = true;
+  return res;
+}
+async function ouSyncCivs(uid) {
+  const S = ensureOpen();
+  const res = await ouApi("/api/ou/civ?universe=" + encodeURIComponent(uid), "GET");
+  if (res.ok && res.body && Array.isArray(res.body.civs)) {
+    for (const row of res.body.civs) {
+      if (!row || !row.civId || openCivLocal(row.civId)) continue;
+      const payload = row.payload || {};
+      if (payload.id !== row.civId) payload.id = row.civId;
+      S.civs.push(payload);
+    }
+  }
+  for (const civ of S.civs.slice()) await ouSaveCiv(civ, uid);
+  persistOpen();
+  return res;
+}
+async function ouReadUniverse(uid) {
+  const res = await ouApi("/api/ou/universe?universe=" + encodeURIComponent(uid), "GET");
+  if (!res.ok || !res.body) return res;
+  const st = open2State();
+  const S = ensureOpen();
+  for (const d of res.body.dust || []) {
+    if (!st.dust.some(x => x.id === d.id))
+      st.dust.push({ id: d.id, galaxyId: d.galaxyId, name: d.name, systemId: null, fromWorld: d.id, moons: 0, season: S.season, server: true });
+    const fi = st.formed.findIndex(x => x.id === d.id);
+    if (fi >= 0) { st.formed.splice(fi, 1); delete S.occupancy[d.id]; }
+  }
+  for (const w of res.body.worlds || []) ouAdoptServerWorld(w);
+  if (typeof res.body.phase === "number")
+    ouNet.phaseByUniverse[uid] = { n: res.body.phase,
+      planets: res.body.quota ? res.body.quota.planets : null,
+      moons: res.body.quota ? res.body.quota.moons : null };
+  if (res.body.counts) ouNet.countsByUniverse[uid] = res.body.counts;
+  ouNet.universeOnline[uid] = true;
+  persistOpen();
+  return res;
+}
+async function ouFetchLedger(uid) {
+  const res = await ouApi("/api/ou/ledger?universe=" + encodeURIComponent(uid), "GET");
+  if (res.ok && res.body && Array.isArray(res.body.rows)) {
+    ouNet.ledgerByUniverse[uid] = res.body.rows;
+    for (const row of res.body.rows) ouRegisterForeign(row.civId, null);
+  }
+  return res;
+}
+function ouNetLedgerRows(galaxyId) {
+  if (!ouNetForActiveUniverse()) return null;
+  if (galaxyId) return null;
+  const rows = ouNet.ledgerByUniverse[open2ActiveUniverseId()];
+  if (!rows) return null;
+  return rows.map(r => ({
+    civId: r.civId, name: r.name, worlds: r.worlds, treasury: r.treasury, tech: r.tech,
+    wealth: typeof r.wealth === "number" ? r.wealth : null,
+    tradeShare: r.tradeShare, techShare: r.techShare }));
+}
+async function ouFetchLog(uid) {
+  const res = await ouApi("/api/ou/log?universe=" + encodeURIComponent(uid), "GET");
+  if (res.ok && res.body && Array.isArray(res.body.entries)) ouNet.logByUniverse[uid] = res.body.entries;
+  return res;
+}
+async function ouNetEnterUniverse(uid) {
+  if (!ouNetOnline() || !uid) return { mode: "local" };
+  if (!ouNet.profileSynced) await ouSyncProfileDown();
+  await ouSyncCivs(uid);
+  const read = await ouReadUniverse(uid);
+  if (!read.ok) return { mode: "local" };
+  await ouFetchLedger(uid);
+  await ouFetchLog(uid);
+  if (typeof renderOpenPanel === "function") renderOpenPanel();
+  return { mode: "online" };
+}
+/* The online founding: the record is built without a
+   world, saved to the server, and the spawn is claimed
+   through the server, which picks the world. A refusal
+   the server answers is shown as written and nothing is
+   founded locally behind its back; a server that does
+   not answer at all falls back to the local model, said
+   plainly, under the fallback law. */
+async function ouNetSpawnFlow(uid, opts) {
+  opts = opts || {};
+  open2SetUniverse(uid);
+  const pend = menuFlow.pendingCiv;
+  if (!pend) return { ok: false, reason: "no_pending_civ" };
+  if (ensureOpen().civs.length >= OPEN_RULES.maxCivs) {
+    showToast("All " + OPEN_RULES.maxCivs + " seats of your roster in that universe stand filled.");
+    return { ok: false, reason: "roster_full" };
+  }
+  const civ = menuBuildCivFromPending(pend, null);
+  if (!civ) { showToast("That civilization could not be written."); return { ok: false, reason: "build_failed" }; }
+  const save = await ouSaveCiv(civ, uid);
+  if (!save.ok) {
+    if (save.status === 0) {
+      showToast("The hosted server did not answer, so " + civ.name + " rises in the local model on this device instead; nothing here pretends to be shared.");
+      const world = menuPickSpawnWorld("menu-spawn:" + uid + ":" + ensureOpen().civs.length + ":" + (pend.name || pend.assetId || ""));
+      if (!world) { showToast("No seeded world in " + open2UniverseName(uid) + " is free for a new banner yet."); return { ok: false, reason: "no_world" }; }
+      return menuMaterializeCiv(uid);
+    }
+    showToast((save.body && save.body.message) || "The server refused the civilization record.");
+    return { ok: false, reason: "server_refused" };
+  }
+  const sp = await ouApi("/api/ou/spawn", "POST", { universeId: uid, civId: civ.id });
+  if (!sp.ok || !sp.body || !sp.body.world) {
+    showToast((sp.body && sp.body.message) || "The server did not grant a spawn world.");
+    return { ok: false, reason: "spawn_refused" };
+  }
+  const S = ensureOpen();
+  const world = ouAdoptServerWorld(sp.body.world);
+  civ.homePlanetId = world.id;
+  civ.systemId = world.systemId;
+  civ.galaxyId = world.galaxyId;
+  S.civs.push(civ);
+  S.activeCivId = civ.id;
+  S.occupancy[world.id] = civ.id;
+  persistOpen();
+  menuFlow.pendingCiv = null;
+  showToast(civ.name + " rises on " + world.name + ", the server's pick, with " +
+    (sp.body.playersAround || 0) + " player banners around it.");
+  ouNet.universeOnline[uid] = true;
+  if (opts.enter === false) { if (opts.after) opts.after(); return { ok: true, civ, world }; }
+  hideMenu();
+  enterOpenUniverse();
+  return { ok: true, civ, world };
+}
+function ouMirrorProject(worldId, kind, project) {
+  const st = open2State();
+  const i = st.projects.findIndex(p => p.worldId === worldId && p.kind === kind);
+  if (!project) { if (i >= 0) st.projects.splice(i, 1); persistOpen(); return; }
+  const rec = { kind, worldId, civId: project.civId, stepsLeft: project.stepsLeft,
+    targets: project.targets || null, server: true };
+  if (i >= 0) st.projects[i] = rec; else st.projects.push(rec);
+  persistOpen();
+}
+function ouActionRefused(body, fallback) {
+  const msg = (body && body.message) || fallback || "The server refused the action.";
+  open2Ui.msg = msg;
+  showToast(msg);
+  if (typeof renderOpenPanel === "function") renderOpenPanel();
+  return { ok: false, reason: "server_refused", message: msg };
+}
+async function ouNetColonize(worldId) {
+  const uid = open2ActiveUniverseId();
+  const res = await ouApi("/api/ou/action", "POST", { universeId: uid, action: "colonize", worldId });
+  if (!res.ok) return ouActionRefused(res.body);
+  if (res.body.world) ouAdoptServerWorld(res.body.world);
+  persistOpen();
+  ouFetchLedger(uid);
+  open2Ui.msg = "Colonized on the server's word: the banner stands on " + ((res.body.world && res.body.world.name) || "the world") + ".";
+  if (typeof renderOpenPanel === "function") renderOpenPanel();
+  return { ok: true, server: true };
+}
+async function ouNetConquer(worldId) {
+  const civ = openActiveCiv();
+  if (!civ) return { ok: false, reason: "no_civ" };
+  const clash = openPlayCosmicClash();
+  if (!clash.ok) { open2Ui.msg = clash.reason; return clash; }
+  if (!clash.won) {
+    open2Ui.msg = "The conquest failed: the banner stands. " + (clash.note || "");
+    if (typeof renderOpenPanel === "function") renderOpenPanel();
+    return { ok: true, won: false, server: true };
+  }
+  const uid = open2ActiveUniverseId();
+  const res = await ouApi("/api/ou/action", "POST", { universeId: uid, action: "conquer", worldId, resolution: "won" });
+  if (!res.ok) return ouActionRefused(res.body);
+  if (res.body.world) ouAdoptServerWorld(res.body.world);
+  persistOpen();
+  ouFetchLedger(uid);
+  open2Ui.msg = "Conquest recorded on the server: the world flies " + civ.name + "'s banner now.";
+  if (typeof renderOpenPanel === "function") renderOpenPanel();
+  return { ok: true, won: true, server: true };
+}
+async function ouNetTerraform(worldId) {
+  const uid = open2ActiveUniverseId();
+  const res = await ouApi("/api/ou/action", "POST", { universeId: uid, action: "terraform", worldId,
+    targets: Object.assign({}, TERRAFORM_RULES.garden) });
+  if (!res.ok) return ouActionRefused(res.body);
+  const civ = openActiveCiv();
+  if (civ && typeof res.body.treasury === "number") civ.treasury = res.body.treasury;
+  if (res.body.completed && res.body.world) {
+    ouAdoptServerWorld(res.body.world);
+    ouMirrorProject(worldId, "terraform", null);
+    open2Ui.msg = res.body.message || "The terraforming is complete on the server's word.";
+  } else if (res.body.project) {
+    ouMirrorProject(worldId, "terraform", res.body.project);
+    open2Ui.msg = res.body.message || "The colony project stands on the server.";
+  }
+  persistOpen();
+  ouFetchLedger(uid);
+  if (typeof renderOpenPanel === "function") renderOpenPanel();
+  return { ok: true, server: true, pending: true };
+}
+async function ouNetDestroy(worldId) {
+  const civ = openActiveCiv();
+  if (!civ) return { ok: false, reason: "no_civ" };
+  if (!open2LaserEligible(civ))
+    return { ok: false, reason: "no_laser_badge",
+      message: "Destruction is earned, never given: this banner holds no Planetary Laser badge (That's Not a Moon). The server checks the same badge on the record it holds." };
+  const uid = open2ActiveUniverseId();
+  const res = await ouApi("/api/ou/action", "POST", { universeId: uid, action: "destroy", worldId });
+  if (!res.ok) return ouActionRefused(res.body);
+  if (typeof res.body.treasury === "number") civ.treasury = res.body.treasury;
+  if (res.body.completed) {
+    const st = open2State();
+    const S = ensureOpen();
+    const fi = st.formed.findIndex(x => x.id === worldId);
+    if (fi >= 0) st.formed.splice(fi, 1);
+    delete S.occupancy[worldId];
+    if (res.body.dust && !st.dust.some(x => x.id === worldId))
+      st.dust.push({ id: worldId, galaxyId: res.body.dust.galaxyId, name: res.body.dust.name,
+        systemId: null, fromWorld: worldId, moons: res.body.dust.moons || 0, season: S.season, server: true });
+    st.slotCredits = (st.slotCredits || 0) + (res.body.slotCredit || 0);
+    ouMirrorProject(worldId, "laser", null);
+    open2Ui.msg = res.body.message || "The world is dust on the server's word, and its slot stands open again.";
+  } else if (res.body.project) {
+    ouMirrorProject(worldId, "laser", res.body.project);
+    open2Ui.msg = res.body.message || "The laser project stands on the server.";
+  }
+  persistOpen();
+  ouFetchLedger(uid);
+  if (typeof renderOpenPanel === "function") renderOpenPanel();
+  return { ok: true, server: true, pending: true };
+}
+function ouNetStepProject(p) {
+  if (p.kind === "terraform") return ouNetTerraform(p.worldId);
+  if (p.kind === "laser") return ouNetDestroy(p.worldId);
+  return null;
+}
+async function ouNetTick() {
+  const uid = open2ActiveUniverseId();
+  const res = await ouApi("/api/ou/tick", "POST", { universeId: uid });
+  if (!res.ok) return ouActionRefused(res.body);
+  if (typeof res.body.phase === "number") {
+    const prev = ouNet.phaseByUniverse[uid] || {};
+    const q = OPEN2_PHASES[res.body.phase - 1] || {};
+    ouNet.phaseByUniverse[uid] = { n: res.body.phase,
+      planets: prev.planets != null ? prev.planets : q.planets,
+      moons: prev.moons != null ? prev.moons : q.moons };
+  }
+  await ouReadUniverse(uid);
+  open2Ui.msg = res.body.seeded
+    ? "The server seeded a fresh cluster into " + open2UniverseName(uid) + ": " + (res.body.worldsPresent || 0) + " worlds now stand in this phase."
+    : "The server's seeding stands complete for this phase: " + (res.body.worldsPresent || 0) + " worlds stand.";
+  if (typeof renderOpenPanel === "function") renderOpenPanel();
+  return { ok: true, server: true };
+}
+/* Lobby sync: local records keep their shipped shape and
+   gain the server's durable id and, for invite-only
+   matches, the server's join code. The join list reads
+   the server's matches alongside the local ones. */
+const OU_SERVER_SECURITY = { private: "private", invite: "invite-only", friends: "friends-only", freejoin: "free-join" };
+async function ouSyncMatchUp(rec) {
+  if (!ouNetOnline() || !rec) return { ok: false, status: 0, body: {} };
+  const res = await ouApi("/api/lobby/matches", "POST", { kind: rec.kind, name: rec.name,
+    security: OU_SERVER_SECURITY[rec.security] || "private",
+    settings: { game: rec.game || null, creatorAllowed: !!rec.creatorAllowed, localCode: rec.code, link: rec.link } });
+  if (res.ok && res.body && res.body.match) {
+    rec.serverId = res.body.match.id;
+    rec.serverCode = res.body.match.joinCode || null;
+    persistMp();
+  }
+  return res;
+}
+async function ouFetchMatches() {
+  if (!ouNetOnline()) { ouNet.serverMatches = null; return { ok: false, status: 0, body: {} }; }
+  const res = await ouApi("/api/lobby/matches", "GET");
+  if (res.ok && res.body) ouNet.serverMatches = { mine: res.body.mine || [], discover: res.body.discover || [] };
+  return res;
+}
+async function menuJoinServerMatch(id) {
+  const res = await ouApi("/api/lobby/join", "POST", { matchId: id });
+  if (!res.ok) {
+    showToast((res.body && res.body.message) || "The server refused the join.");
+    return res;
+  }
+  showToast("You stand in the match on the server now.");
+  await ouFetchMatches();
+  if (typeof renderLobby === "function") renderLobby();
+  return res;
+}
+/* The lobby list, whole (v88): the shipped local records
+   first, then the server's matches alongside them when
+   the wire stands. Server securities arrive in the
+   server's words and are shown in the menu's own.
+   Wrapped in the codebase's own pattern, the way
+   renderOpenPanel is wrapped. */
+const OU_LOCAL_SECURITY = { "private": "private", "invite-only": "invite", "friends-only": "friends", "free-join": "freejoin" };
+const ouNetBaseRenderLobby = renderLobby;
+renderLobby = function () {
+  ouNetBaseRenderLobby();
+  const list = el("navLobbyJoinList");
+  if (!list || !ouNet.serverMatches) return;
+  const mine = ouNet.serverMatches.mine || [], discover = ouNet.serverMatches.discover || [];
+  if (!mine.length && !discover.length) return;
+  const rowFor = (m, isMine) => {
+    const secKey = OU_LOCAL_SECURITY[m.security] || "private";
+    const kindLine = m.kind === "universe" ? "Private Universe" : "Minigame match";
+    let action = "";
+    if (isMine) action = "<span class='sm'>You host this match.</span>";
+    else if (m.joinable) action = "<button type='button' data-join-server='" + m.id + "'>Join</button>";
+    else if (m.role) action = "<span class='sm'>You stand in this match.</span>";
+    else action = "<span class='sm'>Locked: " + (MENU_SECURITY_LABELS[secKey] || m.security) + ".</span>";
+    return "<div class='save-row'><div><b>" + escHTML(m.name) + "</b>" +
+      "<div class='sm'>" + kindLine + " · Security: " + (MENU_SECURITY_LABELS[secKey] || m.security) +
+      " · " + (m.memberCount || 0) + (m.memberCount === 1 ? " player" : " players") + " · On the hosted server</div></div>" +
+      "<div class='save-actions'>" + action + "</div></div>";
+  };
+  let html = "<div class='cre-kind' style='margin-top:10px'>On the hosted server</div>";
+  for (const m of mine) html += rowFor(m, true);
+  for (const m of discover) html += rowFor(m, false);
+  list.innerHTML += html;
+};
+function ouNetRefreshNotes() {
+  const line = ouNetStatusLine();
+  const a = el("navMpNetNote"); if (a) a.textContent = line;
+  const b = el("navLobbyNetNote"); if (b) b.textContent = line;
+  if (ouNetOnline()) {
+    ouSyncProfileDown().catch(() => {});
+    ouFetchMatches().then(() => { if (typeof renderLobby === "function") renderLobby(); }).catch(() => {});
+  }
+}
+/* The shipped founding doors gain a server echo: a civ
+   founded or copied inside the Open panel while its
+   universe is online is saved to the server, so the
+   record the server rules from is the record the player
+   just made. Wrapped in the codebase's own pattern, the
+   way stepOpenUniverse and renderOpenPanel are wrapped. */
+const ouNetBaseCreateCiv = openCreateCiv;
+openCreateCiv = function (opts) {
+  const r = ouNetBaseCreateCiv(opts);
+  if (r && r.ok && r.civ) ouNetSaveCivSoon(r.civ);
+  return r;
+};
+const ouNetBaseCopyCiv = openCopyCiv;
+openCopyCiv = function (opts) {
+  const r = ouNetBaseCopyCiv(opts);
+  if (r && r.ok && r.civ) ouNetSaveCivSoon(r.civ);
+  return r;
+};
+/* The DNA builder's own wiring: the panel lives over the
+   Molecular view, its genes are dropdowns by the
+   canonical law, and its words are letters only. */
+(function wireDnaBuilder() {
+  try {
+    const row = el("dnaCodonRow");
+    if (row) row.addEventListener("change", e => {
+      const sel = e.target.closest("select[data-dna-slot]");
+      if (!sel) return;
+      menuCreation.strand[+sel.getAttribute("data-dna-slot")] = +sel.value;
+      const beads = el("dnaBeads");
+      if (beads) beads.innerHTML = menuDnaSequence().split("").map(b =>
+        "<span class='dna-bead dna-" + b + "'>" + b + "</span>").join("");
+    });
+    const on = (id, fn) => { const n = el(id); if (n) n.addEventListener("click", fn); };
+    on("dnaShuffleBtn", () => menuDnaShuffle());
+    on("dnaRevealBtn", () => menuDnaReveal());
+    on("dnaCancelBtn", () => { menuDnaClose(); showMenu(); showMenuPage("mpciv"); });
+    on("navRevealFaithBtn", () => showMenuPage("mpfaith"));
+    on("navRevealRedoBtn", () => menuDnaStart());
+    on("navFaithSaveBtn", () => menuFaithSave());
+  } catch (e) { /* a partial DOM leaves the builder unwired, never broken */ }
+})();
+
+if (typeof visRegister === "function") {
+  visRegister("gui:dna-builder", "The DNA Builder: a panel over the Molecular view where twelve genes stand as letter dropdowns and a strand of beads, with no trait, outcome, or preview anywhere on it; the genome is designed blind and discovered at the reveal.", ["ui"]);
+  visRegister("sys:civ-wealth", "Civ Wealth: every civilization carries one derived reference number, holdings plus five times the trade actually flowing plus its population weighted by stage and research standing, shown on its card, in diplomacy, in rankings, and in the Open Universe turf ledger, computed by one formula in the client and in the server's ledger alike.", ["ui"]);
+  visRegister("sys:server-wire", "The Wire: the multiplayer surfaces speak to the hosted server layer when a session stands and the server answers, profile, civilizations, universes, spawns, actions, ledger, log, and lobby matches alike, and fall back to the local model with the honesty line showing whenever it does not.", ["ui"]);
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    WEALTH_RULES, wealthOf, wealthInputsForCiv, civWealth, wealthInputsForOpenCiv, openCivWealth,
+    openWealthPopulation, openCivTechScore, wealthLegsLine,
+    DNA_CODONS, DNA_STRAND_SLOTS, menuCreation, menuDnaSequence, menuDnaFreshStrand, menuDnaStart,
+    menuDnaClose, menuDnaShuffle, menuAuthorFromSequence, menuCreationCivLike, menuDnaReveal,
+    menuFaithApply, menuFaithSave, menuDeriveCivTraits, menuCreatorFinish, genomeForCivSpecies,
+    ouNet, ouNetOnline, ouNetStatusLine, ouNetOpenLine, ouApi, ouNetForActiveUniverse, ouNetPhase,
+    ouCivPayload, ouSaveCiv, ouNetSaveCivSoon, ouRegisterForeign, ouNetForeignCiv, openCivLocal,
+    ouAdoptServerWorld, ouSyncProfileDown, ouSyncProfileUp, ouSyncCivs, ouReadUniverse,
+    ouFetchLedger, ouNetLedgerRows, ouFetchLog, ouNetEnterUniverse, ouNetSpawnFlow, ouMirrorProject,
+    ouNetColonize, ouNetConquer, ouNetTerraform, ouNetDestroy, ouNetStepProject, ouNetTick,
+    OU_SERVER_SECURITY, OU_LOCAL_SECURITY, renderLobby, ouSyncMatchUp, ouFetchMatches, menuJoinServerMatch, ouNetRefreshNotes
   });
 }
 

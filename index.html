@@ -694,6 +694,18 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 #orgPanel .org-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 #orgPanel .org-tree{font-size:12.5px;line-height:1.5;margin-top:8px;max-height:220px;overflow:auto}
 #orgPanel .org-tree .org-node{padding-left:calc(var(--d,0)*14px)}
+/* The DNA Builder panel (v88): the orgPanel's card shape over the Molecular view. */
+#dnaBuildPanel{position:absolute;left:14px;top:64px;width:min(340px,88vw);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;color:var(--ink);box-shadow:0 10px 30px rgba(0,0,0,.4);z-index:31}
+#dnaBuildPanel[hidden]{display:none}
+#dnaBuildPanel .org-title{font-weight:700;letter-spacing:.03em}
+#dnaBuildPanel .org-sub{color:var(--muted);font-size:12px;margin:2px 0 8px}
+#dnaBuildPanel .org-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.dna-beads{display:flex;flex-wrap:wrap;gap:2px;margin:8px 0;font-family:ui-monospace,monospace}
+.dna-bead{display:inline-flex;align-items:center;justify-content:center;width:16px;height:22px;border-radius:5px;font-size:11px;font-weight:700;color:#0b0f16;background:#9db4c8}
+.dna-bead.dna-A{background:#7fd08a}.dna-bead.dna-T{background:#e8b34b}.dna-bead.dna-G{background:#7fa8e0}.dna-bead.dna-C{background:#d08ab0}
+.dna-codons{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+.dna-slot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}
+.dna-slot select{font-family:ui-monospace,monospace}
 .chatter-title{font-weight:700;letter-spacing:.03em;color:var(--view-accent,var(--ink))}
 .chatter-sub{font-size:11px;color:var(--muted)}
 .chatter-filters{display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:none}
@@ -1459,6 +1471,18 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       </div>
       <div class="org-tree" id="orgTree" hidden></div>
     </div>
+    <div id="dnaBuildPanel" hidden>
+      <div class="org-title">The DNA Builder</div>
+      <div class="org-sub">Molecular view. Twelve genes stand on the strand, each a triplet of letters. What they will make is written nowhere on this panel: no trait, no outcome, no preview. The genome decides, and the reveal is where you meet it.</div>
+      <div class="dna-beads" id="dnaBeads"></div>
+      <div class="dna-codons" id="dnaCodonRow"></div>
+      <div class="org-actions">
+        <button class="btn" type="button" id="dnaShuffleBtn">Shuffle the strand</button>
+        <button class="btn" type="button" id="dnaRevealBtn">Reveal what it makes</button>
+        <button class="btn" type="button" id="dnaCancelBtn">Step back</button>
+      </div>
+      <div class="ms" id="dnaBuildMsg"></div>
+    </div>
     <button class="parent-chip" id="parentInfo" type="button" data-gui="chip">Info</button>
     <div class="cluster" id="clusterHand" data-gui="cluster">
       <div class="cluster-head" title="Hand" aria-label="Hand"><svg class="cluster-glyph" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M8.9 0L9.4 5.2C9.7 7.9 10.9 8.9 12.5 8.9C14.1 8.9 15.3 7.9 15.6 5.2L16.1 0M9.6 7L7.8 10.8M10.3 8.3L10.3 15.6M12.2 8.8L12.2 17.2M14.1 8.3L14.1 16.2M15.9 7.6L15.9 13.4"/></svg><span class="cluster-title visually-hidden">Hand</span><button class="pin-btn" id="pinHand" type="button">Pin</button></div>
@@ -1647,7 +1671,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <h2>Multiplayer</h2>
       <button class="menu-btn primary-menu" id="navOpenBtn" type="button">OpenUniverse</button>
       <button class="menu-btn" id="navLobbyBtn" type="button">Private Lobby</button>
-      <p style="color:var(--muted);font-size:12px">Multiplayer stands on this device for now: your profile, your civilizations, and your private matches are kept here until the hosted server layer lands and the sky is truly shared.</p>
+      <p id="navMpNetNote" style="color:var(--muted);font-size:12px">Your multiplayer profile, civilizations, and private matches sync with the hosted server layer when you are signed in and it answers. When it does not answer, the game says so plainly and plays the local model on this device; nothing ever pretends to be shared when it is not.</p>
       <button class="linkish" data-menuback data-backto="start" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenMpProfile" hidden>
@@ -1660,9 +1684,9 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
     </section>
     <section class="menu-screen" id="screenMpCiv" hidden>
       <h2>Your first civilization</h2>
-      <p>Every player in the shared sky stands behind a civilization of their own. Bring one in from a Story save, or create one in the Civ Creator.</p>
+      <p>Creature first: every civilization in the shared sky stands behind a sentient species of its own. Import a Story civilization and its species comes with it, genome, derivation, and faith alike. Or create your creature in the DNA builder, in the Molecular view, and meet the people it makes.</p>
       <button class="menu-btn primary-menu" id="navMpImportBtn" type="button">Import from Story mode</button>
-      <button class="menu-btn" id="navMpCreatorBtn" type="button">Civ Creator</button>
+      <button class="menu-btn" id="navMpCreatorBtn" type="button">Create your creature</button>
       <button class="linkish" data-menuback data-backto="multi" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenMpImport" hidden>
@@ -1671,25 +1695,40 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <div id="navMpImportList"></div>
       <button class="linkish" data-menuback data-backto="mpciv" type="button">Back</button>
     </section>
+    <section class="menu-screen" id="screenMpReveal" hidden>
+      <h2>The reveal</h2>
+      <div id="navRevealBody"></div>
+      <button class="menu-btn primary-menu" id="navRevealFaithBtn" type="button">Name their faith</button>
+      <button class="menu-btn" id="navRevealRedoBtn" type="button">Shape a different strand</button>
+      <button class="linkish" data-menuback data-backto="mpciv" type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenMpFaith" hidden>
+      <h2>Their faith</h2>
+      <div id="navFaithDerived"></div>
+      <div class="grp"><label for="navFaithNameInput">Faith name</label><input id="navFaithNameInput" type="text" maxlength="60" placeholder="Name their religion (blank lets the game name it)"></div>
+      <div class="grp"><label for="navFaithAxisSel">One emphasis, if any</label><select id="navFaithAxisSel"></select></div>
+      <div class="grp"><label for="navFaithDirSel">Direction</label><select id="navFaithDirSel"><option value="leave">Leave as derived</option><option value="strengthen">Strengthen</option><option value="soften">Soften</option></select></div>
+      <button class="menu-btn primary-menu" id="navFaithSaveBtn" type="button">Carry the faith into the founding</button>
+      <button class="linkish" data-menuback data-backto="mpreveal" type="button">Back</button>
+    </section>
     <section class="menu-screen" id="screenMpCreator" hidden>
-      <h2>Civ Creator</h2>
+      <h2>Your civilization</h2>
+      <div id="navCivDerived"></div>
       <div class="grp"><label for="navCivNameInput">Civilization name</label><input id="navCivNameInput" type="text" maxlength="60" placeholder="Name your civilization"></div>
       <div class="grp"><label for="navCivColorSel">Banner color</label><select id="navCivColorSel"></select></div>
-      <div class="grp"><label for="navCivTempSel">Homeworld temperament</label><select id="navCivTempSel"></select></div>
-      <p style="color:var(--muted);font-size:12px">The temperament steers the species the generator authors for your homeworld, through the same rolls an Open Universe founding spends.</p>
-      <button class="menu-btn primary-menu" id="navCivCreateBtn" type="button">Create civilization</button>
-      <button class="linkish" data-menuback data-backto="mpciv" type="button">Back</button>
+      <button class="menu-btn primary-menu" id="navCivCreateBtn" type="button">Found this civilization</button>
+      <button class="linkish" data-menuback data-backto="mpfaith" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenMpUniverse" hidden>
       <h2>Choose the first universe</h2>
       <div class="grp"><label for="navUniverseSel">Universe</label><select id="navUniverseSel"></select></div>
-      <p style="color:var(--muted);font-size:12px">Your civilization spawns on an uninhabited world of that universe: the world with the fewest of your holdings around it, counting every world you hold in its galaxy once and every world you hold in its own system once more. Worlds tied on that count are broken by the universe's own seeded stream, never by hand.</p>
+      <p style="color:var(--muted);font-size:12px">Your civilization spawns on an uninhabited world of that universe. When the hosted server layer answers, the server makes the pick itself, by the standing rule: a world chosen at random among the uninhabited, with the fewest player banners around it. On this device alone, the same rule runs over your own roster: the world with the fewest of your holdings around it, counting every world you hold in its galaxy once and every world you hold in its own system once more, ties broken by the universe's own seeded stream.</p>
       <button class="menu-btn primary-menu" id="navUniverseGo" type="button">Enter the Open Universe</button>
       <button class="linkish" data-menuback data-backto="multi" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenLobby" hidden>
       <h2>Private Lobby Explorer</h2>
-      <p style="color:var(--muted);font-size:12px">Private matches are kept on this device until the hosted server layer lands; live friends arrive with it. A match code is yours to share in the meantime.</p>
+      <p id="navLobbyNetNote" style="color:var(--muted);font-size:12px">Private matches sync with the hosted server layer when you are signed in and it answers, and the join list below reads the server's matches alongside this device's. When the server does not answer, matches stand on this device alone and the game says so; a match code is yours to share either way.</p>
       <h3>Create a Private Minigame match</h3>
       <div class="grp"><label for="navLobbyNameInput">Match name</label><input id="navLobbyNameInput" type="text" maxlength="60" placeholder="Name the match"></div>
       <div class="grp"><label for="navLobbyGameSel">Minigame</label><select id="navLobbyGameSel"></select></div>
@@ -1994,11 +2033,11 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <div class="manual-section" data-manual="openuniverse" hidden>
         <h3>Open Universe</h3>
         <p>The Open Universe is the shared world, and it is not one universe but seven, each holding sixteen galaxies, every galaxy present from the first day. Nothing is locked behind a phase. Instead, each universe ages in phases, seven in all, and a phase is a promise of new worlds: again and again the universe shoots clusters of planet seeds out from its center to random galaxies, and the seeds form planets and moons by the same formation machinery the sandbox uses. Seeding continues until the phase's planet and moon generation quotas stand met, and then the universe advances to the next phase and seeds anew. In the final phase there is a cap on how many planets and moons may stand present in any one galaxy, and a galaxy at its cap is skipped when a cluster falls. A universe's seeding ledger records every cluster, every skip, and every advance, and its phase is read from that ledger, never set by hand.</p>
-        <p>You do not enter as the god. There is no Intelligent Creator in the Open Universe: a player is a civilization here, and everything a civilization does runs through the colony management interface. Before you play, you create a civilization on the creation screen: a name, a homeworld among the starter planets, and a people shaped through the same species generator the dawns use, its genome shown and its Being Type derived from the body the generator builds. Its spiritual profile derives as any founding's does, Purpose and motto included. You may hold three civilizations in a universe. An empty seat may instead take a copy of a civilization you saved from a Story save: the copy is a snapshot of that moment, and from then on the two are separate forever.</p>
-        <p>Once your civilization stands, it grows the way civilizations do, not the way gods do. It colonizes seeded worlds no banner holds. It conquers held worlds through the war machinery. It terraforms the worlds it holds through colony projects, which cost from the treasury and take their time, in place of any creator brush. It trades, and it researches. The turf war ledger keeps the score of the whole universe: for every banner, the worlds it holds and its shares of the universe's trade and technology, ranked for all to read.</p>
+        <p>You do not enter as the god. There is no Intelligent Creator in the Open Universe: a player is a civilization here, and everything a civilization does runs through the colony management interface. Before you play, your civilization is created creature first, and the order is the law of the place. No civilization exists until its sentient species is defined. You either import a civilization you saved from a Story save, and its species comes with it, genome, derived traits, and faith alike, or you create the creature yourself in the DNA builder, a panel over the Molecular view where twelve genes stand as letters and nothing else: no trait, no outcome, and no preview is shown anywhere on it, so the genome is designed blind and discovered at the reveal. The reveal names the species the strand made, and its traits derive from the genome through the same derivation the dawns use, Being Type included, its spiritual profile deriving with the creature traits exactly as in game. Then comes the religion step: you name their faith, and you may bend one lean of its derived profile a single step, strengthened or softened, or leave it as derived; the Purpose and the motto are regenerated from the profile as edited. The civilization's traits then derive from the species and the faith, temperament included, and the only choices left in your hand are the civilization's name, its banner's color, the faith's name, and that one emphasis: identity, never capability. You may hold three civilizations in a universe, and when the hosted server answers, the server itself picks the uninhabited world your new banner rises on.</p>
+        <p>Once your civilization stands, it grows the way civilizations do, not the way gods do. It colonizes seeded worlds no banner holds. It conquers held worlds through the war machinery. It terraforms the worlds it holds through colony projects, which cost from the treasury and take their time, in place of any creator brush. It trades, and it researches. The turf war ledger keeps the score of the whole universe: for every banner, the worlds it holds and its shares of the universe's trade and technology, ranked for all to read. Every civilization also carries one derived reference number, its Civ Wealth, and the ledger reads it beside the shares. Civ Wealth is a comparison figure, never a spendable balance; the treasury stays the spendable money. It is built from three legs: its holdings, the treasury plus its banked assets; its trade, five times the trade actually flowing through its routes and links; and its scale, its population weighted by its development, the population times one half plus a quarter for each stage of its climb, times one plus its research standing over sixty, the whole divided by one hundred. The same formula computes it in single player and in multiplayer, on the civilization's card, in diplomacy, and in every ranking where banners are compared, and the server's ledger computes it identically, so the number agrees everywhere it is read.</p>
         <p>Destruction exists, but it is earned. A civilization holding the Planetary Laser badge, won through the Weapons of War machinery, may charge a firing as a colony project, at a cost, over a charge time. A destroyed world busts into cosmic dust and particles, which stand in its system as a named field, and its moons are destroyed with it. The destruction reopens the world's slot for that phase of the universe: the caps count worlds present, not worlds ever made, and the dust is the seed stock, so the next cluster that falls in that galaxy forms from the dust first. What a laser unmakes, the universe may remake, and the turf war goes on.</p>
         <p>Your Open civilizations do not stand alone. Each may draw a benefit link from one of your saved Story civilizations: the stronger the Story civilization stands in its own record, the greater the trade income and the keener the discovery the link yields. The benefit flows one way only, and the link refreshes every three seasons against the Story record as it then stands.</p>
-        <p>The match modes stand as minigames beside the universes: the Cellular Arena, the Test Tank Trials, and Cosmic Clash. They are played locally in this build. The full design hosts these universes live, by HaydenWorks, forever ongoing, with many players in one universe at the same time: that hosting is server work a later phase wires, and nothing in this build pretends another player is here when none is. What stands here is true on this device: seven universes, their phases, their seeding, and your civilizations' wars over finite ground.</p>
+        <p>The match modes stand as minigames beside the universes: the Cellular Arena, the Test Tank Trials, and Cosmic Clash. The universes themselves are hosted live by HaydenWorks, forever ongoing, with many players in one universe at the same time, and the hosted server layer now stands wired into this build. When you are signed in and the server answers, your multiplayer profile, your civilizations, and your private matches sync with it; entering a universe reads its worlds, its phase, and its ledger from the server; the server picks your spawn world; and colonize, conquer, terraform, and destroy are submitted as server actions, with the server's own refusal shown in its own words when it refuses. When there is no session, or the server does not answer, the game says so plainly on the surface and plays the local model on this device, and nothing ever pretends to be shared when it is not.</p>
         <p>Your public profile showcases your saved assets, every kind the Bank keeps, with their share links where they have been uploaded. Only assets saved from Story may be imported into the multiplayer surfaces; a Freeplay asset is refused at that door, by name.</p>
       </div>
       <div class="manual-section" data-manual="keystones" hidden>
@@ -2215,7 +2254,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.85.1-dens1",
+    version: "1.86.0-wire1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -2229,6 +2268,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.85.1-dens1"></script>
+<script src="game.js?v=1.86.0-wire1"></script>
 </body>
 </html>
