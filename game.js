@@ -21190,15 +21190,21 @@ canvas.addEventListener("pointerup", e => {
    two-finger pinch zooms on touch, and the on-screen + and -
    buttons zoom on the center. A double-click on empty space
    resets the camera to 100%. */
-canvas.addEventListener("wheel", e => {
-  e.preventDefault();
-  if (view === "accelerator" || view === "workshop") return;
-  if (e.shiftKey && view === "macro") {
-    macroScrollX += (e.deltaY + e.deltaX) * 0.6;
-    clampMacroScroll(); syncPlaneSlider();
-    return;
-  }
-  const f = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+/* The ladder law as callable doors (v85, Hayden 2026-12-08).
+   The wheel and pinch zoom laws were written for the flat
+   stage canvas alone. Since 1.81 the voxel skin is the
+   Regional default, and its canvas covers the stage and
+   takes every wheel and pinch gesture in that view; its own
+   handlers steered only the diorama camera, so zooming out
+   from Regional under the default skin saturated the
+   diorama distance and died there: Planetary was
+   unreachable by wheel or pinch, the dead view Hayden hit
+   as a crash. The law now lives in these two doors, called
+   by the flat canvas handlers and by the voxel canvas
+   handlers alike, so a gesture means the same thing on
+   either skin: stage crossing first, then the smart zoom
+   organism crossing, then the one continuous ladder. */
+function ladderWheelZoom(f, pt) {
   // Band crossing on the wheel alone (v52 format rule): at a
   // camera limit in Freeplay, pushing further walks the
   // ladder exactly as the slider would, arriving at the far
@@ -21213,11 +21219,11 @@ canvas.addEventListener("wheel", e => {
     // region under the pointer once the dwell has passed,
     // out of the stage returns to the orrery, and out of a
     // region lands back on the stage.
-    if (typeof stageWheelCrossing === "function" && stageWheelCrossing(view, f, sc, pos(e))) return;
+    if (typeof stageWheelCrossing === "function" && stageWheelCrossing(view, f, sc, pt)) return true;
     // The smart zoom into life (v82): in over an organism
     // at the deepest Regional camera crosses into its
     // cells; the organism's own doors unwind it.
-    if (typeof orgWheelCrossing === "function" && orgWheelCrossing(view, f, sc, pos(e))) return;
+    if (typeof orgWheelCrossing === "function" && orgWheelCrossing(view, f, sc, pt)) return true;
     // The Unfold (v62): the unfolded depth is the body's own
     // band below Planetary. Zooming out past its floor folds
     // back to the parent view; zooming in past the deepest
@@ -21225,17 +21231,62 @@ canvas.addEventListener("wheel", e => {
     // crosses into that body's unfolded view instead of
     // walking the ladder. Empty sky keeps the shipped walk.
     if (view === "unfolded") {
-      if (f < 1 && sc <= CAM_MIN + 1e-6) { exitUnfold(); return; }
+      if (f < 1 && sc <= CAM_MIN + 1e-6) { exitUnfold(); return true; }
     } else if ((view === "planetary" || view === "solar") && f > 1 && sc >= CAM_MAX - 1e-6) {
-      const t = pickUnfoldTargetAt(screenToWorld(pos(e), view));
-      if (t) { enterUnfold(t.kind, t.ref); return; }
-      applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); return;
+      const t = pickUnfoldTargetAt(screenToWorld(pt, view));
+      if (t) { enterUnfold(t.kind, t.ref); return true; }
+      applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); return true;
     } else {
-      if (f > 1 && sc >= CAM_MAX - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); return; }
-      if (f < 1 && sc <= CAM_MIN + 1e-6 && view !== ZOOM_BANDS[ZOOM_BANDS.length - 1]) { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); return; }
+      if (f > 1 && sc >= CAM_MAX - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); return true; }
+      if (f < 1 && sc <= CAM_MIN + 1e-6 && view !== ZOOM_BANDS[ZOOM_BANDS.length - 1]) { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); return true; }
     }
   }
-  setCamScale(view, camOf(view).scale * f, pos(e));
+  setCamScale(view, camOf(view).scale * f, pt);
+  return true;
+}
+/* The pinch half of the ladder law. want is the scale the
+   gesture asks for and midPt the gesture's midpoint in
+   canvas coordinates. Returns true when the move was spent
+   on a crossing or a ladder walk, which is exactly when the
+   caller re-baselines its pinch state, as the flat handler
+   always did; a plain camera move returns false. */
+function ladderPinchZoom(want, midPt) {
+  // The pinch crosses bands at the limits too (v52), the
+  // same law as the wheel; a crossing re-baselines the
+  // gesture so it does not fire twice.
+  if (!storyMode && typeof scalePosFor === "function") {
+    const sc = camOf(view).scale;
+    // Planetary Presence (v69): the pinch takes the
+    // stage's doors the same way the wheel does.
+    if (typeof stagePinchCrossing === "function" && stagePinchCrossing(view, want, sc, midPt)) return true;
+    if (typeof orgPinchCrossing === "function" && orgPinchCrossing(view, want, sc, midPt)) return true;
+    // The Unfold (v62), the pinch form of the wheel law:
+    // out past the floor folds back; in past the deepest
+    // camera over a body crosses into its unfolded view.
+    if (view === "unfolded") {
+      if (want < sc && sc <= CAM_MIN + 1e-6) { exitUnfold(); return true; }
+    } else if ((view === "planetary" || view === "solar") && want > sc && sc >= CAM_MAX - 1e-6) {
+      const t = pickUnfoldTargetAt(screenToWorld(midPt, view));
+      if (t) { enterUnfold(t.kind, t.ref); return true; }
+      applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); return true;
+    } else {
+      if (want > sc && sc >= CAM_MAX - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); return true; }
+      if (want < sc && sc <= CAM_MIN + 1e-6 && view !== ZOOM_BANDS[ZOOM_BANDS.length - 1]) { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); return true; }
+    }
+  }
+  setCamScale(view, want, midPt);
+  return false;
+}
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  if (view === "accelerator" || view === "workshop") return;
+  if (e.shiftKey && view === "macro") {
+    macroScrollX += (e.deltaY + e.deltaX) * 0.6;
+    clampMacroScroll(); syncPlaneSlider();
+    return;
+  }
+  const f = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  ladderWheelZoom(f, pos(e));
 }, { passive: false });
 const activePointers = new Map();
 let pinchState = null;
@@ -21256,31 +21307,8 @@ canvas.addEventListener("pointermove", e => {
     const d = Math.hypot(a.x - b.x, a.y - b.y);
     if (pinchState.d > 0) {
       const want = pinchState.scale * d / pinchState.d;
-      // The pinch crosses bands at the limits too (v52), the
-      // same law as the wheel; a crossing re-baselines the
-      // gesture so it does not fire twice.
-      if (!storyMode && typeof scalePosFor === "function") {
-        const sc = camOf(view).scale;
-        // Planetary Presence (v69): the pinch takes the
-        // stage's doors the same way the wheel does.
-        if (typeof stagePinchCrossing === "function" && stagePinchCrossing(view, want, sc, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })) { pinchState = { d, scale: camOf(view).scale }; return; }
-        if (typeof orgPinchCrossing === "function" && orgPinchCrossing(view, want, sc, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })) { pinchState = { d, scale: camOf(view).scale }; return; }
-        // The Unfold (v62), the pinch form of the wheel law:
-        // out past the floor folds back; in past the deepest
-        // camera over a body crosses into its unfolded view.
-        if (view === "unfolded") {
-          if (want < sc && sc <= CAM_MIN + 1e-6) { exitUnfold(); pinchState = { d, scale: camOf(view).scale }; return; }
-        } else if ((view === "planetary" || view === "solar") && want > sc && sc >= CAM_MAX - 1e-6) {
-          const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-          const t = pickUnfoldTargetAt(screenToWorld(mid, view));
-          if (t) { enterUnfold(t.kind, t.ref); pinchState = { d, scale: camOf(view).scale }; return; }
-          applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); pinchState = { d, scale: camOf(view).scale }; return;
-        } else {
-          if (want > sc && sc >= CAM_MAX - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); pinchState = { d, scale: camOf(view).scale }; return; }
-          if (want < sc && sc <= CAM_MIN + 1e-6 && view !== ZOOM_BANDS[ZOOM_BANDS.length - 1]) { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); pinchState = { d, scale: camOf(view).scale }; return; }
-        }
-      }
-      setCamScale(view, want, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      if (ladderPinchZoom(want, mid)) pinchState = { d, scale: camOf(view).scale };
     }
   }
 });
@@ -22426,7 +22454,11 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && welcomeAni
 function startWelcomeThenMenu() { startWelcome(() => showMenu()); }
 
 /* Menu screens: exactly one visible at a time inside the menu layer. */
-const MENU_SCREENS = { menu: "screenMenu", gamemodes: "screenGamemodes", story: "screenStory", saves: "screenSaves", info: "screenInfo", tree: "screenTree" };
+const MENU_SCREENS = { menu: "screenMenu", story: "screenStory", saves: "screenSaves", info: "screenInfo", tree: "screenTree",
+  start: "screenStart", single: "screenSingle", how: "screenHow", minigames: "screenMinigames",
+  setupsave: "screenSetupSave", setupgfx: "screenSetupGfx", multi: "screenMulti",
+  mpprofile: "screenMpProfile", mpciv: "screenMpCiv", mpimport: "screenMpImport",
+  mpcreator: "screenMpCreator", mpuniverse: "screenMpUniverse", lobby: "screenLobby" };
 function showMenuPage(name) {
   for (const k of Object.keys(MENU_SCREENS)) {
     const s = el(MENU_SCREENS[k]);
@@ -22435,13 +22467,14 @@ function showMenuPage(name) {
   if (name === "saves") renderSaves();
   if (name === "story") renderStoryScreen();
   if (name === "tree") renderTree();
+  if (typeof menuOnShow === "function") menuOnShow(name);
 }
 function showMenu() {
   const ml = el("menuLayer");
   ml.classList.add("open");
   soundSetBed("menu");
   showMenuPage("menu");
-  menuVignetteStart();
+  menuBackdropStart();
   requestAnimationFrame(() => requestAnimationFrame(() => ml.classList.add("risen")));
 }
 function showMenuInstant() {
@@ -22449,7 +22482,7 @@ function showMenuInstant() {
   ml.classList.add("open"); ml.classList.add("risen");
   soundSetBed("menu");
   showMenuPage("menu");
-  menuVignetteStart();
+  menuBackdropStart();
 }
 function hideMenu() {
   const ml = el("menuLayer");
@@ -22653,7 +22686,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.83.0-civ1",
+    version: "1.84.0-menu1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23357,7 +23390,7 @@ function renderSaves() {
       ? "</div><div class='sm' style='color:var(--gold)'><b>Unlock All is ON for this save.</b> Achievements are disabled for this instance while it is on."
       : "") +
     (typeof tierFreeplayLineHtml === "function" ? tierFreeplayLineHtml() : "") +
-    "</div></div></div>";
+    "</div></div><div class='save-actions'><button type='button' data-fpcontinue='1'>Continue</button></div></div>";
   if (!storySaves.length) {
     html += "<p style='color:var(--muted);font-size:14px'>No story saves yet. Story saves happen at milestone checkpoints, so nothing is saved mid-phase.</p>";
   }
@@ -23787,40 +23820,20 @@ function showEpilogueComplete() {
   ov.classList.add("open");
 }
 
-/* Menu + story bindings */
-el("menuGamemodes").addEventListener("click", () => showMenuPage("gamemodes"));
-el("menuSaves").addEventListener("click", () => showMenuPage("saves"));
+/* Menu + story bindings. The Gamemodes screen and its
+   direct entry buttons retired in v85 (Hayden's menu
+   ruling, 2026-12-08): the tree in the v85 section owns
+   every road into a game now. */
 el("menuInfo").addEventListener("click", () => { renderChainPanel(); renderFruitPanel(); renderWeatherPanel(); renderQPPanel(); renderSentiencePanel(); renderDrakePanel(); showMenuPage("info"); });
 el("menuJourney").addEventListener("click", () => { hideMenu(); renderJourney(); el("journeyPanel").classList.add("open"); el("profilePanel").classList.remove("open"); });
 el("menuProfile").addEventListener("click", () => { hideMenu(); el("profilePanel").classList.add("open"); el("journeyPanel").classList.remove("open"); });
 el("menuProgression").addEventListener("click", () => { treeReturn = "menu"; showMenuPage("tree"); });
-document.querySelectorAll("[data-menuback]").forEach(b => b.addEventListener("click", () => showMenuPage("menu")));
-el("gmFreeplay").addEventListener("click", () => {
-  // The save-device gate (v80): a standing world born
-  // under a stronger tier stops at the warning first.
-  if (typeof tierGateFreeplay === "function" && !tierGateFreeplay(el("gmFreeplay"))) return;
-  if (typeof consolApplySeedFromSurface === "function") consolApplySeedFromSurface();
-  hideMenu();
-  if (storyMode) exitStory(false);
-  // Freeplay has no walls (v14, Hayden's standing rule): entering
-  // Sandbox never bounces the player anywhere. Every view is open
-  // from the start; the Atomic discovery gate binds Story only,
-  // and discoveries still record when they happen.
-  // The navigation law (v52): a NEW game, one that has never
-  // begun, starts in the Quantum view of the initial planet
-  // and region. A returning universe is never bounced.
-  if (typeof isFreshUniverse === "function" && isFreshUniverse()) { beginNewGame("freeplay"); showToast("Freeplay. Every view is open."); return; }
-  showToast("Freeplay. Every view is open.");
-});
-el("gmStory").addEventListener("click", () => showMenuPage("story"));
-el("gmOpen").addEventListener("click", () => {
-  // The Open Universe (v73): the shared world is a mode
-  // of its own, entered beside Story and Freeplay. The
-  // sandbox universe stays exactly as it was left; the
-  // Open record stands apart, under its own rules.
-  hideMenu();
-  if (typeof enterOpenUniverse === "function") enterOpenUniverse();
-});
+document.querySelectorAll("[data-menuback]").forEach(b => b.addEventListener("click", () => showMenuPage(b.getAttribute("data-backto") || "menu")));
+/* The gmFreeplay, gmStory, and gmOpen entry buttons
+   retired with the Gamemodes screen in v85. Their work
+   lives on in the v85 section's doors: menuEnterStandingWorld
+   (the old Freeplay entry, word for word), menuBeginSetup
+   (Story and Freeplay new games), and menuOpenUniverseDoor. */
 /* The Planetary World row (v52): Back returns to the region
    climbed from; Galaxy names its condition until the Solar
    build brings the view itself. The region dropdown on the
@@ -23841,7 +23854,7 @@ if (el("macroRegionSel")) el("macroRegionSel").addEventListener("change", e => {
   const idx = parseInt(e.target.value, 10);
   if (!isNaN(idx) && typeof setMacroRegion === "function") setMacroRegion(idx);
 });
-el("storyStartBtn").addEventListener("click", () => startStory());
+el("storyStartBtn").addEventListener("click", () => { if (typeof menuBeginSetup === "function") menuBeginSetup("story"); });
 el("storyTreeBtn").addEventListener("click", () => { treeReturn = "story"; showMenuPage("tree"); });
 el("treeBack").addEventListener("click", () => {
   if (treeReturn === "game") hideMenu();
@@ -23882,7 +23895,10 @@ el("savesList").addEventListener("click", e => {
   const cont = e.target.closest ? e.target.closest("[data-continue]") : null;
   const sent = e.target.closest ? e.target.closest("[data-sentience]") : null;
   const del = e.target.closest ? e.target.closest("[data-delsave]") : null;
-  if (sent) {
+  const fpc = e.target.closest ? e.target.closest("[data-fpcontinue]") : null;
+  if (fpc) {
+    if (typeof menuEnterStandingWorld === "function") menuEnterStandingWorld(fpc);
+  } else if (sent) {
     const sv = storySaves.find(x => String(x.id) === sent.dataset.sentience);
     if (sv) { if (typeof tierGateStoryLoad === "function") tierGateStoryLoad(sv, "sentience", sent); else startStory(sv.story, "sentience"); }
   } else if (cont) {
@@ -47577,7 +47593,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.83.0-civ1",
+    version: "1.84.0-menu1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -63894,6 +63910,7 @@ function enterOpenUniverse() {
 }
 function exitOpenUniverse() {
   openActive = false;
+  if (typeof menuClearPrivateSession === "function") menuClearPrivateSession();
   const p = document.getElementById("openPanel");
   if (p) p.classList.remove("open");
   if (typeof showMenuInstant === "function") showMenuInstant();
@@ -64106,11 +64123,19 @@ function openStandOnWorld(openPlanetId) {
    Outside the mode the gate does not exist. */
 function openCreatorGate(livePlanetId) {
   if (!openActive) return { ok: true };
+  // The one exception (v85, Hayden 2026-12-08): inside a
+  // Private Universe match whose host permits it, the
+  // Creator works under the occupancy law below. A private
+  // session whose host closed it refuses by name here.
+  const priv = (typeof menuPrivateCreatorOpen === "function") ? menuPrivateCreatorOpen() : null;
+  if (priv === false)
+    return { ok: false, reason: "The Intelligent Creator is closed in this private universe: its host has not permitted it here." };
   // Corrected model (v81, Hayden 2026-12-07): there is NO
   // Intelligent Creator in the Open Universe at all. Play
   // runs through the colony management interface; the god
   // tools are absent in this mode, not merely gated.
-  return { ok: false, reason: "There is no Intelligent Creator in the Open Universe: a player is a civilization here, not a god. Worlds are colonized, conquered, and terraformed through colony management, and new worlds come only from the universe's own seeding." };
+  if (priv !== true)
+    return { ok: false, reason: "There is no Intelligent Creator in the Open Universe: a player is a civilization here, not a god. Worlds are colonized, conquered, and terraformed through colony management, and new worlds come only from the universe's own seeding." };
   const S = ensureOpen();
   const civ = openActiveCiv();
   if (!civ) return { ok: false, reason: "No civilization of yours stands in the Open Universe yet: create one on the Open Universe screen before the Intelligent Creator can work here." };
@@ -64168,6 +64193,21 @@ function openOnTerraformComplete(planet) {
    player stands in. */
 function openTerrainGate(livePlanetId, regionIdx, countAct) {
   if (!openActive) return { ok: true };
+  // Private Universe exception (v85): where the Creator is
+  // permitted, its terrain hand works on worlds the civ
+  // holds, with no eco-lock demanded: the eco-lock is an
+  // Open Universe law, and a private universe is the
+  // players' own. Where the host closed the Creator, the
+  // brushes refuse by that name.
+  const privT = (typeof menuPrivateCreatorOpen === "function") ? menuPrivateCreatorOpen() : null;
+  if (privT === true) {
+    const g = openCreatorGate(livePlanetId);
+    if (!g.ok) return g;
+    if (countAct) { life.openEcoEdits++; if (typeof syncProgress === "function") syncProgress(); }
+    return { ok: true, planet: g.planet, civ: g.civ, region: regionIdx | 0 };
+  }
+  if (privT === false)
+    return { ok: false, reason: "Terrain brushes answer to the Intelligent Creator's permission in this private universe, and its host has closed it." };
   // Corrected model (v81): terrain brushes do not exist in
   // the Open Universe. A held world's ground is worked by
   // terraforming projects through colony management.
@@ -67104,7 +67144,7 @@ function voxelForwardPointer(type, worldPt) {
   }
   return true;
 }
-const voxelPtr = { mode: null, lastX: 0, lastY: 0, forwarding: false, pointers: new Map(), lastWorld: null };
+const voxelPtr = { mode: null, lastX: 0, lastY: 0, forwarding: false, pointers: new Map(), lastWorld: null, pinch: null };
 function voxelOrbitBy(dx, dy) {
   const c = voxelScene.cam;
   c.yaw -= dx * 0.005;
@@ -67123,7 +67163,21 @@ function voxelStagePointerDown(e) {
   if (!voxelScene.shown) return;
   const tool = (typeof activeTool === "function") ? activeTool("macro") : "brush";
   voxelPtr.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (voxelPtr.pointers.size >= 2) { voxelPtr.mode = "orbit"; voxelPtr.forwarding = false; voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY; return; }
+  if (voxelPtr.pointers.size >= 2) {
+    /* A second finger makes the gesture a pinch (v85): the
+       pinch drives the same ladder law the flat canvas
+       pinches by, so zooming out of Regional crosses to
+       Planetary on this skin too. A tool stroke the first
+       finger began is ended cleanly before the pinch takes
+       the gesture over. */
+    if (voxelPtr.forwarding && voxelPtr.lastWorld) voxelForwardPointer("pointerup", voxelPtr.lastWorld);
+    voxelPtr.forwarding = false;
+    const [a, b] = [...voxelPtr.pointers.values()];
+    voxelPtr.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), scale: camOf(view).scale };
+    voxelPtr.mode = "pinch";
+    voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY;
+    return;
+  }
   if (tool === "navigate") { voxelPtr.mode = "orbit"; voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY; return; }
   if (e.button === 2 || e.shiftKey) { voxelPtr.mode = "pan"; voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY; return; }
   const pt = voxelPick(e.clientX, e.clientY);
@@ -67138,6 +67192,19 @@ function voxelStagePointerMove(e) {
   const dx = e.clientX - voxelPtr.lastX, dy = e.clientY - voxelPtr.lastY;
   voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY;
   if (voxelPtr.pointers.has(e.pointerId)) voxelPtr.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (voxelPtr.mode === "pinch" && voxelPtr.pinch && voxelPtr.pointers.size === 2) {
+    const [a, b] = [...voxelPtr.pointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (voxelPtr.pinch.d > 0) {
+      const r = canvas.getBoundingClientRect();
+      const mid = { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top };
+      const before = camOf(view).scale;
+      const want = voxelPtr.pinch.scale * d / voxelPtr.pinch.d;
+      if (ladderPinchZoom(want, mid)) voxelPtr.pinch = { d, scale: camOf(view).scale };
+      voxelMirrorDist(before);
+    }
+    return;
+  }
   if (voxelPtr.mode === "orbit") { voxelOrbitBy(dx, dy); return; }
   if (voxelPtr.mode === "pan") { voxelPanBy(dx, dy); return; }
   if (voxelPtr.forwarding) {
@@ -67148,22 +67215,59 @@ function voxelStagePointerMove(e) {
 function voxelStagePointerUp(e) {
   if (!voxelScene.shown) return;
   voxelPtr.pointers.delete(e.pointerId);
+  if (voxelPtr.mode === "pinch") {
+    voxelPtr.pinch = null;
+    if (voxelPtr.pointers.size === 1) {
+      /* One finger remains: it orbits from where it stands,
+         with no jump. */
+      const rest = [...voxelPtr.pointers.values()][0];
+      voxelPtr.mode = "orbit";
+      voxelPtr.lastX = rest.x; voxelPtr.lastY = rest.y;
+    } else if (voxelPtr.pointers.size === 0) {
+      voxelPtr.mode = null;
+    }
+    return;
+  }
   if (voxelPtr.forwarding && voxelPtr.lastWorld) voxelForwardPointer("pointerup", voxelPtr.lastWorld);
   if (voxelPtr.pointers.size === 0) { voxelPtr.mode = null; voxelPtr.forwarding = false; }
+}
+/* The diorama distance mirrors the flat camera (v85): when
+   a forwarded gesture moved the flat scale inside the
+   Regional band, the diorama dollies by the same ratio, so
+   the skin still feels like one camera; when the gesture
+   crossed a band, the view itself changed and the voxel
+   canvas stands down with it. */
+function voxelMirrorDist(before) {
+  if (view !== "macro") return;
+  const after = camOf(view).scale;
+  if (!after || after === before) return;
+  const c = voxelScene.cam;
+  const f = voxelScene.field;
+  const maxD = f ? Math.max(f.cols, 60) * 2.4 : 400;
+  c.dist = Math.max(14, Math.min(maxD, (c.dist || 100) * (before / after)));
 }
 function voxelStageWheel(e) {
   if (!voxelScene.shown) return;
   e.preventDefault();
-  const c = voxelScene.cam;
-  const f = voxelScene.field;
-  const maxD = f ? Math.max(f.cols, 60) * 2.4 : 400;
-  c.dist = Math.max(14, Math.min(maxD, (c.dist || 100) * (e.deltaY > 0 ? 1.12 : 0.89)));
+  /* The wheel drives the ladder law (v85), not the diorama
+     alone: the gesture is forwarded to the same door the
+     flat canvas wheel calls, with the pointer in stage
+     coordinates, and the diorama distance then mirrors the
+     flat scale's move inside the band. */
+  const f = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  const r = canvas.getBoundingClientRect();
+  const before = camOf(view).scale;
+  ladderWheelZoom(f, { x: e.clientX - r.left, y: e.clientY - r.top });
+  voxelMirrorDist(before);
 }
 
 /* ----- Wiring: the settings dropdown and the overlay
-   canvas's own pointer law. The wheel and gestures steer
-   the voxel camera only; the flat camera's state is never
-   touched, so toggling back shows the same flat world. ----- */
+   canvas's own pointer law. Tool strokes forward to the
+   shipped flat handlers; the wheel and the pinch forward
+   to the ladder law doors (v85), so zooming crosses bands
+   on this skin exactly as it does on the flat canvas, and
+   the diorama distance mirrors the flat scale inside the
+   band. Orbit and pan remain the diorama's own. ----- */
 (function wireVoxelUI() {
   try {
     const sel = document.getElementById("gsVoxelSel");
@@ -69183,8 +69287,9 @@ function tierResumePending(p) {
     startStory(p.sv.story, p.chapter);
     return true;
   }
-  const b = document.getElementById("gmFreeplay");
-  if (b && b.click) { b.click(); return true; }
+  /* The Freeplay entry button retired in v85; the tier
+     road resumes through the same door Continue uses. */
+  if (typeof menuEnterStandingWorld === "function") { menuEnterStandingWorld(null); return true; }
   return false;
 }
 function tierWarnChoose(route) {
@@ -69302,7 +69407,9 @@ function resetTierForTest() {
         const p = tierPendingLoad;
         if (!p) return;
         if (p.kind === "story") tierGateStoryLoad(p.sv, p.chapter, p.el);
-        else { const b = document.getElementById("gmFreeplay"); if (b && b.click) b.click(); }
+        else if (typeof menuEnterStandingWorld === "function") menuEnterStandingWorld(p.el);
+        /* v85: the Freeplay entry button retired; the
+           held load retries through the Continue door. */
       }, 0);
     });
     syncTierSafetyUI();
@@ -69852,7 +69959,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 
-/* ================= THE VIEW BUILD (v82, 1.83.0-civ1) =================
+/* ================= THE VIEW BUILD (v82, 1.84.0-menu1) =================
    Hayden's directives of 2026-12-07, 21:48 to 21:54 CT:
    ChattR (the rename, the frequency law, the longer fade,
    the view-scoped display, the collapsed title), the
@@ -70221,6 +70328,13 @@ function backdropMakeScene(canvasId) {
   if (!THREE || typeof document === "undefined") return null;
   const cv = document.getElementById(canvasId);
   if (!cv) return null;
+  /* The menu screens' vista (v85, Hayden 2026-12-08): the
+     menu canvas carries the new sci-fi vista scene built
+     by the v85 section; the welcome canvas keeps the
+     shipped diorama. One machinery, one palette, one
+     family. */
+  if (canvasId === "menuVoxelBg" && typeof backdropMakeVistaScene === "function")
+    return backdropMakeVistaScene(cv, THREE);
   let gl2 = null;
   try { const probe = document.createElement("canvas"); gl2 = probe.getContext("webgl2"); } catch (e) { gl2 = null; }
   if (!gl2) return null;
@@ -70271,6 +70385,7 @@ function backdropMakeScene(canvasId) {
 }
 function backdropRender(rec, dt) {
   rec.t += dt * 0.05;
+  if (rec.vistaTick) rec.vistaTick(rec.t);
   const f = rec.field;
   const tx = f.cols / 2, ty = f.maxRows * 0.4, tz = f.depth / 2;
   const dist = Math.max(f.cols, 40) * 1.05, yaw = -0.62 + Math.sin(rec.t * 0.35) * 0.07;
@@ -70299,7 +70414,12 @@ function backdropTick(ts) {
     const rec = backdropScenes[id];
     if (!rec) continue;
     anyLive = true;
-    if (!voxelReducedMotion() || !rec.stillDrawn) { backdropRender(rec, dt); rec.stillDrawn = voxelReducedMotion(); }
+    /* The Still backdrop setting stills the menu canvas
+       the same way Reduced Motion stills either canvas
+       (v85): one frame, then rest. */
+    const still = voxelReducedMotion() ||
+      (id === "menuVoxelBg" && typeof menuBackdropMode === "function" && menuBackdropMode() === "still");
+    if (!still || !rec.stillDrawn) { backdropRender(rec, dt); rec.stillDrawn = still; }
   }
   const menuOn = typeof menuIsOpen === "function" && menuIsOpen();
   const loginOn = backdropVisible("loginVoxelBg");
@@ -70403,7 +70523,7 @@ visRegister("org:isolation-panel", "the isolated organism panel: the subject's n
 visRegister("org:ancestral-tree", "the ancestral tree: the isolated genome's ancestors, its recorded edits, and its descendants, indented by depth, every node named and stamped with its revolution", ["cellular", "molecular", "ui"]);
 visRegister("org:return-ring", "the returned organism's ring: a gold ring breathing around the creature or plant the smart zoom came home to, standing for a few seconds after the return to the region", ["macro"]);
 visRegister("backdrop:voxel-login", "the living voxel diorama behind the welcome card: a slow voxel landscape in the game's own palette and strata, dimmed and depth-softened behind the sign-in card, still under Reduced Motion", ["menu", "ui"]);
-visRegister("backdrop:voxel-menu", "the living voxel diorama behind the game menus: the welcome diorama's calmer sibling standing behind the menu panels in the same palette", ["menu", "ui"]);
+visRegister("backdrop:voxel-menu", "the sci-fi vista behind the game menus (v85): a voxel planet and its moons, drifting voxel ships and orbital structures, and a layered starfield, built from the game's own voxel machinery and palette, dimmed behind the menu card, still under Reduced Motion or the Still backdrop setting, with the classic flat backdrop announced in its place when WebGL cannot start", ["menu", "ui"]);
 visRegister("fleet:system-dot", "a ship or structure in the Total System View: a colored dot in its banner's color, the colony flag flying above it, and nothing more, the minimal face of the first phase", ["sprite", "ui"]);
 visRegister("fleet:system-marker", "the gold diamond indicator standing over a system dot for a high-value colony asset: an army in transit or garrisoned, a diplomatic procession, a religious procession", ["sprite", "ui"]);
 visRegister("fleet:band-voxel", "a ship or structure in the Planetary View bands and over the Regional stage: its voxel form baked from the same records and bakes the flat views read, in the sci-fi treatment", ["sprite", "voxel"]);
@@ -71528,6 +71648,1150 @@ if (typeof module !== "undefined" && module.exports) {
     nointDiplomacyPath, nointDarkPath, chooseNointDiplomacy, chooseNointRun, blossomNointCiv,
     planetPopCap, civPopCap, regionPopCaps, popCapBook, applyPopCapBook,
     settleCivSystems, civSystemsHTML
+  });
+}
+
+/* ============================================================
+   THE MENU TREE, THE MENU VISTA, AND THE PRIVATE LOBBY (v85)
+   Hayden's ruling, 2026-12-08, in three parts. Part 1, the
+   zoom crash, is fixed at the ladder doors above (the voxel
+   canvas forwards wheel and pinch to ladderWheelZoom and
+   ladderPinchZoom). Part 2, the menu backdrop: the welcome
+   screen keeps its shipped voxel diorama, and the menu
+   screens carry a new sci-fi vista behind the same
+   machinery, backdropMakeVistaScene below. Part 3, the
+   navigation: the main menu is Start, My Profile, and
+   Settings, and nothing else on it navigates. No screen in
+   this tree enters a game except through the three lawful
+   triggers gathered in this section: loading a save
+   (menuContinue and the saves list's own doors), launching
+   a new game at the end of the setup walk
+   (menuLaunchNewGame), and the OpenUniverse spawn
+   (menuUniverseGo and menuEnterPrivateUniverse). Every
+   other door in the tree only moves between menu screens
+   or opens a panel or the settings sheet and comes back.
+   ============================================================ */
+
+/* ----- The multiplayer store: profile, matches, and the
+   private session. Its own key, apart from the single
+   player saves and apart from the Open record itself.
+   Everything in it is local to this device until the
+   hosted server layer lands, and every surface that
+   touches it says so. ----- */
+const MENU_MP_KEY = "hwgame_mp_v1";
+let menuMpStore = null;
+function ensureMp() {
+  if (menuMpStore) return menuMpStore;
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(MENU_MP_KEY) || "null"); } catch (e) { d = null; }
+  menuMpStore = { profile: null, matches: [], seq: 0, activePrivateUniverse: null };
+  if (d && typeof d === "object") {
+    if (d.profile && typeof d.profile === "object") menuMpStore.profile = d.profile;
+    if (Array.isArray(d.matches)) menuMpStore.matches = d.matches;
+    if (typeof d.seq === "number") menuMpStore.seq = d.seq;
+    if (typeof d.activePrivateUniverse === "string") menuMpStore.activePrivateUniverse = d.activePrivateUniverse;
+  }
+  return menuMpStore;
+}
+function persistMp() {
+  try { localStorage.setItem(MENU_MP_KEY, JSON.stringify(ensureMp())); } catch (e) { /* storage denied */ }
+}
+function mpProfile() { return ensureMp().profile; }
+
+/* ----- The autosave setting and its door. The standing
+   world already writes itself to this device as it is
+   played; the autosave is the checkpoint on top of that:
+   at the chosen interval it refreshes the standing
+   world's device stamp (the record Continue reads) and
+   runs the shipped progress sync. Off turns the
+   checkpoints off. ----- */
+const MENU_AUTOSAVE_KEY = "hwgame_autosave_v1";
+let menuAutosaveStore = null;
+function ensureAutosave() {
+  if (menuAutosaveStore) return menuAutosaveStore;
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(MENU_AUTOSAVE_KEY) || "null"); } catch (e) { d = null; }
+  menuAutosaveStore = { interval: 300, at: 0 };
+  if (d && typeof d === "object") {
+    if (typeof d.interval === "number") menuAutosaveStore.interval = d.interval;
+    if (typeof d.at === "number") menuAutosaveStore.at = d.at;
+  }
+  return menuAutosaveStore;
+}
+function persistAutosave() {
+  try { localStorage.setItem(MENU_AUTOSAVE_KEY, JSON.stringify(ensureAutosave())); } catch (e) { /* storage denied */ }
+}
+function autosaveInterval() { return ensureAutosave().interval; }
+function setAutosaveInterval(v) {
+  const s = ensureAutosave();
+  s.interval = (v === "off" || v === 0 || v === "0") ? 0 : (parseInt(v, 10) || 0);
+  persistAutosave();
+  return s.interval;
+}
+function menuAutosaveNow() {
+  const s = ensureAutosave();
+  s.at = Date.now();
+  persistAutosave();
+  if (typeof tierNoteFreeplayWrite === "function") tierNoteFreeplayWrite();
+  if (typeof syncProgress === "function") syncProgress();
+  return s.at;
+}
+
+/* ----- Flow state for the tree: which mode the setup
+   walk is launching, which civilization waits to spawn,
+   and where the multiplayer gates were headed. ----- */
+const menuFlow = { mode: null, pendingCiv: null, afterProfile: null, afterCiv: null };
+let menuSettingsReturn = null;
+let menuProfileFromMenu = false;
+
+/* ----- Banner colors, one list for the profile and the
+   Civ Creator: names with the hue the banner flies. ----- */
+const MENU_BANNER_COLORS = [["Gold", 42], ["Crimson", 4], ["Ember", 24], ["Verdant", 128],
+  ["Teal", 176], ["Azure", 208], ["Violet", 266], ["Rose", 328]];
+function menuBannerColor(value) {
+  for (const c of MENU_BANNER_COLORS) if (String(c[1]) === String(value)) return { name: c[0], hue: c[1] };
+  return { name: MENU_BANNER_COLORS[0][0], hue: MENU_BANNER_COLORS[0][1] };
+}
+function menuFillSelect(sel, pairs) {
+  if (!sel) return;
+  sel.innerHTML = pairs.map(p => "<option value='" + p[0] + "'>" + p[1] + "</option>").join("");
+}
+
+/* ----- Continue: the most recent save on this device.
+   Candidates are the standing Freeplay world (dated by
+   its device stamp) and every Story save (dated by its
+   own stamp). The newest wins; each road into the world
+   is the shipped road, tier gate first. ----- */
+function menuContinueTarget() {
+  const cands = [];
+  let begun = false, fpAt = 0;
+  try { begun = (typeof isFreshUniverse === "function") && !isFreshUniverse(); } catch (e) { begun = false; }
+  if (begun) {
+    try { const st = ensureTier(); if (st && st.freeplayStamp) fpAt = st.freeplayStamp.at || 0; } catch (e) { fpAt = 0; }
+    cands.push({ kind: "freeplay", at: fpAt });
+  }
+  for (const sv of storySaves) cands.push({ kind: "story", at: sv.at || 0, sv });
+  if (!cands.length) return null;
+  cands.sort((a, b) => b.at - a.at);
+  return cands[0];
+}
+function menuContinue() {
+  const t = menuContinueTarget();
+  if (!t) return false;
+  if (t.kind === "freeplay") return menuEnterStandingWorld(el("navContinueBtn"));
+  if (typeof tierGateStoryLoad === "function") { tierGateStoryLoad(t.sv, undefined, el("navContinueBtn")); return true; }
+  startStory(t.sv.story);
+  return true;
+}
+/* The standing world's door, the shipped Freeplay entry
+   word for word: the tier gate, the seed surface, the
+   menu closes, Story steps aside, and a universe that has
+   never begun begins in Quantum. A returning universe is
+   never bounced. */
+function menuEnterStandingWorld(elm) {
+  if (typeof tierGateFreeplay === "function" && !tierGateFreeplay(elm || null)) return false;
+  if (typeof consolApplySeedFromSurface === "function") consolApplySeedFromSurface();
+  hideMenu();
+  if (storyMode) exitStory(false);
+  if (typeof isFreshUniverse === "function" && isFreshUniverse()) { beginNewGame("freeplay"); showToast("Freeplay. Every view is open."); return true; }
+  showToast("Freeplay. Every view is open.");
+  return true;
+}
+
+/* ----- The new game setup walk: mode, autosave, the
+   graphics and performance sheet, then the launch, and
+   only the launch enters a game. ----- */
+function menuBeginSetup(mode) {
+  menuFlow.mode = mode === "story" ? "story" : "freeplay";
+  const sel = el("navAutosaveSel");
+  if (sel) sel.value = autosaveInterval() > 0 ? String(autosaveInterval()) : "off";
+  showMenuPage("setupsave");
+}
+function menuLaunchNewGame() {
+  const mode = menuFlow.mode || "freeplay";
+  if (typeof consolApplySeedFromSurface === "function") consolApplySeedFromSurface();
+  if (mode === "story") { startStory(); return true; }
+  return menuEnterStandingWorld(null);
+}
+function renderMenuGfxSummary() {
+  const box = el("navGfxSummary");
+  if (!box) return;
+  const rows = [];
+  try { rows.push("Performance tier: " + tierLabel(perfTier()) + ", set to " + perfTierSetting() + " on this device."); } catch (e) { /* no tier machinery */ }
+  try { const vs = document.getElementById("gsVoxelSel"); if (vs) rows.push("Regional renderer: " + (vs.value === "voxel" ? "Voxel" : "Canvas 2D") + ", the announced fallback standing by."); } catch (e) { /* no select */ }
+  try { rows.push("Motion: " + (voxelReducedMotion() ? "Reduced, still frames where the game offers them." : "Full.")); } catch (e) { /* no reader */ }
+  rows.push("Screen response, trails, and the Lens stand in the same sheet, one tap below.");
+  box.innerHTML = rows.map(r => "<p style='margin:4px 0'>" + r + "</p>").join("");
+  const launch = el("navLaunchBtn");
+  if (launch) launch.textContent = menuFlow.mode === "story" ? "Launch Story Mode" : "Launch Freeplay";
+}
+
+/* ----- Minigames from the tree: picking one launches
+   only that game, through its shipped door. ----- */
+function menuBenchGenome() {
+  try { if (typeof creatureBench !== "undefined" && creatureBench && creatureBench.gen) return creatureBench.gen; } catch (e) { /* no bench */ }
+  try {
+    const a = authorDawnSpecies("menu-trials", 1, { water: 0.5, arid: 0.5, heat: 0.5, ice: 0.2, sol: 0.55 });
+    return a && a.gen ? a.gen : null;
+  } catch (e) { return null; }
+}
+function menuPlayMinigame(id) {
+  if (id === "cell-arena") {
+    const r = openPlayCellArena(null);
+    if (r && r.ok === false) { showToast(r.reason); return false; }
+    hideMenu();
+    return true;
+  }
+  if (id === "test-tank") {
+    const g = menuBenchGenome();
+    if (!g) { showToast("The Trials take a genome, and none stands ready."); return false; }
+    const r = openPlayTestTank(g);
+    if (r && r.ok === false) { showToast(r.reason); return false; }
+    hideMenu();
+    return true;
+  }
+  if (id === "cosmic-clash") {
+    const r = openPlayCosmicClash();
+    if (r && r.ok === false) { showToast(r.reason); return false; }
+    hideMenu();
+    return true;
+  }
+  return false;
+}
+function renderMenuMinigames() {
+  const box = el("navMinigameList");
+  if (!box) return;
+  let hasCiv = false;
+  try { hasCiv = !!openActiveCiv(); } catch (e) { hasCiv = false; }
+  box.innerHTML = OPEN_MINIGAMES.map(m => {
+    let note = "";
+    if (m.id === "cosmic-clash" && !hasCiv)
+      note = "<div class='sm' style='color:var(--muted)'>Cosmic Clash takes a banner: create a civilization in the Open Universe first, from Start, Multiplayer, OpenUniverse.</div>";
+    if (m.id === "test-tank")
+      note = "<div class='sm' style='color:var(--muted)'>The Trials ride the creature on your bench, or a dawn-authored design while the bench stands empty.</div>";
+    return "<div class='gm-card'><h3>" + m.name + "</h3><p>" + m.blurb + "</p>" + note +
+      "<button class='menu-btn' type='button' data-minigame='" + m.id + "'>Play " + m.name + "</button></div>";
+  }).join("");
+}
+
+/* ----- The multiplayer gates: a profile first, then a
+   first civilization, then the door the player asked
+   for. Private Lobby forces the same setup, by the same
+   ruling. ----- */
+function mpAnyCiv() {
+  try {
+    const S = ensureOpen();
+    if (S.civs && S.civs.length) return true;
+    const meta = S.ou2meta;
+    if (meta && meta.contexts) {
+      for (const k of Object.keys(meta.contexts)) {
+        const c = meta.contexts[k];
+        if (c && c.civs && c.civs.length) return true;
+      }
+    }
+  } catch (e) { /* no Open record yet */ }
+  return false;
+}
+function menuMultiplayerDoor(target) {
+  if (!mpProfile()) { menuFlow.afterProfile = target; showMenuPage("mpprofile"); return; }
+  menuMultiplayerGate(target);
+}
+function menuMultiplayerGate(target) {
+  if (!mpAnyCiv() && !menuFlow.pendingCiv) { menuFlow.afterCiv = target; showMenuPage("mpciv"); return; }
+  if (target === "lobby") {
+    if (!menuEnsureLobbyCiv()) { menuFlow.afterCiv = target; showMenuPage("mpciv"); return; }
+    showMenuPage("lobby");
+    return;
+  }
+  showMenuPage("mpuniverse");
+}
+function menuSaveProfile() {
+  const inp = el("navMpNameInput");
+  const name = inp ? String(inp.value || "").trim().slice(0, 40) : "";
+  if (!name) { showToast("Your multiplayer profile needs a display name."); return false; }
+  const sel = el("navMpColorSel");
+  const color = menuBannerColor(sel ? sel.value : 42);
+  const M = ensureMp();
+  M.profile = { name, colorName: color.name, colorHue: color.hue, at: Date.now() };
+  persistMp();
+  showToast("Multiplayer profile saved: " + name + ", flying " + color.name + ".");
+  const next = menuFlow.afterProfile;
+  menuFlow.afterProfile = null;
+  if (next) menuMultiplayerGate(next);
+  else showMenuPage("multi");
+  return true;
+}
+function menuCivRecorded() {
+  const next = menuFlow.afterCiv;
+  menuFlow.afterCiv = null;
+  if (next === "lobby") {
+    if (menuEnsureLobbyCiv()) { showMenuPage("lobby"); return; }
+    showMenuPage("mpciv");
+    return;
+  }
+  showMenuPage("mpuniverse");
+}
+function menuCreatorCreate() {
+  const inp = el("navCivNameInput");
+  const name = inp ? String(inp.value || "").trim().slice(0, 60) : "";
+  if (!name) { showToast("Your civilization needs a name before it can stand in the shared sky."); return false; }
+  const color = menuBannerColor(el("navCivColorSel") ? el("navCivColorSel").value : 42);
+  const temp = el("navCivTempSel");
+  const M = ensureMp();
+  M.seq = (M.seq || 0) + 1;
+  persistMp();
+  menuFlow.pendingCiv = { source: "creator", name, color: { name: color.name, hue: color.hue },
+    typePref: temp ? temp.value : "any", roll: M.seq };
+  showToast(name + " is written. Choose its first universe.");
+  menuCivRecorded();
+  return true;
+}
+function renderMenuImport() {
+  const box = el("navMpImportList");
+  if (!box) return;
+  let assets = [];
+  try { assets = openStoryCivAssets(); } catch (e) { assets = []; }
+  if (!assets.length) {
+    box.innerHTML = "<p style='color:var(--muted)'>No Story civilizations stand in the Asset Bank yet. Save one from a Story world, or create your first in the Civ Creator.</p>" +
+      "<button class='menu-btn' type='button' data-goto-creator='1'>Open the Civ Creator</button>";
+    return;
+  }
+  box.innerHTML = assets.map(a => "<div class='save-row'><div><b>" + escHTML(a.name || "Unnamed") + "</b>" +
+    "<div class='sm'>Saved from Story: " + escHTML((a.origin && a.origin.saveName) || "Story") + ".</div></div>" +
+    "<div class='save-actions'><button type='button' data-import-asset='" + a.id + "'>Carry in</button></div></div>").join("");
+}
+function menuImportPick(assetId) {
+  menuFlow.pendingCiv = { source: "import", assetId };
+  showToast("The copy is ready. Choose its first universe.");
+  menuCivRecorded();
+  return true;
+}
+
+/* ----- The spawn rule. Candidates are the worlds of the
+   chosen universe that exist (the derived geography and
+   the worlds its seeding has formed, less the destroyed)
+   and stand uninhabited: no occupancy entry, and no
+   roster civilization's homeworld. Around a candidate
+   counts every world the player's roster holds in the
+   candidate's galaxy once, and every world it holds in
+   the candidate's own system once more, so the same
+   system weighs double. The least count wins; ties break
+   by the seeded stream keyed to the universe, the roster
+   size, and the civilization, so the pick is the
+   universe's own, never a hand's. Until the hosted server
+   layer lands, the roster counted is the player's own:
+   there are no other players on this device yet. ----- */
+function menuSpawnWorlds() {
+  const S = ensureOpen();
+  const out = [];
+  const geo = buildOpenUniverse();
+  for (const g of geo.galaxies) {
+    for (const sys of g.systems) {
+      for (const p of sys.planets) {
+        if (!open2WorldExists(p.id)) continue;
+        out.push({ id: p.id, name: p.name, systemId: sys.id, galaxyId: sys.galaxyId, planet: p });
+      }
+    }
+  }
+  const st = open2State();
+  for (const w of st.formed) {
+    if (!w || !w.id) continue;
+    out.push({ id: w.id, name: w.name, systemId: w.systemId, galaxyId: w.galaxyId, planet: w });
+  }
+  return out;
+}
+function menuWorldLoc(id) {
+  const f = openPlanetById(id);
+  if (f) return { systemId: f.system.id, galaxyId: f.system.galaxyId };
+  const w = open2WorldState(id);
+  if (w) return { systemId: w.systemId, galaxyId: w.galaxyId };
+  return { systemId: null, galaxyId: null };
+}
+function menuPickSpawnWorld(seedKey) {
+  const S = ensureOpen();
+  const held = [];
+  const seen = {};
+  const push = id => { if (id && !seen[id]) { seen[id] = 1; held.push(menuWorldLoc(id)); } };
+  for (const c of S.civs) push(c.homePlanetId);
+  for (const k of Object.keys(S.occupancy || {})) push(k);
+  const cands = menuSpawnWorlds().filter(w => !S.occupancy[w.id] && !S.civs.some(c => c.homePlanetId === w.id));
+  if (!cands.length) return null;
+  let best = Infinity;
+  const scored = [];
+  for (const w of cands) {
+    let score = 0;
+    for (const h of held) {
+      if (h.galaxyId && h.galaxyId === w.galaxyId) score += 1;
+      if (h.systemId && h.systemId === w.systemId) score += 1;
+    }
+    if (score < best) best = score;
+    scored.push({ w, score });
+  }
+  const tied = scored.filter(x => x.score === best);
+  const rng = drakeSeededRng(seedKey);
+  let pick = tied[0], pickKey = Infinity;
+  for (const x of tied) { const k = rng(); if (k < pickKey) { pickKey = k; pick = x; } }
+  return pick.w;
+}
+/* The spawn's founding, creator path: the shipped
+   founding's own shaping (openGenerateSpecies and
+   openDeriveSpirit, the same record, the same counters),
+   standing on the spawn world the rule picked instead of
+   a starter world. The no-creation rule is untouched:
+   the world was the universe's own; the player only
+   arrives on it. */
+function menuSpawnCreate(pend, world) {
+  const S = ensureOpen();
+  const name = String(pend.name || "").trim().slice(0, 60);
+  if (!name) return null;
+  const shaped = openGenerateSpecies(world.planet, pend.roll || 0, pend.typePref || "any");
+  const gen = shaped.authored.gen, legacy = shaped.authored.legacy;
+  const id = "ouciv" + (++S.seq);
+  const civLike = { id, seed: "open:" + id, homePlanetId: null,
+    beingType: gen.beingType,
+    genomeRef: { hue: isFinite(gen.hue) ? gen.hue : 40, size: legacy.stature || 1, diet: "plants" } };
+  const spirit = openDeriveSpirit(civLike);
+  const civ = { id, name, copiedFrom: null,
+    speciesName: (gen.genus || "") + " " + (gen.epithet || ""), beingType: gen.beingType,
+    genome: JSON.parse(JSON.stringify(gen)), genomeText: genCanonical(gen),
+    homePlanetId: world.id, systemId: world.systemId, galaxyId: world.galaxyId,
+    spirit, treasury: 0, createdSeason: S.season, rollsUsed: shaped.rollsUsed,
+    bannerColor: pend.color || null, spawnedByMenu: true };
+  S.civs.push(civ);
+  S.occupancy[civ.homePlanetId] = id;
+  if (!S.activeCivId) S.activeCivId = id;
+  life.openCivsCreated++;
+  if (S.civs.length === OPEN_RULES.maxCivs) life.openThirdSlot++;
+  persistOpen();
+  soundEvent("open:civ");
+  if (typeof syncProgress === "function") syncProgress();
+  renderOpenPanel();
+  return civ;
+}
+/* The spawn's founding, import path: the shipped copy's
+   own shaping (a deep clone of the Bank record, the
+   provenance riding on it), standing on the spawn world
+   instead of a starter world. */
+function menuSpawnCopy(assetId, world) {
+  const S = ensureOpen();
+  const asset = assetBank.find(a => a.id === assetId);
+  if (!asset || asset.kind !== "civ" || !asset.origin || asset.origin.mode !== "story") return null;
+  const snapshot = JSON.parse(JSON.stringify(asset));
+  const p = snapshot.payload || {};
+  const id = "ouciv" + (++S.seq);
+  const civLike = { id, seed: "open-copy:" + asset.id, homePlanetId: null, beingType: null, genomeRef: null };
+  const spirit = openDeriveSpirit(civLike);
+  const civ = { id, name: p.name || snapshot.name || "Unnamed",
+    copiedFrom: { assetId: asset.id, saveName: asset.origin.saveName || "Story", civName: p.name || snapshot.name || "" },
+    speciesName: p.name || snapshot.name || "Unnamed", beingType: null,
+    genome: null, genomeText: null,
+    storySnapshot: { stage: p.stage != null ? p.stage : null, stageName: p.stageName || "",
+      orderWord: p.orderWord || "", worlds: (p.worlds || []).map(w => w.name),
+      findings: (p.findings || []).length, techScore: p.techScore || 0 },
+    homePlanetId: world.id, systemId: world.systemId, galaxyId: world.galaxyId,
+    spirit, treasury: 0, createdSeason: S.season, rollsUsed: 0, spawnedByMenu: true };
+  S.civs.push(civ);
+  S.occupancy[civ.homePlanetId] = id;
+  if (!S.activeCivId) S.activeCivId = id;
+  life.openCivsCopied++;
+  if (S.civs.length === OPEN_RULES.maxCivs) life.openThirdSlot++;
+  persistOpen();
+  soundEvent("open:copy");
+  if (typeof syncProgress === "function") syncProgress();
+  renderOpenPanel();
+  return civ;
+}
+function menuMaterializeCiv(universeId) {
+  const pend = menuFlow.pendingCiv;
+  if (!pend) return { ok: false, reason: "No civilization is waiting to spawn." };
+  open2SetUniverse(universeId);
+  const S = ensureOpen();
+  if (S.civs.length >= OPEN_RULES.maxCivs)
+    return { ok: false, reason: "All " + OPEN_RULES.maxCivs + " seats of your roster in that universe stand filled." };
+  const world = menuPickSpawnWorld("menu-spawn:" + universeId + ":" + S.civs.length + ":" + (pend.name || pend.assetId || ""));
+  if (!world) return { ok: false, reason: "No uninhabited world stands in that universe." };
+  const civ = pend.source === "import" ? menuSpawnCopy(pend.assetId, world) : menuSpawnCreate(pend, world);
+  if (!civ) return { ok: false, reason: "The founding failed: the civilization could not be shaped." };
+  menuFlow.pendingCiv = null;
+  return { ok: true, civ, world };
+}
+function menuEnsureLobbyCiv() {
+  if (mpAnyCiv()) return true;
+  if (!menuFlow.pendingCiv) return false;
+  let uid = OPEN2_UNIVERSES[0].id;
+  try { const S = ensureOpen(); if (S.ou2meta && S.ou2meta.activeUniverseId) uid = S.ou2meta.activeUniverseId; } catch (e) { /* first universe */ }
+  return menuMaterializeCiv(uid).ok;
+}
+function menuUniverseGo() {
+  const sel = el("navUniverseSel");
+  const uid = sel && sel.value ? sel.value : OPEN2_UNIVERSES[0].id;
+  open2SetUniverse(uid);
+  const S = ensureOpen();
+  if (!S.civs.length) {
+    if (menuFlow.pendingCiv) {
+      const r = menuMaterializeCiv(uid);
+      if (!r.ok) { showToast(r.reason); return false; }
+      hideMenu();
+      enterOpenUniverse();
+      showToast(r.civ.name + " rises on " + r.world.name + ", in " + open2UniverseDef(uid).name + ".");
+      return true;
+    }
+    menuFlow.afterCiv = "open";
+    showMenuPage("mpciv");
+    return false;
+  }
+  hideMenu();
+  enterOpenUniverse();
+  return true;
+}
+function renderMenuUniverse() {
+  const sel = el("navUniverseSel");
+  if (!sel) return;
+  if (!sel.options || !sel.options.length)
+    sel.innerHTML = OPEN2_UNIVERSES.map(u => "<option value='" + u.id + "'>" + u.name + "</option>").join("");
+  try { const S = ensureOpen(); if (S.ou2meta && S.ou2meta.activeUniverseId) sel.value = S.ou2meta.activeUniverseId; } catch (e) { /* first universe */ }
+}
+
+/* ----- The Private Lobby: stored matches on this
+   device. A match record is { id, kind ("minigame" or
+   "universe"), name, game (the minigame id, for minigame
+   matches), security ("private", "invite", "friends",
+   or "freejoin"), code, link, creatorAllowed (private
+   universes only: the host's Intelligent Creator
+   permission), host, players, createdAt }. The invite
+   affordance is the code and its share link, riding the
+   shipped share page's address pattern. Joining is by
+   the Free Join list or by an Invite Only code; Private
+   and Friends Only matches stand locked, their security
+   named. ----- */
+const MENU_SECURITY_LABELS = { private: "Private", invite: "Invite Only", friends: "Friends Only", freejoin: "Free Join" };
+function menuMatchCode(seedKey) {
+  const rng = drakeSeededRng(seedKey);
+  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0; i < 8; i++) code += alphabet[Math.floor(rng() * alphabet.length) % alphabet.length];
+  return code;
+}
+function menuCreatePrivateMatch(kind) {
+  const M = ensureMp();
+  const isUni = kind === "universe";
+  const nameInp = el(isUni ? "navLobbyUniNameInput" : "navLobbyNameInput");
+  let name = nameInp ? String(nameInp.value || "").trim().slice(0, 60) : "";
+  if (!name) name = isUni ? "A Private Universe" : "A Private Match";
+  const secSel = el(isUni ? "navLobbyUniSecSel" : "navLobbySecSel");
+  const security = secSel && MENU_SECURITY_LABELS[secSel.value] ? secSel.value : "private";
+  const gameSel = el("navLobbyGameSel");
+  const creatorSel = el("navLobbyCreatorSel");
+  M.seq = (M.seq || 0) + 1;
+  const id = "mpm" + M.seq;
+  const code = menuMatchCode("mp-match:" + id + ":" + name);
+  const host = M.profile ? M.profile.name : "You";
+  const rec = { id, kind: isUni ? "universe" : "minigame", name,
+    game: isUni ? null : (gameSel ? gameSel.value : OPEN_MINIGAMES[0].id),
+    security, code, link: "https://game.haydenworks.us/share.html?m=" + code,
+    creatorAllowed: isUni ? !!(creatorSel && creatorSel.value === "allowed") : false,
+    host, players: [host], createdAt: Date.now() };
+  M.matches.push(rec);
+  persistMp();
+  renderLobby();
+  showToast("Match created: " + name + ". Its code is " + code + ".");
+  return rec;
+}
+function menuJoinMatch(id) {
+  const M = ensureMp();
+  const rec = M.matches.find(m => m.id === id);
+  if (!rec) return false;
+  const me = M.profile ? M.profile.name : "You";
+  if (!rec.players.includes(me)) rec.players.push(me);
+  persistMp();
+  renderLobby();
+  if (rec.kind === "universe") { menuEnterPrivateUniverse(rec); return true; }
+  showToast("Joined " + rec.name + ". Live friends arrive when the hosted server layer lands; the match stands ready here.");
+  return true;
+}
+function menuJoinByCode() {
+  const inp = el("navLobbyCodeInput");
+  const code = inp ? String(inp.value || "").trim().toUpperCase() : "";
+  if (!code) { showToast("Type the match code first."); return false; }
+  const rec = ensureMp().matches.find(m => String(m.code || "").toUpperCase() === code);
+  if (!rec) { showToast("No match on this device answers to that code."); return false; }
+  if (rec.security === "invite" || rec.security === "freejoin") return menuJoinMatch(rec.id);
+  showToast(rec.name + " stands " + MENU_SECURITY_LABELS[rec.security] + ": its code does not open it.");
+  return false;
+}
+function menuEnterPrivateUniverse(rec) {
+  const M = ensureMp();
+  M.activePrivateUniverse = rec.id;
+  persistMp();
+  hideMenu();
+  enterOpenUniverse();
+  showToast(rec.name + ": your private universe. " +
+    (rec.creatorAllowed ? "The Intelligent Creator works here, by the host's permission." : "The Intelligent Creator is closed here, by the host's word."));
+  return true;
+}
+function menuClearPrivateSession() {
+  const M = ensureMp();
+  if (M.activePrivateUniverse) { M.activePrivateUniverse = null; persistMp(); }
+}
+/* The gate the Open doors consult (v85): true inside a
+   private universe whose host permits the Creator, false
+   inside one whose host closed it, null everywhere else,
+   where the Open Universe's absolute refusal stands. */
+function menuPrivateCreatorOpen() {
+  const M = ensureMp();
+  if (!M.activePrivateUniverse) return null;
+  const rec = M.matches.find(m => m.id === M.activePrivateUniverse);
+  if (!rec || rec.kind !== "universe") return null;
+  return rec.creatorAllowed ? true : false;
+}
+function renderLobby() {
+  const list = el("navLobbyJoinList");
+  if (!list) return;
+  const M = ensureMp();
+  const me = M.profile ? M.profile.name : "You";
+  if (!M.matches.length) {
+    list.innerHTML = "<p style='color:var(--muted)'>No private matches stand on this device yet. Create one above, and it will stand here.</p>";
+    return;
+  }
+  list.innerHTML = M.matches.map(rec => {
+    const mine = rec.host === me;
+    const joined = rec.players.includes(me);
+    const kindLine = rec.kind === "universe"
+      ? "Private Universe" + (rec.creatorAllowed ? ", Intelligent Creator allowed by the host" : ", Intelligent Creator closed")
+      : "Minigame: " + ((OPEN_MINIGAMES.find(g => g.id === rec.game) || {}).name || rec.game);
+    let action = "";
+    if (rec.kind === "universe" && (mine || joined))
+      action = "<button type='button' data-enter-universe='" + rec.id + "'>Enter</button>";
+    else if (rec.security === "freejoin" && !joined)
+      action = "<button type='button' data-join-match='" + rec.id + "'>Join</button>";
+    else if (joined)
+      action = "<span class='sm'>You stand in this match.</span>";
+    else
+      action = "<span class='sm'>Locked: " + MENU_SECURITY_LABELS[rec.security] + (rec.security === "invite" ? ". Join with its code below." : ".") + "</span>";
+    const codeLine = mine ? "<div class='sm'>Code " + rec.code + " · " + rec.link + "</div>" : "";
+    return "<div class='save-row'><div><b>" + escHTML(rec.name) + "</b>" +
+      "<div class='sm'>" + kindLine + " · Security: " + MENU_SECURITY_LABELS[rec.security] +
+      " · Host: " + escHTML(rec.host) + " · " + rec.players.length + (rec.players.length === 1 ? " player" : " players") + "</div>" +
+      codeLine + "</div><div class='save-actions'>" + action + "</div></div>";
+  }).join("");
+}
+
+/* ----- The menu vista (Part 2). The welcome screen
+   keeps its shipped diorama; the menu screens carry this
+   vista behind the menu card: a voxel planet and its
+   moons, drifting voxel ships, two orbital structures
+   from the shipped struct models, and a three-layer
+   starfield, all in the game's palette and lit by the
+   same rig as the diorama. Built once, at the shipped
+   backdrop's capped 640 by 360, in about a dozen draw
+   calls; the tick's poses are functions of the scene
+   clock alone, so Reduced Motion and the Still setting
+   freeze a true still frame. ----- */
+function vistaCubeData(THREE, cells) {
+  const set = new Map();
+  for (const c of cells) set.set(c.x + "," + c.y + "," + c.z, c.hex);
+  const FACES = [
+    { d: [1, 0, 0], n: [1, 0, 0], c: [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]] },
+    { d: [-1, 0, 0], n: [-1, 0, 0], c: [[0, 0, 1], [0, 1, 1], [0, 1, 0], [0, 0, 0]] },
+    { d: [0, 1, 0], n: [0, 1, 0], c: [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]] },
+    { d: [0, -1, 0], n: [0, -1, 0], c: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]] },
+    { d: [0, 0, 1], n: [0, 0, 1], c: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]] },
+    { d: [0, 0, -1], n: [0, 0, -1], c: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]] }
+  ];
+  const positions = [], normals = [], colors = [], indices = [];
+  const col = new THREE.Color();
+  for (const c of cells) {
+    for (const f of FACES) {
+      if (set.has((c.x + f.d[0]) + "," + (c.y + f.d[1]) + "," + (c.z + f.d[2]))) continue;
+      col.set(c.hex);
+      const base = positions.length / 3;
+      for (const v of f.c) { positions.push(c.x + v[0], c.y + v[1], c.z + v[2]); normals.push(f.n[0], f.n[1], f.n[2]); colors.push(col.r, col.g, col.b); }
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+  return { positions: new Float32Array(positions), normals: new Float32Array(normals),
+    colors: new Float32Array(colors), indices: new Uint32Array(indices) };
+}
+function backdropMakeVistaScene(cv, THREE) {
+  let gl2 = null;
+  try { const probe = document.createElement("canvas"); gl2 = probe.getContext("webgl2"); } catch (e) { gl2 = null; }
+  if (!gl2) return null;
+  try {
+    const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: false, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(1);
+    renderer.setSize(640, 360, false);
+    const scene = new THREE.Scene();
+    let skyHex = "#0d1526";
+    try { const spec = backgroundSpec("solar"); if (spec && spec.stops && spec.stops.length) skyHex = spec.stops[spec.stops.length - 1]; } catch (e) { /* deep sky stands */ }
+    scene.background = new THREE.Color(skyHex);
+    scene.add(new THREE.HemisphereLight(0xd8ecff, 0x4a3a26, 1.45));
+    const sun = new THREE.DirectionalLight(0xfff1d6, 1.65);
+    sun.position.set(60, 120, 45);
+    scene.add(sun);
+    const fill = new THREE.DirectionalLight(0xbfd9ff, 0.65);
+    fill.position.set(-40, 20, 80);
+    scene.add(fill);
+    const build = (cells) => {
+      const data = vistaCubeData(THREE, cells);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
+      g.setAttribute("normal", new THREE.BufferAttribute(data.normals, 3));
+      g.setAttribute("color", new THREE.BufferAttribute(data.colors, 3));
+      g.setIndex(new THREE.BufferAttribute(data.indices, 1));
+      return new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    };
+    const C = { x: 23, y: 7, z: 10 };
+    const rng = genAlea("menu-vista:v1");
+    /* The planet: a voxel sphere shell in the game's own
+       ground, sand, rock, and water colors, ice at its
+       poles, authored by the seeded stream. */
+    const R = 9, planetCells = [];
+    for (let x = -R; x <= R; x++) for (let y = -R; y <= R; y++) for (let z = -R; z <= R; z++) {
+      const d2 = x * x + y * y + z * z;
+      if (d2 > R * R || d2 <= (R - 1.3) * (R - 1.3)) continue;
+      const n = rng();
+      let hex;
+      if (Math.abs(y) > R * 0.85) hex = "#dfe9ee";
+      else if (n < 0.46) hex = "#2b6ea8";
+      else if (n < 0.55) hex = "#c2b280";
+      else if (n > 0.93) hex = "#6f6a63";
+      else hex = "#86b45e";
+      planetCells.push({ x, y, z, hex });
+    }
+    const planet = build(planetCells);
+    planet.rotation.x = 0.5;
+    planet.position.set(C.x, C.y, C.z);
+    scene.add(planet);
+    /* Its moons: two smaller shells on slow pivots. */
+    const moonCells = (r, seedWord) => {
+      const mr = genAlea(seedWord), out = [];
+      for (let x = -r; x <= r; x++) for (let y = -r; y <= r; y++) for (let z = -r; z <= r; z++) {
+        const d2 = x * x + y * y + z * z;
+        if (d2 > r * r || d2 <= (r - 1.1) * (r - 1.1)) continue;
+        out.push({ x, y, z, hex: mr() > 0.7 ? "#6f6a63" : "#9db0c6" });
+      }
+      return out;
+    };
+    const moonPivot1 = new THREE.Group(); moonPivot1.position.set(C.x, C.y, C.z);
+    const moon1 = build(moonCells(2, "menu-vista:moon1")); moon1.position.set(14.5, 3, 0); moonPivot1.add(moon1); scene.add(moonPivot1);
+    const moonPivot2 = new THREE.Group(); moonPivot2.position.set(C.x, C.y, C.z);
+    const moon2 = build(moonCells(1, "menu-vista:moon2")); moon2.position.set(-16.5, -3.5, 2); moonPivot2.add(moon2); scene.add(moonPivot2);
+    /* Orbital structures from the shipped struct models. */
+    const station = build(voxelModelForStruct("station").voxels);
+    station.position.set(C.x - 13, C.y + 4.5, C.z - 5); station.scale.setScalar(0.55);
+    scene.add(station);
+    const yard = build(voxelModelForStruct("shipyard").voxels);
+    yard.position.set(C.x + 12.5, C.y - 5.5, C.z + 6); yard.scale.setScalar(0.45);
+    scene.add(yard);
+    /* Drifting ships: small voxel darts in the struct
+       palette, each on its own slow path. */
+    const shipCells = (hull, accent) => {
+      const steel = hull, gold = accent, pale = "#9db0c6";
+      return [
+        { x: 0, y: 0, z: 0, hex: steel }, { x: 1, y: 0, z: 0, hex: steel }, { x: 2, y: 0, z: 0, hex: steel },
+        { x: 3, y: 0, z: 0, hex: gold }, { x: -1, y: 0, z: 0, hex: steel }, { x: 0, y: 1, z: 0, hex: pale },
+        { x: 1, y: 0, z: 1, hex: steel }, { x: 1, y: 0, z: -1, hex: steel }, { x: -1, y: 0, z: 1, hex: gold },
+        { x: -1, y: 0, z: -1, hex: gold }
+      ];
+    };
+    const ships = [];
+    const shipDefs = [
+      { x: C.x - 6, y: C.y + 6, z: C.z + 7, s: 0.5, sp: 1.4, ph: 0.0, amp: 2.2 },
+      { x: C.x + 8, y: C.y - 4, z: C.z - 8, s: 0.38, sp: 1.1, ph: 2.2, amp: 1.8 },
+      { x: C.x + 2, y: C.y + 9, z: C.z - 4, s: 0.3, sp: 1.7, ph: 4.1, amp: 1.4 }
+    ];
+    for (const d of shipDefs) {
+      const m = build(shipCells("#2a3242", "#ffd76a"));
+      m.position.set(d.x, d.y, d.z);
+      m.scale.setScalar(d.s);
+      scene.add(m);
+      ships.push({ mesh: m, x: d.x, y: d.y, z: d.z, sp: d.sp, ph: d.ph, amp: d.amp });
+    }
+    /* The starfield: three depths of points, the feel
+       layer's own star colors. */
+    const starLayers = [[300, 240, 2.0, "#ffffff"], [200, 400, 2.8, "#bcd7ff"], [110, 650, 3.8, "#ffe9c4"]];
+    for (const [count, radius, size, hex] of starLayers) {
+      const pos = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        const u = rng() * 2 - 1, th = rng() * Math.PI * 2, s = Math.sqrt(1 - u * u);
+        pos[i * 3] = C.x + radius * s * Math.cos(th);
+        pos[i * 3 + 1] = C.y + radius * u * 0.6;
+        pos[i * 3 + 2] = C.z + radius * s * Math.sin(th);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: new THREE.Color(hex), size, sizeAttenuation: false, transparent: true, opacity: 0.9, depthWrite: false }));
+      scene.add(pts);
+    }
+    const camera = new THREE.PerspectiveCamera(42, 640 / 360, 0.1, 2000);
+    const rec = { renderer, scene, camera, field: { cols: 46, depth: 20, maxRows: 15 }, t: Math.random() * 40, canvas: cv, vista: true,
+      vistaTick: (t) => {
+        planet.rotation.y = t * 0.8;
+        moonPivot1.rotation.y = t * 2.6;
+        moonPivot2.rotation.y = -t * 1.9 + 2.1;
+        station.rotation.y = t * 0.5;
+        yard.rotation.y = -t * 0.35;
+        for (const s of ships) {
+          s.mesh.position.set(s.x + Math.sin(t * s.sp + s.ph) * s.amp, s.y + Math.cos(t * s.sp * 0.8 + s.ph) * 1.1, s.z);
+          s.mesh.rotation.y = Math.sin(t * s.sp + s.ph) * 0.45;
+        }
+      } };
+    backdropScenes[cv.id] = rec;
+    return rec;
+  } catch (e) { return null; }
+}
+/* The menu backdrop door: while the vista stands ready,
+   the 2D vignette stands down; while WebGL cannot start,
+   the vignette is the announced flat fallback and the
+   menu carries the note that says so. */
+function menuBackdropStart() {
+  const note = (typeof document !== "undefined") ? document.getElementById("navBackdropNote") : null;
+  if (typeof backdropScenes !== "undefined" && backdropScenes["menuVoxelBg"]) {
+    menuVignetteStop();
+    if (note) note.hidden = true;
+    return;
+  }
+  if (typeof backdropLoginState !== "undefined" && backdropLoginState === "failed" && note) note.hidden = false;
+  menuVignetteStart();
+}
+
+/* ----- Screen renders, run by the showMenuPage hook. ----- */
+function menuOnShow(name) {
+  if (name === "single") {
+    const btn = el("navContinueBtn"), note = el("navContinueNote");
+    const t = menuContinueTarget();
+    if (btn) btn.disabled = !t;
+    if (note) {
+      if (!t) note.textContent = "No saves yet on this device. Start a New Game, and your world will stand here.";
+      else if (t.kind === "freeplay") note.textContent = "Most recent save: your standing Freeplay world.";
+      else note.textContent = "Most recent save: " + (t.sv.checkpoint || "Story") + ", " + new Date(t.sv.at).toLocaleString() + ".";
+    }
+  }
+  if (name === "minigames") renderMenuMinigames();
+  if (name === "setupgfx") renderMenuGfxSummary();
+  if (name === "mpimport") renderMenuImport();
+  if (name === "mpuniverse") renderMenuUniverse();
+  if (name === "lobby") renderLobby();
+  if (name === "mpprofile") {
+    const p = mpProfile();
+    const inp = el("navMpNameInput");
+    if (inp && p && !inp.value) inp.value = p.name;
+    const sel = el("navMpColorSel");
+    if (sel && p) sel.value = String(p.colorHue);
+  }
+}
+
+/* ----- Bindings and boot for the tree. ----- */
+(function wireMenuTree() {
+  try {
+    const on = (id, ev, fn) => { const n = document.getElementById(id); if (n && n.addEventListener) n.addEventListener(ev, fn); };
+    on("navStartBtn", "click", () => showMenuPage("start"));
+    on("navSettingsBtn", "click", () => { menuSettingsReturn = "menu"; hideMenu(); openSettings(true); });
+    on("navSingleBtn", "click", () => showMenuPage("single"));
+    on("navMultiBtn", "click", () => showMenuPage("multi"));
+    on("navContinueBtn", "click", () => menuContinue());
+    on("navLoadBtn", "click", () => showMenuPage("saves"));
+    on("navNewBtn", "click", () => showMenuPage("how"));
+    on("navStoryChaptersBtn", "click", () => showMenuPage("story"));
+    on("navHowStory", "click", () => menuBeginSetup("story"));
+    on("navHowFreeplay", "click", () => menuBeginSetup("freeplay"));
+    on("navHowMinigames", "click", () => showMenuPage("minigames"));
+    on("navSetupSaveNext", "click", () => { const s = el("navAutosaveSel"); if (s) setAutosaveInterval(s.value); showMenuPage("setupgfx"); });
+    on("navAutosaveSel", "change", () => { const s = el("navAutosaveSel"); if (s) setAutosaveInterval(s.value); });
+    on("navGfxOpenBtn", "click", () => { menuSettingsReturn = "setupgfx"; hideMenu(); openSettings(true); });
+    on("navLaunchBtn", "click", () => menuLaunchNewGame());
+    on("navOpenBtn", "click", () => menuMultiplayerDoor("open"));
+    on("navLobbyBtn", "click", () => menuMultiplayerDoor("lobby"));
+    on("navMpProfileSave", "click", () => menuSaveProfile());
+    on("navMpImportBtn", "click", () => showMenuPage("mpimport"));
+    on("navMpCreatorBtn", "click", () => showMenuPage("mpcreator"));
+    on("navCivCreateBtn", "click", () => menuCreatorCreate());
+    on("navUniverseGo", "click", () => menuUniverseGo());
+    on("navLobbyCreateMatch", "click", () => menuCreatePrivateMatch("minigame"));
+    on("navLobbyCreateUni", "click", () => menuCreatePrivateMatch("universe"));
+    on("navLobbyCodeBtn", "click", () => menuJoinByCode());
+    const mgList = document.getElementById("navMinigameList");
+    if (mgList && mgList.addEventListener) mgList.addEventListener("click", e => {
+      const b = e.target && e.target.closest ? e.target.closest("[data-minigame]") : null;
+      if (b) menuPlayMinigame(b.getAttribute("data-minigame"));
+    });
+    const impList = document.getElementById("navMpImportList");
+    if (impList && impList.addEventListener) impList.addEventListener("click", e => {
+      const b = e.target && e.target.closest ? e.target.closest("[data-import-asset]") : null;
+      if (b) { menuImportPick(b.getAttribute("data-import-asset")); return; }
+      const g = e.target && e.target.closest ? e.target.closest("[data-goto-creator]") : null;
+      if (g) showMenuPage("mpcreator");
+    });
+    const joinList = document.getElementById("navLobbyJoinList");
+    if (joinList && joinList.addEventListener) joinList.addEventListener("click", e => {
+      const j = e.target && e.target.closest ? e.target.closest("[data-join-match]") : null;
+      if (j) { menuJoinMatch(j.getAttribute("data-join-match")); return; }
+      const en = e.target && e.target.closest ? e.target.closest("[data-enter-universe]") : null;
+      if (en) {
+        const rec = ensureMp().matches.find(m => m.id === en.getAttribute("data-enter-universe"));
+        if (rec) menuEnterPrivateUniverse(rec);
+      }
+    });
+    /* The settings sheet and the profile panel, opened
+       from the menu, return to the menu when they close. */
+    document.addEventListener("click", e => {
+      const t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest("#menuProfile")) menuProfileFromMenu = true;
+      if (t.closest("#profileBtn")) menuProfileFromMenu = false;
+      if (t.closest("#settingsClose") && menuSettingsReturn) {
+        const target = menuSettingsReturn;
+        menuSettingsReturn = null;
+        setTimeout(() => { showMenu(); if (target === "setupgfx") showMenuPage("setupgfx"); }, 0);
+      }
+      if (t.closest("[data-close='profilePanel']") && menuProfileFromMenu) {
+        menuProfileFromMenu = false;
+        setTimeout(() => { showMenu(); }, 0);
+      }
+    }, true);
+    /* Dropdowns filled once, from the shipped lists. */
+    menuFillSelect(document.getElementById("navMpColorSel"), MENU_BANNER_COLORS.map(c => [String(c[1]), c[0]]));
+    menuFillSelect(document.getElementById("navCivColorSel"), MENU_BANNER_COLORS.map(c => [String(c[1]), c[0]]));
+    menuFillSelect(document.getElementById("navCivTempSel"), OPEN_TYPE_OPTIONS.map(o => [o[0], o[1]]));
+    menuFillSelect(document.getElementById("navLobbyGameSel"), OPEN_MINIGAMES.map(m => [m.id, m.name]));
+    const uniSel = document.getElementById("navUniverseSel");
+    if (uniSel) {
+      const words = ["One", "Two", "Three", "Four", "Five", "Six", "Seven"];
+      uniSel.innerHTML = OPEN2_UNIVERSES.map((u, i) => "<option value='" + u.id + "'>Universe " + words[i] + ": " + u.name + "</option>").join("");
+    }
+    /* The autosave door: a five second heartbeat that
+       lands a checkpoint when the chosen interval has
+       passed and a game stands entered on this device. */
+    const ivA = setInterval(() => {
+      try {
+        const iv = autosaveInterval();
+        if (iv <= 0) return;
+        const gv = document.getElementById("gameView");
+        if (!gv || gv.style.display !== "flex") return;
+        if (Date.now() - ensureAutosave().at >= iv * 1000) menuAutosaveNow();
+      } catch (e) { /* the door stays shut rather than break the loop */ }
+    }, 5000);
+    if (ivA && ivA.unref) ivA.unref();
+    /* The backdrop reconciliation: once the vista is
+       ready it owns the menu screens; if WebGL failed,
+       the flat fallback and its note stand. */
+    const ivB = setInterval(() => {
+      try {
+        if (typeof menuIsOpen === "function" && menuIsOpen()) menuBackdropStart();
+        if (menuSettingsReturn) {
+          const ov = document.getElementById("settingsOverlay");
+          if (ov && !ov.classList.contains("open") && !menuIsOpen()) {
+            const target = menuSettingsReturn;
+            menuSettingsReturn = null;
+            showMenu();
+            if (target === "setupgfx") showMenuPage("setupgfx");
+          }
+        }
+        if (menuProfileFromMenu) {
+          const pp = document.getElementById("profilePanel");
+          if (pp && !pp.classList.contains("open") && !menuIsOpen()) { menuProfileFromMenu = false; showMenu(); }
+        }
+      } catch (e) { /* reconciliation is a courtesy, never a fault */ }
+    }, 800);
+    if (ivB && ivB.unref) ivB.unref();
+  } catch (e) { /* a partial DOM leaves the tree unwired, never broken */ }
+})();
+
+
+/* ================= The Bubble Widget System (v85, Part 4) =================
+   Hayden's ruling, 2026-12-08: the in-game floating
+   widgets present as bubbles. The three right-side
+   widgets (World, Lens, Hand) stand closed as emblem
+   bubbles with no text labels. Triggering one shrinks
+   its two siblings in place and sprouts a chain of
+   branch bubbles off the parent; each branch names one
+   of the widget's shipped sections, so nothing reachable
+   in 1.83 is unreachable here. A branch opens its
+   tertiary in a shape fitted to its kind: a slider
+   branch in a vertically expanded elliptical bubble, a
+   data or options branch in a soft bubble rectangle.
+   Closing steps back one level at a time: tertiary to
+   branches to emblem. The widget law's substance stands
+   untouched (one engaged family at a time through the
+   shipped doors; the info box exception stands); this
+   system is presentation only, and every control inside
+   keeps its shipped semantics. */
+const BUBBLE_BRANCHES = {
+  lens: [
+    { id: "density", name: "Density", kind: "slider" },
+    { id: "overlay", name: "Overlay", kind: "data" },
+    { id: "options", name: "Options", kind: "data" }
+  ],
+  world: [
+    { id: "scale", name: "Scale", kind: "slider" },
+    { id: "view", name: "View", kind: "data" },
+    { id: "forces", name: "Forces", kind: "data" },
+    { id: "settings", name: "Settings", kind: "data" }
+  ],
+  hand: [
+    { id: "tools", name: "Tools", kind: "data" },
+    { id: "isolate", name: "Isolate", kind: "data" },
+    { id: "commands", name: "Commands", kind: "data" },
+    { id: "clear", name: "Clear", kind: "data" }
+  ]
+};
+const BUBBLE_CLUSTERS = { lens: "clusterLens", world: "clusterWorld", hand: "clusterHand" };
+const BUBBLE_CHIPS = { lens: "parentLens", world: "parentWorld", hand: "parentHand" };
+const BUBBLE_PARENTS = ["world", "lens", "hand"];
+const bubbleState = { world: null, lens: null, hand: null };
+function bubbleBranchDef(parent, branch) {
+  const list = BUBBLE_BRANCHES[parent] || [];
+  for (const b of list) if (b.id === branch) return b;
+  return null;
+}
+function bubbleStateOf(parent) { return bubbleState[parent] || null; }
+function bubbleSections(parent) {
+  const cl = typeof document !== "undefined" ? document.getElementById(BUBBLE_CLUSTERS[parent]) : null;
+  if (!cl || !cl.querySelectorAll) return [];
+  return Array.prototype.slice.call(cl.querySelectorAll("[data-branch]"));
+}
+/* Apply the level state: at branches level every shipped
+   section folds away and only the branch bar shows; at
+   tertiary level only the active branch's sections stand,
+   in the branch's shape. Filtering rides a class, never
+   an inline style, so the view logic's own show and hide
+   decisions inside a branch are never overridden. */
+function bubbleApply(parent) {
+  if (typeof document === "undefined") return;
+  const cl = document.getElementById(BUBBLE_CLUSTERS[parent]);
+  if (!cl) return;
+  const branch = bubbleState[parent];
+  const def = branch ? bubbleBranchDef(parent, branch) : null;
+  if (cl.classList) {
+    if (def && def.kind === "slider") cl.classList.add("bubble-ellipse"); else cl.classList.remove("bubble-ellipse");
+    if (def && def.kind !== "slider") cl.classList.add("bubble-rect"); else cl.classList.remove("bubble-rect");
+  }
+  if (branch && cl.setAttribute) cl.setAttribute("data-bubble-branch", branch);
+  else if (!branch && cl.removeAttribute) cl.removeAttribute("data-bubble-branch");
+  for (const s of bubbleSections(parent)) {
+    if (!s.classList) continue;
+    if (!branch || s.getAttribute("data-branch") !== branch) s.classList.add("bubble-filtered");
+    else s.classList.remove("bubble-filtered");
+  }
+  if (cl.querySelectorAll) {
+    for (const b of cl.querySelectorAll(".bubble-branch")) {
+      if (!b.classList) continue;
+      if (b.getAttribute("data-bubble-branch") === branch) b.classList.add("active");
+      else b.classList.remove("active");
+    }
+  }
+  if (parent === "lens" && branch === "density" && typeof engageMorph === "function") {
+    try { engageMorph("densityGrp"); } catch (e) { /* the morph is a courtesy */ }
+  }
+  bubbleSyncChips();
+}
+/* Triggering the active branch again steps back to the
+   branches; triggering another branch moves sideways
+   into it. */
+function bubbleSetBranch(parent, branch) {
+  if (!bubbleBranchDef(parent, branch)) return bubbleState[parent];
+  bubbleState[parent] = bubbleState[parent] === branch ? null : branch;
+  bubbleApply(parent);
+  return bubbleState[parent];
+}
+/* The shrink law, measured on the chips themselves: a
+   triggered widget shrinks its two siblings (level 1);
+   an open tertiary shrinks all three emblems further
+   (level 2). The engaged chip keeps its shipped pressed
+   state underneath the shrink. */
+function bubbleSyncChips() {
+  if (typeof document === "undefined" || typeof guiOpen === "undefined") return;
+  const open = BUBBLE_PARENTS.filter(p => guiOpen[p]);
+  const tertiary = BUBBLE_PARENTS.some(p => guiOpen[p] && bubbleState[p]);
+  for (const p of BUBBLE_PARENTS) {
+    const chip = document.getElementById(BUBBLE_CHIPS[p]);
+    if (!chip || !chip.classList) continue;
+    chip.classList.remove("bubble-shrunk", "bubble-shrunk2");
+    if (tertiary) chip.classList.add("bubble-shrunk2");
+    else if (open.length && !guiOpen[p]) chip.classList.add("bubble-shrunk");
+  }
+}
+/* Build the branch bars and wire the step-back. The bars
+   are born once, inside each right-side cluster, under
+   its head. A chip press while a tertiary stands open
+   steps back to the branches instead of folding the
+   widget, per the closing law; the shipped toggle still
+   owns every other press. A slow reconciler keeps the
+   levels honest however a cluster was opened or folded:
+   a folded widget forgets its branch, so it always
+   reopens at the branches. */
+(function wireBubbles() {
+  try {
+    if (typeof document === "undefined" || !document.createElement) return;
+    for (const parent of BUBBLE_PARENTS) {
+      const cl = document.getElementById(BUBBLE_CLUSTERS[parent]);
+      if (!cl || !cl.querySelector) continue;
+      if (!cl.querySelector(".bubble-bar")) {
+        const bar = document.createElement("div");
+        bar.className = "bubble-bar";
+        bar.setAttribute("data-bubble-bar", parent);
+        for (const b of BUBBLE_BRANCHES[parent]) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "bubble-branch";
+          btn.setAttribute("data-bubble-branch", b.id);
+          btn.textContent = b.name;
+          bar.appendChild(btn);
+        }
+        const head = cl.querySelector(".cluster-head");
+        if (head && head.nextSibling) cl.insertBefore(bar, head.nextSibling);
+        else if (head) cl.appendChild(bar);
+        else cl.insertBefore(bar, cl.firstChild);
+        bar.addEventListener("click", e => {
+          const t = e.target;
+          const bb = t && t.closest ? t.closest("[data-bubble-branch]") : null;
+          if (bb) bubbleSetBranch(parent, bb.getAttribute("data-bubble-branch"));
+        });
+      }
+      bubbleApply(parent);
+    }
+    document.addEventListener("click", e => {
+      const t = e.target;
+      if (!t || !t.closest) return;
+      for (const p of BUBBLE_PARENTS) {
+        if (t.closest("#" + BUBBLE_CHIPS[p])) {
+          if (typeof guiOpen !== "undefined" && guiOpen[p] && bubbleState[p]) {
+            e.stopPropagation();
+            e.preventDefault();
+            bubbleSetBranch(p, bubbleState[p]);
+          }
+          return;
+        }
+      }
+    }, true);
+    const iv = setInterval(() => {
+      try {
+        if (typeof guiOpen === "undefined") return;
+        for (const p of BUBBLE_PARENTS) {
+          if (!guiOpen[p] && bubbleState[p]) { bubbleState[p] = null; bubbleApply(p); }
+        }
+        bubbleSyncChips();
+      } catch (e) { /* reconciliation is a courtesy, never a fault */ }
+    }, 400);
+    if (iv && iv.unref) iv.unref();
+  } catch (e) { /* a partial DOM leaves the bubbles unwired, never broken */ }
+})();
+
+if (typeof visRegister === "function") {
+  visRegister("gui:bubble-widgets", "The Bubble Widget System: the right-side widgets stand closed as emblem bubbles, sprout branch bubbles when triggered while their siblings shrink, and open slider branches as elliptical bubbles and data branches as soft bubble rectangles, every surface contained inside the viewport.", ["ui"]);
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    ensureMp, persistMp, mpProfile, ensureAutosave, autosaveInterval, setAutosaveInterval, menuAutosaveNow,
+    menuContinueTarget, menuContinue, menuEnterStandingWorld, menuBeginSetup, menuLaunchNewGame,
+    menuBenchGenome, menuPlayMinigame, mpAnyCiv, menuMultiplayerDoor, menuMultiplayerGate, menuSaveProfile,
+    menuCreatorCreate, menuImportPick, menuSpawnWorlds, menuWorldLoc, menuPickSpawnWorld,
+    menuSpawnCreate, menuSpawnCopy, menuMaterializeCiv, menuEnsureLobbyCiv, menuUniverseGo,
+    menuMatchCode, menuCreatePrivateMatch, menuJoinMatch, menuJoinByCode, menuEnterPrivateUniverse,
+    menuClearPrivateSession, menuPrivateCreatorOpen, backdropMakeVistaScene, vistaCubeData, menuBackdropStart,
+    MENU_BANNER_COLORS, MENU_SECURITY_LABELS,
+    BUBBLE_BRANCHES, BUBBLE_CLUSTERS, BUBBLE_CHIPS, bubbleStateOf, bubbleSetBranch, bubbleApply, bubbleSyncChips, bubbleSections
   });
 }
 

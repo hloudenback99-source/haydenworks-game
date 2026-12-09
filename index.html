@@ -752,6 +752,54 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   #toastStack{bottom:72px}
   #settingsOverlay{width:94%}
 }
+
+/* ===== The Bubble Widget System (v85, Hayden 2026-12-08) =====
+   The standing presentation standard for the in-game
+   floating widgets. Closed, the three right-side widgets
+   are emblem bubbles: no text labels, the emblem enlarged.
+   Triggered, the siblings shrink in place and the chosen
+   widget sprouts branch bubbles. A branch opens its
+   tertiary in a shape fitted to its kind: an ellipse for
+   a slider, a soft bubble rectangle for data and options.
+   No open surface ever exceeds the viewport. */
+/* Emblem-only closed state. */
+#parentWorld .chip-main,#parentWorld .chip-sub,
+#parentLens .chip-main,
+#parentHand .chip-main,#parentHand .chip-sub{display:none!important}
+#parentWorld,#parentLens,#parentHand{width:54px;height:54px;min-width:54px;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center}
+#parentWorld .chip-sym,#parentLens .chip-sym,#parentHand .chip-sym{width:27px;height:27px;flex:none}
+/* Sibling shrink: one widget triggered, the other two
+   emblems shrink in place; a tertiary open, all three
+   shrink further. Still visible, still triggerable. */
+#parentWorld.bubble-shrunk,#parentLens.bubble-shrunk,#parentHand.bubble-shrunk{transform:scale(.72)}
+#parentWorld.bubble-shrunk2,#parentLens.bubble-shrunk2,#parentHand.bubble-shrunk2{transform:scale(.56)}
+#parentWorld.active.bubble-shrunk,#parentLens.active.bubble-shrunk,#parentHand.active.bubble-shrunk{transform:scale(.66)}
+#parentWorld.active.bubble-shrunk2,#parentLens.active.bubble-shrunk2,#parentHand.active.bubble-shrunk2{transform:scale(.52)}
+/* Containment: no open widget surface exceeds the
+   viewport or pushes the layout. */
+#clusterWorld,#clusterLens,#clusterHand{max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain}
+/* The branch bar: bubble chains off the parent emblem. */
+.bubble-bar{display:none;flex-wrap:wrap;gap:8px;flex:none}
+.cluster.open .bubble-bar{display:flex}
+.bubble-branch{border-radius:999px;padding:9px 15px;border:1px solid var(--line);background:rgba(127,200,255,.07);color:var(--ink);font-weight:600;font-size:13px;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+.bubble-branch:hover{border-color:var(--cyan)}
+.bubble-branch.active{border-color:var(--gold);color:var(--gold)}
+.bubble-filtered{display:none!important}
+/* Tertiary shapes. */
+.cluster.bubble-ellipse{width:216px;border-radius:50%/44%;padding:34px 30px;align-items:center}
+.cluster.bubble-ellipse .strip-group{align-items:center}
+.cluster.bubble-rect{border-radius:30px;padding:16px 18px}
+#clusterLens.bubble-ellipse #density{writing-mode:vertical-lr;direction:rtl;width:28px;height:168px}
+#clusterWorld.bubble-ellipse{width:232px}
+@media (max-width:720px){
+  #clusterWorld,#clusterLens,#clusterHand{max-height:calc(100dvh - 120px)}
+  #clusterLens.bubble-ellipse #density{writing-mode:horizontal-tb;direction:ltr;width:auto;height:auto}
+  .cluster.bubble-ellipse{width:auto}
+}
+/* ChattR in the same language: a pill while it stands
+   collapsed to its title bar, a soft bubble when open. */
+#chatterWidget{border-radius:22px}
+#chatterWidget:has(#chatterBody[hidden]){border-radius:999px;padding:8px 18px}
 </style>
 </head>
 <body>
@@ -1236,11 +1284,11 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       </div>
     </div>
     <div class="dock dock-world">
-      <button class="parent-chip has-sym" id="parentWorld" type="button" data-gui="chip"><svg class="chip-sym" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7"><circle cx="12" cy="12" r="5.5"/><ellipse cx="12" cy="12" rx="10" ry="3.4" transform="rotate(-18 12 12)"/></svg><span class="chip-main">World</span><span class="chip-sub" id="chipWorldSub"></span></button>
+      <button class="parent-chip has-sym" id="parentWorld" type="button" data-gui="chip" aria-label="World"><svg class="chip-sym" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7"><circle cx="12" cy="12" r="5.5"/><ellipse cx="12" cy="12" rx="10" ry="3.4" transform="rotate(-18 12 12)"/></svg><span class="chip-main">World</span><span class="chip-sub" id="chipWorldSub"></span></button>
       <div class="cluster" id="clusterWorld" data-gui="cluster">
         <div class="cluster-head" title="World" aria-label="World"><svg class="cluster-glyph" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7"><circle cx="12" cy="12" r="5.5"/><ellipse cx="12" cy="12" rx="10" ry="3.4" transform="rotate(-18 12 12)"/></svg><span class="cluster-title visually-hidden">World</span><button class="pin-btn" id="pinWorld" type="button">Pin</button></div>
 <div class="strip-group" id="stripWorld"><span class="strip-cap">WORLD</span>
-    <div class="grp" id="grpView" style="display:none" aria-hidden="true"><label for="viewSel">View</label>
+    <div class="grp" id="grpView" data-branch="view" style="display:none" aria-hidden="true"><label for="viewSel">View</label>
       <select id="viewSel" tabindex="-1">
         <option value="particle">Atomic</option>
         <option value="molecular">Molecular</option>
@@ -1249,40 +1297,40 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <option value="solar">Solar</option>
         <option value="galaxy">Galaxy</option>
       </select></div>
-    <div id="zoomBar">
+    <div id="zoomBar" data-branch="scale">
       <span class="zoom-cap">SCALE</span>
       <div class="ladder-mid"><input type="range" id="zoomSlider" min="0" max="800" step="1" value="161" orient="vertical" aria-label="Scale: view ladder and camera zoom in one control"><div class="zoom-labels" id="zoomLabels"><span class="scale-detent" data-scale-view="quantum" role="button" tabindex="0">Quantum</span><span class="scale-detent" data-scale-view="particle" role="button" tabindex="0">Atomic</span><span class="scale-detent" data-scale-view="molecular" role="button" tabindex="0">Molecular</span><span class="scale-detent" data-scale-view="cellular" role="button" tabindex="0">Cellular</span><span class="scale-detent" data-scale-view="macro" role="button" tabindex="0">Regional</span><span class="scale-detent" data-scale-view="planetary" role="button" tabindex="0">Planetary</span><span class="scale-detent" data-scale-view="solar" role="button" tabindex="0">Solar</span><span class="scale-detent" data-scale-view="galaxy" role="button" tabindex="0">Galaxy</span></div></div>
       <div id="scaleReadout" aria-live="polite">Atomic · 100%</div>
     </div>
-<div class="grp" id="grpPlanet" style="display:none"><label for="macroPlanetSel">Planet</label><select id="macroPlanetSel"></select></div>
-<div class="grp" id="grpRegion" style="display:none"><label for="macroRegionSel">Region</label><select id="macroRegionSel"></select></div>
-<div class="grp" id="worldNavRow" style="display:none"><button id="worldBackBtn" type="button">Back</button> <button id="galaxyBtn" type="button">Galaxy</button></div>
-    <div class="grp" id="grpGravity"><label>Gravity <span id="gVal"></span></label><input type="range" id="gravity" min="0" max="2" step="0.05" value="0.6"></div>
-    <div class="grp" id="electroGrp"><label>Electromagnetism <span id="eVal"></span></label><input type="range" id="electro" min="0" max="2" step="0.05" value="1"></div>
-    <div class="grp" id="grpTemp"><label>Temperature <span id="tVal"></span></label><input type="range" id="temp" min="0" max="100" step="1" value="25"></div>
-    <div class="grp" id="grpSol"><label>Sol <span id="solVal"></span></label><input type="range" id="sol" min="0" max="100" step="1" value="50"><div id="solLock" hidden style="color:var(--muted);font-size:11px;max-width:130px">The star is beyond your reach</div></div>
-    <div class="grp" id="grpTimescale"><label>Time scale <span id="tsVal"></span></label><input type="range" id="timescale" min="0.05" max="2" step="0.05" value="1"></div>
-    <div class="grp" id="grpWorldMore"><label>World</label><button id="worldMoreBtn" type="button">World settings</button></div>
+<div class="grp" id="grpPlanet" data-branch="view" style="display:none"><label for="macroPlanetSel">Planet</label><select id="macroPlanetSel"></select></div>
+<div class="grp" id="grpRegion" data-branch="view" style="display:none"><label for="macroRegionSel">Region</label><select id="macroRegionSel"></select></div>
+<div class="grp" id="worldNavRow" data-branch="view" style="display:none"><button id="worldBackBtn" type="button">Back</button> <button id="galaxyBtn" type="button">Galaxy</button></div>
+    <div class="grp" id="grpGravity" data-branch="forces"><label>Gravity <span id="gVal"></span></label><input type="range" id="gravity" min="0" max="2" step="0.05" value="0.6"></div>
+    <div class="grp" id="electroGrp" data-branch="forces"><label>Electromagnetism <span id="eVal"></span></label><input type="range" id="electro" min="0" max="2" step="0.05" value="1"></div>
+    <div class="grp" id="grpTemp" data-branch="forces"><label>Temperature <span id="tVal"></span></label><input type="range" id="temp" min="0" max="100" step="1" value="25"></div>
+    <div class="grp" id="grpSol" data-branch="forces"><label>Sol <span id="solVal"></span></label><input type="range" id="sol" min="0" max="100" step="1" value="50"><div id="solLock" hidden style="color:var(--muted);font-size:11px;max-width:130px">The star is beyond your reach</div></div>
+    <div class="grp" id="grpTimescale" data-branch="forces"><label>Time scale <span id="tsVal"></span></label><input type="range" id="timescale" min="0.05" max="2" step="0.05" value="1"></div>
+    <div class="grp" id="grpWorldMore" data-branch="settings"><label>World</label><button id="worldMoreBtn" type="button">World settings</button></div>
     </div>
       </div>
     </div>
     <div class="dock dock-lens">
-      <button class="parent-chip has-sym" id="parentLens" type="button" data-gui="chip"><svg class="chip-sym" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7"><path d="M2.5 12C6 5.8 18 5.8 21.5 12C18 18.2 6 18.2 2.5 12Z"/><circle cx="12" cy="12" r="3.6"/><circle cx="12" cy="12" r="1.1" fill="#ffffff" stroke="none"/></svg><span class="chip-main">Lens</span></button>
+      <button class="parent-chip has-sym" id="parentLens" type="button" data-gui="chip" aria-label="Lens"><svg class="chip-sym" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7"><path d="M2.5 12C6 5.8 18 5.8 21.5 12C18 18.2 6 18.2 2.5 12Z"/><circle cx="12" cy="12" r="3.6"/><circle cx="12" cy="12" r="1.1" fill="#ffffff" stroke="none"/></svg><span class="chip-main">Lens</span></button>
       <div class="cluster" id="clusterLens" data-gui="cluster">
         <div class="cluster-head" title="Lens" aria-label="Lens"><svg class="cluster-glyph" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7"><path d="M2.5 12C6 5.8 18 5.8 21.5 12C18 18.2 6 18.2 2.5 12Z"/><circle cx="12" cy="12" r="3.6"/><circle cx="12" cy="12" r="1.1" fill="#ffffff" stroke="none"/></svg><span class="cluster-title visually-hidden">Lens</span><button class="pin-btn" id="pinLens" type="button">Pin</button></div>
 <div class="strip-group" id="stripLens"><span class="strip-cap">LENS</span>
-    <div class="grp" id="densityGrp"><label>Density <span id="densityVal">100%</span></label><input type="range" id="density" min="10" max="100" step="5" value="100" title="Visual focus only. Washed-out particles still simulate, collide, combine, and answer your tools exactly as before; only their rendering fades toward the background."><div style="color:var(--muted);font-size:11px;max-width:150px">Visual focus only.</div></div>
-    <div class="grp" id="grpTrails"><label>Trails</label><input type="checkbox" id="trails" checked></div>
-    <div class="grp" id="grpLabels"><label>Labels</label><input type="checkbox" id="labels"></div>
-    <div class="grp" id="grpCamera"><label>Camera <span id="camPct">100%</span></label>
+    <div class="grp" id="densityGrp" data-branch="density"><label>Density <span id="densityVal">100%</span></label><input type="range" id="density" min="10" max="100" step="5" value="100" title="Visual focus only. Washed-out particles still simulate, collide, combine, and answer your tools exactly as before; only their rendering fades toward the background."><div style="color:var(--muted);font-size:11px;max-width:150px">Visual focus only.</div></div>
+    <div class="grp" id="grpTrails" data-branch="options"><label>Trails</label><input type="checkbox" id="trails" checked></div>
+    <div class="grp" id="grpLabels" data-branch="options"><label>Labels</label><input type="checkbox" id="labels"></div>
+    <div class="grp" id="grpCamera" data-branch="options"><label>Camera <span id="camPct">100%</span></label>
       <div class="cam-btns"><button id="camOut" type="button" aria-label="Zoom camera out">-</button><button id="camIn" type="button" aria-label="Zoom camera in">+</button></div></div>
-    <div class="grp" id="grpFilter"><label for="lensFilterSel">Filter</label>
+    <div class="grp" id="grpFilter" data-branch="options"><label for="lensFilterSel">Filter</label>
       <select id="lensFilterSel"><option value="all">All</option></select><div style="color:var(--muted);font-size:11px;max-width:150px">One family stays in focus; the rest of the world melts soft. The world itself is untouched.</div></div>
-    <div class="grp" id="grpLensOverlay"><label for="lensOverlaySel">Overlay</label>
+    <div class="grp" id="grpLensOverlay" data-branch="overlay"><label for="lensOverlaySel">Overlay</label>
       <select id="lensOverlaySel"><option value="off">Off</option></select><div style="color:var(--muted);font-size:11px;max-width:150px">Composition and readout marks for this view, drawn over the world. The list follows the view; the Field Manual's Visual Feel section names each one.</div></div>
-    <div class="grp" id="grpTrailType"><label for="lensTrailSel">Trail type</label>
+    <div class="grp" id="grpTrailType" data-branch="options"><label for="lensTrailSel">Trail type</label>
       <select id="lensTrailSel"><option value="fade">Fade</option></select><div style="color:var(--muted);font-size:11px;max-width:150px">What trails behind motion in this view. Trails rest off until the Game Settings master opens; choosing a type opens it.</div></div>
-    <div class="grp" id="grpLensMore"><label>Lens</label><button id="lensMoreBtn" type="button">Lens settings</button></div>
+    <div class="grp" id="grpLensMore" data-branch="options"><label>Lens</label><button id="lensMoreBtn" type="button">Lens settings</button></div>
     </div>
       </div>
     </div>
@@ -1347,21 +1395,21 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <div id="consoleRail"><span id="railLeft"></span><span id="railRight"></span></div>
       <div id="toolReadout" aria-live="off"></div>
 <div class="strip-group" id="stripHand"><span class="strip-cap">HAND</span>
-    <div class="grp" id="grpItem"><label>Selected item</label>
+    <div class="grp" id="grpItem" data-branch="tools"><label>Selected item</label>
       <div class="current-item"><span class="cg" id="curGlyph">p+</span><span id="curName">Proton</span><button id="bankBtn" type="button">Particle Bank</button></div></div>
-    <div class="grp" id="grpTool"><label for="toolSel">Tool</label>
+    <div class="grp" id="grpTool" data-branch="tools"><label for="toolSel">Tool</label>
       <select id="toolSel"><option value="brush">Brush</option></select></div>
-    <div class="grp" id="grpBrush"><label>Brush size <span id="bVal"></span></label><input type="range" id="brush" min="1" max="40" step="1" value="14"></div>
-    <div class="grp" id="grpBrushCat"><label for="brushCatSel">Brush kind</label>
+    <div class="grp" id="grpBrush" data-branch="tools"><label>Brush size <span id="bVal"></span></label><input type="range" id="brush" min="1" max="40" step="1" value="14"></div>
+    <div class="grp" id="grpBrushCat" data-branch="tools"><label for="brushCatSel">Brush kind</label>
       <select id="brushCatSel"><option value="particle">Particle</option><option value="atmos">Atmos</option></select></div>
-    <div class="grp" id="grpAtmos" style="display:none"><label for="atmosSel">Atmos brush</label>
+    <div class="grp" id="grpAtmos" data-branch="tools" style="display:none"><label for="atmosSel">Atmos brush</label>
       <select id="atmosSel"></select></div>
-    <div class="grp" id="grpIsolate" style="display:none"><label>Isolate</label>
+    <div class="grp" id="grpIsolate" data-branch="isolate" style="display:none"><label>Isolate</label>
       <div class="snd-row"><button id="isoToggleBtn" type="button">Isolate: Off</button><select id="isoShapeSel" aria-label="Isolation shape"><option value="circle">Circle</option><option value="square">Square</option><option value="triangle">Triangle</option><option value="octagon">Octagon</option></select><button id="isoAddBtn" type="button">Add</button><button id="isoBankBtn" type="button">Isolation Bank</button></div></div>
-    <div class="grp" id="cellEditorGrp" style="display:none"><label>Evolution</label><button id="cellEditorBtn" type="button">Cell Synthesis</button></div>
-    <div class="grp" id="grpClear"><label>Clear</label><button id="clearBtn" type="button">Clear view</button></div>
+    <div class="grp" id="cellEditorGrp" data-branch="isolate" style="display:none"><label>Evolution</label><button id="cellEditorBtn" type="button">Cell Synthesis</button></div>
+    <div class="grp" id="grpClear" data-branch="clear"><label>Clear</label><button id="clearBtn" type="button">Clear view</button></div>
     </div>
-      <div id="consoleCommands">
+      <div id="consoleCommands" data-branch="commands">
         <div id="cmdHeader"></div>
         <div id="cmdGrid"></div>
         <div id="battlePanel" hidden>
@@ -1382,7 +1430,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         </div>
       </div>
     </div>
-    <button class="parent-chip has-sym" id="parentHand" type="button" data-gui="chip"><svg class="chip-sym" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M8.9 0L9.4 5.2C9.7 7.9 10.9 8.9 12.5 8.9C14.1 8.9 15.3 7.9 15.6 5.2L16.1 0M9.6 7L7.8 10.8M10.3 8.3L10.3 15.6M12.2 8.8L12.2 17.2M14.1 8.3L14.1 16.2M15.9 7.6L15.9 13.4"/></svg><span class="chip-main">Hand</span><span class="chip-sub" id="chipHandSub"></span></button>
+    <button class="parent-chip has-sym" id="parentHand" type="button" data-gui="chip" aria-label="Hand"><svg class="chip-sym" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M8.9 0L9.4 5.2C9.7 7.9 10.9 8.9 12.5 8.9C14.1 8.9 15.3 7.9 15.6 5.2L16.1 0M9.6 7L7.8 10.8M10.3 8.3L10.3 15.6M12.2 8.8L12.2 17.2M14.1 8.3L14.1 16.2M15.9 7.6L15.9 13.4"/></svg><span class="chip-main">Hand</span><span class="chip-sub" id="chipHandSub"></span></button>
     <div id="minimapPanel" data-gui="cluster">
       <div class="cluster-head"><svg class="cluster-glyph" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M8 4L3 6v14l5-2 8 2 5-2V4l-5 2-8-2zm0 0v14m8-12v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span class="cluster-title">Mini-map</span><button class="pin-btn" id="pinMinimap" type="button">Pin</button><button id="minimapHideBtn" type="button">Hide</button></div>
       <canvas id="minimapCanvas" width="264" height="146"></canvas>
@@ -1461,37 +1509,132 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
     <section class="menu-screen" id="screenMenu">
       <div class="menu-title">OddOdyssey</div>
       <p class="menu-sub">A secret sandbox, from quantum pieces to whole worlds.</p>
-      <button class="menu-btn primary-menu" id="menuGamemodes" type="button">Gamemodes</button>
-      <button class="menu-btn" id="menuConsolBtn" type="button">Records and Journal</button>
-      <button class="menu-btn" id="menuSaves" type="button">Saves</button>
-      <button class="menu-btn" id="menuInfo" type="button">Field Manual</button>
+      <button class="menu-btn primary-menu" id="navStartBtn" type="button">Start</button>
+      <button class="menu-btn" id="menuProfile" type="button">My Profile</button>
+      <button class="menu-btn" id="navSettingsBtn" type="button">Settings</button>
       <button class="menu-btn" id="pauseBtn" type="button">Pause</button>
+      <p id="navBackdropNote" style="color:var(--muted);font-size:12px" hidden>The living backdrop could not start on this device; the classic backdrop stands in its place.</p>
       <div class="menu-links">
+        <button class="linkish" id="menuConsolBtn" type="button">Records and Journal</button>
         <button class="linkish" id="menuJourney" type="button">Journey</button>
         <button class="linkish" id="menuProgression" type="button">Progression</button>
-        <button class="linkish" id="menuProfile" type="button">My Profile</button>
+        <button class="linkish" id="menuInfo" type="button">Field Manual</button>
         <button class="linkish" id="menuGuide" type="button">Field Guide</button>
         <button class="linkish" id="menuExplorer" type="button">Achievement Explorer</button>
       </div>
     </section>
-    <section class="menu-screen" id="screenGamemodes" hidden>
-      <h2>Gamemodes</h2>
-      <div class="gm-card">
-        <h3>Sandbox</h3>
-        <p>One sandbox, every scale. Freeplay is the open sandbox, and it has no walls: every view and feature is open from the start. Story mode walks you from quantum pieces to a first world, then to first life, to the Chain of Life and the planet it becomes, to the garden that blooms on it, to the day someone in that world looks back, and finally out among the stars, to the equation itself.</p>
-        <button class="menu-btn primary-menu" id="gmFreeplay" type="button">Freeplay</button>
-        <button class="menu-btn" id="gmStory" type="button">Story</button>
-        <div class="grp" style="margin-top:10px"><label for="consolSeedSel">Universe seed</label>
-        <select id="consolSeedSel"><option value="">Game's own seed</option><option value="long-winter">Challenge: The Long Winter</option><option value="rich-veins">Challenge: Rich Veins</option><option value="crowded-sky">Challenge: Crowded Sky</option><option value="ember-world">Challenge: Ember World</option><option value="custom">Custom seed (type it below)</option></select></div>
-        <div class="grp"><label for="consolSeedInput">Custom seed</label><input id="consolSeedInput" type="text" placeholder="A named seed makes the same universe" maxlength="80"></div>
-        <p style="color:var(--muted);font-size:12px">A named seed generates a deterministic universe through the game's seed machinery. Challenge seeds also carry their stated twist. The pick rides the next Freeplay start.</p>
-      </div>
-      <div class="gm-card">
-        <h3>Open Universe</h3>
-        <p>Sixteen galaxies, one shared universe, opening in seven phases. Phase 1 stands open: two galaxies, six starter systems, eighteen starter planets. You play as a civilization of your own making here, never as the god: the Intelligent Creator works only on worlds your civilization occupies, terrain answers only after eco-lock, and you may hold three civilizations at most. The match modes stand beside it as minigames.</p>
-        <button class="menu-btn" id="gmOpen" type="button">Open Universe</button>
-      </div>
+    <section class="menu-screen" id="screenStart" hidden>
+      <h2>Start</h2>
+      <p class="menu-sub">One player, or the shared sky?</p>
+      <button class="menu-btn primary-menu" id="navSingleBtn" type="button">Single Player</button>
+      <button class="menu-btn" id="navMultiBtn" type="button">Multiplayer</button>
       <button class="linkish" data-menuback type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenSingle" hidden>
+      <h2>Single Player</h2>
+      <button class="menu-btn primary-menu" id="navContinueBtn" type="button">Continue</button>
+      <p id="navContinueNote" style="color:var(--muted);font-size:12px"></p>
+      <button class="menu-btn" id="navLoadBtn" type="button">Load</button>
+      <button class="menu-btn" id="navNewBtn" type="button">New Game</button>
+      <button class="linkish" data-menuback data-backto="start" type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenHow" hidden>
+      <h2>How do you play?</h2>
+      <button class="menu-btn primary-menu" id="navHowStory" type="button">Story Mode</button>
+      <button class="menu-btn" id="navHowFreeplay" type="button">Freeplay</button>
+      <button class="menu-btn" id="navHowMinigames" type="button">Minigames</button>
+      <div class="grp" style="margin-top:10px"><label for="consolSeedSel">Universe seed</label>
+      <select id="consolSeedSel"><option value="">Game's own seed</option><option value="long-winter">Challenge: The Long Winter</option><option value="rich-veins">Challenge: Rich Veins</option><option value="crowded-sky">Challenge: Crowded Sky</option><option value="ember-world">Challenge: Ember World</option><option value="custom">Custom seed (type it below)</option></select></div>
+      <div class="grp"><label for="consolSeedInput">Custom seed</label><input id="consolSeedInput" type="text" placeholder="A named seed makes the same universe" maxlength="80"></div>
+      <p style="color:var(--muted);font-size:12px">A named seed generates a deterministic universe through the game's seed machinery. Challenge seeds also carry their stated twist. The pick rides the next new game. Story mode walks you from quantum pieces to a first world, then to first life, to the Chain of Life and the planet it becomes, to the garden that blooms on it, to the day someone in that world looks back, and finally out among the stars, to the equation itself. Freeplay is the open sandbox, and it has no walls: every view and feature is open from the start.</p>
+      <button class="linkish" data-menuback data-backto="single" type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenMinigames" hidden>
+      <h2>Minigames</h2>
+      <p class="menu-sub">The match modes, playable on their own. Picking one launches only that game.</p>
+      <div id="navMinigameList"></div>
+      <button class="linkish" data-menuback data-backto="how" type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenSetupSave" hidden>
+      <h2>Autosave</h2>
+      <p>How often should the game checkpoint your world to this device?</p>
+      <div class="grp"><label for="navAutosaveSel">Autosave</label>
+      <select id="navAutosaveSel"><option value="60">Every minute</option><option value="300">Every five minutes</option><option value="900">Every fifteen minutes</option><option value="off">Off</option></select></div>
+      <p style="color:var(--muted);font-size:12px">The world also writes itself to this device as you play, the way it always has. The autosave interval sets how often a full checkpoint lands on top of that, refreshing the standing world's record that Continue reads. Off turns the checkpoints off; the world's own writes continue.</p>
+      <button class="menu-btn primary-menu" id="navSetupSaveNext" type="button">Continue</button>
+      <button class="linkish" data-menuback data-backto="how" type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenSetupGfx" hidden>
+      <h2>Graphics and performance</h2>
+      <p>The game's own settings, standing here exactly as they stand in Game Settings, live-editable through the same sheet.</p>
+      <div id="navGfxSummary" style="font-size:13px"></div>
+      <button class="menu-btn" id="navGfxOpenBtn" type="button">Open graphics and performance settings</button>
+      <button class="menu-btn primary-menu" id="navLaunchBtn" type="button">Launch</button>
+      <button class="linkish" data-menuback data-backto="setupsave" type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenMulti" hidden>
+      <h2>Multiplayer</h2>
+      <button class="menu-btn primary-menu" id="navOpenBtn" type="button">OpenUniverse</button>
+      <button class="menu-btn" id="navLobbyBtn" type="button">Private Lobby</button>
+      <p style="color:var(--muted);font-size:12px">Multiplayer stands on this device for now: your profile, your civilizations, and your private matches are kept here until the hosted server layer lands and the sky is truly shared.</p>
+      <button class="linkish" data-menuback data-backto="start" type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenMpProfile" hidden>
+      <h2>Multiplayer profile</h2>
+      <p>Your name and banner in the shared sky. This profile is its own record, apart from your single-player saves.</p>
+      <div class="grp"><label for="navMpNameInput">Display name</label><input id="navMpNameInput" type="text" maxlength="40" placeholder="The name the sky knows you by"></div>
+      <div class="grp"><label for="navMpColorSel">Banner color</label><select id="navMpColorSel"></select></div>
+      <button class="menu-btn primary-menu" id="navMpProfileSave" type="button">Save profile</button>
+      <button class="linkish" data-menuback data-backto="multi" type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenMpCiv" hidden>
+      <h2>Your first civilization</h2>
+      <p>Every player in the shared sky stands behind a civilization of their own. Bring one in from a Story save, or create one in the Civ Creator.</p>
+      <button class="menu-btn primary-menu" id="navMpImportBtn" type="button">Import from Story mode</button>
+      <button class="menu-btn" id="navMpCreatorBtn" type="button">Civ Creator</button>
+      <button class="linkish" data-menuback data-backto="multi" type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenMpImport" hidden>
+      <h2>Import from Story mode</h2>
+      <p>Civilizations you saved from Story mode, standing in the Asset Bank. A copy is carried in; the Story save itself is never touched.</p>
+      <div id="navMpImportList"></div>
+      <button class="linkish" data-menuback data-backto="mpciv" type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenMpCreator" hidden>
+      <h2>Civ Creator</h2>
+      <div class="grp"><label for="navCivNameInput">Civilization name</label><input id="navCivNameInput" type="text" maxlength="60" placeholder="Name your civilization"></div>
+      <div class="grp"><label for="navCivColorSel">Banner color</label><select id="navCivColorSel"></select></div>
+      <div class="grp"><label for="navCivTempSel">Homeworld temperament</label><select id="navCivTempSel"></select></div>
+      <p style="color:var(--muted);font-size:12px">The temperament steers the species the generator authors for your homeworld, through the same rolls an Open Universe founding spends.</p>
+      <button class="menu-btn primary-menu" id="navCivCreateBtn" type="button">Create civilization</button>
+      <button class="linkish" data-menuback data-backto="mpciv" type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenMpUniverse" hidden>
+      <h2>Choose the first universe</h2>
+      <div class="grp"><label for="navUniverseSel">Universe</label><select id="navUniverseSel"></select></div>
+      <p style="color:var(--muted);font-size:12px">Your civilization spawns on an uninhabited world of that universe: the world with the fewest of your holdings around it, counting every world you hold in its galaxy once and every world you hold in its own system once more. Worlds tied on that count are broken by the universe's own seeded stream, never by hand.</p>
+      <button class="menu-btn primary-menu" id="navUniverseGo" type="button">Enter the Open Universe</button>
+      <button class="linkish" data-menuback data-backto="multi" type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenLobby" hidden>
+      <h2>Private Lobby Explorer</h2>
+      <p style="color:var(--muted);font-size:12px">Private matches are kept on this device until the hosted server layer lands; live friends arrive with it. A match code is yours to share in the meantime.</p>
+      <h3>Create a Private Minigame match</h3>
+      <div class="grp"><label for="navLobbyNameInput">Match name</label><input id="navLobbyNameInput" type="text" maxlength="60" placeholder="Name the match"></div>
+      <div class="grp"><label for="navLobbyGameSel">Minigame</label><select id="navLobbyGameSel"></select></div>
+      <div class="grp"><label for="navLobbySecSel">Security</label><select id="navLobbySecSel"><option value="private">Private</option><option value="invite">Invite Only</option><option value="friends">Friends Only</option><option value="freejoin">Free Join</option></select></div>
+      <button class="menu-btn" id="navLobbyCreateMatch" type="button">Create match</button>
+      <h3>Create a Private Universe</h3>
+      <div class="grp"><label for="navLobbyUniNameInput">Universe name</label><input id="navLobbyUniNameInput" type="text" maxlength="60" placeholder="Name your universe"></div>
+      <div class="grp"><label for="navLobbyUniSecSel">Security</label><select id="navLobbyUniSecSel"><option value="private">Private</option><option value="invite">Invite Only</option><option value="friends">Friends Only</option><option value="freejoin">Free Join</option></select></div>
+      <div class="grp"><label for="navLobbyCreatorSel">Intelligent Creator in this universe</label><select id="navLobbyCreatorSel"><option value="allowed">Allowed, when the host permits</option><option value="closed">Closed to everyone</option></select></div>
+      <p style="color:var(--muted);font-size:12px">A private universe is the one multiplayer-shaped place the Intelligent Creator may work, and only while its host allows it. In the Open Universe the refusal stands absolute.</p>
+      <button class="menu-btn" id="navLobbyCreateUni" type="button">Create private universe</button>
+      <h3>Join a private match</h3>
+      <div id="navLobbyJoinList"></div>
+      <div class="grp"><label for="navLobbyCodeInput">Invite code</label><input id="navLobbyCodeInput" type="text" maxlength="24" placeholder="An Invite Only match code"></div>
+      <button class="menu-btn" id="navLobbyCodeBtn" type="button">Join with code</button>
+      <button class="linkish" data-menuback data-backto="multi" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenStory" hidden>
       <h2>Story</h2>
@@ -1499,12 +1642,13 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <p id="storyStatus" style="color:var(--muted)"></p>
       <button class="menu-btn primary-menu" id="storyStartBtn" type="button">Start Story</button>
       <button class="menu-btn" id="storyTreeBtn" type="button">Progression</button>
-      <button class="linkish" data-menuback type="button">Back</button>
+      <button class="linkish" data-menuback data-backto="saves" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenSaves" hidden>
-      <h2>Saves</h2>
+      <h2>Load</h2>
       <div id="savesList"></div>
-      <button class="linkish" data-menuback type="button">Back</button>
+      <button class="menu-btn" id="navStoryChaptersBtn" type="button">Story chapters</button>
+      <button class="linkish" data-menuback data-backto="single" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenConsol" hidden>
       <h2>Records and Journal</h2>
@@ -1566,6 +1710,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <li>Particle Bank button, or the B key, opens the item bank.</li>
         <li>The View dropdown switches scale. Each view keeps its own scene.</li>
         <li>The SCALE ladder on the right side of the stage and the View dropdown are twins: both choose the scale of the world, Quantum at the bottom up through Atomic, Molecular, Cellular, and Regional to Planetary at the top. The + and - keys step the ladder too.</li>
+        <li>Three bubble widgets ride the right side of the stage: World at the top, Lens in the middle, Hand at the bottom. At rest each is a round emblem with no words on it. Touch one and the other two shrink where they sit while the chosen one sprouts a chain of named bubbles, one for each of its sections: the Lens opens into Density, Overlay, and Options, and World and Hand branch the same way from their own sections. Touch a branch and all three emblems shrink further while the branch opens in the shape that fits it: a lone slider stands in a tall elliptical bubble, and a branch carrying several controls opens as a soft rounded rectangle holding them together. Nothing a widget opens ever spills past the edge of the screen. Touch the emblem again to step back, from branch to branches to emblem, and opening a different widget folds the open chain away first. The Menu and Info bubbles keep their worded faces, and ChattR keeps its title bar, folded to a pill until it is engaged.</li>
         <li>The Camera is a separate thing from scale: it magnifies inside a scale. The mouse wheel zooms toward your pointer, two fingers pinch on touch, the Camera + and - buttons zoom on the center, and a double-click on empty space resets to 100%. The camera remembers its zoom per view, and tools land where you point, at any magnification.</li>
         <li>In Quantum, Atomic, Molecular, and Cellular views, the Density slider is a visual focus lens: lower it and a share of the particles wash out toward the view's own background color, softening and fading, the deepest of them down to a whisper of their light, so you can follow the rest. The wash follows the scene: its target is whatever the background behind them is doing right now. It changes nothing underneath: the washed particles simulate, collide, combine, and answer your tools exactly as before.</li>
         <li>A ring at your cursor shows the current brush's footprint in every view: a soft tint for placement brushes, a dashed ring for the eraser and other removal tools, and a double ring for the terrain brushes. It scales with camera zoom, and tools without a size slider show their fixed reach.</li>
@@ -1999,7 +2144,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.83.0-civ1",
+    version: "1.84.0-menu1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -2013,6 +2158,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.83.0-civ1"></script>
+<script src="game.js?v=1.84.0-menu1"></script>
 </body>
 </html>
