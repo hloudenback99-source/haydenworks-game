@@ -841,6 +841,35 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   #bubbleChainWorld,#bubbleChainLens,#bubbleChainHand{top:auto}
   #gameView.layout-mirror .bubble-chain{left:10px;right:10px;justify-content:flex-start}
 }
+
+/* ===== The Density tertiary stands at every width (v87, 1.85.1-dens1) =====
+   A tertiary's strip must stand for its one feature.
+   The phone strip rule from the framed-layout era pins
+   every strip group to a 44px nowrap row with its
+   vertical overflow hidden; a tertiary's section lives
+   inside that strip, so at phone widths the Density
+   ellipse stood 51px tall with its 168px slider clipped
+   inside the row, painted over by the stage and beyond
+   the pointer's reach (measured in this build's phone
+   diagnostic). At the tertiary level the strip wraps,
+   shows its overflow, and takes its section's own
+   height, at every width; the branches and resting
+   levels keep the shipped strip reading. */
+.cluster.bubble-tertiary .strip-group{flex-wrap:wrap;overflow:visible;height:auto}
+/* The v85 phone rule flattened the Lens ellipse into a
+   horizontal sheet with a horizontal slider. The standard
+   knows one shape for a slider tertiary, the tall
+   elliptical bubble holding its vertical slider, at
+   phone widths as at desktop widths, so the Lens ellipse
+   keeps its width and its vertical slider under the
+   phone cap. (The World sheet keeps its phone reading;
+   only the Lens slider tertiary is called back.) */
+@media (max-width:720px){
+  #clusterLens.bubble-ellipse{width:216px}
+  #widgetLayer .cluster.bubble-ellipse{padding:34px 30px}
+  #widgetLayer .cluster.bubble-rect{padding:16px 18px}
+  #clusterLens.bubble-ellipse #density{writing-mode:vertical-lr;direction:rtl;width:28px;height:168px}
+}
 </style>
 </head>
 <body>
@@ -2186,7 +2215,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.85.0-fix1",
+    version: "1.85.1-dens1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -2200,6 +2229,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.85.0-fix1"></script>
+<script src="game.js?v=1.85.1-dens1"></script>
 </body>
 </html>

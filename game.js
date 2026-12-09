@@ -1600,6 +1600,21 @@ function camOf(v) { return cameras[v] || cameras.particle; }
    exactly like the camera. */
 const DENSITY_VIEWS = ["quantum", "particle", "molecular", "cellular"];
 const viewDensity = { quantum: 1, particle: 1, molecular: 1, cellular: 1 };
+/* The Density tertiary's hold (v87, 1.85.1-dens1).
+   The bubble system offers Density as a standing branch
+   of the Lens in every view, but the group below was
+   view-gated: outside the four density views syncDensityUI
+   rested it at display:none, so the tertiary that opened
+   in Regional stood as an empty ellipse, its padding the
+   only thing rendered (212 by 70 measured live at 1920
+   wide, the slider and its label folded inside the hidden
+   group). The hold is the bubble door's word that the
+   tertiary stands: while it is held, the group stands and
+   its slider works in whatever view the player is in,
+   the value recorded per-view exactly like the others.
+   Stepping back releases the hold and the shipped view
+   gate stands again, untouched. */
+let densityTertiaryHeld = false;
 function densityRank(id) {
   const s = String(id);
   let h = 2166136261;
@@ -1661,7 +1676,7 @@ function densityWash(obj, v) {
 }
 function syncDensityUI() {
   if (!ui.densityGrp) return;
-  const show = DENSITY_VIEWS.includes(view);
+  const show = DENSITY_VIEWS.includes(view) || densityTertiaryHeld;
   ui.densityGrp.style.display = show ? "" : "none";
   if (show && ui.density) {
     ui.density.value = String(Math.round(getDensity(view) * 100));
@@ -1669,7 +1684,7 @@ function syncDensityUI() {
   }
 }
 if (ui.density) ui.density.addEventListener("input", () => {
-  if (!DENSITY_VIEWS.includes(view)) return;
+  if (!DENSITY_VIEWS.includes(view) && !densityTertiaryHeld) return;
   setDensity(view, parseFloat(ui.density.value) / 100);
   if (ui.densityVal) ui.densityVal.textContent = Math.round(getDensity(view) * 100) + "%";
 });
@@ -22757,7 +22772,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.85.0-fix1",
+    version: "1.85.1-dens1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -47695,7 +47710,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.85.0-fix1",
+    version: "1.85.1-dens1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -72935,8 +72950,22 @@ function bubbleApply(parent) {
       else b.classList.remove("active");
     }
   }
-  if (parent === "lens" && branch === "density" && typeof engageMorph === "function") {
-    try { engageMorph("densityGrp"); } catch (e) { /* the morph is a courtesy */ }
+  if (parent === "lens") {
+    /* (v87) The hold and the re-sync ride this door, the
+       one every level change passes through: engaging the
+       Density branch sets the hold and stands the group
+       up in the same pass that shapes the ellipse, and
+       stepping back to the branches or folding the widget
+       releases the hold and restores the view gate, so
+       the tertiary can never stand empty nor linger past
+       its level. */
+    densityTertiaryHeld = branch === "density";
+    if (branch === "density" && typeof engageMorph === "function") {
+      try { engageMorph("densityGrp"); } catch (e) { /* the morph is a courtesy */ }
+    }
+    if (typeof syncDensityUI === "function") {
+      try { syncDensityUI(); } catch (e) { /* the sync is a courtesy */ }
+    }
   }
   bubbleSyncChips();
 }
@@ -72994,6 +73023,17 @@ function bubbleSyncChips() {
     chip.classList.remove("bubble-shrunk", "bubble-shrunk2");
     if (tertiary) chip.classList.add("bubble-shrunk2");
     else if (open.length && !guiOpen[p]) chip.classList.add("bubble-shrunk");
+  }
+  /* (v87) While the Density tertiary stands, its morph
+     stays engaged. The morph law folds a slider when a
+     click lands elsewhere in its cluster; the ellipse's
+     own padding is elsewhere by that reading, so a stray
+     click on the bubble's rim would fold the slider away
+     and leave the bubble empty again. The hold outranks
+     the fold for exactly as long as the tertiary stands. */
+  if (densityTertiaryHeld && typeof morphState === "function" && typeof engageMorph === "function"
+      && morphState().engaged !== "densityGrp") {
+    try { engageMorph("densityGrp"); } catch (e) { /* the morph is a courtesy */ }
   }
   bubbleSyncSurfaces();
 }
