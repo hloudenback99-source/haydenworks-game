@@ -274,7 +274,7 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
 #voxelNotice{position:absolute;left:50%;transform:translateX(-50%);bottom:52px;z-index:40;max-width:min(520px,90%);background:rgba(10,16,26,.92);border:1px solid var(--gold);border-radius:12px;padding:10px 14px;color:#eaf4ff;font-size:13px;line-height:1.45;display:flex;gap:10px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.45)}
 #voxelNotice[hidden]{display:none}
 #voxelNotice button{flex:none;background:none;border:1px solid var(--gold);color:var(--gold);border-radius:999px;padding:4px 12px;cursor:pointer;font-size:12.5px}
-#phaseBanner{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;color:#eaf4ff;background:rgba(8,14,24,.55);border:1px solid rgba(160,200,255,.25);border-radius:999px;padding:5px 16px;font-size:13px;letter-spacing:.05em;text-transform:uppercase}
+#phaseBanner{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:12;pointer-events:none;color:#eaf4ff;background:rgba(8,14,24,.55);border:1px solid rgba(160,200,255,.25);border-radius:999px;padding:5px 16px;font-size:13px;letter-spacing:.05em;text-transform:uppercase}
 #phaseBanner[hidden]{display:none}
 #surfaceLabel{position:absolute;top:10px;left:10px;z-index:3;background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:6px 10px;font-size:13px;font-weight:600;display:none}
 .tile:disabled{opacity:.45;cursor:not-allowed;transform:none}
@@ -800,6 +800,47 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
    collapsed to its title bar, a soft bubble when open. */
 #chatterWidget{border-radius:22px}
 #chatterWidget:has(#chatterBody[hidden]){border-radius:999px;padding:8px 18px}
+
+/* ===== The Bubble Widget System, corrected (v86, Hayden 2026-12-08 22:17 CT) =====
+   Three corrections to the v85 presentation. (1) The
+   three right-side emblems stand BUNCHED together in one
+   cluster at the right edge, World over Lens over Hand
+   at a tight pitch, not spread down the side. (2) The
+   branch bubbles are their own bubbles: they float in a
+   chain beside the emblems on a transparent field, never
+   locked into an enclosing box or panel, and at the
+   branches level the cluster panel itself stands down.
+   (3) A tertiary REPLACES the branches: the chain folds
+   away and only that one feature stands, inside its own
+   bubble (the panel beneath loses its head and chrome
+   and becomes the bubble itself). Containment stands:
+   every surface is capped inside the viewport. */
+.dock-lens{top:74px}
+#parentHand{top:136px;bottom:auto}
+#clusterHand{top:198px;bottom:auto}
+#clusterWorld{max-height:calc(100dvh - 86px)}
+#clusterLens{max-height:calc(100dvh - 148px)}
+#clusterHand{max-height:calc(100dvh - 210px)}
+/* The branch chains: free bubbles on no field at all. */
+.bubble-chain{position:absolute;right:78px;display:none;flex-direction:column;align-items:flex-end;gap:8px;background:none;border:none;box-shadow:none;padding:0;margin:0;z-index:12}
+.bubble-chain.on{display:flex;animation:guiSpring .22s ease-out}
+#bubbleChainWorld{top:8px}
+#bubbleChainLens{top:60px}
+#bubbleChainHand{top:112px}
+#gameView.layout-mirror .bubble-chain{right:auto;left:78px;align-items:flex-start}
+/* The levels: at branches the panel stands down; at
+   tertiary the panel is the bubble, its chrome folded. */
+.cluster.bubble-at-branches{display:none!important}
+.cluster.bubble-tertiary .cluster-head{display:none}
+.cluster.bubble-tertiary .strip-cap{display:none}
+#clusterHand.bubble-tertiary #consoleRail,#clusterHand.bubble-tertiary #toolReadout{display:none}
+@media (max-width:720px){
+  #clusterHand{top:auto;bottom:64px;max-height:62dvh}
+  #clusterWorld,#clusterLens{max-height:62dvh}
+  .bubble-chain{position:fixed;left:10px;right:10px;top:auto;bottom:118px;flex-direction:row;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+  #bubbleChainWorld,#bubbleChainLens,#bubbleChainHand{top:auto}
+  #gameView.layout-mirror .bubble-chain{left:10px;right:10px;justify-content:flex-start}
+}
 </style>
 </head>
 <body>
@@ -1513,6 +1554,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <button class="menu-btn" id="menuProfile" type="button">My Profile</button>
       <button class="menu-btn" id="navSettingsBtn" type="button">Settings</button>
       <button class="menu-btn" id="pauseBtn" type="button">Pause</button>
+      <button class="menu-btn" id="navLogoutBtn" type="button">Log out</button>
       <p id="navBackdropNote" style="color:var(--muted);font-size:12px" hidden>The living backdrop could not start on this device; the classic backdrop stands in its place.</p>
       <div class="menu-links">
         <button class="linkish" id="menuConsolBtn" type="button">Records and Journal</button>
@@ -1710,11 +1752,11 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <li>Particle Bank button, or the B key, opens the item bank.</li>
         <li>The View dropdown switches scale. Each view keeps its own scene.</li>
         <li>The SCALE ladder on the right side of the stage and the View dropdown are twins: both choose the scale of the world, Quantum at the bottom up through Atomic, Molecular, Cellular, and Regional to Planetary at the top. The + and - keys step the ladder too.</li>
-        <li>Three bubble widgets ride the right side of the stage: World at the top, Lens in the middle, Hand at the bottom. At rest each is a round emblem with no words on it. Touch one and the other two shrink where they sit while the chosen one sprouts a chain of named bubbles, one for each of its sections: the Lens opens into Density, Overlay, and Options, and World and Hand branch the same way from their own sections. Touch a branch and all three emblems shrink further while the branch opens in the shape that fits it: a lone slider stands in a tall elliptical bubble, and a branch carrying several controls opens as a soft rounded rectangle holding them together. Nothing a widget opens ever spills past the edge of the screen. Touch the emblem again to step back, from branch to branches to emblem, and opening a different widget folds the open chain away first. The Menu and Info bubbles keep their worded faces, and ChattR keeps its title bar, folded to a pill until it is engaged.</li>
+        <li>Three bubble widgets ride the right side of the stage, bunched together at the top: World, Lens, and Hand, one under the next in a single cluster. At rest each is a round emblem with no words on it. Touch one and the other two shrink where they sit while the chosen one sprouts its branch bubbles beside the emblems, each branch its own free bubble floating on no panel at all: the Lens opens into Density, Overlay, and Options, and World and Hand branch the same way from their own sections. Touch a branch and all three emblems shrink further while the branches fold away: the one feature you chose stands alone in the shape that fits it, a lone slider in a tall elliptical bubble, a branch carrying several controls in a soft rounded rectangle holding them together. Nothing a widget opens ever spills past the edge of the screen. Touch the emblem again to step back, from the one feature to the branches to the emblem, and opening a different widget folds the open bubbles away first. The Menu and Info bubbles keep their worded faces, and ChattR keeps its title bar, folded to a pill until it is engaged.</li>
         <li>The Camera is a separate thing from scale: it magnifies inside a scale. The mouse wheel zooms toward your pointer, two fingers pinch on touch, the Camera + and - buttons zoom on the center, and a double-click on empty space resets to 100%. The camera remembers its zoom per view, and tools land where you point, at any magnification.</li>
         <li>In Quantum, Atomic, Molecular, and Cellular views, the Density slider is a visual focus lens: lower it and a share of the particles wash out toward the view's own background color, softening and fading, the deepest of them down to a whisper of their light, so you can follow the rest. The wash follows the scene: its target is whatever the background behind them is doing right now. It changes nothing underneath: the washed particles simulate, collide, combine, and answer your tools exactly as before.</li>
         <li>A ring at your cursor shows the current brush's footprint in every view: a soft tint for placement brushes, a dashed ring for the eraser and other removal tools, and a double ring for the terrain brushes. It scales with camera zoom, and tools without a size slider show their fixed reach.</li>
-        <li>In Regional view you stand on the Regional Plane: the planet's surface, a long plane that loops around itself, as wide as the planet is large. The console's plane strip scrolls it: drag the strip, or travel with the arrow keys, A and D, and shift+wheel; walking off one edge brings you around the other.</li>
+        <li>In Regional view you stand on the Regional Plane: the planet's surface, a long plane that loops around itself, as wide as the planet is large. Under the voxel skin the plane stands as a landmass with its own wandering coasts: the ground slopes down through a shore into a seabed, and the sea stands at its level around the land, so the world ends at natural edges instead of a cut edge, while the rain, rivers, and erosion of the surface simulation run on underneath exactly as they always have. The console's plane strip scrolls it: drag the strip, or travel with the arrow keys, A and D, and shift+wheel; walking off one edge brings you around the other.</li>
         <li>The yellow line at the bottom is a queue now: each message holds long enough to read, the next ones wait their turn, and the last two stay stacked above, fading.</li>
         <li>In Planetary view, paint the selected planet with cosmic tools from the bank (Cosmic Dust, Plasma, Nebula Gas, Ice Comet, Ocean Seed, Eraser), and double-click a planet (or zoom back to Regional) to land on its surface. Every planet keeps its own Regional surface.</li>
         <li>Every world is made of REGIONS: one for a small moon, up to seven for a superplanet, each with its own surface, its own weather, and its own Quantum, Atomic, Molecular, and Cellular depths. The first region is the surface the world has always had. The planet's ledgers, its water and magma tables, and its habitability are the SUM of its regions, and the planet card breaks them down region by region. From Planetary, pick a planet, then a region, then visit its surface or descend into that region's small views. Regions are not dioramas: water flows across their borders toward level, creatures and seeds cross and arrive as themselves, herds migrate with the seasons, moons raise tides in the pools, and a prevailing current carries floating seeds downstream into the next region's water. A civilization holds a world region by region: a colony lands in one region, its Governor plans the advance across the rest, and the world is owned only when one banner holds every region. In Story, regions past your frontier are uncharted shapes that take no orders until scouted from a lit neighbor; in Freeplay every region stands lit. The scale slider lives Quantum through Regional only: in Planetary there is no slider, the wheel and pinch cross the bands alone, and the World cluster offers a Back button to the region you climbed from, with the Galaxy button waiting Dark until the Solar build brings the wider sky.</li>
@@ -1887,7 +1929,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       </div>
       <div class="manual-section" data-manual="presence" hidden>
         <h3>Planetary Presence</h3>
-        <p>Between the orrery and the surface stands the PLANET STAGE. Zoom into a planet or a moon and the descent stops there first: the world fills the screen with its regions drawn over its face, each region in its own biome and strata colors, held regions wearing their holder's tint and unheld ones muted, an occupied region reading as its occupier. The descent is staged over about a second: the orbit rings and moons resolve first, then the disc and its regions, then the surface below. Click a region, or zoom into it, and you land in that region's own macro view, because each region is a portion of the bigger world. Back out of a region and you return to the stage with the region you left highlighted, not all the way to the orrery. A normal zoom dwells at the stage: once it engages, zooming in is held for a short dwell (seven hundred milliseconds) so the stage can be read, and only then does the next push carry you down. A single hard slam of the scale control, from the orrery to the bottom of the ladder in one gesture, passes straight through to the highlighted region. Clicks and the card's buttons never wait.</p>
+        <p>Between the orrery and the surface stands the PLANET STAGE. Zoom into a planet or a moon and the descent stops there first: the world fills the screen with its regions drawn over its face, each region in its own biome and strata colors, held regions wearing their holder's tint and unheld ones muted, an occupied region reading as its occupier. The regions are not cut as slices from the center: their borders wander as the world's own geography draws them, straying widest where unlike ground meets, wet against dry or hot against cold, and running straighter across like ground, the way borders on a real map follow the land; the rim itself breathes in and out as a coastline, and each region's name stands at its own shape's heart. The map and the simulation agree: the shape you click is the region the world keeps. The descent is staged over about a second: the orbit rings and moons resolve first, then the disc and its regions, then the surface below. Click a region, or zoom into it, and you land in that region's own macro view, because each region is a portion of the bigger world. Back out of a region and you return to the stage with the region you left highlighted, not all the way to the orrery. A normal zoom dwells at the stage: once it engages, zooming in is held for a short dwell (seven hundred milliseconds) so the stage can be read, and only then does the next push carry you down. A single hard slam of the scale control, from the orrery to the bottom of the ladder in one gesture, passes straight through to the highlighted region. Clicks and the card's buttons never wait.</p>
         <p>Selecting a world in Planetary view opens its card on its own: the world's facts, its regions with their holders and states, and its feature buttons, including Zoom to Regional View, which takes you to the stage to pick your region. The region rows in the card and the shapes on the stage are the same records, and a row in the card walks the same road as a shape on the disc.</p>
         <p>TIPS appear the first time you meet a system: a new view, the stage, the first war, the first world that needs you. The X on a tip closes it for now; it may return in a later session. The Not again button retires that tip forever, on every save under your profile. Game Settings carries the master switch: with popup tips off there, no tip ever appears.</p>
         <p>A world that NEEDS ATTENTION wears a small caution mark above it in the orrery. The conditions are the living ones, in the order the mark judges them: a Dishonored Discharge turning a garrison, a pandemic burning, a terraforming runaway, a blockade cutting a banner's routes, an ecocide standing, and a capital on the road between worlds. One mark stands per world, for the gravest condition standing; the world's card lists every reason. The mark appears the moment its condition starts and clears the moment it resolves.</p>
@@ -2144,7 +2186,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.84.0-menu1",
+    version: "1.85.0-fix1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -2158,6 +2200,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.84.0-menu1"></script>
+<script src="game.js?v=1.85.0-fix1"></script>
 </body>
 </html>

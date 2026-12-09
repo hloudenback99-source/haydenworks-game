@@ -2568,7 +2568,7 @@ const TREE_NODES = [
   { id: "soilseed", name: "Soil and Seed", hint: "Lay soil in the Regional view and plant seeds in it" },
   { id: "firsttrees", name: "First Trees", hint: "Grow planted seeds into mature trees" },
   { id: "shelter", name: "The Shelter", hint: "Raise a shelter with the Build tool: walls and a roof on a surveyed build space" },
-  { id: "anomaly", name: "The Anomaly", hint: "Finish the shelter. Something wakes up." },
+  { id: "anomaly", name: "The Anomaly", hint: "Grow the grove and finish the shelter. Something wakes up." },
   { id: "firstlife", name: "First Life", hint: "Keep the creatures fed, watered, and breeding" },
   { id: "chain", name: "The Chain", hint: "Let creatures claim the niches their world makes possible" },
   { id: "sixniches", name: "Six Niches", hint: "Fill all six niches of the Chain of Life at the same time" },
@@ -2692,10 +2692,67 @@ function evalWorldGoal(dt) {
    lifeShelter detection in stepLife) and, after the anomaly, for the
    sustain conditions (Checkpoint 6). Saves happen only inside
    reachCheckpoint, as everywhere else in the story. */
+/* The finale's outstanding wants, named (v86, defect D2
+   as amended by the reconciled playthrough record): what
+   is still missing and how much, in the story's own
+   plain voice. The wake condition below is unchanged and
+   proven: a supplementary honest session completed it.
+   What was broken was the silence around it: an ordinary
+   sowing left the fifth rung unheld for minutes with no
+   signal naming the remaining want (trees, in both
+   recorded attempts), so honest play read as stuck. The
+   story card now carries the want line as the player
+   goes, and the evaluator speaks it at the moments the
+   silence hurt. */
+function lifeWants() {
+  const L = story.life, out = [];
+  if (L.soil < 6) out.push((6 - L.soil) + (6 - L.soil === 1 ? " more soil patch" : " more soil patches"));
+  if (L.seeds < 4) out.push((4 - L.seeds) + (4 - L.seeds === 1 ? " more seed planted" : " more seeds planted"));
+  if (L.trees < 3) out.push((3 - L.trees) + (3 - L.trees === 1 ? " more grown tree" : " more grown trees"));
+  if (!L.uprooted) out.push("a tree uprooted");
+  if (!lifeShelter) out.push("a standing shelter");
+  return out;
+}
+function lifeWantText() {
+  const w = lifeWants();
+  if (!w.length) return "";
+  if (w.length === 1) return w[0];
+  return w.slice(0, -1).join(", ") + " and " + w[w.length - 1];
+}
+/* Part two's wants, the same naming law on the sustain
+   gate: what the keeping-alive still waits on. */
+function lifeSustainWants() {
+  const L = story.life, out = [];
+  if (!L.born) out.push("a birth witnessed");
+  if (!L.fert) out.push("fertilizer dropped");
+  if (!L.pop3) out.push("three creatures alive at once");
+  return out;
+}
+let lifeWantSig = "";
 function evalLifeGoal(dt) {
   if (view !== "macro" || story.phase !== 5) return null;
   const L = story.life;
   if (story.checkpoints < 5) {
+    /* The signpost (v86): refresh the card whenever the
+       want set changes, and speak the remaining wants
+       when the shelter first stands over an unfinished
+       grove (the false-finale moment), whenever the set
+       shrinks while the shelter stands, and when one
+       want alone remains. Ordinary sowing progress rides
+       the card line and never spams the voice. */
+    const wants = lifeWants();
+    const sig = wants.join("|") + "#" + (lifeShelter ? "s" : "-");
+    if (sig !== lifeWantSig) {
+      const shelterJustStood = !!lifeShelter && lifeWantSig.slice(-2) !== "#s";
+      const had = lifeWantSig;
+      lifeWantSig = sig;
+      if (typeof updateStoryCard === "function") updateStoryCard();
+      if (wants.length && (shelterJustStood || (lifeShelter && had) || wants.length === 1)) {
+        showToast(shelterJustStood
+          ? "The shelter stands. Still needed before anything wakes: " + lifeWantText() + "."
+          : "Still needed: " + lifeWantText() + ".");
+      }
+    }
     if (L.soil >= 6 && L.seeds >= 4 && L.trees >= 3 && L.uprooted >= 1 && lifeShelter) {
       story.life.shelterX = lifeShelter.x;
       persistStory();
@@ -21671,6 +21728,15 @@ function switchView(v, silent) {
   if (view === "accelerator" && v !== "accelerator") exitAccelerator();
   if (v !== view) saveScene();
   view = v;
+  // The voxel stage stands in Regional and nowhere else
+  // (v86): the view door itself stands it down the moment
+  // the view leaves Regional, so no road out (the ladder,
+  // the slider, a menu button) can leave its canvas
+  // covering the stage with the last Regional frame, the
+  // freeze Hayden hit on every zoom out. The frame door
+  // below holds the same law for roads that set the view
+  // directly.
+  if (v !== "macro" && typeof voxelHideStage === "function") voxelHideStage();
   ui.viewSel.value = v;
   const had = loadScene(v);
   visitedViews.add(v);
@@ -22488,6 +22554,11 @@ function hideMenu() {
   const ml = el("menuLayer");
   ml.classList.remove("open"); ml.classList.remove("risen");
   menuVignetteStop();
+  /* The vista canvas stands down in the same beat the
+     menu closes (v86), not on the slow sync's next pass:
+     the game is never covered by its own menu's sky. */
+  const mv = el("menuVoxelBg");
+  if (mv && mv.classList) mv.classList.remove("on");
   soundSetBed(view);
 }
 /* Menu exits (v31, N1): the menu used to have exactly one way
@@ -22686,7 +22757,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.84.0-menu1",
+    version: "1.85.0-fix1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23676,9 +23747,12 @@ function updateStoryCard() {
     const L = story.life;
     if (story.checkpoints < 5) {
       g.innerHTML = "First Life, part one: shape a home.<br>Soil patches: " + Math.min(L.soil, 6) + "/6 - Seeds planted: " + Math.min(L.seeds, 4) + "/4 - Trees grown: " + Math.min(L.trees, 3) + "/3 - Tree uprooted: " + (L.uprooted ? 1 : 0) + "/1 - Shelter: " + (lifeShelter ? "standing" : "not yet") +
+        (lifeWantText() ? ".<br><b>Still needed: " + lifeWantText() + ".</b>" : "") +
         ".<br>Seeds only sprout in soil. Fresh water and fertilizer grow trees faster. Rip a tree up with the Uproot tool (or a hard knock) for logs. The shelter is raised with the Build tool: survey a build space, raise walls and a roof inside it, and finalize the structure.";
     } else {
+      const sw = lifeSustainWants();
       g.innerHTML = "First Life, part two: keep them alive.<br>Creatures alive now: " + creatures.length + " - A birth witnessed: " + (L.born ? "yes" : "no") + " - Fertilizer dropped: " + (L.fert ? "yes" : "no") + " - Three alive at once: " + (L.pop3 ? "yes" : "no") +
+        (sw.length ? ".<br><b>Still needed: " + (sw.length === 1 ? sw[0] : sw.slice(0, -1).join(", ") + " and " + sw[sw.length - 1]) + ".</b>" : "") +
         ".<br>They eat leaves and remains, drink from pools, and burrow into soil to rest. Water left sitting turns stagnant, and stagnant water can make a drinker sick.";
     }
   }
@@ -24314,11 +24388,23 @@ document.getElementById("saveProfileBtn").addEventListener("click", () => {
     apiFetch("/api/profile", "PATCH", { displayName: n }).then(res => showToast(res.ok ? "Profile saved" : "Saved on this device. The server did not answer, so the account copy waits; sync resumes when it does.")).catch(() => showToast("Saved on this device. The server did not answer, so the account copy waits; sync resumes when it does."));
   } else showToast("Profile saved on this device");
 });
-const signOutBtn = document.getElementById("signOutBtn");
-if (signOutBtn) signOutBtn.addEventListener("click", () => {
+/* The one logout door (v86, Hayden 2026-12-08 22:18 CT,
+   playthrough defect D3): the main menu carries Log out
+   in its utility row beside Pause, and the My Profile
+   panel keeps its Sign out; both buttons ring the same
+   bell. Logging out ends the Supabase session, returns
+   to the welcome screen on the reload, and so locks the
+   multiplayer profile and Open Universe doors until the
+   next sign-in. Local saves are never touched: they live
+   on the device, not in the session. */
+function menuLogout() {
   if (session && DEPLOY.live) authFetch("/logout", {}).catch(() => {});
   saveSession(null); clearInterval(syncTimer); window.location.reload();
-});
+}
+const signOutBtn = document.getElementById("signOutBtn");
+if (signOutBtn) signOutBtn.addEventListener("click", menuLogout);
+const navLogoutBtn = document.getElementById("navLogoutBtn");
+if (navLogoutBtn) navLogoutBtn.addEventListener("click", menuLogout);
 let savedName = null;
 try { savedName = localStorage.getItem("hwgame_name"); } catch (e) { savedName = null; }
 if (savedName) document.getElementById("profNameInput").value = savedName;
@@ -39085,6 +39171,7 @@ if (typeof module !== "undefined" && module.exports) {
     resetStoryForTest,
     LIFE_RULES, LOG_LEN, logAngleNorm, detectShelter,
     poolIsStagnant, poolIsFresh, makeTree, treeEnv, treeStageFor, growTree, plantSeed, uprootTree, uprootAt,
+    lifeWants, lifeWantText, lifeSustainWants,
     randomGenome, mixGenomes, buildParts, makeCreature, spawnCreature, collapseParts, killCreature,
     drinkFromPool, thinkCreature, actCreature, stepCreatures, stepLife, runAnomaly, spawnAnomalyCreature,
     getTrees: () => trees, getCreatures: () => creatures, getLifeShelter: () => lifeShelter,
@@ -46577,6 +46664,14 @@ function lensDefocusComposite() {
   return true;
 }
 function drawViewRaw() {
+  // The voxel stage's standing law (v86), held at the one
+  // frame door every view's drawing passes through: the
+  // voxel canvas stands over the stage in Regional alone,
+  // and any other view stands it down here, so even a road
+  // that sets the view directly (the accelerator's door,
+  // the factory's) cannot leave the Regional canvas frozen
+  // over the new scene while the state walks on beneath it.
+  if (view !== "macro" && typeof voxelHideStage === "function") voxelHideStage();
   if (view === "particle") drawParticle();
   else if (view === "molecular") drawMolecular();
   else if (view === "cellular") drawCellular();
@@ -46819,6 +46914,10 @@ function guiSetOpen(parent, open, opts) {
      resting row (steer 2). */
   if (!open && typeof engageMorph === "function") engageMorph(null);
   if (open && !(opts && opts.boot) && guiPinDefaultOn() && !guiPinned(parent)) guiSetPin(parent, true);
+  /* The bubble surfaces track the door itself (v86), not
+     only the slow reconciler: chains rise and panels
+     stand down in the same press that opens the widget. */
+  if (typeof bubbleSyncSurfaces === "function") { try { bubbleSyncSurfaces(); } catch (e) { /* a courtesy surface, never a fault */ } }
   return open;
 }
 function guiToggle(parent) {
@@ -47432,6 +47531,9 @@ function applyMinimap() {
   if (chip) chip.style.display = (on && minimapCollapsed) ? "" : "none";
   const btn = czEl("minimapToggleBtn");
   if (btn) btn.textContent = on ? "Mini-map: On" : "Mini-map: Off";
+  /* The phase pill re-docks against the panel's new
+     footprint (v86, defect D7). */
+  if (typeof syncPhaseBanner === "function") syncPhaseBanner();
 }
 function setMinimapEnabled(on) {
   guiWritePref(consoleIsNarrow() ? "hwgame_minimap_m" : "hwgame_minimap", on ? "on" : "off");
@@ -47593,7 +47695,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.84.0-menu1",
+    version: "1.85.0-fix1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -58744,9 +58846,22 @@ function stageRegionColor(world, region) {
   return (typeof consolPaletteColor === "function") ? consolPaletteColor(col) : col;
 }
 /* The superimposed shapes: a pure function of the world's
-   region records. Sectors sized by a seeded weight, their
-   shared borders wobbled by the same stream, so the map
-   never changes under a save and two saves agree. */
+   region records. Sectors sized by a seeded weight; the
+   borders between them are shared curves, so the map never
+   changes under a save and two saves agree.
+   The organic borders (v86, Hayden 2026-12-08): the shared
+   borders no longer run as near-straight spokes. Each one
+   wanders from the center to the rim as a smooth seeded
+   walk whose swing is read from the geography it divides:
+   a border between unlike ground (wet against dry, hot
+   against cold, a wet world against itself) wanders the
+   way a real boundary follows the land, and a border
+   between like ground runs straighter. The rim itself
+   breathes in and out on a smooth angular wave read from
+   the world's seed, so the regions meet the disc's edge
+   as a coastline, not a compass rose. The region records,
+   their weights, and their peoples are untouched: only
+   the drawn line becomes geography. */
 function stageRegionShapes(worldId) {
   const world = findWorld(worldId);
   if (!world) return [];
@@ -58757,12 +58872,31 @@ function stageRegionShapes(worldId) {
   const total = weights.reduce((a, b) => a + b, 0) || 1;
   const bounds = [-Math.PI / 2 + hash01(worldId + ":stage-rot") * 6.2832];
   for (let i = 0; i < regs.length; i++) bounds.push(bounds[i] + (weights[i] / total) * Math.PI * 2);
-  const fr = [0.3, 0.55, 0.8];
-  const boundPts = bounds.map(b => {
+  // The rim wave: a pure function of angle, seeded by the
+  // world, so two regions sharing a rim point read the
+  // same radius there and the coastline never tears.
+  const rimP1 = hash01(worldId + ":rim1") * 6.2832, rimP2 = hash01(worldId + ":rim2") * 6.2832;
+  const rimR = a => R * (1 - 0.038 * (0.5 + 0.5 * Math.sin(a * 3 + rimP1)) * (0.5 + 0.5 * Math.sin(a * 7 + rimP2)));
+  const fr = [0.14, 0.3, 0.46, 0.62, 0.78, 0.92];
+  const boundPts = bounds.map((b, bi) => {
+    // The border's swing from the geography it divides:
+    // the regions on either side of this bound.
+    const left = regs[(bi + regs.length - 1) % regs.length], right = regs[bi % regs.length];
+    let amp = 0.05 + (world.water || 0) * 0.10;
+    if (left && right) {
+      amp += Math.min(0.12, Math.abs((left.wetBias || 0) - (right.wetBias || 0)) * 0.12);
+      amp += Math.min(0.12, Math.abs((left.tempBias || 0) - (right.tempBias || 0)) * 0.004);
+    }
+    amp = Math.min(0.3, amp);
+    // A seeded walk, smoothed, pinned to zero at the
+    // center so every border still leaves the same heart.
+    const raw = fr.map(() => (rng() - 0.5) * 2);
     const pts = [{ x: c.x, y: c.y }];
-    for (const f of fr) {
-      const a = b + (rng() - 0.5) * 0.1;
-      pts.push({ x: c.x + Math.cos(a) * R * f, y: c.y + Math.sin(a) * R * f });
+    for (let k = 0; k < fr.length; k++) {
+      const prev = k > 0 ? raw[k - 1] : 0, next = k < fr.length - 1 ? raw[k + 1] : raw[k];
+      const smooth = (prev + 2 * raw[k] + next) / 4;
+      const a = b + smooth * amp * fr[k];
+      pts.push({ x: c.x + Math.cos(a) * R * fr[k], y: c.y + Math.sin(a) * R * fr[k] });
     }
     return pts;
   });
@@ -58772,15 +58906,28 @@ function stageRegionShapes(worldId) {
     const steps = Math.max(2, Math.ceil((a1 - a0) / 0.12));
     for (let s = 0; s <= steps; s++) {
       const a = a0 + (a1 - a0) * (s / steps);
-      const rr = R * (1 + (rng() - 0.5) * 0.03);
+      const rr = rimR(a);
       pts.push({ x: c.x + Math.cos(a) * rr, y: c.y + Math.sin(a) * rr });
     }
     const right = boundPts[i + 1].slice().reverse();
     for (const p of right) pts.push(p);
+    // The name stands at the shape's own centroid, so it
+    // sits inside the organic outline it names.
+    let cxA = 0, cyA = 0, area2 = 0;
+    for (let s = 0; s < pts.length; s++) {
+      const p = pts[s], q = pts[(s + 1) % pts.length];
+      const cr = p.x * q.y - q.x * p.y;
+      area2 += cr; cxA += (p.x + q.x) * cr; cyA += (p.y + q.y) * cr;
+    }
     const mid = (a0 + a1) / 2;
+    let ccx = c.x + Math.cos(mid) * R * 0.62, ccy = c.y + Math.sin(mid) * R * 0.62;
+    if (Math.abs(area2) > 1e-6) {
+      const gx = cxA / (3 * area2), gy = cyA / (3 * area2);
+      if (Math.hypot(gx - c.x, gy - c.y) < R * 0.92) { ccx = gx; ccy = gy; }
+    }
     const holder = regionHolder(worldId, r.idx);
     return { planetId: worldId, idx: r.idx, name: regionDisplayName(worldId, r.idx),
-      points: pts, cx: c.x + Math.cos(mid) * R * 0.62, cy: c.y + Math.sin(mid) * R * 0.62,
+      points: pts, cx: ccx, cy: ccy,
       a0, a1, color: stageRegionColor(world, r), holder,
       occupied: !!(holder && holder.occupation), held: !!holder,
       // Haunted (v70): a region the dead still hold reads
@@ -58910,6 +59057,24 @@ function syncPhaseBanner() {
       el.textContent = txt;
       el.hidden = !txt;
     }
+    /* The dock (v86, defect D7): the pill and the
+       Mini-map both claim top center, and the panel's
+       z-order won, leaving the phase name half-hidden at
+       the exact moment it matters. When the panel stands
+       open across the pill's ground, the pill docks below
+       the panel's measured bottom edge; when the panel
+       folds or stands aside, the pill returns to the top.
+       Measured from the live DOM, so every scale tier and
+       layout reads true. */
+    let dockTop = "";
+    if (txt) {
+      const mm = document.getElementById("minimapPanel");
+      if (mm && mm.style.display !== "none" && mm.offsetHeight) {
+        const mr = mm.getBoundingClientRect(), br = el.getBoundingClientRect();
+        if (br.left < mr.right && br.right > mr.left) dockTop = (mm.offsetTop + mm.offsetHeight + 8) + "px";
+      }
+    }
+    if (el.style.top !== dockTop) el.style.top = dockTop;
   } catch (e) { /* a partial DOM leaves the banner unwritten, never broken */ }
 }
 /* The bands of the Planetary View, derived from the
@@ -66322,6 +66487,34 @@ function voxelColumnColorAt(field, cx, depthBelow) {
   for (const b of bands) { if (d < b.rows) return b.hex; d -= b.rows; }
   return (depthBelow % 3 === 2) ? field.bedrockDark : field.bedrock;
 }
+/* The coastline's shape (v86): two smooth seeded walks
+   along the world's length, sums of sinusoids so they
+   wrap seamlessly where the world wraps. Pure over the
+   world key: the same world always grows the same coast,
+   on every device and in every save. */
+function voxelCoastline(key, cols, depth) {
+  const rng = stackMulberry(stackSeedFor(key, "coastline"));
+  const p1 = rng() * 6.2832, p2 = rng() * 6.2832, p3 = rng() * 6.2832, p4 = rng() * 6.2832;
+  const lo = new Float32Array(cols), hi = new Float32Array(cols);
+  for (let cx = 0; cx < cols; cx++) {
+    const u = cx / cols;
+    lo[cx] = depth * (0.17 + 0.10 * Math.sin(6.2832 * 2 * u + p1) + 0.05 * Math.sin(6.2832 * 5 * u + p2));
+    hi[cx] = depth * (0.83 + 0.10 * Math.sin(6.2832 * 3 * u + p3) + 0.05 * Math.sin(6.2832 * 6 * u + p4));
+    if (hi[cx] - lo[cx] < depth * 0.3) { const mid = (lo[cx] + hi[cx]) / 2; lo[cx] = mid - depth * 0.15; hi[cx] = mid + depth * 0.15; }
+  }
+  return { lo, hi };
+}
+/* A display depth pulled inside the land for the column
+   under a world x, so the skin's living layer (bodies,
+   creatures, trees, industry) stands on the land the
+   coastline drew, never out on the sea. */
+function voxelCoastZ(field, wx, z) {
+  if (!field || !field.coast) return z;
+  const cx = Math.max(0, Math.min(field.cols - 1, Math.floor(wx / field.edge)));
+  const lo = field.coast.lo[cx] + 1.5, hi = field.coast.hi[cx] - 1.5;
+  if (!(hi > lo)) return z;
+  return Math.max(lo, Math.min(hi, z));
+}
 function voxelBuildField() {
   // The device tier's voxel resolution (v76): a coarser
   // edge on smaller devices, the same field derived
@@ -66351,6 +66544,40 @@ function voxelBuildField() {
       const h = Math.max(1, Math.min(VOXEL_RULES.maxRows, baseRows));
       heights[cz * cols + cx] = h;
       if (h > maxRows) maxRows = h;
+    }
+  }
+  // The coastline (v86, Hayden 2026-12-08): the slab
+  // stops being a strip. The landmass now ends at two
+  // wandering coasts, seeded sinusoid walks along the
+  // world's length (periodic, because the world wraps),
+  // so the presented plane is an organic landmass with
+  // bays and headlands instead of a rectangle. Inside
+  // the coasts the heightfield stands exactly as the
+  // simulation made it; across a five-row shore band the
+  // ground slopes down to a seabed shelf, and beyond the
+  // coasts the sea stands at the datum around the land.
+  // The simulation never reads the coast: it is the
+  // shape the world presents, derived from its key.
+  const coast = voxelCoastline(key, cols, depth);
+  const seaRows = Math.max(1, Math.min(VOXEL_RULES.maxRows, Math.round((floorY - datum) / edge)));
+  const shelfRows = Math.max(1, seaRows - 2);
+  const TAPER = 5;
+  for (let cx = 0; cx < cols; cx++) {
+    const lo = coast.lo[cx], hi = coast.hi[cx];
+    for (let cz = 0; cz < depth; cz++) {
+      const i = cz * cols + cx;
+      const dIn = Math.min((cz + 0.5) - lo, hi - (cz + 0.5));
+      if (dIn >= TAPER) continue;
+      const h = heights[i];
+      let nh;
+      if (dIn <= -TAPER) nh = Math.max(1, Math.min(h, shelfRows));
+      else {
+        let f = Math.max(0, Math.min(1, (dIn + TAPER) / (2 * TAPER)));
+        f = f * f * (3 - 2 * f);
+        nh = h <= shelfRows ? h : Math.max(1, Math.round(shelfRows + (h - shelfRows) * f));
+      }
+      heights[i] = nh;
+      if (nh < seaRows) waterTop[i] = Math.max(waterTop[i], seaRows);
     }
   }
   // Standing water: the depth pools' own surfaces, filled
@@ -66383,6 +66610,7 @@ function voxelBuildField() {
     }
   }
   const field = { key, cols, depth, edge, floorY, datum, heights, waterTop, colBands, maxRows,
+    coast: { lo: coast.lo, hi: coast.hi, seaRows, shelfRows },
     bedrock: hexLerp(tint.ground, "#0c0a09", 0.7), bedrockDark: hexLerp(tint.ground, "#000000", 0.55),
     ground: tint.ground, waterHex: MATERIALS.water.color };
   field.memoryBytes = voxelFieldMemory(field);
@@ -66780,7 +67008,7 @@ function voxelSyncDynamics() {
     if (isWater) nw++; else nb++;
     if (i >= 560) continue;
     const s = Math.max(0.3, (b.r || 4) * 2 / edge);
-    voxelPutInstance(mesh, i, b.x / edge, yOf(b.y), 7 + hash01("voxz:" + (b.id || 0)) * 34,
+    voxelPutInstance(mesh, i, b.x / edge, yOf(b.y), voxelCoastZ(field, b.x, 7 + hash01("voxz:" + (b.id || 0)) * 34),
       s, s, s, (MATERIALS[b.mat] && MATERIALS[b.mat].color) || "#888888");
   }
   voxelScene.bodiesMesh.count = Math.min(nb, 560);
@@ -66796,7 +67024,7 @@ function voxelSyncDynamics() {
     try { coat = (typeof texCoatBase === "function" && c.genome) ? texCoatBase(c.genome) : coat; } catch (e) { /* the hash coat stands */ }
     if (typeof coat !== "string" || !coat) coat = "#9a7b4f";
     const r = Math.max(0.5, (c.r || 6) / edge);
-    const cx = c.x / edge, cy = yOf(c.y || groundY(c.x)), cz = 10 + hash01("voxz:c" + c.id) * 28;
+    const cx = c.x / edge, cy = yOf(c.y || groundY(c.x)), cz = voxelCoastZ(field, c.x, 10 + hash01("voxz:c" + c.id) * 28);
     const toned = (typeof sfToneColor === "function") ? sfToneColor(coat) : coat;
     const dark = toned.charAt(0) === "#" ? hexLerp(toned, "#000000", 0.3) : toned;
     if (nc + 4 <= 900) {
@@ -66820,7 +67048,7 @@ function voxelSyncDynamics() {
     const base = yOf(gy);
     const trunkH = 0.8 + (t.stage || 0) * 0.9 + (t.growth || 0) * 0.8;
     const canS = 1.1 + (t.stage || 0) * 0.8 + (t.growth || 0) * 0.7;
-    const cz = 8 + hash01("voxz:t" + t.id) * 32;
+    const cz = voxelCoastZ(field, t.x, 8 + hash01("voxz:t" + t.id) * 32);
     if (nt + 2 <= 1200) {
       voxelPutInstance(voxelScene.treeMesh, nt++, t.x / edge, base + trunkH / 2, cz, 0.42, trunkH, 0.42, MATERIALS.log.color);
       voxelPutInstance(voxelScene.treeMesh, nt++, t.x / edge, base + trunkH + canS * 0.4, cz, canS, canS * 0.85, canS,
@@ -66842,7 +67070,7 @@ function voxelSyncDynamics() {
       for (let i = 0; i < count && ns < 300; i++) {
         const x = (0.08 + 0.84 * hash01(planet.id + ":ind:" + kind + ":" + i)) * ww;
         const base = yOf(groundY(x));
-        const cz = 12 + hash01("voxz:i" + kind + i) * 24;
+        const cz = voxelCoastZ(field, x, 12 + hash01("voxz:i" + kind + i) * 24);
         if (kind === "solar") voxelPutInstance(voxelScene.structMesh, ns++, x / edge, base + 0.35, cz, 1.7, 0.35, 1.0, "#2b5ea7");
         else if (kind === "geo") voxelPutInstance(voxelScene.structMesh, ns++, x / edge, base + 0.9, cz, 0.6, 1.8, 0.6, "#5a4632");
         else voxelPutInstance(voxelScene.structMesh, ns++, x / edge, base + 0.55, cz, 1.3, 1.1, 1.3, "#8abeeb");
@@ -67317,7 +67545,7 @@ if (typeof module !== "undefined") {
     VOXEL_RULES, voxelSkinSetting, setVoxelSkin, voxelSkinActive, voxelReducedMotion,
     voxelBuildField, voxelColumnBands, voxelColumnColorAt, voxelMeshField, voxelFieldMemory,
     voxelFieldSignature, voxelModelFromBake, voxelModelForStruct, voxelPhenomenonModel,
-    voxelSkinStats, voxelDrawFrame, voxelNoteText, resetVoxelForTest
+    voxelSkinStats, voxelDrawFrame, voxelNoteText, resetVoxelForTest, voxelCoastline, voxelCoastZ
   });
   Object.defineProperty(module.exports, "voxelThreeState", { enumerable: true, get: () => voxelThreeState });
 }
@@ -70328,13 +70556,18 @@ function backdropMakeScene(canvasId) {
   if (!THREE || typeof document === "undefined") return null;
   const cv = document.getElementById(canvasId);
   if (!cv) return null;
-  /* The menu screens' vista (v85, Hayden 2026-12-08): the
-     menu canvas carries the new sci-fi vista scene built
-     by the v85 section; the welcome canvas keeps the
-     shipped diorama. One machinery, one palette, one
-     family. */
-  if (canvasId === "menuVoxelBg" && typeof backdropMakeVistaScene === "function")
-    return backdropMakeVistaScene(cv, THREE);
+  /* The vista everywhere it belongs (v86, Hayden
+     2026-12-08): BOTH backdrop canvases carry the sci-fi
+     vista scene, the welcome/login screen included. The
+     v85 split (vista on the menu, the old diorama on the
+     welcome screen) is superseded by Hayden's ruling:
+     one visual family from the first screen on. The
+     diorama build below stands only as the fallback if
+     the vista build itself cannot stand. */
+  if (typeof backdropMakeVistaScene === "function") {
+    const vista = backdropMakeVistaScene(cv, THREE);
+    if (vista) return vista;
+  }
   let gl2 = null;
   try { const probe = document.createElement("canvas"); gl2 = probe.getContext("webgl2"); } catch (e) { gl2 = null; }
   if (!gl2) return null;
@@ -72190,7 +72423,15 @@ function menuCreatePrivateMatch(kind) {
     game: isUni ? null : (gameSel ? gameSel.value : OPEN_MINIGAMES[0].id),
     security, code, link: "https://game.haydenworks.us/share.html?m=" + code,
     creatorAllowed: isUni ? !!(creatorSel && creatorSel.value === "allowed") : false,
-    host, players: [host], createdAt: Date.now() };
+    // Membership is JOINED, never assumed (v86, defect D6):
+    // the host stands in the record as its host, and the
+    // players list starts empty. The old seed (players
+    // pre-filled with the host) made every local match
+    // read "You stand in this match", so the Explorer's
+    // Join and Locked states could never appear and a
+    // code join recorded nothing, there being nothing
+    // left to record.
+    host, players: [], createdAt: Date.now() };
   M.matches.push(rec);
   persistMp();
   renderLobby();
@@ -72276,9 +72517,11 @@ function renderLobby() {
   }).join("");
 }
 
-/* ----- The menu vista (Part 2). The welcome screen
-   keeps its shipped diorama; the menu screens carry this
-   vista behind the menu card: a voxel planet and its
+/* ----- The menu vista (Part 2). Since v86 the same
+   vista stands behind the welcome/login screen too
+   (Hayden 2026-12-08: the vista everywhere it belongs);
+   the menu screens carry it behind the menu card: a
+   voxel planet and its
    moons, drifting voxel ships, two orbital structures
    from the shipped struct models, and a three-layer
    starfield, all in the game's palette and lit by the
@@ -72443,12 +72686,23 @@ function backdropMakeVistaScene(cv, THREE) {
 /* The menu backdrop door: while the vista stands ready,
    the 2D vignette stands down; while WebGL cannot start,
    the vignette is the announced flat fallback and the
-   menu carries the note that says so. */
+   menu carries the note that says so. The vista is the
+   menu's background on EVERY arrival (v86): if the boot
+   pass has not built it yet but the renderer stands
+   ready now, it is built here, on the door, before any
+   fallback is considered, and its canvas is lit directly
+   rather than waiting on the slow sync. */
 function menuBackdropStart() {
   const note = (typeof document !== "undefined") ? document.getElementById("navBackdropNote") : null;
+  if (typeof backdropScenes !== "undefined" && !backdropScenes["menuVoxelBg"] &&
+      typeof voxelThreeState !== "undefined" && voxelThreeState === "ready")
+    backdropMakeScene("menuVoxelBg");
   if (typeof backdropScenes !== "undefined" && backdropScenes["menuVoxelBg"]) {
     menuVignetteStop();
     if (note) note.hidden = true;
+    const cv = (typeof document !== "undefined") ? document.getElementById("menuVoxelBg") : null;
+    if (cv && cv.classList) cv.classList.add("on");
+    if (typeof backdropKick === "function") backdropKick();
     return;
   }
   if (typeof backdropLoginState !== "undefined" && backdropLoginState === "failed" && note) note.hidden = false;
@@ -72673,8 +72927,9 @@ function bubbleApply(parent) {
     if (!branch || s.getAttribute("data-branch") !== branch) s.classList.add("bubble-filtered");
     else s.classList.remove("bubble-filtered");
   }
-  if (cl.querySelectorAll) {
-    for (const b of cl.querySelectorAll(".bubble-branch")) {
+  const chain = bubbleChainEl(parent);
+  if (chain && chain.querySelectorAll) {
+    for (const b of chain.querySelectorAll(".bubble-branch")) {
       if (!b.classList) continue;
       if (b.getAttribute("data-bubble-branch") === branch) b.classList.add("active");
       else b.classList.remove("active");
@@ -72684,6 +72939,36 @@ function bubbleApply(parent) {
     try { engageMorph("densityGrp"); } catch (e) { /* the morph is a courtesy */ }
   }
   bubbleSyncChips();
+}
+/* The chain a parent's branch bubbles float in (v86):
+   a transparent field beside the bunched emblems, no
+   background, no border, nothing enclosing the bubbles. */
+function bubbleChainEl(parent) {
+  if (typeof document === "undefined") return null;
+  return document.getElementById("bubbleChain" + parent.charAt(0).toUpperCase() + parent.slice(1));
+}
+/* The level surfaces (v86, Hayden 2026-12-08 22:17 CT):
+   at the branches level the chain of free branch bubbles
+   stands and the cluster panel stands DOWN (no box); at
+   tertiary the chain folds away and the panel itself
+   becomes the one bubble, its head and chrome folded, so
+   only the active branch's feature shows. Driven from
+   every door that can change a level: bubbleApply, the
+   chip sync, the reconciler, and guiSetOpen itself. */
+function bubbleSyncSurfaces() {
+  if (typeof document === "undefined" || typeof guiOpen === "undefined") return;
+  for (const p of BUBBLE_PARENTS) {
+    const cl = document.getElementById(BUBBLE_CLUSTERS[p]);
+    const chain = bubbleChainEl(p);
+    const open = !!guiOpen[p], branch = bubbleState[p];
+    if (cl && cl.classList) {
+      if (open && !branch) cl.classList.add("bubble-at-branches"); else cl.classList.remove("bubble-at-branches");
+      if (open && branch) cl.classList.add("bubble-tertiary"); else cl.classList.remove("bubble-tertiary");
+    }
+    if (chain && chain.classList) {
+      if (open && !branch) chain.classList.add("on"); else chain.classList.remove("on");
+    }
+  }
 }
 /* Triggering the active branch again steps back to the
    branches; triggering another branch moves sideways
@@ -72710,39 +72995,44 @@ function bubbleSyncChips() {
     if (tertiary) chip.classList.add("bubble-shrunk2");
     else if (open.length && !guiOpen[p]) chip.classList.add("bubble-shrunk");
   }
+  bubbleSyncSurfaces();
 }
-/* Build the branch bars and wire the step-back. The bars
-   are born once, inside each right-side cluster, under
-   its head. A chip press while a tertiary stands open
-   steps back to the branches instead of folding the
-   widget, per the closing law; the shipped toggle still
-   owns every other press. A slow reconciler keeps the
-   levels honest however a cluster was opened or folded:
-   a folded widget forgets its branch, so it always
+/* Build the branch chains and wire the step-back. The
+   chains are born once, in the widget layer beside the
+   bunched emblems: each branch is its own bubble on a
+   transparent field, never inside the cluster panel
+   (v86 correction; the v85 bars lived inside the panel,
+   which is the box Hayden struck down). A chip press
+   while a tertiary stands open steps back to the
+   branches instead of folding the widget, per the
+   closing law; the shipped toggle still owns every
+   other press. A slow reconciler keeps the levels
+   honest however a cluster was opened or folded: a
+   folded widget forgets its branch, so it always
    reopens at the branches. */
 (function wireBubbles() {
   try {
     if (typeof document === "undefined" || !document.createElement) return;
+    const layer = document.getElementById("widgetLayer");
     for (const parent of BUBBLE_PARENTS) {
       const cl = document.getElementById(BUBBLE_CLUSTERS[parent]);
-      if (!cl || !cl.querySelector) continue;
-      if (!cl.querySelector(".bubble-bar")) {
-        const bar = document.createElement("div");
-        bar.className = "bubble-bar";
-        bar.setAttribute("data-bubble-bar", parent);
+      if (!cl) continue;
+      if (layer && !bubbleChainEl(parent)) {
+        const chain = document.createElement("div");
+        chain.className = "bubble-chain";
+        chain.id = "bubbleChain" + parent.charAt(0).toUpperCase() + parent.slice(1);
+        chain.setAttribute("data-gui", "chain");
+        chain.setAttribute("data-bubble-chain", parent);
         for (const b of BUBBLE_BRANCHES[parent]) {
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "bubble-branch";
           btn.setAttribute("data-bubble-branch", b.id);
           btn.textContent = b.name;
-          bar.appendChild(btn);
+          chain.appendChild(btn);
         }
-        const head = cl.querySelector(".cluster-head");
-        if (head && head.nextSibling) cl.insertBefore(bar, head.nextSibling);
-        else if (head) cl.appendChild(bar);
-        else cl.insertBefore(bar, cl.firstChild);
-        bar.addEventListener("click", e => {
+        layer.appendChild(chain);
+        chain.addEventListener("click", e => {
           const t = e.target;
           const bb = t && t.closest ? t.closest("[data-bubble-branch]") : null;
           if (bb) bubbleSetBranch(parent, bb.getAttribute("data-bubble-branch"));
@@ -72778,7 +73068,7 @@ function bubbleSyncChips() {
 })();
 
 if (typeof visRegister === "function") {
-  visRegister("gui:bubble-widgets", "The Bubble Widget System: the right-side widgets stand closed as emblem bubbles, sprout branch bubbles when triggered while their siblings shrink, and open slider branches as elliptical bubbles and data branches as soft bubble rectangles, every surface contained inside the viewport.", ["ui"]);
+  visRegister("gui:bubble-widgets", "The Bubble Widget System: the right-side widgets stand closed as emblem bubbles bunched together at the right edge, sprout free branch bubbles beside the emblem when triggered while their siblings shrink, and a chosen branch replaces the branches with only its own feature in its bubble, an ellipse for a slider and a soft bubble rectangle for data, every surface contained inside the viewport.", ["ui"]);
 }
 
 if (typeof module !== "undefined" && module.exports) {
@@ -72789,9 +73079,9 @@ if (typeof module !== "undefined" && module.exports) {
     menuCreatorCreate, menuImportPick, menuSpawnWorlds, menuWorldLoc, menuPickSpawnWorld,
     menuSpawnCreate, menuSpawnCopy, menuMaterializeCiv, menuEnsureLobbyCiv, menuUniverseGo,
     menuMatchCode, menuCreatePrivateMatch, menuJoinMatch, menuJoinByCode, menuEnterPrivateUniverse,
-    menuClearPrivateSession, menuPrivateCreatorOpen, backdropMakeVistaScene, vistaCubeData, menuBackdropStart,
+    menuClearPrivateSession, menuPrivateCreatorOpen, backdropMakeVistaScene, vistaCubeData, menuBackdropStart, menuLogout,
     MENU_BANNER_COLORS, MENU_SECURITY_LABELS,
-    BUBBLE_BRANCHES, BUBBLE_CLUSTERS, BUBBLE_CHIPS, bubbleStateOf, bubbleSetBranch, bubbleApply, bubbleSyncChips, bubbleSections
+    BUBBLE_BRANCHES, BUBBLE_CLUSTERS, BUBBLE_CHIPS, bubbleStateOf, bubbleSetBranch, bubbleApply, bubbleSyncChips, bubbleSections, bubbleSyncSurfaces, bubbleChainEl
   });
 }
 
