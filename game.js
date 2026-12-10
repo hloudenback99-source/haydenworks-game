@@ -7599,6 +7599,11 @@ function normalizeCiv(civ) {
   // unfocused, unembargoed, unlicensed, unspied, and with
   // no memory of anyone: the past starts now for them.
   if (!("researchFocus" in civ)) civ.researchFocus = null;
+  // Autonomy Level (v92): older records wake unset, and an
+  // unset level reads as the temperament's proposal until
+  // the player sets one.
+  if (!("autonomyLevel" in civ)) civ.autonomyLevel = null;
+  if (typeof ensureAutonomy === "function") ensureAutonomy(civ);
   if (!("focusLean" in civ)) civ.focusLean = null;
   if (typeof civ.licenseStance !== "string") civ.licenseStance = "governor";
   if (!Array.isArray(civ.embargoes)) civ.embargoes = [];
@@ -8085,6 +8090,10 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            // a per-civ bank, the last settlement's accounts, and
            // built infrastructure keyed by planet.
            energyStored: ENERGY_RULES.foundingGrant, lastEnergy: null, energyStalled: false,
+           // Autonomy Level (v92): unset at founding; the
+           // temperament's proposal stands until the player
+           // rules one of their banners and sets it.
+           autonomyLevel: null, autonomy: { approvedKinds: [], lastQueueSettle: -9999, acts: 0 },
            infra: {},
            // Badges + features (v17): the badge record (id to the
            // revolution it was earned), the history the badges
@@ -8945,7 +8954,20 @@ function settleCivRevolution(civ) {
   // the yard, its charters are counted against their span,
   // and a throne left empty by a death is named. A banner
   // no one rules steps exactly as it always has.
+  // Autonomy learns the approved list before the yard
+  // works (v92): the player's queue, read as the player's
+  // hand left it, is Level 2's standing word on what may
+  // be built.
+  if (typeof autonomyLearnFromQueue === "function" && typeof isRuled === "function" && isRuled(civ))
+    autonomyLearnFromQueue(civ);
   if (typeof stepRuled === "function") stepRuled(civ);
+  // Autonomy steps with the year (v92): the ruled banner's
+  // standing autonomy pass, immediately after the throne's
+  // own step, so it reads the queue and the guard exactly
+  // as the player's instruments left them. A banner no one
+  // rules, and a banner at Level 0, step exactly as they
+  // always have.
+  if (typeof stepAutonomy === "function") stepAutonomy(civ);
   // Legacy steps last with the year (v72): the market's
   // Governors read the board, debts accrue their interest
   // and erode what they must, the culture drifts a hair,
@@ -23213,7 +23235,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.89.0-ovh1",
+    version: "1.90.0-auto1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -27802,6 +27824,16 @@ document.addEventListener("change", e => {
     const civ = civs.find(c => c.id === t.dataset.researchBranch);
     if (civ && typeof setResearchBranch === "function") {
       const r = setResearchBranch(civ, t.value || null);
+      if (r && !r.ok) showToast(r.reason);
+      if (typeof renderDrakePanel === "function") renderDrakePanel();
+    }
+  }
+  /* Autonomy Level (v92): the Colony Management dropdown
+     on the ruled civ card, on the same delegation. */
+  if (t.dataset.autonomySel) {
+    const civ = civs.find(c => c.id === t.dataset.autonomySel);
+    if (civ && typeof setAutonomyLevel === "function") {
+      const r = setAutonomyLevel(civ, parseInt(t.value, 10) || 0);
       if (r && !r.ok) showToast(r.reason);
       if (typeof renderDrakePanel === "function") renderDrakePanel();
     }
@@ -48678,7 +48710,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.89.0-ovh1",
+    version: "1.90.0-auto1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -58770,6 +58802,8 @@ function ruledCivHTML(civ) {
   const lines = [];
   if (S.ruledCivId === civ.id)
     lines.push("<div class='ms'><b>Ruled from above.</b> You hold this throne: its draft, its Factory queue, and its zones are yours; its Governor keeps the rest. Standing terms: " + ruledTermsLine(civ) + ".</div>");
+  if (S.ruledCivId === civ.id && typeof autonomyControlHTML === "function")
+    lines.push(autonomyControlHTML(civ, "autonomy-sel"));
   if (book && Object.keys(book.edicts).length)
     lines.push(ruledEdictRowsHTML(civ, book));
   const ungranted = EDICT_DEFS.filter(d => !(book && book.edicts[d.id]));
@@ -58916,6 +58950,546 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.ruledCivHTML = ruledCivHTML;
   module.exports.ruledTermsLine = ruledTermsLine;
   module.exports.RULED_KEY = RULED_KEY;
+}
+
+/* ============================================================
+   AUTONOMY LEVEL (v92, 1.90.0-auto1): a Colony Management
+   control. Hayden's directive of 2026-12-10, designed in
+   AUTONOMY-LEVEL-DESIGN.md beside this file.
+   ============================================================
+   A player-set management policy on a civ the player runs.
+   It is NOT a derived trait: the genome and the species
+   still decide temperament, spirituality, and kin exactly
+   as the creation law stands, and autonomy sits on top as
+   the player's lever. Changing it costs nothing, takes
+   effect immediately, and can be changed at any time. The
+   level is named on the civ card wherever the civ is
+   managed, so the policy is never invisible.
+
+   THE AUDIT this build stands on (2026-12-10): Colony
+   Management lives in two places. In single player it is
+   Ruled From Above: the door on the civ card, the panel
+   behind it, and the throne's three owned offices
+   (production, drafts, zones) under ruledOwns, while the
+   Governor keeps energy, diplomacy, defense counsel,
+   research counsel, the regional advance, the orbital
+   yards, and the cosmic works. In the Open Universe the
+   civs are their own records in the Open store (they never
+   pass through the settlement), and colony management is
+   the open2 panel: colonize, conquer, terraform, and the
+   laser, with projects stepped on the season cadence. The
+   civ management step is settleCivRevolution; inside it
+   stepRuled works the player's queue and draft orders, and
+   this pass stands immediately after it. The civ's log is
+   the Chronicle (chronicleAdd); the Open record keeps its
+   own log lines on the record itself. The level rides the
+   civ record, and the Open civ payload deep-copies the
+   whole record, so the level rides the existing civ sync
+   with no server change.
+
+   THE PASS IS ADDITIVE INITIATIVE, stated plainly: the
+   levels govern what THIS pass initiates on top of the
+   shipped baseline. Level 0 is the game as it plays today:
+   the Governor's standing offices (which the Ruled manual
+   already discloses as kept) run exactly as shipped at
+   every level, and the pass adds nothing. The pass acts
+   ONLY through shipped doors: the yard queue and the
+   proposal table, the draft order, the research emphasis,
+   the mission door, and in the Open Universe the colonize
+   and terraform doors. It holds no door of its own. */
+const AUTONOMY_LEVELS = [
+  { level: 0, name: "By Your Word",
+    line: "The banner acts only on fresh orders. Queued work finishes; nothing new begins." },
+  { level: 1, name: "Trusted Hands",
+    line: "Routine upkeep without orders: the queue is finished, the guard is kept, standing orders are held. No new commitments of any kind." },
+  { level: 2, name: "Standing Orders",
+    line: "The banner works inside the standing orders you have set: it builds what you have approved, follows the research branch you chose, holds its stations, and spends up to a modest share of the treasury. No expansion, no initiated engagements, no new research direction." },
+  { level: 3, name: "Their Own Counsel",
+    line: "The banner governs itself: it colonizes, terraforms, sets its research direction, spends its treasury, and moves its fleets on its own judgment. You rule by exception: policy, veto, recall, and the walls below." }
+];
+const AUTONOMY_RULES = {
+  // Level 2's modest share: the most of the treasury one
+  // settlement's autonomous spending may commit, read off
+  // the balance as the pass found it.
+  standingShare: 0.25,
+  // Settlements between autonomous additions to the yard
+  // queue: standing orders are a cadence, not a flood.
+  queueCadence: 3,
+  // Lines kept in an Open record's own log.
+  logCap: 40,
+  boldTemperaments: ["bold", "aggressive"],
+  cautiousTemperaments: ["skittish", "wary"]
+};
+/* The permissions matrix, in the design note's own words,
+   one row per domain, one entry per level. The pass reads
+   its leave from this table and from nothing else. */
+const AUTONOMY_MATRIX = {
+  construction:    ["orders", "upkeep", "approved", "any"],
+  colonization:    ["orders", "none", "none", "own"],
+  terraform:       ["orders", "maintain", "approved", "own"],
+  fleetMovement:   ["orders", "hold", "patrol", "free"],
+  fleetEngagement: ["orders", "defend", "defend", "discretion"],
+  research:        ["player", "player", "chosen", "civ"],
+  spending:        ["orders", "trickle", "share", "full"]
+};
+const AUTONOMY_DOMAINS = Object.keys(AUTONOMY_MATRIX);
+/* The permanent walls, named once: they hold at every
+   level, Level 3 included. The pass is built so that no
+   code path in it reaches a walled door; the names stand
+   here so the control and the manual can speak them. */
+const AUTONOMY_WALL_TEXT =
+  "Three things never pass at any level: an irreversible act (destroying a world, abandoning a colony, dissolving the banner; the Planetary Laser stays a player's decision), " +
+  "a single commitment that would break the treasury and carry it into debt, and any word spoken to another player's banner: first contact, treaties, and declarations of war are the player's alone. " +
+  "A banner at any level may defend itself; it may never start a war or sign the player's name.";
+const AUTONOMY_COST_TEXT =
+  "Higher autonomy buys a banner that progresses while your attention is elsewhere. It is paid for in drift (its choices are flavored by its own derived traits, so it gradually becomes more itself), " +
+  "in unprompted spending inside the permissions above, and in decisions you would not have made. Every autonomous act is written to the log in plain words the moment it happens, " +
+  "and ChattR carries the notable ones: the log is the receipt, and nothing autonomous is silent.";
+function autonomyLevelDef(level) {
+  return AUTONOMY_LEVELS[Math.max(0, Math.min(3, Math.round(level) || 0))];
+}
+/* The temperament read, through the same doors the game
+   itself reads it: the record's own field, the carried
+   genome of an Open record, or the species genome behind
+   a Story record. */
+function autonomyTemperamentOf(civ) {
+  if (!civ) return null;
+  if (civ.temperament) return civ.temperament;
+  if (civ.genome && civ.genome.temperament) return civ.genome.temperament;
+  try {
+    const g = typeof genomeForCivSpecies === "function" ? genomeForCivSpecies(civ) : null;
+    if (g && g.temperament) return g.temperament;
+  } catch (e) {}
+  return null;
+}
+/* The starting default, proposed by temperament and never
+   imposed past it: bold temperaments at Level 2, cautious
+   at Level 1, the rest at Level 1 (the design note's own
+   table: Level 2 is the only altitude a temperament
+   proposes). */
+function autonomyDefaultFor(civ) {
+  const t = autonomyTemperamentOf(civ);
+  if (t && AUTONOMY_RULES.boldTemperaments.includes(t)) return 2;
+  return 1;
+}
+/* The effective level: the player's stored word where one
+   stands, the temperament's proposal where none does.
+   Once the player sets a level, temperament never touches
+   it again, because the stored value is all this reads. */
+function autonomyLevelOf(civ) {
+  if (!civ) return 0;
+  const v = civ.autonomyLevel;
+  if (typeof v === "number" && isFinite(v) && v >= 0 && v <= 3) return Math.round(v);
+  return autonomyDefaultFor(civ);
+}
+function autonomySetByPlayer(civ) {
+  return !!(civ && typeof civ.autonomyLevel === "number" && isFinite(civ.autonomyLevel));
+}
+/* The pass's leave in one domain, from the matrix alone. */
+function autonomyPermits(civ, domain) {
+  const row = AUTONOMY_MATRIX[domain];
+  if (!row) return "none";
+  return row[autonomyLevelOf(civ)];
+}
+/* The record-keeping shape on a main civ record: the
+   kinds the player has personally queued during this rule
+   (Level 2's approved list, learned from the player's own
+   hand on the queue, never invented), and the cadence
+   stamp of the last autonomous queue addition. */
+function ensureAutonomy(civ) {
+  if (!civ) return null;
+  if (!("autonomyLevel" in civ)) civ.autonomyLevel = null;
+  if (!civ.autonomy || typeof civ.autonomy !== "object" || Array.isArray(civ.autonomy))
+    civ.autonomy = { approvedKinds: [], lastQueueSettle: -9999, acts: 0 };
+  if (!Array.isArray(civ.autonomy.approvedKinds)) civ.autonomy.approvedKinds = [];
+  if (typeof civ.autonomy.lastQueueSettle !== "number") civ.autonomy.lastQueueSettle = -9999;
+  if (typeof civ.autonomy.acts !== "number") civ.autonomy.acts = 0;
+  return civ.autonomy;
+}
+/* Learning the approved list, as its own door: the yard
+   works the queue's head inside stepRuled, so a queue
+   entry the player laid may be built and gone before the
+   pass (which stands after stepRuled) ever sees it. The
+   settlement therefore learns the list BEFORE the throne's
+   step works the queue, from the queue exactly as the
+   player's hand left it. */
+function autonomyLearnFromQueue(civ) {
+  if (!civ || typeof ruledBook !== "function") return;
+  const A = ensureAutonomy(civ);
+  const book = ruledBook(civ);
+  if (!book) return;
+  for (const e of book.queue || [])
+    if (e && !e.auto && e.kindId && !A.approvedKinds.includes(e.kindId)) A.approvedKinds.push(e.kindId);
+}
+/* The setter, one door for both record families. A main
+   civ persists with the civs and takes a Chronicle line;
+   an Open record persists with the Open store, keeps the
+   line on its own log, and rides the next civ sync (and
+   asks for one now). The change is the player's act, and
+   it is written down like one. */
+function setAutonomyLevel(civ, level) {
+  if (!civ) return { ok: false, reason: "No such banner stands." };
+  const v = Math.round(Number(level));
+  if (!isFinite(v) || v < 0 || v > 3)
+    return { ok: false, reason: "Autonomy stands at four levels, 0 to 3." };
+  civ.autonomyLevel = v;
+  const def = autonomyLevelDef(v);
+  const line = "Autonomy set to Level " + v + ", " + def.name + ", over " + civ.name + ".";
+  if (typeof openCivLocal === "function" && openCivLocal(civ.id)) {
+    autonomyOpenLog(civ, line);
+    if (typeof persistOpen === "function") persistOpen();
+    if (typeof ouNetSaveCivSoon === "function") ouNetSaveCivSoon(civ);
+    if (typeof renderOpenPanel === "function") renderOpenPanel();
+  } else {
+    if (typeof chronicleAdd === "function")
+      chronicleAdd(civ.id, "autonomy", line, typeof currentRev === "function" ? currentRev(civ.homePlanetId) : 0);
+    if (typeof persistCivs === "function") persistCivs();
+    if (typeof renderDrakePanel === "function") renderDrakePanel();
+  }
+  return { ok: true, level: v, line };
+}
+/* The spending verdict, the ruinous wall in arithmetic:
+   a single commitment larger than the treasury itself
+   would carry the banner into debt, and no level permits
+   it; at Level 2 the settlement's autonomous spending is
+   also capped at the standing share of the balance the
+   pass found. Returns the wall's name when it refuses. */
+function autonomySpendVerdict(level, cost, balance, spentThisPass, balanceAtStart) {
+  if (!(cost > 0)) return { ok: true };
+  if (cost > balance) return { ok: false, wall: "ruinous",
+    reason: "The commitment of " + Math.round(cost) + " exceeds the treasury's " + Math.round(balance) + ": the ruinous wall holds at every level." };
+  if (level === 2 && spentThisPass + cost > AUTONOMY_RULES.standingShare * balanceAtStart)
+    return { ok: false, wall: "share",
+      reason: "Standing Orders spend at most a modest share of the treasury in a settlement, and this commitment passes it." };
+  return { ok: true };
+}
+/* The receipt: every autonomous act, in plain words, the
+   moment it happens. A main civ's acts land in its
+   Chronicle; the notable ones (a founding, a forming, a
+   new research direction) are carried by ChattR in the
+   banner's own voice. */
+function autonomyLogAct(civ, text, opts) {
+  opts = opts || {};
+  if (typeof chronicleAdd === "function")
+    chronicleAdd(civ.id, "autonomy", text, typeof currentRev === "function" ? currentRev(civ.homePlanetId) : 0);
+  if (opts.notable && typeof chatterAddEntry === "function") {
+    try {
+      chatterAddEntry({ kind: "civ", name: civ.name, civId: civ.id, sentient: true,
+        planetId: civ.homePlanetId, type: opts.type || "places", text });
+    } catch (e) {}
+  }
+}
+/* The risk profile at altitude: temperament flavors WHICH
+   permitted choices the banner favors, and never widens
+   the permissions. Bold banners lean to the fleet and to
+   early expansion; cautious banners fortify; a banner
+   whose faith burns bright leans to harmony and the
+   garden. Derived from the record's own traits, stated
+   here once. */
+function autonomyFlavor(civ) {
+  const t = autonomyTemperamentOf(civ);
+  if (t && AUTONOMY_RULES.boldTemperaments.includes(t)) return "bold";
+  if (t && AUTONOMY_RULES.cautiousTemperaments.includes(t)) return "cautious";
+  try {
+    const sp = typeof spiritOf === "function" ? spiritOf(civ) : (civ && civ.spirit) || null;
+    if (sp && sp.ratios) {
+      const r = sp.ratios;
+      const top = Object.keys(r).sort((a, b) => (r[b] || 0) - (r[a] || 0))[0];
+      if (top && (r[top] || 0) >= 0.55) return "spiritual";
+    }
+  } catch (e) {}
+  return "even";
+}
+/* The yard kinds in the banner's own order of appetite.
+   The yard itself still validates every need at build
+   time; this only chooses what to ask for. */
+function autonomyKindChoice(civ, level) {
+  const flavor = autonomyFlavor(civ);
+  const defenseNeeded = (civ.warTier || 0) >= 1 &&
+    !(typeof ships !== "undefined" && ships.some(s => s.civId === civ.id && s.mission === "patrol"));
+  const order = [];
+  const push = k => { if (SHIP_KINDS[k] && !order.includes(k)) order.push(k); };
+  if (flavor === "cautious" || defenseNeeded) push("warship");
+  if (flavor === "bold") { push("warship"); push("scout"); }
+  if (flavor === "spiritual") { push("hauler"); push("courier"); }
+  push("hauler"); push("warship"); push("courier"); push("scout"); push("tanker"); push("freetrader"); push("colony");
+  const needMet = k => {
+    try { const n = factoryKindNeed(civ, k); return !n || n.met; } catch (e) { return false; }
+  };
+  if (level === 2) {
+    const approved = ensureAutonomy(civ).approvedKinds;
+    for (const k of order) if (approved.includes(k) && needMet(k)) return k;
+    for (const k of approved) if (needMet(k)) return k;
+    return null;
+  }
+  for (const k of order) if (needMet(k)) return k;
+  return null;
+}
+/* The research direction a Level 3 banner chooses: the
+   Governor's own counsel (the branch its next gate asks
+   for and it lacks most), bent once by its flavor where
+   the counsel has no gate to serve. */
+function autonomyBranchChoice(civ) {
+  let pick = typeof aiResearchBranch === "function" ? aiResearchBranch(civ) : "civilian";
+  const gate = typeof RESEARCH_STAGE_GATES !== "undefined"
+    ? RESEARCH_STAGE_GATES[civ.stage === 5 && !civ.drakeComplete ? "final" : (civ.stage || 1) + 1] : null;
+  if (!gate || pick === "civilian") {
+    const flavor = autonomyFlavor(civ);
+    if (flavor === "spiritual") pick = "harmony";
+    else if (flavor === "bold" && (civ.warTier || 0) >= 1) pick = "military";
+    else if (flavor === "cautious") pick = "infrastructure";
+  }
+  return pick;
+}
+/* THE PASS, single player: one step inside the civ
+   management step, immediately after the throne's own
+   step, for the banner the player rules and no other.
+   NPC banners are untouched: their management is their
+   own, and no control is shown for them. Every act goes
+   through a shipped door and is logged as it lands. */
+function stepAutonomy(civ) {
+  if (!civ || civ.extinct) return { acts: [] };
+  if (typeof isRuled !== "function" || !isRuled(civ)) return { acts: [] };
+  const A = ensureAutonomy(civ);
+  const book = typeof ruledBook === "function" ? ruledBook(civ) : null;
+  if (!book) return { acts: [] };
+  // Learn the approved list from the player's own hand
+  // (the settlement also learns it before the yard works;
+  // this covers a direct call on a standing queue).
+  autonomyLearnFromQueue(civ);
+  const level = autonomyLevelOf(civ);
+  const acts = [];
+  if (level <= 0) return { level, acts };
+  const balance0 = civ.energyStored || 0;
+  let spent = 0;
+  const note = (text, opts) => { acts.push(text); A.acts++; autonomyLogAct(civ, text, opts); };
+  /* Trusted Hands and above: the guard is kept. While a
+     player rules, the Governor stands down from the draft,
+     so the banner's security share moves only under draft
+     orders; the pass restores the guard to the Governor's
+     own standing formula (the same target the shipped
+     draft machinery computes for an unruled banner) when
+     the threat has risen past it, and never above it. A
+     Governed banner takes the order; a Guided banner
+     takes the proposal, and its house may refuse. */
+  {
+    const threat = civ.threat || 0;
+    const draftCap = civ.order === "govern" ? ORDER_RULES.governDraftCap
+      : civ.order === "guide" ? ORDER_RULES.guideDraftCap : 45;
+    const targetSec = Math.min(draftCap, Math.round(threat * (civ.order === "govern" ? ORDER_RULES.governDraftCap : 45)));
+    const open = (book.draftOrders || []).some(o => !o.done);
+    if (targetSec > 0 && (civ.securityPct || 0) < targetSec && !open) {
+      if (civ.order === "govern") {
+        const r = issueDraftOrder(civ, targetSec, 4);
+        if (r && r.ok) note(civ.name + ", acting on its standing autonomy (Level " + level + "), restores its guard: a draft order marches the guard toward " + targetSec + " percent with the threat standing at " + Math.round(threat * 100) + " of the sky.");
+      } else if (civ.order === "guide") {
+        const cost = RULED_RULES.proposalCost.draft || 0;
+        const verdict = autonomySpendVerdict(level, cost, civ.energyStored || 0, spent, balance0);
+        if (verdict.ok) {
+          const r = propose(civ, { kind: "draft", detail: { target: targetSec, span: 4 } });
+          if (r && r.ok && r.accepted) {
+            spent += cost;
+            note(civ.name + ", acting on its standing autonomy (Level " + level + "), lays a draft proposal before its institutions and they accept: the guard marches toward " + targetSec + " percent.");
+          }
+        }
+      }
+    }
+  }
+  /* Standing Orders and above: the yard builds. Governed
+     banners take the queue order through the shipped
+     door; Guided banners take the proposal, whose cost
+     the spending wall reads first. Level 2 builds only
+     from the approved list; Level 3 from its own counsel.
+     One addition per cadence, and only into an empty
+     queue, so the player's own orders always stand first. */
+  if (level >= 2 && !(book.queue || []).length &&
+      (civ.settleCount || 0) - A.lastQueueSettle >= AUTONOMY_RULES.queueCadence) {
+    const kind = autonomyKindChoice(civ, level);
+    if (kind) {
+      const def = SHIP_KINDS[kind];
+      if (civ.order === "govern") {
+        const before = book.queue.length;
+        const r = ruledQueueAdd(civ, kind, civ.homePlanetId);
+        if (r && r.ok && book.queue.length > before) {
+          book.queue[book.queue.length - 1].auto = true;
+          A.lastQueueSettle = civ.settleCount || 0;
+          note(civ.name + ", acting on its standing autonomy (Level " + level + "), orders a " + def.name + " at " + worldName(civ.homePlanetId) +
+            (level === 2 ? ": a kind standing on its ruler's approved list." : ": a kind of its own choosing."));
+        }
+      } else if (civ.order === "guide") {
+        const cost = RULED_RULES.proposalCost.production || 0;
+        const verdict = autonomySpendVerdict(level, cost, civ.energyStored || 0, spent, balance0);
+        if (verdict.ok) {
+          const before = book.queue.length;
+          const r = propose(civ, { kind: "production", detail: { kindId: kind, planetId: civ.homePlanetId } });
+          if (r && r.ok && r.accepted && book.queue.length > before) {
+            book.queue[book.queue.length - 1].auto = true;
+            A.lastQueueSettle = civ.settleCount || 0;
+            spent += cost;
+            note(civ.name + ", acting on its standing autonomy (Level " + level + "), proposes a " + def.name +
+              (level === 2 ? ", a kind standing on its ruler's approved list, " : ", a kind of its own choosing, ") +
+              "to its institutions and they accept: the yard takes the order.");
+          }
+        }
+      }
+    }
+  }
+  /* Their Own Counsel: the research direction is the
+     banner's to set, through the same door the player's
+     dropdown drives. */
+  if (level >= 3) {
+    const r = ensureResearch(civ);
+    const pick = autonomyBranchChoice(civ);
+    if (r && pick && r.branch !== pick) {
+      const out = setResearchBranch(civ, pick);
+      if (out && out.ok)
+        note(civ.name + ", acting on its own counsel (Level 3), turns its research toward " +
+          (RESEARCH_BRANCH_NAMES[pick] || pick) + ".", { notable: true, type: "tech" });
+    }
+  }
+  /* Their Own Counsel: expansion, through the shipped
+     mission door, which flies one mission at a time and
+     judges its own targets. The door's word stands: when
+     it launches, the act is logged; when it finds no
+     lawful target, nothing is claimed. */
+  if (level >= 3 && (civ.stage || 1) >= 3 && typeof civMissionTick === "function") {
+    const ship = civMissionTick(civ);
+    if (ship)
+      note(civ.name + ", acting on its own counsel (Level 3), sends a " +
+        (SHIP_KINDS[ship.kindId] ? SHIP_KINDS[ship.kindId].name : "ship") + " out toward " +
+        worldName(ship.toId != null ? ship.toId : civ.homePlanetId) + " on a " + (ship.mission || "mission") + " of its own choosing.",
+        { notable: true, type: "places" });
+  }
+  if (acts.length && typeof persistCivs === "function") persistCivs();
+  return { level, acts };
+}
+/* An Open record's own log: plain words on the record,
+   capped, newest last. The record rides the civ sync
+   whole, so the log rides with it. */
+function autonomyOpenLog(civ, text) {
+  if (!civ) return;
+  if (!Array.isArray(civ.autonomyLog)) civ.autonomyLog = [];
+  let season = 0;
+  try { season = ensureOpen().season || 0; } catch (e) {}
+  civ.autonomyLog.push({ season, text });
+  while (civ.autonomyLog.length > AUTONOMY_RULES.logCap) civ.autonomyLog.shift();
+}
+/* THE PASS, Open Universe: the player's own banners in
+   the active universe, on the season cadence the colony
+   projects already step on. The Open doors are thinner
+   than the single-player ones, and the pass claims only
+   what they honestly carry: at Level 2 a terraform
+   project on a held world (the garden targets are the
+   approved list, the only target set the Open doors
+   ship); at Level 3 colonization of an unheld world as
+   well. There is no fleet and no research book in an Open
+   record, so those domains have no Open act, and the
+   pass does not pretend otherwise. Conquest and the laser
+   are never called: conquest is a war begun (the third
+   wall) and the laser is irreversible (the first). While
+   the hosted server holds the universe, every Open door
+   delegates to an asynchronous server call whose answer
+   lands later, and the receipt law (no autonomous act
+   without its log line, written as it happens) cannot be
+   honored for an act whose outcome is not yet known: so
+   while the server holds the universe the pass stands
+   down, and the level rides the record and the sync until
+   a hosted tick (a later build's question, named in the
+   design note) can carry it. The local universe, the
+   shipped stand-in, takes the full pass. */
+function stepAutonomyOpen(opts) {
+  opts = opts || {};
+  const S = typeof ensureOpen === "function" ? ensureOpen() : null;
+  if (!S || !Array.isArray(S.civs) || !S.civs.length) return { acts: [] };
+  const st = typeof open2State === "function" ? open2State() : null;
+  if (!st) return { acts: [] };
+  if (typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse() && !opts.force)
+    return { acts: [], stoodDown: "server" };
+  const acts = [];
+  for (const civ of S.civs) {
+    if (!civ) continue;
+    if (!("autonomyLevel" in civ)) civ.autonomyLevel = null;
+    if (!Array.isArray(civ.autonomyLog)) civ.autonomyLog = [];
+    const level = autonomyLevelOf(civ);
+    if (level < 2) continue;
+    if (!opts.force && civ.autonomySeason === S.season) continue;
+    civ.autonomySeason = S.season;
+    const balance0 = civ.treasury || 0;
+    let spent = 0;
+    const note = text => { acts.push(text); autonomyOpenLog(civ, text); };
+    /* Colonization (Level 3, its own judgment): an unheld
+       world, formed worlds first, then the derived
+       geography, never a held one and never by force. */
+    if (level >= 3 && autonomyPermits(civ, "colonization") === "own") {
+      let target = null;
+      for (const w of st.formed) if (!S.occupancy[w.id]) { target = w.id; break; }
+      if (!target && typeof openUniverse === "function") {
+        outer: for (const g of openUniverse().galaxies)
+          for (const sys of g.systems)
+            for (const p of sys.planets)
+              if (!S.occupancy[p.id] && !st.destroyedDerived.includes(p.id)) { target = p.id; break outer; }
+      }
+      if (target) {
+        const r = open2Colonize(target, civ);
+        if (r && r.ok)
+          note(civ.name + ", acting on its own counsel (Level 3), colonizes " +
+            ((typeof open2WorldState === "function" && (open2WorldState(target) || {}).name) || target) + ".");
+      }
+    }
+    /* Terraforming (Level 2's approved list, Level 3's own
+       counsel): a held world with no project running, the
+       treasury read through the spending wall first. */
+    if (autonomyPermits(civ, "terraform") !== "orders" && autonomyPermits(civ, "terraform") !== "maintain") {
+      const running = new Set(st.projects.filter(p => p.kind === "terraform").map(p => p.worldId));
+      const held = Object.keys(S.occupancy).filter(wid => S.occupancy[wid] === civ.id && !running.has(wid));
+      if (held.length) {
+        const cost = OPEN2_TERRAFORM.cost;
+        const verdict = autonomySpendVerdict(level, cost, civ.treasury || 0, spent, balance0);
+        if (verdict.ok) {
+          const r = open2StartTerraform(held[0], null, civ);
+          if (r && r.ok) {
+            spent += cost;
+            note(civ.name + ", acting on its standing autonomy (Level " + level + "), opens a terraforming project on " +
+              ((typeof open2WorldState === "function" && (open2WorldState(held[0]) || {}).name) || held[0]) +
+              " at the garden targets, for " + cost + " from its treasury.");
+          }
+        }
+      }
+    }
+    if (acts.length && typeof ouNetSaveCivSoon === "function") ouNetSaveCivSoon(civ);
+  }
+  if (acts.length && typeof persistOpen === "function") persistOpen();
+  return { acts };
+}
+/* The control itself, one builder for both surfaces, so
+   the words the player reads are the same words the
+   Field Manual prints: the ladder, the cost of altitude,
+   and the walls, stated on the control itself. */
+function autonomyControlHTML(civ, attr) {
+  if (!civ) return "";
+  const level = autonomyLevelOf(civ);
+  const def = autonomyLevelDef(level);
+  let h = "<div class='ms'><label>Autonomy <select data-" + attr + "='" + civ.id + "'>" +
+    AUTONOMY_LEVELS.map(d => "<option value='" + d.level + "'" + (d.level === level ? " selected" : "") + ">" +
+      d.level + " - " + d.name + "</option>").join("") + "</select></label> " +
+    "<b>Level " + level + ", " + def.name + ".</b> " + def.line + "</div>";
+  if (!autonomySetByPlayer(civ))
+    h += "<div class='ms'>The standing level is its temperament's proposal (" +
+      escHTML(autonomyTemperamentOf(civ) || "unread") + "): yours the moment you choose, and temperament never touches it again once you do.</div>";
+  h += "<div class='ms'>" + AUTONOMY_COST_TEXT + "</div>";
+  h += "<div class='ms'>" + AUTONOMY_WALL_TEXT + "</div>";
+  return h;
+}
+visRegister("autonomy:control", "the Autonomy Level dropdown on the Colony Management surfaces (the ruled civ card and the Open Universe colony panel): four levels named, the standing level shown, the cost of altitude and the three permanent walls stated on the control itself", "colony management");
+if (typeof module !== "undefined" && module.exports) {
+  Object.assign(module.exports, {
+    AUTONOMY_LEVELS, AUTONOMY_RULES, AUTONOMY_MATRIX, AUTONOMY_DOMAINS,
+    AUTONOMY_WALL_TEXT, AUTONOMY_COST_TEXT,
+    autonomyLevelDef, autonomyTemperamentOf, autonomyDefaultFor, autonomyLevelOf,
+    autonomySetByPlayer, autonomyPermits, ensureAutonomy, setAutonomyLevel,
+    autonomySpendVerdict, autonomyFlavor, autonomyKindChoice, autonomyBranchChoice,
+    stepAutonomy, stepAutonomyOpen, autonomyOpenLog, autonomyControlHTML, autonomyLearnFromQueue
+  });
 }
 
 /* ============================================================
@@ -64122,7 +64696,7 @@ const LEGACY_CHRONICLE_KINDS = [
   { id: "market", name: "Market" }, { id: "debt", name: "Debt" },
   { id: "drift", name: "Drift" }, { id: "faith", name: "Faiths" },
   { id: "pilgrim", name: "Pilgrims" }, { id: "ending", name: "Endings" },
-  { id: "record", name: "Records" }
+  { id: "record", name: "Records" }, { id: "autonomy", name: "Autonomy" }
 ];
 function legacyKindName(id) {
   const k = LEGACY_CHRONICLE_KINDS.find(x => x.id === id);
@@ -65748,7 +66322,8 @@ function openCreateCiv(opts) {
     speciesName: (gen.genus || "") + " " + (gen.epithet || ""), beingType: gen.beingType,
     genome: JSON.parse(JSON.stringify(gen)), genomeText: genCanonical(gen),
     homePlanetId: found.planet.id, systemId: found.system.id, galaxyId: found.system.galaxyId,
-    spirit, treasury: 0, createdSeason: S.season, rollsUsed: shaped.rollsUsed };
+    spirit, treasury: 0, createdSeason: S.season, rollsUsed: shaped.rollsUsed,
+    autonomyLevel: null, autonomyLog: [] };
   S.civs.push(civ);
   S.occupancy[civ.homePlanetId] = id;
   if (!S.activeCivId) S.activeCivId = id;
@@ -65800,7 +66375,8 @@ function openCopyCiv(assetId, homePlanetId) {
       orderWord: p.orderWord || "", worlds: (p.worlds || []).map(w => w.name),
       findings: (p.findings || []).length, techScore: p.techScore || 0 },
     homePlanetId: found.planet.id, systemId: found.system.id, galaxyId: found.system.galaxyId,
-    spirit, treasury: 0, createdSeason: S.season, rollsUsed: 0 };
+    spirit, treasury: 0, createdSeason: S.season, rollsUsed: 0,
+    autonomyLevel: null, autonomyLog: [] };
   S.civs.push(civ);
   S.occupancy[civ.homePlanetId] = id;
   if (!S.activeCivId) S.activeCivId = id;
@@ -66299,6 +66875,9 @@ function openCivCardHTML(civ) {
     statPair("Treasury", String(Math.round(civ.treasury || 0))) +
     statPair("Civ Wealth", typeof openCivWealth === "function" ? openCivWealth(civ).wealth : "?") +
     statPair("Founded", "Season " + (civ.createdSeason || 0)) + "</div>";
+  if (typeof autonomyLevelOf === "function")
+    h += "<div class='ms'>Autonomy: <b>Level " + autonomyLevelOf(civ) + ", " + autonomyLevelDef(autonomyLevelOf(civ)).name + "</b>" +
+      (autonomySetByPlayer(civ) ? ", set by your hand." : ", its temperament's proposal until you set it in the colony panel.") + "</div>";
   if (civ.genomeText) h += "<div class='ms'>Genome: " + escHTML(civ.genomeText.slice(0, 90)) + "...</div>";
   if (civ.copiedFrom) h += "<div class='ms'>" + escHTML(openProvenanceLine(civ)) + "</div>";
   if (civ.storySnapshot) h += "<div class='ms'>As saved: stage " + escHTML(civ.storySnapshot.stageName || "") +
@@ -73065,10 +73644,10 @@ function open2SeedCluster(opts) {
   return { ok: true, entry, phaseBefore: phase, phaseAfter };
 }
 /* Colony management: colonize, conquer, terraform. */
-function open2Colonize(worldId) {
-  if (typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetColonize(worldId);
+function open2Colonize(worldId, forCiv) {
+  if (!forCiv && typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetColonize(worldId);
   const S = open2Ensure();
-  const civ = openActiveCiv();
+  const civ = forCiv || openActiveCiv();
   if (!civ) return { ok: false, reason: "No civilization of yours stands in this universe yet: create one before it can colonize." };
   if (!open2WorldExists(worldId)) return { ok: false, reason: "No such world stands in this universe." };
   if (S.occupancy[worldId])
@@ -73100,11 +73679,11 @@ function open2Conquer(worldId) {
   if (typeof renderOpenPanel === "function") renderOpenPanel();
   return { ok: true, won: clash.won, worldId };
 }
-function open2StartTerraform(worldId, targets) {
-  if (typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetTerraform(worldId);
+function open2StartTerraform(worldId, targets, forCiv) {
+  if (!forCiv && typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetTerraform(worldId);
   const S = open2Ensure();
   const st = S.ou2;
-  const civ = openActiveCiv();
+  const civ = forCiv || openActiveCiv();
   if (!civ) return { ok: false, reason: "No civilization of yours stands in this universe yet." };
   if (!open2WorldExists(worldId)) return { ok: false, reason: "No such world stands in this universe." };
   if (S.occupancy[worldId] !== civ.id)
@@ -73203,7 +73782,7 @@ function open2StepProjects() {
   return { stepped: done.length };
 }
 const open2BaseStep = stepOpenUniverse;
-stepOpenUniverse = function (civ) { const r = open2BaseStep(civ); open2StepProjects(); return r; };
+stepOpenUniverse = function (civ) { const r = open2BaseStep(civ); open2StepProjects(); if (typeof stepAutonomyOpen === "function") stepAutonomyOpen(); return r; };
 /* The turf war ledger: per banner, worlds held, and
    the trade and technology shares of the universe's
    standing totals, ranked. It reads only the records:
@@ -73288,6 +73867,14 @@ function renderOpen2Panel() {
     h.push("<div class='ms'>Colony projects running: " + st.projects.map(p =>
       escHTML(p.kind) + " on " + escHTML((open2WorldState(p.worldId) || {}).name || p.worldId) +
       " (" + p.stepsLeft + " step(s) left)").join("; ") + ".</div>");
+  if (S.civs.length && typeof autonomyControlHTML === "function") {
+    h.push("<div class='cre-kind'>The counsel of your banners</div>");
+    for (const ac of S.civs) {
+      h.push(autonomyControlHTML(ac, "autonomy-ou"));
+      for (const e of (ac.autonomyLog || []).slice(-3))
+        h.push("<div class='ms'>" + escHTML(e.text) + "</div>");
+    }
+  }
   const board = open2ControlBoard(null);
   if (board.rows.length) {
     h.push("<div class='cre-kind'>The turf war ledger</div>");
@@ -73317,6 +73904,15 @@ renderOpenPanel = function () { open2BaseRender(); renderOpen2Panel(); };
   const list = document.getElementById("open2List");
   if (!list) return;
   list.addEventListener("change", e => {
+    if (e.target && e.target.dataset && e.target.dataset.autonomyOu) {
+      const ac = openCivById(e.target.dataset.autonomyOu);
+      if (ac && typeof setAutonomyLevel === "function") {
+        const r = setAutonomyLevel(ac, Number(e.target.value));
+        open2Ui.msg = r.ok ? r.line : r.reason;
+        renderOpenPanel();
+      }
+      return;
+    }
     if (e.target && e.target.id === "open2UniverseSel") {
       const r = open2SetUniverse(e.target.value);
       open2Ui.msg = r.ok ? "You stand in " + r.universe.name + "." : r.reason;
