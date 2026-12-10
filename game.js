@@ -1574,6 +1574,28 @@ const ui = {};
    loops, world x wraps modulo the world width), vertically it
    zooms around the stage center like the other views. */
 const CAM_MIN = 0.5, CAM_MAX = 3;
+/* Per-view camera ranges (v90, Hayden's fix build): the
+   ladder's two working views no longer share the global
+   range. Regional is TIGHTENED (0.62 to 2.4): its wheel
+   steps are finer and its swing from closest to widest is
+   a working span, not a leap. Planetary is WIDENED (0.3
+   to 5): the close bands of the Planetary View carry
+   large zoom ranges on purpose, the deliberate opposite
+   of the Regional tightening, so a world and its bands
+   can be read from far out or close in. Every other view
+   keeps the shipped global range. One door reads the
+   range, so the clamp, the ladder fractions, and every
+   crossing test agree about a view's floor and ceiling. */
+const CAM_RANGES = {
+  macro: { min: 0.62, max: 2.4 },
+  planetary: { min: 0.3, max: 5 }
+};
+function camRangeFor(v) {
+  const r = CAM_RANGES[v];
+  return r ? { min: r.min, max: r.max } : { min: CAM_MIN, max: CAM_MAX };
+}
+function camMinFor(v) { return camRangeFor(v).min; }
+function camMaxFor(v) { return camRangeFor(v).max; }
 const cameras = {
   quantum:   { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
   particle:  { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
@@ -1744,7 +1766,8 @@ function worldToScreen(p, v) {
    the anchor is honored horizontally by moving the scroll. */
 function setCamScale(v, scale, anchorScreen) {
   const c = camOf(v);
-  const next = Math.max(CAM_MIN, Math.min(CAM_MAX, scale));
+  const range = camRangeFor(v);
+  const next = Math.max(range.min, Math.min(range.max, scale));
   const anchor = anchorScreen || { x: W / 2, y: H / 2 };
   const before = screenToWorld(anchor, v);
   c.scale = next;
@@ -1789,6 +1812,16 @@ function beginCamera(v) {
     ctx.translate(ZOOM.frame.cx, ZOOM.frame.cy);
     ctx.scale(ZOOM.frame.s, ZOOM.frame.s);
     ctx.translate(-ZOOM.frame.cx, -ZOOM.frame.cy);
+  }
+  // The fisheye crossing (v90): its settle rides the same
+  // way, a scale about the stage center while phase B runs.
+  if (typeof warpFrameScale === "function") {
+    const ws = warpFrameScale();
+    if (ws) {
+      ctx.translate(W / 2, H / 2);
+      ctx.scale(ws, ws);
+      ctx.translate(-W / 2, -H / 2);
+    }
   }
 }
 function endCamera() { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); }
@@ -13189,24 +13222,30 @@ function zoomValueForView(v) { return ZOOM_BANDS.indexOf(v); }
    documented behavior for free. */
 const SCALE_SLIDER_MAX = 800;
 const SCALE_CAM_VIEWS = { quantum: true, particle: true, molecular: true, cellular: true, macro: true, planetary: true, solar: true, galaxy: true };
-/* Pure: camera scale to camera fraction (0 at CAM_MIN, 1 at CAM_MAX). */
-function scaleFracFor(scale) {
-  const s = Math.max(CAM_MIN, Math.min(CAM_MAX, Number(scale) || 1));
-  return Math.log(s / CAM_MIN) / Math.log(CAM_MAX / CAM_MIN);
+/* Pure: camera scale to camera fraction within a view's
+   own range (0 at its floor, 1 at its ceiling; v90: the
+   range is per-view through camRangeFor, the global range
+   standing for every view without a named one). */
+function scaleFracFor(scale, v) {
+  const r = camRangeFor(v);
+  const s = Math.max(r.min, Math.min(r.max, Number(scale) || 1));
+  return Math.log(s / r.min) / Math.log(r.max / r.min);
 }
-/* Pure: camera fraction back to a camera scale. */
-function scaleFromFrac(f) {
+/* Pure: camera fraction back to a camera scale, in the
+   same view's range. */
+function scaleFromFrac(f, v) {
+  const r = camRangeFor(v);
   const t = Math.max(0, Math.min(1, Number(f) || 0));
-  return CAM_MIN * Math.pow(CAM_MAX / CAM_MIN, t);
+  return r.min * Math.pow(r.max / r.min, t);
 }
 /* Pure: a camera scale as a ladder fraction within its band:
-   0 at the ceiling (CAM_MAX), 1 at the floor (CAM_MIN). */
-function scaleGFor(scale) { return 1 - scaleFracFor(scale); }
+   0 at the view's ceiling, 1 at its floor. */
+function scaleGFor(scale, v) { return 1 - scaleFracFor(scale, v); }
 /* Pure: the ladder position of a view at a camera scale. */
 function scalePosFor(v, scale) {
   const b = zoomValueForView(v);
   if (b < 0) return 0;
-  return b + scaleGFor(scale == null ? (typeof camOf === "function" ? camOf(v).scale : 1) : scale);
+  return b + scaleGFor(scale == null ? (typeof camOf === "function" ? camOf(v).scale : 1) : scale, v);
 }
 /* Pure: the slider value (0..600) the control should show for the
    current view and camera. */
@@ -13248,6 +13287,7 @@ function scaleWalkBand(fromBand, toBand, table) {
    then set the camera from the fraction and settle the control. */
 let scaleNoteUntil = 0;
 function applyScalePosition(pos) {
+  if (typeof travelerClearTrack === "function") travelerClearTrack(true);
   if (typeof ZOOM !== "undefined") ZOOM.uiNav = true;
   pos = Math.max(0, Math.min(ZOOM_BANDS.length, Number(pos) || 0));
   if (storyMode) {
@@ -13259,7 +13299,7 @@ function applyScalePosition(pos) {
     // road too, in Story as in Freeplay.
     if (typeof stageSliderCrossing === "function" && stageSliderCrossing(view, band, pos)) { syncZoomBar(); return; }
     if (tv !== view) switchView(tv);
-    setCamScale(view, scaleFromFrac(1 - (pos - zoomValueForView(view))));
+    setCamScale(view, scaleFromFrac(1 - (pos - zoomValueForView(view)), view));
     syncZoomBar();
     return;
   }
@@ -13279,7 +13319,7 @@ function applyScalePosition(pos) {
       pos = band > land ? land + 0.999 : land + 0.001;
     }
   }
-  setCamScale(view, scaleFromFrac(1 - (pos - zoomValueForView(view))));
+  setCamScale(view, scaleFromFrac(1 - (pos - zoomValueForView(view)), view));
   syncZoomBar();
 }
 /* A detent tap: jump straight to that view at its default zoom.
@@ -20441,6 +20481,9 @@ function loop(t) {
     // on their own cadence in every view, once the first
     // civilization has opened the ear.
     if (typeof stepChatter === "function") stepChatter(Math.min(rawDt, 2));
+    // The traveler track (v90): the camera holds its
+    // traveler on this same clock.
+    if (typeof travelerTrackTick === "function") travelerTrackTick();
   }
   drawViewNow();
   // The Visual Feel pass (v77) closes the frame: the
@@ -20461,6 +20504,8 @@ function loop(t) {
     // where a diagnostic belongs. renderConsole owns the rail.
     ui.hud.textContent = Math.round(fps) + " fps";
     if (view === "macro") { updateTerrainReadout(); syncPlaneSlider(); }
+    if (typeof syncVoxelNotice === "function") syncVoxelNotice();
+    if (typeof travelerHoverSync === "function") travelerHoverSync();
     renderConsole();
     // The mini-map (v39) redraws on this same throttled
     // cadence, never per frame: a schematic does not need
@@ -20969,6 +21014,19 @@ canvas.addEventListener("pointerdown", e => {
         syncNavCursor();
         return;
       }
+      // Travelers (v90): in the system phase, a press on a
+      // traveler's dot selects the traveler. The pick runs
+      // BEFORE the planet pick on purpose: a patrol or a
+      // structure rides close over its own world, well
+      // inside the planet's broad pick disc, and the dot is
+      // the finer target the player is actually pointing
+      // at. A press that misses every dot falls through to
+      // the planet, the star, and the general picker in
+      // their shipped order.
+      if (!stageActive() && !planetFocusActive() && typeof travelerDotAt === "function") {
+        const td = travelerDotAt(p);
+        if (td) { selectTraveler(td); canvas.setPointerCapture(e.pointerId); return; }
+      }
       const hitW = planetAtPoint(p);
       if (hitW) { selectPlanet(hitW.id); starSelected = false; consoleSelect(hitW.moonOf ? "moon" : "planet", hitW); canvas.setPointerCapture(e.pointerId); return; }
       if (Math.hypot(p.x - W / 2, p.y - H / 2) < 44) { starSelected = true; consoleSelect("star", null); renderPlanetInfo(); canvas.setPointerCapture(e.pointerId); return; }
@@ -21192,6 +21250,8 @@ canvas.addEventListener("pointermove", e => {
   if (view === "workshop") { workshopPointerMove(pos(e)); return; }
   if (!drag) return;
   if (drag.mode === "pan") {
+    // A pan ends any traveler track (v90).
+    if (typeof travelerClearTrack === "function") travelerClearTrack();
     // The pan runs on screen px, not world points: the hand
     // moves, the world follows, the fling is measured in the
     // hand's own units.
@@ -21286,13 +21346,74 @@ canvas.addEventListener("pointerup", e => {
    handlers alike, so a gesture means the same thing on
    either skin: stage crossing first, then the smart zoom
    organism crossing, then the one continuous ladder. */
+/* The wheel factor (v90): a wheel event's size is read
+   from the event itself, never assumed. One standard
+   notch (about 100 px of delta, or one line-mode step)
+   moves the camera by the view's own step: fine in
+   Regional (about 6 percent), the shipped step elsewhere
+   (about 12 percent). Trackpad trains, whose many small
+   events compounded the old fixed factor into whole-range
+   swings, now sum to the distance the hand actually
+   travelled, and no single event can move the camera by
+   more than 35 percent either way. */
+function ladderWheelFactor(e) {
+  const mode = e.deltaMode || 0;
+  const px = (Number(e.deltaY) || 0) * (mode === 1 ? 16 : mode === 2 ? 400 : 1);
+  const k = (typeof view !== "undefined" && view === "macro") ? 0.00058 : 0.00113;
+  const f = Math.exp(-px * k);
+  return Math.max(1 / 1.35, Math.min(1.35, f));
+}
+/* The crossing lockout (v90): one gesture, one band.
+   A wheel flick or a trackpad train fires many events in
+   a blink; without a lockout, each event that finds the
+   camera at a band edge crosses again, and one push could
+   fall from Planetary to Cellular past Regional entirely,
+   the skip Hayden hit live. After any crossing, further
+   crossings in the same direction rest for
+   LADDER_CROSS_LOCK_MS; plain camera moves inside the
+   band are never locked, and reversing direction clears
+   the lock at once. The slider and the detent taps are
+   deliberate single inputs and never pass through here.
+   A crossing is detected by the place key (the view and
+   its standing phases), so every door, stage, organism,
+   unfold, or ladder walk, is counted the same way. */
+const LADDER_CROSS_LOCK_MS = 350;
+let ladderCrossLock = { at: 0, dir: 0 };
+function ladderCrossingLocked(dir) {
+  if (!dir || ladderCrossLock.dir !== dir) return false;
+  return Date.now() - ladderCrossLock.at < LADDER_CROSS_LOCK_MS;
+}
+function ladderNoteCrossing(dir) { ladderCrossLock = { at: Date.now(), dir: dir || 0 }; }
+function ladderPlaceKey() {
+  return view + "|" + (typeof stageActive === "function" && stageActive() ? "stage" : "") +
+    "|" + (typeof planetFocusActive === "function" && planetFocusActive() ? "focus" : "") +
+    "|" + (typeof orgZoomState === "function" && orgZoomState().active ? "org" : "");
+}
 function ladderWheelZoom(f, pt) {
+  // While the fisheye warp stands, the wheel rests: the
+  // crossing is choreographed, and a second gesture may
+  // not pile onto it (v90).
+  if (typeof WARP !== "undefined" && WARP.active) return true;
+  // A zoom ends any traveler track (v90).
+  if (typeof travelerClearTrack === "function") travelerClearTrack(true);
+  const dir = f > 1 ? 1 : -1;
+  if (!storyMode && ladderCrossingLocked(dir)) {
+    setCamScale(view, camOf(view).scale * f, pt);
+    return true;
+  }
+  const before = ladderPlaceKey();
+  const r = ladderWheelZoomInner(f, pt);
+  if (!storyMode && ladderPlaceKey() !== before) ladderNoteCrossing(dir);
+  return r;
+}
+function ladderWheelZoomInner(f, pt) {
   // Band crossing on the wheel alone (v52 format rule): at a
   // camera limit in Freeplay, pushing further walks the
   // ladder exactly as the slider would, arriving at the far
   // band's near edge. Story keeps its gated ladder.
   if (!storyMode && typeof scalePosFor === "function") {
     const sc = camOf(view).scale;
+    const range = camRangeFor(view);
     // Planetary Presence (v69): the Planet Stage takes the
     // wheel at both of its doors: in over a world at the
     // deepest camera stops at the stage (the Unfold keeps
@@ -21313,14 +21434,14 @@ function ladderWheelZoom(f, pt) {
     // crosses into that body's unfolded view instead of
     // walking the ladder. Empty sky keeps the shipped walk.
     if (view === "unfolded") {
-      if (f < 1 && sc <= CAM_MIN + 1e-6) { exitUnfold(); return true; }
-    } else if ((view === "planetary" || view === "solar") && f > 1 && sc >= CAM_MAX - 1e-6) {
+      if (f < 1 && sc <= range.min + 1e-6) { exitUnfold(); return true; }
+    } else if ((view === "planetary" || view === "solar") && f > 1 && sc >= range.max - 1e-6) {
       const t = pickUnfoldTargetAt(screenToWorld(pt, view));
       if (t) { enterUnfold(t.kind, t.ref); return true; }
-      applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); return true;
+      applyScalePosition(scalePosFor(view, range.max) - 0.03); return true;
     } else {
-      if (f > 1 && sc >= CAM_MAX - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); return true; }
-      if (f < 1 && sc <= CAM_MIN + 1e-6 && view !== ZOOM_BANDS[ZOOM_BANDS.length - 1]) { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); return true; }
+      if (f > 1 && sc >= range.max - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, range.max) - 0.03); return true; }
+      if (f < 1 && sc <= range.min + 1e-6 && view !== ZOOM_BANDS[ZOOM_BANDS.length - 1]) { applyScalePosition(scalePosFor(view, range.min) + 0.03); return true; }
     }
   }
   setCamScale(view, camOf(view).scale * f, pt);
@@ -21333,11 +21454,28 @@ function ladderWheelZoom(f, pt) {
    caller re-baselines its pinch state, as the flat handler
    always did; a plain camera move returns false. */
 function ladderPinchZoom(want, midPt) {
+  if (typeof WARP !== "undefined" && WARP.active) return false;
+  if (typeof travelerClearTrack === "function") travelerClearTrack(true);
+  const sc0 = camOf(view).scale;
+  const dir = want > sc0 ? 1 : want < sc0 ? -1 : 0;
+  if (!storyMode && dir && ladderCrossingLocked(dir)) {
+    // A locked pinch still moves the camera inside its
+    // band; it simply may not cross again yet (v90).
+    setCamScale(view, want, midPt);
+    return false;
+  }
+  const before = ladderPlaceKey();
+  const r = ladderPinchZoomInner(want, midPt);
+  if (!storyMode && ladderPlaceKey() !== before) ladderNoteCrossing(dir);
+  return r;
+}
+function ladderPinchZoomInner(want, midPt) {
   // The pinch crosses bands at the limits too (v52), the
   // same law as the wheel; a crossing re-baselines the
   // gesture so it does not fire twice.
   if (!storyMode && typeof scalePosFor === "function") {
     const sc = camOf(view).scale;
+    const range = camRangeFor(view);
     // Planetary Presence (v69): the pinch takes the
     // stage's doors the same way the wheel does.
     if (typeof stagePinchCrossing === "function" && stagePinchCrossing(view, want, sc, midPt)) return true;
@@ -21346,14 +21484,14 @@ function ladderPinchZoom(want, midPt) {
     // out past the floor folds back; in past the deepest
     // camera over a body crosses into its unfolded view.
     if (view === "unfolded") {
-      if (want < sc && sc <= CAM_MIN + 1e-6) { exitUnfold(); return true; }
-    } else if ((view === "planetary" || view === "solar") && want > sc && sc >= CAM_MAX - 1e-6) {
+      if (want < sc && sc <= range.min + 1e-6) { exitUnfold(); return true; }
+    } else if ((view === "planetary" || view === "solar") && want > sc && sc >= range.max - 1e-6) {
       const t = pickUnfoldTargetAt(screenToWorld(midPt, view));
       if (t) { enterUnfold(t.kind, t.ref); return true; }
-      applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); return true;
+      applyScalePosition(scalePosFor(view, range.max) - 0.03); return true;
     } else {
-      if (want > sc && sc >= CAM_MAX - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, CAM_MAX) - 0.03); return true; }
-      if (want < sc && sc <= CAM_MIN + 1e-6 && view !== ZOOM_BANDS[ZOOM_BANDS.length - 1]) { applyScalePosition(scalePosFor(view, CAM_MIN) + 0.03); return true; }
+      if (want > sc && sc >= range.max - 1e-6 && view !== "quantum") { applyScalePosition(scalePosFor(view, range.max) - 0.03); return true; }
+      if (want < sc && sc <= range.min + 1e-6 && view !== ZOOM_BANDS[ZOOM_BANDS.length - 1]) { applyScalePosition(scalePosFor(view, range.min) + 0.03); return true; }
     }
   }
   setCamScale(view, want, midPt);
@@ -21367,7 +21505,7 @@ canvas.addEventListener("wheel", e => {
     clampMacroScroll(); syncPlaneSlider();
     return;
   }
-  const f = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  const f = ladderWheelFactor(e);
   ladderWheelZoom(f, pos(e));
 }, { passive: false });
 const activePointers = new Map();
@@ -22547,7 +22685,7 @@ function startWelcomeThenMenu() { startWelcome(() => showMenu()); }
 /* Menu screens: exactly one visible at a time inside the menu layer. */
 const MENU_SCREENS = { menu: "screenMenu", story: "screenStory", saves: "screenSaves", info: "screenInfo", tree: "screenTree",
   start: "screenStart", single: "screenSingle", how: "screenHow", minigames: "screenMinigames",
-  setupsave: "screenSetupSave", setupgfx: "screenSetupGfx", multi: "screenMulti",
+  setupsave: "screenSetupSave", setupgfx: "screenSetupGfx", multi: "screenMulti", settings: "screenSettings",
   mpprofile: "screenMpProfile", mpciv: "screenMpCiv", mpimport: "screenMpImport",
   mpcreator: "screenMpCreator", mpuniverse: "screenMpUniverse", lobby: "screenLobby",
   mpreveal: "screenMpReveal", mpfaith: "screenMpFaith" };
@@ -22783,7 +22921,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.87.0-const1",
+    version: "1.88.0-fix1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -35277,10 +35415,14 @@ function consoleContext() {
    of a selection, entered from its card's primary command. */
 let consoleSel = null;
 function consoleSelect(kind, ref) {
+  // A new selection ends any traveler track (v90): the
+  // camera is the player's again.
+  if (typeof travelerClearTrack === "function") travelerClearTrack(true);
   consoleSel = kind ? { view, kind, ref } : null;
   renderConsole();
 }
 function consoleClearSelection() {
+  if (typeof travelerClearTrack === "function") travelerClearTrack(true);
   consoleSel = null;
   if (selectedEntity) selectedEntity = null;
   renderConsole();
@@ -35306,6 +35448,14 @@ function selectionRefAlive(sel) {
     case "plant": return trees.includes(r);
     case "body": return bodies.includes(r);
     case "ship": return ships.includes(r);
+    case "traveler": {
+      if (!r) return false;
+      if (sel.travelerType === "ship") return ships.includes(r);
+      if (sel.travelerType === "structure") return civs.some(c => c && orbitalOf(c).includes(r));
+      if (sel.travelerType === "convoy") return !!(typeof diploStore !== "undefined" && diploStore && (diploStore.convoys || []).includes(r));
+      if (sel.travelerType === "pilgrims") return !!(typeof ensureLegacy === "function" && (ensureLegacy().pilgrims || []).includes(r));
+      return false;
+    }
     case "battleship": return !!(typeof battle !== "undefined" && battle && (battle.atkFleet.includes(r) || battle.defFleet.includes(r)));
     case "planet": case "moon": return !!findWorld(r && r.id);
     case "asset": return !!(r && typeof diploAssetById === "function" && diploAssetById(r.id) && !diploAssetById(r.id).dead);
@@ -35808,6 +35958,51 @@ const SELECTION_CARDS = {
       raw: statPair("Route", worldName(s.fromId) + " to " + worldName(s.toId)) +
         statPair("Durability", Math.round(dur) + " / " + Math.round(s.durability || 0)) +
         statPair("Speed", s.speed) + statPair("Cargo", s.cargo != null ? s.cargo : "none")
+    });
+  },
+  /* The traveler card (v90): minimal at first touch (the
+     banner, the kind, the one-line state), expanded on a
+     second touch with the record's own details. View and
+     Track stand on the card and in the command grid both;
+     Track is offered only for a traveler that moves. */
+  traveler(sel) {
+    const d = (typeof travelerDotFor === "function") ? travelerDotFor(sel) : null;
+    const r = sel.ref || {};
+    const civName = d && d.civ ? d.civ.name : "a lost banner";
+    const typeName = { ship: "Ship", structure: "Orbital structure", convoy: "Capital convoy", pilgrims: "Pilgrims" }[sel.travelerType] || "Traveler";
+    const full = (typeof travelerCardMode !== "undefined" && travelerCardMode === "full");
+    const tracked = (typeof travelerTrack !== "undefined" && travelerTrack && travelerTrack.ref === r && travelerTrack.type === sel.travelerType);
+    let stateLine = "", raw = "";
+    if (sel.travelerType === "ship") {
+      stateLine = "Flying " + (r.mission || r.cls || "her route") + ": " + worldName(r.fromId) + " to " + worldName(r.toId) + ".";
+      raw = statPair("Mission", r.mission || r.cls || "?") + statPair("Route", worldName(r.fromId) + " to " + worldName(r.toId)) +
+        statPair("Passage", Math.round((r.t || 0) * 100) + "%") +
+        statPair("Hull", Math.round(r.durabilityNow != null ? r.durabilityNow : (r.durability || 0)) + " / " + Math.round(r.durability || 0));
+    } else if (sel.travelerType === "structure") {
+      const def = ORBITAL_DEFS[r.kind] || {};
+      stateLine = (def.name || r.kind || "A structure") + " standing over " + worldName(r.planetId) + ".";
+      raw = statPair("Work", def.name || r.kind || "?") + statPair("World", worldName(r.planetId)) +
+        statPair("Standing", (r.kind === "bastion" || r.kind === "defense" || r.kind === "bulwark") ? "A garrisoned work" : "A working structure");
+    } else if (sel.travelerType === "convoy") {
+      stateLine = "The seat in procession: " + worldName(r.fromId) + " to " + worldName(r.toId) + ".";
+      raw = statPair("Route", worldName(r.fromId) + " to " + worldName(r.toId)) +
+        statPair("Revolutions left", r.revsLeft != null ? r.revsLeft : "?");
+    } else if (sel.travelerType === "pilgrims") {
+      stateLine = "On the road to " + worldName(r.toId) + ".";
+      raw = statPair("Destination", worldName(r.toId));
+    }
+    const moving = sel.travelerType !== "structure";
+    const acts = "<div class='pc-actions'>" +
+      "<button type='button' data-traveler-act='view'>View</button>" +
+      (moving ? "<button type='button' data-traveler-act='track'>" + (tracked ? "Stop tracking" : "Track") + "</button>" : "") +
+      "<button type='button' data-traveler-act='expand'>" + (full ? "Collapse" : "Expand") + "</button></div>";
+    return cardShell({
+      glyph: "&#9670;", title: escHTML(d ? d.label : typeName),
+      kind: "Traveler - " + typeName,
+      desc: escHTML("Of " + civName + ". " + stateLine),
+      chips: [{ text: escHTML(civName), tier: 1 }, { text: tracked ? "Tracked" : moving ? "Underway" : "Standing", tier: tracked ? 3 : 2 }],
+      raw: full ? raw : "",
+      extra: acts
     });
   },
   benchpart(sel) {
@@ -36418,6 +36613,16 @@ function selectionCommands(ctx, sel) {
   const focus = (x, y) => cmd("Focus", () => focusCameraOn(x, y));
   switch (sel.kind) {
     case "system": return systemCommands(sel);
+    case "traveler": {
+      const out = [cmd("View", () => { if (typeof travelerView === "function") travelerView(); }, { primary: true, sub: "Center the camera on the traveler" })];
+      const d = (typeof travelerDotFor === "function") ? travelerDotFor(sel) : null;
+      if (d && (typeof travelerMoving === "function") && travelerMoving(d)) {
+        const tracked = (typeof travelerTrack !== "undefined" && travelerTrack && travelerTrack.ref === sel.ref && travelerTrack.type === sel.travelerType);
+        out.push(cmd(tracked ? "Stop tracking" : "Track", () => { if (typeof travelerToggleTrack === "function") travelerToggleTrack(); },
+          { sub: tracked ? "Release the camera" : "Hold the camera on the traveler" }));
+      }
+      return out;
+    }
     case "qpiece": return [focus(sel.ref.x, sel.ref.y)];
     case "particle": return [focus(sel.ref.x, sel.ref.y)];
     case "blackhole": {
@@ -36705,7 +36910,7 @@ function renderConsole() {
     sentDisc = czEl("sentDisc"), consoleCard = czEl("consoleCard");
   const possessing = !!possession;
   possCard.style.display = possessing ? "" : "none";
-  const planetContext = (ctx === "planetary") && !possessing && !(sel && sel.kind === "ship");
+  const planetContext = (ctx === "planetary") && !possessing && !(sel && (sel.kind === "ship" || sel.kind === "traveler"));
   /* One primary card at a time (v31, 4.6): focus picks which of
      the planet, civ, and sentience cards stands; a focus whose
      card is not available falls back to the planet card. The
@@ -39328,7 +39533,7 @@ if (typeof module !== "undefined" && module.exports) {
     WIND_RULES, ensureWindState, windSpeedOf, windDirXOf, windPeakOf, windAltitudeFactor,
     windDirectionWord, windStrengthWord, evaporationWindFactor, precipOffsetX, stepWind, windLineHTML,
     // Navigation + Welcome v15 exports
-    CAM_MIN, CAM_MAX, cameras, camOf, getCamScale, setCamScale, resetCamera,
+    CAM_MIN, CAM_MAX, CAM_RANGES, camRangeFor, camMinFor, camMaxFor, cameras, camOf, getCamScale, setCamScale, resetCamera,
     screenToWorld, worldToScreen, beginCamera, endCamera, updateCamUI,
     eraseRadius, gustRadius, brushRadiusFor, brushRingStyleFor, brushRingState, drawBrushRing, setBrushForTest, currentItem,
     getMacroScrollX: () => macroScrollX,
@@ -39496,6 +39701,10 @@ if (typeof module !== "undefined" && module.exports) {
     engineClassOf, electricClassOf, abilityForSlot, abilitiesForComponents, designAbilities,
     abilityWarFactor, silentRunningFactor, hyperloopFactorFor, shipTransitFactor,
     orbitalCountKind, orbitalCapFor, systemDots, planetFocusObjects,
+    travelerDotAt, travelerDotFor, travelerIsAdorned, travelerMoving, selectTraveler,
+    travelerView, travelerToggleTrack, travelerClearTrack, travelerTrackTick, travelerHoverSync,
+    get travelerTrackState() { return travelerTrack; }, get travelerCardModeState() { return travelerCardMode; },
+    set travelerCardModeState(v) { travelerCardMode = v; },
     enterFactory, exitFactory, renderFactoryPanel, buildFromFactoryPanel, facComponentsFromPanel,
     get facSession() { return facSession; },
     refreshViewOptions };
@@ -40837,6 +41046,170 @@ function runRenderBenchmark() {
   return RENDER_BENCH;
 }
 
+/* ================= The Fisheye Crossing (v90) =================
+   Hayden's ruling, 2026-12-09: the road between Regional
+   and the Planet Stage pulls away through a fisheye. On
+   the way up, the standing surface view warps and
+   recedes, its edges sucking inward as the center lets
+   go; at the peak of the warp the stage stands in its
+   place and settles in from small. On the way down the
+   stage bulges through the same lens and the surface
+   rushes up to meet the hand, the diorama's own lens
+   carrying the warp's second half live. The whole
+   crossing takes about three quarters of a second. The
+   v26 dive's law stands: the view switch itself is never
+   deferred; the warp is a visual layer choreographed
+   around an instant switch, opening with a snapshot of
+   the view being left (the dive's own technique) and
+   closing with a settle the standing view wears. The
+   warp runs ONLY between Regional and the Planet Stage,
+   the closest Planetary band: the focus, the orrery, and
+   every other ladder road keep their shipped instant
+   crossings. Under Reduced Motion, or on the Mobile
+   tier, the crossing is the instant swap as shipped. */
+const WARP = { active: false, dir: 0, t0: 0, dur: 750, snap: null, fx: 0, fy: 0 };
+const WARP_PHASE_A = 0.45;
+function warpAllowed() {
+  if (typeof consolMotionFactor === "function" && consolMotionFactor() < 1) return false;
+  if (typeof perfTier === "function" && perfTier() === "mobile") return false;
+  return true;
+}
+function warpActiveNow() { return WARP.active; }
+function warpSnapshot() {
+  try {
+    const vc = document.getElementById("voxelStage");
+    let src = (typeof canvas !== "undefined") ? canvas : document.getElementById("stage");
+    if (vc && vc.classList && vc.classList.contains("on") &&
+        typeof voxelScene !== "undefined" && voxelScene.shown && vc.width) src = vc;
+    if (!src || !src.width) return null;
+    const cv = document.createElement("canvas");
+    cv.width = src.width; cv.height = src.height;
+    cv.getContext("2d").drawImage(src, 0, 0);
+    return cv;
+  } catch (e) { return null; }
+}
+/* Arm the warp over the standing view. Returns true when
+   the warp stands; the caller then makes its switch at
+   once, and cancels the warp if the switch fails. */
+function warpBegin(dir) {
+  if (!warpAllowed()) return false;
+  const snap = warpSnapshot();
+  if (!snap) return false;
+  WARP.active = true;
+  WARP.dir = dir;
+  WARP.t0 = (typeof performance !== "undefined" ? performance.now() : Date.now());
+  WARP.snap = snap;
+  WARP.fx = W / 2; WARP.fy = H / 2;
+  return true;
+}
+function warpCancel() { WARP.active = false; WARP.snap = null; }
+function warpProgress(now) {
+  if (!WARP.active) return 1;
+  const p = ((now || (typeof performance !== "undefined" ? performance.now() : Date.now())) - WARP.t0) / WARP.dur;
+  return Math.max(0, Math.min(1, p));
+}
+/* The settle the standing view wears through phase B,
+   read by beginCamera the way the dive's frame is read:
+   the stage arrives from small on the way up; the
+   surface arrives from large on the way down. */
+function warpFrameScale() {
+  if (!WARP.active) return 0;
+  const p = warpProgress();
+  if (p < WARP_PHASE_A) return 0;
+  const q = (p - WARP_PHASE_A) / (1 - WARP_PHASE_A);
+  const ease = 1 - Math.pow(1 - q, 3);
+  return WARP.dir > 0 ? 0.75 + 0.25 * ease : 1.3 - 0.3 * ease;
+}
+/* The voxel half of the descent: while the warp stands
+   over Regional, the diorama's lens carries it (the
+   field of view wide and the distance long at the peak),
+   relaxing to the shipped camera as the warp ends. It
+   also holds the peak through phase A, while the stage's
+   snapshot covers the glass. */
+function warpVoxelAmount() {
+  if (!WARP.active || WARP.dir >= 0) return 0;
+  const p = warpProgress();
+  if (p < WARP_PHASE_A) return 1;
+  return 1 - (p - WARP_PHASE_A) / (1 - WARP_PHASE_A);
+}
+/* The ring warp: the snapshot redrawn in concentric
+   rings about the focus, each ring sampled at its own
+   radius, so the picture bends like a lens instead of
+   merely scaling. Pulling away (dir up), the sampling
+   radius grows toward the edges and the world sucks
+   inward; diving (dir down), the center's sampling
+   radius shrinks and the world bulges out. */
+function warpDrawSnapshot(a) {
+  const snap = WARP.snap;
+  if (!snap || !ctx) return;
+  const fx = WARP.fx, fy = WARP.fy;
+  const Rmax = Math.hypot(Math.max(fx, W - fx), Math.max(fy, H - fy));
+  if (!(Rmax > 0)) return;
+  const N = 16;
+  const ease = a * a * (3 - 2 * a);
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, 1 - Math.max(0, (a - 0.55) / 0.45));
+  for (let i = N - 1; i >= 0; i--) {
+    const r0 = Rmax * Math.pow(i / N, 0.85), r1 = Rmax * Math.pow((i + 1) / N, 0.85);
+    const rm = (r0 + r1) / 2, u = Math.min(1, rm / Rmax);
+    const k = WARP.dir > 0 ? 1 - ease * 0.42 * Math.pow(u, 1.6)
+                           : 1 + ease * 0.55 * Math.pow(1 - u, 1.4);
+    const s = 1 / Math.max(0.2, k);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(fx, fy, r1, 0, 6.29);
+    ctx.arc(fx, fy, Math.max(0.01, r0), 0, 6.29, true);
+    ctx.clip();
+    ctx.translate(fx, fy); ctx.scale(s, s); ctx.translate(-fx, -fy);
+    ctx.drawImage(snap, 0, 0, W, H);
+    ctx.restore();
+  }
+  ctx.restore();
+  if (typeof ctx.createRadialGradient === "function") {
+    const vg = ctx.createRadialGradient(fx, fy, Math.min(W, H) * 0.28, fx, fy, Rmax);
+    vg.addColorStop(0, "rgba(2,4,10,0)");
+    vg.addColorStop(1, "rgba(2,4,10," + (ease * 0.5).toFixed(3) + ")");
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+function drawWarpOverlay() {
+  if (!WARP.active) return;
+  const p = warpProgress();
+  if (p >= 1) { warpCancel(); return; }
+  if (p < WARP_PHASE_A && WARP.snap) warpDrawSnapshot(p / WARP_PHASE_A);
+}
+/* The two doors the crossings call. Each arms the warp
+   over the standing view, makes its shipped switch at
+   once, and cancels the warp if the switch refuses. */
+function warpAscentToStage() {
+  const armed = warpBegin(1);
+  const ok = stageBackFromMacro();
+  if (!ok && armed) warpCancel();
+  return ok;
+}
+function warpDescentToRegion(idx) {
+  const armed = warpBegin(-1);
+  const r = enterStageRegion(idx);
+  if ((!r || !r.ok) && armed) warpCancel();
+  return r;
+}
+/* (The warp's VIS registration stands with the presence
+   registrations below the VIS_REGISTRY's own ground:
+   this module loads before that ground is laid.) */
+/* A press on the glass while the warp stands skips it,
+   the dive's own courtesy: the crossing completes at
+   once and the hand is back in command. */
+try {
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("pointerdown", e => {
+      if (!WARP.active) return;
+      const t = e.target;
+      if (t && (t.id === "stage" || t.id === "voxelStage")) warpCancel();
+    }, true);
+  }
+} catch (e) { /* the skip is a courtesy, never a fault */ }
+
 /* ---------- Frame wiring (called from the main loop) ---------- */
 function texFrameTick(rawDt) {
   governorStep(TEXGOV, fps, rawDt * 1000);
@@ -40848,6 +41221,7 @@ function texFrameEnd() {
   texDrawLightField();
   texBloomFlush();
   drawZoomOverlay();
+  if (typeof drawWarpOverlay === "function") drawWarpOverlay();
 }
 
 /* Boot: start the progressive load (a no-op without a DOM
@@ -40873,6 +41247,7 @@ if (typeof module !== "undefined" && module.exports) {
     bakeParticleSprite, texSpriteFor, bakeCellSprite, texCellSprite,
     PHENOMENA_ART, phenomenaArt, lightningBoltPoints,
     ZOOM, texEasing, makeZoomRunner, zoomBench, beginCinematicZoom, zoomTick, skipZoom, endZoom, drawZoomOverlay,
+    WARP, warpAllowed, warpActiveNow, warpBegin, warpCancel, warpProgress, warpFrameScale, warpVoxelAmount, warpAscentToStage, warpDescentToRegion, drawWarpOverlay,
     runRenderBenchmark, get RENDER_BENCH() { return RENDER_BENCH; },
     texFrameTick, texFrameEnd
   });
@@ -47648,11 +48023,36 @@ visRegister("minimap:schematic", "The mini-map's per-view schematic: terrain sil
    behavior, animation, and the pin default. On the desktop
    it opens from the Game Settings button in the Menu
    cluster; on a phone the gear chip opens the same sheet. */
-function openSettings(open) {
-  const ov = czEl("settingsOverlay");
-  if (!ov || !ov.classList) return false;
-  const want = typeof open === "boolean" ? open : !ov.classList.contains("open");
-  if (want) ov.classList.add("open"); else ov.classList.remove("open");
+/* The settings sheet's two homes (v90): one sheet, one
+   state, two presentations. In the game it stands in
+   its overlay; from the menu it stands in the menu's own
+   Settings screen, the panel element itself reparented
+   between the two, so every control, listener, and value
+   is the same object in both homes and nothing can
+   disagree. The menu doors host it in the screen; the
+   sheet's Close (or the screen's Back) sends it home and
+   returns to the menu screen it was opened from. */
+let settingsMenuReturn = null;
+function settingsPanelEl() { return (typeof document !== "undefined") ? document.getElementById("settingsPanel") : null; }
+function settingsHostInMenu(returnTo) {
+  const panel = settingsPanelEl(), mount = (typeof document !== "undefined") ? document.getElementById("settingsMenuMount") : null;
+  if (!panel || !mount) return false;
+  mount.appendChild(panel);
+  settingsMenuReturn = returnTo || "menu";
+  return true;
+}
+function settingsHostInGame() {
+  const panel = settingsPanelEl(), ov = (typeof document !== "undefined") ? document.getElementById("settingsOverlay") : null;
+  if (panel && ov && panel.parentNode !== ov) ov.appendChild(panel);
+  settingsMenuReturn = null;
+}
+function settingsOpenFromMenu(returnTo) {
+  if (!settingsHostInMenu(returnTo)) { openSettings(true); return false; }
+  syncSettingsControls();
+  if (typeof showMenuPage === "function") showMenuPage("settings");
+  return true;
+}
+function syncSettingsControls() {
   const sc = czEl("gsScaleSel"); if (sc) sc.value = guiScale;
   const bh = czEl("gsBehaviorSel"); if (bh) bh.value = guiBehavior();
   const an = czEl("gsAnimSel"); if (an) an.value = guiAnimOn() ? "on" : "off";
@@ -47664,6 +48064,27 @@ function openSettings(open) {
   const li = czEl("gsLightingSel"); if (li && typeof lightingStyle === "function") li.value = lightingStyle();
   const mb = czEl("gsMenuBackdropSel"); if (mb && typeof menuBackdropMode === "function") mb.value = menuBackdropMode();
   if (typeof renderUnlockAllSettings === "function") renderUnlockAllSettings();
+}
+function openSettings(open) {
+  // Menu-hosted (v90): the sheet stands in the menu's
+  // Settings screen. Closing it sends the panel home and
+  // returns to the menu screen it was opened from.
+  if (settingsMenuReturn) {
+    if (open === false) {
+      const target = settingsMenuReturn;
+      settingsHostInGame();
+      if (typeof showMenu === "function") showMenu();
+      if (target && target !== "menu" && typeof showMenuPage === "function") showMenuPage(target);
+      return false;
+    }
+    syncSettingsControls();
+    return true;
+  }
+  const ov = czEl("settingsOverlay");
+  if (!ov || !ov.classList) return false;
+  const want = typeof open === "boolean" ? open : !ov.classList.contains("open");
+  if (want) ov.classList.add("open"); else ov.classList.remove("open");
+  syncSettingsControls();
   return want;
 }
 function wireGui() {
@@ -47754,7 +48175,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.87.0-const1",
+    version: "1.88.0-fix1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -48874,6 +49295,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = Object.assign(module.exports || {}, {
     SCALE_SLIDER_MAX, SCALE_CAM_VIEWS, scaleFracFor, scaleFromFrac, scaleGFor, scalePosFor,
     scaleSliderValue, scaleDetentGate, scaleWalkBand, applyScalePosition, jumpScaleToView,
+    ladderWheelFactor, ladderCrossingLocked, ladderNoteCrossing, LADDER_CROSS_LOCK_MS, ladderWheelZoom, ladderPinchZoom,
     cardMeter, cardChips, cardVerdict, cardShell, relVerdict, planetCardHTML,
     CREATURE_CARD_PROPS, creatureCardHTML, borderCellPoint, spawnDragAt, depositIndexAt, renderPlanetInfo
   });
@@ -59146,22 +59568,52 @@ function syncPhaseBanner() {
    reads the world's mass of seeds; each moon's band reads
    its orbit record; the transit field closes the figure.
    Radii are in stage units around the centered world. */
+/* The band geometry (v90): every radius on the focus
+   stage derives from the record it represents, under one
+   stated scale. The scale: a moon's orbit record carries
+   its semi-major axis a in system units (the innermost
+   default orbit stands at a = 165); the stage maps system
+   units to stage units linearly at MOON_ORBIT_SCALE
+   stage units per system unit, anchored so the innermost
+   default orbit lands just outside the orbital reach. A
+   moon's band spans its own orbit's radial range under
+   its eccentricity, rIn at a(1-e) and rOut at a(1+e), and
+   the moon's disc rides the radius its orbit angle gives
+   it this frame. The gravity well widens with the world's
+   seed mass as it always has, only wider; the reach is
+   its own band now, standing off the well by a gap, with
+   room for the structures that stand on it to spread
+   across its width; the transit field stands outside the
+   last moon band. Bands never overlap: a moon band that
+   would crowd its inner neighbor is pushed outward whole,
+   its wobble riding the shifted center. */
+const MOON_ORBIT_SCALE = 0.9;
+const MOON_ORBIT_ANCHOR_A = 140;
 function planetBands(world) {
   if (!world) return [];
   const R = stageRadius();
   const seedMass = Math.max(1, world.seedCount || 1);
-  const gravR = R * (1.10 + 0.05 * seedMass);
+  const gravR = R * (1.18 + 0.05 * seedMass);
   const bands = [{ id: "gravity", kind: "gravity", name: "Gravity well", rIn: R, rOut: gravR }];
+  const reachIn = gravR + R * 0.06;
+  const reach = { id: "reach", kind: "strategy", name: "Orbital reach", rIn: reachIn, rOut: reachIn + R * 0.16 };
+  bands.push(reach);
+  const moonBase = reach.rOut + R * 0.04;
+  const stageRFor = a => moonBase + (Math.max(0, a) - MOON_ORBIT_ANCHOR_A) * MOON_ORBIT_SCALE;
   const ms = moonsOf(world.id).slice().sort((a, b) => (ensureOrbit(a, 0).a || 0) - (ensureOrbit(b, 0).a || 0));
-  let lastR = gravR;
-  ms.forEach((m, i) => {
-    const a = ensureOrbit(m, 0).a || 0;
-    const r = gravR + 26 + i * 30 + (a % 1) * 12;
-    bands.push({ id: "moon:" + m.id, kind: "moon", name: m.name + " orbit", moonId: m.id, rIn: r - 7, rOut: r + 7, r });
-    lastR = r + 7;
+  let lastR = reach.rOut;
+  ms.forEach(m => {
+    const o = ensureOrbit(m, 0);
+    const a = o.a || 0, e = Math.max(0, Math.min(0.6, o.ecc || 0));
+    let rIn = stageRFor(a * (1 - e)), rOut = stageRFor(a * (1 + e));
+    if (rIn < lastR + 6) { const push = lastR + 6 - rIn; rIn += push; rOut += push; }
+    const wobble = stageRFor(a * (1 - e * Math.cos((m.moonAngle || 0) - (o.peri || 0)))) - stageRFor(a);
+    const r = Math.max(rIn, Math.min(rOut, (rIn + rOut) / 2 + wobble));
+    bands.push({ id: "moon:" + m.id, kind: "moon", name: m.name + " orbit", moonId: m.id, rIn, rOut, r });
+    lastR = rOut;
   });
-  bands.push({ id: "reach", kind: "strategy", name: "Orbital reach", rIn: gravR, rOut: lastR });
-  bands.push({ id: "transit", kind: "transit", name: "Transit field", rIn: lastR, rOut: lastR + 46 });
+  const transitIn = lastR + R * 0.05;
+  bands.push({ id: "transit", kind: "transit", name: "Transit field", rIn: transitIn, rOut: transitIn + R * 0.14 + 30 });
   return bands;
 }
 /* The objects the bands show, enumerated for the info
@@ -59266,29 +59718,165 @@ function drawSystemProcessions() {
   }
 }
 
-/* One dot, drawn the one way: the banner's color, its
-   flag above it, and the gold indicator when the asset
-   is one of the high-value kind. */
+/* One dot, drawn the one way: the banner's color, and
+   the gold indicator when the asset is one of the
+   high-value kind. The flag is no longer furniture
+   (v90): a traveler's banner rises only while the dot
+   is hovered, selected, or tracked, per the traveler
+   law below. */
 function drawSystemDot(d) {
   ctx.save();
   if (d.bare) ctx.globalAlpha = 0.45;
   ctx.beginPath(); ctx.arc(d.x, d.y, 3, 0, 6.29);
   ctx.fillStyle = d.color; ctx.fill();
   ctx.beginPath(); ctx.arc(d.x, d.y, 1.2, 0, 6.29); ctx.fillStyle = "#ffffff"; ctx.fill();
-  if (d.bare) { ctx.restore(); return; }
-  // The colony flag: a short pole and a pennant in the
-  // same banner color, standing above the dot.
-  ctx.strokeStyle = "rgba(230,238,248,0.8)"; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(d.x, d.y - 3); ctx.lineTo(d.x, d.y - 11); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(d.x, d.y - 11); ctx.lineTo(d.x + 6, d.y - 8.5); ctx.lineTo(d.x, d.y - 6); ctx.closePath();
-  ctx.fillStyle = d.color; ctx.fill();
+  const adorned = (typeof travelerIsAdorned === "function") && travelerIsAdorned(d);
+  if (adorned) drawTravelerBanner(d);
   if (d.marker) {
+    const top = adorned ? d.y - 27 : d.y - 19, mid = adorned ? d.y - 23.5 : d.y - 15.5, bot = adorned ? d.y - 20 : d.y - 12;
     ctx.beginPath();
-    ctx.moveTo(d.x, d.y - 19); ctx.lineTo(d.x + 3.4, d.y - 15.5); ctx.lineTo(d.x, d.y - 12); ctx.lineTo(d.x - 3.4, d.y - 15.5); ctx.closePath();
+    ctx.moveTo(d.x, top); ctx.lineTo(d.x + 3.4, mid); ctx.lineTo(d.x, bot); ctx.lineTo(d.x - 3.4, mid); ctx.closePath();
     ctx.strokeStyle = "#ffd76a"; ctx.lineWidth = 1.4; ctx.stroke();
   }
   ctx.restore();
 }
+
+/* ----- Travelers: banners only when regarded (v90) -----
+   Hayden's ruling, 2026-12-09: in the Total System View
+   every ship, structure, convoy, and pilgrim band stands
+   as a plain dot in its banner's color. A vertical
+   banner bearing the banner's own symbol rises over a
+   dot only while the dot is hovered, selected, or
+   tracked. A tap or click on a dot selects it as a
+   traveler in the console, the info box: its card opens
+   minimal and expands on a second touch. View centers
+   the camera on the traveler; Track, offered only for
+   travelers that move, holds the camera on it until the
+   player zooms, pans, selects something else, or the
+   traveler is gone. A smuggler's dot (bare) stays
+   bannerless under the hover, because it is hiding;
+   selecting it raises its banner like any other. The
+   focus and the stage draw no per-traveler dots, so the
+   law lives in the system phase alone. */
+let travelerHover = null;
+let travelerTrack = null;
+let travelerCardMode = "min";
+function travelerMoving(d) { return !!d && d.type !== "structure"; }
+function travelerDotFor(sel) {
+  if (!sel || sel.kind !== "traveler") return null;
+  return systemDots().find(d => d.type === sel.travelerType && d.ref === sel.ref) || null;
+}
+function travelerIsAdorned(d) {
+  if (!d) return false;
+  if (travelerTrack && travelerTrack.type === d.type && travelerTrack.ref === d.ref) return true;
+  const sel = (typeof consoleSel !== "undefined") ? consoleSel : null;
+  if (sel && sel.kind === "traveler" && sel.travelerType === d.type && sel.ref === d.ref) return true;
+  if (d.bare) return false;
+  return !!(travelerHover && travelerHover.type === d.type && travelerHover.ref === d.ref);
+}
+function travelerInkOn(hex) {
+  const n = parseInt(String(hex || "#888888").replace("#", ""), 16);
+  if (isNaN(n)) return "#0b0f14";
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 140 ? "#0b0f14" : "#f4f8ff";
+}
+/* The banner itself: a pole, a crossbar, and a cloth
+   hanging vertical in the banner's color, the banner's
+   own symbol borne on the cloth in a readable ink. */
+function drawTravelerBanner(d) {
+  const col = d.color || "#cfe4ff";
+  ctx.save();
+  ctx.strokeStyle = "rgba(230,238,248,0.85)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(d.x, d.y - 3); ctx.lineTo(d.x, d.y - 17); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(d.x, d.y - 17); ctx.lineTo(d.x + 11, d.y - 17); ctx.stroke();
+  ctx.fillStyle = col;
+  ctx.fillRect(d.x, d.y - 17, 11, 10);
+  ctx.strokeStyle = "rgba(6,10,16,0.55)"; ctx.lineWidth = 0.75;
+  ctx.strokeRect(d.x, d.y - 17, 11, 10);
+  const glyph = d.civ ? bannerGlyph(d.civ) : "ring";
+  drawGlyphMark(d.x + 5.5, d.y - 12, 3.1, glyph, travelerInkOn(col), ctx);
+  ctx.restore();
+}
+function travelerDotAt(wp) {
+  const tol = Math.max(9, 13 / Math.max(0.2, camOf("planetary").scale || 1));
+  let best = null, bd = tol;
+  for (const d of systemDots()) {
+    const dist = Math.hypot(d.x - wp.x, d.y - wp.y);
+    if (dist < bd) { bd = dist; best = d; }
+  }
+  return best;
+}
+function travelerHoverSync() {
+  if (typeof view === "undefined" || view !== "planetary" ||
+      (typeof stageActive === "function" && stageActive()) ||
+      (typeof planetFocusActive === "function" && planetFocusActive()) ||
+      typeof pointerPos === "undefined" || !pointerPos) { travelerHover = null; return null; }
+  const wp = screenToWorld(pointerPos, "planetary");
+  const d = travelerDotAt(wp);
+  travelerHover = d ? { type: d.type, ref: d.ref } : null;
+  return travelerHover;
+}
+function selectTraveler(d) {
+  if (!d) return false;
+  travelerCardMode = "min";
+  consoleSel = { view, kind: "traveler", ref: d.ref, travelerType: d.type };
+  renderConsole();
+  return true;
+}
+function travelerClearTrack(silent) {
+  if (!travelerTrack) return;
+  travelerTrack = null;
+  if (!silent && typeof renderConsole === "function") renderConsole();
+}
+function travelerToggleTrack() {
+  const sel = (typeof liveSelection === "function") ? liveSelection() : null;
+  if (!sel || sel.kind !== "traveler") return false;
+  const d = travelerDotFor(sel);
+  if (!d || !travelerMoving(d)) return false;
+  if (travelerTrack && travelerTrack.ref === d.ref && travelerTrack.type === d.type) travelerClearTrack();
+  else travelerTrack = { type: d.type, ref: d.ref };
+  renderConsole();
+  return true;
+}
+function travelerView() {
+  const sel = (typeof liveSelection === "function") ? liveSelection() : null;
+  if (!sel || sel.kind !== "traveler") return false;
+  const d = travelerDotFor(sel);
+  if (!d) return false;
+  focusCameraOn(d.x, d.y);
+  return true;
+}
+/* The track's clock, called from the main loop: the
+   camera re-centers on the traveler each frame until
+   the track ends. Leaving the system phase ends it
+   quietly; the traveler's disappearance ends it with a
+   console refresh so the card stops offering the road. */
+function travelerTrackTick() {
+  if (!travelerTrack) return;
+  if (view !== "planetary" ||
+      (typeof stageActive === "function" && stageActive()) ||
+      (typeof planetFocusActive === "function" && planetFocusActive())) { travelerTrack = null; return; }
+  const d = systemDots().find(x => x.type === travelerTrack.type && x.ref === travelerTrack.ref);
+  if (!d) { travelerTrack = null; if (typeof renderConsole === "function") renderConsole(); return; }
+  focusCameraOn(d.x, d.y);
+}
+/* The traveler card's own buttons ride one delegated
+   listener, so the card may re-render as often as the
+   console pleases and its buttons never unwire. The
+   command grid carries the same View and Track doors. */
+try {
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("click", e => {
+      const t = e.target;
+      const b = t && t.closest ? t.closest("[data-traveler-act]") : null;
+      if (!b) return;
+      const act = b.getAttribute("data-traveler-act");
+      if (act === "view") travelerView();
+      else if (act === "track") travelerToggleTrack();
+      else if (act === "expand") { travelerCardMode = travelerCardMode === "full" ? "min" : "full"; renderConsole(); }
+    });
+  }
+} catch (e) { /* the grid carries the same doors */ }
 
 /* The Planetary View drawing: one world centered, its
    bands around it, its moons in their bands, and the
@@ -59328,22 +59916,27 @@ function drawPlanetFocus() {
     // patrols in the gravity band, transits in their field.
     const layout = planetLayout(planets, selectedPlanetId, W, H);
     const wpos = layout[world.id];
+    const reach = bands.find(b => b.kind === "strategy");
     let si = 0;
     for (const civ of civs) {
       if (!civ || civ.extinct) continue;
       for (const st of orbitalOf(civ)) {
         if (st.planetId !== world.id) continue;
         const ang = si * 2.4 + 0.7; si++;
-        const rr = (grav.rOut + transit.rIn) / 2;
+        // The reach is a band with width now (v90): a
+        // structure stands at its own hashed radius
+        // across the band's width, not on one shared ring.
+        const rr = reach ? reach.rIn + hash01(world.id + ":" + civ.id + ":" + st.kind + ":" + si) * Math.max(1, reach.rOut - reach.rIn)
+                         : (grav.rOut + transit.rIn) / 2;
         const sx = c.x + Math.cos(ang) * rr, sy = c.y + Math.sin(ang) * rr;
-        // The voxel treatment (v83): in the Planetary View
-        // a structure stands as its voxel form, baked by
-        // the shipped sprite door. Where the voxel
-        // renderer cannot stand, the shipped glyph mark
-        // stands instead, the flat fallback as ever.
-        const spr = (typeof voxelModelCanvas === "function" && typeof voxelModelForStruct === "function")
-          ? voxelModelCanvas("pstruct:" + st.kind, voxelModelForStruct(st.kind), 96) : null;
-        if (spr) { ctx.drawImage(spr, sx - 15, sy - 15, 30, 30); continue; }
+        // The voxel treatment (v83, honored whole in
+        // v90): in the Planetary View a structure stands
+        // as its voxel form through the sprite door, which
+        // answers to the same skin law the ships obey.
+        // Where the voxel form cannot stand, the shipped
+        // glyph mark stands instead, and the stand-in is
+        // announced by the voxel notice, never silent.
+        if (typeof voxelPlanetaryStructDraw === "function" && voxelPlanetaryStructDraw(st.kind, sx, sy)) continue;
         ctx.save();
         ctx.strokeStyle = "rgba(160,200,255,0.5)";
         ctx.beginPath(); ctx.arc(sx, sy, 8, 0, 6.29); ctx.stroke();
@@ -59386,7 +59979,7 @@ function drawPlanetFocus() {
     const cutter = typeof blockadeAgainst === "function" ? blockadeAgainst(holder) : null;
     if (cutter) {
       ctx.save();
-      ctx.beginPath(); ctx.arc(c.x, c.y, (grav.rOut + transit.rIn) / 2, 0, 6.29);
+      ctx.beginPath(); ctx.arc(c.x, c.y, reach ? (reach.rIn + reach.rOut) / 2 : (grav.rOut + transit.rIn) / 2, 0, 6.29);
       ctx.strokeStyle = "rgba(255,90,80,0.55)"; ctx.lineWidth = 3; ctx.setLineDash([10, 7]); ctx.stroke();
       ctx.restore();
     }
@@ -59446,7 +60039,7 @@ function stageWheelCrossing(v, f, sc, screenPt) {
         const wp = screenToWorld(screenPt, "planetary");
         const idx = stageRegionAtPoint(stageState.worldId, wp.x, wp.y);
         if (idx >= 0) stageState.regionIdx = idx;
-        if (Date.now() - stageState.engagedAt >= PRESENCE.dwellMs) enterStageRegion(stageState.regionIdx);
+        if (Date.now() - stageState.engagedAt >= PRESENCE.dwellMs) warpDescentToRegion(stageState.regionIdx);
         return true;
       }
       /* Backing out of the stage lands on the Planetary
@@ -59463,16 +60056,16 @@ function stageWheelCrossing(v, f, sc, screenPt) {
         return true;
       }
       exitPlanetFocus();
-      setCamScale("planetary", Math.max(CAM_MIN, camOf("planetary").scale * f), screenPt);
+      setCamScale("planetary", Math.max(camMinFor("planetary"), camOf("planetary").scale * f), screenPt);
       return true;
     }
-    if (f > 1 && sc >= CAM_MAX - 1e-6) {
+    if (f > 1 && sc >= camMaxFor(v) - 1e-6) {
       const t = typeof pickUnfoldTargetAt === "function" ? pickUnfoldTargetAt(screenToWorld(screenPt, "planetary")) : null;
       if (t && (t.kind === "planet" || t.kind === "moon")) { enterPlanetFocus(t.ref.id); return true; }
     }
     return false;
   }
-  if (v === "macro" && f < 1 && sc <= CAM_MIN + 1e-6) { stageBackFromMacro(); return true; }
+  if (v === "macro" && f < 1 && sc <= camMinFor("macro") + 1e-6) { warpAscentToStage(); return true; }
   return false;
 }
 function stagePinchCrossing(v, want, sc, midPt) {
@@ -59502,7 +60095,7 @@ function stageSliderCrossing(curView, band, pos) {
         return true;
       }
       if (pos <= PRESENCE.passThroughPos || Date.now() - stageState.engagedAt >= PRESENCE.dwellMs) {
-        enterStageRegion(stageState.regionIdx);
+        warpDescentToRegion(stageState.regionIdx);
       } else setCamScale("planetary", 1);
       return true;
     }
@@ -59510,12 +60103,12 @@ function stageSliderCrossing(curView, band, pos) {
     if (band > bandP && planetFocus.worldId) { exitPlanetFocus(); return false; }
     return false;
   }
-  if (curView === "macro" && band === bandP) { stageBackFromMacro(); return true; }
+  if (curView === "macro" && band === bandP) { warpAscentToStage(); return true; }
   return false;
 }
 function stageDetentCrossing(curView, v) {
   if (curView === "planetary" && v === "macro") {
-    if (stageActive()) { enterStageRegion(stageState.regionIdx); return true; }
+    if (stageActive()) { warpDescentToRegion(stageState.regionIdx); return true; }
     const w = currentPlanet();
     if (w && stageIsHomeWorld(w.id)) {
       if (planetFocusActive() && planetFocus.worldId === w.id) { enterPlanetStage(w.id); return true; }
@@ -59523,7 +60116,7 @@ function stageDetentCrossing(curView, v) {
     }
     return false;
   }
-  if (curView === "macro" && v === "planetary") { stageBackFromMacro(); return true; }
+  if (curView === "macro" && v === "planetary") { warpAscentToStage(); return true; }
   return false;
 }
 
@@ -59909,15 +60502,24 @@ function drawStageTraffic(world, c, R, regT) {
 function renderPresenceWidget(p) {
   const el = document.getElementById("planetPresence");
   const zb = document.getElementById("zoomRegionalBtn");
+  const vb = document.getElementById("planetViewBtn");
   if (!el) return;
   if (!p || starSelected) {
     el.innerHTML = "";
     presenceWidgetState = { worldId: null, expanded: false };
     if (zb) zb.style.display = "none";
+    if (vb) vb.style.display = "none";
     return;
   }
   if (presenceWidgetState.worldId !== p.id) presenceWidgetState = { worldId: p.id, expanded: true };
   if (zb) zb.style.display = presenceWidgetState.expanded ? "" : "none";
+  // The View door (v90): center the system camera on this
+  // world, the planet half of the traveler law. It stands
+  // in the system phase only; the focus and the stage
+  // already center their world.
+  if (vb) vb.style.display = (presenceWidgetState.expanded &&
+    !(typeof planetFocusActive === "function" && planetFocusActive()) &&
+    !(typeof stageActive === "function" && stageActive())) ? "" : "none";
   if (!presenceWidgetState.expanded) { el.innerHTML = ""; return; }
   const shapes = stageRegionShapes(p.id);
   let focusHtml = "";
@@ -60164,6 +60766,9 @@ function resetPresenceForTest() {
 
 /* ----- Registry: every visible new thing carries its
    treatment, per the standing law. ----- */
+visRegister("warp:fisheye-crossing",
+  "the fisheye pull-away between Regional and the Planet Stage: the view being left warps through a ring-bent lens (receding and sucking inward on the way up, bulging on the way down) and the view being entered settles in from small or large over about three quarters of a second; Reduced Motion and the Mobile tier keep the instant swap",
+  ["regional", "planetary"]);
 visRegister("presence:stage", "the Planet Stage: one world filling the screen, its regions superimposed in their biome and strata colors, the descent staged in three beats (rings and moons, the disc, the regions settling over its face)", "fx");
 visRegister("presence:region-overlay", "a region's shape on the staged disc: holder-tinted fill for held ground, muted for unheld, dark and hatched for occupied, a gold border on the highlighted region and a pale one under the pointer", "fx");
 visRegister("presence:attention-marker", "a small amber caution triangle with its mark, standing above any orrery world carrying a standing crisis condition, present exactly while the condition stands", "fx");
@@ -60189,6 +60794,12 @@ visRegister("tips:bell", "the tip notifications bell on the info box: a gold pil
     if (bell && bell.addEventListener) bell.addEventListener("click", () => tipBellEngage());
     const zb = document.getElementById("zoomRegionalBtn");
     if (zb && zb.addEventListener) zb.addEventListener("click", () => { enterPlanetStage(selectedPlanetId); });
+    const pvb = document.getElementById("planetViewBtn");
+    if (pvb && pvb.addEventListener) pvb.addEventListener("click", () => {
+      const lay = planetLayout(planets, selectedPlanetId, W, H);
+      const pos = lay[selectedPlanetId];
+      if (pos) focusCameraOn(pos.x, pos.y);
+    });
     const pp = document.getElementById("planetPresence");
     if (pp && pp.addEventListener) pp.addEventListener("click", e => {
       const t = e && e.target;
@@ -61592,13 +62203,26 @@ if (typeof module !== "undefined" && module.exports) module.exports.spiritCivHTM
 const CHATTER_KEY = "hwgame_chatter_v1";
 const CHATTER_RULES = {
   historyCap: 300,     // feed entries kept; the oldest evicted
-  bubbleCap: 5,        // bubbles standing in a view at once
-  bubbleLife: 16,      // BUBBLE_FADE_SECONDS: seconds a thought bubble stands before fading (v82: sixteen, more than double the shipped seven, so a thought can be read where it was thought)
+  bubbleCap: 3,        // bubbles standing in a view at once (v90: three, and
+                       // further thoughts queue for the next opening instead
+                       // of evicting the standing ones)
+  bubbleLife: 16,      // the shipped flat life, kept for the record; a bubble's
+                       // standing time is now counted per sentence (below)
   tickSeconds: 2.5,    // the generation cadence
   speakChance: 0.8,    // a tick's chance of a thought surfacing
   entityCooldown: 45,  // seconds before one creature or ship speaks again
   civCooldown: 18      // seconds before one banner speaks again
 };
+/* A thought bubble's standing time (v90): seconds per
+   sentence of the thought, Hayden's figure as written in
+   his 2026-12-09 directive. It stands alone in this one
+   named constant so a ruling changes it in one line. */
+const CHATTER_BUBBLE_SECONDS_PER_SENTENCE = 0.30;
+const CHATTER_BUBBLE_QUEUE_CAP = 24;   // queued thoughts kept; beyond it the oldest queued thought is let go
+function chatterSentenceCount(text) {
+  const m = String(text || "").match(/[.!?]+/g);
+  return Math.max(1, m ? m.length : 1);
+}
 /* ChattR frequency (v82): a Game Settings dropdown.
    Full is the shipped voice of the world; Relaxed, the
    new default, doubles the gather cadence and softens
@@ -61630,6 +62254,10 @@ function syncChatterSetting() {
   try {
     const sel = document.getElementById("gsChatterSel");
     if (sel) sel.value = chatterFreq();
+    // The cluster's Intensity door reads the same state
+    // (v90): the two dropdowns can never disagree.
+    const isel = document.getElementById("chatterFreqSel");
+    if (isel) isel.value = chatterFreq();
   } catch (e) { /* a partial DOM leaves the setting unwired, never broken */ }
 }
 const CHATTER_TYPES = [
@@ -61668,6 +62296,7 @@ function persistChatter() {
 function resetChatterForTest() {
   chatterStore = freshChatterStore();
   chatterBubbleList.length = 0;
+  chatterBubbleQueue.length = 0;
   chatterCoolMap.clear();
   chatterClock = 0; chatterTickN = 0;
   chatterDomBuilt = false; chatterEl = null; chatterOptionSig = "";
@@ -62134,20 +62763,46 @@ function chatterCivMemberName(civ) {
    thought standing over its thinker in the view where
    the thinker can be seen; it fades on its own clock. --- */
 const chatterBubbleList = [];
+const chatterBubbleQueue = [];
 const chatterCoolMap = new Map();
 let chatterClock = 0, chatterTickN = 0;
 function chatterBubblesNow() { return chatterBubbleList.slice(); }
+function chatterBubbleQueueNow() { return chatterBubbleQueue.slice(); }
+function chatterBubbleCapNow() {
+  return Math.min(CHATTER_RULES.bubbleCap, (typeof perfBubbleCap === "function") ? perfBubbleCap() : Infinity);
+}
 function chatterAttachBubble(entry, ref) {
   if (!entry || !ref) return false;
-  const bubbleCapNow = Math.min(CHATTER_RULES.bubbleCap, (typeof perfBubbleCap === "function") ? perfBubbleCap() : Infinity);
-  if (chatterBubbleList.length >= bubbleCapNow) chatterBubbleList.shift();
-  chatterBubbleList.push({ kind: ref.kind, id: ref.id, text: entry.text, ttl: CHATTER_RULES.bubbleLife,
-    planetId: entry.planetId || null, systemId: entry.systemId || null });
+  // A bubble's standing time is counted in its own
+  // sentences now (v90), and the bubble carries its
+  // banner's identity for the colored edge it wears.
+  const rec = { kind: ref.kind, id: ref.id, text: entry.text,
+    ttl: chatterSentenceCount(entry.text) * CHATTER_BUBBLE_SECONDS_PER_SENTENCE,
+    civId: entry.civId || null,
+    planetId: entry.planetId || null, systemId: entry.systemId || null };
+  if (chatterBubbleList.length >= chatterBubbleCapNow()) {
+    // Three stand at once; a further thought queues for
+    // the next opening instead of evicting a standing
+    // one, and is let go only past the queue's own cap.
+    chatterBubbleQueue.push(rec);
+    if (chatterBubbleQueue.length > CHATTER_BUBBLE_QUEUE_CAP) chatterBubbleQueue.shift();
+    return true;
+  }
+  chatterBubbleList.push(rec);
   life.chatterBubbles++;
   soundEvent("chatter:bubble");
   return true;
 }
-function drawChatterBubble(x, y, text, ttl) {
+/* Queued thoughts take the openings expired bubbles
+   leave, in the order they were thought. */
+function chatterPromoteQueued() {
+  while (chatterBubbleList.length < chatterBubbleCapNow() && chatterBubbleQueue.length) {
+    chatterBubbleList.push(chatterBubbleQueue.shift());
+    life.chatterBubbles++;
+    soundEvent("chatter:bubble");
+  }
+}
+function drawChatterBubble(x, y, text, ttl, civId) {
   if (!ctx || typeof ctx.fillText !== "function") return;
   const maxW = 228, pad = 8, lh = 13;
   ctx.save();
@@ -62164,7 +62819,12 @@ function drawChatterBubble(x, y, text, ttl) {
   const shown = lines.slice(0, 4);
   let wText = 0;
   for (const l of shown) if (ctx.measureText) wText = Math.max(wText, ctx.measureText(l).width);
-  const bw = Math.min(maxW + pad * 2, wText + pad * 2), bh = shown.length * lh + pad * 2 + 2;
+  // A civilization's bubble wears its banner's color as
+  // a thin edge down its left side (v90), and its text
+  // makes room for the edge.
+  const civ = civId ? (typeof civs !== "undefined" ? civs.find(c => c && c.id === civId) : null) : null;
+  const edgeW = civ && civ.bannerColor ? 3 : 0;
+  const bw = Math.min(maxW + pad * 2, wText + pad * 2 + edgeW), bh = shown.length * lh + pad * 2 + 2;
   const bx = Math.max(6, Math.min(W - bw - 6, x - bw / 2)), by = Math.max(6, y - bh);
   ctx.globalAlpha = Math.max(0, Math.min(1, ttl / 1.5));
   ctx.fillStyle = "rgba(10,16,26,0.88)";
@@ -62173,12 +62833,16 @@ function drawChatterBubble(x, y, text, ttl) {
   ctx.beginPath();
   if (typeof ctx.roundRect === "function") ctx.roundRect(bx, by, bw, bh, 8); else ctx.rect(bx, by, bw, bh);
   ctx.fill(); ctx.stroke();
+  if (edgeW) {
+    ctx.fillStyle = civ.bannerColor;
+    ctx.fillRect(bx + 1.5, by + 4, edgeW, Math.max(4, bh - 8));
+  }
   ctx.beginPath();
   ctx.moveTo(x - 5, by + bh); ctx.lineTo(x + 5, by + bh); ctx.lineTo(x, by + bh + 7); ctx.closePath();
   ctx.fill();
   ctx.fillStyle = "#eaf4ff";
   ctx.textAlign = "left";
-  shown.forEach((l, i) => ctx.fillText(l, bx + pad, by + pad + 9 + i * lh));
+  shown.forEach((l, i) => ctx.fillText(l, bx + pad + edgeW, by + pad + 9 + i * lh));
   ctx.restore();
 }
 function drawChatterBubbles() {
@@ -62211,7 +62875,7 @@ function drawChatterBubbles() {
       lift = pos.r * camOf("planetary").scale + 16;
     } else continue;
     if (pt.x < -80 || pt.x > W + 80 || pt.y < -40 || pt.y > H + 40) continue;
-    drawChatterBubble(pt.x, pt.y - lift, b.text, b.ttl);
+    drawChatterBubble(pt.x, pt.y - lift, b.text, b.ttl, b.civId);
   }
 }
 /* ----- The generation step: on its cadence, one thought
@@ -62296,6 +62960,7 @@ function stepChatter(dt) {
     chatterBubbleList[i].ttl -= dt;
     if (chatterBubbleList[i].ttl <= 0) chatterBubbleList.splice(i, 1);
   }
+  if (typeof chatterPromoteQueued === "function") chatterPromoteQueued();
   for (const [k, v] of chatterCoolMap) {
     const nv = v - dt;
     if (nv <= 0) chatterCoolMap.delete(k); else chatterCoolMap.set(k, nv);
@@ -62335,21 +63000,37 @@ function buildChatterWidget() {
   const el = document.createElement("div");
   el.id = "chatterWidget";
   el.innerHTML =
-    "<div class='chatter-head' data-chattr-head='1' title='Open or close ChattR'><span class='chatter-title'>ChattR</span><span class='chatter-count' id='chatterCount'></span>" +
+    "<div class='chatter-head' id='chatterHead' data-chattr-head='1' title='Open or close ChattR'><span class='chatter-title'>ChattR</span><span class='chatter-count' id='chatterCount'></span>" +
     "<span class='chatter-sub'>the world, thinking aloud</span></div>" +
     "<div class='chatter-body' id='chatterBody' hidden>" +
+    // The bubble cluster (v90): ChattR stands in the same
+    // cluster family as World, Lens, and Hand. Its three
+    // branches are sections of the feed bubble: Intensity
+    // (the frequency door, the same state Game Settings
+    // reads), Filter by (the system, planet, type, and
+    // voices dropdowns), and Sort by. The feed itself is
+    // the bubble's body and stands at every level.
+    "<div class='chatter-sec' data-branch='intensity'>" +
+    "<label class='chatter-sec-label'>Intensity <select id='chatterFreqSel'><option value='full'>Full</option>" +
+    "<option value='relaxed'>Relaxed</option><option value='quiet'>Quiet</option></select></label></div>" +
+    "<div class='chatter-sec' data-branch='filter'>" +
     "<div class='chatter-filters'>" +
     "<label>System <select id='chatterSystemSel'></select></label>" +
     "<label>Planet <select id='chatterPlanetSel'></select></label>" +
     "<label>Type <select id='chatterTypeSel'></select></label>" +
     "<label>Voices <select id='chatterScopeSel'><option value='all'>All voices</option>" +
     "<option value='sentient'>Sentient only</option></select></label>" +
-    "<label>Sort <select id='chatterSortSel'><option value='recent'>Recent first</option>" +
-    "<option value='oldest'>Oldest first</option></select></label>" +
-    "</div><div class='chatter-feed' id='chatterFeed'></div></div>";
+    "</div></div>" +
+    "<div class='chatter-sec' data-branch='sort'>" +
+    "<label class='chatter-sec-label'>Sort <select id='chatterSortSel'><option value='recent'>Recent first</option>" +
+    "<option value='oldest'>Oldest first</option></select></label></div>" +
+    "<div class='chatter-feed' id='chatterFeed'></div></div>";
   if (layer && typeof layer.appendChild === "function") layer.appendChild(el);
   chatterEl = el;
   chatterDomBuilt = true;
+  if (typeof syncChatterSetting === "function") syncChatterSetting();
+  if (typeof bubbleEnsureChain === "function") bubbleEnsureChain("chattr");
+  if (typeof bubbleApply === "function") bubbleApply("chattr");
   renderChatterWidget();
   return el;
 }
@@ -62430,6 +63111,10 @@ function setChattrExpanded(open) {
     const S = ensureChatter();
     if (S.seenSeq !== S.seq) { S.seenSeq = S.seq; persistChatter(); }
   }
+  // The cluster follows the widget's own door (v90):
+  // every open or fold re-runs the level surfaces.
+  if (typeof bubbleApply === "function") bubbleApply("chattr");
+  if (typeof bubbleSyncChips === "function") bubbleSyncChips();
   renderChatterFeed();
   return chattrExpanded;
 }
@@ -62463,10 +63148,14 @@ visRegister("chatter:bubble",
   "a thought made visible: a rounded speech bubble with a tail stands over the thinking creature, ship, or held world for its named seconds, then fades as its time runs out",
   ["regional", "planetary"]);
 visRegister("chatter:feed",
-  "the ChattR widget on the left hand of the glass: every thought lands as a feed entry naming its speaker, its planet, its region, and its system, under five dropdowns (system, planet, type, voices, sort); the widget stands collapsed to its title bar until the player opens it",
+  "the ChattR widget on the left hand of the glass: every thought lands as a feed entry naming its speaker, its planet, its region, and its system; the widget stands collapsed to its title bar until the player opens it, and in the bubble cluster family (v90) its Intensity, Filter by (system, planet, type, voices), and Sort by dropdowns ride three branch bubbles clustered on the feed's right side",
   ["gui", "widget-layer"]);
 
 if (typeof module !== "undefined" && module.exports) module.exports.CHATTER_RULES = CHATTER_RULES;
+if (typeof module !== "undefined" && module.exports) module.exports.CHATTER_BUBBLE_SECONDS_PER_SENTENCE = CHATTER_BUBBLE_SECONDS_PER_SENTENCE;
+if (typeof module !== "undefined" && module.exports) module.exports.CHATTER_BUBBLE_QUEUE_CAP = CHATTER_BUBBLE_QUEUE_CAP;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterSentenceCount = chatterSentenceCount;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterBubbleQueueNow = chatterBubbleQueueNow;
 if (typeof module !== "undefined" && module.exports) module.exports.CHATTER_TYPES = CHATTER_TYPES;
 if (typeof module !== "undefined" && module.exports) module.exports.chatterStoreOf = chatterStoreOf;
 if (typeof module !== "undefined" && module.exports) module.exports.resetChatterForTest = resetChatterForTest;
@@ -66927,7 +67616,10 @@ if (typeof module !== "undefined" && module.exports) {
 
 const VOXEL_RULES = {
   edge: 10,              // world px per voxel edge (the research yardstick)
-  depth: 48,             // the slab's depth, in voxels
+  depth: 128,            // the slab's depth, in voxels (v90: the field runs
+                         // deep, so the landmass reads as a country with an
+                         // interior, nearer 2:1 than the shipped ribbon's 5:1;
+                         // weaker tiers divide it by their edge scale)
   floorBelowDatum: 64,   // world px of slab floor beneath the terrain datum
   maxRows: 40,           // a column's voxel height cap
   zUndulation: 2,        // voxels of deterministic relief across the slab's depth
@@ -67070,9 +67762,24 @@ function voxelCoastline(key, cols, depth) {
   const lo = new Float32Array(cols), hi = new Float32Array(cols);
   for (let cx = 0; cx < cols; cx++) {
     const u = cx / cols;
-    lo[cx] = depth * (0.17 + 0.10 * Math.sin(6.2832 * 2 * u + p1) + 0.05 * Math.sin(6.2832 * 5 * u + p2));
-    hi[cx] = depth * (0.83 + 0.10 * Math.sin(6.2832 * 3 * u + p3) + 0.05 * Math.sin(6.2832 * 6 * u + p4));
-    if (hi[cx] - lo[cx] < depth * 0.3) { const mid = (lo[cx] + hi[cx]) / 2; lo[cx] = mid - depth * 0.15; hi[cx] = mid + depth * 0.15; }
+    // The deep field's coast (v90): the landmass is a
+    // country, not a ribbon. Its center wanders across
+    // the slab and its width breathes between about a
+    // third of the depth and nearly the whole of it, so
+    // the plane reads as a land with bays, headlands, and
+    // an interior, where the shipped walks held the land
+    // in a centered band of near-constant width. The
+    // walks stay periodic (the world wraps) and the land
+    // never pinches below thirty-five percent of the
+    // depth nor spills past the slab's edges.
+    const center = 0.5 + 0.13 * Math.sin(6.2832 * 2 * u + p1) + 0.06 * Math.sin(6.2832 * 5 * u + p2);
+    let width = 0.66 + 0.20 * Math.sin(6.2832 * 3 * u + p3) + 0.09 * Math.sin(6.2832 * 6 * u + p4);
+    width = Math.max(0.35, Math.min(0.95, width));
+    let l = center - width / 2, h = center + width / 2;
+    if (l < 0.02) { h += 0.02 - l; l = 0.02; }
+    if (h > 0.98) { l -= h - 0.98; h = 0.98; }
+    lo[cx] = depth * l;
+    hi[cx] = depth * h;
   }
   return { lo, hi };
 }
@@ -67087,12 +67794,21 @@ function voxelCoastZ(field, wx, z) {
   if (!(hi > lo)) return z;
   return Math.max(lo, Math.min(hi, z));
 }
+/* The field's depth on this device (v90): the full
+   VOXEL_RULES depth on the shipped edge, divided by the
+   tier's edge scale on weaker devices, so the mesh's
+   cell count (columns times depth) stays bounded by the
+   same discipline that already strides the columns. */
+function voxelFieldDepth() {
+  const es = (typeof perfVoxelEdgeScale === "function") ? perfVoxelEdgeScale() : 1;
+  return Math.max(32, Math.round(VOXEL_RULES.depth / Math.max(1, es)));
+}
 function voxelBuildField() {
   // The device tier's voxel resolution (v76): a coarser
   // edge on smaller devices, the same field derived
   // from the same records at a wider stride. Desktop
   // reads the shipped edge exactly.
-  const edge = VOXEL_RULES.edge * ((typeof perfVoxelEdgeScale === "function") ? perfVoxelEdgeScale() : 1), depth = VOXEL_RULES.depth;
+  const edge = VOXEL_RULES.edge * ((typeof perfVoxelEdgeScale === "function") ? perfVoxelEdgeScale() : 1), depth = voxelFieldDepth();
   const ww = Math.max(80, macroWorldW());
   const cols = Math.max(8, Math.ceil(ww / edge));
   const datum = macroDatumY();
@@ -67199,7 +67915,7 @@ function voxelFieldSignature() {
   // The tier's voxel edge rides the signature (v76): a
   // tier change re-derives the field at the new stride
   // instead of serving a field built at the old one.
-  let s = voxelWorldKey() + "|" + Math.round(macroWorldW()) + "|e" + (VOXEL_RULES.edge * ((typeof perfVoxelEdgeScale === "function") ? perfVoxelEdgeScale() : 1));
+  let s = voxelWorldKey() + "|" + Math.round(macroWorldW()) + "|e" + (VOXEL_RULES.edge * ((typeof perfVoxelEdgeScale === "function") ? perfVoxelEdgeScale() : 1)) + "|d" + voxelFieldDepth();
   if (terrain.pts) {
     s += "|n" + terrain.pts.length;
     for (let i = 0; i < terrain.pts.length; i += 7) s += ":" + Math.round(terrain.pts[i] * 10);
@@ -67675,10 +68391,18 @@ function voxelRenderScene() {
   const f = voxelScene.field, c = voxelScene.cam, cam = voxelScene.camera;
   if (!f || !cam) return;
   const tx = f.cols / 2 + c.tx, ty = f.maxRows * 0.36 + c.ty, tz = f.depth / 2 + c.tz;
+  // The fisheye descent (v90): while the warp stands over
+  // Regional, the diorama's own lens carries it, wide in
+  // field and long in distance at the peak, relaxing to
+  // the shipped camera as the warp ends.
+  const wq = (typeof warpVoxelAmount === "function") ? warpVoxelAmount() : 0;
+  const dist = c.dist * (1 + 0.45 * wq);
+  const fov = 42 + 24 * wq;
+  if (Math.abs((cam.fov || 42) - fov) > 0.01) { cam.fov = fov; if (cam.updateProjectionMatrix) cam.updateProjectionMatrix(); }
   cam.position.set(
-    tx + Math.cos(c.pitch) * Math.sin(c.yaw) * c.dist,
-    ty + Math.sin(c.pitch) * c.dist,
-    tz + Math.cos(c.pitch) * Math.cos(c.yaw) * c.dist);
+    tx + Math.cos(c.pitch) * Math.sin(c.yaw) * dist,
+    ty + Math.sin(c.pitch) * dist,
+    tz + Math.cos(c.pitch) * Math.cos(c.yaw) * dist);
   cam.lookAt(tx, ty, tz);
   voxelScene.renderer.render(voxelScene.scene, cam);
 }
@@ -67851,12 +68575,50 @@ function voxelUnfoldStructDraw(g, e) {
   g.fillText(def.name, e.x, e.y + e.r + 10);
   return true;
 }
+/* The Planetary stand-in ledger (v90): when the voxel
+   skin stands chosen and three.js stands ready, yet a
+   sprite bake still cannot answer (a model context lost
+   on a device that already holds several, a bake that
+   throws), the flat mark that stands in is recorded here
+   and the voxel notice names it in the Planetary View.
+   A silent substitution is the defect this closes: on
+   the live check the Regional diorama stood voxel while
+   the Planetary marks stood flat, and nothing anywhere
+   said so. */
+let voxelPlanetaryStandinAt = 0;
+function voxelNotePlanetaryStandin() { voxelPlanetaryStandinAt = Date.now(); }
+/* The Planetary sprite size (v90): a sprite scales with
+   the focus camera, gently (the square root of the
+   scale, clamped), so at the closest band a ship or a
+   structure stands large enough to read as the 3D form
+   it is, where the shipped fixed 30 and 34 px marks
+   read as flat specks against a world-sized disc. */
+function voxelPlanetarySpriteSize(base) {
+  const s = (typeof camOf === "function") ? (camOf("planetary").scale || 1) : 1;
+  return Math.round(base * Math.max(0.8, Math.min(2.2, Math.sqrt(Math.max(0.05, s)))));
+}
 function voxelPlanetaryShipDraw(bake, pos) {
+  if (!bake) return false;
   if (!voxelSkinActive() || voxelThreeState !== "ready") return false;
   const spr = voxelModelCanvas("pship:" + bake.hash, voxelModelFromBake(bake), 96);
-  if (!spr) return false;
-  const S = 34;
+  if (!spr) { voxelNotePlanetaryStandin(); return false; }
+  const S = voxelPlanetarySpriteSize(48);
   ctx.drawImage(spr, pos.x - S / 2, pos.y - S / 2, S, S);
+  return true;
+}
+/* The structure half of the same door (v90): the shipped
+   call site read the model canvas directly and so never
+   answered to the skin at all (the pixels stood identical
+   with the flat skin chosen, where the ships obeyed it).
+   Structures now pass the same gate as ships: skin,
+   readiness, a bake that answers, and the stand-in
+   ledger when one does not. */
+function voxelPlanetaryStructDraw(kind, x, y) {
+  if (!voxelSkinActive() || voxelThreeState !== "ready") return false;
+  const spr = voxelModelCanvas("pstruct:" + kind, voxelModelForStruct(kind), 96);
+  if (!spr) { voxelNotePlanetaryStandin(); return false; }
+  const S = voxelPlanetarySpriteSize(46);
+  ctx.drawImage(spr, x - S / 2, y - S / 2, S, S);
   return true;
 }
 
@@ -68054,7 +68816,7 @@ function voxelStageWheel(e) {
      flat canvas wheel calls, with the pointer in stage
      coordinates, and the diorama distance then mirrors the
      flat scale's move inside the band. */
-  const f = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  const f = ladderWheelFactor(e);
   const r = canvas.getBoundingClientRect();
   const before = camOf(view).scale;
   ladderWheelZoom(f, { x: e.clientX - r.left, y: e.clientY - r.top });
@@ -68117,7 +68879,7 @@ if (typeof module !== "undefined") {
     VOXEL_RULES, voxelSkinSetting, setVoxelSkin, voxelSkinActive, voxelReducedMotion,
     voxelBuildField, voxelColumnBands, voxelColumnColorAt, voxelMeshField, voxelFieldMemory,
     voxelFieldSignature, voxelModelFromBake, voxelModelForStruct, voxelPhenomenonModel,
-    voxelSkinStats, voxelDrawFrame, voxelNoteText, resetVoxelForTest, voxelCoastline, voxelCoastZ
+    voxelSkinStats, voxelDrawFrame, voxelNoteText, resetVoxelForTest, voxelCoastline, voxelCoastZ, voxelFieldDepth
   });
   Object.defineProperty(module.exports, "voxelThreeState", { enumerable: true, get: () => voxelThreeState });
 }
@@ -70878,6 +71640,16 @@ function voxelNoticeState() {
   if (typeof voxelThreeState !== "undefined" && voxelThreeState === "loading" &&
       typeof voxelLoadStartedAt !== "undefined" && voxelLoadStartedAt && Date.now() - voxelLoadStartedAt > 6000)
     return { kind: "loading", text: "The voxel view is taking a long while to arrive; the classic 2D view stands in until it lands." };
+  // The Planetary stand-in (v90): the engine stands ready
+  // and the Regional diorama stands voxel, yet a sprite
+  // bake in the Planetary View could not answer and a
+  // flat mark stands in for a ship or a structure. Named
+  // here while the stand-ins are fresh, so the Planetary
+  // View never substitutes silently either.
+  if (typeof view !== "undefined" && view === "planetary" &&
+      typeof voxelPlanetaryStandinAt !== "undefined" && voxelPlanetaryStandinAt &&
+      Date.now() - voxelPlanetaryStandinAt < 3000)
+    return { kind: "planetary-standin", text: "The voxel forms could not stand in the Planetary View on this device, so flat marks are standing in for the ships and structures here. Nothing else is affected." };
   return null;
 }
 function syncVoxelNotice() {
@@ -70984,14 +71756,14 @@ function orgViewSync(v) {
   exitOrganismZoom(false);
 }
 function orgWheelCrossing(v, f, sc, screenPt) {
-  if (v === "macro" && f > 1 && sc >= CAM_MAX - 1e-6) {
+  if (v === "macro" && f > 1 && sc >= camMaxFor("macro") - 1e-6) {
     const pick = pickOrganismAt(screenPt);
     if (!pick) return false;
     enterOrganismZoom(pick);
     return true;
   }
   if (v === "cellular" && orgZoom.active && orgZoom.phase === "cellular") {
-    if (f > 1 && sc >= CAM_MAX - 1e-6) {
+    if (f > 1 && sc >= camMaxFor("cellular") - 1e-6) {
       if (Date.now() - orgZoom.enteredAt >= PRESENCE.dwellMs) {
         orgZoom.phase = "molecular";
         orgZoom.enteredAt = Date.now();
@@ -71000,10 +71772,10 @@ function orgWheelCrossing(v, f, sc, screenPt) {
       }
       return true;
     }
-    if (f < 1 && sc <= CAM_MIN + 1e-6) { exitOrganismZoom(true); return true; }
+    if (f < 1 && sc <= camMinFor("cellular") + 1e-6) { exitOrganismZoom(true); return true; }
   }
   if (v === "molecular" && orgZoom.active && orgZoom.phase === "molecular") {
-    if (f < 1 && sc <= CAM_MIN + 1e-6) {
+    if (f < 1 && sc <= camMinFor("molecular") + 1e-6) {
       orgZoom.phase = "cellular";
       orgZoom.enteredAt = Date.now();
       switchView("cellular");
@@ -71386,6 +72158,7 @@ if (typeof document !== "undefined" && document.addEventListener) {
     try {
       const t = ev.target;
       if (t && t.id === "gsChatterSel") setChatterFreq(t.value);
+      if (t && t.id === "chatterFreqSel") setChatterFreq(t.value);
     } catch (e) {}
   });
   // The voxel module warms at boot when the skin stands
@@ -71409,6 +72182,8 @@ if (typeof module !== "undefined" && module.exports) {
     backdropField, backdropState, backdropMakeScene,
     sfDesat, sfTone, sfShade, sfSegPath, sfToneColor, renderChatterFeed,
     planetFocusActive, enterPlanetFocus, exitPlanetFocus, planetBands, planetFocusObjects,
+    MOON_ORBIT_SCALE, MOON_ORBIT_ANCHOR_A, voxelPlanetaryShipDraw, voxelPlanetaryStructDraw,
+    voxelPlanetarySpriteSize, voxelNotePlanetaryStandin,
     planetaryPhase, planetaryPhaseName, syncPhaseBanner,
     setInfoBoxExpanded, tipBoxOpen, tipPendingCount, tipBellEngage,
     chatterFreq, setChatterFreq, chatterTickSeconds, chatterSpeakChance, CHATTER_FREQ,
@@ -73421,7 +74196,8 @@ function menuOnShow(name) {
   try {
     const on = (id, ev, fn) => { const n = document.getElementById(id); if (n && n.addEventListener) n.addEventListener(ev, fn); };
     on("navStartBtn", "click", () => showMenuPage("start"));
-    on("navSettingsBtn", "click", () => { menuSettingsReturn = "menu"; hideMenu(); openSettings(true); });
+    on("navSettingsBtn", "click", () => { settingsOpenFromMenu("menu"); });
+    on("navSettingsBackBtn", "click", () => { openSettings(false); });
     on("navSingleBtn", "click", () => showMenuPage("single"));
     on("navMultiBtn", "click", () => showMenuPage("multi"));
     on("navContinueBtn", "click", () => menuContinue());
@@ -73433,7 +74209,7 @@ function menuOnShow(name) {
     on("navHowMinigames", "click", () => showMenuPage("minigames"));
     on("navSetupSaveNext", "click", () => { const s = el("navAutosaveSel"); if (s) setAutosaveInterval(s.value); showMenuPage("setupgfx"); });
     on("navAutosaveSel", "change", () => { const s = el("navAutosaveSel"); if (s) setAutosaveInterval(s.value); });
-    on("navGfxOpenBtn", "click", () => { menuSettingsReturn = "setupgfx"; hideMenu(); openSettings(true); });
+    on("navGfxOpenBtn", "click", () => { settingsOpenFromMenu("setupgfx"); });
     on("navLaunchBtn", "click", () => menuLaunchNewGame());
     on("navOpenBtn", "click", () => menuMultiplayerDoor("open"));
     on("navLobbyBtn", "click", () => menuMultiplayerDoor("lobby"));
@@ -73571,12 +74347,27 @@ const BUBBLE_BRANCHES = {
     { id: "isolate", name: "Isolate", kind: "data" },
     { id: "commands", name: "Commands", kind: "data" },
     { id: "clear", name: "Clear", kind: "data" }
+  ],
+  // ChattR joins the family (v90): its branches ride the
+  // feed bubble on the left edge, the chain of branch
+  // bubbles clustered on the feed's right side.
+  chattr: [
+    { id: "intensity", name: "Intensity", kind: "data" },
+    { id: "filter", name: "Filter by", kind: "data" },
+    { id: "sort", name: "Sort by", kind: "data" }
   ]
 };
-const BUBBLE_CLUSTERS = { lens: "clusterLens", world: "clusterWorld", hand: "clusterHand" };
-const BUBBLE_CHIPS = { lens: "parentLens", world: "parentWorld", hand: "parentHand" };
-const BUBBLE_PARENTS = ["world", "lens", "hand"];
-const bubbleState = { world: null, lens: null, hand: null };
+const BUBBLE_CLUSTERS = { lens: "clusterLens", world: "clusterWorld", hand: "clusterHand", chattr: "chatterWidget" };
+const BUBBLE_CHIPS = { lens: "parentLens", world: "parentWorld", hand: "parentHand", chattr: "chatterHead" };
+const BUBBLE_PARENTS = ["world", "lens", "hand", "chattr"];
+const bubbleState = { world: null, lens: null, hand: null, chattr: null };
+/* A parent's standing state, read the one way: the three
+   shipped parents read the GUI's open map; ChattR reads
+   its own expansion, which the widget law drives. */
+function bubbleParentOpen(p) {
+  if (p === "chattr") return (typeof chattrIsExpanded === "function") ? chattrIsExpanded() : false;
+  return typeof guiOpen !== "undefined" && !!guiOpen[p];
+}
 function bubbleBranchDef(parent, branch) {
   const list = BUBBLE_BRANCHES[parent] || [];
   for (const b of list) if (b.id === branch) return b;
@@ -73658,7 +74449,7 @@ function bubbleSyncSurfaces() {
   for (const p of BUBBLE_PARENTS) {
     const cl = document.getElementById(BUBBLE_CLUSTERS[p]);
     const chain = bubbleChainEl(p);
-    const open = !!guiOpen[p], branch = bubbleState[p];
+    const open = bubbleParentOpen(p), branch = bubbleState[p];
     if (cl && cl.classList) {
       if (open && !branch) cl.classList.add("bubble-at-branches"); else cl.classList.remove("bubble-at-branches");
       if (open && branch) cl.classList.add("bubble-tertiary"); else cl.classList.remove("bubble-tertiary");
@@ -73684,9 +74475,13 @@ function bubbleSetBranch(parent, branch) {
    state underneath the shrink. */
 function bubbleSyncChips() {
   if (typeof document === "undefined" || typeof guiOpen === "undefined") return;
-  const open = BUBBLE_PARENTS.filter(p => guiOpen[p]);
-  const tertiary = BUBBLE_PARENTS.some(p => guiOpen[p] && bubbleState[p]);
+  // The shrink law binds the three emblem chips of the
+  // right-edge cluster; ChattR's head is a labeled pill
+  // on the left edge and does not shrink (v90).
+  const open = BUBBLE_PARENTS.filter(p => p !== "chattr" && guiOpen[p]);
+  const tertiary = BUBBLE_PARENTS.some(p => p !== "chattr" && guiOpen[p] && bubbleState[p]);
   for (const p of BUBBLE_PARENTS) {
+    if (p === "chattr") continue;
     const chip = document.getElementById(BUBBLE_CHIPS[p]);
     if (!chip || !chip.classList) continue;
     chip.classList.remove("bubble-shrunk", "bubble-shrunk2");
@@ -73719,34 +74514,51 @@ function bubbleSyncChips() {
    honest however a cluster was opened or folded: a
    folded widget forgets its branch, so it always
    reopens at the branches. */
+/* One parent's branch chain, built once and kept: the
+   shipped parents' chains stand in the widget layer
+   beside the bunched emblems; ChattR's chain (v90) is
+   born with its widget and hangs inside it, off the
+   feed's right edge. */
+function bubbleEnsureChain(parent) {
+  if (typeof document === "undefined" || !document.createElement) return null;
+  const existing = bubbleChainEl(parent);
+  if (existing) return existing;
+  const chain = document.createElement("div");
+  chain.className = "bubble-chain";
+  chain.id = "bubbleChain" + parent.charAt(0).toUpperCase() + parent.slice(1);
+  chain.setAttribute("data-gui", "chain");
+  chain.setAttribute("data-bubble-chain", parent);
+  for (const b of BUBBLE_BRANCHES[parent]) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "bubble-branch";
+    btn.setAttribute("data-bubble-branch", b.id);
+    btn.textContent = b.name;
+    chain.appendChild(btn);
+  }
+  chain.addEventListener("click", e => {
+    const t = e.target;
+    const bb = t && t.closest ? t.closest("[data-bubble-branch]") : null;
+    if (bb) bubbleSetBranch(parent, bb.getAttribute("data-bubble-branch"));
+  });
+  if (parent === "chattr") {
+    const w = document.getElementById("chatterWidget");
+    if (!w) return null;
+    w.appendChild(chain);
+  } else {
+    const layer = document.getElementById("widgetLayer");
+    if (!layer) return null;
+    layer.appendChild(chain);
+  }
+  return chain;
+}
 (function wireBubbles() {
   try {
     if (typeof document === "undefined" || !document.createElement) return;
-    const layer = document.getElementById("widgetLayer");
     for (const parent of BUBBLE_PARENTS) {
       const cl = document.getElementById(BUBBLE_CLUSTERS[parent]);
       if (!cl) continue;
-      if (layer && !bubbleChainEl(parent)) {
-        const chain = document.createElement("div");
-        chain.className = "bubble-chain";
-        chain.id = "bubbleChain" + parent.charAt(0).toUpperCase() + parent.slice(1);
-        chain.setAttribute("data-gui", "chain");
-        chain.setAttribute("data-bubble-chain", parent);
-        for (const b of BUBBLE_BRANCHES[parent]) {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "bubble-branch";
-          btn.setAttribute("data-bubble-branch", b.id);
-          btn.textContent = b.name;
-          chain.appendChild(btn);
-        }
-        layer.appendChild(chain);
-        chain.addEventListener("click", e => {
-          const t = e.target;
-          const bb = t && t.closest ? t.closest("[data-bubble-branch]") : null;
-          if (bb) bubbleSetBranch(parent, bb.getAttribute("data-bubble-branch"));
-        });
-      }
+      bubbleEnsureChain(parent);
       bubbleApply(parent);
     }
     document.addEventListener("click", e => {
@@ -73754,7 +74566,7 @@ function bubbleSyncChips() {
       if (!t || !t.closest) return;
       for (const p of BUBBLE_PARENTS) {
         if (t.closest("#" + BUBBLE_CHIPS[p])) {
-          if (typeof guiOpen !== "undefined" && guiOpen[p] && bubbleState[p]) {
+          if (bubbleParentOpen(p) && bubbleState[p]) {
             e.stopPropagation();
             e.preventDefault();
             bubbleSetBranch(p, bubbleState[p]);
@@ -73767,7 +74579,7 @@ function bubbleSyncChips() {
       try {
         if (typeof guiOpen === "undefined") return;
         for (const p of BUBBLE_PARENTS) {
-          if (!guiOpen[p] && bubbleState[p]) { bubbleState[p] = null; bubbleApply(p); }
+          if (!bubbleParentOpen(p) && bubbleState[p]) { bubbleState[p] = null; bubbleApply(p); }
         }
         bubbleSyncChips();
       } catch (e) { /* reconciliation is a courtesy, never a fault */ }
@@ -73777,7 +74589,7 @@ function bubbleSyncChips() {
 })();
 
 if (typeof visRegister === "function") {
-  visRegister("gui:bubble-widgets", "The Bubble Widget System: the right-side widgets stand closed as emblem bubbles bunched together at the right edge, sprout free branch bubbles beside the emblem when triggered while their siblings shrink, and a chosen branch replaces the branches with only its own feature in its bubble, an ellipse for a slider and a soft bubble rectangle for data, every surface contained inside the viewport.", ["ui"]);
+  visRegister("gui:bubble-widgets", "The Bubble Widget System: the right-side widgets stand closed as emblem bubbles bunched together at the right edge, sprout free branch bubbles beside the emblem when triggered while their siblings shrink, and a chosen branch replaces the branches with only its own feature in its bubble, an ellipse for a slider and a soft bubble rectangle for data, every surface contained inside the viewport. ChattR stands in the same family on the left edge (v90): its head is the emblem, its feed the bubble, and its Intensity, Filter by, and Sort by branches cluster on the feed's right side.", ["ui"]);
 }
 
 if (typeof module !== "undefined" && module.exports) {
@@ -73791,7 +74603,9 @@ if (typeof module !== "undefined" && module.exports) {
     menuMatchCode, menuCreatePrivateMatch, menuJoinMatch, menuJoinByCode, menuEnterPrivateUniverse,
     menuClearPrivateSession, menuPrivateCreatorOpen, backdropMakeVistaScene, vistaCubeData, menuBackdropStart, menuLogout,
     MENU_BANNER_COLORS, MENU_SECURITY_LABELS,
-    BUBBLE_BRANCHES, BUBBLE_CLUSTERS, BUBBLE_CHIPS, bubbleStateOf, bubbleSetBranch, bubbleApply, bubbleSyncChips, bubbleSections, bubbleSyncSurfaces, bubbleChainEl
+    BUBBLE_BRANCHES, BUBBLE_CLUSTERS, BUBBLE_CHIPS, BUBBLE_PARENTS, bubbleStateOf, bubbleSetBranch, bubbleApply, bubbleSyncChips, bubbleSections, bubbleSyncSurfaces, bubbleChainEl, bubbleEnsureChain, bubbleParentOpen,
+    settingsOpenFromMenu, settingsHostInMenu, settingsHostInGame, syncSettingsControls,
+    get settingsMenuReturnState() { return settingsMenuReturn; }
   });
 }
 
