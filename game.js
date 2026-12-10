@@ -3664,6 +3664,12 @@ function detectAndCount() {
   if (life.waterBuilt >= 1) unlock("water-maker");
   if (life.moleculesBuilt >= 10) unlock("architect");
   for (const m of newly) storyMoleculeBuilt(m.formula);
+  // The micro door (v94): if the world whose small views
+  // these are stands in Gathering or First Water, the bonds
+  // formed here write into its composition ledgers through
+  // the one door. An accelerator, never a requirement.
+  if (newly.length && typeof formationMicroDeposit === "function" && typeof currentStackPlanetId !== "undefined")
+    formationMicroDeposit(currentStackPlanetId, newly);
   // The found-molecules line lives in the console now (v24): the
   // Molecular readout rail's right side and the overview ledger's
   // found list both read this tally; the header element is gone.
@@ -6892,6 +6898,10 @@ function sceneForPlanet(id) {
   const fresh = { bodies: [], flashes: [], trees: [], creatures: [], mutate: false, treeEaten: false,
                   weather: freshWeather(), terrain: freshTerrain(), worldMult: null, sentience: freshSentience() };
   planetScenes[id] = fresh;
+  // Generation (v94): an actively generated world's first
+  // ground is born undulating and carries its craters;
+  // pre-generated worlds keep the staged default profile.
+  if (typeof formationShapeNewScene === "function") formationShapeNewScene(id, fresh);
   return fresh;
 }
 function sentientCount(list) { return (list || creatures).filter(c => c.kind === "sentient").length; }
@@ -8430,6 +8440,17 @@ function habitability(planetId) {
   // untouched world scores precisely as it always has.
   if (p.ecocide) score -= 0.25;
   if (p.runaway) score -= 0.30;
+  // The type term (v94): the derived planet type's standing
+  // habitability effect, read through the one effects door
+  // (planetTypeEffects). Exactly zero on an unclassified
+  // world, so an untyped world scores as it always did. A
+  // gas giant's sky reads at the floor: no surface, no
+  // habitability, whatever its air is made of.
+  const typeFx = (typeof planetTypeEffects === "function") ? planetTypeEffects(p) : null;
+  if (typeFx) {
+    if (typeFx.type === "gas") score = Math.min(score, 0.04);
+    else score += typeFx.hab;
+  }
   return clamp01(score);
 }
 
@@ -13594,6 +13615,14 @@ function makePlanetRecord(id, name, hue) {
            // world is made of (its macro width follows), and its
            // orbit around the star, assigned by ensureOrbit.
            seedCount: 3, orbit: null,
+           // Generation (v94): origin is "pre" for a pre-generated
+           // world and "active" for one born in play; heldType is
+           // the hysteresis memory of the derived planet type
+           // (planetClassOf derives; this only remembers the last
+           // held reading); genEvents is the record's own log of
+           // generation events; form carries the formation state
+           // of an actively generated world, null until it forms.
+           origin: "pre", heldType: null, genEvents: [], form: null, recipeKind: null,
            // Sentience (v13): the permanent ecosphere lock-in. Set
            // once, never cleared; restored records migrate to false.
            ecosphereLocked: false,
@@ -13681,6 +13710,766 @@ function applyCosmicTool(p, tool) {
     }
   }
   return null;
+}
+/* ---------- Generation (v94): two kinds of worlds ----------
+   Hayden's Generation Overhaul, 2026-12-10. Worlds come in
+   two kinds. PRE-GENERATED worlds stand in the charts from
+   the start of a game, their traits rolled INTO a kind's band
+   by recipe. ACTIVELY GENERATED worlds are born during play
+   (a seed cluster collapsing, a Creator's System Seed, an
+   Open Universe seeding cluster) and pass through the
+   five-phase formation lifecycle below, driven by their
+   composition ledgers.
+
+   PLANET TYPE IS A DERIVATION, never a stored label (Hayden's
+   ruling, 2026-12-10 11:52 to 11:55 CT). One door,
+   planetClassOf, reads the planet's EFFECTIVE traits through
+   effectiveTraitsOf and tests them against each type's
+   threshold set, in the pattern of starKindOf: the derivation
+   writes nothing. A type is carried only while the traits
+   MEET its thresholds; a world meeting no type's thresholds
+   is Unclassified and its card says so honestly. Hysteresis:
+   each type's EXIT thresholds sit slightly inside its ENTER
+   thresholds, and the carried type is remembered on the
+   record as heldType, the held-crossing memory only, never a
+   fixed kind: genWatchType, called by every standing door
+   that moves traits (formation, the cosmic brush, terraforming,
+   impact deliveries), re-derives and, when the crossing holds,
+   logs the change on the record's own log (genEvents) and in
+   the chronicle.
+
+   FIXED AND EDITABLE TRAITS. Fixed: proximity to its star
+   (orbit.a), the star's kind, the planet's size (seedCount),
+   its axial character (seasonStrengthOf), and its moons.
+   No editing door writes a fixed trait. Editable: water,
+   ground heat, ice, atmosphere, and the composition ledgers.
+   The derivation reads EFFECTIVE traits: working heat is the
+   ground heat under the stellar input that proximity and
+   star kind deliver, computed from the standing insolation
+   machinery (orbitExposureFor at home, systemExposure in a
+   neighbor system), plus tidal heat from a great moon. So a
+   type can be HELD by fixed traits against any amount of
+   editing, some types are unreachable for a given world, and
+   when the fixed traits are what hold the type the card
+   names the holding fact (typeHeldReason).
+
+   EFFECTS. Every type owns standing effects, read through
+   ONE door, planetTypeEffects, by the systems that already
+   compute the affected things: habitability() and
+   recordHabitability() read its habitability term,
+   ecosphereReport() its ecosphere term, the terraforming
+   doors its project cost and step terms, Open Universe
+   wealth its population-yield term. No parallel system.
+   The card prints the effects in plain words with their
+   conditions, so no buff or debuff is invisible.
+
+   GAS is the boundary case, and the derivation makes it
+   legible rather than special-cased: gas type derives when
+   size and atmosphere together say there is no surface
+   (a great mass holding a deep sky). Terrain editing cannot
+   change it because the traits that carry it are not terrain
+   traits; descent stops at the cloud deck in setMacroPlanet
+   through isGasWorld, the same derivation. */
+
+/* The threshold sets. enter(t) earns the type, exit(t) keeps
+   it; exit sits inside enter on every axis, so a world resting
+   at a boundary holds its reading instead of flickering.
+   t is the effective-trait record from effectiveTraitsOf. */
+const GEN_TYPES = {
+  gas: { name: "Gas giant",
+    enter: t => t.size >= 5 && t.atmosphere >= 0.85,
+    exit:  t => t.size >= 5 && t.atmosphere >= 0.80,
+    effects: { hab: 0, eco: -15, projectCostMul: 1, projectStepsMul: 0.85, popYieldMul: 1.15 },
+    lines: [
+      "Atmosphere harvesting and orbital industry thrive here: colony projects run shorter, and in the Open Universe this world counts more toward its banner's wealth.",
+      "No surface: nothing lands here, and no ground work is done. Habitability reads at the floor, because there is no ground to live on." ] },
+  volcanic: { name: "Volcanic world",
+    enter: t => t.heat >= 0.70 && t.water <= 0.35,
+    exit:  t => t.heat >= 0.64 && t.water <= 0.40,
+    effects: { hab: -0.08, eco: -6, projectCostMul: 1.2, projectStepsMul: 1.1, popYieldMul: 1 },
+    lines: [
+      "Deep heat feeds energy and brings deep materials up: a rich world to work, once it can be worked at all.",
+      "The same heat taxes life and wears structures: habitability reads lower here, the ecosphere score runs lower, and terraforming steps cost more energy and run longer." ] },
+  ocean: { name: "Ocean world",
+    enter: t => t.water >= 0.78,
+    exit:  t => t.water >= 0.72,
+    effects: { hab: 0.05, eco: 5, projectCostMul: 1.25, projectStepsMul: 1.1, popYieldMul: 1.1 },
+    lines: [
+      "Water everywhere favors life support and water-fed industry: habitability and the ecosphere score read higher, and in the Open Universe this world counts more toward its banner's wealth.",
+      "Dry construction and dry mining are taxed: terraforming steps cost more energy here, and colony projects run longer." ] },
+  acidic: { name: "Acidic world",
+    enter: t => t.heat >= 0.48 && t.atmosphere >= 0.50 && t.water < 0.55,
+    exit:  t => t.heat >= 0.44 && t.atmosphere >= 0.46 && t.water < 0.58,
+    effects: { hab: -0.07, eco: -5, projectCostMul: 1.15, projectStepsMul: 1.05, popYieldMul: 1.05 },
+    lines: [
+      "The chemistry runs rich: in the Open Universe this world counts a little more toward its banner's wealth, where chemical yields are gathered.",
+      "The same sky eats hulls, structures, and unshielded life: habitability and the ecosphere score read lower, and terraforming steps cost more energy." ] },
+  island: { name: "Island world",
+    enter: t => t.water >= 0.55,
+    exit:  t => t.water >= 0.50,
+    effects: { hab: 0.04, eco: 4, projectCostMul: 1.12, projectStepsMul: 1.05, popYieldMul: 1.05 },
+    lines: [
+      "Seas with land standing in them: between ocean and earth-like, and milder than either. Habitability and the ecosphere score read a little higher.",
+      "Building across water still taxes the work a little: terraforming steps cost slightly more energy here." ] },
+  earthlike: { name: "Earth-like world",
+    enter: t => t.water >= 0.28 && t.atmosphere >= 0.32 && t.heat >= 0.12 && t.heat <= 0.58,
+    exit:  t => t.water >= 0.24 && t.atmosphere >= 0.28 && t.heat >= 0.10 && t.heat <= 0.62,
+    effects: { hab: 0.06, eco: 5, projectCostMul: 1, projectStepsMul: 1, popYieldMul: 1 },
+    lines: [
+      "Balanced ground: habitability reads higher here and the ecosphere score runs higher, with no tax standing against either. This is the kind other kinds are measured against." ] },
+  frozen: { name: "Frozen world",
+    enter: t => t.ice >= 0.50,
+    exit:  t => t.ice >= 0.45,
+    effects: { hab: -0.04, eco: -2, projectCostMul: 1.05, projectStepsMul: 1.05, popYieldMul: 1 },
+    lines: [
+      "Ice locks the world's water away in the open: what is frozen is kept, and nothing rots or runs off.",
+      "The cold taxes settlement: habitability reads lower here, and terraforming steps cost slightly more energy." ] },
+  desert: { name: "Desert world",
+    enter: t => t.water <= 0.20 && t.heat >= 0.32,
+    exit:  t => t.water <= 0.24 && t.heat >= 0.28,
+    effects: { hab: -0.03, eco: -3, projectCostMul: 1, waterProjectCostMul: 1.3, projectStepsMul: 1, popYieldMul: 1.05 },
+    lines: [
+      "Sun and heat are the wealth here: in the Open Universe this world counts a little more toward its banner's wealth, where solar and heat yields are gathered.",
+      "Water is the tax: habitability reads lower, and a terraforming project that raises this world's water pays more energy for every step of it." ] }
+};
+const GEN_TYPE_ORDER = ["gas", "volcanic", "ocean", "acidic", "island", "earthlike", "frozen", "desert"];
+
+/* Every moon a planet carries, from whichever store holds
+   them: the home system's global moon list, a neighbor
+   system's own list, or an Open Universe world's carried
+   moon records. Moons are fixed traits: no door here or
+   anywhere edits them. */
+function genMoonsOf(p) {
+  if (!p) return [];
+  if (Array.isArray(p.moons)) return p.moons;
+  let list = (typeof moonsOf === "function") ? moonsOf(p.id).slice() : [];
+  const sysId = (typeof systemOfWorld === "function") ? systemOfWorld(p.id) : null;
+  if (sysId && sysId !== "home") {
+    const sys = (typeof systemById === "function") ? systemById(sysId) : null;
+    if (sys && Array.isArray(sys.moons)) for (const m of sys.moons) if (m.moonOf === p.id && !list.includes(m)) list.push(m);
+  }
+  return list;
+}
+/* The moon system's strike coverage: how much of the sky
+   the moons stand in. More moons, larger moons, and closer
+   moons each cover more. Capped: moons shelter, they do
+   not shield a world outright. */
+function moonCoverageOf(p) {
+  const ms = genMoonsOf(p);
+  let cov = 0;
+  for (const m of ms) {
+    const size = 0.5 + 0.5 * clamp01(((m.seedCount || 1) - 1) / 4);
+    const dist = (typeof m.moonDist === "number") ? m.moonDist : 40;
+    const prox = clamp01((52 - dist) / 22);
+    cov += 0.10 + 0.14 * size * (0.5 + prox);
+  }
+  return Math.min(0.65, cov);
+}
+/* The stellar weight in working heat: how much of a
+   world's heat reading is its star's input against its own
+   ground. The weight is convex in exposure, the way flux
+   itself runs: at an ordinary radius the ground speaks
+   loudest and an authored temperate world stays temperate;
+   at the band's inner edge the star overwhelms any ground
+   reading, which is what lets proximity HOLD a type against
+   editing. Where the standing machinery has already priced
+   a world's heat from its exposure (every neighbor world),
+   ground heat and exposure heat are the same number and
+   the blend is the identity at any weight. */
+function genStellarWeight(exposure) { return 0.25 + 0.55 * exposure * exposure; }
+/* The stellar input a planet stands under, through the
+   standing insolation machinery (orbitExposureFor at home,
+   systemExposure in a neighbor system); a world with no
+   orbit record reads a stable hashed exposure. */
+function genExposureOf(p) {
+  if (!p) return 0.5;
+  if (p.orbit && typeof p.orbit.a === "number") {
+    const sysId = (typeof systemOfWorld === "function") ? systemOfWorld(p.id) : "home";
+    if (sysId && sysId !== "home") {
+      const sys = (typeof systemById === "function") ? systemById(sysId) : null;
+      if (sys) return systemExposure(sys, p);
+    }
+    return orbitExposureFor(p.orbit.a);
+  }
+  return 0.15 + hash01(p.id + ":exposure") * 0.7;
+}
+/* EFFECTIVE TRAITS: the one read every generation door
+   uses. Fixed traits (proximity through exposure, star
+   input, size, axial character, moons) and editable traits
+   (water, ice, atmosphere, ground heat) composed. Working
+   heat is the ground heat blended under the stellar input
+   the standing machinery maps from exposure (the same
+   0.05 + 0.9 x exposure mapping deriveOrbitTerms writes),
+   weighted harder the stronger the exposure runs, plus
+   tidal heat from a great close moon. A world whose record
+   heat was itself exposure-derived reads back its own heat:
+   the blend is the identity there. */
+function effectiveTraitsOf(p) {
+  const exposure = genExposureOf(p);
+  const exposureHeat = 0.05 + 0.9 * exposure;
+  const groundHeat = clamp01(p.heat || 0);
+  const w = genStellarWeight(exposure);
+  const ms = genMoonsOf(p);
+  let tidalHeat = 0, steady = 0, bigMoon = null;
+  for (const m of ms) {
+    const dist = (typeof m.moonDist === "number") ? m.moonDist : 40;
+    if ((m.seedCount || 1) >= 2 || dist <= 38) {
+      const th = dist <= 34 ? 0.07 : 0.05;
+      if (th > tidalHeat) { tidalHeat = th; bigMoon = m; }
+      steady = Math.max(steady, 0.4);
+    }
+  }
+  const tilt = (typeof seasonStrengthOf === "function") ? seasonStrengthOf(p) : 0.5;
+  return { water: clamp01(p.water || 0), ice: clamp01(p.ice || 0),
+    atmosphere: clamp01(p.atmosphere || 0), groundHeat, exposure, exposureHeat,
+    tidalHeat, heat: clamp01(groundHeat * (1 - w) + exposureHeat * w + tidalHeat),
+    size: p.seedCount || 1, tilt, effTilt: Math.round(tilt * (1 - steady) * 100) / 100,
+    steady, moons: ms, moonCount: ms.length, coverage: moonCoverageOf(p), bigMoon };
+}
+/* PLANET TYPE, derived on read. The carried type stands
+   while its EXIT thresholds hold; failing that, the first
+   type in precedence whose ENTER thresholds are met is the
+   reading; a world meeting nothing is null, Unclassified.
+   Writes nothing. */
+function planetClassOf(p) {
+  if (!p) return null;
+  const t = effectiveTraitsOf(p);
+  const held = (p.heldType && GEN_TYPES[p.heldType]) ? p.heldType : null;
+  if (held && GEN_TYPES[held].exit(t)) return held;
+  for (const id of GEN_TYPE_ORDER) if (id !== held && GEN_TYPES[id].enter(t)) return id;
+  return null;
+}
+function isGasWorld(p) { return planetClassOf(p) === "gas"; }
+/* The record's own log for generation events: type changes,
+   formation turns, course-changing strikes. Capped, newest
+   first, carried on the record like a civ's origin is. */
+function genLogEvent(p, text) {
+  if (!p) return;
+  if (!Array.isArray(p.genEvents)) p.genEvents = [];
+  p.genEvents.unshift({ text, at: (typeof frame === "number") ? frame : 0 });
+  if (p.genEvents.length > 12) p.genEvents.length = 12;
+}
+/* The type watcher: every standing door that moves traits
+   calls this after its work. When the derived type changes
+   and the crossing holds (planetClassOf already applies
+   the hysteresis), the change is written to the record's
+   log and, for home-system worlds, the chronicle. Returns
+   the change, or null when the reading stands. */
+function genWatchType(p, source) {
+  if (!p) return null;
+  const now = planetClassOf(p);
+  const was = (p.heldType && GEN_TYPES[p.heldType]) ? p.heldType : null;
+  if (now === was) return null;
+  p.heldType = now;
+  const text = now
+    ? p.name + " is now read as " + GEN_TYPES[now].name.toLowerCase() +
+      (was ? ", no longer " + GEN_TYPES[was].name.toLowerCase() : "") +
+      (source ? " (" + source + ")" : "") + "."
+    : p.name + " no longer meets any type's thresholds" +
+      (source ? " (" + source + ")" : "") + ": it stands unclassified.";
+  genLogEvent(p, text);
+  const sysId = (typeof systemOfWorld === "function") ? systemOfWorld(p.id) : "home";
+  if (sysId === "home" && typeof drakeEvent === "function") drakeEvent(text, false);
+  return { from: was, to: now, text };
+}
+/* When fixed traits are what hold the carried type, the
+   card names the holding fact. Returns "" when the editable
+   traits alone earn the type. */
+function typeHeldReason(p) {
+  const id = p ? planetClassOf(p) : null;
+  if (!id) return "";
+  const t = effectiveTraitsOf(p);
+  if (id === "gas") return "Its size holds its deep atmosphere fast: there is no surface under the clouds for any editing to reach.";
+  const edOnly = Object.assign({}, t, { heat: t.groundHeat });
+  if (GEN_TYPES[id].enter(edOnly)) return "";
+  if (t.tidalHeat > 0 && !GEN_TYPES[id].enter(Object.assign({}, t, { heat: clamp01(t.heat - t.tidalHeat) })))
+    return "Its great moon's tides knead heat into it: the moon, a fixed trait no editing moves, holds this reading.";
+  if (t.exposure >= 0.55)
+    return "Its nearness to its star keeps it hot: the star's input is a fixed trait, and editing the ground alone will not cool this world.";
+  if (t.exposure <= 0.25 && id === "frozen")
+    return "Its distance from its star keeps it cold: the star's faint input is a fixed trait, and the ice is in no hurry to leave.";
+  return "";
+}
+/* THE EFFECTS DOOR. One read, every consumer: habitability,
+   ecosphere scoring, project costs, Open Universe yields.
+   Lines are the card's plain words, conditions included. */
+function planetTypeEffects(p) {
+  const id = p ? planetClassOf(p) : null;
+  const base = { type: id, hab: 0, eco: 0, projectCostMul: 1, waterProjectCostMul: 0,
+    projectStepsMul: 1, popYieldMul: 1, lines: [] };
+  if (!id) return base;
+  const d = GEN_TYPES[id];
+  return Object.assign(base, d.effects, { type: id, lines: d.lines.slice() });
+}
+/* ECOLOGY TIERS: descriptions read off the record, never
+   gates. Inhabited where a banner's home stands or a living
+   scene holds creatures; Ecosphere where the ecosphere
+   stands locked or the record's habitability runs high over
+   standing water; Microbial where water or the stack's own
+   biology baseline says the small life is present;
+   Barren-Formed below all of that. */
+function ecologyTierOf(p) {
+  if (!p) return "Barren-Formed";
+  if (typeof civs !== "undefined" && Array.isArray(civs) && civs.some(c => c.homePlanetId === p.id)) return "Inhabited";
+  const sc = (typeof planetScenes !== "undefined") ? planetScenes[p.id] : null;
+  if (sc && sc.creatures && sc.creatures.length) return "Inhabited";
+  if (p.ecosphereLocked) return "Ecosphere";
+  if ((p.water || 0) >= 0.25 && recordHabitability(p) >= 0.5) return "Ecosphere";
+  if ((p.water || 0) > 0.04) return "Microbial";
+  try { if (stackBaselines(p).bio >= 0.2) return "Microbial"; } catch (e) { /* no stack yet */ }
+  return "Barren-Formed";
+}
+/* STARLIGHT TINTING: the star's kind and color, and the
+   atmosphere's makeup, tint the PRESENTATION of creatures
+   and foliage: a hue shift and a saturation scale applied
+   at draw time only. The genome is never repainted; the
+   light is. An acidic sky bends the light green-yellow; a
+   thick sky dulls it; a thin sky lets it run vivid. */
+function starlightTintOf(p) {
+  if (!p) return { hueShift: 0, satMul: 1, star: "" };
+  let kind = null;
+  const sysId = (typeof systemOfWorld === "function") ? systemOfWorld(p.id) : "home";
+  if (!sysId || sysId === "home") kind = (typeof starKindOf === "function") ? starKindOf(homeSystemRecord()) : null;
+  else { const sys = (typeof systemById === "function") ? systemById(sysId) : null; if (sys) kind = starKindOf(sys); }
+  let shift = 0, satMul = 1;
+  if (kind) {
+    if (kind.cls === "blue") shift = -14;
+    else if (kind.cls === "white") shift = -6;
+    else if (kind.cls === "orange") shift = 8;
+    else if (kind.cls === "red") shift = 16;
+  }
+  if (planetClassOf(p) === "acidic") shift += 18;
+  const atmo = clamp01(p.atmosphere || 0);
+  if (atmo > 0.7) satMul = 0.85; else if (atmo < 0.2) satMul = 1.08;
+  return { hueShift: shift, satMul, star: kind ? kind.name : "" };
+}
+let _genTintKey = "", _genTintVal = { hueShift: 0, satMul: 1, star: "" };
+function currentStarlightTint() {
+  const p = (typeof currentMacroPlanet === "function") ? currentMacroPlanet() : null;
+  if (!p) return _genTintVal;
+  const key = p.id + ":" + Math.round((p.atmosphere || 0) * 20) + ":" + (p.heldType || "");
+  if (key !== _genTintKey) { _genTintKey = key; _genTintVal = starlightTintOf(p); }
+  return _genTintVal;
+}
+/* PRE-GENERATION RECIPES: roll a record's traits INTO a
+   kind's band, past its ENTER thresholds, using only the
+   per-planet hash (the shared generation stream is never
+   touched, so nothing downstream of a system's rolls moves).
+   Heat is solved through the effective-trait door: the
+   ground heat is set to whatever makes the WORKING heat
+   land in the band under this world's own stellar input.
+   Where the fixed traits make a band unreachable, the
+   recipe lands as close as the world allows and the
+   derivation reads what it reads: recipes propose, the
+   thresholds decide. */
+function genGroundHeatFor(p, effTarget) {
+  const t = effectiveTraitsOf(p);
+  const w = genStellarWeight(t.exposure);
+  const g = (effTarget - t.exposureHeat * w - t.tidalHeat) / Math.max(0.05, 1 - w);
+  return Math.round(clamp01(g) * 1000) / 1000;
+}
+function genApplyRecipe(p, kind) {
+  if (!p || !GEN_TYPES[kind]) return false;
+  const h1 = hash01(p.id + ":recipe-a"), h2 = hash01(p.id + ":recipe-b"), h3 = hash01(p.id + ":recipe-c");
+  const set = (k, v) => { p[k] = Math.round(clamp01(v) * 1000) / 1000; };
+  if (kind === "ocean") { set("water", 0.80 + h1 * 0.16); set("ice", Math.min(p.ice || 0, 0.2)); set("atmosphere", 0.30 + h2 * 0.30); }
+  else if (kind === "island") { set("water", 0.58 + h1 * 0.16); set("atmosphere", 0.30 + h2 * 0.30); p.heat = genGroundHeatFor(p, 0.25 + h3 * 0.25); }
+  else if (kind === "earthlike") { set("water", 0.32 + h1 * 0.20); set("atmosphere", 0.38 + h2 * 0.25); p.heat = genGroundHeatFor(p, 0.22 + h3 * 0.26); }
+  else if (kind === "desert") { set("water", 0.04 + h1 * 0.10); set("ice", Math.min(p.ice || 0, 0.15)); p.heat = genGroundHeatFor(p, 0.40 + h3 * 0.22); }
+  else if (kind === "volcanic") { set("water", 0.05 + h1 * 0.20); set("ice", Math.min(p.ice || 0, 0.1)); p.heat = genGroundHeatFor(p, 0.74 + h3 * 0.16); }
+  else if (kind === "acidic") { set("water", 0.20 + h1 * 0.25); set("atmosphere", 0.56 + h2 * 0.25); p.heat = genGroundHeatFor(p, 0.52 + h3 * 0.14); }
+  else if (kind === "frozen") { set("ice", 0.58 + h1 * 0.30); set("water", Math.min(p.water || 0, 0.3)); p.heat = genGroundHeatFor(p, 0.08 + h3 * 0.14); }
+  else if (kind === "gas") { set("atmosphere", 0.88 + h1 * 0.08); set("water", Math.min(p.water || 0, 0.18)); p.seedCount = 5 + Math.floor(h2 * 3); }
+  if (p.drift) { p.drift.water = p.water; p.drift.ice = p.ice; p.drift.heat = p.heat; if (typeof p.drift.atmosphere === "number") p.drift.atmosphere = p.atmosphere; }
+  return true;
+}
+const GEN_RECIPE_ORDER = ["ocean", "island", "earthlike", "desert", "volcanic", "acidic", "frozen", "earthlike", "island", "gas"];
+
+/* ---------- Formation (v94): the actively generated life ----------
+   A forming world carries its formation on its record:
+   form = { phase, ledgers, targets, rec, steps, ... }.
+   The ledgers (water, atmosphere, heat) are the truth the
+   phases read; the record's standing fields mirror them at
+   every step, and any outside door that moves the fields
+   (terraforming, the cosmic brush) is pulled INTO the
+   ledgers at the next step, so player work and autogenesis
+   compose instead of fighting. Phase progress is a property
+   of the ledgers, never a script: formation follows the
+   ledgers the way type does. */
+const FORM_PHASES = [
+  { id: "ember", name: "Ember" }, { id: "gathering", name: "Gathering" },
+  { id: "firstwater", name: "First Water" }, { id: "spark", name: "The Spark" },
+  { id: "ecosphere", name: "Ecosphere" } ];
+const FORM_RULES = { tickUnits: 120, coolBase: 0.006, coolRate: 0.004, heatFloor: 0.02,
+  outgas: 0.004, waterGather: 0.0025, glacierMelt: 0.01,
+  strikeBase: { ember: 0.16, gathering: 0.10, firstwater: 0.05, spark: 0.02, ecosphere: 0 } };
+function formPhaseName(id) { const f = FORM_PHASES.find(x => x.id === id); return f ? f.name : id; }
+function formationOf(p) { return (p && p.form) ? p.form : null; }
+/* Birth: the ledgers open low against the world's rolled
+   targets. Heat starts hot from the seed impacts whatever
+   the target says; water and atmosphere start at a fraction
+   of theirs and gather. The record's fields are set to the
+   opening ledgers: a newborn world IS hot and bare. */
+function formationEnsure(p) {
+  if (!p) return null;
+  if (p.form) return p.form;
+  const rng = stackMulberry(stackSeedFor(p.id, "form-birth"));
+  const targets = { water: clamp01(p.water || 0), atmosphere: clamp01(p.atmosphere || 0), heat: clamp01(p.heat || 0) };
+  const f = { phase: "ember", steps: 0, targets,
+    ledgers: { water: Math.round(targets.water * 0.3 * 10000) / 10000,
+               atmosphere: Math.round(targets.atmosphere * 0.35 * 10000) / 10000,
+               heat: Math.round(clamp01(0.78 + rng() * 0.15) * 10000) / 10000 },
+    rec: { water: 0, atmosphere: 0, heat: 0 },
+    sparked: false, sparkSource: "", seedLine: null, creatureLine: false,
+    bacteria: false, cells: false, dormantSeeds: 0, elements: 0, glacier: 0,
+    craters: [], strikes: 0, strikeLog: [], notableStrikes: [], complete: false };
+  p.form = f;
+  p.water = f.ledgers.water; p.atmosphere = f.ledgers.atmosphere; p.heat = f.ledgers.heat;
+  f.rec = { water: p.water, atmosphere: p.atmosphere, heat: p.heat };
+  genLogEvent(p, p.name + " begins to form: Ember. Hot from the seed impacts, no atmosphere to speak of, raw undulating ground.");
+  return f;
+}
+/* How far along a world stands, 0 to 1: pre-generated and
+   completed worlds read 1. A-NOAH's allocation reads this
+   to prefer a formed world. */
+function formationProgress(p) {
+  const f = formationOf(p);
+  if (!f) return 1;
+  if (f.complete) return 1;
+  const idx = FORM_PHASES.findIndex(x => x.id === f.phase);
+  const L = f.ledgers;
+  const frac = clamp01((L.water + L.atmosphere + (1 - Math.abs(L.heat - 0.35))) / 3);
+  return Math.round(clamp01((idx + frac) / 5) * 1000) / 1000;
+}
+/* What the current phase still lacks, in plain words for
+   the card: phases are conditions, and the card names them. */
+function formationLacks(p) {
+  const f = formationOf(p);
+  if (!f) return "";
+  const L = f.ledgers;
+  if (f.phase === "ember") return "It lacks cool ground: the heat of its making must bleed away before gathering can begin.";
+  if (f.phase === "gathering") return "It lacks standing water and a thicker sky: water toward 30 and atmosphere toward 25 open First Water.";
+  if (f.phase === "firstwater") return "It lacks the Spark's joint windows: water at 35 or more, atmosphere at 35 or more, and working heat between 12 and 60, held together.";
+  if (f.phase === "spark") return "The seed line is sown. It lacks only depth: water and atmosphere at 40 or more make it an ecosphere.";
+  return "Formation is complete: this world joins the ordinary lifecycle, its forming days kept as its origin.";
+}
+/* The Spark's joint windows, read off the ledgers. */
+function formationWindowsMet(f) {
+  if (!f) return false;
+  const L = f.ledgers;
+  return L.water >= 0.35 && L.atmosphere >= 0.35 && L.heat >= 0.12 && L.heat <= 0.60;
+}
+/* THE IMPACT TABLE. Until the atmosphere stands, strikes
+   land; the rate is highest in Ember and falls as the
+   atmosphere thickens and burns strikes down, reaching
+   zero formation strikes once formation completes (the
+   ordinary background sky belongs to the comet and anomaly
+   machinery). The atmosphere term is direct: double the
+   sky, measurably fewer strikes. */
+function formationStrikeChance(f, p) {
+  if (!f || f.complete) return 0;
+  const base = FORM_RULES.strikeBase[f.phase] || 0;
+  return base * (1 - clamp01(f.ledgers.atmosphere) * 0.75);
+}
+const FORM_CARGO = ["bacteria", "elements", "seeds", "heat", "cold", "gases", "glacier", "cells"];
+/* A cargo delivery onto a target record. On a forming
+   planet the cargo writes the ledgers and the formation
+   state; on a moon (an intercepted strike) it writes the
+   moon's own record, fields and delivery lists alike:
+   intercepted cargo is delivered, never deleted. */
+function formationDeliverCargo(target, rng, isMoon, form) {
+  const cargo = FORM_CARGO[Math.floor(rng() * FORM_CARGO.length) % FORM_CARGO.length];
+  let text = "";
+  if (!isMoon && form) {
+    const L = form.ledgers;
+    if (cargo === "bacteria") { form.bacteria = true; text = "bacteria ride the strike down: microbial life now stands wherever this world can hold it."; try { const led = stackLedger(target.id); if (led && led.bio) led.bio.cells = (led.bio.cells || 0) + 3; } catch (e) { /* no stack yet */ } }
+    else if (cargo === "elements") { form.elements++; text = "specialized elements come down with the strike: rare materials join the world's composition."; try { const led = stackLedger(target.id); if (led && led.chem) led.chem.diversity = (led.chem.diversity || 0) + 1; } catch (e) { /* no stack yet */ } }
+    else if (cargo === "seeds") { form.dormantSeeds++; text = "frozen seeds come down sleeping: a seed line delivered dormant, to wake when conditions allow."; }
+    else if (cargo === "heat") { L.heat = clamp01(L.heat + 0.12); text = "the strike lands hot: a molten deposit, a local spike of heat, lava refreshed."; }
+    else if (cargo === "cold") { target.ice = clamp01((target.ice || 0) + 0.08); L.heat = clamp01(L.heat - 0.05); text = "the strike lands cold: a frozen deposit, ice where it fell, the ground chilled around it."; }
+    else if (cargo === "gases") { L.atmosphere = clamp01(L.atmosphere + 0.09); text = "the strike carries atmosphere gases down with it: the sky thickens directly."; }
+    else if (cargo === "glacier") { form.glacier = Math.round((form.glacier + 0.25) * 100) / 100; text = "a glacier body comes down whole: it will melt out over time into surface water."; }
+    else if (cargo === "cells") { form.cells = true; text = "beginning cells come down alive: the earliest cellular life, which can found the creature line if the Spark's windows are later met."; }
+  } else {
+    if (!Array.isArray(target.deliveries)) target.deliveries = [];
+    target.deliveries.push(cargo);
+    if (cargo === "bacteria") { target.bacteriaDelivered = true; text = "bacteria ride it down: microbial life stands on the moon now."; }
+    else if (cargo === "elements") { target.elementsDelivered = (target.elementsDelivered || 0) + 1; text = "specialized elements come down: rare materials join the moon's composition."; }
+    else if (cargo === "seeds") { target.dormantSeeds = (target.dormantSeeds || 0) + 1; text = "frozen seeds come down sleeping on the moon: a seed line delivered dormant."; }
+    else if (cargo === "heat") { target.heat = clamp01((target.heat || 0) + 0.08); text = "it lands hot on the moon: a molten deposit in the crater."; }
+    else if (cargo === "cold") { target.ice = clamp01((target.ice || 0) + 0.08); text = "it lands cold on the moon: ice where it fell."; }
+    else if (cargo === "gases") { target.atmosphere = clamp01((target.atmosphere || 0) + 0.05); text = "atmosphere gases come down with it: the moon's thin sky thickens a little."; }
+    else if (cargo === "glacier") { target.ice = clamp01((target.ice || 0) + 0.10); text = "a glacier body comes down whole on the moon, frozen into its ice."; }
+    else if (cargo === "cells") { target.cellsDelivered = true; text = "beginning cells come down alive on the moon: its first life, standing directly."; }
+  }
+  return { cargo, text };
+}
+function formationLogStrike(p, text, notable) {
+  const f = formationOf(p);
+  if (f) {
+    f.strikeLog.unshift(text);
+    if (f.strikeLog.length > 8) f.strikeLog.length = 8;
+    if (notable) { f.notableStrikes.unshift(text); if (f.notableStrikes.length > 6) f.notableStrikes.length = 6; genLogEvent(p, text); }
+  }
+  const sysId = (typeof systemOfWorld === "function") ? systemOfWorld(p.id) : "home";
+  if (sysId === "home" && typeof drakeEvent === "function") drakeEvent(text, false);
+}
+/* A crater torn into a world's heightfield: the center
+   sinks, the rim rises (offsets: positive is lower ground).
+   Applied to the planet's stored scene when one exists;
+   unborn scenes replay every crater at their shaping. */
+function formationApplyCrater(p, crater) {
+  const targets = [];
+  const stored = (typeof planetScenes !== "undefined") ? planetScenes[p.id] : null;
+  if (stored && stored.terrain && Array.isArray(stored.terrain.pts)) targets.push(stored);
+  // The world on stage keeps its ground in the live terrain
+  // global: a strike on the world the player stands on
+  // tears the ground under their feet, not only the file.
+  if (typeof currentMacroPlanetId !== "undefined" && currentMacroPlanetId === p.id &&
+      typeof terrain !== "undefined" && terrain && Array.isArray(terrain.pts)) {
+    if (!targets.some(t => t.terrain === terrain)) targets.push({ terrain });
+  }
+  let applied = false;
+  for (const target of targets) {
+    const pts = target.terrain.pts;
+    const c = Math.max(2, Math.min(pts.length - 3, Math.round(crater.x01 * (pts.length - 1))));
+    for (let d = -2; d <= 2; d++) {
+      const idx = c + d;
+      if (idx < 0 || idx >= pts.length) continue;
+      if (d === 0) pts[idx] += crater.depth;
+      else if (Math.abs(d) === 1) pts[idx] += Math.round(crater.depth * 0.4);
+      else pts[idx] -= Math.round(crater.depth * 0.4);
+    }
+    if (target.surface) target.surface.hSynced = false;
+    applied = true;
+  }
+  return applied;
+}
+let formationFlash = null;
+/* ONE INCOMING BODY, resolved whole: the moon system's
+   interception roll first (a well-mooned world forms
+   calmer and receives less; a moonless world takes
+   everything, chaos and cargo alike), then the crater,
+   then the cargo. Returns what happened, for suites and
+   for the record. */
+function formationImpact(p, rng, opts) {
+  const f = formationOf(p);
+  if (!f) return null;
+  rng = rng || Math.random;
+  opts = opts || {};
+  f.strikes++;
+  const ms = genMoonsOf(p);
+  const cov = moonCoverageOf(p);
+  if (ms.length && rng() < cov) {
+    const moon = ms.reduce((a, b) => (((b.seedCount || 1) > (a.seedCount || 1)) ? b : a), ms[0]);
+    const res = formationDeliverCargo(moon, rng, true, null);
+    const text = "A strike meant for " + p.name + " is taken by its moon " + moon.name + ": " + res.text;
+    formationLogStrike(p, text, res.cargo === "cells" || res.cargo === "seeds");
+    if (typeof visFlash === "function") visFlash("formation:impact");
+    return { intercepted: true, moon, cargo: res.cargo, text };
+  }
+  const crater = { x01: Math.round(rng() * 1000) / 1000, depth: 4 + Math.round(rng() * 10), r01: Math.round((0.03 + rng() * 0.05) * 1000) / 1000 };
+  f.craters.push(crater);
+  if (f.craters.length > 40) f.craters.shift();
+  formationApplyCrater(p, crater);
+  const res = formationDeliverCargo(p, rng, false, f);
+  const notable = res.cargo === "cells" || res.cargo === "seeds" || res.cargo === "glacier";
+  const text = "An impact strikes " + p.name + ": a crater torn into its ground, and " + res.text;
+  formationLogStrike(p, text, notable);
+  formationFlash = { planetId: p.id, x01: crater.x01, at: (typeof performance !== "undefined" ? performance.now() : 0) };
+  if (typeof visFlash === "function") visFlash("formation:impact");
+  return { intercepted: false, cargo: res.cargo, crater, text };
+}
+/* THE SPARK. When the joint windows are met, a seed type
+   arises: delivered beginning cells first, then frozen
+   seeds waking, then bacteria maturing, and last the
+   standing spontaneous generation itself. The line is
+   authored through the shipped plant-trait machinery from
+   this world's own conditions, kept on the formation
+   record, and realized into the world's scene as founding
+   soil and seed bodies, so germination itself runs through
+   the standing seed-on-soil step when the world is stood in. */
+function formationSpark(p) {
+  const f = formationOf(p);
+  if (!f || f.sparked) return null;
+  f.sparked = true;
+  f.phase = "spark";
+  f.sparkSource = f.cells ? "beginning cells delivered from the sky"
+    : (f.dormantSeeds > 0 ? "frozen seeds waking" : (f.bacteria ? "bacteria maturing into a seed line" : "spontaneous generation"));
+  const cond = { water: p.water || 0, arid: 1 - (p.water || 0), heat: p.heat || 0, ice: p.ice || 0, sol: (typeof getSol === "function" ? getSol() : 50) / 100 };
+  try { f.seedLine = normalizePlantDesign(basePlantTraits("formation:" + p.id, cond)); } catch (e) { f.seedLine = null; }
+  f.creatureLine = true;
+  try { const led = stackLedger(p.id); if (led && led.bio) led.bio.lineages = Math.max(led.bio.lineages || 0, 1); } catch (e) { /* no stack yet */ }
+  const text = "The Spark comes to " + p.name + ": a seed type arises by " + f.sparkSource + ", vegetation follows, and the creature line is established.";
+  genLogEvent(p, text);
+  const sysId = (typeof systemOfWorld === "function") ? systemOfWorld(p.id) : "home";
+  if (sysId === "home" && typeof drakeEvent === "function") drakeEvent(text, true);
+  if (typeof visFlash === "function") visFlash("formation:spark");
+  formationRealizeSeedLine(p.id);
+  return { source: f.sparkSource };
+}
+function formationRealizeSeedLine(planetId) {
+  const p = (typeof findWorld === "function") ? findWorld(planetId) : null;
+  const f = p ? formationOf(p) : null;
+  if (!p || !f || !f.seedLine) return false;
+  const sc = sceneForPlanet(planetId);
+  if (!sc) return false;
+  if (sc.bodies.some(b => b.formationSown)) return true;
+  const W = (typeof macroWorldW === "function") ? macroWorldW() : 2400;
+  for (let i = 0; i < 6; i++) {
+    const x = Math.round(W * (0.2 + 0.12 * i));
+    const gy = sceneGroundY(sc, x);
+    const soil = makeMacroBody("soil", x, gy - 4, 0, 0);
+    soil.formationSown = true;
+    sc.bodies.push(soil);
+    const seed = makeMacroBody("seed", x, gy - 14, 0, 0);
+    seed.plantTraits = f.seedLine;
+    seed.formationSown = true;
+    sc.bodies.push(seed);
+  }
+  if (typeof persistMacroScene === "function") persistMacroScene(planetId, sc);
+  return true;
+}
+/* ONE FORMATION STEP for one world: pull outside edits in,
+   run autogenesis (cooling, outgassing, water gathering,
+   glacier melt: everything advances on game time with no
+   player present, and nothing stalls forever), write the
+   ledgers back to the record, roll the sky, and advance
+   the phase on the ledger conditions. All randomness runs
+   through the per-planet seeded door keyed by the step
+   count, so a world's forming is deterministic and consumes
+   no shared stream. */
+function formationStepPlanet(p, opts) {
+  const f = formationOf(p);
+  if (!f || f.complete) return null;
+  opts = opts || {};
+  for (const k of ["water", "atmosphere", "heat"]) {
+    if (Math.abs((p[k] || 0) - f.rec[k]) > 0.001) f.ledgers[k] = clamp01(p[k]);
+  }
+  f.steps++;
+  const rng = stackMulberry(stackSeedFor(p.id, "form:" + f.steps));
+  const L = f.ledgers;
+  if (L.heat > f.targets.heat) L.heat = Math.max(f.targets.heat, L.heat - (FORM_RULES.coolBase + L.heat * FORM_RULES.coolRate));
+  else if (L.heat < f.targets.heat) L.heat = Math.min(f.targets.heat, L.heat + 0.002);
+  L.heat = clamp01(Math.max(FORM_RULES.heatFloor, L.heat));
+  L.atmosphere = clamp01(L.atmosphere + FORM_RULES.outgas * (f.phase === "ember" ? 0.6 : 1));
+  L.water = clamp01(L.water + FORM_RULES.waterGather * (1 - L.heat));
+  if (f.glacier > 0) { const melt = Math.min(f.glacier, FORM_RULES.glacierMelt); f.glacier = Math.round((f.glacier - melt) * 100) / 100; L.water = clamp01(L.water + melt); }
+  p.water = Math.round(L.water * 10000) / 10000;
+  p.atmosphere = Math.round(L.atmosphere * 10000) / 10000;
+  p.heat = Math.round(L.heat * 10000) / 10000;
+  f.rec = { water: p.water, atmosphere: p.atmosphere, heat: p.heat };
+  let strike = null;
+  const chance = formationStrikeChance(f, p);
+  if (chance > 0 && rng() < chance) strike = formationImpact(p, rng);
+  const before = f.phase;
+  if (f.phase === "ember" && L.heat < 0.65) f.phase = "gathering";
+  else if (f.phase === "gathering" && L.water >= 0.30 && L.atmosphere >= 0.25) f.phase = "firstwater";
+  else if (f.phase === "firstwater" && formationWindowsMet(f)) formationSpark(p);
+  else if (f.phase === "spark" && f.seedLine && L.water >= 0.40 && L.atmosphere >= 0.40) {
+    f.phase = "ecosphere"; f.complete = true;
+    const text = p.name + " completes its formation: an ecosphere, its forming days recorded as its origin.";
+    genLogEvent(p, text);
+    const sysId = (typeof systemOfWorld === "function") ? systemOfWorld(p.id) : "home";
+    if (sysId === "home" && typeof drakeEvent === "function") drakeEvent(text, true);
+  }
+  if (f.phase !== before) {
+    genLogEvent(p, p.name + " passes from " + formPhaseName(before) + " into " + formPhaseName(f.phase) + ".");
+    if (typeof persistPlanets === "function" && !p.galaxyId) persistPlanets();
+  }
+  genWatchType(p, "formation");
+  return { stepped: true, strike, phaseFrom: before, phaseTo: f.phase };
+}
+/* The standing formation tick for single-player worlds:
+   every forming planet in the home chart and the neighbor
+   systems steps together on the game's own time. Called
+   from the main loop on the standing time scale's cadence. */
+let _formAcc = 0;
+function stepFormation(dt) {
+  _formAcc += (typeof dt === "number" ? dt : 1);
+  if (_formAcc < FORM_RULES.tickUnits) return { stepped: 0 };
+  _formAcc = 0;
+  let n = 0, changed = false;
+  const stepOne = p => { if (p && p.form && !p.form.complete) { const r = formationStepPlanet(p); if (r) { n++; if (r.strike || r.phaseFrom !== r.phaseTo) changed = true; } } };
+  if (typeof planets !== "undefined") for (const p of planets) stepOne(p);
+  if (typeof systemsReady !== "undefined" && systemsReady && typeof solarSystems !== "undefined")
+    for (const sys of solarSystems) if (sys && Array.isArray(sys.planets)) for (const p of sys.planets) stepOne(p);
+  if (changed && typeof persistPlanets === "function") persistPlanets();
+  return { stepped: n };
+}
+/* Open Universe forming worlds step once per universe
+   step, from the wrapped universe step: the hosted clock's
+   local stand-in, the same cadence the seeding rides. */
+function stepFormationOpen() {
+  if (typeof open2Ensure !== "function") return { stepped: 0 };
+  const st = open2Ensure().ou2;
+  if (!st || !Array.isArray(st.formed)) return { stepped: 0 };
+  let n = 0, changed = false;
+  for (const w of st.formed) {
+    if (w && w.form && !w.form.complete) {
+      const r = formationStepPlanet(w);
+      if (r) { n++; if (r.strike || r.phaseFrom !== r.phaseTo) changed = true; }
+    }
+  }
+  if (changed && typeof persistOpen === "function") persistOpen();
+  return { stepped: n };
+}
+/* THE MICRO DOOR. While a world stands in Gathering (and,
+   for air work, First Water), the bonding work done in its
+   own small views writes into its composition ledgers
+   through this one door: formed water to the water ledger,
+   formed gases to the atmosphere ledger. An accelerator
+   and a craft, never a requirement: autogenesis carries
+   every world with or without it. Amounts are honest and
+   capped per census; the door never pretends to simulate
+   molecule by molecule. */
+const FORM_GASES = ["O2", "N2", "CO2", "CH4", "NH3", "H2", "O3", "N2O", "NO", "NO2", "SO2", "CO", "H2S"];
+let _formMicroToastAt = 0;
+function formationMicroDeposit(planetId, newly) {
+  const p = (typeof findWorld === "function") ? findWorld(planetId) : null;
+  const f = p ? formationOf(p) : null;
+  if (!p || !f || f.complete) return { water: 0, atmosphere: 0 };
+  if (f.phase !== "gathering" && f.phase !== "firstwater") return { water: 0, atmosphere: 0 };
+  let water = 0, atmo = 0;
+  for (const m of (newly || [])) {
+    if (!m || !m.formula) continue;
+    if (m.formula === "H2O" && f.phase === "gathering") water += 0.02;
+    else if (FORM_GASES.includes(m.formula)) atmo += 0.012;
+  }
+  water = Math.min(water, 0.06); atmo = Math.min(atmo, 0.05);
+  if (water > 0) f.ledgers.water = clamp01(f.ledgers.water + water);
+  if (atmo > 0) f.ledgers.atmosphere = clamp01(f.ledgers.atmosphere + atmo);
+  if (water > 0 || atmo > 0) {
+    p.water = Math.round(f.ledgers.water * 10000) / 10000;
+    p.atmosphere = Math.round(f.ledgers.atmosphere * 10000) / 10000;
+    f.rec.water = p.water; f.rec.atmosphere = p.atmosphere;
+    const now = (typeof performance !== "undefined" ? performance.now() : 0);
+    if (now - _formMicroToastAt > 4000 && typeof showToast === "function") {
+      _formMicroToastAt = now;
+      showToast("Your small work settles into " + p.name + ": " +
+        (water > 0 ? "water into its gathering, " : "") + (atmo > 0 ? "air into its sky" : "") +
+        ". The forming world takes what its bonds give it.");
+    }
+  }
+  return { water, atmosphere: atmo };
+}
+/* A newborn active world's ground is born UNDULATING,
+   never flat: the seeded region recipe at region-zero
+   strength, then every crater the sky has already torn
+   replayed into it. The flat starting plane belongs to
+   pre-generated staging only and is never touched here:
+   this runs only for origin "active" worlds, at the one
+   door where their first scene is created. */
+function formationShapeNewScene(planetId, scene) {
+  const p = (typeof findWorld === "function") ? findWorld(planetId) : null;
+  if (!p || p.origin !== "active" || !scene || !scene.terrain || !Array.isArray(scene.terrain.pts)) return false;
+  const rng = stackMulberry(stackSeedFor(p.id, "form-terrain"));
+  const phase = rng() * Math.PI * 2, phase2 = rng() * Math.PI * 2, amp = 34 + rng() * 30;
+  scene.terrain.pts = scene.terrain.pts.map((v, i) => Math.round(v +
+    Math.sin(i * 0.011 + phase) * amp * 0.45 + Math.sin(i * 0.37 + phase2) * amp * 0.7 + (rng() - 0.5) * 12));
+  const f = formationOf(p);
+  if (f) for (const c of f.craters) formationApplyCrater(p, c);
+  return true;
 }
 /* ---------- Orbital mechanics (v12) ----------
    The Planetary view is an orrery now: the star sits at the
@@ -13894,6 +14683,12 @@ function formPlanetFromCluster(seed) {
   // The Others (v60): the world's deep past is stamped
   // at its formation, from the fields standing then.
   ensurePrecursorRuin(rec);
+  // Generation (v94): a seeds-first birth. The world is
+  // actively generated and enters formation at Ember; its
+  // rolled fields become its formation targets.
+  rec.origin = "active";
+  formationEnsure(rec);
+  rec.heldType = planetClassOf(rec);
   planets.push(rec);
   life.planetsCreated++;
   life.planetsFormed++;
@@ -13915,6 +14710,12 @@ function captureMoon(seed, planet) {
   rec.moonOf = planet.id;
   rec.seedCount = seed.count;
   rec.moonAngle = hash01(rec.id) * 6.283;
+  rec.moonDist = 34 + Math.round(hash01(rec.id + ":dist") * 14);
+  // Generation (v94): a captured moon is actively generated
+  // too, though moons carry no formation of their own: their
+  // record stands ready to receive what the sky delivers.
+  rec.origin = "active";
+  rec.heldType = planetClassOf(rec);
   // The Others (v60): a moon's deep past is stamped at
   // its capture, like a planet's at its formation.
   ensurePrecursorRuin(rec);
@@ -14280,6 +15081,16 @@ function removePlanet(id) {
 function setMacroPlanet(id) {
   const rec = findWorld(id);
   if (!rec) return false;
+  // The cloud deck (v94): a gas giant derives from traits
+  // that say there is no surface. It renders, orbits, and
+  // holds structures like any world, but descent stops at
+  // the cloud deck: there is no Regional ground to stand
+  // on, and the refusal names why. The derivation is the
+  // only door: nothing here special-cases a stored label.
+  if (isGasWorld(rec)) {
+    showToast("The cloud deck of " + rec.name + ": its size holds a deep atmosphere with no surface under it. Ships may orbit and structures may ride its sky, but there is no ground to stand on.");
+    return false;
+  }
   selectPlanet(id);
   if (id === currentMacroPlanetId) return true;
   saveScene();
@@ -17332,7 +18143,16 @@ function stepTerraformProject(civ, planet) {
     if (Math.abs(pr.targets[k] - planet[k]) > 0.0015) { settled = false; break; }
   }
   if (!settled) {
-    if ((civ.energyStored || 0) < TERRAFORM_RULES.costPerRev) return { stalled: true };
+    // The type's standing tax (v94): terraforming a world
+    // pays its kind's project cost, read through the one
+    // effects door. A desert world charges more for the
+    // steps that raise its water; volcanic and acidic
+    // worlds charge more for every step (wear, corrosion).
+    const tfFx = (typeof planetTypeEffects === "function") ? planetTypeEffects(planet) : null;
+    let tfMul = tfFx ? tfFx.projectCostMul : 1;
+    if (tfFx && tfFx.waterProjectCostMul && pr.targets.water > planet.water + 0.001) tfMul = tfFx.waterProjectCostMul;
+    const tfCost = Math.round(TERRAFORM_RULES.costPerRev * tfMul * 100) / 100;
+    if ((civ.energyStored || 0) < tfCost) return { stalled: true };
     for (const k of ["atmosphere", "water", "heat"]) {
       const d = pr.targets[k] - planet[k];
       if (Math.abs(d) > 0.0001) {
@@ -17340,7 +18160,7 @@ function stepTerraformProject(civ, planet) {
         moved = true;
       }
     }
-    if (moved) civ.energyStored = Math.round(((civ.energyStored || 0) - TERRAFORM_RULES.costPerRev) * 100) / 100;
+    if (moved) { civ.energyStored = Math.round(((civ.energyStored || 0) - tfCost) * 100) / 100; genWatchType(planet, "terraforming"); }
     settled = ["atmosphere", "water", "heat"].every(k => Math.abs(pr.targets[k] - planet[k]) <= 0.0015);
   }
   if (settled) {
@@ -18771,6 +19591,9 @@ function stepZoom(dir) {
 function applyCosmicStamp(planet, tool) {
   const changed = applyCosmicTool(planet, tool);
   if (!changed) return null;
+  // The cosmic brush moves traits (v94): the type watcher
+  // re-derives the world's kind on the far side of the edit.
+  genWatchType(planet, "the cosmic brush");
   if (!planet.terraformed && isTerraform(planet)) {
     planet.terraformed = true;
     life.terraforms++;
@@ -18810,7 +19633,13 @@ function ecosphereReport(planetId) {
   const foliage = Math.min(1, (scene.trees || []).length / 10);
   const habitability = (creatureFilled / NICHES.length + plantFilled / PLANT_NICHES.length +
     climates.size / Object.keys(CLIMATES).length + water + foliage) / 5;
-  const score = Math.round(100 * (0.6 * frac + 0.4 * habitability));
+  let score = Math.round(100 * (0.6 * frac + 0.4 * habitability));
+  // The type term (v94): the derived planet type's standing
+  // ecosphere effect, through the one effects door. Zero on
+  // an unclassified world.
+  const ecoP = findWorld(planetId);
+  const ecoFx = ecoP ? planetTypeEffects(ecoP) : null;
+  if (ecoFx) score = Math.max(0, Math.min(100, score + ecoFx.eco));
   const warnings = [];
   if (!byId["fresh-pool"].ok) warnings.push({ id: "fresh-pool", text: "No fresh pool: creatures cannot drink and the dawn cannot come. Paint water and let it settle fresh." });
   if (climates.size < 2) warnings.push({ id: "climates", text: "Fewer than 2 climates: the world is one-note, and the dawn needs 3. Raise and lower land until altitude bands form." });
@@ -19252,6 +20081,17 @@ function drawPlanetary() {
 function drawPlanetDisc(p, pos, selected) {
   if (!pos) return;
   const { x, y, r } = pos;
+  // Formation impact flash (v94): a strike that just landed
+  // on this world rings its disc, fading over a second.
+  if (typeof formationFlash !== "undefined" && formationFlash && formationFlash.planetId === p.id) {
+    const age = (typeof performance !== "undefined" ? performance.now() : 0) - formationFlash.at;
+    if (age >= 0 && age < 1200) {
+      const k = age / 1200;
+      ctx.beginPath(); ctx.arc(x, y, r * (0.4 + k * 1.1), 0, 6.29);
+      ctx.strokeStyle = "rgba(255,214,150," + (0.75 * (1 - k)).toFixed(3) + ")";
+      ctx.lineWidth = 2.5; ctx.stroke();
+    } else if (age >= 1200) formationFlash = null;
+  }
   // Atmosphere rim glow, scaled by the atmosphere property.
   if (p.atmosphere > 0.02) {
     ctx.beginPath(); ctx.arc(x, y, r + 3 + p.atmosphere * 7, 0, 6.29);
@@ -20253,7 +21093,7 @@ function drawPlant(tr) {
   ctx.font = "10px Inter,sans-serif";
   if (tr.kind === "berry-bush") {
     const w = 14 + g * 16, h = 8 + g * 10;
-    ctx.fillStyle = "hsl(115,45%,34%)";
+    ctx.fillStyle = "hsl(" + (((115 + currentStarlightTint().hueShift) % 360) + 360) % 360 + "," + Math.round(45 * currentStarlightTint().satMul) + "%,34%)";
     for (const [ox, oy, orr] of [[0, 0, 1], [-0.7, 0.2, 0.7], [0.7, 0.2, 0.7]]) {
       ctx.beginPath(); ctx.ellipse(tr.x + ox * w * 0.6 + swayX * 0.3, tr.y - h * 0.4 + oy * h * 0.3, w * 0.55 * orr, h * 0.6 * orr, 0, 0, 6.29); ctx.fill();
     }
@@ -20348,7 +21188,7 @@ function drawTree(tr) {
     }
     ctx.stroke();
     if (cr > 1.2) {
-      ctx.fillStyle = "hsl(" + tr.hue + ",52%,42%)";
+      ctx.fillStyle = "hsl(" + (((tr.hue + currentStarlightTint().hueShift) % 360) + 360) % 360 + "," + Math.round(52 * currentStarlightTint().satMul) + "%,42%)";
       for (const cn of tr.genForm.canopy) {
         ctx.beginPath(); ctx.arc(tr.x + cn.x * fs + sway, tr.y + 2 + cn.y * fs * (0.25 + 0.75 * tr.growth), Math.max(1.2, cn.r * fs * (tr.canopyScale || 1)), 0, 6.29); ctx.fill();
       }
@@ -20358,11 +21198,11 @@ function drawTree(tr) {
       }
     }
   } else if (cr > 1.2) {
-    ctx.fillStyle = "hsl(" + tr.hue + ",52%,42%)";
+    ctx.fillStyle = "hsl(" + (((tr.hue + currentStarlightTint().hueShift) % 360) + 360) % 360 + "," + Math.round(52 * currentStarlightTint().satMul) + "%,42%)";
     for (const [ox, oy, orr] of [[0, 0, 1], [-0.8, 0.25, 0.72], [0.8, 0.22, 0.72], [0.1, -0.55, 0.66]]) {
       ctx.beginPath(); ctx.arc(topX + ox * cr, topY + oy * cr, cr * orr, 0, 6.29); ctx.fill();
     }
-    ctx.fillStyle = "hsla(" + (tr.hue + 18) + ",60%,55%,0.7)";
+    ctx.fillStyle = "hsla(" + (((tr.hue + 18 + currentStarlightTint().hueShift) % 360) + 360) % 360 + "," + Math.round(60 * currentStarlightTint().satMul) + "%,55%,0.7)";
     ctx.beginPath(); ctx.arc(topX - cr * 0.3, topY - cr * 0.3, cr * 0.45, 0, 6.29); ctx.fill();
   }
   if (ui.labels.checked) { ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(tr.stage >= 2 ? "Tree" : (tr.stage === 1 ? "Sapling" : "Sprout"), tr.x + 8, tr.y - hgt * 0.6); }
@@ -20708,6 +21548,9 @@ function loop(t) {
     // on their own cadence in every view, once the first
     // civilization has opened the ear.
     if (typeof stepChatter === "function") stepChatter(Math.min(rawDt, 2));
+    // Formation (v94): actively generated worlds advance
+    // their forming on the same clock as everything else.
+    if (typeof stepFormation === "function") stepFormation(Math.min(rawDt, 2));
     // The traveler track (v90): the camera holds its
     // traveler on this same clock.
     if (typeof travelerTrackTick === "function") travelerTrackTick();
@@ -23235,7 +24078,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.91.0-iso1",
+    version: "1.92.0-gen1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -35988,6 +36831,23 @@ function viewCardHTML(ctx) {
     return "<div class='card-head'>The Molecular Field</div>" + scoreLineHTML() +
       "<div class='card-sub'>Drift compatible atoms together slowly to bond them. Water first, then the building blocks of life.</div>" +
       "<div class='ms'>Formed now: " + (found.length ? found.map(k => k + " x" + tally[k]).join(", ") : "none") + "</div>" +
+      // The formation inventory (v94): when the world whose
+      // small views these are is forming, its material
+      // inventory stands here: the phase, the ledgers the
+      // micro door writes, and what the phase still lacks.
+      (() => { const fp = (typeof currentStackPlanetId !== "undefined") ? findWorld(currentStackPlanetId) : null;
+        const ff = fp ? formationOf(fp) : null;
+        if (!fp || !ff || ff.complete) return "";
+        const L = ff.ledgers;
+        return "<div class='ms'>" + escHTML(fp.name) + " is forming: " + formPhaseName(ff.phase) +
+          ". Its material inventory stands at water " + Math.round(L.water * 100) +
+          ", atmosphere " + Math.round(L.atmosphere * 100) + ", heat " + Math.round(L.heat * 100) +
+          (ff.bacteria ? ", with bacteria delivered" : "") + (ff.cells ? ", with beginning cells delivered" : "") +
+          (ff.dormantSeeds ? ", with " + ff.dormantSeeds + " frozen seed line(s) sleeping" : "") +
+          (ff.elements ? ", with " + ff.elements + " rare element deposit(s)" : "") + ".</div>" +
+          "<div class='ms'>" + ((ff.phase === "gathering" || ff.phase === "firstwater")
+            ? "Bonding work done in this view writes into its ledgers: formed water feeds its gathering, formed gases feed its sky. An accelerator and a craft; the world forms on its own regardless."
+            : "The micro door opens in Gathering: this phase takes no deposits yet.") + "</div>"; })() +
       // The Genome Lab door (v68): DNA lives in this view,
       // the molecule this field's chemistry builds toward.
       "<div class='ms'>DNA: the molecule the field builds toward. Its alphabet is four letters long, and every species in the region carries a sentence of it.</div>" +
@@ -36637,6 +37497,13 @@ function planetCardHTML(p, isMoon) {
   if (typeof crisisQuarantined === "function" && crisisQuarantined(p.id)) chips.push({ text: "Quarantined", tier: 3, trait: true });
   if (p.ecocide) chips.push({ text: "Ecocide", tier: 3, trait: true });
   if (p.runaway) chips.push({ text: "Runaway", tier: 3, trait: true });
+  // Generation (v94): the derived planet type stands as a
+  // chip of its own, and a forming world names its phase.
+  // Unclassified is a reading, not an error: the card says
+  // so where the type would stand.
+  const genType = (typeof planetClassOf === "function") ? planetClassOf(p) : null;
+  chips.push({ text: genType ? GEN_TYPES[genType].name : "Unclassified", tier: genType ? 1 : 0, trait: true });
+  if (p.form && !p.form.complete) chips.push({ text: "Forming: " + formPhaseName(p.form.phase), tier: 1, trait: true });
   const propMeter = (label, key) => cardMeter(label, p[key] || 0, 0, 1, Math.round((p[key] || 0) * 100) + "%");
   return cardShell({
     glyph: "&#9679;", title: escHTML(p.name),
@@ -36650,6 +37517,23 @@ function planetCardHTML(p, isMoon) {
       "Among the harshest worlds in this system", "A middling world of this system", "The most welcoming world in this system"),
     raw: statPair("Water", Math.round((p.water || 0) * 100) + "%") + statPair("Ice", Math.round((p.ice || 0) * 100) + "%") +
       statPair("Atmosphere", Math.round((p.atmosphere || 0) * 100) + "%") + statPair("Heat", Math.round((p.heat || 0) * 100) + "%") +
+      // The generation ledger (v94): the derived type, the
+      // origin, the working (effective) heat the type reads,
+      // and either the ecology tier of a standing world or
+      // the formation ledgers of a forming one.
+      (() => { const et = effectiveTraitsOf(p);
+        let out = statPair("Planet type", genType ? GEN_TYPES[genType].name : "Unclassified") +
+          statPair("Origin", p.origin === "active" ? "Actively generated" : "Pre-generated") +
+          statPair("Working heat", Math.round(et.heat * 100) + "% (ground " + Math.round(et.groundHeat * 100) +
+            "%, star input " + Math.round(et.exposure * 100) + "%" + (et.tidalHeat > 0 ? ", tides +" + Math.round(et.tidalHeat * 100) + "%" : "") + ")");
+        if (p.form && !p.form.complete) {
+          const L = p.form.ledgers;
+          out += statPair("Formation", formPhaseName(p.form.phase)) +
+            statPair("Ledger, water", Math.round(L.water * 100) + "%") +
+            statPair("Ledger, atmosphere", Math.round(L.atmosphere * 100) + "%") +
+            statPair("Ledger, heat", Math.round(L.heat * 100) + "%");
+        } else out += statPair("Ecology tier", ecologyTierOf(p));
+        return out; })() +
       // The water table ledger (v49): surface water,
       // subsurface water, and the ground's saturation,
       // read live from the planet's scene.
@@ -36690,7 +37574,32 @@ function planetCardHTML(p, isMoon) {
       // lines and its holder's response actions, rendered by
       // the same helper the tests read, appended after the
       // bank button so a quiet world gains nothing at all.
-      (typeof crisisPlanetHTML === "function" ? crisisPlanetHTML(p) : "")
+      (typeof crisisPlanetHTML === "function" ? crisisPlanetHTML(p) : "") +
+      // Generation (v94): the type's standing effects in
+      // plain words with their conditions, the fixed-trait
+      // holding fact when one binds, the moon shelter
+      // trade-off when it binds, what a forming phase still
+      // lacks, and the record's own generation log. No buff
+      // or debuff is invisible: if it is not printed here,
+      // it is not in force.
+      (() => { let out = "";
+        const fx = planetTypeEffects(p);
+        for (const line of fx.lines) out += "<div class='ms'>" + escHTML(line) + "</div>";
+        const held = typeHeldReason(p);
+        if (held) out += "<div class='ms'>" + escHTML(held) + "</div>";
+        const et = effectiveTraitsOf(p);
+        if (et.moonCount > 0 && et.coverage >= 0.15)
+          out += "<div class='ms'>Its moons stand guard: they take a share of the strikes meant for this world, so it forms calmer and receives fewer deliveries.</div>";
+        else if (et.moonCount === 0 && p.form && !p.form.complete)
+          out += "<div class='ms'>No moons stand guard over this forming world: every strike lands here, chaos and cargo alike.</div>";
+        if (et.bigMoon)
+          out += "<div class='ms'>A great close moon steadies this world's axis and kneads tidal heat into its ground.</div>";
+        if (p.form && !p.form.complete) {
+          out += "<div class='ms'>" + escHTML(formationLacks(p)) + "</div>";
+          for (const s of (p.form.notableStrikes || []).slice(0, 2)) out += "<div class='ms'>" + escHTML(s) + "</div>";
+        }
+        for (const e of (p.genEvents || []).slice(0, 3)) out += "<div class='ms'>" + escHTML(e.text) + "</div>";
+        return out; })()
   });
 }
 /* The creature card's property list (v43): every property the
@@ -40313,8 +41222,12 @@ function creatureCoatFor(g) {
   COAT_CACHE.set(key, coat);
   return coat;
 }
-function texCoatBase(g) { return effectiveQuality().rung === "classic" ? "hsl(" + g.hue + ",55%,55%)" : creatureCoatFor(g).base; }
-function texCoatDark(g) { return effectiveQuality().rung === "classic" ? "hsl(" + g.hue + ",50%,38%)" : creatureCoatFor(g).dark; }
+/* Starlight tinting (v94): the coat doors read the current
+   world's starlight tint and present the genome's hue under
+   it. The genome record is never written: a shifted COPY is
+   what the coat is derived from, here at draw time only. */
+function texCoatBase(g) { const t = currentStarlightTint(); if (!t.hueShift && t.satMul === 1) return effectiveQuality().rung === "classic" ? "hsl(" + g.hue + ",55%,55%)" : creatureCoatFor(g).base; const gg = Object.assign({}, g, { hue: (((g.hue + t.hueShift) % 360) + 360) % 360 }); return effectiveQuality().rung === "classic" ? "hsl(" + gg.hue + "," + Math.round(55 * t.satMul) + "%,55%)" : creatureCoatFor(gg).base; }
+function texCoatDark(g) { const t = currentStarlightTint(); if (!t.hueShift && t.satMul === 1) return effectiveQuality().rung === "classic" ? "hsl(" + g.hue + ",50%,38%)" : creatureCoatFor(g).dark; const gg = Object.assign({}, g, { hue: (((g.hue + t.hueShift) % 360) + 360) % 360 }); return effectiveQuality().rung === "classic" ? "hsl(" + gg.hue + "," + Math.round(50 * t.satMul) + "%,38%)" : creatureCoatFor(gg).dark; }
 /* Bank tile swatches (GUI finish): a tile's color as a
    three-stop perceptual gradient string. */
 function texTileGradient(color) {
@@ -41036,7 +41949,12 @@ function discPalette(cls) {
 }
 function discStateKey(p) {
   const q = v => Math.round((v || 0) * 10) / 10;
-  return [discClassFor(p), q(p.water), q(p.ice), q(p.heat), q(p.atmosphere), p.terraformed ? 1 : 0, p.ruined ? 1 : 0].join(":");
+  // Generation (v94): the derived planet type and the
+  // starlight tint bucket ride the key, so a world whose
+  // kind changes in play, or whose light changes, rebakes.
+  const tint = (typeof starlightTintOf === "function") ? starlightTintOf(p) : { hueShift: 0 };
+  return [discClassFor(p), q(p.water), q(p.ice), q(p.heat), q(p.atmosphere), p.terraformed ? 1 : 0, p.ruined ? 1 : 0,
+    (typeof planetClassOf === "function" ? planetClassOf(p) : null) || "none", Math.round((tint.hueShift || 0) / 8)].join(":");
 }
 function paintDiscBake(x, w, h, R, p, cls) {
   const c = w / 2, rad = w / 2 - 2;
@@ -41055,6 +41973,13 @@ function paintDiscBake(x, w, h, R, p, cls) {
   texSpeckle(x, w, h, "discpatd:" + p.id, 50, () => "rgba(0,0,0,0.08)");
   // L4 tint: the planet's own hue washes the class art.
   if (p.hue) { x.globalAlpha = 0.20; x.fillStyle = p.hue; x.beginPath(); x.arc(c, c, rad, 0, 6.29); x.fill(); x.globalAlpha = 1; }
+  // L4b starlight (v94): the light of the world's own star
+  // washes the disc, through the same starKindOf derivation
+  // the tinting of creatures and foliage reads.
+  { const sysId = (typeof systemOfWorld === "function") ? systemOfWorld(p.id) : "home";
+    const sys = (!sysId || sysId === "home") ? homeSystemRecord() : systemById(sysId);
+    const kind = sys ? starKindOf(sys) : null;
+    if (kind && kind.lightHex) { x.globalAlpha = 0.10; x.fillStyle = kind.lightHex; x.beginPath(); x.arc(c, c, rad, 0, 6.29); x.fill(); x.globalAlpha = 1; } }
   // L3 state: oceans, caps, and heat, the same salts the
   // procedural disc reads, so the two paths agree.
   if ((p.water || 0) > 0.02) {
@@ -48710,7 +49635,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.91.0-iso1",
+    version: "1.92.0-gen1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -48956,6 +49881,14 @@ function recordHabitability(p) {
   s += p.atmosphere >= 0.25 ? 0.25 * clamp01(0.4 + (p.atmosphere - 0.25) / 0.5) : 0.05;
   s += p.heat <= 0.6 ? 0.20 : 0.05;
   s += p.ice <= 0.6 ? 0.10 : 0.02;
+  // The type term (v94), the same one habitability() reads:
+  // the generation-time estimate and the played score agree
+  // about what a world's kind does to its habitability.
+  const typeFx = (typeof planetTypeEffects === "function") ? planetTypeEffects(p) : null;
+  if (typeFx) {
+    if (typeFx.type === "gas") s = Math.min(s, 0.04);
+    else s += typeFx.hab;
+  }
   return clamp01(s);
 }
 
@@ -49022,6 +49955,32 @@ function buildNeighborSystem(seedStr, gx, gy, playerMade) {
       sys.moons.push(m);
     }
   }
+  /* Generation (v94): pre-generation recipes. A share of the
+     system's worlds are rolled INTO a kind's band by recipe,
+     hashed per planet so the shared stream above never moves;
+     the system's most habitable world is left exactly as
+     rolled, so wild-civ placement reads the chart it always
+     read. Every world then takes its first held reading from
+     the derivation. A player-made system (the Creator's
+     System Seed) is a star-first BIRTH instead: actively
+     generated, every world entering formation at Ember. */
+  let bestP = null, bestHab = -1;
+  for (const p of sys.planets) { const h = recordHabitability(p); if (h > bestHab) { bestHab = h; bestP = p; } }
+  for (const p of sys.planets) {
+    if (playerMade) {
+      p.origin = "active";
+      formationEnsure(p);
+    } else if (p !== bestP && hash01(p.id + ":genkind") < 0.42) {
+      const kind = GEN_RECIPE_ORDER[Math.floor(hash01(p.id + ":genkind2") * GEN_RECIPE_ORDER.length) % GEN_RECIPE_ORDER.length];
+      genApplyRecipe(p, kind);
+      // Provenance, not a label: the record notes the recipe
+      // that rolled it, the way drift notes the roll. The
+      // world's TYPE still derives from its traits alone.
+      p.recipeKind = kind;
+    }
+    p.heldType = planetClassOf(p);
+  }
+  for (const m of sys.moons) m.heldType = planetClassOf(m);
   return sys;
 }
 /* A wild dawn on a record world (the v60 pattern): the shipped
@@ -66935,6 +67894,10 @@ function renderOpenPanel() {
           (openEcoLocked(p.id) ? " - eco-locked" : "") + "</span></div>" +
           "<div class='disc-detail'><div class='ms'>Water " + Math.round(p.water * 100) + ", atmosphere " +
           Math.round(p.atmosphere * 100) + ", heat " + Math.round(p.heat * 100) + ", ice " + Math.round(p.ice * 100) + ".</div>" +
+          // Generation (v94): standing-geography worlds are
+          // pre-generated, and their rows name the type the
+          // derivation reads off their traits.
+          "<div class='ms'>" + (planetClassOf(p) ? GEN_TYPES[planetClassOf(p)].name : "Unclassified") + " - pre-generated.</div>" +
           (pal.inMode ? "<div class='ms'>Creator: " + (pal.creator.ok ? "open to your hand" : escHTML(pal.creator.reason)) +
             " Terrain: " + (pal.terrain.ok ? "open, region by region" : escHTML(pal.terrain.reason)) + "</div>" : "") +
           "</div></div>");
@@ -73568,6 +74531,18 @@ function open2FormWorld(galaxy, system, rng, fromDust) {
   const world = { id, name, galaxyId: galaxy.id, systemId: system.id, hue: rec.hue,
     water: rec.water, ice: rec.ice, atmosphere: rec.atmosphere, heat: rec.heat,
     seedCount: rec.seedCount, moons: [], fromDust: !!fromDust, phase: open2Phase() };
+  // Generation (v94): a seeded world is ACTIVELY generated.
+  // Its rolled fields are its formation targets; it enters
+  // formation at Ember and forms under the universe's own
+  // stepping (stepFormationOpen), inside or outside any
+  // Isolation Field alike: formation strikes inside a field
+  // are the planet's own weather, and the field law itself
+  // is untouched. The record it was rolled from lends its
+  // generation log and held reading.
+  world.origin = "active";
+  world.genEvents = rec.genEvents || [];
+  formationEnsure(world);
+  world.heldType = planetClassOf(world);
   st.formed.push(world);
   return world;
 }
@@ -73576,7 +74551,11 @@ function open2FormMoon(world, rng) {
     world.name + " Moon" + (world.moons.length > 0 ? " " + (world.moons.length + 1) : ""), world.hue);
   if (typeof ensurePrecursorRuin === "function") ensurePrecursorRuin(rec);
   const moon = { id: rec.id, name: rec.name, water: rec.water, ice: rec.ice,
-    atmosphere: rec.atmosphere, heat: rec.heat };
+    atmosphere: rec.atmosphere, heat: rec.heat,
+    // Generation (v94): a moon's orbital spread is a fixed
+    // trait of its world: the distance the interception
+    // and tide readings measure from.
+    moonDist: 34 + Math.round(rng() * 14), seedCount: rec.seedCount };
   world.moons.push(moon);
   return moon;
 }
@@ -73714,7 +74693,14 @@ function open2StartTerraform(worldId, targets, forCiv) {
     return { ok: false, reason: "A terraforming project costs " + OPEN2_TERRAFORM.cost + " from the treasury, and " + civ.name + " holds " + Math.round(civ.treasury || 0) + "." };
   civ.treasury = Math.round(((civ.treasury || 0) - OPEN2_TERRAFORM.cost) * 100) / 100;
   const t = targets || (typeof TERRAFORM_RULES !== "undefined" && TERRAFORM_RULES.garden) || { atmosphere: 0.6, water: 0.6, heat: 0.45 };
-  const project = { kind: "terraform", worldId, civId: civ.id, stepsLeft: OPEN2_TERRAFORM.steps,
+  // The type's standing term (v94): a colony project on a
+  // world runs its kind's step count, through the one
+  // effects door (ocean and island worlds run longer, a
+  // gas giant's orbital works run shorter).
+  const ouWs = open2WorldState(worldId);
+  const ouFx = ouWs ? planetTypeEffects(ouWs) : null;
+  const project = { kind: "terraform", worldId, civId: civ.id,
+    stepsLeft: Math.max(1, Math.round(OPEN2_TERRAFORM.steps * (ouFx ? ouFx.projectStepsMul : 1))),
     targets: { atmosphere: clamp01(t.atmosphere != null ? t.atmosphere : 0.6),
       water: clamp01(t.water != null ? t.water : 0.6), heat: clamp01(t.heat != null ? t.heat : 0.45) } };
   st.projects.push(project);
@@ -73796,6 +74782,10 @@ function open2StepProjects() {
       const f = st.formed.find(w => w.id === p.worldId);
       if (f) Object.assign(f, p.targets);
       else st.overrides[p.worldId] = Object.assign({}, st.overrides[p.worldId] || {}, p.targets);
+      // Terraforming moves traits (v94): the type watcher
+      // re-derives the world's kind on the far side.
+      const tw = open2WorldState(p.worldId);
+      if (tw) genWatchType(tw, "terraforming");
       st.ledger.push({ kind: "terraform", phase: open2Phase(), galaxyId: open2GalaxyOf(p.worldId), worldId: p.worldId, season: S.season });
     } else if (p.kind === "laser") open2DestroyWorld(p.worldId, p.civId);
   }
@@ -73804,7 +74794,7 @@ function open2StepProjects() {
   return { stepped: done.length };
 }
 const open2BaseStep = stepOpenUniverse;
-stepOpenUniverse = function (civ) { const r = open2BaseStep(civ); open2StepProjects(); if (typeof stepAutonomyOpen === "function") stepAutonomyOpen(); return r; };
+stepOpenUniverse = function (civ) { const r = open2BaseStep(civ); open2StepProjects(); if (typeof stepAutonomyOpen === "function") stepAutonomyOpen(); if (typeof stepFormationOpen === "function") stepFormationOpen(); return r; };
 /* The turf war ledger: per banner, worlds held, and
    the trade and technology shares of the universe's
    standing totals, ranked. It reads only the records:
@@ -73877,6 +74867,13 @@ function renderOpen2Panel() {
         (holder ? "held by " + escHTML(holder.name) : "unheld") + (w.moons.length ? " - " + w.moons.length + " moon(s)" : "") +
         "</span></div><div class='disc-detail'><div class='ms'>Water " + Math.round(w.water * 100) +
         ", atmosphere " + Math.round(w.atmosphere * 100) + ", heat " + Math.round(w.heat * 100) + ".</div>" +
+        // Generation (v94): a seeded world names its derived
+        // type and, while it forms, its formation phase and
+        // ledgers on the same row.
+        "<div class='ms'>" + (planetClassOf(w) ? GEN_TYPES[planetClassOf(w)].name : "Unclassified") +
+        (w.form && !w.form.complete ? " - forming: " + formPhaseName(w.form.phase) +
+          " (water " + Math.round(w.form.ledgers.water * 100) + ", atmosphere " + Math.round(w.form.ledgers.atmosphere * 100) +
+          ", heat " + Math.round(w.form.ledgers.heat * 100) + ")" : " - formed") + ".</div>" +
         "<div class='cre-controls'>" +
         (!holder ? "<button type='button' class='feat-btn' data-open2-colonize='" + w.id + "'>Colonize</button>" : "") +
         (holder && civ && holder.id !== civ.id ? "<button type='button' class='feat-btn' data-open2-conquer='" + w.id + "'>Conquer</button>" : "") +
@@ -74204,8 +75201,19 @@ function isoSpawnCandidates() {
   return { free, fresh: free.filter(w => !heldSystems[w.systemId]), heldSystems, heldGalaxies };
 }
 function isoPickFromFresh(fresh, heldGalaxies, seedKey) {
+  /* Generation (v94): A-NOAH prefers a FORMED world. Among
+     the fresh candidates, only those standing at the best
+     formation progress compete: a pre-generated world and a
+     completed formation both read 1, a young forming world
+     reads less, and its system-mates form around the civ
+     instead. When every candidate is pre-generated the
+     progress is uniformly 1 and the pick is exactly the
+     shipped one. */
+  let bestProg = -1;
+  for (const w of fresh) { const pr = formationProgress(w); if (pr > bestProg) bestProg = pr; }
+  const formedFirst = fresh.filter(w => formationProgress(w) >= bestProg - 0.001);
   let best = Infinity;
-  const scored = fresh.map(w => {
+  const scored = formedFirst.map(w => {
     const s = heldGalaxies[w.galaxyId] || 0;
     if (s < best) best = s;
     return { w, s };
@@ -74238,7 +75246,9 @@ function isoPickSpawnWorld(seedKey) {
   if (!r.ok) return { ok: false, reason: ANOAH_QUOTA_LINE };
   cand = isoSpawnCandidates();
   const mine = cand.fresh.filter(w => w.systemId === target.system.id);
-  if (mine.length) return { ok: true, world: mine[0] };
+  // A young system (v94): the civ's home is its most-formed
+  // planet, and the rest form around them under the field.
+  if (mine.length) return { ok: true, world: mine.slice().sort((a, b) => formationProgress(b) - formationProgress(a))[0] };
   if (cand.fresh.length) return { ok: true, world: isoPickFromFresh(cand.fresh, cand.heldGalaxies, seedKey) };
   return { ok: false, reason: ANOAH_NO_FRESH_LINE };
 }
@@ -77608,7 +78618,12 @@ function openWealthPopulation(civ) {
   for (const wid of Object.keys(S.occupancy || {})) {
     if (S.occupancy[wid] !== civ.id) continue;
     const w = open2WorldState(wid);
-    if (w) pop += (w.seedCount || 0) * WEALTH_RULES.popPerWorldSeed;
+    // The type's yield term (v94): each held world counts
+    // its kind's population-yield multiplier, through the
+    // one effects door (ocean industry, desert sun, a gas
+    // giant's orbital works all count more; the taxes read
+    // in the project doors instead).
+    if (w) pop += (w.seedCount || 0) * WEALTH_RULES.popPerWorldSeed * planetTypeEffects(w).popYieldMul;
   }
   return pop;
 }
@@ -78535,6 +79550,73 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.maybeShowAnoahIntro = maybeShowAnoahIntro;
   module.exports.anoahReadAgain = anoahReadAgain;
   module.exports.anoahPanelHTML = anoahPanelHTML;
+}
+
+/* v94: the formation visuals register with the standing
+   registry: a strike is an expanding ring on the struck
+   world's disc plus the crater it tears; the Spark is the
+   seed line appearing in the world's scene. */
+if (typeof visRegister === "function") {
+  visRegister("formation:impact", "an expanding ring flash on the struck world's disc in Planetary view, and the crater torn into its Regional heightfield", "fx");
+  visRegister("formation:spark", "founding soil and seed bodies of the new seed line appearing in the world's Regional scene, with the chronicle line", "fx");
+}
+
+/* v94 smoke-test exports, appended in the same pattern:
+   the Generation Overhaul's doors. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.GEN_TYPES = GEN_TYPES;
+  module.exports.GEN_TYPE_ORDER = GEN_TYPE_ORDER;
+  module.exports.GEN_RECIPE_ORDER = GEN_RECIPE_ORDER;
+  module.exports.effectiveTraitsOf = effectiveTraitsOf;
+  module.exports.planetClassOf = planetClassOf;
+  module.exports.isGasWorld = isGasWorld;
+  module.exports.genWatchType = genWatchType;
+  module.exports.genLogEvent = genLogEvent;
+  module.exports.typeHeldReason = typeHeldReason;
+  module.exports.planetTypeEffects = planetTypeEffects;
+  module.exports.ecologyTierOf = ecologyTierOf;
+  module.exports.starlightTintOf = starlightTintOf;
+  module.exports.currentStarlightTint = currentStarlightTint;
+  module.exports.genApplyRecipe = genApplyRecipe;
+  module.exports.genGroundHeatFor = genGroundHeatFor;
+  module.exports.genMoonsOf = genMoonsOf;
+  module.exports.moonCoverageOf = moonCoverageOf;
+  module.exports.genExposureOf = genExposureOf;
+  module.exports.FORM_PHASES = FORM_PHASES;
+  module.exports.FORM_RULES = FORM_RULES;
+  module.exports.FORM_CARGO = FORM_CARGO;
+  module.exports.formPhaseName = formPhaseName;
+  module.exports.formationOf = formationOf;
+  module.exports.formationEnsure = formationEnsure;
+  module.exports.formationProgress = formationProgress;
+  module.exports.formationLacks = formationLacks;
+  module.exports.formationWindowsMet = formationWindowsMet;
+  module.exports.formationStrikeChance = formationStrikeChance;
+  module.exports.formationDeliverCargo = formationDeliverCargo;
+  module.exports.formationImpact = formationImpact;
+  module.exports.formationApplyCrater = formationApplyCrater;
+  module.exports.formationSpark = formationSpark;
+  module.exports.formationRealizeSeedLine = formationRealizeSeedLine;
+  module.exports.formationStepPlanet = formationStepPlanet;
+  module.exports.stepFormation = stepFormation;
+  module.exports.stepFormationOpen = stepFormationOpen;
+  module.exports.formationMicroDeposit = formationMicroDeposit;
+  module.exports.formationShapeNewScene = formationShapeNewScene;
+  module.exports.makePlanetRecord = makePlanetRecord;
+  module.exports.buildNeighborSystem = buildNeighborSystem;
+  module.exports.findWorld = findWorld;
+  module.exports.setMacroPlanet = setMacroPlanet;
+  module.exports.detectAndCount = detectAndCount;
+  module.exports.sceneForPlanet = sceneForPlanet;
+  module.exports.planetCardHTML = planetCardHTML;
+  module.exports.open2SeedCluster = open2SeedCluster;
+  module.exports.open2WorldState = open2WorldState;
+  module.exports.applyCosmicStamp = applyCosmicStamp;
+  module.exports.freshTerrain = freshTerrain;
+  module.exports.terrainPointDefault = terrainPointDefault;
+  module.exports.getMoons = () => moons;
+  module.exports.getCurrentStackPlanetId = () => currentStackPlanetId;
+  module.exports.getCurrentMacroPlanetId = () => currentMacroPlanetId;
 }
 
 /* Boot restores (moved to the end of the file in v78; see the
