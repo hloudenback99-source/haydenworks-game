@@ -2399,6 +2399,9 @@ function renderJourney() {
     return "<section class='world'><h3>World " + (wi + 1) + ": " + w + " <span>" + done + "/" + ms.length + "</span></h3>" +
       ms.map(m => "<div class='ms " + (ach[m[1]] ? "done" : "") + "'><b>" + (ach[m[1]] ? "Done" : "Locked") + "</b> " + m[2] + " - " + m[3] + " <i>+" + m[4] + "</i></div>").join("") + "</section>";
   }).join("");
+  // The Constellation (v89): the panel's sky and arc ride
+  // the same render, over the same store.
+  if (typeof constelMountJourney === "function") constelMountJourney();
 }
 
 
@@ -20383,6 +20386,10 @@ function loop(t) {
   // cost on the same clock; it sheds presentation only,
   // and only when the overage is sustained.
   if (typeof perfGuardObserve === "function") perfGuardObserve(rawDt * 16.7);
+  // The Constellation (v89) rides this same clock: its
+  // skies draw from the game's own frame, never from a
+  // second animation hand of their own.
+  if (typeof constelFrameTick === "function") constelFrameTick(t);
   // The caption queue's clock (v15): real elapsed time, capped
   // per frame so a backgrounded tab does not flush the queue.
   if (lastToastT) toastAdvance(Math.min(250, t - lastToastT));
@@ -22776,7 +22783,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.86.0-wire1",
+    version: "1.87.0-const1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23520,6 +23527,9 @@ function renderTree() {
     return "<div class='tnode " + st + "'><span class='tn-name'>" + n.name + "</span><span class='tstate'>" + label + "</span>" +
       (st === "locked" ? "<div class='thint'>" + n.hint + "</div>" : "") + "</div>";
   }).join("");
+  // The Constellation (v89): the Progression sky summary
+  // rides the same render, over the journey store.
+  if (typeof constelMountTreeSky === "function") constelMountTreeSky();
 }
 function openTree(from) {
   treeReturn = from;
@@ -34422,7 +34432,19 @@ function renderExplorer() {
   if (!box) return;
   const layer = (document.getElementById("explorerLayerSel") || {}).value || "instance";
   const filter = (document.getElementById("explorerFilterSel") || {}).value || "all";
+  // The Constellation (v89): the View dropdown stands the
+  // collection up as a sky in place of the list. The layer
+  // and filter govern the sky exactly as they govern the
+  // list; the Timeline below is a list concern and the sky
+  // does not carry it.
+  const viewMode = (document.getElementById("explorerViewSel") || {}).value || "list";
+  if (viewMode === "constellation" && typeof constelExplorerHTML === "function") {
+    box.innerHTML = constelExplorerHTML(layer, filter);
+    if (typeof constelMountExplorer === "function") constelMountExplorer(layer, filter);
+    return;
+  }
   box.innerHTML = explorerHTML(layer, filter);
+  if (typeof constelMountReplay === "function") constelMountReplay();
 }
 
 /* ---------- Workstream F: possession ----------
@@ -34956,6 +34978,7 @@ function renderPossessionChip() {
   on("guideWorldSel", "change", () => renderGuide());
   on("explorerLayerSel", "change", () => renderExplorer());
   on("explorerFilterSel", "change", () => renderExplorer());
+  on("explorerViewSel", "change", () => renderExplorer());
   on("studioBtn", "click", () => openStudio());
   on("studioExit", "click", () => document.getElementById("studioOverlay").classList.remove("open"));
   on("studioApplyBtn", "click", () => applyStudioPaint());
@@ -47731,7 +47754,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.86.0-wire1",
+    version: "1.87.0-const1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -65265,11 +65288,506 @@ function consolTimelineSection() {
     "<p style='color:var(--muted);font-size:12px'>Every canon event of this universe in instance time, read out of the same records the Chronicle keeps. Nothing here is a second log.</p>" +
     "<label style='font-size:12px;color:var(--muted)'>Kind <select id='timelineKindSel'>" +
     TIMELINE_KINDS.map(k => "<option value='" + k[0] + "'" + (consolTimelineKind === k[0] ? " selected" : "") + ">" + k[1] + "</option>").join("") +
-    "</select></label>";
+    "</select></label>" +
+    // The Constellation (v89): the replay stands between
+    // the kind door and the written list, the list staying
+    // one step deeper for the event a reader came to find.
+    (typeof constelReplaySection === "function" ? constelReplaySection() : "");
   if (!rows.length) h += "<div class='ms'>No canon events of this kind stand in this universe yet.</div>";
   else h += rows.map(e => "<div class='ms'>&#183; <b>" + escHTML(TIMELINE_KIND_NAMES[e.kind] || "Record") + "</b> - revolution " + e.rev +
     (e.civName ? " - " + escHTML(e.civName) : "") + " - " + escHTML(e.text) + "</div>").join("");
   return h;
+}
+
+/* ----- The Constellation (v89) -----
+   The game's records read as a sky, per Hayden's
+   floor-feed widening of 2026-12-09 and the evaluation
+   staged beside it (CONSTELLATION-VIEW-EVALUATION.md).
+   The governing law is the evaluation's own: the view
+   draws the game's existing journey and achievement data
+   and never becomes a second source of truth, and where
+   a standard screen does a job better, the constellation
+   is the overview and the screen keeps the work. So the
+   Explorer keeps its list (the View dropdown stands the
+   sky beside it, and a touched star opens the very card
+   the list would have shown), the Journey keeps its
+   numbers and rows (the sky is a summary above them, and
+   a touched star finds its row), the Timeline keeps its
+   written list (the replay walks above it, one step
+   deeper for the finding), and the Story card is never
+   touched: the arc overview lives in the Journey panel,
+   not on the play surface, and no constellation stands
+   on the in-play HUD at all. Nothing here writes
+   simulation state. A star's place is a pure hash of its
+   record's own id, so it stands where it stands in every
+   session and every save. */
+visRegister("constellation:earn-flare", "an earned record's star in the constellation skies: a warm core standing in a gold halo, and on the sky's opening one expanding ring that settles as the star locks in, the star standing lit from then on", "fx");
+visRegister("constellation:replay-flare", "a canon event's star in the Chronicle replay: it brightens and rings once as the scrub passes its moment, then stands lit with every event before it", "fx");
+visRegister("constellation:arc-pulse", "the Story arc's current phase on its orbital road in the Journey: a lit bead with a slow breathing ring around it, the phases behind standing lit and the phases ahead dim", "fx");
+const CONSTEL_FIELD = { w: 1000, h: 600 };
+const CONSTEL_ARC_FIELD = { w: 1000, h: 340 };
+const CONSTEL_REPLAY_FIELD = { w: 1000, h: 384 };
+function constelHash2(str) {
+  let h1 = 0x811c9dc5 >>> 0, h2 = 0x27d4eb2f >>> 0;
+  const s = String(str);
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (c + i * 31), 0x85ebca6b) >>> 0;
+  }
+  return [(h1 % 1000003) / 1000003, (h2 % 1000003) / 1000003];
+}
+function constelClusterNames() { return WORLDS.concat(["Banner Honors"]); }
+function constelClusterCenter(ci) {
+  const a = -Math.PI / 2 + ci * (Math.PI * 2 / 7);
+  return { x: 500 + 265 * Math.cos(a), y: 300 + 165 * Math.sin(a) };
+}
+function constelStarPos(rec) {
+  const uv = constelHash2(rec.kind + ":" + rec.id);
+  const c = constelClusterCenter(rec.cluster);
+  const ang = uv[0] * Math.PI * 2;
+  const rad = 72 * Math.sqrt(uv[1]);
+  return { x: c.x + rad * Math.cos(ang), y: c.y + rad * 0.7 * Math.sin(ang) };
+}
+function constelBadgeEarnedSet() {
+  const set = new Set();
+  for (const civ of civs) {
+    if (!civ || !civ.badges) continue;
+    for (const id of Object.keys(civ.badges)) if (BADGE_BY_ID[id]) set.add(id);
+  }
+  return set;
+}
+function constelBadgeHolders(id) {
+  const out = [];
+  for (const civ of civs) if (civ && civ.badges && civ.badges[id] !== undefined) out.push(civ.name);
+  return out;
+}
+/* The Explorer sky's records: the layer and filter govern
+   them exactly as they govern the list. Milestones read
+   the layer's own earned set; on the profile layer they
+   narrow to the Story record, as the list narrows. The
+   banner honors are this universe's own, earned by its
+   living banners, so they stand on the instance layer;
+   the profile sky carries the milestone field alone. */
+function constelAchRecords(layer, filter) {
+  filter = filter || "all";
+  const earned = layer === "profile" ? profileEarnedSet() : instanceEarnedSet();
+  const out = [];
+  for (const m of MILESTONES) {
+    if (layer === "profile" && !isStoryAch(m[1])) continue;
+    const e = earned.has(m[1]);
+    if (filter === "unlocked" && !e) continue;
+    if (filter === "locked" && e) continue;
+    out.push({ kind: "milestone", id: m[1], name: m[2], desc: m[3], points: m[4], cluster: m[0] - 1,
+      earned: e, blacked: !e && layer === "instance" && isStoryAch(m[1]) });
+  }
+  if (layer !== "profile") {
+    const bEarned = constelBadgeEarnedSet();
+    for (const b of BADGES) {
+      const e = bEarned.has(b.id);
+      if (filter === "unlocked" && !e) continue;
+      if (filter === "locked" && e) continue;
+      out.push({ kind: "badge", id: b.id, name: b.name, desc: b.desc, cluster: 6, earned: e, blacked: false });
+    }
+  }
+  return out;
+}
+/* The progression sky's records: the journey store's own
+   milestones, read the way renderJourney reads them. */
+function constelJourneyRecords() {
+  return MILESTONES.map(m => ({ kind: "milestone", id: m[1], name: m[2], desc: m[3], points: m[4],
+    cluster: m[0] - 1, earned: !!ach[m[1]], blacked: false }));
+}
+function constelAmbientCount() {
+  const t = (typeof perfTier === "function") ? perfTier() : "desktop";
+  return t === "mobile" ? 28 : (t === "laptop" ? 55 : 90);
+}
+function constelReduced() {
+  return (typeof consolMotionFactor === "function") ? consolMotionFactor() < 1 : false;
+}
+function constelNow() {
+  return (typeof performance !== "undefined" && performance && typeof performance.now === "function")
+    ? performance.now() : Date.now();
+}
+const constelLive = new Set();
+function constelFit(cv, field) {
+  const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
+  const aw = cv.getAttribute ? parseInt(cv.getAttribute("width") || "0", 10) : 0;
+  const ah = cv.getAttribute ? parseInt(cv.getAttribute("height") || "0", 10) : 0;
+  const cw = cv.clientWidth || aw || 860;
+  const ch = cv.clientHeight || ah || Math.round(cw * field.h / field.w);
+  const W = Math.max(50, Math.round(cw * dpr)), H = Math.max(50, Math.round(ch * dpr));
+  if (cv.width !== W) cv.width = W;
+  if (cv.height !== H) cv.height = H;
+  return { W, H, sx: W / field.w, sy: H / field.h };
+}
+function constelDrawMotes(ctx, fit, field, now, count, rm) {
+  ctx.fillStyle = "#a8bce0";
+  for (let i = 0; i < count; i++) {
+    const uv = constelHash2("mote:" + i);
+    let x = uv[0] * field.w, y = uv[1] * field.h;
+    if (!rm) { x += Math.sin(now / 9000 + i * 1.7) * 6; y += Math.cos(now / 11000 + i * 2.3) * 4; }
+    ctx.globalAlpha = 0.14 + 0.2 * uv[1];
+    ctx.beginPath(); ctx.arc(x * fit.sx, y * fit.sy, Math.max(0.7, 1.1 * fit.sx), 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function constelDrawSky(cv, now) {
+  const st = cv._cs; if (!st || !st.records) return;
+  const ctx = cv.getContext && cv.getContext("2d"); if (!ctx) return;
+  const fit = constelFit(cv, CONSTEL_FIELD);
+  const rm = constelReduced();
+  ctx.clearRect(0, 0, fit.W, fit.H);
+  ctx.fillStyle = "#070b16"; ctx.fillRect(0, 0, fit.W, fit.H);
+  constelDrawMotes(ctx, fit, CONSTEL_FIELD, now, constelAmbientCount(), rm);
+  ctx.font = Math.round(13 * fit.sx) + "px sans-serif"; ctx.textAlign = "center";
+  const present = new Set(st.records.map(r => r.cluster));
+  for (const ci of present) {
+    const c = constelClusterCenter(ci);
+    ctx.fillStyle = "rgba(150,165,200,0.6)";
+    ctx.fillText(st.clusterNames[ci] || "", c.x * fit.sx, Math.max(10, (c.y - 106) * fit.sy));
+  }
+  for (const rec of st.records) {
+    const p = constelStarPos(rec);
+    const x = p.x * fit.sx, y = p.y * fit.sy;
+    if (!rec.earned) {
+      ctx.fillStyle = "rgba(140,155,190,0.55)";
+      ctx.beginPath(); ctx.arc(x, y, Math.max(1.2, 2.1 * fit.sx), 0, Math.PI * 2); ctx.fill();
+      continue;
+    }
+    let flare = 0;
+    if (!rm) {
+      const age = now - st.bornAt - (rec._fd || 0);
+      if (age > 0 && age < 1200) flare = 1 - age / 1200;
+    }
+    const R = Math.max(5, 10 * fit.sx) * (1 + 0.9 * flare);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, R);
+    g.addColorStop(0, "rgba(255,236,180,0.95)");
+    g.addColorStop(0.35, "rgba(240,200,110,0.5)");
+    g.addColorStop(1, "rgba(240,200,110,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+    if (flare > 0) {
+      ctx.strokeStyle = "rgba(255,230,170," + (0.65 * flare).toFixed(3) + ")";
+      ctx.lineWidth = Math.max(1, 1.6 * fit.sx);
+      ctx.beginPath(); ctx.arc(x, y, (1 - flare) * 26 * fit.sx + 4 * fit.sx, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.fillStyle = "#ffeec2";
+    ctx.beginPath(); ctx.arc(x, y, Math.max(1.6, 3 * fit.sx), 0, Math.PI * 2); ctx.fill();
+  }
+}
+function constelMountSky(cv, records, opts) {
+  if (!cv) return;
+  const recs = records.map(r => Object.assign({}, r));
+  for (const r of recs) r._fd = constelHash2("flare:" + r.kind + ":" + r.id)[0] * 700;
+  cv._cs = { kind: "sky", records: recs, bornAt: constelNow(),
+    clusterNames: constelClusterNames(), onPick: (opts && opts.onPick) || null };
+  if (cv.dataset && !cv.dataset.constelWired) {
+    cv.dataset.constelWired = "1";
+    cv.addEventListener("click", (ev) => constelSkyClick(cv, ev));
+  }
+  constelLive.add(cv);
+  try { constelDrawSky(cv, constelNow()); } catch (e) { /* the still frame retries on the ticker */ }
+  constelKick();
+}
+function constelSkyClick(cv, ev) {
+  const st = cv._cs; if (!st || !st.records || !st.onPick) return;
+  const rect = cv.getBoundingClientRect ? cv.getBoundingClientRect() : null;
+  if (!rect || !rect.width || !rect.height) return;
+  const vx = (ev.clientX - rect.left) / rect.width * CONSTEL_FIELD.w;
+  const vy = (ev.clientY - rect.top) / rect.height * CONSTEL_FIELD.h;
+  let best = null, bd = 36;
+  for (const rec of st.records) {
+    const p = constelStarPos(rec);
+    const d = Math.hypot(p.x - vx, p.y - vy);
+    if (d < bd) { bd = d; best = rec; }
+  }
+  if (best) st.onPick(best);
+}
+/* ----- The Explorer sky ----- */
+function constelExplorerHTML(layer, filter) {
+  const recs = constelAchRecords(layer, filter);
+  const earned = recs.filter(r => r.earned).length;
+  let h = "<p style='color:var(--muted);font-size:12px'>The collection as a sky: " + recs.length +
+    " stars stand here, " + earned + " of them lit. Touch a star for its card.</p>";
+  h += "<canvas id='constelSkyCanvas' class='constel-canvas' width='860' height='516'></canvas>";
+  h += "<div id='constelCard'></div>";
+  return h;
+}
+function constelAchCardHTML(rec, layer) {
+  if (rec.kind === "badge") {
+    const holders = constelBadgeHolders(rec.id);
+    return "<div class='ach-tile" + (rec.earned ? "" : " locked") + "'><b>" + rec.name + "</b>" +
+      "<div style='color:var(--muted);font-size:12px'>" +
+      (rec.earned ? "Earned by " + holders.join(", ") + "." : rec.desc) + "</div></div>";
+  }
+  if (rec.blacked) return "<div class='ach-tile blacked'></div>";
+  return "<div class='ach-tile" + (rec.earned ? "" : " locked") + "'><b>" + rec.name + "</b>" +
+    "<div style='color:var(--muted);font-size:12px'>" + (rec.earned ? "Earned." : rec.desc) + "</div></div>";
+}
+function constelShowAchCard(rec, layer) {
+  const box = document.getElementById("constelCard");
+  if (box) box.innerHTML = constelAchCardHTML(rec, layer);
+}
+function constelMountExplorer(layer, filter) {
+  try {
+    const cv = document.getElementById("constelSkyCanvas");
+    if (!cv) return;
+    constelMountSky(cv, constelAchRecords(layer, filter), { onPick: (rec) => constelShowAchCard(rec, layer) });
+  } catch (e) { /* a sky that cannot mount leaves the panel as it was */ }
+}
+/* ----- The Journey sky and the Story arc ----- */
+function constelMountJourney() {
+  try {
+    const sky = document.getElementById("journeySkyCanvas");
+    if (sky) constelMountSky(sky, constelJourneyRecords(), { onPick: (rec) => constelJourneyPick(rec) });
+    const arc = document.getElementById("journeyArcCanvas");
+    if (arc) {
+      arc._cs = { kind: "arc", nodes: constelArcNodes(), bornAt: constelNow() };
+      constelLive.add(arc);
+      try { constelDrawArc(arc, constelNow()); } catch (e) { /* retried on the ticker */ }
+    }
+    constelKick();
+  } catch (e) { /* the panel stands as it was */ }
+}
+function constelJourneyPick(rec) {
+  const list = document.getElementById("journeyList");
+  if (!list || !list.querySelectorAll) return;
+  const idx = MILESTONES.findIndex(m => m[1] === rec.id);
+  const rows = list.querySelectorAll(".ms");
+  const row = rows && rows[idx];
+  if (!row) return;
+  if (row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+  if (row.classList) row.classList.add("constel-flash");
+  if (typeof setTimeout === "function") setTimeout(() => { try { row.classList.remove("constel-flash"); } catch (e) {} }, 1800);
+}
+function constelMountTreeSky() {
+  try {
+    const cv = document.getElementById("treeSkyCanvas");
+    if (cv) constelMountSky(cv, constelJourneyRecords(), null);
+  } catch (e) { /* the screen stands as it was */ }
+}
+function constelArcNodes() {
+  const started = !!(story && (story.started || (story.checkpoints || 0) > 0 || story.complete));
+  const cur = started ? (story.phase || 1) : 0;
+  const out = [];
+  for (let p = 1; p <= 9; p++) {
+    let state = "locked";
+    if (story && story.complete) state = "done";
+    else if (cur && p < cur) state = "done";
+    else if (cur && p === cur) state = "current";
+    out.push({ phase: p, name: PHASE_NAMES[p] || ("Phase " + p), state });
+  }
+  return out;
+}
+function constelArcPos(i) {
+  const a = Math.PI * (1 - i / 8);
+  return { x: 500 + 420 * Math.cos(a), y: 258 - 178 * Math.sin(a) };
+}
+function constelDrawArc(cv, now) {
+  const st = cv._cs; if (!st || !st.nodes) return;
+  const ctx = cv.getContext && cv.getContext("2d"); if (!ctx) return;
+  const fit = constelFit(cv, CONSTEL_ARC_FIELD);
+  const rm = constelReduced();
+  ctx.clearRect(0, 0, fit.W, fit.H);
+  ctx.fillStyle = "#070b16"; ctx.fillRect(0, 0, fit.W, fit.H);
+  constelDrawMotes(ctx, fit, CONSTEL_ARC_FIELD, now, Math.floor(constelAmbientCount() / 2), rm);
+  ctx.strokeStyle = "rgba(150,165,200,0.35)";
+  ctx.lineWidth = Math.max(1, 1.2 * fit.sx);
+  ctx.beginPath();
+  ctx.ellipse(500 * fit.sx, 258 * fit.sy, 420 * fit.sx, 178 * fit.sy, 0, Math.PI, 2 * Math.PI);
+  ctx.stroke();
+  ctx.textAlign = "center";
+  for (let i = 0; i < st.nodes.length; i++) {
+    const nd = st.nodes[i];
+    const p = constelArcPos(i);
+    const x = p.x * fit.sx, y = p.y * fit.sy;
+    const r = Math.max(6, 13 * fit.sx);
+    if (nd.state === "current") {
+      const pulse = rm ? 0.5 : (0.5 + 0.5 * Math.sin(now / 700));
+      ctx.strokeStyle = "rgba(255,220,150," + (0.35 + 0.4 * pulse).toFixed(3) + ")";
+      ctx.lineWidth = Math.max(1, 2 * fit.sx);
+      ctx.beginPath(); ctx.arc(x, y, r + (4 + 5 * pulse) * fit.sx, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    if (nd.state === "locked") {
+      ctx.fillStyle = "rgba(30,38,58,0.9)"; ctx.fill();
+      ctx.strokeStyle = "rgba(140,155,190,0.5)"; ctx.lineWidth = Math.max(1, 1.2 * fit.sx); ctx.stroke();
+      ctx.fillStyle = "rgba(150,165,200,0.8)";
+    } else {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r * 1.9);
+      g.addColorStop(0, "rgba(255,236,180,0.9)");
+      g.addColorStop(0.4, "rgba(240,200,110,0.45)");
+      g.addColorStop(1, "rgba(240,200,110,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, r * 1.9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffeec2";
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#1a1408";
+    }
+    ctx.font = "bold " + Math.round(13 * fit.sx) + "px sans-serif";
+    ctx.fillText(String(nd.phase), x, y + 4 * fit.sy);
+    if (nd.state === "current") {
+      ctx.font = Math.round(13 * fit.sx) + "px sans-serif";
+      ctx.fillStyle = "#f0d896";
+      ctx.fillText(nd.name, x, y + r + 16 * fit.sy);
+    }
+  }
+}
+/* ----- The Chronicle replay ----- */
+const constelReplay = { t: 0, playing: false, _anchorAt: 0, _anchorT: 0 };
+function constelReplayEntries() {
+  const all = consolTimelineEntries();
+  return all.filter(e => consolTimelineKind === "all" || e.kind === consolTimelineKind);
+}
+function constelReplayPos(i, n) {
+  const ang = i * 2.399963;
+  const r = n <= 1 ? 0 : 24 + (i / (n - 1)) * 128;
+  return { x: 500 + r * 2.1 * Math.cos(ang), y: 192 + r * Math.sin(ang) };
+}
+function constelReplayHead(t, n) {
+  if (n <= 0) return -1;
+  return Math.min(n - 1, Math.floor(t * n));
+}
+function constelReplayCaptionText() {
+  const rows = constelReplayEntries();
+  if (!rows.length) return "No canon events stand in this universe yet.";
+  const head = constelReplayHead(constelReplay.t, rows.length);
+  if (head < 0) return "At the beginning: nothing has happened yet.";
+  const e = rows[head];
+  return "Event " + (head + 1) + " of " + rows.length + " - revolution " + e.rev + " - " +
+    (TIMELINE_KIND_NAMES[e.kind] || "Record") + " - " + e.text;
+}
+function constelReplaySection() {
+  const rows = constelReplayEntries();
+  let h = "<h4 style='margin:10px 0 4px'>Chronicle Replay <span style='color:var(--muted);font-size:12px'>" +
+    rows.length + " canon events</span></h4>";
+  h += "<p style='color:var(--muted);font-size:12px'>Walk the canon in instance time: each event lights as the scrub passes its moment, in the order it happened. The written list below keeps every event for the finding.</p>";
+  h += "<canvas id='constelReplayCanvas' class='constel-canvas' width='860' height='330'></canvas>";
+  h += "<div style='display:flex;gap:8px;align-items:center;margin:4px 0'>" +
+    "<button type='button' id='constelReplayPlay'>" + (constelReplay.playing ? "Pause" : "Play") + "</button>" +
+    "<input type='range' id='constelReplaySlider' min='0' max='1000' value='" + Math.round(constelReplay.t * 1000) + "' style='flex:1'>" +
+    "</div>";
+  h += "<div id='constelReplayCaption' style='color:var(--muted);font-size:12px;min-height:16px'>" +
+    escHTML(constelReplayCaptionText()) + "</div>";
+  return h;
+}
+function constelDrawReplay(cv, now) {
+  const st = cv._cs; if (!st || !st.entries) return;
+  const ctx = cv.getContext && cv.getContext("2d"); if (!ctx) return;
+  const fit = constelFit(cv, CONSTEL_REPLAY_FIELD);
+  const rm = constelReduced();
+  const rows = st.entries;
+  const head = constelReplayHead(constelReplay.t, rows.length);
+  ctx.clearRect(0, 0, fit.W, fit.H);
+  ctx.fillStyle = "#070b16"; ctx.fillRect(0, 0, fit.W, fit.H);
+  constelDrawMotes(ctx, fit, CONSTEL_REPLAY_FIELD, now, Math.floor(constelAmbientCount() / 2), rm);
+  for (let i = 0; i < rows.length; i++) {
+    const p = constelReplayPos(i, rows.length);
+    const x = p.x * fit.sx, y = p.y * fit.sy;
+    if (i > head) {
+      ctx.fillStyle = "rgba(140,155,190,0.5)";
+      ctx.beginPath(); ctx.arc(x, y, Math.max(1.2, 2 * fit.sx), 0, Math.PI * 2); ctx.fill();
+      continue;
+    }
+    const isHead = i === head;
+    const pulse = (!rm && isHead) ? (0.5 + 0.5 * Math.sin(now / 450)) : 0;
+    const R = Math.max(5, (isHead ? 13 : 9) * fit.sx) * (1 + 0.35 * pulse);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, R);
+    g.addColorStop(0, "rgba(255,236,180,0.95)");
+    g.addColorStop(0.35, "rgba(240,200,110,0.5)");
+    g.addColorStop(1, "rgba(240,200,110,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+    if (isHead) {
+      ctx.strokeStyle = "rgba(255,230,170," + (0.4 + 0.4 * pulse).toFixed(3) + ")";
+      ctx.lineWidth = Math.max(1, 1.6 * fit.sx);
+      ctx.beginPath(); ctx.arc(x, y, R + (3 + 4 * pulse) * fit.sx, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.fillStyle = "#ffeec2";
+    ctx.beginPath(); ctx.arc(x, y, Math.max(1.6, (isHead ? 3.4 : 2.8) * fit.sx), 0, Math.PI * 2); ctx.fill();
+  }
+  if (head !== st.lastHead) {
+    st.lastHead = head;
+    const cap = document.getElementById("constelReplayCaption");
+    if (cap) cap.textContent = constelReplayCaptionText();
+  }
+}
+function constelSyncReplayControls() {
+  const s = document.getElementById("constelReplaySlider");
+  if (s) s.value = String(Math.round(constelReplay.t * 1000));
+  const b = document.getElementById("constelReplayPlay");
+  if (b) b.textContent = constelReplay.playing ? "Pause" : "Play";
+}
+function constelMountReplay() {
+  try {
+    const cv = document.getElementById("constelReplayCanvas");
+    if (!cv) return;
+    cv._cs = { kind: "replay", entries: constelReplayEntries(), lastHead: -2 };
+    constelLive.add(cv);
+    const slider = document.getElementById("constelReplaySlider");
+    if (slider && slider.dataset && !slider.dataset.constelWired) {
+      slider.dataset.constelWired = "1";
+      slider.addEventListener("input", () => {
+        constelReplay.t = (parseInt(slider.value, 10) || 0) / 1000;
+        constelReplay.playing = false;
+        constelSyncReplayControls();
+        const c2 = document.getElementById("constelReplayCanvas");
+        if (c2) { c2._cs = cv._cs; try { constelDrawReplay(c2, constelNow()); } catch (e) {} }
+      });
+    }
+    const play = document.getElementById("constelReplayPlay");
+    if (play && play.dataset && !play.dataset.constelWired) {
+      play.dataset.constelWired = "1";
+      play.addEventListener("click", () => {
+        if (!constelReplay.playing && constelReplay.t >= 1) constelReplay.t = 0;
+        constelReplay.playing = !constelReplay.playing;
+        if (constelReplay.playing) { constelReplay._anchorAt = constelNow(); constelReplay._anchorT = constelReplay.t; }
+        constelSyncReplayControls();
+        constelKick();
+      });
+    }
+    try { constelDrawReplay(cv, constelNow()); } catch (e) { /* retried on the ticker */ }
+    constelKick();
+  } catch (e) { /* the Timeline stands as it was */ }
+}
+/* ----- The shared ticker -----
+   The skies ride the game's own loop: the loop calls
+   constelFrameTick on every frame, and the tick draws
+   only what a player can see and advances the replay
+   while it plays. There is no second animation hand:
+   under Reduced Motion every still surface keeps the
+   frame its mount already drew, the replay alone still
+   walking under its play hand. */
+function constelKick() { /* the game's loop is the hand; mounts need no other */ }
+function constelFrameTick(now) {
+  if (!constelLive.size) return;
+  if (typeof now !== "number" || !(now > 0)) now = constelNow();
+  try {
+    if (constelReplay.playing) {
+      /* The play hand walks on the wall clock, not on the
+         frame count, so the replay keeps its fifteen-second
+         pace even where frames come slowly. */
+      constelReplay.t = Math.min(1, constelReplay._anchorT + (now - constelReplay._anchorAt) / 15000);
+      if (constelReplay.t >= 1) constelReplay.playing = false;
+      constelSyncReplayControls();
+    }
+    const rm = constelReduced();
+    for (const cv of Array.from(constelLive)) {
+      let vis = false;
+      try { vis = !!(cv.getClientRects && cv.getClientRects().length); } catch (e) { vis = false; }
+      if (!vis) continue;
+      /* Under Reduced Motion the still surfaces keep the
+         frame their mount drew; only the replay, whose scrub
+         is the player's own hand at work, redraws. */
+      if (rm && !(cv._cs && cv._cs.kind === "replay")) continue;
+      try {
+        if (cv._cs && cv._cs.kind === "arc") constelDrawArc(cv, now);
+        else if (cv._cs && cv._cs.kind === "replay") constelDrawReplay(cv, now);
+        else constelDrawSky(cv, now);
+      } catch (e) { /* one bad frame never kills the sky */ }
+    }
+  } catch (e) { /* the sky never breaks the game's frame */ }
 }
 /* Lifetime stats, on the profile layer: aggregated across
    saves from the profile's own records. Instance time is
@@ -66340,6 +66858,11 @@ if (typeof module !== "undefined" && module.exports) {
     CONSOL_KEY, CONSOL_PROFILE_KEY, consolStore: () => consolStore, consolProfileState: () => consolProfile,
     consolDeriveMilestones, consolSettlePass, noteConsolFinding, noteConsolArbFlow, noteConsolExtinction,
     consolTimelineEntries, consolTimelineSection, consolExplorerSection, consolLifetimeStats, consolLifetimeSection,
+    constelHash2, constelClusterCenter, constelStarPos, constelAchRecords, constelJourneyRecords,
+    constelBadgeEarnedSet, constelBadgeHolders, constelAchCardHTML, constelExplorerHTML, constelArcNodes,
+    constelArcPos, constelReplayEntries, constelReplayPos, constelReplayHead, constelReplayCaptionText,
+    constelReplaySection, constelAmbientCount, constelReduced,
+    constelReplayState: () => constelReplay, setConstelReplayT: (t) => { constelReplay.t = t; },
     TIMELINE_KINDS, setConsolTimelineKind: (k) => { consolTimelineKind = k || "all"; },
     consolFindingsRows, consolFindingsFiltered, consolFindingsFilterOptions,
     consolPhenomenaRows, consolPhenomenaFiltered, consolPhenomenaFilterOptions, renderConsolDisc,

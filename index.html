@@ -255,6 +255,8 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
 .guide-card:hover{border-color:var(--cyan)}
 .guide-sil{opacity:.45}
 .ach-tile{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0;background:rgba(255,255,255,.03)}
+.constel-canvas{display:block;width:100%;background:#070b16;border:1px solid var(--line);border-radius:10px;margin:8px 0}
+.ms.constel-flash,.ach-tile.constel-flash{outline:2px solid var(--gold);outline-offset:-2px}
 .ach-tile.locked{opacity:.55}
 .ach-tile.blacked{background:#000;border-color:#000;min-height:44px}
 .cell-card{border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin:6px 0}
@@ -1202,6 +1204,10 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <button class="x" data-close="journeyPanel">Close</button>
       <h2>Journey</h2><div id="pointsLine" style="color:var(--gold)"></div>
       <button id="journeyTreeBtn" type="button" style="margin:6px 0 4px">Progression tree</button>
+      <div style="color:var(--muted);font-size:12px;margin-top:8px">The journey as a sky: every milestone a star, lit as it is earned.</div>
+      <canvas id="journeySkyCanvas" class="constel-canvas" width="860" height="516"></canvas>
+      <div style="color:var(--muted);font-size:12px;margin-top:4px">The Story arc: its phases along their road, the current one marked.</div>
+      <canvas id="journeyArcCanvas" class="constel-canvas" width="860" height="292"></canvas>
       <div id="journeyList"></div>
     </div>
     <div id="studioOverlay">
@@ -1238,6 +1244,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <div class="bank-controls">
         <div class="grp grow"><label for="explorerLayerSel">Layer</label><select id="explorerLayerSel"><option value="instance">This save</option><option value="profile">Profile: Story record</option></select></div>
         <div class="grp grow"><label for="explorerFilterSel">Show</label><select id="explorerFilterSel"><option value="all">All</option><option value="unlocked">Unlocked</option><option value="locked">Locked</option></select></div>
+        <div class="grp grow"><label for="explorerViewSel">View</label><select id="explorerViewSel"><option value="list">List</option><option value="constellation">Constellation</option></select></div>
       </div>
       <div id="explorerList"></div>
     </div>
@@ -2109,6 +2116,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <p>The Consolidation ties the game's record-keeping together. Nothing in it keeps a second log: every surface is read out of the records the game already keeps.</p>
       <ul class="info-list">
         <li><b>The Canon Timeline</b> stands on the instance layer of the Achievement Explorer: every canon event of the current universe (foundings, first findings, keystones, wars, treaties, phenomena, schisms, endings offered and taken, extinctions) in instance time, derived from the same lines the Chronicle aggregates, filterable by kind from its dropdown. The Timeline and the Chronicle agree because they are the same records, read two ways.</li>
+        <li><b>The Constellation</b> is the same records read as a sky, and it keeps no record of its own. The Achievement Explorer's View dropdown offers it beside the List: every milestone and every banner honor stands as a star, gathered by its own family, dim while it is locked and flared bright the moment it is earned, and touching a star opens the very card the List would have shown it. The Journey wears the same sky as a summary over its lists, and the Story arc stands there as lit beads along an orbital road, the phase you stand in marked and breathing. The Timeline gains a replay: a scrub that walks the canon in instance time and lights each event as its moment passes, with a play hand that walks it for you, while the written list stays one step deeper for the event you came to find. Under Reduced Motion the whole sky stands still, positions and earn-states kept, no flare and no breathing. On a smaller device the sky is sparser, fewer drifting motes between the stars, and the stars themselves never thin.</li>
         <li><b>The Findings Register</b> (in Discoveries, beside Planets and the Chronicle) lists every finding the instance has catalogued, with its world, its terms, and the banner that holds it. <b>The Phenomena Register</b> lists every phenomenon type the game can produce: witnessed types in full, unwitnessed as silhouettes with a rarity and a cryptic fragment.</li>
         <li><b>The Naturalist's Journal</b> (Records and Journal, in the menu) takes auto entries from witnessed phenomena, findings, events, and extinctions. Pin the entries that matter; pinned entries are never dropped. Your own note can ride with any entry, and you can add entries of your own.</li>
         <li><b>Photo Mode</b> hides the interface, frames the current view, captions it with the view, the world, and the instance time, and saves it to your device. Every photo and every exported asset stands in the Caption History with its caption and stamp. Story saves carry a thumbnail of the world they were written in.</li>
@@ -2238,6 +2246,8 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
     <section class="menu-screen" id="screenTree" hidden>
       <h2>Progression</h2>
       <p style="color:var(--muted)">This tree tracks Story progression only. Freeplay stays fully open and never gates on the tree.</p>
+      <div style="color:var(--muted);font-size:12px">The journey as a sky: every milestone a star, lit as it is earned.</div>
+      <canvas id="treeSkyCanvas" class="constel-canvas" width="860" height="516"></canvas>
       <div id="treeList"></div>
       <button class="linkish" id="treeBack" type="button">Back</button>
     </section>
@@ -2254,7 +2264,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.86.0-wire1",
+    version: "1.87.0-const1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -2268,6 +2278,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.86.0-wire1"></script>
+<script src="game.js?v=1.87.0-const1"></script>
 </body>
 </html>
