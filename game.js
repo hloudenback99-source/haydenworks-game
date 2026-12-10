@@ -1171,6 +1171,14 @@ function stepHeat(dt) {
     // itself, covered or not, which is what ends it.
     if (!exposed && !b.plasma) rate *= 0.35;
     b.localTemp += (ambientTempAt(b.x) - b.localTemp) * Math.min(0.5, rate);
+    // Standing in the sheet (v91): a body resting in the
+    // surface's water trades heat with the sheet itself,
+    // the same coupled temperature the flow carries, so a
+    // cold pool chills what wades in it and a warm one
+    // thaws what stands in it, at the sheet's own pace.
+    if (typeof surfaceWaterAt === "function" && typeof surfTempAt === "function" &&
+        surfaceWaterAt(b.x) > 0.05)
+      b.localTemp += (surfTempAt(b.x) - b.localTemp) * Math.min(0.5, 0.05 * step);
     // Sol on exposed surfaces.
     if (exposed) b.localTemp += solFactor("dry", getSol()) * HEAT_RULES.solGain * step * (getSol() / 50);
     // Plasma lives only while it is hot.
@@ -1574,23 +1582,111 @@ const ui = {};
    loops, world x wraps modulo the world width), vertically it
    zooms around the stage center like the other views. */
 const CAM_MIN = 0.5, CAM_MAX = 3;
+/* The default time scale (Hayden's feel ruling,
+   2026-12-10 00:20 CT: "the default time scale is too
+   fast"): the default is HALVED, 1 to 0.5. The ladder
+   itself is absolute and untouched (the slider runs
+   0.05 to 2 in 0.05 steps); only the stop a fresh game
+   starts on moved, from the ladder's 1 to its 0.5. The
+   slider's own default in the page carries the same
+   value; this constant is the fallback the steppers
+   read when the slider's value cannot be parsed. A
+   speed a player chose stands: nothing here resets a
+   standing choice, and per-step determinism is pacing-
+   invariant, so no hash leg moves. */
+const DEFAULT_TIME_SCALE = 0.5;
 /* Per-view camera ranges (v90, Hayden's fix build): the
    ladder's two working views no longer share the global
-   range. Regional is TIGHTENED (0.62 to 2.4): its wheel
-   steps are finer and its swing from closest to widest is
-   a working span, not a leap. Planetary is WIDENED (0.3
-   to 5): the close bands of the Planetary View carry
-   large zoom ranges on purpose, the deliberate opposite
-   of the Regional tightening, so a world and its bands
-   can be read from far out or close in. Every other view
-   keeps the shipped global range. One door reads the
-   range, so the clamp, the ladder fractions, and every
-   crossing test agree about a view's floor and ceiling. */
+   range. Regional's wheel steps are finer than the
+   global ones; its FLOOR is the coverage law and its
+   CEILING the deep-zoom law, both below (v91; the 1.88
+   floor of 0.62 and ceiling of 2.4 stand superseded by
+   the two content-defined ends). Planetary is WIDENED (0.3 to 5): the
+   close bands of the Planetary View carry large zoom
+   ranges on purpose, the deliberate opposite of the
+   Regional floor, so a world and its bands can be read
+   from far out or close in. Every other view keeps the
+   shipped global range. One door reads the range, so
+   the clamp, the ladder fractions, and every crossing
+   test agree about a view's floor and ceiling. */
 const CAM_RANGES = {
-  macro: { min: 0.62, max: 2.4 },
-  planetary: { min: 0.3, max: 5 }
+  planetary: { min: 0.3, max: 5 },
+  /* Solar and Galaxy (v91 defect fix): the two charts are
+     laid out in screen coordinates built for the identity
+     camera (solarLayout / galaxyLayout place every marker
+     from the stage's own width and height), so their ranges
+     keep every framing near scale 1: a ladder crossing
+     arrives at the far band's near edge, which this range
+     reads as 1.02, and no framing in either chart can
+     throw the layout off the glass the way the borrowed
+     Atomic camera did at 2.843. Until this build the two
+     views had no cameras of their own and borrowed the
+     Atomic one entire, pan, focus, and scale alike. */
+  solar:     { min: 0.35, max: 1.05 },
+  galaxy:    { min: 0.35, max: 1.05 }
 };
+/* The Regional ceiling (v91, Hayden's deep-zoom law,
+   superseding the 1.88 tightening at the top end only):
+   Macro zoom-in runs until a single particle fills the
+   screen. The field's particle unit is the sand grain,
+   radius 5, the smallest standard body in MATERIALS;
+   the ceiling is the scale at which that grain's
+   diameter stands as tall as the stage. It is a
+   function of the stage height, read through the one
+   range door below, so the clamp, the ladder fractions,
+   and the crossing test all agree about it. The floor
+   (0.62) is the 1.88 tightening, untouched, and the
+   Planetary range above stays its own law. */
+const MACRO_PARTICLE_R = 5;
+function macroFillScale() {
+  const h = (typeof H !== "undefined" && H > 0) ? H : 800;
+  return Math.max(2.4, h / (2 * MACRO_PARTICLE_R));
+}
+/* The fill point for one picked organism (v91): the
+   scale at which THAT thing's own radius fills the
+   stage height. A creature reads its own draw radius;
+   a plant reads a nominal crown radius. The smart-zoom
+   crossing fires there: the thing under the pointer
+   filling the screen is the door into its Cellular
+   view, and leaving Cellular returns to Macro at the
+   same close framing, the per-view camera keeping the
+   scale it crossed at. */
+const PLANT_FILL_R = 14;
+function macroFillScaleFor(pick) {
+  const h = (typeof H !== "undefined" && H > 0) ? H : 800;
+  let r = MACRO_PARTICLE_R;
+  if (pick && pick.kind === "creature") {
+    const c = creatures.find(x => x && x.id === pick.entityId);
+    if (c && c.r) r = c.r;
+  } else if (pick && pick.kind === "plant") r = PLANT_FILL_R;
+  // Clamped to the range ceiling: a thing smaller than
+  // the grain crosses at the ceiling, already overfull.
+  return Math.min(macroFillScale(), Math.max(2.4, h / (2 * r)));
+}
+/* The Regional floor (v91, Hayden's coverage law,
+   superseding the 1.88 floor of 0.62): Macro zoom-out
+   is bounded by coverage, not by a number. The floor is
+   the scale at which a centered frame holds 103% of the
+   total region: the frame's world width (stage width
+   over scale) must reach 1.03 times the region's width,
+   and its world height must reach 1.03 times the
+   region's height, the region's height being the stage
+   height itself (the plane's vertical span is the
+   stage's). The binding term is whichever is smaller;
+   on any ordinary stage the width binds. At the floor
+   the frame shows the whole editable field plus a 3%
+   margin, the sliver where the edge apron stands; one
+   more gesture out crosses to the closest Planetary
+   band through the ladder's shipped walk, and crossing
+   back lands on this same floor, the ladder position
+   entering Macro's segment at its top. */
+function macroCoverageScale() {
+  const w = (typeof W !== "undefined" && W > 0) ? W : 1280;
+  const ww = (typeof macroWorldW === "function") ? macroWorldW() : 1600;
+  return Math.max(0.05, Math.min(1 / 1.03, w / (1.03 * ww)));
+}
 function camRangeFor(v) {
+  if (v === "macro") return { min: macroCoverageScale(), max: macroFillScale() };
   const r = CAM_RANGES[v];
   return r ? { min: r.min, max: r.max } : { min: CAM_MIN, max: CAM_MAX };
 }
@@ -1603,6 +1699,8 @@ const cameras = {
   cellular:  { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
   macro:     { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
   planetary: { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
+  solar:     { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
+  galaxy:    { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 },
   unfolded:  { scale: 1, fx: null, fy: null, px: 0, py: 0, pvx: 0, pvy: 0 }
 };
 function camOf(v) { return cameras[v] || cameras.particle; }
@@ -1770,7 +1868,15 @@ function setCamScale(v, scale, anchorScreen) {
   const next = Math.max(range.min, Math.min(range.max, scale));
   const anchor = anchorScreen || { x: W / 2, y: H / 2 };
   const before = screenToWorld(anchor, v);
+  const scaleBefore = c.scale;
   c.scale = next;
+  /* Every zoom passes through this door, so the voxel
+     lens's distance mirrors here (v91): until now only
+     wheel and pinch gestures on the voxel stage mirrored
+     it, and a slider, detent, or crossing zoom left the
+     diorama standing at its old distance while the flat
+     scale said otherwise. */
+  if (v === "macro" && typeof voxelMirrorDist === "function" && typeof voxelScene !== "undefined" && voxelScene) voxelMirrorDist(scaleBefore);
   if (v === "macro") {
     macroScrollX = before.x - anchor.x / next;
     clampMacroScroll();
@@ -9197,7 +9303,7 @@ function destroyShip(ship, why) {
   return true;
 }
 function stepShips(dt) {
-  const ts = parseFloat(ui.timescale.value) || 1;
+  const ts = parseFloat(ui.timescale.value) || DEFAULT_TIME_SCALE;
   const step = dt * ts;
   for (const ship of [...ships]) {
     if (!ships.includes(ship)) continue;
@@ -9683,6 +9789,35 @@ function maybeLaunchConquest(civ) {
   }
   return makeShip(civ, "warship", civ.homePlanetId, target, "conquest");
 }
+/* The Conflict Zone's garrison (v91, Hayden 2026-12-10
+   00:26 CT): the defense works stationed in a world's
+   Conflict Zone, counted through one door. The conquest
+   reckoning has weighed these three kinds since v52/v83;
+   the zone names what they always were, the first field
+   of contact a war meets at this world, and the same
+   standing is what incoming phenomena meet first. The
+   multiplier is the exact product the reckoning applies,
+   term by term, so naming the zone moves no number. */
+function conflictZoneDefense(worldId) {
+  const holder = typeof civForPlanet === "function" ? civForPlanet(worldId) : null;
+  if (!holder || typeof orbitalCountAt !== "function")
+    return { holder: null, platforms: 0, bastions: 0, bulwarks: 0, mult: 1 };
+  const platforms = orbitalCountAt(holder, worldId, "defense");
+  const bastions = orbitalCountAt(holder, worldId, "bastion");
+  const bulwarks = orbitalCountAt(holder, worldId, "bulwark");
+  const mult = (1 + ORBITAL_RULES.defensePerPlatform * platforms) *
+               (1 + FLEET_RULES.bastionDefense * bastions) *
+               (1 + FLEET_RULES.bulwarkDefense * bulwarks);
+  return { holder, platforms, bastions, bulwarks, mult };
+}
+/* What an incoming phenomenon feels after the zone has
+   met it: its scale divided by the garrison's standing.
+   A pure read of records: no dice are rolled here, so an
+   interception never shifts the draws downstream of it. */
+function conflictZoneInterceptScale(planetId, scale) {
+  const cz = conflictZoneDefense(planetId);
+  return cz.mult > 1 ? scale / cz.mult : scale;
+}
 /* The conquest comparison, pure (v21): the same arithmetic
    resolveConquest has always used, lifted out so the Battle
    Spectacle can read the outcome it must stage before it
@@ -9744,17 +9879,17 @@ function conquestStrengths(civ, targetId, roll) {
   if (recapture) def *= BREAKAWAY_RULES.recaptureDefMult;
   // Defense platforms in orbit (v52) weigh for the defender
   // of their own world, each by the ORBITAL_RULES term.
+  // The bastion and the bulwark (v83) weigh in the same
+  // row, at their own terms. The three counts come through
+  // the Conflict Zone door (v91): the garrison stationed in
+  // the zone IS this row of the reckoning, the first field
+  // of contact, and the terms apply in their shipped order
+  // so the arithmetic is byte-identical to what it was.
   if (defender && typeof orbitalCountAt === "function") {
-    const platforms = orbitalCountAt(defender, targetId, "defense");
-    if (platforms) def *= 1 + ORBITAL_RULES.defensePerPlatform * platforms;
-    // The bastion and the bulwark (v83): the military
-    // installation and the defensive work weigh in the
-    // same row, at their own terms. Neither stood before
-    // this build, so every old defense reads unchanged.
-    const bastions = orbitalCountAt(defender, targetId, "bastion");
-    if (bastions) def *= 1 + FLEET_RULES.bastionDefense * bastions;
-    const bulwarks = orbitalCountAt(defender, targetId, "bulwark");
-    if (bulwarks) def *= 1 + FLEET_RULES.bulwarkDefense * bulwarks;
+    const cz = conflictZoneDefense(targetId);
+    if (cz.platforms) def *= 1 + ORBITAL_RULES.defensePerPlatform * cz.platforms;
+    if (cz.bastions) def *= 1 + FLEET_RULES.bastionDefense * cz.bastions;
+    if (cz.bulwarks) def *= 1 + FLEET_RULES.bulwarkDefense * cz.bulwarks;
   }
   return { atk, def, defender, recapture };
 }
@@ -9978,7 +10113,11 @@ function applyAnomalyPassThrough(anomaly, planetId, scaleOverride) {
   const owner = civForPlanet(planetId);
   // A Magnetosphere Shield (v28) drinks part of the sky's anger
   // before any defense does: the painted charge scales the blow.
-  const scale = (typeof scaleOverride === "number" ? scaleOverride : defenseEffectScale(owner)) * planetShieldFactor(planetId);
+  // The zone meets the sky first (v91): the garrison's
+  // standing divides what gets through, before the shield
+  // drinks its part.
+  const scale = conflictZoneInterceptScale(planetId,
+    (typeof scaleOverride === "number" ? scaleOverride : defenseEffectScale(owner)) * planetShieldFactor(planetId));
   const planet = findWorld(planetId);
   if (!planet) return scale;
   // The sky's anger registers in the stack (v33).
@@ -10017,7 +10156,7 @@ function applyCometImpact(planetId, comet) {
   // A bombardment registers in the stack (v33).
   stackNoteEvent(planetId, "bombardment");
   const owner = civForPlanet(planetId);
-  let scale = defenseEffectScale(owner) * planetShieldFactor(planetId);   // the shield (v28) drinks part of the fire too
+  let scale = conflictZoneInterceptScale(planetId, defenseEffectScale(owner) * planetShieldFactor(planetId));   // the zone's garrison meets the fire first (v91); the shield (v28) drinks part of what gets through
   if (owner && owner.traits.includes("Delvers")) scale *= 0.5;   // a burrowing people rides out the fire underground
   const planet = findWorld(planetId);
   if (!planet) return scale;
@@ -10090,7 +10229,7 @@ function scrubAnomalyAt(p, amount) {
   return null;
 }
 function stepPhenomena(dt) {
-  const ts = parseFloat(ui.timescale.value) || 1;
+  const ts = parseFloat(ui.timescale.value) || DEFAULT_TIME_SCALE;
   const step = dt * ts;
   if (phenomenaActive()) {
     anomalyT -= step; cometT -= step;
@@ -10384,7 +10523,7 @@ function civMissionTick(civ) {
 }
 function stepDrake(dt) {
   drakeNow += dt;
-  const ts = parseFloat(ui.timescale.value) || 1;
+  const ts = parseFloat(ui.timescale.value) || DEFAULT_TIME_SCALE;
   const step = dt * ts;
   for (const civ of civs) {
     if (civ.extinct) continue;
@@ -11089,7 +11228,7 @@ function laserFireAt(civ, planetId, point) {
    sheds a smaller fraction of its (larger) heat per window:
    the aggressive ratio cuts both ways. */
 function stepLaser(dt) {
-  const ts = parseFloat(ui.timescale.value) || 1;
+  const ts = parseFloat(ui.timescale.value) || DEFAULT_TIME_SCALE;
   for (const civ of civs) {
     if (!civ.lasers) continue;
     for (const pid of Object.keys(civ.lasers)) {
@@ -11266,7 +11405,7 @@ function acceleratorFire(aId, bId, energyVal, roll) {
   return { ok: true, outcome, revealed, cost, band: { lo: pair.lo, hi: pair.hi } };
 }
 function stepAccelerator(dt) {
-  const ts = parseFloat(ui.timescale.value) || 1;
+  const ts = parseFloat(ui.timescale.value) || DEFAULT_TIME_SCALE;
   accelSpin += dt * 0.02 * ts;
   if (accelSession) {
     if (accelSession.cooldown > 0) {
@@ -11924,6 +12063,40 @@ function dayPhaseAt(dayT) {
   const frac = (((dayT || 0) % WEATHER_DAY_LEN) + WEATHER_DAY_LEN) % WEATHER_DAY_LEN / WEATHER_DAY_LEN;
   for (const p of DAY_PHASES) if (frac < p.until) return p;
   return DAY_PHASES[DAY_PHASES.length - 1];
+}
+/* The sun, stated once (v91, Hayden 2026-12-10 00:29 CT):
+   every reader of the day reads through this door. The
+   geometry is the shipped one (the sun crosses during the
+   lit span of the cycle, dawn through dusk; the moon
+   rides the dark span opposite), now named in one place:
+   the voxel sky and its light rig, the flat sky's bodies,
+   the Planet Stage's terminator, and the surface sheet's
+   warmth all read the same azimuth, the same elevation,
+   the same insolation. The star's kind tints the light:
+   the kind of the home system's star, derived from its
+   record like every kind. Insolation is the day's heat
+   and light in one number, zero at the cycle's start, so
+   a world whose clock has never turned feels no swing.
+   The full day is WEATHER_DAY_LEN of simulation time:
+   about three minutes at time scale 1, about six at the
+   halved default. */
+const DIURNAL_RULES = { amp: 4 };   // degrees of midday warmth over the pre-dawn baseline
+let solarCacheT = null, solarCache = null;
+function solarState() {
+  const dayT = (typeof weather !== "undefined" && weather && typeof weather.dayT === "number") ? weather.dayT : 0;
+  if (solarCache && solarCacheT === dayT) return solarCache;
+  const frac = (((dayT % WEATHER_DAY_LEN) + WEATHER_DAY_LEN) % WEATHER_DAY_LEN) / WEATHER_DAY_LEN;
+  const sunSpan = Math.min(1, frac / 0.75);
+  const elevation = frac < 0.78 ? Math.sin(Math.PI * sunSpan) : -0.35;
+  const kind = (typeof homeSystemRecord === "function" && typeof starKindOf === "function") ? starKindOf(homeSystemRecord()) : null;
+  solarCache = {
+    frac, phase: dayPhaseAt(dayT), sunSpan, elevation,
+    azimuth: Math.PI * (1 - sunSpan),
+    insolation: Math.max(0, Math.min(1, elevation)),
+    kind, lightHex: kind ? kind.lightHex : "#fff1d6"
+  };
+  solarCacheT = dayT;
+  return solarCache;
 }
 const PATTERN_NAMES = { fair: "Fair", building: "Building", overcast: "Overcast",
                         precipitating: "Precipitating", clearing: "Clearing" };
@@ -13119,11 +13292,28 @@ function drawStar() {
     const cs = glowR * 2.7;
     ctx.drawImage(corona.canvas, st.x - cs / 2, st.y - cs / 2, cs, cs);
   }
+  // The body itself (v91): the home star stands as a 3D
+  // body through the same door every system's star uses,
+  // its kind's sphere at its rotation angle. The gradient
+  // disc and its texture remain the stand-in where the
+  // voxel door cannot answer.
+  let bodyDrew = false;
+  if (typeof systemBodySprite === "function" && typeof homeSystemRecord === "function") {
+    const hsys = homeSystemRecord();
+    let model = bodyModelCache.get("star:" + hsys.id);
+    if (!model) { model = voxelModelForStar(hsys); bodyModelCache.set("star:" + hsys.id, model); }
+    const ang = rotationPhaseAt({ id: "star:" + hsys.id }, (typeof weather !== "undefined" && weather) ? (weather.dayT || 0) : 0);
+    const spr = (typeof voxelSkinActive === "function" && voxelSkinActive() && voxelThreeState === "ready")
+      ? voxelModelCanvas("starbody:" + hsys.id, model, Math.max(64, Math.min(256, Math.round(st.r * 2))), ang) : null;
+    if (spr) { ctx.drawImage(spr, st.x - st.r, st.y - st.r, st.r * 2, st.r * 2); bodyDrew = true; }
+  }
+  if (!bodyDrew) {
   const g = ctx.createRadialGradient(st.x - st.r * 0.3, st.y - st.r * 0.3, st.r * 0.2, st.x, st.y, st.r);
   g.addColorStop(0, "#fff3b0");
   g.addColorStop(1, solValue >= 75 ? "#ff9a3c" : (solValue <= 20 ? "#d8b25e" : "#f4c95d"));
   ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, 6.29); ctx.fillStyle = g; ctx.fill();
-  const starTex = texImage("star-surface");
+  }
+  const starTex = !bodyDrew ? texImage("star-surface") : null;
   if (starTex && texCanvasOK()) {
     ctx.save();
     ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, 6.29); ctx.clip();
@@ -13355,6 +13545,7 @@ const PLANET_PALETTE = ["#7a6a53", "#8a5a44", "#5f7a52", "#7a5a8c", "#4f6f7a", "
 const COSMIC_STEP = 0.04;   // one stamp of a cosmic tool moves a property this much
 const COSMIC_DUST_TINT = "#c2a06b";
 function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+function clampRange(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 function hexRgb(hex) {
   const n = parseInt(String(hex).slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -13745,7 +13936,7 @@ function moonScreenPos(moon, layout) {
 /* One tick of the whole system: planets ride their parametric
    orbits, moons circle, and the seeds fly, meet, and are judged. */
 function stepOrbits(dt) {
-  const ts = parseFloat(ui.timescale.value) || 1;
+  const ts = parseFloat(ui.timescale.value) || DEFAULT_TIME_SCALE;
   const step = dt * ts;
   planets.forEach((p, i) => {
     const o = ensureOrbit(p, i);
@@ -18990,12 +19181,16 @@ function drawPlanetary() {
   }
   const ordered = planets.filter(p => p.id !== selectedPlanetId);
   if (planets.some(p => p.id === selectedPlanetId)) ordered.push(currentPlanet());
-  for (const p of ordered) { if (passAdmits("planets")) drawPlanetDisc(p, layout[p.id], p.id === selectedPlanetId); }
-  // Moons circle their planets, small discs of their own.
+  // Worlds and moons stand as 3D bodies (v91) through the
+  // one body door every system uses; the shipped disc is
+  // the door's own stand-in where the voxel skin cannot
+  // answer.
+  for (const p of ordered) { if (passAdmits("planets")) systemBodyDraw(p, layout[p.id], p.id === selectedPlanetId); }
+  // Moons circle their planets, bodies of their own.
   for (const m of moons) {
     if (!passAdmits("planets")) continue;
     const pos = moonScreenPos(m, layout);
-    if (pos) drawPlanetDisc(m, pos, m.id === selectedPlanetId);
+    if (pos) systemBodyDraw(m, pos, m.id === selectedPlanetId);
   }
   // Orbital structures (v52): small ringed marks over the
   // worlds that hold them, from the same layout the pointer
@@ -19497,6 +19692,9 @@ function drawMacro() {
   // action, scrolling at a fraction of the plane's own
   // travel, drawn in screen space before the camera opens.
   if (!drawPass && typeof feelDrawHorizon === "function") feelDrawHorizon();
+  // The sky's bodies (v91): stars, sun, moon, and the
+  // moisture haze, behind the plane and above the ridges.
+  if (!drawPass && typeof feelDrawSkyBodies === "function") feelDrawSkyBodies();
   // The Regional Plane (v15): the world is no longer squeezed to
   // fit. The camera shows a viewport of the plane at natural
   // scale, positioned by the scroll, and the plane LOOPS: the
@@ -19546,6 +19744,13 @@ function drawMacro() {
   for (let x = 8; x <= ww; x += 8) ctx.lineTo(x, surfY(x) + 10);
   ctx.lineTo(ww, bottomY); ctx.lineTo(0, bottomY); ctx.closePath();
   ctx.fillStyle = bedrockCol; ctx.fill();
+  // Ground grain (v91): the same bedrock path, filled a
+  // second time with the seeded noise pattern while the
+  // path is still current, so the ground reads as matter
+  // and not only as tint. The pattern rides the camera
+  // transform, so it lies ON the ground and travels with it.
+  { const gp = (typeof grainPattern === "function") ? grainPattern() : null;
+    if (gp) { ctx.save(); ctx.globalAlpha = 0.055; ctx.fillStyle = gp; ctx.fill(); ctx.restore(); } }
   for (const [off, style, lw] of [[19, "rgba(0,0,0,0.4)", 3], [26, "rgba(255,255,255,0.07)", 2], [31, "rgba(0,0,0,0.3)", 2]]) {
     ctx.strokeStyle = style; ctx.lineWidth = lw;
     ctx.beginPath(); ctx.moveTo(0, surfY(0) + off);
@@ -20850,6 +21055,53 @@ function spawnSpeciesCreature(x, speciesId) {
   if (!genome.gen) genome.gen = JSON.parse(JSON.stringify(sp.gen));
   return spawnCreature(x, "A", genome);
 }
+/* ============================================================
+   PHYSICAL INJECTION (v91): how a brush stroke seeds a
+   region. A laid body is not teleported into stillness:
+   it arrives the way matter arrives, with a velocity and
+   a temperature of its own, and the population the stroke
+   leaves behind is the one those arrivals settle into.
+
+   Velocity: the shipped stroke inheritance (a quarter of
+   the drag's velocity) PLUS a radial dispersion measured
+   from the stroke's center, so the rim of a stamp sprays
+   outward while its heart lands soft, plus the brush's
+   own small jitter. Temperature: a body is born at the
+   air it lands in (the ambient scale plus the condition
+   field's local heat) shifted by its material's own
+   offset: ice and snow arrive cold, vapor arrives warm.
+   Lava is the standing exception: it is born at its own
+   melt temperature and the injection never overrides it.
+
+   The law lives HERE, at the brush door, and nowhere
+   else: spawnBody itself is untouched, so every other
+   door that makes bodies (weather, combines, worldgen,
+   the test harnesses) keeps its shipped behavior exactly.
+   ============================================================ */
+const INJECT_RULES = Object.freeze({
+  spray: 0.55,          // px/step of radial dispersion at the stamp's rim
+  sprayY: 0.6,          // the vertical share of the spray (gravity owns the rest)
+  jitter: 0.14,         // px/step of per-body scatter, the brushPoint idiom
+  birthOffset: Object.freeze({ ice: -10, snow: -6, vapor: 8, water: -2 })
+});
+
+function injectBrushBody(b, center) {
+  if (!b || view !== "macro") return b;
+  const dx = b.x - center.x, dy = b.y - center.y;
+  const d = Math.hypot(dx, dy);
+  if (d > 0.01) {
+    const R = Math.max(8, parseFloat(ui.brush.value) || 8);
+    const f = Math.min(1, d / R);
+    b.vx += (dx / d) * f * INJECT_RULES.spray;
+    b.vy += (dy / d) * f * INJECT_RULES.spray * INJECT_RULES.sprayY;
+  }
+  b.vx += (Math.random() - 0.5) * INJECT_RULES.jitter;
+  b.vy += (Math.random() - 0.5) * INJECT_RULES.jitter * 0.5;
+  if (b.mat !== "lava")
+    b.localTemp = ambientTempAt(b.x) + fieldTAt(b.x, b.y) + (INJECT_RULES.birthOffset[b.mat] || 0);
+  return b;
+}
+
 function spawnDragAt(p, item, vx, vy, force) {
   if (view === "macro" && macroLockedNow()) return refuseLocked();
   const brushR = parseFloat(ui.brush.value);
@@ -20907,7 +21159,7 @@ function spawnDragAt(p, item, vx, vy, force) {
     for (let i = 0; i < nb; i++) {
       const bp = brushPoint(p);
       const b = spawnBody("sand", bp.x, bp.y, vx * 0.25, vy * 0.25);
-      if (b) { if (item.type === "mud") setMudForm(b); else setWetSandForm(b); }
+      if (b) { if (item.type === "mud") setMudForm(b); else setWetSandForm(b); injectBrushBody(b, p); }
     }
     if (drag) drag.lastSpawn = p;
   } else {
@@ -20921,6 +21173,9 @@ function spawnDragAt(p, item, vx, vy, force) {
       // itself, the same fields a tree's own shed seeds
       // carry, so germination founds the named species.
       if (b && item.seedSpecies) stampSpeciesSeed(b, item.seedSpecies);
+      // Physical injection (v91): the stroke's arrivals
+      // carry velocity and temperature of their own.
+      if (b) injectBrushBody(b, p);
     }
     if (drag) drag.lastSpawn = p;
   }
@@ -20992,8 +21247,18 @@ canvas.addEventListener("pointerdown", e => {
   // then the new ones); a press on empty ground still pans,
   // and a press on empty ground with a selection showing
   // clears it on the way through.
-  if (activeTool(view) === "navigate") {
+  if (activeTool(view) === "navigate" || activeTool(view) === "select") {
+    const selecting = activeTool(view) === "select";
     if (view === "planetary") {
+      // The stage under Select (v91): a press names the
+      // section it lands on; it never descends on a
+      // selection press. The descent is the section card's
+      // own command, or the shipped press under other tools.
+      if (selecting && typeof stageActive === "function" && stageActive() && typeof stageSelectAt === "function") {
+        stageSelectAt(p);
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
       if (viewedSystemId !== "home") {
         // A neighbor system's orrery (v61): its records pick
         // through the same layout the drawing uses.
@@ -21009,6 +21274,7 @@ canvas.addEventListener("pointerdown", e => {
         }
         if (Math.hypot(p.x - W / 2, p.y - H / 2) < 44) { consoleSelect("system", nsys); canvas.setPointerCapture(e.pointerId); return; }
         if (consoleSel) consoleClearSelection();
+        if (selecting) { canvas.setPointerCapture(e.pointerId); return; }
         drag = { last: pos(e), vx: 0, vy: 0, t: performance.now(), mode: "pan", lastSpawn: null };
         canvas.setPointerCapture(e.pointerId);
         syncNavCursor();
@@ -21027,6 +21293,23 @@ canvas.addEventListener("pointerdown", e => {
         const td = travelerDotAt(p);
         if (td) { selectTraveler(td); canvas.setPointerCapture(e.pointerId); return; }
       }
+      // The focus view's own picks (v91): with a world in
+      // focus, the press reads the focus drawing's objects
+      // (structures, ships, moons), then the Conflict
+      // Zone's annulus, then the world, through the pick
+      // mirror of the drawing. It runs BEFORE the system
+      // planet pick, the traveler rule's own precedent: in
+      // focus the stage's objects are the finer targets,
+      // and the system layout is not what is drawn here.
+      if (planetFocusActive() && !stageActive() && typeof planetFocusPickAt === "function") {
+        const fp = planetFocusPickAt(p);
+        if (fp) {
+          if (fp.kind === "ship") selectEntity("ship", fp.ref);
+          else if (fp.kind === "planet" || fp.kind === "moon") { selectPlanet(fp.ref.id); consoleSelect(fp.kind, fp.ref); }
+          else consoleSelect(fp.kind, fp.ref);
+          canvas.setPointerCapture(e.pointerId); return;
+        }
+      }
       const hitW = planetAtPoint(p);
       if (hitW) { selectPlanet(hitW.id); starSelected = false; consoleSelect(hitW.moonOf ? "moon" : "planet", hitW); canvas.setPointerCapture(e.pointerId); return; }
       if (Math.hypot(p.x - W / 2, p.y - H / 2) < 44) { starSelected = true; consoleSelect("star", null); renderPlanetInfo(); canvas.setPointerCapture(e.pointerId); return; }
@@ -21039,6 +21322,15 @@ canvas.addEventListener("pointerdown", e => {
       canvas.setPointerCapture(e.pointerId); return;
     }
     if (consoleSel || selectedEntity) { consoleClearSelection(); if (selectedEntity) selectEntity(null); }
+    if (selecting) {
+      // The Select tool (v91): the press is spent on the
+      // pick. It never pans and never paints, so it is
+      // consumed here; in Regional a press that picked
+      // nothing selects the ground itself.
+      if (view === "macro") groundSelectAt(p);
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
   }
   // The Unfold (v62): a Brush press on a world at depth paints
   // that world, exactly as the same press does in Planetary.
@@ -22921,7 +23213,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.88.0-fix1",
+    version: "1.89.0-ovh1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -23712,6 +24004,12 @@ function refreshViewOptions() {
   // gains Planetary too, and narrows to the epilogue's two doors
   // (Regional and Planetary) so no phase view can be re-entered.
   if (!storyMode || story.planetaryUnlocked) opts.push(["planetary", "Planetary"]);
+  // Solar and Galaxy stand in the dropdown wherever
+  // Planetary does (v91 defect fix): the static HTML lists
+  // them, but this rebuild dropped them, so choosing Galaxy
+  // there silently did nothing. The Story epilogue
+  // narrowing below still governs Story's list, as shipped.
+  if (!storyMode || story.planetaryUnlocked) opts.push(["solar", "Solar"], ["galaxy", "Galaxy"]);
   if (storyMode && story.planetaryUnlocked) opts = [["macro", "Regional"], ["planetary", "Planetary"]];
   ui.viewSel.innerHTML = opts.map(([v, label]) => "<option value='" + v + "'>" + label + "</option>").join("");
   ui.viewSel.value = view;
@@ -28929,6 +29227,7 @@ function evalDysonGoal(dt) {
 const TOOL_DEFS = {
   brush: { name: "Brush", desc: "Lays down the item the Particle Bank has selected, one press or drag at a time. It lays matter only; conditions belong to the Atmos brush kind." },
   navigate: { name: "Navigate", desc: "Drag to pan the view instead of painting. Double-click empty space to bring the camera home." },
+  select: { name: "Select", desc: "Click a thing to select it: the topmost thing under the pointer, picked by the same order the views already pick by, its data standing in the Info widget with the commands it already carries. It paints nothing and drags nothing; bare ground in Regional selects the ground itself, and emptiness anywhere else clears the selection." },
   grab: { name: "Grab", desc: "Takes hold of what is in reach and carries it while you drag; release to set it down, or fling it with the drag's own speed. The heaviest bodies refuse the hand." },
   gust: { name: "Gust", desc: "A directional shove: drag, and everything light in the ring is pushed along your drag. Heavy bodies barely notice it." },
   remove: { name: "Remove", desc: "Erases what the ring touches, refusing a civilization's home world, sentient beings, and the cell you are riding. It also refuses formed strata outright, since settled ground changes only by adding material on top, by impact, by erosion, or by the Dig tool." },
@@ -28967,11 +29266,11 @@ function toolDarkReason(v, t) {
   return null;
 }
 function toolsForView(v) {
-  if (v === "macro") return ["brush", "navigate", "grab", "gust", "remove", "dig", "raiseland", "lowerland", "uproot", "build", "possess"];
-  if (v === "planetary") return ["brush", "navigate", "grab", "remove", "scrub", "possess"];
-  if (v === "unfolded") return ["brush", "navigate", "grab", "remove", "possess"];
-  if (TOOL_SIM_VIEWS.includes(v)) return ["brush", "navigate", "grab", "gust", "remove", "possess"];
-  return ["brush", "navigate"];
+  if (v === "macro") return ["brush", "navigate", "select", "grab", "gust", "remove", "dig", "raiseland", "lowerland", "uproot", "build", "possess"];
+  if (v === "planetary") return ["brush", "navigate", "select", "grab", "remove", "scrub", "possess"];
+  if (v === "unfolded") return ["brush", "navigate", "select", "grab", "remove", "possess"];
+  if (TOOL_SIM_VIEWS.includes(v)) return ["brush", "navigate", "select", "grab", "gust", "remove", "possess"];
+  return ["brush", "navigate", "select"];
 }
 let toolByView = { quantum: "brush", particle: "brush", molecular: "brush", cellular: "brush", macro: "brush", planetary: "brush" };
 function activeTool(v) {
@@ -30495,7 +30794,7 @@ function borderCellPoint(e, r) {
   else if (e.y > H - m) { e.y = H - m; if (e.vy > 0) e.vy = -e.vy * CELL_RULES.borderRest; }
 }
 function stepCellular(dt) {
-  const ts = parseFloat(ui.timescale.value) || 1;
+  const ts = parseFloat(ui.timescale.value) || DEFAULT_TIME_SCALE;
   dt = dt * ts;
   // Chains are read fresh each step (v35): the annotations
   // the steering trusts are never older than the step.
@@ -31483,7 +31782,12 @@ function isPanPointer(e) {
 function syncNavCursor() {
   if (!canvas || !canvas.style) return;
   canvas.style.cursor = (drag && drag.mode === "pan") ? "grabbing"
-    : (spaceHeld || (typeof activeTool === "function" && activeTool() === "navigate")) ? "grab" : "";
+    : (spaceHeld || (typeof activeTool === "function" && activeTool() === "navigate")) ? "grab"
+    : (typeof activeTool === "function" && activeTool() === "select") ? "pointer" : "";
+  // The voxel skin wears the same cursor law (v91): before
+  // this build its canvas never named the hand at all, so
+  // the mode a press would take was undiscoverable there.
+  if (typeof voxelSyncCursor === "function") voxelSyncCursor();
 }
 const PAN_BOUND_X = () => W * 1.1, PAN_BOUND_Y = () => H * 1.1;
 const MACRO_PAN_Y_MAX = 140;
@@ -34667,6 +34971,7 @@ function selectEntity(kind, ref) {
   } else if (!possession) {
     consoleSel = null;
   }
+  if (kind && ref && typeof activeTool === "function" && activeTool(view) === "select" && typeof guiSetOpen === "function") guiSetOpen("info", true);
   if (typeof renderConsole === "function") renderConsole();
 }
 function defaultFeaturesFor(kind) {
@@ -34808,7 +35113,7 @@ function startMission(tpl) {
   }
   if (tpl.id === "ship-cargo") {
     m.startFrom = ref.fromId;
-    const ts = parseFloat(ui.timescale.value) || 1;
+    const ts = parseFloat(ui.timescale.value) || DEFAULT_TIME_SCALE;
     m.tLeft = Math.ceil(((1 - ref.t) / (0.0011 * ref.speed * ts)) * 1.6);
     possession.features.routeHold = false;
   }
@@ -34981,7 +35286,7 @@ function possessionTick(dt) {
         ref.ux = u.x; ref.uy = u.y;
       }
     } else if (ref.mission !== "patrol" && ref.fromId && ref.toId) {
-      const ts = parseFloat(ui.timescale.value) || 1;
+      const ts = parseFloat(ui.timescale.value) || DEFAULT_TIME_SCALE;
       ref.t += dt * ts * 0.0011 * ref.speed * engineMul;
       delete ref.manualPos;
       const base = shipPos(ref);
@@ -35419,7 +35724,16 @@ function consoleSelect(kind, ref) {
   // camera is the player's again.
   if (typeof travelerClearTrack === "function") travelerClearTrack(true);
   consoleSel = kind ? { view, kind, ref } : null;
+  // A Select-tool pick (v91) opens the Info widget on its
+  // data: the widget is where the selection's card stands.
+  if (kind && typeof activeTool === "function" && activeTool(view) === "select" && typeof guiSetOpen === "function") guiSetOpen("info", true);
   renderConsole();
+  // In the Planetary context the console's card zone belongs
+  // to the planet cards by the one-primary-card law, so a
+  // focus pick's card stands in the planet info panel
+  // instead (renderPlanetInfo's focus block reads the live
+  // selection); refresh it here so the card lands at once.
+  if (kind && view === "planetary" && typeof renderPlanetInfo === "function") renderPlanetInfo();
 }
 function consoleClearSelection() {
   if (typeof travelerClearTrack === "function") travelerClearTrack(true);
@@ -35460,6 +35774,9 @@ function selectionRefAlive(sel) {
     case "planet": case "moon": return !!findWorld(r && r.id);
     case "asset": return !!(r && typeof diploAssetById === "function" && diploAssetById(r.id) && !diploAssetById(r.id).dead);
     case "orbital": return !!(r && civs.some(c => c && orbitalOf(c).includes(r)));
+    case "band": return !!(r && findWorld(r.planetId));
+    case "region": return !!(r && typeof regionsOf === "function" && regionsOf(r.planetId)[r.idx]);
+    case "ground": return !!findWorld(r && r.planetId);
     case "star": return true;
     case "benchpart": return !!(wsSession && wsSession.parts.includes(r));
     case "lastcollision": return true;
@@ -35469,6 +35786,17 @@ function selectionRefAlive(sel) {
 function liveSelection() {
   if (consoleSel && !selectionRefAlive(consoleSel)) consoleSel = null;
   return consoleSel;
+}
+/* The ground itself as a selection (v91, the Select
+   tool): in Regional, a press that picks nothing else
+   selects the column under the pointer, whose card reads
+   the live sheet, air, and field through the shipped
+   doors. The ref is a place, not a record: planet,
+   region, and the world x. */
+function groundSelectAt(p) {
+  if (typeof currentMacroPlanetId === "undefined" || !currentMacroPlanetId) return false;
+  consoleSelect("ground", { planetId: currentMacroPlanetId, regionIdx: typeof currentRegionIdx === "number" ? currentRegionIdx : 0, x: p.x });
+  return true;
 }
 /* Widened picking (spec 5.2): the Navigate tool selects in
    every view. Priority inside a view is the old pickEntityAt
@@ -36058,11 +36386,64 @@ const SELECTION_CARDS = {
       verdict: feeds,
       raw: statPair("Raised", "settlement " + (s.builtSettle || 0)) + statPair("Orbiting", worldName(s.planetId)) });
   },
+  region(sel) {
+    const r = sel.ref || {};
+    const world = findWorld(r.planetId);
+    if (!world) return "";
+    const reg = regionsOf(r.planetId)[r.idx];
+    if (!reg) return "";
+    const holder = typeof regionHolder === "function" ? regionHolder(r.planetId, r.idx) : null;
+    const fogged = typeof regionFogged === "function" ? regionFogged(r.planetId, r.idx) : false;
+    const haunted = typeof regionHaunted === "function" ? regionHaunted(r.planetId, r.idx) : false;
+    const temp = (reg.tempBias || 0) > 4 ? "hot" : (reg.tempBias || 0) < -4 ? "cold" : "temperate";
+    const wet = (reg.wetBias || 0) > 0.05 ? "wet" : (reg.wetBias || 0) < -0.05 ? "dry" : "even";
+    return cardShell({
+      glyph: "&#9673;", title: escHTML(regionDisplayName(r.planetId, r.idx)),
+      kind: "Region - " + escHTML(world.name),
+      desc: "A section of " + escHTML(world.name) + "'s surface, one of " + regionsOf(r.planetId).length + " the sphere carries. Descend and Regional opens on this section's own field, the scene it keeps between visits.",
+      chips: [{ text: escHTML(world.name), tier: 1 }, { text: temp + ", " + wet, tier: 2 },
+              { text: haunted ? "Haunted" : holder ? (holder.occupation ? "Occupied" : "Held") : fogged ? "Uncharted" : "Open ground", tier: haunted || (holder && holder.occupation) ? 3 : 1 }],
+      verdict: haunted ? "The dead still hold this ground; the descent refuses it while they do."
+        : holder && holder.civ ? "Held by " + escHTML(holder.civ.name) + "."
+        : fogged ? "Uncharted: the lit frontier does not touch this section yet."
+        : "No banner holds this section.",
+      raw: statPair("Climate", temp + ", " + wet) + statPair("Standing", haunted ? "Haunted" : holder ? "Held" : fogged ? "Uncharted" : "Open") +
+        statPair("Sections on this world", regionsOf(r.planetId).length)
+    });
+  },
+  band(sel) {
+    const world = findWorld(sel.ref && sel.ref.planetId);
+    if (!world) return "";
+    const bands = planetBands(world);
+    const b = bands.find(x => x.kind === "conflict");
+    const cz = conflictZoneDefense(world.id);
+    return cardShell({
+      glyph: "&#9876;", title: "Conflict Zone",
+      kind: "Planetary band - " + escHTML(world.name),
+      desc: "The band outside every regular band of " + escHTML(world.name) + ": the first field of contact for interplanetary and orbital wars, and the first band of defense against conquering and catastrophic phenomena. What is stationed here is met first, by fleets and by falling sky alike.",
+      chips: [{ text: escHTML(world.name), tier: 1 },
+              { text: cz.mult > 1 ? "Garrisoned" : "Ungarrisoned", tier: cz.mult > 1 ? 2 : 0 }],
+      verdict: cz.mult > 1
+        ? "The garrison stands: this world's defense weighs " + Math.round(cz.mult * 100) / 100 + "x in any conquest, and incoming phenomena divide by the same standing before they reach the inner bands."
+        : "No defense works stand here yet. Raise a defense platform, a bastion, or a bulwark over this world and the zone takes its weight.",
+      raw: statPair("Outer radius", b ? Math.round(b.rOut) : "?") + statPair("Inner radius", b ? Math.round(b.rIn) : "?") +
+        statPair("Circumference", "Twice the outermost regular band's") +
+        statPair("Defense platforms", cz.platforms) + statPair("Bastions", cz.bastions) + statPair("Bulwarks", cz.bulwarks) +
+        statPair("Defense standing", "x" + (Math.round(cz.mult * 100) / 100))
+    });
+  },
   star(sel) {
     const chips = [];
     if (dyson.active) chips.push({ text: "Dyson swarm", tier: 3, trait: true });
     if (dyson.active && dyson.contested) chips.push({ text: "Contested sphere", tier: 3, trait: true });
     chips.push({ text: planets.length + (planets.length === 1 ? " world" : " worlds") + " in orbit", tier: 1 });
+    // The star's kind (v91): the derivation over the
+    // viewed system's star record, named on the card the
+    // Select tool raises, the same kind the orrery's body
+    // wears and the Macro light is tinted by.
+    const vsys = (typeof viewedSystem === "function") ? viewedSystem() : null;
+    const kind = vsys ? starKindOf(vsys) : null;
+    if (kind) chips.push({ text: kind.name, tier: 2, trait: true });
     return cardShell({
       glyph: "&#9728;", title: "Local Star",
       kind: "Star - System heart",
@@ -36071,7 +36452,9 @@ const SELECTION_CARDS = {
         (dyson.active ? cardMeter("Swarm", dyson.progress, 0, 100, Math.round(dyson.progress) + "%") : ""),
       chips,
       verdict: dyson.active ? "A swarm is drinking its light" : "Burning free, claimed by no one yet",
-      raw: statPair("Sol", Math.round(solValue)) + statPair("Worlds", planets.length) + statPair("Moons", moons.length)
+      raw: statPair("Sol", Math.round(solValue)) + statPair("Worlds", planets.length) + statPair("Moons", moons.length) +
+        (kind ? statPair("Kind", kind.name) + statPair("Class", kind.className) +
+          statPair("Light on a world", "tinted by its class") : "")
     });
   },
   comet(sel) {
@@ -36122,6 +36505,31 @@ const SELECTION_CARDS = {
       verdict: relVerdict(iso.size, here.map(o => o.size), "The smallest border in this view", "A middling border for this view", "The largest border in this view"),
       raw: statPair("Shape", iso.shape) + statPair("Size", Math.round(iso.size)) +
         statPair("Mode", iso.mode) + statPair("Position", Math.round(iso.x) + ", " + Math.round(iso.y))
+    });
+  },
+  ground(sel) {
+    const r = sel.ref || {};
+    const p = findWorld(r.planetId);
+    const regs = p ? regionsOf(p.id) : [];
+    const reg = regs[r.regionIdx || 0] || null;
+    const n = terrain.pts.length || 1;
+    const j = ((Math.floor((r.x || 0) / TERRAIN_RULES.step) % n) + n) % n;
+    const s = surfaceOf();
+    const depth = s && s.water ? (s.water[j] || 0) : 0;
+    const f = ensureField("macro");
+    const gy = groundY(r.x || 0);
+    const moist = f ? fieldSampleCh(f, "m", r.x || 0, gy - 24) : 0;
+    return cardShell({
+      glyph: "&#9673;", title: escHTML(reg ? reg.name : "Open ground"),
+      kind: "Ground - Regional surface",
+      desc: "The ground itself, where nothing stands: the column under the pointer, read live from the sheet, the air, and the field.",
+      chips: [{ text: escHTML(p ? p.name : "?"), tier: 1 },
+              { text: depth > 0.05 ? "Water standing" : "Dry", tier: depth > 0.05 ? 2 : 0 }],
+      verdict: depth > 0.05 ? "Water stands on this column" : "Dry ground under this sky",
+      raw: statPair("Column height", Math.round(columnHeightAt(j))) + statPair("Water depth", depth.toFixed(2)) +
+        statPair("Sheet temperature", surfTempAt(r.x || 0).toFixed(1)) + statPair("Air temperature", surfAirTempAt(j).toFixed(1)) +
+        statPair("Air moisture", moist.toFixed(2)) +
+        (reg ? statPair("Region temperature bias", reg.tempBias) + statPair("Region wet bias", reg.wetBias) : "")
     });
   },
   deposit(sel) {
@@ -36234,6 +36642,13 @@ function planetCardHTML(p, isMoon) {
       // its seasons plainly weak; the card says so.
       statPair("Axial tilt", Math.round(seasonStrengthOf(p) * 100) + "%") +
       statPair("Season", seasonNameAt(seasonTNow()) + ", strength " + Math.round(seasonStrengthOf(p) * 100) + "%") +
+      // The rotation ledger (v91): the body's own spin,
+      // derived from its record. For the world the player
+      // stands on, the period is the day itself, the same
+      // number the Macro sun keeps.
+      (() => { const rot = rotationOf(p);
+        return statPair("Rotation", (rot.periodDays === 1 ? "one day" : "a day of " + (Math.round(rot.periodDays * 10) / 10) + " days") +
+          ", " + (rot.dir < 0 ? "retrograde" : "prograde")); })() +
       // The soil chemistry line (v58): what the world's
       // own catalogue has written into its ground, in
       // plain words, beside the water and magma ledgers.
@@ -36613,6 +37028,33 @@ function selectionCommands(ctx, sel) {
   const focus = (x, y) => cmd("Focus", () => focusCameraOn(x, y));
   switch (sel.kind) {
     case "system": return systemCommands(sel);
+    case "ground": return [focus(sel.ref.x, groundY(sel.ref.x))];
+    case "band": {
+      const world = findWorld(sel.ref && sel.ref.planetId);
+      if (!world) return [];
+      return [cmd("View", () => {
+        if (!planetFocusActive() || planetFocus.worldId !== world.id) enterPlanetFocus(world.id);
+        setCamScale("planetary", planetFocusFitScale(world));
+        const c = stageCenter(); focusCameraOn(c.x, c.y);
+      }, { primary: true, sub: "Frame the whole band system" })];
+    }
+    case "orbital": {
+      const s = sel.ref;
+      return [cmd("View", () => {
+        if (!planetFocusActive() || planetFocus.worldId !== s.planetId) enterPlanetFocus(s.planetId);
+        const pos = planetFocusPositions(findWorld(s.planetId)).find(q => q.kind === "orbital" && q.ref === s);
+        setCamScale("planetary", camMaxFor("planetary"));
+        if (pos) focusCameraOn(pos.x, pos.y);
+      }, { primary: true, sub: "Center it at the closest zoom" })];
+    }
+    case "region": {
+      const r = sel.ref || {};
+      const fogged = typeof regionFogged === "function" ? regionFogged(r.planetId, r.idx) : false;
+      const scoutable = typeof regionScoutable === "function" ? regionScoutable(r.planetId, r.idx) : true;
+      const blocked = fogged && !scoutable;
+      return [cmd("Descend", () => { if (typeof enterStageRegion === "function") enterStageRegion(r.idx); },
+        { primary: true, sub: "Open Regional on this section", dark: blocked ? "Uncharted reach: the lit frontier does not touch this region yet." : null })];
+    }
     case "traveler": {
       const out = [cmd("View", () => { if (typeof travelerView === "function") travelerView(); }, { primary: true, sub: "Center the camera on the traveler" })];
       const d = (typeof travelerDotFor === "function") ? travelerDotFor(sel) : null;
@@ -40630,11 +41072,30 @@ function paintDiscBake(x, w, h, R, p, cls) {
   x.fillStyle = lg; x.beginPath(); x.arc(c, c, rad, 0, 6.29); x.fill();
   x.restore();
 }
+/* The disc bake's resolution follows the Planetary
+   camera's closeness (v91 tearing aggravator fix): the
+   shipped bake was 160 by 160 at every distance, so at
+   the closest band it stood upscaled more than twenty
+   times, smeared rings with no stable ground under the
+   sprites. The bake now climbs with the band, 320 in the
+   middle distances and 640 at the closest zooms, the
+   size riding the bake key so tiers never collide;
+   Mobile caps at 320 under the perf law. */
+function discBakeSize() {
+  let s = 160;
+  try {
+    const sc = (typeof camOf === "function") ? camOf("planetary").scale : 1;
+    if (sc >= 3.5) s = 640; else if (sc >= 1.8) s = 320;
+    if (typeof perfTier === "function" && perfTier() === "mobile") s = Math.min(s, 320);
+  } catch (e) { /* the base bake stands */ }
+  return s;
+}
 function bakePlanetDisc(p) {
   const cls = discClassFor(p);
-  const key = "disc:" + p.id + ":" + discStateKey(p);
+  const bs = discBakeSize();
+  const key = "disc:" + p.id + ":" + discStateKey(p) + ":" + bs;
   return texBake(key, {
-    w: 160, h: 160, seed: "disc:" + p.id,
+    w: bs, h: bs, seed: "disc:" + p.id,
     layers: {
       L0: { kind: "image", value: "disc-" + cls },
       L1: { kind: "grain", value: "grain-rock" },
@@ -43811,6 +44272,7 @@ const FIELD_RULES = {
   sysExtent: 680,       // the system field's half-extent in units (viewR 470 + margin)
   diffuse: 0.16,        // neighbor blend per step
   flowK: 12.0,          // pressure gradient to flow velocity (a full-charge cell breathes at weather-wind scale)
+  buoy: 0.06,           // v91: Regional buoyancy, px/step of rise per degree of field heat
   decay: { p: 0.0025, t: 0.002, q: 0.003, m: 0.0018, x: 0.002, w: 0.01 },
   clamp: { p: 3, t: 60, q: 2, m: 2, x: 2, w: 3 },
   noiseAmp: 0.02,       // the seed whisper in p and t only
@@ -43875,9 +44337,25 @@ function makeField(kind, tag) {
 }
 function fieldDimsMatch(f, kind) {
   if (!f || f.kind !== kind) return false;
-  if (kind === "macro") return Math.abs(f.w * f.cell - macroWorldW()) <= f.cell * 1.5;
   if (kind === "planetary") return f.cell === FIELD_RULES.cellUnits;
-  return Math.abs(f.w * f.cell - (W || 900)) <= f.cell * 1.5 && Math.abs(f.h * f.cell - (H || 600)) <= f.cell * 1.5;
+  // The match is read in cell counts, not pixels (v91
+  // close-out fix): makeField mints ceil(world / cell) + 1
+  // cells, whose span overshoots the world by anywhere
+  // from one cell to two depending on the remainder, so
+  // the old pixel tolerance (a cell and a half) could
+  // never match at all for worlds of the wrong width
+  // (span 1380 against a 1280 world overshoots by 100
+  // against a 90 allowance): at those widths EVERY
+  // ensureField call minted a newborn field, and nothing
+  // the sky carries (fronts, moisture, heat, and the
+  // surface coupling's paint among them) ever persisted
+  // between calls. Comparing the counts makeField would
+  // mint today keeps the contract exact: a genuine size
+  // change still rebuilds, a standing size never does.
+  const cols = (world, cell) => Math.max(4, Math.ceil(Math.max(320, world) / cell) + 1);
+  const rows = (world, cell) => Math.max(4, Math.ceil(Math.max(200, world) / cell) + 1);
+  if (kind === "macro") return f.w === cols(macroWorldW(), f.cell);
+  return f.w === cols(W || 900, f.cell) && f.h === rows(H || 600, f.cell);
 }
 /* The field for a view, created on first touch and kept with its
    scene. Planetary reads the system field; the feature surfaces
@@ -43981,6 +44459,16 @@ function stepField(f, dt) {
     const ym = Math.max(0, gy - 1), yp = Math.min(h - 1, gy + 1);
     vx[i] = f.wx[i] - (f.p[gy * w + xp] - f.p[gy * w + xm]) / ((xp === xm ? 1 : 2) * cell) * FIELD_RULES.flowK;
     vy[i] = f.wy[i] - (f.p[yp * w + gx] - f.p[ym * w + gx]) / ((yp === ym ? 1 : 2) * cell) * FIELD_RULES.flowK;
+    // Buoyancy (v91, the Regional field only): warm air
+    // rises and cold air sinks inside the velocity the
+    // channels advect along, so a painted front does not
+    // just sit where it was laid, it circulates: heat
+    // climbs, pools of cold settle into the low ground,
+    // and the weather over a place becomes a motion, not
+    // a stain. The stage fields (Quantum through Cellular,
+    // Planetary) step exactly as shipped: their physics is
+    // their own, and the comparable records ride them.
+    if (f.kind === "macro") vy[i] -= FIELD_RULES.buoy * f.t[i];
   }
   const src = { p: f.p.slice(), t: f.t.slice(), q: f.q.slice(), m: f.m.slice(), x: f.x.slice() };
   /* Isolation walls (v32): when the field being stepped is
@@ -47208,6 +47696,17 @@ function syncBrushSizeUI() {
   if (!g) return false;
   const want = brushSizeVisible() ? "" : "none";
   if (g.style.display !== want) g.style.display = want;
+  /* Hayden's exemption (v91): the brush size slider does
+     not collapse. The control lives in the standing
+     #brushPill outside every cluster, so the widget law's
+     folding (which reads sections inside cluster elements
+     only) never reaches it; this door shows and hides the
+     pill with the control, on the same condition. */
+  const pill = czEl("brushPill");
+  if (pill) {
+    const pw = want === "" ? "block" : "none";
+    if (pill.style.display !== pw) pill.style.display = pw;
+  }
   return want === "";
 }
 
@@ -47441,6 +47940,10 @@ function guiViewOptions() {
   let opts = [["particle", "Atomic"], ["molecular", "Molecular"], ["cellular", "Cellular"], ["macro", "Regional"]];
   if (showQ || !storyMode) opts.unshift(["quantum", "Quantum"]);
   if (!storyMode || story.planetaryUnlocked) opts.push(["planetary", "Planetary"]);
+  // Solar and Galaxy ride the World cluster's View fan too
+  // (v91 defect fix): the same omission as the dropdown's,
+  // on the cluster route.
+  if (!storyMode || story.planetaryUnlocked) opts.push(["solar", "Solar"], ["galaxy", "Galaxy"]);
   if (storyMode && story.planetaryUnlocked) opts = [["macro", "Regional"], ["planetary", "Planetary"]];
   return opts.map(([id, label]) => ({ id, label }));
 }
@@ -48175,7 +48678,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.88.0-fix1",
+    version: "1.89.0-ovh1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -48317,6 +48820,61 @@ function starOutputOf(sys) {
   return sys.star && typeof sys.star.output === "number" ? sys.star.output : 55;
 }
 function starTintOf(sys) { return (STAR_CLASSES[starClassOf(sys)] || STAR_CLASSES.yellow).tint; }
+/* A star's kind (v91, Hayden 2026-12-10 00:28 CT): a
+   derivation layer over the star's record, the way a
+   species derives from a genome. The record's class gives
+   the color and temperature family; where the star's own
+   output falls inside its class's band gives the size,
+   dwarf at the band's foot, giant at its head. Nothing
+   here writes to the record: the kind is read, never
+   stored, and two readers of the same star read the same
+   kind forever. The light tint is the color this star's
+   light falls on a world's field (the Macro lighting
+   reads it), distinct from the body tint the orrery
+   paints. */
+const STAR_KIND_LIGHT = { blue: "#d7e6ff", white: "#f4f7ff", yellow: "#fff1d6", orange: "#ffdcae", red: "#ffc4a3" };
+const STAR_KIND_COLOR = { blue: "Blue", white: "White", yellow: "Yellow", orange: "Orange", red: "Red" };
+function starKindOf(sys) {
+  const cls = starClassOf(sys);
+  const def = STAR_CLASSES[cls] || STAR_CLASSES.yellow;
+  const out = starOutputOf(sys);
+  const span = Math.max(1, def.max - def.min);
+  const t = Math.max(0, Math.min(1, (out - def.min) / span));
+  const sizeWord = t < 0.34 ? "Dwarf" : t > 0.72 ? "Giant" : null;
+  const name = sizeWord ? sizeWord + " " + (STAR_KIND_COLOR[cls] || "Yellow") : def.name;
+  return { cls, className: def.name, name, tint: def.tint, lightHex: STAR_KIND_LIGHT[cls] || STAR_KIND_LIGHT.yellow,
+           sizeT: t, sizeWord: sizeWord || "Main-sequence", radiusFactor: 0.82 + 0.45 * t, output: out };
+}
+/* A body's rotation (v91, Hayden 2026-12-10 00:30 CT):
+   derived from the body's own record, never written to
+   it. The period reads in day lengths, the direction
+   prograde or retrograde where the derivation lands.
+   One exception, by the directive's own statement: the
+   world the player stands on. Its spin IS the day clock
+   the Macro light reads, so its period is one day and
+   its phase is the day fraction itself, the same number
+   stated once and read from both sides of the sky. */
+function rotationOf(body) {
+  if (!body) return { periodDays: 1, dir: 1, phase0: 0 };
+  if (typeof currentMacroPlanetId !== "undefined" && body.id === currentMacroPlanetId)
+    return { periodDays: 1, dir: 1, phase0: 0 };
+  const id = body.id || body.name || "?";
+  return {
+    periodDays: 0.45 + hash01(id + ":rot-period") * 2.6,
+    dir: hash01(id + ":rot-dir") < 0.28 ? -1 : 1,
+    phase0: hash01(id + ":rot-phase") * Math.PI * 2
+  };
+}
+/* The body's turned angle at a day-clock reading: a pure
+   function, so the space view, the stage, and the suites
+   all read the same face of the same world. */
+function rotationPhaseAt(body, dayT) {
+  const t = dayT || 0;
+  if (body && typeof currentMacroPlanetId !== "undefined" && body.id === currentMacroPlanetId)
+    return (((t % WEATHER_DAY_LEN) + WEATHER_DAY_LEN) % WEATHER_DAY_LEN) / WEATHER_DAY_LEN * Math.PI * 2;
+  const r = rotationOf(body);
+  return r.phase0 + r.dir * Math.PI * 2 * (t / (WEATHER_DAY_LEN * r.periodDays));
+}
 function spectrumIndexOf(sys) { const i = STAR_CLASS_ORDER.indexOf(starClassOf(sys)); return i < 0 ? 2 : i; }
 function systemDistance(a, b) { return Math.hypot((a.gx || 0) - (b.gx || 0), (a.gy || 0) - (b.gy || 0)); }
 /* Which system owns a world id, home included; null when unknown.
@@ -49070,43 +49628,46 @@ function stepSolar(dt) { solarSpin += dt * 0.03; }
    through the same disc path as the home orrery. The live machinery
    (seeds, ships, battles, the Dyson) is the home system's; a record
    system's worlds turn on the revolution cadence instead. */
+/* A neighbor system's orrery (v61, one door since v91):
+   until 1.89 this was a second, thinner drawing: a flat
+   tinted disc for a star, plain gray rings, moons as gray
+   dots, no formation annulus, which is why another
+   system's sky read as a different game's. The grammar is
+   now the home orrery's own, door for door: the formation
+   annulus, habitability-tinted orbit rings, the star as a
+   3D body of its kind, and every world and moon through
+   the one body door. What still differs between systems
+   is content, never grammar: a record system carries no
+   live traffic, no seeds in flight, no Dyson swarm, and
+   its worlds advance on the revolution cadence, as its
+   footer has always said. */
 function drawNeighborOrrery(sys) {
   const worlds = sys.planets;
   const layout = planetLayout(worlds, selectedPlanetId, W, H);
   const band = formationBand(starOutputOf(sys));
   const cx = W / 2, cy = H / 2, sc = orbitScale(W, H);
   ctx.save();
-  ctx.strokeStyle = "rgba(120,160,220,0.16)"; ctx.lineWidth = 1;
-  for (const p of worlds) {
-    ctx.beginPath(); ctx.arc(cx, cy, p.orbit.a * sc, 0, 6.29); ctx.stroke();
+  if (passAdmits("star")) {
+    ctx.beginPath(); ctx.arc(cx, cy, (band.inner + band.outer) / 2 * sc, 0, 6.29);
+    ctx.strokeStyle = "rgba(90,220,140,0.08)"; ctx.lineWidth = Math.max(2, (band.outer - band.inner) * sc); ctx.stroke();
   }
-  ctx.strokeStyle = "rgba(140,220,160,0.20)";
-  ctx.beginPath(); ctx.arc(cx, cy, band.inner * sc, 0, 6.29); ctx.stroke();
-  ctx.beginPath(); ctx.arc(cx, cy, band.outer * sc, 0, 6.29); ctx.stroke();
-  const tint = starDestroyed(sys) ? "#5a6678" : starTintOf(sys);
-  const sr = 14 + starOutputOf(sys) * 0.22;
-  const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, sr * 3);
-  glow.addColorStop(0, tint + "88"); glow.addColorStop(1, tint + "00");
-  ctx.fillStyle = glow;
-  ctx.beginPath(); ctx.arc(cx, cy, sr * 3, 0, 6.29); ctx.fill();
-  ctx.fillStyle = tint;
-  ctx.beginPath(); ctx.arc(cx, cy, sr, 0, 6.29); ctx.fill();
-  ctx.fillStyle = "rgba(235,242,255,0.9)";
-  ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "center";
-  ctx.fillText(sys.starName || sys.name, cx, cy + sr + 16);
-  for (const p of worlds) {
-    const pos = layout[p.id];
-    if (pos) drawPlanetDisc(p, pos, p.id === selectedPlanetId);
-  }
-  for (const m of sys.moons) {
-    const host = layout[m.moonOf];
-    if (!host) continue;
-    const mp = moonScreenPos(m, layout);
-    ctx.fillStyle = "#c8cfda";
-    ctx.beginPath(); ctx.arc(mp.x, mp.y, 4.5, 0, 6.29); ctx.fill();
-    if (m.id === selectedPlanetId) {
-      ctx.strokeStyle = "rgba(255,255,255,0.8)";
-      ctx.beginPath(); ctx.arc(mp.x, mp.y, 8, 0, 6.29); ctx.stroke();
+  if (passAdmits("star")) drawSystemStarBody(sys, cx, cy);
+  ctx.lineWidth = 1;
+  if (passAdmits("planets")) {
+    for (const p of worlds) {
+      const oa = ensureOrbit(p, 0).a;
+      const tt = (oa - band.inner) / Math.max(1, band.outer - band.inner);
+      ctx.strokeStyle = habitabilityTint(tt); ctx.globalAlpha = 0.38;
+      ctx.beginPath(); ctx.arc(cx, cy, oa * sc, 0, 6.29); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    for (const p of worlds) {
+      const pos = layout[p.id];
+      if (pos) systemBodyDraw(p, pos, p.id === selectedPlanetId);
+    }
+    for (const m of sys.moons) {
+      const mp = moonScreenPos(m, layout);
+      if (mp) systemBodyDraw(m, mp, m.id === selectedPlanetId);
     }
   }
   ctx.fillStyle = "rgba(170,190,220,0.8)";
@@ -49297,7 +49858,8 @@ if (typeof module !== "undefined" && module.exports) {
     scaleSliderValue, scaleDetentGate, scaleWalkBand, applyScalePosition, jumpScaleToView,
     ladderWheelFactor, ladderCrossingLocked, ladderNoteCrossing, LADDER_CROSS_LOCK_MS, ladderWheelZoom, ladderPinchZoom,
     cardMeter, cardChips, cardVerdict, cardShell, relVerdict, planetCardHTML,
-    CREATURE_CARD_PROPS, creatureCardHTML, borderCellPoint, spawnDragAt, depositIndexAt, renderPlanetInfo
+    CREATURE_CARD_PROPS, creatureCardHTML, borderCellPoint, spawnDragAt, depositIndexAt, renderPlanetInfo,
+    INJECT_RULES, injectBrushBody
   });
 }
 
@@ -59505,6 +60067,13 @@ function enterPlanetFocus(worldId) {
   selectPlanet(worldId);
   planetFocus = { worldId, engagedAt: Date.now() };
   resetCamera("planetary");
+  // The opening framing (v91): the whole regular band
+  // system in frame, moons at their true spacing, the
+  // space around the system sharing the picture. Roads
+  // that set their own scale after this door (the slider
+  // crossings) keep their law; they call setCamScale
+  // themselves after entering.
+  setCamScale("planetary", planetFocusFitScale(world));
   soundEvent("presence:stage");
   renderPlanetInfo();
   syncPhaseBanner();
@@ -59613,8 +60182,37 @@ function planetBands(world) {
     lastR = rOut;
   });
   const transitIn = lastR + R * 0.05;
-  bands.push({ id: "transit", kind: "transit", name: "Transit field", rIn: transitIn, rOut: transitIn + R * 0.14 + 30 });
+  const transit = { id: "transit", kind: "transit", name: "Transit field", rIn: transitIn, rOut: transitIn + R * 0.14 + 30 };
+  bands.push(transit);
+  // The Conflict Zone (v91, Hayden 2026-12-10 00:26 CT):
+  // the band outside every regular band, the first field
+  // of contact for wars and the first band of defense
+  // against conquering and catastrophic phenomena. Its
+  // geometry, stated once: the annulus stands immediately
+  // outside the transit field, and its defining (outer)
+  // radius is twice the transit field's outer radius, so
+  // the zone's outer circumference, 2*pi*rOut, measures
+  // exactly twice the outermost regular band's. Its width
+  // is therefore the transit field's whole outer radius.
+  bands.push({ id: "conflict", kind: "conflict", name: "Conflict Zone", rIn: transit.rOut, rOut: transit.rOut * 2 });
   return bands;
+}
+/* The framing the Planetary View opens with (v91): the
+   whole regular band system in frame, the planet and its
+   moon system at their true spacing with the space around
+   them, never a cropped disc of the planet alone. The
+   Conflict Zone stands outside the fit on purpose: it is
+   the far field, reached by zooming out or by the roads
+   that cross it. The fit reads the transit field's outer
+   radius, the outermost regular band, under the same
+   camera law as every Planetary framing. */
+function planetFocusFitScale(world) {
+  if (!world) return 1;
+  const bands = planetBands(world);
+  const transit = bands.find(b => b.kind === "transit");
+  if (!transit) return 1;
+  const fit = 0.96 * (Math.min(W, H) / 2) / transit.rOut;
+  return Math.max(camMinFor("planetary"), Math.min(camMaxFor("planetary"), Math.min(1, fit)));
 }
 /* The objects the bands show, enumerated for the info
    box from the same records the drawing reads: the two
@@ -59628,21 +60226,127 @@ function planetFocusObjects(world) {
     for (const st of orbitalOf(civ)) {
       if (st.planetId !== world.id) continue;
       const d = ORBITAL_DEFS[st.kind];
-      out.push({ kind: "structure", name: (d ? d.name : st.kind) + " of " + civ.name, detail: "rides the orbital reach" });
+      // Defense works stand in the Conflict Zone (v91);
+      // every other work rides the reach, as it always has.
+      const inZone = st.kind === "defense" || st.kind === "bastion" || st.kind === "bulwark";
+      out.push({ kind: "structure", name: (d ? d.name : st.kind) + " of " + civ.name,
+        detail: inZone ? "stands in the Conflict Zone" : "rides the orbital reach" });
     }
   }
+  // The zone itself stands in the enumeration (v91), so
+  // what the info box can name and what the bands draw
+  // never disagree.
+  const cz = typeof conflictZoneDefense === "function" ? conflictZoneDefense(world.id) : null;
+  out.push({ kind: "zone", name: "Conflict Zone",
+    detail: cz && cz.mult > 1
+      ? "garrisoned: the world's defense weighs " + Math.round(cz.mult * 100) / 100 + "x here, and phenomena divide by the same standing"
+      : "ungarrisoned: no defense works stand in it yet" });
   for (const sh of ships) {
     if (!sh) continue;
     if (sh.mission === "patrol" && (sh.planetId || sh.fromId) === world.id)
       out.push({ kind: "patrol", name: "A patrol of " + ((sh.civ && sh.civ.name) || "a banner"), detail: "holds the gravity band" });
-    else if (sh.fromId === world.id || sh.toId === world.id)
+    else if (sh.fromId === world.id || sh.toId === world.id) {
+      // The road runs to the Conflict Zone's outer edge
+      // (v91): the outer stretch of it stands in the zone,
+      // and the enumeration says which ground a ship holds.
+      const bands = planetBands(world);
+      const tr = bands.find(b => b.kind === "transit"), cf = bands.find(b => b.kind === "conflict");
+      const Rv = stageRadius();
+      const frac = Math.max(0, Math.min(1, sh.fromId === world.id ? (sh.t || 0) : 1 - (sh.t || 0)));
+      const rr = tr && cf ? Rv + (cf.rOut - Rv) * frac : 0;
+      const inZone = !!(tr && rr > tr.rOut);
       out.push({ kind: "transit", name: "A ship in transit " + (sh.toId === world.id ? "to" : "from") + " " + world.name,
-        detail: "stands in the transit field at " + Math.round(Math.max(0, Math.min(1, sh.t || 0)) * 100) + " percent of its road" });
+        detail: inZone ? "stands in the Conflict Zone at " + Math.round(frac * 100) + " percent of its road"
+                       : "stands in the transit field at " + Math.round(frac * 100) + " percent of its road" });
+    }
   }
   const holder = typeof civForPlanet === "function" ? civForPlanet(world.id) : null;
   const cutter = typeof blockadeAgainst === "function" ? blockadeAgainst(holder) : null;
   if (cutter) out.push({ kind: "blockade", name: "Blockade by " + cutter.name, detail: "cuts the orbital reach" });
   return out;
+}
+/* Where the focus view's objects stand (v91): the pick
+   mirror of drawPlanetFocus. The drawing computes its
+   positions inline; this door recomputes them from the
+   same records with the same formulas, so the Select
+   tool's pick, and the info widget's View, land exactly
+   where the drawing put the thing. Structures stand by
+   the shipped angle walk and band hash (defense works in
+   the Conflict Zone, the rest on the reach), ships by
+   their patrol angle or their road, moons by their orbit
+   angle in their band. */
+function planetFocusPositions(world) {
+  if (!world) return [];
+  const c = stageCenter(), R = stageRadius();
+  const bands = planetBands(world);
+  const grav = bands.find(b => b.kind === "gravity");
+  const reach = bands.find(b => b.kind === "strategy");
+  const transit = bands.find(b => b.kind === "transit");
+  const conflict = bands.find(b => b.kind === "conflict");
+  const out = [];
+  for (const b of bands) {
+    if (b.kind !== "moon") continue;
+    const m = findWorld(b.moonId);
+    if (!m) continue;
+    const ang = m.moonAngle || 0;
+    out.push({ kind: "moon", ref: m, x: c.x + Math.cos(ang) * b.r, y: c.y + Math.sin(ang) * b.r, r: planetDisplayR(m, m.id === selectedPlanetId) });
+  }
+  const layout = planetLayout(planets, selectedPlanetId, W, H);
+  const wpos = layout[world.id];
+  let si = 0;
+  for (const civ of civs) {
+    if (!civ || civ.extinct) continue;
+    for (const st of orbitalOf(civ)) {
+      if (st.planetId !== world.id) continue;
+      const ang = si * 2.4 + 0.7; si++;
+      const isDefense = st.kind === "defense" || st.kind === "bastion" || st.kind === "bulwark";
+      const home = isDefense && conflict ? conflict : reach;
+      const rr = home ? home.rIn + hash01(world.id + ":" + civ.id + ":" + st.kind + ":" + si) * Math.max(1, home.rOut - home.rIn)
+                      : (grav.rOut + transit.rIn) / 2;
+      out.push({ kind: "orbital", ref: st, x: c.x + Math.cos(ang) * rr, y: c.y + Math.sin(ang) * rr, r: 16, inZone: isDefense });
+    }
+  }
+  for (const sh of ships) {
+    if (!sh) continue;
+    let rr = null, ang = null;
+    if (sh.mission === "patrol" && (sh.planetId || sh.fromId) === world.id) {
+      rr = (R + grav.rOut) / 2; ang = sh.patrolA || 0;
+    } else if (sh.fromId === world.id || sh.toId === world.id) {
+      const other = findWorld(sh.fromId === world.id ? sh.toId : sh.fromId);
+      const opos = other && layout[other.id];
+      if (!opos || !wpos) continue;
+      ang = Math.atan2(opos.y - wpos.y, opos.x - wpos.x);
+      const frac = sh.fromId === world.id ? (sh.t || 0) : 1 - (sh.t || 0);
+      rr = R + ((conflict ? conflict.rOut : transit.rOut) - R) * Math.max(0, Math.min(1, frac));
+    } else continue;
+    out.push({ kind: "ship", ref: sh, x: c.x + Math.cos(ang) * rr, y: c.y + Math.sin(ang) * rr, r: 14, inZone: !!(transit && rr > transit.rOut) });
+  }
+  return out;
+}
+/* The Select tool in the Planetary View (v91): the thing
+   visually on top wins, in the drawing's own order:
+   structures and ships and moons first, then the Conflict
+   Zone's annulus, then the world itself. A pick in the
+   zone's annulus selects the band, and its card names it. */
+function planetFocusPickAt(p) {
+  if (!planetFocusActive()) return null;
+  const world = findWorld(planetFocus.worldId);
+  if (!world) return null;
+  const c = stageCenter(), R = stageRadius();
+  const pos = planetFocusPositions(world);
+  let best = null, bestD = Infinity;
+  for (const q of pos) {
+    const d = Math.hypot(p.x - q.x, p.y - q.y);
+    if (d <= (q.r || 12) && d < bestD) { best = q; bestD = d; }
+  }
+  if (best) return best;
+  const distC = Math.hypot(p.x - c.x, p.y - c.y);
+  const bands = planetBands(world);
+  const conflict = bands.find(b => b.kind === "conflict");
+  if (conflict && distC >= conflict.rIn && distC <= conflict.rOut)
+    return { kind: "band", ref: { planetId: world.id, bandId: "conflict" }, x: p.x, y: p.y };
+  if (distC <= R) return { kind: "planet", ref: world, x: c.x, y: c.y };
+  return null;
 }
 /* ----- Phase One traffic: the dot enumeration (v83,
    Hayden's rendering ruling of 2026-12-07 22:09 CT).
@@ -59820,6 +60524,7 @@ function selectTraveler(d) {
   if (!d) return false;
   travelerCardMode = "min";
   consoleSel = { view, kind: "traveler", ref: d.ref, travelerType: d.type };
+  if (typeof activeTool === "function" && activeTool(view) === "select" && typeof guiSetOpen === "function") guiSetOpen("info", true);
   renderConsole();
   return true;
 }
@@ -59889,28 +60594,44 @@ function drawPlanetFocus() {
   const bands = planetBands(world);
   const grav = bands.find(b => b.kind === "gravity");
   const transit = bands.find(b => b.kind === "transit");
+  const conflict = bands.find(b => b.kind === "conflict");
   if (passAdmits("planets")) {
     for (const b of bands) {
       ctx.save();
       ctx.beginPath(); ctx.arc(c.x, c.y, b.kind === "moon" ? b.r : b.rOut, 0, 6.29);
       ctx.strokeStyle = b.kind === "gravity" ? "rgba(140,190,255,0.5)"
         : b.kind === "moon" ? "rgba(200,220,255,0.35)"
+        : b.kind === "conflict" ? "rgba(255,90,70,0.55)"
         : b.kind === "transit" ? "rgba(255,200,120,0.30)" : "rgba(150,230,170,0.28)";
-      ctx.lineWidth = b.kind === "gravity" ? 1.6 : 1;
+      ctx.lineWidth = b.kind === "gravity" ? 1.6 : b.kind === "conflict" ? 2 : 1;
       ctx.stroke();
+      // The Conflict Zone is an annulus with two edges
+      // (v91): its inner edge, where the transit field
+      // ends, is drawn in the same hand so the band reads
+      // as a band, not a circle.
+      if (b.kind === "conflict") {
+        ctx.beginPath(); ctx.arc(c.x, c.y, b.rIn, 0, 6.29);
+        ctx.strokeStyle = "rgba(255,90,70,0.35)"; ctx.lineWidth = 1.2; ctx.stroke();
+      }
       ctx.fillStyle = "rgba(210,230,255,0.75)";
       ctx.font = "10.5px Inter, sans-serif"; ctx.textAlign = "left";
       ctx.fillText(b.name, c.x + 8, c.y - (b.kind === "moon" ? b.r : b.rOut) - 4);
       ctx.restore();
     }
-    drawPlanetDisc(world, { x: c.x, y: c.y, r: R }, true);
+    systemBodyDraw(world, { x: c.x, y: c.y, r: R }, true);
     for (const b of bands) {
       if (b.kind !== "moon") continue;
       const m = findWorld(b.moonId);
       if (!m) continue;
       const ang = m.moonAngle || 0;
       const mx = c.x + Math.cos(ang) * b.r, my = c.y + Math.sin(ang) * b.r;
-      drawPlanetDisc(m, { x: mx, y: my, r: 6 + (m.seedCount || 1) * 1.6 }, m.id === selectedPlanetId);
+      // A moon's size reads from the one size law every
+      // body in the system view obeys (v91): planetDisplayR,
+      // the same radius the orrery gives it, so a moon is
+      // as large here as it is everywhere else the game
+      // draws it, no larger and no smaller. Its form is
+      // the one body door's, turning on its own rotation.
+      systemBodyDraw(m, { x: mx, y: my, r: planetDisplayR(m, m.id === selectedPlanetId) }, m.id === selectedPlanetId);
     }
     // The field of strategy: structures on the reach,
     // patrols in the gravity band, transits in their field.
@@ -59926,7 +60647,12 @@ function drawPlanetFocus() {
         // The reach is a band with width now (v90): a
         // structure stands at its own hashed radius
         // across the band's width, not on one shared ring.
-        const rr = reach ? reach.rIn + hash01(world.id + ":" + civ.id + ":" + st.kind + ":" + si) * Math.max(1, reach.rOut - reach.rIn)
+        // Defense works stand in the Conflict Zone (v91),
+        // across its width by the same hash: the garrison
+        // holds the far band, where a war arrives first.
+        const isDefense = st.kind === "defense" || st.kind === "bastion" || st.kind === "bulwark";
+        const home = isDefense && conflict ? conflict : reach;
+        const rr = home ? home.rIn + hash01(world.id + ":" + civ.id + ":" + st.kind + ":" + si) * Math.max(1, home.rOut - home.rIn)
                          : (grav.rOut + transit.rIn) / 2;
         const sx = c.x + Math.cos(ang) * rr, sy = c.y + Math.sin(ang) * rr;
         // The voxel treatment (v83, honored whole in
@@ -59957,18 +60683,28 @@ function drawPlanetFocus() {
         if (!opos || !wpos) continue;
         ang = Math.atan2(opos.y - wpos.y, opos.x - wpos.x);
         const frac = sh.fromId === world.id ? (sh.t || 0) : 1 - (sh.t || 0);
-        rr = R + (transit.rOut - R) * Math.max(0, Math.min(1, frac));
+        // The road runs to the Conflict Zone's outer edge
+        // (v91): a ship stands in the zone for the outer
+        // stretch of its road, in the transit field inside
+        // it, exactly as the enumeration names it.
+        rr = R + ((conflict ? conflict.rOut : transit.rOut) - R) * Math.max(0, Math.min(1, frac));
       } else continue;
       const sx = c.x + Math.cos(ang) * rr, sy = c.y + Math.sin(ang) * rr;
       // The voxel treatment (v83): a ship in the bands
       // flies her voxel sprite, from the same bake the
       // system view's traffic reads. The flat wedge
       // stands where the voxel renderer cannot.
+      // In the Conflict Zone the law is stricter (v91): a
+      // ship there renders in full voxel or, under the
+      // explicit flat skin, as her own bake grid; the flat
+      // wedge never stands in for a hull inside the zone.
+      const inZone = !!(transit && rr > transit.rOut);
       const shCiv = civs.find(cc => cc.id === sh.civId);
       const shFd = (shCiv && sh.factoryDesignId) ? factoryDesignById(shCiv, sh.factoryDesignId) : null;
       const shBake = shCiv ? (shFd ? bakeFactoryShip(shCiv, shFd, false) : bakeForDesign(shCiv, sh.cls, "lod")) : null;
       if (shBake && typeof voxelPlanetaryShipDraw === "function" && voxelPlanetaryShipDraw(shBake, { x: sx, y: sy })) continue;
       if (shBake) { drawBakeGrid(ctx, shBake, sx, sy, 1.15); continue; }
+      if (inZone) continue;
       ctx.save();
       ctx.translate(sx, sy); ctx.rotate(ang + Math.PI / 2);
       ctx.fillStyle = "#ffd9a0";
@@ -60013,6 +60749,19 @@ function stageBackFromMacro() {
   const worldId = currentMacroPlanetId, idx = currentRegionIdx;
   const r = enterPlanetStage(worldId, { fromMacro: true, regionIdx: idx });
   return r.ok;
+}
+/* A Select press on the stage (v91): the section under
+   the pointer becomes the selection, its data standing
+   in the Info widget with the Descend command it can
+   honor. Selecting never descends; the descent is the
+   card's own act, or the shipped press under any other
+   tool. Off the disc, the press clears. */
+function stageSelectAt(p) {
+  if (!stageActive()) return false;
+  const idx = stageRegionAtPoint(stageState.worldId, p.x, p.y);
+  if (idx >= 0) consoleSelect("region", { planetId: stageState.worldId, idx });
+  else if (typeof consoleClearSelection === "function") consoleClearSelection();
+  return true;
 }
 /* A press on the stage: on a region shape it descends;
    off the disc it steps back to the orrery. */
@@ -60334,11 +61083,24 @@ function drawPlanetStage() {
       ctx.strokeStyle = "rgba(127,200,255," + (0.10 + world.atmosphere * 0.38).toFixed(3) + ")";
       ctx.lineWidth = 2 + world.atmosphere * 6; ctx.stroke();
     }
+    // The body as a 3D form (v91): the voxel sphere at
+    // its rotation angle stands under the sections, so
+    // the ground itself turns while the map of sections
+    // rides over it. The gradient disc and its water are
+    // the stand-in where the voxel door cannot answer.
+    const bodySpr = (typeof systemBodySprite === "function") ? systemBodySprite(world, R * 2) : null;
+    if (bodySpr) {
+      ctx.save();
+      ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, 6.29); ctx.clip();
+      ctx.drawImage(bodySpr, c.x - R, c.y - R, R * 2, R * 2);
+      ctx.restore();
+    } else {
     const g = ctx.createRadialGradient(c.x - R * 0.35, c.y - R * 0.35, R * 0.15, c.x, c.y, R);
     g.addColorStop(0, hexLerp(world.hue, "#ffffff", 0.18));
     g.addColorStop(1, hexLerp(world.hue, "#000000", 0.28));
     ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, 6.29); ctx.fillStyle = g; ctx.fill();
-    if (world.water > 0.02) {
+    }
+    if (!bodySpr && world.water > 0.02) {
       ctx.save();
       ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, 6.29); ctx.clip();
       ctx.fillStyle = "rgba(43,120,220,0.4)";
@@ -60350,7 +61112,12 @@ function drawPlanetStage() {
       }
       ctx.restore();
     }
-    drawTerminator(c.x, c.y, R, -2.2);
+    // The stage's terminator reads the solar door (v91):
+    // the dark half of the staged world faces away from
+    // the same sun the Macro light keeps, so the day side
+    // seen from the stage and the light on the ground are
+    // one astronomy, not two decorations.
+    drawTerminator(c.x, c.y, R, Math.atan2(-solarState().elevation, Math.cos(solarState().azimuth)));
   }
   // Phase three: the regions settle over the face.
   if (regT > 0 && discT > 0) {
@@ -60529,6 +61296,15 @@ function renderPresenceWidget(p) {
       planetBands(p).map(b => "<div class='pp-attn' style='color:var(--muted)'>" + escHTML(b.name) + "</div>").join("") +
       (objs.length ? objs.map(o => "<div class='pp-attn'>" + escHTML(o.name) + " - " + escHTML(o.detail) + "</div>").join("")
                    : "<div class='pp-attn' style='color:var(--muted)'>No traffic stands in its field.</div>");
+    // A focus pick's own card (v91): in this context the
+    // console's card zone belongs to the planet cards, so
+    // the picked structure's, ship's, or band's card stands
+    // here in the info panel, under its enumeration.
+    const fsel = (typeof liveSelection === "function") ? liveSelection() : null;
+    if (fsel && fsel.view === "planetary" && (fsel.kind === "orbital" || fsel.kind === "band" || fsel.kind === "ship") &&
+        typeof SELECTION_CARDS !== "undefined" && SELECTION_CARDS[fsel.kind]) {
+      try { focusHtml += SELECTION_CARDS[fsel.kind](fsel); } catch (e) { /* a card that cannot read its record simply does not stand */ }
+    }
   }
   const reasons = attentionReasonsFor(p.id);
   let h = focusHtml;
@@ -60541,6 +61317,17 @@ function renderPresenceWidget(p) {
       : s.held ? "held by " + (s.holder.civ ? s.holder.civ.name : s.holder.kind) : "unheld";
     return "<button type='button' class='pp-region' data-presence-region='" + s.idx + "'><span>" + s.name + "</span><span>" + holderTxt + "</span></button>";
   }).join("");
+  // A section picked on the stage (v91): its card stands
+  // under the enumeration, as a focus pick's card does, so
+  // the Select tool's reading of a section lives in the
+  // info widget with its Descend command in the grid.
+  if (typeof stageActive === "function" && stageActive() && stageState.worldId === p.id) {
+    const rsel = (typeof liveSelection === "function") ? liveSelection() : null;
+    if (rsel && rsel.kind === "region" && rsel.ref && rsel.ref.planetId === p.id &&
+        typeof SELECTION_CARDS !== "undefined" && SELECTION_CARDS.region) {
+      try { h += SELECTION_CARDS.region(rsel); } catch (e) { /* a card that cannot read its record simply does not stand */ }
+    }
+  }
   el.innerHTML = h;
   if (typeof renderTipCard === "function") renderTipCard();
 }
@@ -62214,10 +63001,20 @@ const CHATTER_RULES = {
   civCooldown: 18      // seconds before one banner speaks again
 };
 /* A thought bubble's standing time (v90): seconds per
-   sentence of the thought, Hayden's figure as written in
-   his 2026-12-09 directive. It stands alone in this one
-   named constant so a ruling changes it in one line. */
-const CHATTER_BUBBLE_SECONDS_PER_SENTENCE = 0.30;
+   sentence of the thought. It stands alone in this one
+   named constant so a ruling changes it in one line.
+   History: the 1.88 build shipped 0.30, Hayden's figure
+   as written in his 2026-12-09 directive, flagged at the
+   time as the likeliest slip for 3.0; Hayden ruled
+   2026-12-09 22:11 CT that it is 3.0; he re-ruled on
+   2026-12-10 00:20 CT to 1.0; and after playing the live
+   1.88 build, still running 0.30, and calling the bubbles
+   way too fast, he ruled finally on 2026-12-10 01:05 CT:
+   3.0 seconds per sentence. All of it lands in 1.89 at
+   3.0. One clean line: 0.30 as written, 3.0 by the first
+   ruling, 1.0 by the second, 3.0 by the final ruling,
+   which closes the question. */
+const CHATTER_BUBBLE_SECONDS_PER_SENTENCE = 3.0;
 const CHATTER_BUBBLE_QUEUE_CAP = 24;   // queued thoughts kept; beyond it the oldest queued thought is let go
 function chatterSentenceCount(text) {
   const m = String(text || "").match(/[.!?]+/g);
@@ -62954,8 +63751,28 @@ function stepChatter(dt) {
     // ear on its first tick; in live play the founding
     // door (noteChatterCivAppeared) does it first.
     if (civs.some(c => c && !c.extinct)) unlockChatter();
-    return;
   }
+  // THE FIXTURE LAW (v91; Hayden's ruling on the live
+  // defect verified 2026-12-09 in his own saved world):
+  // the cluster head is GUI furniture, not a thought.
+  // Before this fix the widget's DOM was built only
+  // inside unlockChatter, on the unlock TRANSITION; a
+  // save whose store already stood unlocked (every real
+  // save, from its second session on) restored the flag
+  // without the transition, so no later session ever
+  // built the widget and the left edge stood empty in
+  // exactly the worlds that had played the longest,
+  // while staged worlds, unlocking fresh, always passed.
+  // The heartbeat now builds the fixture whenever it
+  // stands unbuilt, locked or not: the head stands
+  // collapsed whether or not any thought is standing,
+  // engaging it opens the feed on its honest empty line,
+  // and the Intensity, Filter by, and Sort by branches
+  // work regardless. The unlock governs the ear alone:
+  // no entry is gathered before the first civilization,
+  // and chatterAddEntry keeps that gate.
+  if (!chatterDomBuilt) buildChatterWidget();
+  if (!S.unlocked) return;
   for (let i = chatterBubbleList.length - 1; i >= 0; i--) {
     chatterBubbleList[i].ttl -= dt;
     if (chatterBubbleList[i].ttl <= 0) chatterBubbleList.splice(i, 1);
@@ -62987,10 +63804,13 @@ function unlockChatter() {
 }
 function noteChatterCivAppeared(civ) { unlockChatter(); }
 
-/* ----- The widget: born at the unlock, never before.
-   Left hand of the glass, Hayden's placement. Its
-   filters are dropdowns, per the UI law, and they read
-   and write the store, never a private state. ----- */
+/* ----- The widget: a fixture of the glass, built by
+   the heartbeat whenever it stands unbuilt (the fixture
+   law in stepChatter); the unlock opens the ear, not
+   the furniture. Left hand of the glass, Hayden's
+   placement. Its filters are dropdowns, per the UI
+   law, and they read and write the store, never a
+   private state. ----- */
 let chatterEl = null, chatterDomBuilt = false, chatterOptionSig = "";
 function chatterWidgetEl() { return chatterDomBuilt ? chatterEl : null; }
 function buildChatterWidget() {
@@ -67900,7 +68720,12 @@ function voxelBuildField() {
   const field = { key, cols, depth, edge, floorY, datum, heights, waterTop, colBands, maxRows,
     coast: { lo: coast.lo, hi: coast.hi, seaRows, shelfRows },
     bedrock: hexLerp(tint.ground, "#0c0a09", 0.7), bedrockDark: hexLerp(tint.ground, "#000000", 0.55),
-    ground: tint.ground, waterHex: MATERIALS.water.color };
+    ground: tint.ground, waterHex: MATERIALS.water.color,
+    // The horizon the apron fades toward (v91): the sky's
+    // own lowest stop, read from the same spec the sky is
+    // painted from, so the ground's edge and the sky's
+    // edge are one color arriving from two directions.
+    horizonHex: (() => { try { const sp = backgroundSpec("macro"); return (sp && sp.stops && sp.stops[2]) || "#8a97a5"; } catch (e) { return "#8a97a5"; } })() };
   field.memoryBytes = voxelFieldMemory(field);
   return field;
 }
@@ -68012,6 +68837,123 @@ function voxelMeshField(field) {
     colors: new Float32Array(s.col), indices: new Uint32Array(s.idx), faces: s.faces, tris: s.faces * 2 });
   const opaque = pack(op), water = pack(wa);
   return { opaque, water, faces: op.faces + wa.faces, tris: (op.faces + wa.faces) * 2,
+    bytes: opaque.positions.byteLength + opaque.normals.byteLength + opaque.colors.byteLength + opaque.indices.byteLength +
+           water.positions.byteLength + water.normals.byteLength + water.colors.byteLength + water.indices.byteLength };
+}
+
+/* ============================================================
+   THE EDGE APRON (v91): the land does not end at a cut.
+
+   Around the field's own slab, a ring of ground continues
+   outward, built from NOTHING but the field's own edge
+   data: each apron cell samples the field by reflection
+   at the border (the edge mirrored back on itself, the
+   standard way a heightfield continues honestly), its
+   height damped toward the sea shelf and sunk a little
+   more with every cell of distance, and its colors faded
+   toward the horizon's own stop and toward their own
+   gray as the distance grows, so the rim arrives at the
+   sky's color the way a real distance arrives at haze.
+   The fade factor is a pure function of how far outside
+   the field a cell stands: zero at the rim (the apron is
+   continuous with the slab), one at the outer edge.
+
+   The apron is presentation only, in the strongest sense
+   the game has: it is never written into any record, the
+   simulation never reads it, and the pick ray is never
+   offered it (voxelPick's targets are the terrain and
+   water meshes, by name), so a press out on the apron
+   lands on nothing, exactly as a non-editable surround
+   must. It lives on the voxel skin alone: the flat plane
+   wraps around itself and has no edge to soften; its
+   surround is the deepened sky instead.
+   ============================================================ */
+function voxelApronReflect(v, n) {
+  let r = v;
+  while (r < 0 || r >= n) r = r < 0 ? -r - 1 : 2 * n - 1 - r;
+  return r;
+}
+function voxelApronFadeOf(ex, ez, cols, depth, A) {
+  const dx = ex < 0 ? -ex : (ex >= cols ? ex - (cols - 1) : 0);
+  const dz = ez < 0 ? -ez : (ez >= depth ? ez - (depth - 1) : 0);
+  return Math.min(1, Math.max(dx, dz) / Math.max(1, A));
+}
+function voxelApronFadeHex(hex, f, horizonHex) {
+  // Toward the color's own gray first (distance drains
+  // saturation), then toward the horizon (distance
+  // becomes sky). Both moves grow with the fade alone.
+  const n = parseInt(String(hex || "#888888").replace("#", ""), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const lum = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+  const gray = "#" + [lum, lum, lum].map(v => v.toString(16).padStart(2, "0")).join("");
+  return hexLerp(hexLerp(hex, gray, 0.3 * f), horizonHex, 0.6 * f);
+}
+function voxelMeshApron(field, A) {
+  if (!field || !A || A < 1) return null;
+  const cols = field.cols, depth = field.depth, heights = field.heights, waterTop = field.waterTop;
+  const seaRows = field.coast ? field.coast.seaRows : 1;
+  const horizon = field.horizonHex || "#8a97a5";
+  const rgbCache = new Map();
+  const rgb = hex => {
+    let c = rgbCache.get(hex);
+    if (!c) {
+      const n = parseInt(String(hex || "#888888").replace("#", ""), 16);
+      c = [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+      rgbCache.set(hex, c);
+    }
+    return c;
+  };
+  const rawH = (ex, ez) => heights[voxelApronReflect(ez, depth) * cols + voxelApronReflect(ex, cols)];
+  const rawWT = (ex, ez) => waterTop[voxelApronReflect(ez, depth) * cols + voxelApronReflect(ex, cols)];
+  const hAt = (ex, ez) => {
+    const f = voxelApronFadeOf(ex, ez, cols, depth, A);
+    if (f <= 0) return rawH(ex, ez);
+    const h = rawH(ex, ez);
+    const target = Math.min(h, seaRows + 1);
+    return Math.max(0, Math.round(h + (target - h) * f * 0.7 - f * f * 1.5));
+  };
+  const wtAt = (ex, ez) => {
+    const wt = rawWT(ex, ez);
+    if (wt < 0) return -1;
+    return wt - Math.round(voxelApronFadeOf(ex, ez, cols, depth, A) * 2);
+  };
+  function makeSink() { return { pos: [], nor: [], col: [], idx: [], faces: 0 }; }
+  function quad(s, n, hex, a, b, c, d) {
+    const base = s.pos.length / 3, cc = rgb(hex);
+    for (const p of [a, b, c, d]) { s.pos.push(p[0], p[1], p[2]); s.nor.push(n[0], n[1], n[2]); s.col.push(cc[0], cc[1], cc[2]); }
+    s.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    s.faces++;
+  }
+  const op = makeSink(), wa = makeSink();
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (let ez = -A; ez < depth + A; ez++) for (let ex = -A; ex < cols + A; ex++) {
+    if (ex >= 0 && ex < cols && ez >= 0 && ez < depth) continue; // the slab itself is not the apron
+    const f = voxelApronFadeOf(ex, ez, cols, depth, A);
+    const h = hAt(ex, ez);
+    const rcx = voxelApronReflect(ex, cols);
+    if (h > 0) {
+      quad(op, [0, 1, 0], voxelApronFadeHex(voxelColumnColorAt(field, rcx, 0), f, horizon),
+        [ex, h, ez], [ex + 1, h, ez], [ex + 1, h, ez + 1], [ex, h, ez + 1]);
+      const sideHex = voxelApronFadeHex(field.bedrock, f, horizon);
+      for (const [dx, dz] of DIRS) {
+        const hn = hAt(ex + dx, ez + dz);
+        if (hn >= h) continue;
+        const n = [dx, 0, dz], y0 = hn, y1 = h;
+        if (dx === 1) quad(op, n, sideHex, [ex + 1, y0, ez], [ex + 1, y0, ez + 1], [ex + 1, y1, ez + 1], [ex + 1, y1, ez]);
+        else if (dx === -1) quad(op, n, sideHex, [ex, y0, ez + 1], [ex, y0, ez], [ex, y1, ez], [ex, y1, ez + 1]);
+        else if (dz === 1) quad(op, n, sideHex, [ex, y0, ez + 1], [ex + 1, y0, ez + 1], [ex + 1, y1, ez + 1], [ex, y1, ez + 1]);
+        else quad(op, n, sideHex, [ex + 1, y0, ez], [ex, y0, ez], [ex, y1, ez], [ex + 1, y1, ez]);
+      }
+    }
+    const wt = wtAt(ex, ez);
+    if (wt > h)
+      quad(wa, [0, 1, 0], voxelApronFadeHex(field.waterHex, f, horizon),
+        [ex, wt, ez], [ex + 1, wt, ez], [ex + 1, wt, ez + 1], [ex, wt, ez + 1]);
+  }
+  const pack = s => ({ positions: new Float32Array(s.pos), normals: new Float32Array(s.nor),
+    colors: new Float32Array(s.col), indices: new Uint32Array(s.idx), faces: s.faces, tris: s.faces * 2 });
+  const opaque = pack(op), water = pack(wa);
+  return { opaque, water, faces: op.faces + wa.faces, tris: (op.faces + wa.faces) * 2, cells: A,
     bytes: opaque.positions.byteLength + opaque.normals.byteLength + opaque.colors.byteLength + opaque.indices.byteLength +
            water.positions.byteLength + water.normals.byteLength + water.colors.byteLength + water.indices.byteLength };
 }
@@ -68175,6 +69117,9 @@ const voxelScene = {
   shown: false, renderer: null, scene: null, camera: null, canvas: null,
   raycaster: null, terrainMesh: null, waterMesh: null,
   bodiesMesh: null, waterMeshDyn: null, creatureMesh: null, treeMesh: null, structMesh: null,
+  apronMesh: null, apronWaterMesh: null,
+  skyGroup: null, skyDome: null, skyStars: null, skySun: null, skyMoon: null, skyHaze: null, skyKey: "",
+  sunLight: null, fillLight: null, hemiLight: null,
   field: null, fieldKey: "", lastBuildAt: 0, frameTimes: [], lastMs: 0, geometryBytes: 0,
   cam: { yaw: -0.62, pitch: 0.82, dist: 0, tx: 0, ty: 0, tz: 0 }
 };
@@ -68211,10 +69156,27 @@ function voxelInitScene() {
       if (spec && Array.isArray(spec.stops) && spec.stops.length) skyHex = spec.stops[0];
     } catch (e) { /* the flat sky stands */ }
     scene.background = new THREE.Color(skyHex);
-    scene.add(new THREE.HemisphereLight(0xd8ecff, 0x4a3a26, 1.05));
+    const hemi = new THREE.HemisphereLight(0xd8ecff, 0x4a3a26, 1.05);
+    scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xfff1d6, 1.35);
     sun.position.set(60, 120, 45);
     scene.add(sun);
+    /* The second light (v91): a cool fill from the
+       opposite quarter, so cliff faces turned away from
+       the sun keep form instead of going flat black, and
+       the scene reads as lit air, not a single lamp. Its
+       strength is graded with the sky every frame, like
+       the sun's. */
+    const fill = new THREE.DirectionalLight(0xbcd6ff, 0.35);
+    fill.position.set(-80, 40, -60);
+    scene.add(fill);
+    voxelScene.sunLight = sun;
+    voxelScene.fillLight = fill;
+    voxelScene.hemiLight = hemi;
+    // Distance haze (v91): the fog the apron dissolves
+    // into, graded per frame to the horizon's own color.
+    scene.fog = new THREE.Fog(new THREE.Color(skyHex), 300, 1600);
+    voxelSkyBuild(THREE, scene);
     const camera = new THREE.PerspectiveCamera(42, 1.6, 0.1, 4000);
     const mkInst = (cap, opts) => {
       const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(opts || {}), cap);
@@ -68250,16 +69212,57 @@ function voxelSetTerrainMeshes() {
     g.setAttribute("normal", new THREE.BufferAttribute(data.normals, 3));
     g.setAttribute("color", new THREE.BufferAttribute(data.colors, 3));
     g.setIndex(new THREE.BufferAttribute(data.indices, 1));
-    return new THREE.Mesh(g, new THREE.MeshLambertMaterial(Object.assign({ vertexColors: true, side: THREE.DoubleSide }, opts || {})));
+    const o = Object.assign({ vertexColors: true, side: THREE.DoubleSide }, opts || {});
+    let mat;
+    if (o.phong) {
+      // The lit water (v91): on the tiers that afford it,
+      // the sheet's surface answers the sun with a real
+      // specular term instead of the flat Lambert wash.
+      delete o.phong;
+      mat = new THREE.MeshPhongMaterial(Object.assign(o, { shininess: 90, specular: new THREE.Color(0x8fb8dd) }));
+    } else {
+      mat = new THREE.MeshLambertMaterial(o);
+    }
+    return new THREE.Mesh(g, mat);
   };
   if (voxelScene.terrainMesh) { voxelScene.scene.remove(voxelScene.terrainMesh); voxelScene.terrainMesh.geometry.dispose(); }
   if (voxelScene.waterMesh) { voxelScene.scene.remove(voxelScene.waterMesh); voxelScene.waterMesh.geometry.dispose(); }
   voxelScene.terrainMesh = build(mesh.opaque, {});
-  voxelScene.waterMesh = build(mesh.water, { transparent: true, opacity: 0.72 });
+  voxelScene.waterMesh = build(mesh.water, { transparent: true, opacity: 0.72, phong: (typeof perfPhongWater === "function") && perfPhongWater() });
   voxelScene.scene.add(voxelScene.terrainMesh);
   voxelScene.scene.add(voxelScene.waterMesh);
   voxelScene.geometryBytes = mesh.bytes;
-  if (!voxelScene.cam.dist) voxelScene.cam.dist = Math.max(field.cols, field.maxRows * 2, 60) * 1.02;
+  /* Terrain grain (v91): the mesher emits no UVs, so the
+     texture lift lands as a deterministic per-vertex
+     modulation of the terrain's own colors, hashed from
+     the vertex's position so a remesh reproduces the same
+     grain instead of shimmering. Cell-scale grain, honestly
+     named; it rides the tier law and sheds with it. */
+  if ((typeof perfGrainTex === "function") && perfGrainTex() && voxelScene.terrainMesh) {
+    const pos = mesh.opaque.positions, colAttr = voxelScene.terrainMesh.geometry.getAttribute("color");
+    if (colAttr) {
+      for (let vi = 0; vi < colAttr.count; vi++) {
+        const f = 1 + (hash01("grain:" + Math.round(pos[vi * 3] * 7) + ":" + Math.round(pos[vi * 3 + 1] * 7) + ":" + Math.round(pos[vi * 3 + 2] * 7)) - 0.5) * 0.17;
+        colAttr.setXYZ(vi, colAttr.getX(vi) * f, colAttr.getY(vi) * f, colAttr.getZ(vi) * f);
+      }
+      colAttr.needsUpdate = true;
+    }
+  }
+  /* The edge apron (v91): built with the terrain, from the
+     field's own edge data, and added to the scene as
+     scenery. It is never added to voxelPick's targets:
+     input out there does nothing, by construction. */
+  if (voxelScene.apronMesh) { voxelScene.scene.remove(voxelScene.apronMesh); voxelScene.apronMesh.geometry.dispose(); voxelScene.apronMesh = null; }
+  if (voxelScene.apronWaterMesh) { voxelScene.scene.remove(voxelScene.apronWaterMesh); voxelScene.apronWaterMesh.geometry.dispose(); voxelScene.apronWaterMesh = null; }
+  const apron = voxelMeshApron(field, (typeof perfApronCells === "function") ? perfApronCells() : 0);
+  if (apron) {
+    voxelScene.apronMesh = build(apron.opaque, {});
+    voxelScene.apronWaterMesh = build(apron.water, { transparent: true, opacity: 0.6 });
+    voxelScene.scene.add(voxelScene.apronMesh);
+    voxelScene.scene.add(voxelScene.apronWaterMesh);
+    voxelScene.geometryBytes += apron.bytes;
+  }
+  if (!voxelScene.cam.dist) { voxelScene.cam.dist = Math.max(field.cols, field.maxRows * 2, 60) * 1.02; voxelScene.cam.mirrorScale = camOf("macro").scale; }
 }
 const voxelScratch = { obj: null, col: null };
 function voxelPutInstance(mesh, i, x, y, z, sx, sy, sz, hex) {
@@ -68387,6 +69390,191 @@ function voxelSyncScene() {
     voxelScene.camera.updateProjectionMatrix();
   }
 }
+/* ============================================================
+   THE LAYERED SKY (v91): the diorama's skybox.
+
+   The flat background color the scene used to wear is
+   replaced by a sky that follows the camera's target: a
+   gradient dome painted from the SAME backgroundSpec the
+   flat renderer fills its gradient from (so the two skins
+   agree on what sky this world has, spectrum tint, storm
+   mix, and world color script included), two star shells
+   at different depths so orbiting parallaxes them against
+   each other, a sun disc and a moon disc riding the day
+   cycle the weather machine keeps, and a haze band at the
+   horizon whose weight reads the condition field's own
+   moisture, so a wet world hazes and a dry one stays
+   clear. The light rig grades with the same spec: the
+   sun warms and dims toward dusk, the hemisphere follows
+   the daylight, and the fog that softens the apron takes
+   the horizon's color, moistened toward white.
+
+   Every sky material opts out of the fog it would
+   otherwise drown in, and the dome writes no depth, so
+   the world always draws in front of its sky.
+   ============================================================ */
+function voxelSkyBuild(THREE, scene) {
+  if (voxelScene.skyGroup) return;
+  const group = new THREE.Group();
+  const domeGeo = new THREE.SphereGeometry(1500, 28, 14);
+  const n = domeGeo.getAttribute("position").count;
+  domeGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  const dome = new THREE.Mesh(domeGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+  group.add(dome);
+  const mkStars = (count, radius, size, color) => {
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const u = hash01("sky:star:" + radius + ":" + i + ":u"), v = hash01("sky:star:" + radius + ":" + i + ":v");
+      const th = u * Math.PI * 2, ph = Math.acos(2 * v - 1);
+      pos[i * 3] = radius * Math.sin(ph) * Math.cos(th);
+      pos[i * 3 + 1] = radius * Math.cos(ph) * 0.9 + radius * 0.08;
+      pos[i * 3 + 2] = radius * Math.sin(ph) * Math.sin(th);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    const p = new THREE.Points(g, new THREE.PointsMaterial({ color, size, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false }));
+    group.add(p);
+    return p;
+  };
+  const starTotal = (typeof perfSkyStars === "function") ? perfSkyStars() : 0;
+  const starsFar = mkStars(Math.ceil(starTotal * 0.6), 1350, 1.7, 0xd6e4ff);
+  const starsNear = mkStars(starTotal - Math.ceil(starTotal * 0.6), 1050, 2.3, 0xf2e9d8);
+  const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(70, 24),
+    new THREE.MeshBasicMaterial({ color: 0xffe9b8, transparent: true, opacity: 0, fog: false, depthWrite: false }));
+  const moonDisc = new THREE.Mesh(new THREE.CircleGeometry(38, 24),
+    new THREE.MeshBasicMaterial({ color: 0xdfe8f2, transparent: true, opacity: 0, fog: false, depthWrite: false }));
+  group.add(sunDisc); group.add(moonDisc);
+  const haze = new THREE.Mesh(new THREE.CylinderGeometry(1420, 1420, 240, 36, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xcfd8de, transparent: true, opacity: 0.12, side: THREE.DoubleSide, fog: false, depthWrite: false }));
+  group.add(haze);
+  scene.add(group);
+  voxelScene.skyGroup = group;
+  voxelScene.skyDome = dome;
+  voxelScene.skyStars = [starsFar, starsNear];
+  voxelScene.skySun = sunDisc;
+  voxelScene.skyMoon = moonDisc;
+  voxelScene.skyHaze = haze;
+  voxelScene.skyKey = "";
+}
+function voxelSkyPaintDome(spec) {
+  const dome = voxelScene.skyDome;
+  if (!dome) return;
+  const THREE = voxelThree;
+  const pos = dome.geometry.getAttribute("position"), col = dome.geometry.getAttribute("color");
+  const top = new THREE.Color(spec.stops[0]), hor = new THREE.Color(spec.stops[2] || spec.stops[0]);
+  const below = hor.clone().lerp(new THREE.Color("#05070c"), 0.75);
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const t = pos.getY(i) / 1500;
+    if (t >= 0) c.copy(hor).lerp(top, Math.pow(Math.min(1, t), 0.65));
+    else c.copy(hor).lerp(below, Math.min(1, -t * 1.6));
+    col.setXYZ(i, c.r, c.g, c.b);
+  }
+  col.needsUpdate = true;
+}
+function voxelSkySync(tx, ty, tz) {
+  const g = voxelScene.skyGroup;
+  if (!g) return;
+  g.position.set(tx, ty, tz);
+  let spec = null;
+  try { spec = (typeof backgroundSpec === "function") ? backgroundSpec("macro") : null; } catch (e) { spec = null; }
+  if (!spec || !spec.stops || !spec.stops.length) return;
+  const key = spec.stops.join("|") + "|" + spec.phase + "|" + Math.round((spec.light || 0) * 24);
+  if (key !== voxelScene.skyKey) {
+    voxelScene.skyKey = key;
+    voxelSkyPaintDome(spec);
+    try { voxelScene.scene.background = new voxelThree.Color(spec.stops[0]); } catch (e) { /* the dome covers it */ }
+  }
+  const light = clamp01(spec.light != null ? spec.light : 1);
+  // The day's own geometry, read from the one solar door
+  // (v91): the sun crosses during the lit span of the
+  // cycle (dawn through dusk) and the moon rides the dark
+  // span opposite it. The numbers are the shipped ones;
+  // the door is what is new, so the flat sky, the stage's
+  // terminator, and the sheet's warmth keep the same hour.
+  const solar = solarState();
+  const sunEl = solar.elevation;
+  const sunAz = solar.azimuth;
+  const sunDir = { x: Math.cos(sunAz), y: sunEl, z: 0.38 };
+  const sl = Math.hypot(sunDir.x, sunDir.y, sunDir.z) || 1;
+  const sun = voxelScene.skySun, moon = voxelScene.skyMoon;
+  if (sun) {
+    sun.position.set(sunDir.x / sl * 1350, sunDir.y / sl * 1350, sunDir.z / sl * 1350);
+    if (voxelScene.camera) sun.lookAt(voxelScene.camera.position);
+    sun.material.color.set(hexLerp("#ff9e57", solar.lightHex, clamp01(sunEl * 1.7 + 0.25)));
+    sun.material.opacity = sunEl > -0.08 ? clamp01(light * 1.7) : 0;
+    sun.visible = sun.material.opacity > 0.01;
+  }
+  if (moon) {
+    const mEl = clampRange(-sunEl * 0.8 + 0.12, -0.2, 0.9);
+    moon.position.set(-sunDir.x / sl * 1250, mEl * 1250, -sunDir.z / sl * 1250);
+    if (voxelScene.camera) moon.lookAt(voxelScene.camera.position);
+    moon.material.opacity = clamp01((0.55 - light) * 1.9);
+    moon.visible = moon.material.opacity > 0.01;
+  }
+  if (Array.isArray(voxelScene.skyStars)) {
+    const so = clamp01(1 - light * 1.5) * 0.92;
+    if (voxelScene.skyStars[0]) voxelScene.skyStars[0].material.opacity = so;
+    if (voxelScene.skyStars[1]) voxelScene.skyStars[1].material.opacity = so * 0.7;
+  }
+  // The air's own moisture, read from the field itself.
+  let moist = 0;
+  try {
+    if (typeof condField !== "undefined" && condField && condField.kind === "macro" && condField.m) {
+      let sum = 0, cnt = 0;
+      for (let i = 0; i < condField.m.length; i += 89) { sum += condField.m[i]; cnt++; }
+      moist = cnt ? sum / cnt : 0;
+    }
+  } catch (e) { moist = 0; }
+  const moist01 = clamp01(moist / 1.2);
+  if (voxelScene.skyHaze) {
+    voxelScene.skyHaze.material.opacity = 0.10 + 0.17 * moist01;
+    voxelScene.skyHaze.material.color.set(hexLerp(spec.stops[2] || "#8a97a5", "#ffffff", 0.12 + 0.25 * moist01));
+    voxelScene.skyHaze.position.y = -voxelScene.skyHaze.geometry.parameters.height * 0.1;
+  }
+  // The light rig grades with the sky it lights, and the
+  // grading is realtime (v91): direction, intensity, and
+  // color all derive from the solar door, so the field is
+  // lit from the star's actual side at the actual hour,
+  // tinted by the star's kind (sky:starlight). Night is
+  // genuinely dark now: when insolation reaches zero the
+  // key light becomes moonlight (sky:moonlight), cool and
+  // low, swung to the moon's side of the sky, and the
+  // ambient floors fall with it, so the world's own
+  // lights (structures, phenomena, glowing life) read
+  // against a true dark. The cycle itself never sheds;
+  // what the lower tiers shed is richness (the corona,
+  // the grain, the lit water), never the hour.
+  if (voxelScene.sunLight) {
+    const inso = solar.insolation;
+    voxelScene.sunLight.intensity = 0.08 + 1.30 * light;
+    try {
+      const dayCol = hexLerp("#ffb27a", solar.lightHex, light);
+      voxelScene.sunLight.color.set(inso > 0 ? dayCol : hexLerp(dayCol, "#a8c4ff", 0.8));
+    } catch (e) { /* shipped color stands */ }
+    if (inso > 0) {
+      voxelScene.sunLight.position.set(tx + sunDir.x * 150, ty + 60 + Math.max(0.02, sunEl) * 140, tz + 55);
+    } else {
+      const mEl = clampRange(-sunEl * 0.8 + 0.12, -0.2, 0.9);
+      voxelScene.sunLight.position.set(tx - sunDir.x * 150, ty + 60 + mEl * 140, tz - 55);
+    }
+    if (voxelScene.sunLight.target) {
+      voxelScene.sunLight.target.position.set(tx, ty, tz);
+      if (!voxelScene.sunLight.target.parent && voxelScene.scene) voxelScene.scene.add(voxelScene.sunLight.target);
+      voxelScene.sunLight.target.updateMatrixWorld();
+    }
+  }
+  if (voxelScene.hemiLight) voxelScene.hemiLight.intensity = 0.16 + 0.85 * light;
+  if (voxelScene.fillLight) voxelScene.fillLight.intensity = 0.10 + 0.22 * light;
+  const sc = voxelScene.scene;
+  if (sc && sc.fog) {
+    try { sc.fog.color.set(hexLerp(spec.stops[2] || "#8a97a5", "#ffffff", 0.15 * moist01)); } catch (e) { /* shipped fog stands */ }
+    const dist = voxelScene.cam.dist || 160;
+    sc.fog.near = dist * 1.7;
+    sc.fog.far = dist * 4.6 + 500;
+  }
+}
+
 function voxelRenderScene() {
   const f = voxelScene.field, c = voxelScene.cam, cam = voxelScene.camera;
   if (!f || !cam) return;
@@ -68404,6 +69592,9 @@ function voxelRenderScene() {
     ty + Math.sin(c.pitch) * dist,
     tz + Math.cos(c.pitch) * Math.cos(c.yaw) * dist);
   cam.lookAt(tx, ty, tz);
+  // The layered sky (v91) rides the same target the
+  // camera orbits, graded fresh each frame.
+  voxelSkySync(tx, ty, tz);
   voxelScene.renderer.render(voxelScene.scene, cam);
 }
 /* The frame door, called from drawViewRaw's Regional
@@ -68475,7 +69666,8 @@ function voxelModelRendererSetup() {
     mesh.frustumCulled = false;
     scene.add(mesh);
     const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 1000);
-    voxelModelRT = { renderer, scene, mesh, camera };
+    const target = new THREE.WebGLRenderTarget(256, 256);
+    voxelModelRT = { renderer, scene, mesh, camera, target };
     return voxelModelRT;
   } catch (e) { return null; }
 }
@@ -68513,12 +69705,38 @@ function voxelModelCanvas(key, model, size, angle) {
     const yaw = angle != null ? angle : -0.62, pitch = 0.62, dist = radius * 3.1;
     RT.camera.position.set(Math.cos(pitch) * Math.sin(yaw) * dist, Math.sin(pitch) * dist, Math.cos(pitch) * Math.cos(yaw) * dist);
     RT.camera.lookAt(0, 0, 0);
+    /* The bake's pixels are read back from this pass's own
+       render target, synchronously, in this same block
+       (v91 tearing fix). The shipped door drew the sprite
+       out of the shared renderer's canvas with drawImage;
+       on the HD path that composite could serve the
+       previously presented pass instead of this one, so a
+       planet carrying structures and ships strobed between
+       two sprite states on alternate frames (measured at
+       99.8 percent A-B-A flicker at the closest band). A
+       readRenderTargetPixels read cannot name the wrong
+       pass: the target is written by this render and read
+       before any other pass can touch it, single-threaded,
+       so the alternation has no mechanism left. */
+    RT.renderer.setRenderTarget(RT.target);
     RT.renderer.render(RT.scene, RT.camera);
+    const TW = 256, TH = 256;
+    const px = new Uint8Array(TW * TH * 4);
+    RT.renderer.readRenderTargetPixels(RT.target, 0, 0, TW, TH, px);
+    RT.renderer.setRenderTarget(null);
+    const raw = document.createElement("canvas");
+    raw.width = TW; raw.height = TH;
+    const rg = raw.getContext("2d");
+    if (!rg) return null;
+    const img = rg.createImageData(TW, TH);
+    const rowBytes = TW * 4;
+    for (let y = 0; y < TH; y++) img.data.set(px.subarray((TH - 1 - y) * rowBytes, (TH - y) * rowBytes), y * rowBytes);
+    rg.putImageData(img, 0, 0);
     const out = document.createElement("canvas");
     out.width = size; out.height = size;
     const g = out.getContext("2d");
     if (!g) return null;
-    g.drawImage(RT.renderer.domElement, 0, 0, size, size);
+    g.drawImage(raw, 0, 0, size, size);
     if (voxelSpriteCache.size > VOXEL_RULES.spriteCacheMax) voxelSpriteCache.clear();
     voxelSpriteCache.set(ck, out);
     return out;
@@ -68613,13 +69831,176 @@ function voxelPlanetaryShipDraw(bake, pos) {
    Structures now pass the same gate as ships: skin,
    readiness, a bake that answers, and the stand-in
    ledger when one does not. */
+/* The bake resolution a structure earns at the Planetary
+   camera's current closeness (v91): the closer the zoom,
+   the more of the model's parts the bake carries. Three
+   tiers, read off the camera's own scale, cached apart by
+   the size in the key so a close bake never evicts the
+   standing one. */
+function voxelStructBakeSize() {
+  const s = (typeof camOf === "function") ? (camOf("planetary").scale || 1) : 1;
+  return s >= 3 ? 192 : s >= 1.8 ? 128 : 96;
+}
 function voxelPlanetaryStructDraw(kind, x, y) {
   if (!voxelSkinActive() || voxelThreeState !== "ready") return false;
-  const spr = voxelModelCanvas("pstruct:" + kind, voxelModelForStruct(kind), 96);
+  const bakeSize = voxelStructBakeSize();
+  const spr = voxelModelCanvas("pstruct:" + kind + ":" + bakeSize, voxelModelForStruct(kind), bakeSize);
   if (!spr) { voxelNotePlanetaryStandin(); return false; }
   const S = voxelPlanetarySpriteSize(46);
   ctx.drawImage(spr, x - S / 2, y - S / 2, S, S);
   return true;
+}
+
+/* ----- Bodies as 3D forms (v91): the Total System View
+   and the Planetary bands draw stars and planets as real
+   3D bodies through the voxel sprite door, never flat
+   markers, under one door for every system. A body's
+   model is a voxel sphere read off its own record (hue,
+   water, ice, heat), baked by the offscreen renderer at
+   the angle its rotation has reached, so the face it
+   shows is the face its spin has turned to you. The
+   sprite answers only under the voxel skin with the
+   engine ready; under the flat skin, or before the
+   engine stands, the shipped disc treatment stands in,
+   announced by the same stand-in ledger the ships use.
+   Bake resolution is the presentation tier's to shed:
+   mobile caps the bake, the corona sheds before the
+   body does, and the body itself never sheds. ----- */
+const bodyModelCache = new Map();
+function voxelModelForBody(p) {
+  const rv = 7, vox = [];
+  for (let x = -rv; x <= rv; x++) for (let y = -rv; y <= rv; y++) for (let z = -rv; z <= rv; z++) {
+    if (x * x + y * y + z * z > rv * rv) continue;
+    let hex = p.hue || "#7a6a53";
+    const n = hash01(p.id + ":surf:" + x + "," + y + "," + z);
+    if ((p.ice || 0) > 0.05 && Math.abs(y) > rv * (1 - (p.ice || 0) * 0.7)) hex = "#eef6ff";
+    else if ((p.water || 0) > 0.05 && n < (p.water || 0) * 0.8) hex = "#2f6fd0";
+    else if ((p.heat || 0) > 0.1 && n > 1 - (p.heat || 0) * 0.25) hex = "#ff7a30";
+    vox.push({ x, y, z, hex });
+  }
+  return { voxels: vox };
+}
+function voxelModelForStar(sys) {
+  const kind = starKindOf(sys);
+  const rv = 7, vox = [];
+  for (let x = -rv; x <= rv; x++) for (let y = -rv; y <= rv; y++) for (let z = -rv; z <= rv; z++) {
+    if (x * x + y * y + z * z > rv * rv) continue;
+    const n = hash01((sys.id || "sys") + ":star:" + x + "," + y + "," + z);
+    vox.push({ x, y, z, hex: hexLerp(kind.tint, "#ffffff", 0.15 + n * 0.35) });
+  }
+  return { voxels: vox };
+}
+function bodyBakeCap() { return perfTier() === "mobile" ? 128 : 256; }
+function systemBodySprite(p, px) {
+  if (!voxelSkinActive() || voxelThreeState !== "ready") return null;
+  const size = Math.max(48, Math.min(bodyBakeCap(), Math.round(px || 96)));
+  let model = bodyModelCache.get(p.id);
+  if (!model) { model = voxelModelForBody(p); bodyModelCache.set(p.id, model); }
+  const ang = rotationPhaseAt(p, (typeof weather !== "undefined" && weather) ? (weather.dayT || 0) : 0);
+  return voxelModelCanvas("body:" + p.id, model, size, ang);
+}
+/* One door for a planet or moon in system and focus
+   space: the 3D body when the voxel door answers, the
+   shipped disc when it cannot, with the disc's own
+   furniture (atmosphere rim, selection ring, banner,
+   name) standing either way. */
+function systemBodyDraw(p, pos, selected) {
+  if (!pos) return false;
+  const { x, y, r } = pos;
+  const spr = systemBodySprite(p, r * 2);
+  if (!spr) { drawPlanetDisc(p, pos, selected); return false; }
+  if (p.atmosphere > 0.02) {
+    ctx.beginPath(); ctx.arc(x, y, r + 3 + p.atmosphere * 7, 0, 6.29);
+    ctx.strokeStyle = "rgba(127,200,255," + (0.10 + p.atmosphere * 0.38).toFixed(3) + ")";
+    ctx.lineWidth = 2 + p.atmosphere * 6; ctx.stroke();
+  }
+  ctx.drawImage(spr, x - r, y - r, r * 2, r * 2);
+  /* The star-true terminator stands over the sprite too
+     (v61's law, kept): the bake carries the renderer's own
+     key light, but the disc's lit half follows the star at
+     the orrery's center, exactly as drawPlanetDisc shades
+     it, so the sprite path and the flat path agree on
+     which half is night. */
+  if (typeof drawTerminator === "function") {
+    const starAng = Math.atan2(H / 2 - y, W / 2 - x);
+    drawTerminator(x, y, r, starAng);
+    /* The bake's own key light is fixed in model space, so
+       on the far side of the orrery its bright face points
+       away from the star and the terminator alone cannot
+       make the star half read lit. A soft wash on the star
+       half restores the law on this path: the lit half is
+       the star's half, whichever way the bake faces. */
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.29); ctx.clip();
+    ctx.fillStyle = "rgba(255,244,214,0.16)";
+    ctx.beginPath(); ctx.arc(x, y, r, starAng - Math.PI / 2, starAng + Math.PI / 2); ctx.fill();
+    ctx.restore();
+  }
+  if (selected) {
+    ctx.beginPath(); ctx.arc(x, y, r + 9, 0, 6.29);
+    ctx.strokeStyle = "#d7b36a"; ctx.lineWidth = 2; ctx.stroke();
+  }
+  const bm = typeof bannerMarkerFor === "function" ? bannerMarkerFor(p) : null;
+  if (bm) {
+    const age = typeof p.flagRaiseT === "number" ? drakeNow - p.flagRaiseT : Infinity;
+    if (age < 260 && typeof drawFlagRaise === "function") drawFlagRaise(x, y, r, bm, Math.max(0, age));
+    else if (typeof drawBannerGlyph === "function") drawBannerGlyph(x + r + 9, y - r + 4, 5.5, bm.color, bm.glyph);
+  }
+  if (p.ruined) {
+    ctx.fillStyle = "#a8a29a"; ctx.font = "9px Inter,sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("ruins", x, y - r - 6);
+  }
+  ctx.fillStyle = selected ? "#f4f7fd" : "#9db0c6";
+  ctx.font = (selected ? "bold 14px" : "11px") + " Inter,sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(p.name, x, y + r + 20);
+  if (selected && ui.labels && ui.labels.checked && typeof planetPropSummary === "function") {
+    ctx.fillStyle = "#9db0c6"; ctx.font = "11px Inter,sans-serif";
+    ctx.fillText(planetPropSummary(p), x, y + r + 38);
+  }
+  ctx.textAlign = "left";
+  return true;
+}
+/* A system's star as a 3D body (v91): glow in the kind's
+   own tint, the corona where the tier affords it, the
+   voxel sphere at its rotation angle, and its name below.
+   A destroyed star keeps its shipped gray disc: a dead
+   star has no body to turn. */
+function drawSystemStarBody(sys, x, y) {
+  const kind = starKindOf(sys);
+  const dead = starDestroyed(sys);
+  const tint = dead ? "#5a6678" : kind.tint;
+  const sr = (14 + starOutputOf(sys) * 0.22) * (dead ? 1 : kind.radiusFactor);
+  const glow = ctx.createRadialGradient(x, y, 2, x, y, sr * 3);
+  glow.addColorStop(0, tint + "88"); glow.addColorStop(1, tint + "00");
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(x, y, sr * 3, 0, 6.29); ctx.fill();
+  let drew = false;
+  if (!dead && voxelSkinActive() && voxelThreeState === "ready") {
+    if (perfTier() !== "mobile" && typeof bakeStarCorona === "function") {
+      const corona = bakeStarCorona();
+      if (corona && corona.canvas) {
+        const cs = sr * 5.4;
+        ctx.globalAlpha = 0.5;
+        ctx.drawImage(corona.canvas, x - cs / 2, y - cs / 2, cs, cs);
+        ctx.globalAlpha = 1;
+      }
+    }
+    let model = bodyModelCache.get("star:" + sys.id);
+    if (!model) { model = voxelModelForStar(sys); bodyModelCache.set("star:" + sys.id, model); }
+    const ang = rotationPhaseAt({ id: "star:" + sys.id }, (typeof weather !== "undefined" && weather) ? (weather.dayT || 0) : 0);
+    const spr = voxelModelCanvas("starbody:" + sys.id, model, Math.max(64, Math.min(bodyBakeCap(), Math.round(sr * 2))), ang);
+    if (spr) { ctx.drawImage(spr, x - sr, y - sr, sr * 2, sr * 2); drew = true; }
+  }
+  if (!drew) {
+    ctx.fillStyle = tint;
+    ctx.beginPath(); ctx.arc(x, y, sr, 0, 6.29); ctx.fill();
+  }
+  ctx.fillStyle = "rgba(235,242,255,0.9)";
+  ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText(sys.starName || sys.name, x, y + sr + 16);
+  ctx.textAlign = "left";
+  return sr;
 }
 
 /* ----- Phenomena at depth ----- */
@@ -68707,6 +70088,26 @@ function voxelForwardPointer(type, worldPt) {
   return true;
 }
 const voxelPtr = { mode: null, lastX: 0, lastY: 0, forwarding: false, pointers: new Map(), lastWorld: null, pinch: null };
+/* The voxel canvas's cursor (v91): the flat canvas's law,
+   worn on this skin. A hand while navigation is the press
+   (the Navigate tool or Space held), a closed hand while
+   an orbit or pan is underway, and the plain pointer for
+   a tool, so the mode a press will take is discoverable
+   before the press, on both skins alike. */
+function voxelSyncCursor() {
+  // The scene record is a const declared far below the
+  // cursor law's first caller (the tool UI syncs at load,
+  // long before the voxel section initializes), so the
+  // read rides a guard: before the record exists there is
+  // no voxel canvas to name a cursor for.
+  let cv = null;
+  try { cv = voxelScene.canvas; } catch (e) { return; }
+  if (!cv || !cv.style) return;
+  const tool = (typeof activeTool === "function") ? activeTool("macro") : "brush";
+  cv.style.cursor = (voxelPtr.mode === "orbit" || voxelPtr.mode === "pan") ? "grabbing"
+    : (tool === "navigate" || (typeof spaceHeld !== "undefined" && spaceHeld)) ? "grab"
+    : (tool === "select") ? "pointer" : "";
+}
 function voxelOrbitBy(dx, dy) {
   const c = voxelScene.cam;
   c.yaw -= dx * 0.005;
@@ -68738,16 +70139,45 @@ function voxelStagePointerDown(e) {
     voxelPtr.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), scale: camOf(view).scale };
     voxelPtr.mode = "pinch";
     voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY;
+    voxelSyncCursor();
     return;
   }
-  if (tool === "navigate") { voxelPtr.mode = "orbit"; voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY; return; }
-  if (e.button === 2 || e.shiftKey) { voxelPtr.mode = "pan"; voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY; return; }
+  /* The borrowed hand (v91): the flat canvas's pan law,
+     isPanPointer, names three presses that mean navigation
+     whatever tool is selected: the Navigate tool itself,
+     the middle mouse button, and any press while Space is
+     held. Before this build the voxel skin honored only
+     the first: a middle press with a brush in hand started
+     a tool stroke here while it panned on the flat canvas,
+     and Space+press painted here while it navigated there.
+     Both skins now read the one law; on this skin the
+     borrowed hand orbits, as it always has for Navigate. */
+  if (tool === "navigate" || (typeof isPanPointer === "function" && isPanPointer(e))) {
+    voxelPtr.mode = "orbit"; voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY; voxelSyncCursor(); return;
+  }
+  if (e.button === 2 || e.shiftKey) { voxelPtr.mode = "pan"; voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY; voxelSyncCursor(); return; }
+  /* The Select tool (v91): a press picks, it never
+     strokes. The pick runs through the shipped canvas
+     dispatch (the forward lands the press on the flat
+     handler's select branch at the picked world point);
+     a press whose ray finds no ground at all clears the
+     selection, and the finger rests inert until it lifts:
+     no orbit, no pan, no paint. */
+  if (tool === "select") {
+    const spt = voxelPick(e.clientX, e.clientY);
+    if (spt) voxelForwardPointer("pointerdown", spt);
+    else if (typeof consoleClearSelection === "function") consoleClearSelection();
+    voxelPtr.mode = null;
+    voxelSyncCursor();
+    return;
+  }
   const pt = voxelPick(e.clientX, e.clientY);
-  if (!pt) { voxelPtr.mode = "orbit"; voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY; return; }
+  if (!pt) { voxelPtr.mode = "orbit"; voxelPtr.lastX = e.clientX; voxelPtr.lastY = e.clientY; voxelSyncCursor(); return; }
   voxelPtr.mode = "tool";
   voxelPtr.forwarding = true;
   voxelPtr.lastWorld = pt;
   if (voxelForwardPointer("pointerdown", pt)) life.voxelStrokes = (life.voxelStrokes || 0) + 1;
+  voxelSyncCursor();
 }
 function voxelStagePointerMove(e) {
   if (!voxelScene.shown || !voxelPtr.mode) return;
@@ -68780,18 +70210,34 @@ function voxelStagePointerUp(e) {
   if (voxelPtr.mode === "pinch") {
     voxelPtr.pinch = null;
     if (voxelPtr.pointers.size === 1) {
-      /* One finger remains: it orbits from where it stands,
-         with no jump. */
-      const rest = [...voxelPtr.pointers.values()][0];
-      voxelPtr.mode = "orbit";
-      voxelPtr.lastX = rest.x; voxelPtr.lastY = rest.y;
+      /* One finger remains after a pinch (v91): the flat
+         canvas's law is that a gesture that became a pinch
+         does not resume as anything else; the resting
+         finger is inert until it lifts and presses again.
+         This skin used to hand it an orbit even with a
+         tool in hand, so a zoom could slide sideways into
+         a camera move the player never asked for. Now the
+         remaining finger orbits only when navigation is
+         genuinely the hand (the Navigate tool, or Space
+         held), and is otherwise inert, exactly as on the
+         flat canvas. */
+      const tool = (typeof activeTool === "function") ? activeTool("macro") : "brush";
+      if (tool === "navigate" || (typeof spaceHeld !== "undefined" && spaceHeld)) {
+        const rest = [...voxelPtr.pointers.values()][0];
+        voxelPtr.mode = "orbit";
+        voxelPtr.lastX = rest.x; voxelPtr.lastY = rest.y;
+      } else {
+        voxelPtr.mode = null;
+      }
     } else if (voxelPtr.pointers.size === 0) {
       voxelPtr.mode = null;
     }
+    voxelSyncCursor();
     return;
   }
   if (voxelPtr.forwarding && voxelPtr.lastWorld) voxelForwardPointer("pointerup", voxelPtr.lastWorld);
   if (voxelPtr.pointers.size === 0) { voxelPtr.mode = null; voxelPtr.forwarding = false; }
+  voxelSyncCursor();
 }
 /* The diorama distance mirrors the flat camera (v85): when
    a forwarded gesture moved the flat scale inside the
@@ -68799,14 +70245,37 @@ function voxelStagePointerUp(e) {
    the skin still feels like one camera; when the gesture
    crossed a band, the view itself changed and the voxel
    canvas stands down with it. */
+/* The voxel lens's closest approach (v91): the distance
+   at which the field's particle unit fills the lens's
+   frame, in the scene's own cell units (the lens's
+   half-angle is 21 degrees, half its 42 field). The
+   mirror's floor follows it, so the ladder's deep zoom
+   keeps approaching on this skin too instead of pinning
+   at the old working distance of 14. */
+function voxelFillDist() {
+  const f = voxelScene.field;
+  if (!f || !f.cols) return 14;
+  const cellWorld = macroWorldW() / f.cols;
+  if (!(cellWorld > 0)) return 14;
+  const dWorld = (2 * MACRO_PARTICLE_R) / (2 * Math.tan(21 * Math.PI / 180));
+  return Math.max(1.1, dWorld / cellWorld);
+}
 function voxelMirrorDist(before) {
   if (view !== "macro") return;
   const after = camOf(view).scale;
-  if (!after || after === before) return;
   const c = voxelScene.cam;
+  /* The mirror keeps its own last-mirrored scale (v91):
+     setCamScale mirrors too, so a gesture's own explicit
+     mirror call after its ladder step must read as a
+     no-op, not a second application of the same ratio.
+     The tracked scale, when it stands, is the truth; the
+     passed value is only the first baseline. */
+  if (typeof c.mirrorScale === "number" && c.mirrorScale > 0) before = c.mirrorScale;
+  c.mirrorScale = after;
+  if (!after || after === before) return;
   const f = voxelScene.field;
   const maxD = f ? Math.max(f.cols, 60) * 2.4 : 400;
-  c.dist = Math.max(14, Math.min(maxD, (c.dist || 100) * (before / after)));
+  c.dist = Math.max(voxelFillDist(), Math.min(maxD, (c.dist || 100) * (before / after)));
 }
 function voxelStageWheel(e) {
   if (!voxelScene.shown) return;
@@ -68862,6 +70331,18 @@ visRegister("voxel:planetary-sprite", "Planetary traffic as pre-baked voxel spri
 visRegister("voxel:swarm-shell", "A Dyson swarm as a volumetric voxel shell around its star.", "fx");
 visRegister("voxel:flare-front", "A solar flare's front as an arc of voxel fire crossing its home system.", "fx");
 visRegister("voxel:annihilation-bloom", "A venting hull's annihilation bloom as a burst cloud of violet voxels.", "fx");
+visRegister("sky:voxel-dome", "The voxel diorama's gradient sky dome, painted from the same background specification the flat renderer fills its sky from, spectrum tint, storm mix, and world color script included.", "fx");
+visRegister("sky:star-shells", "Two seeded star shells at different depths around the voxel diorama, with the sun and moon discs riding the weather machine's day cycle, so orbiting the world parallaxes the sky itself.", "fx");
+visRegister("sky:flat-bodies", "The flat Regional sky's own bodies: seeded stars at a shallow parallax against the plane's scroll, the sun and moon on the day cycle's arc, drawn from the same specification as the dome.", "fx");
+visRegister("sky:horizon-haze", "A haze band standing on the horizon in both skins, its weight read from the condition field's own moisture, so a wet world's distance hazes and a dry world's stays clear.", "fx");
+visRegister("sky:apron", "The voxel landmass's edge apron: ground continuing past the field's rim, sampled from the field's own edge data by reflection, damped toward the sea shelf and faded toward the horizon's color and its own gray with distance. Scenery only: the pick ray is never offered it and no record carries it.", "fx");
+visRegister("sky:terrain-grain", "The ground's grain: a deterministic per-vertex modulation of the voxel terrain's colors on the tiers that afford it, and a seeded noise pattern worn by the flat bedrock fill, so ground reads as matter and not only as tint.", "fx");
+visRegister("sky:lit-water", "The voxel sheet's water under a specular material on the tiers that afford it, answering the graded sun with a moving highlight the flat Lambert wash never gave it.", "fx");
+visRegister("sky:starlight", "The Macro light itself, realtime: the voxel rig's key light swings with the home star's azimuth and elevation through the day the one solar door keeps, its color tinted by the star's derived kind, so a red star's noon is not a white star's. The same insolation warms the surface sheet's air, so the light and the temperature keep one hour.", "fx");
+visRegister("sky:moonlight", "The night state of the Macro light rig: when insolation reaches zero the key light becomes moonlight, cool and low from the moon's side of the sky, and the ambient floors fall, so night is genuinely dark and the world's own lights read against it.", "fx");
+visRegister("macro:injection", "A brush stroke's arrivals in Regional: bodies landing with the stroke's inherited velocity plus a radial dispersion from the stamp's center and a birth temperature read from the air and the field, so a laid population settles from motion instead of appearing in stillness.", "fx");
+visRegister("surf:sheet-temperature", "The surface sheet's own temperature, one reading per column, carried by the flow, conducted along the sheet, and traded with the air above it both ways, so ground, water, and sky are one coupled system.", "fx");
+visRegister("surf:dew", "Condensation closing the water loop: where the air over a column holds more moisture than its temperature can carry, the excess falls back onto the sheet as dew, booked in the surface ledger's own condensation term.", "fx");
 
 function resetVoxelForTest() {
   voxelStore = { skin: "voxel" };
@@ -68879,7 +70360,8 @@ if (typeof module !== "undefined") {
     VOXEL_RULES, voxelSkinSetting, setVoxelSkin, voxelSkinActive, voxelReducedMotion,
     voxelBuildField, voxelColumnBands, voxelColumnColorAt, voxelMeshField, voxelFieldMemory,
     voxelFieldSignature, voxelModelFromBake, voxelModelForStruct, voxelPhenomenonModel,
-    voxelSkinStats, voxelDrawFrame, voxelNoteText, resetVoxelForTest, voxelCoastline, voxelCoastZ, voxelFieldDepth
+    voxelSkinStats, voxelDrawFrame, voxelNoteText, resetVoxelForTest, voxelCoastline, voxelCoastZ, voxelFieldDepth,
+    voxelMeshApron, voxelApronFadeOf, voxelApronFadeHex, voxelApronReflect, voxelSkySync, voxelPtr, voxelSyncCursor
   });
   Object.defineProperty(module.exports, "voxelThreeState", { enumerable: true, get: () => voxelThreeState });
 }
@@ -68956,9 +70438,9 @@ const PERF_KEY = "hwgame_perf_v1";
    temporal-dead-zone trap under the game's own boot. */
 function perfTierTable() {
   return {
-    desktop: { label: "Desktop", planetBudget: 32, renderScale: 1,    spawnScale: 1,    bubbleCap: Infinity, fxCap: Infinity, voxelEdgeScale: 1,    voxelRemeshScale: 1 },
-    laptop:  { label: "Laptop",  planetBudget: 24, renderScale: 0.85, spawnScale: 0.75, bubbleCap: 4,        fxCap: 18,       voxelEdgeScale: 1.25, voxelRemeshScale: 1.5 },
-    mobile:  { label: "Mobile",  planetBudget: 16, renderScale: 0.65, spawnScale: 0.5,  bubbleCap: 3,        fxCap: 12,       voxelEdgeScale: 1.5,  voxelRemeshScale: 2 }
+    desktop: { label: "Desktop", planetBudget: 32, renderScale: 1,    spawnScale: 1,    bubbleCap: Infinity, fxCap: Infinity, voxelEdgeScale: 1,    voxelRemeshScale: 1,   apronCells: 22, skyStars: 700, grainTex: true,  phongWater: true },
+    laptop:  { label: "Laptop",  planetBudget: 24, renderScale: 0.85, spawnScale: 0.75, bubbleCap: 4,        fxCap: 18,       voxelEdgeScale: 1.25, voxelRemeshScale: 1.5, apronCells: 14, skyStars: 350, grainTex: true,  phongWater: true },
+    mobile:  { label: "Mobile",  planetBudget: 16, renderScale: 0.65, spawnScale: 0.5,  bubbleCap: 3,        fxCap: 12,       voxelEdgeScale: 1.5,  voxelRemeshScale: 2,   apronCells: 8,  skyStars: 120, grainTex: false, phongWater: false }
   };
 }
 const PERF_TIERS = perfTierTable();
@@ -69040,6 +70522,17 @@ function perfBubbleCap() { return perfBudgets().bubbleCap; }
 function perfFxCap() { return perfBudgets().fxCap; }
 function perfVoxelEdgeScale() { return perfBudgets().voxelEdgeScale; }
 function perfVoxelRemeshScale() { return perfBudgets().voxelRemeshScale; }
+/* The overhaul's presentation budgets (v91): the edge
+   apron's reach in cells, the skybox's star count, and
+   the two texture/lighting lifts. They ride the tier
+   table like every other budget: full on Desktop, shed
+   in the table's own order on weaker devices, and they
+   are presentation only, so no tier ever sheds a
+   simulation quantity to afford them. */
+function perfApronCells() { return perfBudgets().apronCells || 0; }
+function perfSkyStars() { return perfBudgets().skyStars || 0; }
+function perfGrainTex() { return !!perfBudgets().grainTex; }
+function perfPhongWater() { return !!perfBudgets().phongWater; }
 function perfSetTier(v) {
   const store = ensurePerf();
   store.tier = ["auto", "desktop", "laptop", "mobile"].includes(v) ? v : "auto";
@@ -69127,6 +70620,7 @@ if (typeof module !== "undefined") {
     PERF_TIERS, PERF_GUARD, ensurePerf, perfDetectTier, perfBootSignals, perfDetectedTier,
     perfTierSetting, perfTier, perfBudgets, perfRenderScale, perfSpawnCap, perfBubbleCap,
     perfFxCap, perfVoxelEdgeScale, perfVoxelRemeshScale, perfSetTier, syncPerfTierUI,
+    perfApronCells, perfSkyStars, perfGrainTex, perfPhongWater,
     perfGuardObserve, perfGuardLevel, perfGuardName, perfGuardState,
     perfTrailFade, perfAmbientScale, perfGlowCellScale, resetPerfForTest
   });
@@ -69334,6 +70828,119 @@ function feelRidgeHeight(layer, px) {
   const a = hash01("ridge" + layer + ":" + seg), b = hash01("ridge" + layer + ":" + (seg + 1));
   const s = f * f * (3 - 2 * f);
   return (a + (b - a) * s) * (layer === 0 ? 64 : 40) + (layer === 0 ? 8 : 4);
+}
+/* The sky's bodies on the flat skin (v91): the same
+   layered sky the voxel dome wears, drawn in the flat
+   renderer's own hand. Stars stand at night with a
+   shallow parallax against the plane's scroll (they are
+   far, so they barely move), the sun and the moon ride
+   the day cycle the weather machine keeps, on the arc
+   the phases name, and a haze band sits on the horizon
+   whose weight is the condition field's own moisture.
+   Everything derives from backgroundSpec and the field,
+   the same sources the dome reads, so the two skins
+   never disagree about the sky over a world. */
+function feelDrawSkyBodies() {
+  if (typeof macroDatumY !== "function" || typeof backgroundSpec !== "function") return;
+  const spec = backgroundSpec("macro");
+  if (!spec || !spec.stops) return;
+  const camS = (typeof camOf === "function") ? camOf("macro").scale : 1;
+  const baseY = (macroDatumY() + (typeof macroPanY === "number" ? macroPanY : 0)) * camS;
+  if (baseY < 30 || baseY > H + 120) return;
+  const light = clamp01(spec.light != null ? spec.light : 1);
+  // The flat sky reads the same solar door the voxel sky
+  // reads (v91): one sun, one hour, both skins.
+  const solar = solarState();
+  const dayFrac = solar.frac;
+  ctx.save();
+  // Stars: night only, seeded, at a whisper of parallax.
+  const starA = clamp01((0.55 - light) * 2.2);
+  if (starA > 0.02) {
+    const span = W + 80;
+    for (let i = 0; i < 110; i++) {
+      const hx = hash01("sky2d:x:" + i), hy = hash01("sky2d:y:" + i), hr = hash01("sky2d:r:" + i);
+      let sx = (hx * span - (typeof macroScrollX === "number" ? macroScrollX : 0) * 0.04) % span;
+      if (sx < 0) sx += span;
+      sx -= 40;
+      const sy = hy * Math.max(40, baseY * 0.92);
+      ctx.globalAlpha = starA * (0.35 + 0.65 * hr);
+      ctx.fillStyle = hr > 0.8 ? "#f2e9d8" : "#cfdff5";
+      ctx.fillRect(sx, sy, hr > 0.75 ? 2 : 1.2, hr > 0.75 ? 2 : 1.2);
+    }
+  }
+  // The sun on its arc, and the moon on the opposite one.
+  const sunSpan = solar.sunSpan;
+  const sunEl = solar.elevation;
+  if (sunEl > -0.06) {
+    const sx = W * (0.10 + 0.80 * sunSpan), sy = baseY - Math.max(0, sunEl) * baseY * 0.62 - 14;
+    const warm = hexLerp("#ff9e57", solar.lightHex, clamp01(sunEl * 1.7 + 0.25));
+    ctx.globalAlpha = 0.16 * clamp01(light * 1.7);
+    ctx.fillStyle = warm;
+    ctx.beginPath(); ctx.arc(sx, sy, 34, 0, 6.29); ctx.fill();
+    ctx.globalAlpha = 0.95 * clamp01(light * 1.7);
+    ctx.beginPath(); ctx.arc(sx, sy, 17, 0, 6.29); ctx.fill();
+  }
+  const moonA = clamp01((0.55 - light) * 1.9);
+  if (moonA > 0.02) {
+    const mx = W * (0.86 - 0.72 * ((dayFrac + 0.25) % 1)), my = baseY * (0.24 + 0.2 * hash01("sky2d:moon"));
+    ctx.globalAlpha = moonA * 0.9;
+    ctx.fillStyle = "#dfe8f2";
+    ctx.beginPath(); ctx.arc(mx, my, 11, 0, 6.29); ctx.fill();
+    ctx.globalAlpha = moonA * 0.35;
+    ctx.fillStyle = spec.stops[0];
+    ctx.beginPath(); ctx.arc(mx + 5, my - 3, 9, 0, 6.29); ctx.fill();
+  }
+  // The haze band: the field's moisture, sitting on the
+  // horizon where air meets ground.
+  let moist = 0;
+  try {
+    if (typeof condField !== "undefined" && condField && condField.kind === "macro" && condField.m) {
+      let sum = 0, cnt = 0;
+      for (let i = 0; i < condField.m.length; i += 89) { sum += condField.m[i]; cnt++; }
+      moist = cnt ? sum / cnt : 0;
+    }
+  } catch (e) { moist = 0; }
+  const moist01 = clamp01(moist / 1.2);
+  // The gradient is a finish, not a requirement: a canvas
+  // without createLinearGradient (a stub, an old embed)
+  // gets the same haze as a flat whisper of white at the
+  // band's mean strength, the rrPath precedent that a
+  // draw path never throws over a missing canvas feature
+  // (v91 close-out; the v31 hardening leg caught it).
+  const hazeA = 0.05 + 0.14 * moist01;
+  if (typeof ctx.createLinearGradient === "function") {
+    const grad = ctx.createLinearGradient(0, baseY - 110, 0, baseY + 6);
+    grad.addColorStop(0, "rgba(255,255,255,0)");
+    grad.addColorStop(1, "rgba(255,255,255," + hazeA.toFixed(3) + ")");
+    ctx.fillStyle = grad;
+  } else {
+    ctx.fillStyle = "rgba(255,255,255," + (hazeA * 0.5).toFixed(3) + ")";
+  }
+  ctx.globalAlpha = 1;
+  ctx.fillRect(0, baseY - 110, W, 116);
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+/* The ground grain (v91): a small seeded noise pattern,
+   generated once, that the bedrock fill wears at a whisper
+   of alpha so the flat ground has a texture and not just a
+   tint. Presentation only; the pattern is never read back. */
+let _grainPattern = null;
+function grainPattern() {
+  if (_grainPattern) return _grainPattern;
+  try {
+    const c = document.createElement("canvas");
+    c.width = 128; c.height = 128;
+    const g = c.getContext("2d");
+    const img = g.createImageData(128, 128);
+    for (let i = 0; i < 128 * 128; i++) {
+      const v = 108 + Math.floor(hash01("grainpx:" + i) * 84);
+      img.data[i * 4] = v; img.data[i * 4 + 1] = v; img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    _grainPattern = ctx.createPattern(c, "repeat");
+  } catch (e) { _grainPattern = null; }
+  return _grainPattern;
 }
 function feelDrawHorizon() {
   if (typeof macroDatumY !== "function" || typeof macroPanY !== "number") return;
@@ -70116,6 +71723,7 @@ if (typeof module !== "undefined") {
     FEEL_KEY, FEEL_RESPONSE_CAP, ensureFeel, feelDefaults, resetFeelForTest,
     gaitOf, worldColorScript, feelScriptForCurrent, feelDayGrade,
     feelParallaxShift, feelRidgeHeight, feelDrawHorizon, feelStarParallax, feelDrawStarParallax,
+    feelDrawSkyBodies, grainPattern,
     feelDrawCloudShadows, feelWaterGlint, feelDrawWaterLight,
     feelLensOverlayTable, feelLensOverlaysFor, lensOverlayOf, setLensOverlay,
     feelWorldToScreen, feelDrawLensOverlay,
@@ -70189,7 +71797,22 @@ const SURF_RULES = {
   erodeMax: 0.05,       // deposit depth moved per column per erosion pass, cap
   columnMinDepth: 3,    // px of sheet depth at which the depth bands take notice
   walkSlope: 0.8,       // rise over run a walker climbs at full pace
-  walkHardSlope: 1.6    // rise over run that refuses a walker outright
+  walkHardSlope: 1.6,   // rise over run that refuses a walker outright
+  // The thermodynamics coupling (v91): heat rides the
+  // same water the flow moves, conducts along the sheet,
+  // trades with the air above it, and the air trades
+  // back into the condition field, so ground, water, and
+  // sky are one system read three ways.
+  conductK: 0.08,       // neighbor conduction per tick (convex share)
+  airExchange: 0.03,    // sheet toward air temperature per tick
+  skyExchange: 0.012,   // field cell toward ground temperature per tick
+  latent: 0.05,         // degrees per sheet unit evaporated or condensed
+  evapToSky: 0.012,     // field moisture painted per sheet unit evaporated
+  dewSatBase: 1.15,     // field moisture at which dew begins at zero degrees
+  dewSatSlope: 0.02,    // saturation rises with the air's temperature
+  dewYield: 0.35,       // sheet units gained per unit of excess moisture
+  dewMax: 0.5,          // sheet units of dew per column per tick, at most
+  seasonTemp: 1.5       // degrees of seasonal warmth in the air target
 };
 
 /* The stored surface's shape, repaired in place: every
@@ -70209,6 +71832,14 @@ function surfNormalize(s, n) {
   out.water = fix(out.water, 0);
   out.flow = fix(out.flow, 0);
   out.stream = fix(out.stream, false);
+  // The sheet's own temperature (v91): one reading per
+  // column, in the ambient scale the bodies keep (the
+  // slider's degrees as the altitude lapse reads them).
+  // Entries rest null until the first surface tick warms
+  // them from the air itself, so a record from before the
+  // coupling existed reads its temperatures as unborn,
+  // never as a false zero degrees.
+  out.temp = fix(out.temp, null);
   // Whether the stored heights were ever synced from the
   // profile. A record from before the surface existed
   // normalizes with heights zero-filled and this flag
@@ -70217,7 +71848,10 @@ function surfNormalize(s, n) {
   // flat in between.
   out.hSynced = out.hSynced === true;
   if (!out.ledger || typeof out.ledger !== "object")
-    out.ledger = { rained: 0, evaporated: 0, infiltrated: 0, flowed: 0 };
+    out.ledger = { rained: 0, evaporated: 0, infiltrated: 0, flowed: 0, condensed: 0 };
+  // A ledger from before the coupling lacks the
+  // condensation term; it is born at zero, honestly.
+  if (typeof out.ledger.condensed !== "number") out.ledger.condensed = 0;
   return out;
 }
 
@@ -70226,6 +71860,99 @@ function surfaceOf() {
   if (!terrain.surface || typeof terrain.surface !== "object")
     terrain.surface = { h: [], water: [], flow: [], stream: [], ledger: null };
   return surfNormalize(terrain.surface, terrain.pts.length);
+}
+
+/* ============================================================
+   THE COUPLED SHEET (v91): the surface's temperature.
+
+   The sheet keeps one temperature per column, in the
+   same degrees the bodies keep (the ambient scale: the
+   temperature slider less the altitude lapse, plus the
+   condition field's local heat). Three doors read it:
+   surfAirTempAt (what the air above a column wants the
+   sheet to be), surfTempAt (what the sheet at a world x
+   actually is), and the step's own exchange passes,
+   which live inside stepSurface where the water moves.
+   A column whose temperature was never born reads the
+   air's target, so the coupling is continuous from the
+   first tick a record exists.
+   ============================================================ */
+function surfAirTempAt(i) {
+  const n = terrain.pts.length;
+  if (!n) return 0;
+  const j = ((i % n) + n) % n;
+  const x = j * TERRAIN_RULES.step;
+  // The air's target at this column, by index: the same
+  // lapse ambientTempAt reads (the slider's degrees less
+  // altitude times the lapse), with the column's own
+  // altitude standing in for the extending ground read,
+  // and the field's heat sampled over the column door's
+  // ground. See surfGroundYAt for why the coupling never
+  // reads groundY inside a per-tick loop: this function
+  // runs for every column on every surface tick, and the
+  // extending reader grew the profile a point or two of
+  // default terrain per tick under it (the v79
+  // still-world pin, again).
+  let t = surfAmbientAt(j);
+  if (typeof fieldTAt === "function") t += fieldTAt(x, surfGroundYAt(j) - 24);
+  if (typeof seasonWave === "function") t += seasonWave() * SURF_RULES.seasonTemp;
+  return t;
+}
+
+function surfTempAt(x) {
+  const s = surfaceOf(), n = terrain.pts.length;
+  if (!n) return ambientTempAt(x);
+  const i = clampRange(Math.round(x / TERRAIN_RULES.step), 0, n - 1);
+  const t = s.temp[i];
+  return (typeof t === "number" && isFinite(t)) ? t : surfAirTempAt(i);
+}
+
+/* Birth every unborn column temperature from the air,
+   once, the first time the coupling steps over a record
+   that predates it (or a fresh one). Idempotent: born
+   columns are never rewritten here. */
+/* The ground's screen y at a sheet column, read by index
+   through the wrapped height door. The coupling reads
+   the ground here, never through groundY: groundY's
+   reader extends the profile lazily past its stored end
+   by design ("a wider canvas never runs off the end of
+   the world"), and a per-tick loop whose range IS the
+   profile's length would ratchet the profile wider by
+   a point or two of default terrain every tick forever
+   (the v79 still-world pin caught exactly this). Away
+   from the seam blend the two reads agree to the pixel;
+   at the seam column this one reads the column's own
+   height where groundY eases toward the profile's start,
+   a few pixels inside a full cell's paint softness. */
+function surfGroundYAt(i) { return macroDatumY() - columnHeightAt(i); }
+/* The ambient air temperature over a column, by index:
+   the slider's degrees less the column's altitude times
+   the lapse, exactly the read ambientTempAt makes
+   through the extending ground path. */
+function surfAmbientAt(j) {
+  const slider = parseFloat(ui.temp.value);
+  // The day's own warmth (v91): insolation from the one
+  // solar door warms the air's target toward midday, so
+  // the sheet's temperature swing and the light that
+  // draws it are the same sun keeping the same hour. At
+  // the cycle's start insolation is zero and the read is
+  // the shipped one, to the digit.
+  const diurnal = (typeof solarState === "function") ? DIURNAL_RULES.amp * solarState().insolation : 0;
+  return (isNaN(slider) ? 25 : slider) - columnHeightAt(j) * TERRAIN_RULES.lapse + diurnal;
+}
+function surfEnsureTemps(s) {
+  // The sheet's own width, not the terrain point count:
+  // the store runs two columns wider than the profile's
+  // points, and those edge columns must be born too, or
+  // an unborn column first touched by flow heat would
+  // wake at a false zero instead of the air's target
+  // (v91 close-out catch; reads through surfTempAt were
+  // always honest, the store now matches them).
+  const n = s.temp.length;
+  for (let i = 0; i < n; i++)
+    if (typeof s.temp[i] !== "number" || !isFinite(s.temp[i]))
+      s.temp[i] = surfAirTempAt(i);
+  return s.temp;
 }
 
 /* The stored heights are the control points' altitudes,
@@ -70341,6 +72068,9 @@ function stepSurface(dt) {
   const s = surfaceOf(), n = terrain.pts.length;
   if (n < 2) return null;
   const led = s.ledger;
+  // The coupling (v91): the sheet's temperatures are born
+  // from the air on the first tick that finds them unborn.
+  surfEnsureTemps(s);
   const rain = surfaceRaining();
   if (rain.raining) {
     const wave = 1 + 0.25 * seasonWave();
@@ -70351,9 +72081,17 @@ function stepSurface(dt) {
     }
   }
   const w0 = s.water.slice();
+  const t0 = s.temp.slice();
   const depthOf = v => Math.min(SURF_RULES.maxDepthPx, v * SURF_RULES.pxPerWater);
   const elev = i => columnHeightAt(i) + depthOf(w0[i]);
   const delta = new Array(n).fill(0);
+  // Heat rides the flow: every transfer carries its
+  // source column's temperature into the receiving
+  // column's mix. The mix is clamped to the hull of the
+  // temperatures that actually met, so advection can
+  // never invent heat or cold out of arithmetic.
+  const heatShift = new Array(n).fill(0);
+  const heatLo = t0.slice(), heatHi = t0.slice();
   for (let i = 0; i < n; i++) {
     if (!(w0[i] > 0)) continue;
     const ei = elev(i);
@@ -70368,33 +72106,101 @@ function stepSurface(dt) {
       if (amt <= 0) continue;
       delta[i] -= amt; delta[j] += amt; budget -= amt;
       s.flow[i] += amt; led.flowed += amt;
+      heatShift[j] += amt * (t0[i] - t0[j]);
+      if (t0[i] < heatLo[j]) heatLo[j] = t0[i];
+      if (t0[i] > heatHi[j]) heatHi[j] = t0[i];
     }
   }
   for (let i = 0; i < n; i++) s.water[i] = Math.max(0, w0[i] + delta[i]);
+  for (let i = 0; i < n; i++) {
+    if (s.water[i] > 0 && heatShift[i] !== 0)
+      s.temp[i] = clampRange(t0[i] + heatShift[i] / s.water[i], heatLo[i], heatHi[i]);
+  }
+  // Conduction along the sheet, then the two-way trade
+  // with the air: the sheet leans toward the air's target
+  // while the condition field's cell just above the
+  // ground leans toward the sheet, so a hot shore warms
+  // the weather over it and a cold snap chills the pools.
+  {
+    const t1 = s.temp.slice();
+    for (let i = 0; i < n; i++) {
+      const mean = (t1[(i - 1 + n) % n] + t1[(i + 1) % n]) / 2;
+      s.temp[i] = t1[i] + SURF_RULES.conductK * (mean - t1[i]);
+    }
+    const f = (typeof ensureField === "function") ? ensureField("macro") : null;
+    for (let i = 0; i < n; i++) {
+      const x = i * TERRAIN_RULES.step;
+      s.temp[i] += SURF_RULES.airExchange * (surfAirTempAt(i) - s.temp[i]);
+      if (f) {
+        const cx = ((Math.floor(x / f.cell) % f.cols) + f.cols) % f.cols;
+        const cy = clampRange(Math.floor((surfGroundYAt(i) - 30) / f.cell), 0, f.rows - 1);
+        const idx = cy * f.cols + cx;
+        f.t[idx] += (s.temp[i] - (surfAmbientAt(i) + f.t[idx])) * SURF_RULES.skyExchange;
+      }
+    }
+  }
   for (let i = 0; i < n; i++) {
     if (!s.stream[i] && s.flow[i] >= SURF_RULES.riverFlow) {
       s.stream[i] = true;
       life.surfRiversFormed++;
       if (life.surfRiversFormed === 1)
-        soundEvent("surf:river", { at: { x: i * TERRAIN_RULES.step, y: groundY(i * TERRAIN_RULES.step) - 6 } });
+        soundEvent("surf:river", { at: { x: i * TERRAIN_RULES.step, y: surfGroundYAt(i) - 6 } });
     } else if (s.stream[i] && s.flow[i] < SURF_RULES.riverFlow * SURF_RULES.streamDryFrac) {
       s.stream[i] = false;
     }
     s.flow[i] *= SURF_RULES.flowDecay;
   }
+  const skyField = (typeof ensureField === "function") ? ensureField("macro") : null;
   for (let i = 0; i < n; i++) {
     if (!(s.water[i] > 0)) continue;
     const cl = CLIMATES[climateAt(i * TERRAIN_RULES.step)] || CLIMATES.temperate;
     const ev = Math.min(s.water[i], SURF_RULES.evapPerTick * cl.evap * (1 + 0.3 * Math.max(0, seasonWave())));
-    if (ev > 0) { s.water[i] -= ev; led.evaporated += ev; }
+    if (ev > 0) {
+      s.water[i] -= ev; led.evaporated += ev;
+      // Evaporation is not a disappearance (v91): the
+      // water leaves the sheet as vapor in the field's
+      // moisture channel, and the phase change cools the
+      // sheet it left, the latent term of the loop.
+      s.temp[i] -= ev * SURF_RULES.latent;
+      if (skyField)
+        fieldPaintCh(skyField, "m", i * TERRAIN_RULES.step, surfGroundYAt(i) - 30,
+                     skyField.cell, ev * SURF_RULES.evapToSky);
+    }
     if (s.water[i] > 0 && depthOf(s.water[i]) >= SURF_RULES.infilMinDepth &&
         groundPermeableAt(i * TERRAIN_RULES.step)) {
       const moved = surfInfiltrate(i, Math.min(s.water[i], SURF_RULES.infilPerTick));
       if (moved > 0) { s.water[i] -= moved; led.infiltrated += moved; }
     }
   }
+  // Condensation closes the loop (v91): where the air
+  // over a column holds more moisture than its
+  // temperature can carry, the excess falls back as dew
+  // on the sheet, booked in the ledger's own term, and
+  // the phase change returns its latent warmth. The
+  // shipped conservation identity gains exactly this one
+  // term: change = rained - evaporated - infiltrated
+  // + condensed.
+  if (skyField) {
+    for (let i = 0; i < n; i++) {
+      const x = i * TERRAIN_RULES.step, gy = surfGroundYAt(i);
+      const m = fieldSampleCh(skyField, "m", x, gy - 24);
+      const mSat = clampRange(SURF_RULES.dewSatBase + SURF_RULES.dewSatSlope * surfAirTempAt(i), 0.45, 2);
+      if (!(m > mSat)) continue;
+      const excess = m - mSat;
+      const dew = Math.min(excess * SURF_RULES.dewYield, SURF_RULES.dewMax);
+      if (!(dew > 0)) continue;
+      s.water[i] += dew; led.condensed += dew;
+      s.temp[i] += dew * SURF_RULES.latent;
+      fieldPaintCh(skyField, "m", x, gy - 24, skyField.cell, -excess * 0.5);
+    }
+  }
   surfErodeTick++;
   if (surfErodeTick >= SURF_RULES.erosionEvery) { surfErodeTick = 0; stepSurfaceErosion(); }
+  // The sheet can widen inside a tick (the flow reaching
+  // a new column); every column leaves the tick born, so
+  // the store never carries an unborn temperature into
+  // the next tick's arithmetic (v91 close-out).
+  surfEnsureTemps(s);
   return led;
 }
 
@@ -70628,6 +72434,7 @@ if (typeof module !== "undefined") {
     SURF_RULES, surfNormalize, surfaceOf, syncSurfaceHeights,
     columnHeightAt, surfaceHeightAt, surfaceWaterAt, surfaceWaterDepthAt,
     surfAddWaterAt, surfaceRaining, stepSurface, stepSurfaceErosion,
+    surfTempAt, surfAirTempAt, surfEnsureTemps,
     surfSurveyGround, footprintBottomCells, footprintGroundDrops,
     applyFootprintToGhost, openFootprintEditor, renderFootprintEditor,
     saveFootprintEditor, buildGraceActive, buildGraceUntil, moveToward
@@ -71756,9 +73563,16 @@ function orgViewSync(v) {
   exitOrganismZoom(false);
 }
 function orgWheelCrossing(v, f, sc, screenPt) {
-  if (v === "macro" && f > 1 && sc >= camMaxFor("macro") - 1e-6) {
+  if (v === "macro" && f > 1) {
     const pick = pickOrganismAt(screenPt);
     if (!pick) return false;
+    // The deep-zoom law (v91): the crossing fires at the
+    // picked thing's own fill point, not at the range
+    // ceiling. Below the fill the gesture is an ordinary
+    // zoom and the ladder keeps it; at the fill, the
+    // thing fills the screen and breaks down into its
+    // Cellular view through this same door.
+    if (sc < macroFillScaleFor(pick) - 1e-6) return false;
     enterOrganismZoom(pick);
     return true;
   }
@@ -74524,6 +76338,17 @@ function bubbleEnsureChain(parent) {
   const existing = bubbleChainEl(parent);
   if (existing) return existing;
   const chain = document.createElement("div");
+  // A host whose elements cannot carry attributes,
+  // children, or listeners (a stub DOM, a broken embed)
+  // cannot hold a chain: stand down quietly and let the
+  // widget stand without it, the way every builder here
+  // treats a missing capability. In a real browser the
+  // methods always exist. (v91: the ChattR fixture build
+  // now runs on the first frame, where the strict-DOM
+  // frame contract requires the frame to run clean.)
+  if (!chain || typeof chain.setAttribute !== "function" ||
+      typeof chain.appendChild !== "function" ||
+      typeof chain.addEventListener !== "function") return null;
   chain.className = "bubble-chain";
   chain.id = "bubbleChain" + parent.charAt(0).toUpperCase() + parent.slice(1);
   chain.setAttribute("data-gui", "chain");
@@ -75529,6 +77354,45 @@ if (typeof module !== "undefined" && module.exports) {
     ouNetColonize, ouNetConquer, ouNetTerraform, ouNetDestroy, ouNetStepProject, ouNetTick,
     OU_SERVER_SECURITY, OU_LOCAL_SECURITY, renderLobby, ouSyncMatchUp, ouFetchMatches, menuJoinServerMatch, ouNetRefreshNotes
   });
+}
+
+/* v91 smoke-test exports: appended at the end of the file,
+   like the v48 surface, because the main exports blocks
+   replace module.exports wholesale; property assignments
+   here land on the final object. The overhaul's pure
+   doors: the apron's fade and reflection, the flat
+   ground's grain pattern, and the pan law the two skins
+   now share. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.voxelApronFadeOf = voxelApronFadeOf;
+  module.exports.voxelApronFadeHex = voxelApronFadeHex;
+  module.exports.voxelApronReflect = voxelApronReflect;
+  module.exports.grainPattern = grainPattern;
+  module.exports.isPanPointer = isPanPointer;
+  module.exports.groundSelectAt = groundSelectAt;
+  module.exports.macroFillScale = macroFillScale;
+  module.exports.macroCoverageScale = macroCoverageScale;
+  module.exports.DEFAULT_TIME_SCALE = DEFAULT_TIME_SCALE;
+  module.exports.macroFillScaleFor = macroFillScaleFor;
+  module.exports.voxelFillDist = voxelFillDist;
+  module.exports.conflictZoneDefense = conflictZoneDefense;
+  module.exports.conflictZoneInterceptScale = conflictZoneInterceptScale;
+  module.exports.planetFocusFitScale = planetFocusFitScale;
+  module.exports.planetFocusPositions = planetFocusPositions;
+  module.exports.planetFocusPickAt = planetFocusPickAt;
+  module.exports.voxelStructBakeSize = voxelStructBakeSize;
+  module.exports.starKindOf = starKindOf;
+  module.exports.rotationOf = rotationOf;
+  module.exports.rotationPhaseAt = rotationPhaseAt;
+  module.exports.voxelModelForBody = voxelModelForBody;
+  module.exports.voxelModelForStar = voxelModelForStar;
+  module.exports.solarState = solarState;
+  module.exports.DIURNAL_RULES = DIURNAL_RULES;
+  module.exports.discBakeSize = discBakeSize;
+  module.exports.stageSelectAt = stageSelectAt;
+  module.exports.systemBodyDraw = systemBodyDraw;
+  module.exports.stageCenter = stageCenter;
+  module.exports.stageRadius = stageRadius;
 }
 
 /* Boot restores (moved to the end of the file in v78; see the
