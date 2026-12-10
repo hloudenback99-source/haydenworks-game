@@ -23235,7 +23235,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.90.0-auto1",
+    version: "1.91.0-iso1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -48710,7 +48710,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.90.0-auto1",
+    version: "1.91.0-iso1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -66220,6 +66220,7 @@ function enterOpenUniverse() {
     ouNetEnterUniverse(typeof open2ActiveUniverseId === "function" ? open2ActiveUniverseId() : null).catch(() => {});
   showToast("The Open Universe. Phase " + S.phase + " stands open: " +
     OPEN_RULES.phaseGalaxies[S.phase - 1] + " of " + OPEN_RULES.galaxies + " galaxies.");
+  if (typeof isoOnEnterOpen === "function") isoOnEnterOpen();
   return { ok: true, phase: S.phase };
 }
 function exitOpenUniverse() {
@@ -66324,6 +66325,7 @@ function openCreateCiv(opts) {
     homePlanetId: found.planet.id, systemId: found.system.id, galaxyId: found.system.galaxyId,
     spirit, treasury: 0, createdSeason: S.season, rollsUsed: shaped.rollsUsed,
     autonomyLevel: null, autonomyLog: [] };
+  isoFoundCiv(civ);
   S.civs.push(civ);
   S.occupancy[civ.homePlanetId] = id;
   if (!S.activeCivId) S.activeCivId = id;
@@ -66333,6 +66335,7 @@ function openCreateCiv(opts) {
   soundEvent("open:civ");
   if (typeof syncProgress === "function") syncProgress();
   renderOpenPanel();
+  maybeShowAnoahIntro();
   return { ok: true, civ };
 }
 /* The saved Story civilizations a copy or a link may
@@ -66377,6 +66380,7 @@ function openCopyCiv(assetId, homePlanetId) {
     homePlanetId: found.planet.id, systemId: found.system.id, galaxyId: found.system.galaxyId,
     spirit, treasury: 0, createdSeason: S.season, rollsUsed: 0,
     autonomyLevel: null, autonomyLog: [] };
+  isoFoundCiv(civ);
   S.civs.push(civ);
   S.occupancy[civ.homePlanetId] = id;
   if (!S.activeCivId) S.activeCivId = id;
@@ -66386,6 +66390,7 @@ function openCopyCiv(assetId, homePlanetId) {
   soundEvent("open:copy");
   if (typeof syncProgress === "function") syncProgress();
   renderOpenPanel();
+  maybeShowAnoahIntro();
   return { ok: true, civ };
 }
 function openProvenanceLine(civ) {
@@ -66596,6 +66601,8 @@ function openLinkBenefit(openCivId, assetId) {
   const S = ensureOpen();
   const civ = openCivById(openCivId);
   if (!civ) return { ok: false, reason: "No such civilization stands in your Open roster." };
+  if (isoFieldUp(civ))
+    return { ok: false, reason: "The Isolation Field stands around " + civ.name + "'s system: nothing crosses it, in or out, and a benefit link pays its trade across that boundary. The link is not drawn." };
   const asset = assetBank.find(a => a.id === assetId);
   if (!asset) return { ok: false, reason: "No such asset stands in the Bank." };
   if (asset.kind !== "civ" || !asset.origin || asset.origin.mode !== "story")
@@ -73460,11 +73467,12 @@ function open2ApplyCtx(S, ctx) {
    table: Universe One takes the standing record whole. */
 function open2Ensure() {
   const S = ensureOpen();
-  if (S.ou2meta && S.ou2) return S;
+  if (S.ou2meta && S.ou2) { isoEnsureMeta(S); return S; }
   if (!S.ou2) S.ou2 = open2FreshState();
   const meta = { activeUniverseId: "ou-u1", contexts: {} };
   meta.contexts["ou-u1"] = open2Snapshot(S);
   S.ou2meta = meta;
+  isoEnsureMeta(S);
   persistOpen();
   return S;
 }
@@ -73478,6 +73486,7 @@ function open2FormedCount() {
 function open2SetUniverse(id) {
   const S = open2Ensure();
   if (!OPEN2_UNIVERSES.some(u => u.id === id)) return { ok: false, reason: "No such universe stands in the Open Universe." };
+  if (!isoUniverseAvailable(id)) return { ok: false, reason: "No such universe stands in the Open Universe." };
   const meta = S.ou2meta;
   if (meta.activeUniverseId === id) return { ok: true, universe: open2UniverseDef(id), already: true };
   meta.contexts[meta.activeUniverseId] = open2Snapshot(S);
@@ -73615,7 +73624,12 @@ function open2SeedCluster(opts) {
   const formedIds = [];
   let firstWorld = null;
   for (let i = 0; i < nP; i++) {
-    const system = galaxy.systems[Math.floor(rng() * galaxy.systems.length)];
+    // A caller may name the system the cluster falls in
+    // (the spawn allocation, asking the seeding to raise a
+    // world in a system no banner stands in); unamed, the
+    // cluster chooses as it always has.
+    const system = (opts.systemId && galaxy.systems.find(s => s.id === opts.systemId)) ||
+      galaxy.systems[Math.floor(rng() * galaxy.systems.length)];
     const w = open2FormWorld(galaxy, system, rng, fromDust);
     formedIds.push(w.id); if (!firstWorld) firstWorld = w;
   }
@@ -73645,6 +73659,8 @@ function open2SeedCluster(opts) {
 }
 /* Colony management: colonize, conquer, terraform. */
 function open2Colonize(worldId, forCiv) {
+  const isoRefusal = isoCrossingRefusal(forCiv || openActiveCiv(), worldId, "The expedition does not leave.");
+  if (isoRefusal) return { ok: false, reason: isoRefusal };
   if (!forCiv && typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetColonize(worldId);
   const S = open2Ensure();
   const civ = forCiv || openActiveCiv();
@@ -73661,6 +73677,8 @@ function open2Colonize(worldId, forCiv) {
   return { ok: true, civ, worldId };
 }
 function open2Conquer(worldId) {
+  const isoRefusal = isoCrossingRefusal(openActiveCiv(), worldId, "The attack does not launch.");
+  if (isoRefusal) return { ok: false, reason: isoRefusal };
   if (typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetConquer(worldId);
   const S = open2Ensure();
   const civ = openActiveCiv();
@@ -73680,6 +73698,8 @@ function open2Conquer(worldId) {
   return { ok: true, won: clash.won, worldId };
 }
 function open2StartTerraform(worldId, targets, forCiv) {
+  const isoRefusal = isoCrossingRefusal(forCiv || openActiveCiv(), worldId, "The project does not start.");
+  if (isoRefusal) return { ok: false, reason: isoRefusal };
   if (!forCiv && typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetTerraform(worldId);
   const S = open2Ensure();
   const st = S.ou2;
@@ -73709,6 +73729,8 @@ function open2LaserEligible(civ) {
   return !!(civ && (hasBadge(civ, OPEN2_LASER.badge) || (civ.laserTier || 1) >= 2));
 }
 function open2StartLaser(worldId) {
+  const isoRefusal = isoCrossingRefusal(openActiveCiv(), worldId, "The laser does not fire.");
+  if (isoRefusal) return { ok: false, reason: isoRefusal };
   if (typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetDestroy(worldId);
   const S = open2Ensure();
   const st = S.ou2;
@@ -73826,7 +73848,7 @@ function renderOpen2Panel() {
   h.push("<div class='cre-kind'>The corrected universe: " + escHTML(open2UniverseDef(uid).name) + "</div>");
   if (open2Ui.msg) h.push("<div class='ms'>" + escHTML(open2Ui.msg) + "</div>");
   h.push("<div class='disc-filters'><label>Universe <select id='open2UniverseSel'>" +
-    OPEN2_UNIVERSES.map(u => "<option value='" + u.id + "'" + (u.id === uid ? " selected" : "") + ">" +
+    isoAvailableUniverses().map(u => "<option value='" + u.id + "'" + (u.id === uid ? " selected" : "") + ">" +
       escHTML(u.name) + "</option>").join("") + "</select></label></div>");
   if (phaseRec) {
     const cnt = (typeof ouNet !== "undefined" && ouNet.countsByUniverse && ouNet.countsByUniverse[uid]) || { planets: 0, moons: 0 };
@@ -73874,6 +73896,10 @@ function renderOpen2Panel() {
       for (const e of (ac.autonomyLog || []).slice(-3))
         h.push("<div class='ms'>" + escHTML(e.text) + "</div>");
     }
+  }
+  for (const ac of S.civs) {
+    const ah = typeof anoahPanelHTML === "function" ? anoahPanelHTML(ac) : "";
+    if (ah) h.push(ah);
   }
   const board = open2ControlBoard(null);
   if (board.rows.length) {
@@ -73924,6 +73950,13 @@ renderOpenPanel = function () { open2BaseRender(); renderOpen2Panel(); };
     if (!t) return;
     const fail = r => { if (r && !r.ok && r.reason) { open2Ui.msg = r.reason; renderOpenPanel(); showToast(r.reason); } };
     if (t.id === "open2SeedBtn") { const r = open2SeedCluster({}); if (r.ok) open2Ui.msg = "A cluster fell in " + r.entry.galaxyName + ": " + r.entry.planets + " planets, " + r.entry.moons + " moons."; fail(r); renderOpenPanel(); return; }
+    if (t.dataset.anoahRead) { anoahReadAgain(t.dataset.anoahRead); return; }
+    if (t.dataset.anoahDrop) { isoArmDrop(t.dataset.anoahDrop); renderOpenPanel(); return; }
+    if (t.dataset.anoahDropConfirm) {
+      const r = isoDropField(t.dataset.anoahDropConfirm);
+      if (r.ok) { open2Ui.msg = r.line; showToast(r.line); }
+      fail(r); renderOpenPanel(); return;
+    }
     if (!t.dataset) return;
     if (t.dataset.open2Colonize) { const r = open2Colonize(t.dataset.open2Colonize); fail(r); renderOpenPanel(); return; }
     if (t.dataset.open2Conquer) { const r = open2Conquer(t.dataset.open2Conquer); if (r.ok) open2Ui.msg = r.won ? "The world is taken." : "The conquest failed: the banner stands."; fail(r); renderOpenPanel(); return; }
@@ -73954,6 +73987,475 @@ if (typeof module !== "undefined" && module.exports) {
     renderOpen2Panel, stepOpenUniverse
   });
 }
+
+
+/* ================= A-NOAH AND THE ISOLATION PERIOD (v93, 1.91.0-iso1) =================
+   Hayden's directive of 2026-12-10, designed in
+   A-NOAH-ISOLATION-DESIGN.md beside this file.
+
+   THE AUDIT this build stands on (2026-12-10). SP entry:
+   a new Open Universe civ is founded on three roads. The
+   standing creation road (creature first, 1.86) converges
+   on menuMaterializeCiv locally, which picked its world
+   from the standing geography and the formed worlds, or
+   on ouNetSpawnFlow when the hosted server answers, which
+   builds the record worldless, saves it, and lets the
+   server pick the world (the client sends the universe
+   and the civ only). The Phase 1 panel doors openCreateCiv
+   and openCopyCiv found on starter planets by their own
+   older law. Every road lands on one record shape in the
+   Open store, carrying homePlanetId, systemId, galaxyId.
+   SEEDING: open2SeedCluster is the universe's own
+   formation door (two to three planets and one to two
+   moons a cluster, into a system of a galaxy, bounded by
+   the per-phase ledger quotas and the per-galaxy caps on
+   worlds present); the server mirrors it behind its tick.
+   THE DOORS the field binds: open2Colonize (expeditions,
+   out and in), open2Conquer (engagement), open2StartLaser
+   (engagement targeting; its completion runs through
+   open2StepProjects), open2StartTerraform (colony
+   projects on held worlds), and openLinkBenefit (the
+   trade door: the benefit link pays trade terms across
+   the boundary every refresh). Each local door delegates
+   to its ouNet twin when the server holds the universe,
+   so the field's check stands BEFORE the delegation in
+   every door. The Open model ships no free fleet-movement
+   door and no diplomacy door: cross-system movement
+   exists only as the colonization and conquest
+   expeditions above, and diplomacy stands reserved to
+   the player by the Autonomy walls with no door of its
+   own; the one isolation door below is exported so any
+   future door of either kind must pass through it.
+   SCORES: the tech score is the shipped openCivTechScore.
+   No security derivation existed for an Open record, so
+   one stands below, a derivation layer over the record
+   in the starKindOf pattern (derived, never written):
+   worlds held, and the laser standing the payload stamps
+   at top level for the server's own gates. The tech
+   derivation gains a holdings term beside the record's
+   score, because a created civ's record carries no tech
+   score at founding; without a term that in-system play
+   can move, the gate could not be reached from inside
+   the field at all. SYNC: ouCivPayload deep-copies the
+   whole record, so the isolation state rides the existing
+   civ sync untouched; the server stores the payload
+   verbatim. The one server change this build needs is at
+   spawn allocation, prepared in the shared repo beside
+   this build and named in its report. */
+const ISO_GATE_FLOOR = { security: 24, tech: 20 };
+const ISO_SCORE = { securityPerWorld: 12, securityPerLaserTier: 20,
+  securityLaserBadge: 30, techPerExtraWorld: 10 };
+const ANOAH_QUOTA_LINE = "A-NOAH: I cannot set you down yet. This universe's seeding has no room in its current phase to raise a fresh system for you, and I will not land you in another banner's sky. When the phase turns, there will be room; try again then.";
+const ANOAH_NO_FRESH_LINE = "A-NOAH: I cannot set you down yet. No fresh system stands ready, and the seeding clusters I called raised none I can offer you. Nothing is spent by the attempt; try again.";
+/* The state, on the civ record: civ.iso carries the
+   field (up or down), the system it seals, whether the
+   introduction has been seen, and the founding and
+   dropping seasons. Absent means the civ was founded
+   before this build: it stands established, its field
+   never stood, and no introduction is owed. Only a
+   founding under this build raises the field. */
+function isoFoundCiv(civ) {
+  if (!civ || civ.iso) return civ;
+  const S = ensureOpen();
+  civ.iso = { field: "up", systemId: civ.systemId || null,
+    introSeen: false, foundedSeason: S.season, droppedSeason: null };
+  return civ;
+}
+function isoFieldUp(civ) { return !!(civ && civ.iso && civ.iso.field === "up"); }
+function isoSystemOf(civ) { return civ ? (civ.iso && civ.iso.systemId ? civ.iso.systemId : civ.systemId) : null; }
+function isoSealerOfSystem(systemId, exceptCivId) {
+  if (!systemId) return null;
+  const S = open2Ensure();
+  for (const c of S.civs) {
+    if (c.id === exceptCivId) continue;
+    if (isoFieldUp(c) && isoSystemOf(c) === systemId) return c;
+  }
+  return null;
+}
+/* The one isolation door. Every act that would cross a
+   system boundary in the Open Universe passes through
+   here, for the actor and for the target alike: an
+   isolated civ sends nothing out of its system, and
+   nothing is sent into a sealed system. Returns null
+   when the crossing is lawful, else the refusal in
+   A-NOAH's terms, closed by the calling door's own line. */
+function isoCrossingRefusal(civ, worldId, closingLine) {
+  if (!civ || !worldId) return null;
+  const loc = menuWorldLoc(worldId);
+  if (!loc.systemId) return null;
+  const close = closingLine || "The act does not cross.";
+  if (isoFieldUp(civ) && loc.systemId !== isoSystemOf(civ))
+    return "The Isolation Field stands around " + civ.name + "'s system: nothing crosses it, in or out, while it stands. " + close;
+  const sealer = isoSealerOfSystem(loc.systemId, civ.id);
+  if (sealer)
+    return "That system stands inside " + sealer.name + "'s Isolation Field: nothing crosses it, in or out, while it stands. " + close;
+  return null;
+}
+/* ----- The scores and the gate ----- */
+function isoWorldsHeld(civ) {
+  if (!civ) return 0;
+  const S = ensureOpen();
+  let n = 0;
+  for (const k of Object.keys(S.occupancy || {})) if (S.occupancy[k] === civ.id) n++;
+  return n;
+}
+function isoSecurityScore(civ) {
+  if (!civ) return 0;
+  const tier = Math.max(0, (civ.laserTier || 1) - 1);
+  return ISO_SCORE.securityPerWorld * isoWorldsHeld(civ) +
+    ISO_SCORE.securityPerLaserTier * tier +
+    (hasBadge(civ, OPEN2_LASER.badge) ? ISO_SCORE.securityLaserBadge : 0);
+}
+function isoTechScore(civ) {
+  if (!civ) return 0;
+  return openCivTechScore(civ) +
+    ISO_SCORE.techPerExtraWorld * Math.max(0, isoWorldsHeld(civ) - 1);
+}
+function isoScoresOf(civ) { return { security: isoSecurityScore(civ), tech: isoTechScore(civ) }; }
+/* The thresholds, recomputed live from the universe's
+   records on every read: for each measure, the lowest
+   galaxy-average among galaxies holding established
+   (not isolated) civilizations. With no established
+   civilization standing, the gate stands at the floor
+   set for first arrivals, so the first civ in a universe
+   is never trapped. Sight crosses the field, so an
+   isolated civ's own galaxy counts its established
+   neighbors the moment it has any. */
+function isoThresholds() {
+  const S = open2Ensure();
+  const byGalaxy = {};
+  let established = 0;
+  for (const c of S.civs) {
+    if (isoFieldUp(c)) continue;
+    const g = c.galaxyId || "none";
+    (byGalaxy[g] = byGalaxy[g] || []).push(isoScoresOf(c));
+    established++;
+  }
+  const galaxies = Object.keys(byGalaxy);
+  if (!galaxies.length)
+    return { security: ISO_GATE_FLOOR.security, tech: ISO_GATE_FLOOR.tech,
+      fallback: true, established: 0, galaxies: 0 };
+  let security = Infinity, tech = Infinity;
+  for (const g of galaxies) {
+    const rows = byGalaxy[g];
+    security = Math.min(security, rows.reduce((a, r) => a + r.security, 0) / rows.length);
+    tech = Math.min(tech, rows.reduce((a, r) => a + r.tech, 0) / rows.length);
+  }
+  return { security, tech, fallback: false, established, galaxies: galaxies.length };
+}
+function isoGate(civ) {
+  const scores = isoScoresOf(civ), thresholds = isoThresholds();
+  const secGap = Math.max(0, thresholds.security - scores.security);
+  const techGap = Math.max(0, thresholds.tech - scores.tech);
+  return { scores, thresholds, secGap, techGap, met: secGap <= 0 && techGap <= 0 };
+}
+/* The shut-off: the player's act alone, gated, and
+   one-way. This is the only door that lowers the field,
+   and no door anywhere raises it again after founding:
+   the suite proves both halves. */
+let isoArmState = { civId: null };
+function isoArmCivId() { return isoArmState.civId; }
+function isoArmDrop(civId) { isoArmState.civId = civId; }
+function isoDropField(civId) {
+  const S = open2Ensure();
+  const civ = S.civs.find(c => c.id === civId);
+  if (!civ) return { ok: false, reason: "No such civilization stands in your Open roster." };
+  if (!isoFieldUp(civ))
+    return { ok: false, reason: civ.name + "'s Isolation Field does not stand: for this banner it is already down, or it never stood." };
+  const gate = isoGate(civ);
+  if (!gate.met)
+    return { ok: false, reason: "The gate is not met: " + civ.name + " stands at security " +
+      Math.round(gate.scores.security) + " of " + Math.round(gate.thresholds.security) +
+      " and technology " + Math.round(gate.scores.tech) + " of " + Math.round(gate.thresholds.tech) +
+      ". The field stands until both are reached." };
+  civ.iso.field = "down";
+  civ.iso.droppedSeason = S.season;
+  isoArmState.civId = null;
+  persistOpen();
+  if (typeof ouNetSaveCivSoon === "function") ouNetSaveCivSoon(civ);
+  if (typeof renderOpenPanel === "function") renderOpenPanel();
+  return { ok: true, civ, line: "The Isolation Field falls around " + civ.name +
+    "'s system, and it will not rise again." };
+}
+/* ----- The fresh-system allocation -----
+   The spawn's pick, under the allocation law: a new civ
+   enters a system no banner stands in. Candidates are
+   the standing spawn worlds; fresh means no occupancy
+   and no roster home anywhere in the candidate's system.
+   When no fresh system stands, the universe's own
+   seeding is asked to raise one while the phase's quota
+   has room; when the quota has none, A-NOAH says so
+   rather than failing silently. The player creates
+   nothing on any of these roads. */
+function isoSpawnCandidates() {
+  const S = ensureOpen();
+  const heldSystems = {}, heldGalaxies = {};
+  for (const k of Object.keys(S.occupancy || {})) {
+    const loc = menuWorldLoc(k);
+    if (loc.systemId) heldSystems[loc.systemId] = 1;
+    if (loc.galaxyId) heldGalaxies[loc.galaxyId] = (heldGalaxies[loc.galaxyId] || 0) + 1;
+  }
+  for (const c of S.civs) {
+    if (c.systemId) heldSystems[c.systemId] = 1;
+    if (c.galaxyId) heldGalaxies[c.galaxyId] = (heldGalaxies[c.galaxyId] || 0) + 1;
+  }
+  const free = menuSpawnWorlds().filter(w =>
+    !S.occupancy[w.id] && !S.civs.some(c => c.homePlanetId === w.id));
+  return { free, fresh: free.filter(w => !heldSystems[w.systemId]), heldSystems, heldGalaxies };
+}
+function isoPickFromFresh(fresh, heldGalaxies, seedKey) {
+  let best = Infinity;
+  const scored = fresh.map(w => {
+    const s = heldGalaxies[w.galaxyId] || 0;
+    if (s < best) best = s;
+    return { w, s };
+  });
+  const tied = scored.filter(x => x.s === best);
+  const rng = drakeSeededRng(seedKey);
+  let pick = tied[0], pickKey = Infinity;
+  for (const x of tied) { const k = rng(); if (k < pickKey) { pickKey = k; pick = x; } }
+  return pick.w;
+}
+function isoPickSpawnWorld(seedKey) {
+  let cand = isoSpawnCandidates();
+  if (cand.fresh.length) return { ok: true, world: isoPickFromFresh(cand.fresh, cand.heldGalaxies, seedKey) };
+  // No fresh system stands among the standing worlds. A
+  // system no banner stands in at all (its worlds gone to
+  // destruction, its sky empty) can still receive one:
+  // the seeding is asked to raise a world there, aimed
+  // through the cluster door. If every system is held,
+  // there is nowhere fresh in this universe to give.
+  let target = null;
+  for (const g of openUniverse().galaxies) {
+    for (const sys of g.systems)
+      if (!cand.heldSystems[sys.id]) { target = { galaxy: g, system: sys }; break; }
+    if (target) break;
+  }
+  if (!target) return { ok: false, reason: ANOAH_NO_FRESH_LINE };
+  const r = open2SeedCluster({ galaxyId: target.galaxy.id, systemId: target.system.id });
+  if (!r || typeof r.then === "function")
+    return { ok: false, reason: ANOAH_NO_FRESH_LINE };
+  if (!r.ok) return { ok: false, reason: ANOAH_QUOTA_LINE };
+  cand = isoSpawnCandidates();
+  const mine = cand.fresh.filter(w => w.systemId === target.system.id);
+  if (mine.length) return { ok: true, world: mine[0] };
+  if (cand.fresh.length) return { ok: true, world: isoPickFromFresh(cand.fresh, cand.heldGalaxies, seedKey) };
+  return { ok: false, reason: ANOAH_NO_FRESH_LINE };
+}
+/* ----- Universe availability -----
+   INTERNAL, and never the player's business: which
+   universes stand open is computed here and read by the
+   switching surfaces, which simply present what stands
+   open. Nothing in any player-facing string names this
+   rule, its measure, or its approach; the build report
+   carries the mapping, and the suite stands guard over
+   the silence. A universe the player already stands in
+   (a context stands for it) stands open to them, always:
+   this build seals no door behind a standing player. */
+function isoCapacityTotal() {
+  return OPEN2_PHASES.reduce((a, p) => a + p.planets, 0);
+}
+function isoCapacityThreshold() {
+  return Math.ceil(isoCapacityTotal() * 3 / 4);
+}
+function isoFormedPresent(uid) {
+  const S = open2Ensure();
+  if (uid === S.ou2meta.activeUniverseId) return (S.ou2.formed || []).length;
+  const ctx = S.ou2meta.contexts[uid];
+  return ctx && ctx.ou2 && Array.isArray(ctx.ou2.formed) ? ctx.ou2.formed.length : 0;
+}
+function isoUniverseAvailable(id) {
+  const idx = OPEN2_UNIVERSES.findIndex(u => u.id === id);
+  if (idx < 0) return false;
+  if (idx === 0) return true;
+  const S = open2Ensure();
+  if (S.ou2meta.contexts[id]) return true;
+  return isoFormedPresent(OPEN2_UNIVERSES[idx - 1].id) >= isoCapacityThreshold();
+}
+function isoAvailableUniverses() {
+  return OPEN2_UNIVERSES.filter(u => isoUniverseAvailable(u.id));
+}
+function isoUniverseOptionsHTML(worded) {
+  const words = ["One", "Two", "Three", "Four", "Five", "Six", "Seven"];
+  return isoAvailableUniverses().map(u => {
+    const i = OPEN2_UNIVERSES.indexOf(u);
+    return "<option value='" + u.id + "'>" + (worded ? "Universe " + words[i] + ": " : "") +
+      escHTML(u.name) + "</option>";
+  }).join("");
+}
+/* The opening announcement: when a universe newly stands
+   open, the player is told once, by name, with no reason
+   given and nothing explained, on their next entry into
+   the Open Universe. The told-set rides ou2meta; at
+   migration it is seeded with every universe the player
+   already stands in, so nothing old is announced as new. */
+function isoEnsureMeta(S) {
+  const meta = S && S.ou2meta;
+  if (meta && !Array.isArray(meta.announcedOpenings))
+    meta.announcedOpenings = OPEN2_UNIVERSES
+      .filter(u => meta.contexts && meta.contexts[u.id]).map(u => u.id);
+}
+function isoPendingAnnouncements() {
+  const S = open2Ensure();
+  const announced = S.ou2meta.announcedOpenings || [];
+  return isoAvailableUniverses().filter(u =>
+    u.id !== OPEN2_UNIVERSES[0].id && !announced.includes(u.id));
+}
+let isoNewsUi = { uid: null };
+function isoNewsState() { return { uid: isoNewsUi.uid }; }
+function isoShowAnnouncement(u) {
+  const S = open2Ensure();
+  if (!S.ou2meta.announcedOpenings.includes(u.id)) {
+    S.ou2meta.announcedOpenings.push(u.id);
+    persistOpen();
+  }
+  isoNewsUi.uid = u.id;
+  try {
+    const t = el("isoNewsText");
+    if (t) t.textContent = "A new universe stands open: " + u.name +
+      ". It stands in the universe lists now, beside the others, and its skies are its own.";
+    const ov = el("isoNewsOverlay");
+    if (ov) ov.classList.add("open");
+  } catch (e) { /* the news is marked told either way; a missing overlay never breaks entry */ }
+}
+function isoDismissAnnouncement() {
+  isoNewsUi.uid = null;
+  try {
+    const ov = el("isoNewsOverlay");
+    if (ov) ov.classList.remove("open");
+  } catch (e) { /* dismissal is cosmetic */ }
+  maybeShowAnoahIntro();
+}
+/* ----- The introduction -----
+   Four panels in A-NOAH's voice, shown when a new Open
+   Universe civ is first opened, skippable at any point
+   through the Skip control the welcome sequence set the
+   pattern for, and re-readable from A-NOAH's panel while
+   the Isolation Period lasts. Skipping skips the reading
+   only: the field stands whether or not a word was read. */
+const ANOAH_PANELS = [
+  { title: "A-NOAH",
+    text: "I am A-NOAH, this colony ship's Artificial Navigation and Operations Assistant Hub. The deep-space trip to this universe cost me nearly everything I had. What remains is enough to get you established here, and no more, so I will spend it carefully, and I will not waste your time." },
+  { title: "A fresh system",
+    text: "Your civilization enters on a fresh planet in a new solar system. The universe's own seeding raised this system and held it for your arrival; no banner has stood here before you. It is yours, it is new, and everything in it is yours to build on." },
+  { title: "The Isolation Field",
+    text: "I am sustaining a force field around your whole system, a one-time thing I can do only because I do it now, at the start. While it stands, nothing crosses it in either direction: no ships, no expeditions, no attacks, no trade, no words. Nothing comes in, and nothing goes out. Inside it, everything is yours to do: build, research, terraform, settle the other worlds of this system, and govern as you please." },
+  { title: "The Isolation Period",
+    text: "This sealed time is the Isolation Period, and it ends by your hand alone. When your civilization's security and its technology each stand level with the lowest averages among the established civilizations of this universe, you may shut the field off from my panel in Colony Management, where I keep both scores where you can see them. Shutting it off is forever: the field can never be raised again for your civilization. Your other shields and fields are separate things, and they remain yours either way. Until then, I keep the gate. Build well." }
+];
+let anoahUi = { civId: null, step: 0 };
+function anoahUiState() { return { civId: anoahUi.civId, step: anoahUi.step }; }
+function anoahRender() {
+  const p = ANOAH_PANELS[anoahUi.step];
+  if (!p) return;
+  try {
+    const t = el("anoahText"); if (t) t.textContent = p.text;
+    const ti = el("anoahTitle"); if (ti) ti.textContent = p.title;
+    const st = el("anoahStep"); if (st) st.textContent = (anoahUi.step + 1) + " of " + ANOAH_PANELS.length;
+    const nx = el("anoahNext");
+    if (nx) nx.textContent = anoahUi.step >= ANOAH_PANELS.length - 1 ? "Begin" : "Next";
+  } catch (e) { /* a partial DOM leaves the panels unread, never broken */ }
+}
+function anoahShow(civ) {
+  if (!civ) return;
+  anoahUi = { civId: civ.id, step: 0 };
+  anoahRender();
+  try {
+    const ov = el("anoahOverlay");
+    if (ov) ov.classList.add("open");
+  } catch (e) { /* the state stands; the overlay is presentation */ }
+}
+function anoahAdvance() {
+  if (!anoahUi.civId) return;
+  if (anoahUi.step >= ANOAH_PANELS.length - 1) { anoahFinish(); return; }
+  anoahUi.step++;
+  anoahRender();
+}
+function anoahFinish() {
+  try {
+    const ov = el("anoahOverlay");
+    if (ov) ov.classList.remove("open");
+  } catch (e) { /* closing is cosmetic */ }
+  const civ = anoahUi.civId ? openCivById(anoahUi.civId) : null;
+  if (civ && civ.iso && !civ.iso.introSeen) {
+    civ.iso.introSeen = true;
+    persistOpen();
+    if (typeof ouNetSaveCivSoon === "function") ouNetSaveCivSoon(civ);
+  }
+  anoahUi.civId = null;
+}
+function maybeShowAnoahIntro() {
+  const civ = openActiveCiv();
+  if (civ && isoFieldUp(civ) && civ.iso && !civ.iso.introSeen) anoahShow(civ);
+}
+function anoahReadAgain(civId) {
+  const civ = openCivById(civId);
+  if (civ && isoFieldUp(civ)) anoahShow(civ);
+}
+/* Entry into the Open Universe: the opening news first
+   (it belongs to the universe, not to any banner), then
+   a waiting introduction. */
+function isoOnEnterOpen() {
+  const pend = isoPendingAnnouncements();
+  if (pend.length) { isoShowAnnouncement(pend[0]); return; }
+  maybeShowAnoahIntro();
+}
+/* ----- A-NOAH's panel: the Colony Management section
+   that stands for the length of the Isolation Period.
+   Scores, thresholds, and the gap stand on it in the
+   open, and the shut-off is a single deliberate act with
+   its permanence named before it is confirmed. ----- */
+function anoahPanelHTML(civ) {
+  if (!isoFieldUp(civ)) return "";
+  const sys = typeof openSystemById === "function" ? openSystemById(isoSystemOf(civ)) : null;
+  const gate = isoGate(civ), th = gate.thresholds, sc = gate.scores;
+  const h = [];
+  h.push("<div class='cre-kind'>A-NOAH, aboard " + escHTML(civ.name) + "</div>");
+  h.push("<div class='ms'>The Isolation Field stands around the " +
+    escHTML(sys ? sys.name : "home") + " system. Nothing crosses it, in or out: no ships, " +
+    "no expeditions, no attacks, no trade, no words. Inside it, everything is yours: build, " +
+    "research, terraform, settle this system's worlds, and govern.</div>");
+  h.push("<div class='ms'>Security: yours " + Math.round(sc.security) + ", the gate " +
+    Math.round(th.security) + (gate.secGap > 0 ? " (" + Math.round(gate.secGap) + " to go)" : " (met)") +
+    ". Technology: yours " + Math.round(sc.tech) + ", the gate " + Math.round(th.tech) +
+    (gate.techGap > 0 ? " (" + Math.round(gate.techGap) + " to go)" : " (met)") + ".</div>");
+  h.push("<div class='ms'>" + (th.fallback
+    ? "No established civilization stands in this universe yet, so the gate stands at the floor set for first arrivals."
+    : "The gate is the lowest average among the galaxies holding established civilizations in this universe, read live from its records. Sight crosses the field; nothing else does.") + "</div>");
+  h.push("<div class='cre-controls'><button type='button' class='feat-btn' data-anoah-read='" +
+    civ.id + "'>Hear A-NOAH again</button>");
+  if (!gate.met)
+    h.push("<button type='button' class='feat-btn' disabled>The field falls when the gate is met</button>");
+  else if (isoArmCivId() !== civ.id)
+    h.push("<button type='button' class='feat-btn' data-anoah-drop='" + civ.id +
+      "'>Shut off the Isolation Field</button>");
+  else
+    h.push("<button type='button' class='feat-btn' data-anoah-drop-confirm='" + civ.id +
+      "'>Confirm: the field falls, and never rises again</button>");
+  h.push("</div>");
+  if (gate.met && isoArmCivId() === civ.id)
+    h.push("<div class='ms'>This cannot be undone. Once the field is down, it can never be raised " +
+      "again for " + escHTML(civ.name) + ", in any universe, ever. Your other shields and fields " +
+      "are separate, and stay yours.</div>");
+  return h.join("");
+}
+(function wireAnoah() {
+  try {
+    const nx = el("anoahNext"); if (nx) nx.onclick = () => anoahAdvance();
+    const sk = el("anoahSkip"); if (sk) sk.onclick = () => anoahFinish();
+    const nb = el("isoNewsBtn"); if (nb) nb.onclick = () => isoDismissAnnouncement();
+  } catch (e) { /* a partial DOM leaves the panels unwired, never broken */ }
+})();
+
+visRegister("anoah:field", { label: "The Isolation Field", draw(g, x, y, t, s) {
+  const a = 0.5 + 0.5 * Math.sin(t / 700);
+  g.strokeStyle = "rgba(150,220,255," + (0.45 + 0.45 * a).toFixed(3) + ")";
+  g.lineWidth = 1.6;
+  g.beginPath(); g.arc(x, y, s * 0.62, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = "rgba(150,220,255," + (0.2 + 0.25 * a).toFixed(3) + ")";
+  g.beginPath(); g.arc(x, y, s * 0.78, 0, Math.PI * 2); g.stroke();
+} });
+visRegister("anoah:panels", "A-NOAH's introduction: four dialog panels in the colony ship assistant's voice, shown when a new Open Universe civilization is first opened, skippable at any point, and re-readable from A-NOAH's panel in Colony Management for the length of the Isolation Period.", "colony management");
 
 
 /* ================= THE VIEW BUILD (v82, 1.84.0-menu1) =================
@@ -76146,6 +76648,7 @@ function menuBuildCopyRecord(assetId, world) {
 }
 function menuStandCivOnWorld(civ, world, how) {
   const S = ensureOpen();
+  isoFoundCiv(civ);
   civ.homePlanetId = world.id;
   civ.systemId = world.systemId;
   civ.galaxyId = world.galaxyId;
@@ -76188,8 +76691,9 @@ function menuMaterializeCiv(universeId) {
   const S = ensureOpen();
   if (S.civs.length >= OPEN_RULES.maxCivs)
     return { ok: false, reason: "All " + OPEN_RULES.maxCivs + " seats of your roster in that universe stand filled." };
-  const world = menuPickSpawnWorld("menu-spawn:" + universeId + ":" + S.civs.length + ":" + (pend.name || pend.assetId || ""));
-  if (!world) return { ok: false, reason: "No uninhabited world stands in that universe." };
+  const pick = isoPickSpawnWorld("menu-spawn:" + universeId + ":" + S.civs.length + ":" + (pend.name || pend.assetId || ""));
+  if (!pick.ok) return { ok: false, reason: pick.reason };
+  const world = pick.world;
   const civ = pend.source === "import" ? menuSpawnCopy(pend.assetId, world) : menuSpawnCreate(pend, world);
   if (!civ) return { ok: false, reason: "The founding failed: the civilization could not be shaped." };
   menuFlow.pendingCiv = null;
@@ -76239,8 +76743,7 @@ function menuUniverseGo() {
 function renderMenuUniverse() {
   const sel = el("navUniverseSel");
   if (!sel) return;
-  if (!sel.options || !sel.options.length)
-    sel.innerHTML = OPEN2_UNIVERSES.map(u => "<option value='" + u.id + "'>" + u.name + "</option>").join("");
+  sel.innerHTML = isoUniverseOptionsHTML(true);
   try { const S = ensureOpen(); if (S.ou2meta && S.ou2meta.activeUniverseId) sel.value = S.ou2meta.activeUniverseId; } catch (e) { /* first universe */ }
 }
 
@@ -76679,10 +77182,7 @@ function menuOnShow(name) {
        was superseded by the derivation. */
     menuFillSelect(document.getElementById("navLobbyGameSel"), OPEN_MINIGAMES.map(m => [m.id, m.name]));
     const uniSel = document.getElementById("navUniverseSel");
-    if (uniSel) {
-      const words = ["One", "Two", "Three", "Four", "Five", "Six", "Seven"];
-      uniSel.innerHTML = OPEN2_UNIVERSES.map((u, i) => "<option value='" + u.id + "'>Universe " + words[i] + ": " + u.name + "</option>").join("");
-    }
+    if (uniSel) uniSel.innerHTML = isoUniverseOptionsHTML(true);
     /* The autosave door: a five second heartbeat that
        lands a checkpoint when the chosen interval has
        passed and a game stands entered on this device. */
@@ -77658,6 +78158,7 @@ async function ouNetSpawnFlow(uid, opts) {
   }
   const civ = menuBuildCivFromPending(pend, null);
   if (!civ) { showToast("That civilization could not be written."); return { ok: false, reason: "build_failed" }; }
+  isoFoundCiv(civ);
   const save = await ouSaveCiv(civ, uid);
   if (!save.ok) {
     if (save.status === 0) {
@@ -77679,6 +78180,7 @@ async function ouNetSpawnFlow(uid, opts) {
   civ.homePlanetId = world.id;
   civ.systemId = world.systemId;
   civ.galaxyId = world.galaxyId;
+  if (civ.iso) civ.iso.systemId = world.systemId;
   S.civs.push(civ);
   S.activeCivId = civ.id;
   S.occupancy[world.id] = civ.id;
@@ -77989,6 +78491,50 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.systemBodyDraw = systemBodyDraw;
   module.exports.stageCenter = stageCenter;
   module.exports.stageRadius = stageRadius;
+}
+
+/* v93 smoke-test exports, appended in the same pattern:
+   the A-NOAH and Isolation doors. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.ISO_GATE_FLOOR = ISO_GATE_FLOOR;
+  module.exports.ISO_SCORE = ISO_SCORE;
+  module.exports.ANOAH_PANELS = ANOAH_PANELS;
+  module.exports.ANOAH_QUOTA_LINE = ANOAH_QUOTA_LINE;
+  module.exports.ANOAH_NO_FRESH_LINE = ANOAH_NO_FRESH_LINE;
+  module.exports.isoFoundCiv = isoFoundCiv;
+  module.exports.isoFieldUp = isoFieldUp;
+  module.exports.isoSystemOf = isoSystemOf;
+  module.exports.isoSealerOfSystem = isoSealerOfSystem;
+  module.exports.isoCrossingRefusal = isoCrossingRefusal;
+  module.exports.isoWorldsHeld = isoWorldsHeld;
+  module.exports.isoSecurityScore = isoSecurityScore;
+  module.exports.isoTechScore = isoTechScore;
+  module.exports.isoScoresOf = isoScoresOf;
+  module.exports.isoThresholds = isoThresholds;
+  module.exports.isoGate = isoGate;
+  module.exports.isoDropField = isoDropField;
+  module.exports.isoArmDrop = isoArmDrop;
+  module.exports.isoArmCivId = isoArmCivId;
+  module.exports.isoSpawnCandidates = isoSpawnCandidates;
+  module.exports.isoPickSpawnWorld = isoPickSpawnWorld;
+  module.exports.isoCapacityTotal = isoCapacityTotal;
+  module.exports.isoCapacityThreshold = isoCapacityThreshold;
+  module.exports.isoFormedPresent = isoFormedPresent;
+  module.exports.isoUniverseAvailable = isoUniverseAvailable;
+  module.exports.isoAvailableUniverses = isoAvailableUniverses;
+  module.exports.isoUniverseOptionsHTML = isoUniverseOptionsHTML;
+  module.exports.isoPendingAnnouncements = isoPendingAnnouncements;
+  module.exports.isoShowAnnouncement = isoShowAnnouncement;
+  module.exports.isoDismissAnnouncement = isoDismissAnnouncement;
+  module.exports.isoNewsState = isoNewsState;
+  module.exports.isoOnEnterOpen = isoOnEnterOpen;
+  module.exports.anoahShow = anoahShow;
+  module.exports.anoahAdvance = anoahAdvance;
+  module.exports.anoahFinish = anoahFinish;
+  module.exports.anoahUiState = anoahUiState;
+  module.exports.maybeShowAnoahIntro = maybeShowAnoahIntro;
+  module.exports.anoahReadAgain = anoahReadAgain;
+  module.exports.anoahPanelHTML = anoahPanelHTML;
 }
 
 /* Boot restores (moved to the end of the file in v78; see the

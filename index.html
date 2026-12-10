@@ -128,6 +128,16 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
 #welcomeCanvas{position:absolute;inset:0}
 #welcomeCaption{position:absolute;left:0;right:0;bottom:9%;text-align:center;color:var(--muted);font-size:15px;letter-spacing:.03em;pointer-events:none}
 #welcomeSkip{position:absolute;right:18px;bottom:18px;z-index:2}
+/* A-NOAH dialog panels and the opening news (v93): cards
+   over a dimmed sky, in the welcome overlay's pattern. */
+#anoahOverlay,#isoNewsOverlay{position:fixed;inset:0;z-index:60;display:none;background:rgba(3,6,12,.72)}
+#anoahOverlay.open,#isoNewsOverlay.open{display:flex;align-items:center;justify-content:center}
+.anoah-card{max-width:520px;width:calc(100% - 48px);background:linear-gradient(165deg,rgba(13,22,38,.97),rgba(7,11,20,.98));border:1px solid rgba(120,200,255,.35);border-radius:14px;padding:22px 24px;box-shadow:0 18px 50px rgba(0,0,0,.55)}
+.anoah-speaker{font-size:11px;letter-spacing:.22em;color:#8fd8ff;text-transform:uppercase}
+.anoah-title{font-size:19px;margin:6px 0 8px;color:var(--ink,#e8f1ff)}
+.anoah-text{font-size:14.5px;line-height:1.55;color:var(--muted);min-height:96px}
+.anoah-row{display:flex;align-items:center;gap:10px;margin-top:14px}
+.anoah-step{font-size:12px;color:var(--muted);margin-right:auto;letter-spacing:.06em}
 /* Main menu layer: panel rises from the bottom edge */
 #menuLayer{position:fixed;inset:0;z-index:20;display:none;align-items:flex-end;justify-content:center;background:radial-gradient(900px 600px at 18% 8%,rgba(31,226,255,.12),transparent 60%),linear-gradient(160deg,rgba(10,18,32,.88),rgba(8,13,24,.94) 55%)}
 #menuLayer.open{display:flex}
@@ -2088,6 +2098,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <h3>Open Universe</h3>
         <p>The Open Universe is the shared world, and it is not one universe but seven, each holding sixteen galaxies, every galaxy present from the first day. Nothing is locked behind a phase. Instead, each universe ages in phases, seven in all, and a phase is a promise of new worlds: again and again the universe shoots clusters of planet seeds out from its center to random galaxies, and the seeds form planets and moons by the same formation machinery the sandbox uses. Seeding continues until the phase's planet and moon generation quotas stand met, and then the universe advances to the next phase and seeds anew. In the final phase there is a cap on how many planets and moons may stand present in any one galaxy, and a galaxy at its cap is skipped when a cluster falls. A universe's seeding ledger records every cluster, every skip, and every advance, and its phase is read from that ledger, never set by hand.</p>
         <p>You do not enter as the god. There is no Intelligent Creator in the Open Universe: a player is a civilization here, and everything a civilization does runs through the colony management interface. Before you play, your civilization is created creature first, and the order is the law of the place. No civilization exists until its sentient species is defined. You either import a civilization you saved from a Story save, and its species comes with it, genome, derived traits, and faith alike, or you create the creature yourself in the DNA builder, a panel over the Molecular view where twelve genes stand as letters and nothing else: no trait, no outcome, and no preview is shown anywhere on it, so the genome is designed blind and discovered at the reveal. The reveal names the species the strand made, and its traits derive from the genome through the same derivation the dawns use, Being Type included, its spiritual profile deriving with the creature traits exactly as in game. Then comes the religion step: you name their faith, and you may bend one lean of its derived profile a single step, strengthened or softened, or leave it as derived; the Purpose and the motto are regenerated from the profile as edited. The civilization's traits then derive from the species and the faith, temperament included, and the only choices left in your hand are the civilization's name, its banner's color, the faith's name, and that one emphasis: identity, never capability. You may hold three civilizations in a universe, and when the hosted server answers, the server itself picks the uninhabited world your new banner rises on.</p>
+        <p>When a civilization of yours first opens here, it is met by A-NOAH, the colony ship's Artificial Navigation and Operations Assistant Hub. The deep-space trip spent nearly all its strength, and what remains is enough to establish the civilization and no more. It speaks in a short run of panels, which may be skipped at any point and read again from its panel in Colony Management for as long as the Isolation Period lasts; skipping the reading never lifts what it describes. A new civilization always enters on a fresh planet in a new solar system, raised by the universe's own seeding and held for its arrival: the player creates nothing, and the seeding does its standing work with a named recipient. Around that system A-NOAH sustains a one-time force field, the Isolation Field. While it stands, nothing crosses it in either direction: no ships or fleets, no expeditions out and none arriving, no attacks in or out, the Planetary Laser included, no trade, and no diplomacy or first contact. Sight crosses, and nothing else does. Inside the field, play is whole: building, research, terraforming, settling the system's own worlds, and colony management all run as they always have. The Isolation Period ends by the player's hand alone, and only when the civilization's security and its technology each stand level with the lowest averages among the established civilizations of that universe, read live from its records; where no established civilization stands yet, the gate stands at a modest floor set for first arrivals, so the first banner in a universe is never trapped. A-NOAH's panel shows both scores, both thresholds, and the distance remaining, so the way out is always in the open. Shutting the field off is permanent: it can never be raised again for that civilization, in any universe, ever. The game's other shields and fields are separate things, and they remain available after.</p>
         <p>Once your civilization stands, it grows the way civilizations do, not the way gods do. It colonizes seeded worlds no banner holds. It conquers held worlds through the war machinery. It terraforms the worlds it holds through colony projects, which cost from the treasury and take their time, in place of any creator brush. It trades, and it researches. The turf war ledger keeps the score of the whole universe: for every banner, the worlds it holds and its shares of the universe's trade and technology, ranked for all to read. Every civilization also carries one derived reference number, its Civ Wealth, and the ledger reads it beside the shares. Civ Wealth is a comparison figure, never a spendable balance; the treasury stays the spendable money. It is built from three legs: its holdings, the treasury plus its banked assets; its trade, five times the trade actually flowing through its routes and links; and its scale, its population weighted by its development, the population times one half plus a quarter for each stage of its climb, times one plus its research standing over sixty, the whole divided by one hundred. The same formula computes it in single player and in multiplayer, on the civilization's card, in diplomacy, and in every ranking where banners are compared, and the server's ledger computes it identically, so the number agrees everywhere it is read.</p>
         <p>Destruction exists, but it is earned. A civilization holding the Planetary Laser badge, won through the Weapons of War machinery, may charge a firing as a colony project, at a cost, over a charge time. A destroyed world busts into cosmic dust and particles, which stand in its system as a named field, and its moons are destroyed with it. The destruction reopens the world's slot for that phase of the universe: the caps count worlds present, not worlds ever made, and the dust is the seed stock, so the next cluster that falls in that galaxy forms from the dust first. What a laser unmakes, the universe may remake, and the turf war goes on.</p>
         <p>Your Open civilizations do not stand alone. Each may draw a benefit link from one of your saved Story civilizations: the stronger the Story civilization stands in its own record, the greater the trade income and the keener the discovery the link yields. The benefit flows one way only, and the link refreshes every three seasons against the Story record as it then stands.</p>
@@ -2310,12 +2321,36 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   <div id="welcomeCaption"></div>
   <button id="welcomeSkip" type="button">Skip</button>
 </div>
+
+<div id="anoahOverlay">
+  <div class="anoah-card">
+    <div class="anoah-speaker">Colony Ship Assistant</div>
+    <div class="anoah-title" id="anoahTitle">A-NOAH</div>
+    <div class="anoah-text" id="anoahText"></div>
+    <div class="anoah-row">
+      <span class="anoah-step" id="anoahStep"></span>
+      <button id="anoahSkip" type="button">Skip</button>
+      <button id="anoahNext" type="button">Next</button>
+    </div>
+  </div>
+</div>
+
+<div id="isoNewsOverlay">
+  <div class="anoah-card">
+    <div class="anoah-speaker">Open Universe</div>
+    <div class="anoah-title">Tidings</div>
+    <div class="anoah-text" id="isoNewsText"></div>
+    <div class="anoah-row">
+      <button id="isoNewsBtn" type="button">Continue</button>
+    </div>
+  </div>
+</div>
 <script>
   // DEPLOY - filled at ship time (GAME-0001). Public publishable key, same
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.90.0-auto1",
+    version: "1.91.0-iso1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -2329,6 +2364,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.90.0-auto1"></script>
+<script src="game.js?v=1.91.0-iso1"></script>
 </body>
 </html>
