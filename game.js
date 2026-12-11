@@ -24551,6 +24551,12 @@ function switchView(v, silent) {
   if (typeof orgViewSync === "function") orgViewSync(v);
   if (typeof syncVoxelNotice === "function") syncVoxelNotice();
   if (typeof syncPhaseBanner === "function") syncPhaseBanner();
+  // The scale law's withdrawal is immediate on the view
+  // change itself (v103); the return to a presenting
+  // scale is rebuilt by the ChattR heartbeat, the same
+  // door the fixture law has always used, never eagerly
+  // here: a widget unborn stays unborn until it ticks.
+  if (typeof chatterScalePresents === "function" && typeof chatterTeardownWidget === "function" && !chatterScalePresents()) chatterTeardownWidget();
 }
 
 /* ----- The GUI structural pass (v21) -----
@@ -25525,7 +25531,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "2.00.0-ava6",
+    version: "2.01.0-chattr1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -51138,7 +51144,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "2.00.0-ava6",
+    version: "2.01.0-chattr1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -66160,6 +66166,7 @@ function resetChatterForTest() {
   chatterBubbleList.length = 0;
   chatterBubbleQueue.length = 0;
   chatterCoolMap.clear();
+  resetChatterRecent();
   chatterClock = 0; chatterTickN = 0;
   chatterDomBuilt = false; chatterEl = null; chatterOptionSig = "";
   chattrExpanded = false;
@@ -66200,8 +66207,10 @@ function chatterAddEntry(spec) {
     planetId: place.planetId, planetName: place.planetName,
     regionIdx: place.regionIdx, regionName: place.regionName,
     systemId: place.systemId, systemName: place.systemName,
-    type: spec.type || "life", text: spec.text, mantra: !!spec.mantra };
+    type: spec.type || "life", text: spec.text, mantra: !!spec.mantra,
+    circumstance: spec.circumstance || null, rumor: !!spec.rumor };
   S.entries.push(entry);
+  if (chattrExpanded) S.seenSeq = S.seq;
   while (S.entries.length > CHATTER_RULES.historyCap) S.entries.shift();
   life.chatterHeard++;
   if (entry.mantra) life.chatterMantras++;
@@ -66260,6 +66269,85 @@ function chatterHeldBackCount() {
   return chatterFilteredEntries().length - chatterDisplayedEntries().length;
 }
 
+/* ----- Composition machinery (v103): placeholder
+   filling, the per-source recent-lines memory, and the
+   circumstance pick. Hayden's circumstance law: a
+   thought fires only because a circumstance TRUE of the
+   speaker, here and now, prompts it. Each composer
+   builds the list of its circumstances that are true;
+   randomness lives only inside the matching set, and a
+   composer with no true circumstance returns null, and
+   the feed stays silent. The recent-lines memory is
+   per source and bounded: a source does not repeat its
+   own last CHATTER_RECENT_CAP lines, and the map keeps
+   at most CHATTER_RECENT_SOURCES sources. ----- */
+function chatterFill(tpl, d) {
+  if (!tpl) return tpl;
+  return String(tpl).replace(/\{(\w+)\}/g, (m, k) => (d && d[k] !== undefined && d[k] !== null) ? String(d[k]) : m);
+}
+const CHATTER_RECENT_CAP = 8;
+const CHATTER_RECENT_REROLLS = 3;
+const CHATTER_RECENT_SOURCES = 512;
+const chatterRecentMap = new Map();
+function chatterRecentKey(sourceKey, tag) { return (sourceKey || "?") + "|" + (tag || ""); }
+function chatterRecentOf(sourceKey, tag) {
+  return (chatterRecentMap.get(chatterRecentKey(sourceKey, tag)) || []).slice();
+}
+function chatterRecentHas(sourceKey, tag, text) {
+  const arr = chatterRecentMap.get(chatterRecentKey(sourceKey, tag));
+  return !!arr && arr.indexOf(text) >= 0;
+}
+function chatterRecentPush(sourceKey, tag, text) {
+  if (!text) return;
+  const key = chatterRecentKey(sourceKey, tag);
+  let arr = chatterRecentMap.get(key);
+  if (!arr) {
+    arr = [];
+    chatterRecentMap.set(key, arr);
+    if (chatterRecentMap.size > CHATTER_RECENT_SOURCES) {
+      const oldest = chatterRecentMap.keys().next().value;
+      if (oldest !== undefined) chatterRecentMap.delete(oldest);
+    }
+  }
+  const at = arr.indexOf(text);
+  if (at >= 0) arr.splice(at, 1);
+  arr.push(text);
+  while (arr.length > CHATTER_RECENT_CAP) arr.shift();
+}
+function resetChatterRecent() { chatterRecentMap.clear(); }
+/* Pick one fragment from a bank. Without an rng the
+   first fragment stands (the staged, deterministic
+   door the suites have always used). With an rng the
+   pick is random inside the bank, re-rolled a bounded
+   number of times against the source's recent lines. */
+function chatterPickFragment(lines, rng, sourceKey, tag) {
+  if (!lines || !lines.length) return null;
+  if (!rng) return lines[0];
+  let text = lines[Math.floor(rng() * lines.length) % lines.length];
+  for (let i = 0; i < CHATTER_RECENT_REROLLS && lines.length > 1 && chatterRecentHas(sourceKey, tag, text); i++)
+    text = lines[Math.floor(rng() * lines.length) % lines.length];
+  chatterRecentPush(sourceKey, tag, text);
+  return text;
+}
+/* Choose among the circumstances that are TRUE. Without
+   an rng the first true circumstance stands, in the
+   composer's own priority order (the legacy order, so
+   staged calls read exactly as they always have). With
+   an rng one true circumstance is chosen at random and
+   its fragment is picked inside its bank. */
+function chatterPick(circs, opts) {
+  const list = (circs || []).filter(c => c && c.lines && c.lines.length);
+  if (!list.length) return null;
+  const rng = opts && opts.rng;
+  const sourceKey = opts && opts.sourceKey;
+  const c = rng ? list[Math.floor(rng() * list.length) % list.length] : list[0];
+  const tpl = chatterPickFragment(c.lines, rng, sourceKey, c.tag);
+  if (tpl === null || tpl === undefined) return null;
+  const out = { text: chatterFill(tpl, c.data || {}), circumstance: c.tag };
+  if (c.flags) for (const k of Object.keys(c.flags)) out[k] = c.flags[k];
+  return out;
+}
+
 /* ----- The composers. Each takes a live record and
    returns { text, ... } or null when the record has
    nothing true to say. Branch order is fixed, so a
@@ -66275,325 +66363,1633 @@ function chatterSpeciesName(c) {
 }
 /* LIFE: a creature thinks off its behavior state and its
    drives. The non-sentient think in instinct and
-   sensation; the sentient in full sentences. */
-function chatterLifeLine(c) {
+   sensation; the sentient in full sentences. Every line
+   is spoken from a circumstance true of the creature
+   here and now (v103, Hayden's circumstance law):
+   sickness first, for it outranks the day; then the
+   behavior state's own circumstance; then what the
+   creature carries; and a creature at wander thinks off
+   its environment, the true circumstances of its ground
+   (company, season, cold, heat, the ground itself,
+   solitude) competing for the one thought. */
+function chatterLifeLine(c, rng, sourceKey) {
   if (!c) return null;
   const sent = c.kind === "sentient";
   const tgt = c.target && (c.target.speciesName || c.target.kind) ? chatterSpeciesName(c.target) : null;
+  const pick = (bankS, bankB, tag, d) => ({
+    text: chatterFill(chatterPickFragment(sent ? bankS : bankB, rng, sourceKey, tag), d || { tgt: tgt || "" }),
+    circumstance: tag });
   if ((c.sickT || 0) > 0)
-    return { text: sent ? "There is a sickness in me, and the world smells wrong through it. I keep moving; stopping feels worse."
-                        : "Sick. The water tastes wrong. The ground tilts." };
+    return pick(
+      ["There is a sickness in me, and the world smells wrong through it. I keep moving; stopping feels worse.",
+       "My gut turns against me today. Every smell arrives wrong, every taste lies.",
+       "Something in me is unwell, and the ground seems to lean when I walk.",
+       "Fever sits behind my eyes. The world is the same world; I am the thing that changed.",
+       "I move slowly and call it wisdom. The sickness will pass, or it will not, and either way I walk.",
+       "My own body is a stranger today. I treat it gently, the way you treat anything dangerous.",
+       "The water I drank sits wrong in me. I keep to the shade and wait for my blood to clear.",
+       "A heaviness rides my limbs. Rest would help; the world does not pause, so neither do I, quite.",
+       "I can feel the wrongness in my breathing. Short steps. Patience. It has passed before.",
+       "Even the light hurts a little. Sickness makes philosophers of us all, briefly."],
+      ["Sick. The water tastes wrong. The ground tilts.",
+       "Sick. Smells wrong. Steps slow.",
+       "Belly wrong. Head heavy. Keep moving.",
+       "Sick. The light hurts. Shade, then walk.",
+       "Wrong inside. Slow feet. Breathe.",
+       "Sick. Food smells like earth. No eating.",
+       "Legs weak. Ground leans. Still walking.",
+       "Sick. Hide the shaking. Move quiet.",
+       "Fever in the ears. The world sways.",
+       "Wrong blood today. Short steps only."], "sick");
   switch (c.state) {
     case "panic":
-      return { text: sent ? "The sky itself is dangerous right now. Shelter first; every other thought can wait."
-                          : "Danger from the sky. Down. Hide. Now." };
+      return pick(
+        ["The sky itself is dangerous right now. Shelter first; every other thought can wait.",
+         "Something above has gone wrong, and my whole body knows it before my mind does. Down, now.",
+         "When the sky turns, thinking is a luxury. Shelter is the only sentence that matters.",
+         "My heart is a drum and the sky is the reason. Cover first; questions keep.",
+         "Every instinct I own is shouting the same word. I am listening. I am moving.",
+         "The open ground feels like a target painted on my back. I want walls, earth, anything.",
+         "Fear from above is the oldest fear there is. I honor it the old way: I hide.",
+         "No shame in running from the sky. The shame is in standing still under it.",
+         "The light changed and my blood changed with it. Shelter. Now. Everything else is later.",
+         "I have one thought and it is shaped like a roof."],
+        ["Danger from the sky. Down. Hide. Now.",
+         "Sky wrong. Down. Under. Now.",
+         "Above is death. Hide. Hide.",
+         "Sky turns. Run for cover.",
+         "Danger above. Belly to earth.",
+         "The sky hunts. Get small. Get dark.",
+         "Up is bad. Down is life. Move.",
+         "Cover. Cover. Do not look up.",
+         "Sky fear. Legs know. Run.",
+         "Hide now. Breathe later."], "panic");
     case "seekbreath":
-      return { text: sent ? "Air. I need air before anything else in this world matters."
-                          : "Air. Need air. Up." };
+      return pick(
+        ["Air. I need air before anything else in this world matters.",
+         "My lungs are bargaining and losing. Up, toward the breath of the world.",
+         "Everything I want is on the other side of one deep breath.",
+         "The air down here is spent. I climb toward the clean wind like it owes me money.",
+         "Breath first. It is not a metaphor; it is the whole of the law right now.",
+         "My chest burns in a thin, bright line. Air, then thought, in that order.",
+         "I count my heartbeats against my breaths and the count is wrong. Up.",
+         "The world narrows to a single need, and the need has a direction: up.",
+         "Gasping is a poor way to think. I go where the air is honest.",
+         "One more rise in the ground and the wind will find me. It has to."],
+        ["Air. Need air. Up.",
+         "Breath. Climb. Breath.",
+         "Chest burns. Air above. Go.",
+         "No air here. Up. Up.",
+         "Lungs empty. Find the wind.",
+         "Gasp. Rise. Gasp. Rise.",
+         "Thin air. Thick need. Climb.",
+         "Breath first. All else after.",
+         "The wind is up there. Go to it.",
+         "Suffocating slow. Move fast."], "breath");
     case "flee":
-      return { text: sent ? (tgt ? "The " + tgt + " is hunting, and I am what it is hunting. Run, and do not look back."
-                                  : "Something is hunting me. Run, and do not look back.")
-                          : (tgt ? tgt + ". Teeth. Run." : "Teeth behind me. Run.") };
+      return tgt ? pick(
+        ["The {tgt} is hunting, and I am what it is hunting. Run, and do not look back.",
+         "The {tgt} has my scent and my measure. Distance is the only argument I have left.",
+         "I do not need to be faster than the {tgt} forever. Only until the ground changes.",
+         "The {tgt} again. My legs decided before I did, and they decided correctly.",
+         "There is a {tgt} behind me and a whole world in front. I choose the world, at speed.",
+         "Fear is information: it says the {tgt} is close and I am slow. I correct the second fact.",
+         "I run the way prey has always run, in the old pattern, and the old pattern works.",
+         "The {tgt} wants a short story. I intend to be a long one, told elsewhere.",
+         "My breath tears and my feet fly. The {tgt} can have my fear; it cannot have me.",
+         "I break line, double back on my own tracks, do every trick the hunted know. The {tgt} earns nothing easy today."],
+        ["{tgt}. Teeth. Run.",
+         "{tgt} behind. Run. Do not turn.",
+         "The {tgt} hunts. Legs. Now.",
+         "{tgt} close. Faster. Faster.",
+         "Scent of {tgt}. Ground flies.",
+         "Run from {tgt}. Live longer.",
+         "{tgt}. Breath hot behind. Run.",
+         "Prey legs. Hunter teeth. Go.",
+         "The {tgt} again. Always running.",
+         "{tgt} wants me. It cannot have me."], "flee")
+      : pick(
+        ["Something is hunting me. Run, and do not look back.",
+         "I do not know its name and I do not need it. Behind me is death; ahead is everything else.",
+         "The hunted do not get to be curious. I run, and the questions run behind me, slower.",
+         "Whatever follows has teeth; I can tell by the way the birds stopped.",
+         "My body voted with its feet. The rest of me agrees, entirely.",
+         "Run first. Identify the danger from a safe distance, like a scholar.",
+         "The ground behind me is occupied by my death. I decline the meeting.",
+         "Speed is a prayer the legs say. Mine are praying hard."],
+        ["Teeth behind me. Run.",
+         "Hunted. Run. No looking.",
+         "Something follows. Faster.",
+         "Death behind. Life ahead. Run.",
+         "It hunts. I run. Old story.",
+         "Feet fly. Heart hammers. Go.",
+         "Behind is teeth. Ahead is world.",
+         "Run now. Smell it later."], "flee");
     case "attack":
-      return { text: sent ? (tgt ? "The hunt is on: the " + tgt + " is in my reach, and I do not mean to lose it."
-                                  : "The hunt is on, and my blood is up for it.")
-                          : (tgt ? "Prey. Close. The " + tgt + ". Mine." : "Prey. Close. Mine.") };
+      return tgt ? pick(
+        ["The hunt is on: the {tgt} is in my reach, and I do not mean to lose it.",
+         "The {tgt} is close enough to want. Patience now; the rush is for the end.",
+         "I have read the {tgt}'s tracks like a letter. It does not know it has been read.",
+         "The {tgt} grazes, and I am the weather it has not noticed yet.",
+         "Slow. Quiet. The {tgt} decides when this ends, and it will decide wrong.",
+         "My hunger has a name today and the name is {tgt}.",
+         "I match the {tgt}'s pace and halve the distance with every breath it wastes.",
+         "The {tgt} is strong and I am hungry. One of those facts is about to matter more.",
+         "Wind in my face, {tgt} ahead, the old arrangement. I would not trade places.",
+         "I am not chasing the {tgt}. I am arriving where it is going, early."],
+        ["Prey. Close. The {tgt}. Mine.",
+         "{tgt}. Near. Quiet feet.",
+         "The {tgt} eats. I creep.",
+         "{tgt} ahead. Wind right. Wait.",
+         "Tracks of {tgt}. Fresh. Follow.",
+         "{tgt} does not know. Good.",
+         "Hungry. {tgt} close. Patience.",
+         "The {tgt} strays. I narrow.",
+         "{tgt}. One rush. Soon.",
+         "Prey breathes. I breathe slower."], "hunt")
+      : pick(
+        ["The hunt is on, and my blood is up for it.",
+         "Something near is edible and does not know it yet. That is the whole of my philosophy today.",
+         "I hunt the way the world taught me: quiet feet, loud patience.",
+         "The prey is close; the sign is everywhere. I let the ground tell me where to be.",
+         "Hunger sharpens everything, even the light. Especially the light.",
+         "I am the rumor in the grass that prey tells itself is only wind.",
+         "One clean rush, when it comes. Until then, I am a statue with a heartbeat.",
+         "The hunt is a conversation. I am listening for the other voice."],
+        ["Prey. Close. Mine.",
+         "Near. Prey near. Quiet.",
+         "Sign everywhere. Follow slow.",
+         "Hungry eyes. Soft feet.",
+         "Prey breathes somewhere. Find it.",
+         "Wait. Watch. Rush once.",
+         "The grass hides me. Good grass.",
+         "Blood up. Feet down. Patience."], "hunt");
     case "seekfood": {
       const starving = (c.food || 0) < 20;
-      return { text: sent ? (starving ? "I am starving, honestly starving. Food first; pride can eat later."
-                                      : "My belly is making the decisions now. Food, then the rest of the day.")
-                          : (starving ? "Empty. Empty. Find food or fall." : "Hungry. Food is that way.") };
+      return starving ? pick(
+        ["I am starving, honestly starving. Food first; pride can eat later.",
+         "Starving is a country with one law. I am its obedient citizen: find food.",
+         "My body is eating its own reserves and sending me the bill in weakness. Food. Now.",
+         "There is hungry and there is this. This has a sound, and the sound is my own gut.",
+         "I would trade every plan I own for one meal. Fortunately, the plan is the meal.",
+         "The world is full of food that runs, hides, or fights. I am past being particular.",
+         "Starvation makes the eyes honest. Everything I look at, I weigh as food first.",
+         "My legs shake a little. That is the body spending its last coin. I must earn more, quickly.",
+         "I think about food the way the drowning think about air: exclusively.",
+         "Empty is not a feeling anymore. It is an address, and I live there until I eat.",
+         "Pride is a food for full bellies. Mine gets what it gets, and soon.",
+         "If I do not eat, the story ends mid-sentence. I go to write the next line with my teeth."],
+        ["Empty. Empty. Find food or fall.",
+         "Empty. Legs shake. Food now.",
+         "Belly eats itself. Find food.",
+         "Starving. Everything is food or not food.",
+         "Empty. Weak. Hunt anyway.",
+         "No food yet. Keep looking. Keep.",
+         "Gut screams. Feet answer.",
+         "Empty. The world owes me a meal.",
+         "Starving slow is dying slow. Move.",
+         "Food. Food. Nothing else exists.",
+         "Empty belly, loud head. Find food.",
+         "Weak now. Weaker later. Eat soon."], "starving")
+      : pick(
+        ["My belly is making the decisions now. Food, then the rest of the day.",
+         "Hungry, in the ordinary way. The day bends toward a meal like grass toward light.",
+         "I could think about other things. My stomach has scheduled this one first.",
+         "A meal is out there wearing the shape of the landscape. I go to introduce myself.",
+         "Hunger is a compass that always points at dinner. I follow it without embarrassment.",
+         "The day's agenda, as amended by my belly: food, then the agenda.",
+         "I hunt my lunch with the seriousness it deserves, which is total.",
+         "Every track I cross, I read as a menu first and a story second.",
+         "Fed is a country I intend to visit before dark.",
+         "My appetite is up and walking. The rest of me follows it like a younger sibling."],
+        ["Hungry. Food is that way.",
+         "Hungry. Nose knows the way.",
+         "Belly talks. Feet listen.",
+         "Food soon. Tracks say so.",
+         "Hungry. The day smells edible.",
+         "Find meal. Then rest. Order matters.",
+         "Gut empty-ish. Hunt easy.",
+         "Hungry. Grass hides meals.",
+         "Belly first. World second.",
+         "Meal out there. Go get it."], "hungry");
     }
     case "seekwater":
-      return { text: sent ? "Thirst is a loud counsellor. Water first, and the day can begin after."
-                          : "Dry mouth. Water. That way." };
+      return pick(
+        ["Thirst is a loud counsellor. Water first, and the day can begin after.",
+         "My tongue keeps the count of hours since water. It is a strict accountant.",
+         "Dry mouth, dry thoughts. The day does not start until I have drunk.",
+         "Water has a smell the thirsty can read from far off. I am fluent today.",
+         "Every plan I make has the same first step, and it glitters.",
+         "Thirst narrows the world to a single bright thread, and the thread runs downhill.",
+         "I would follow that sound anywhere: the small, patient music of water moving.",
+         "My body spends water like a rich fool and bills me in thirst. I go to pay.",
+         "The birds know where it is. I watch the birds the way sailors watch stars.",
+         "Drink first. Philosophy is a hydrated creature's game."],
+        ["Dry mouth. Water. That way.",
+         "Thirsty. Downhill. Water runs down.",
+         "Tongue dry. Find the glitter.",
+         "Water smell. Far. Closer soon.",
+         "Thirst loud. Feet follow ears.",
+         "Dry. Birds know. Watch birds.",
+         "Mouth of dust. Water first.",
+         "Thirst. The bright thread. Follow.",
+         "Drink soon or slow down forever.",
+         "Water. Everything else waits."], "thirst");
     case "seekmate":
-      return { text: sent ? "The season turns in me. Somewhere out there is the other half of next year."
-                          : "The season pulls. Find the other. Continue." };
+      return pick(
+        ["The season turns in me. Somewhere out there is the other half of next year.",
+         "My blood has a calendar and it has opened to the loud page.",
+         "I catch a scent on the wind that rearranges my whole day.",
+         "The pull is older than I am and patient as weather. I walk toward it.",
+         "Somewhere, another of my kind is listening for exactly the sound I am making.",
+         "The season makes gamblers of us all. I stake my wandering on a meeting.",
+         "I groom, I call, I strut a little. The ritual is embarrassing and non-negotiable.",
+         "Next year is being decided now, by whether I find them. I find that clarifying.",
+         "The world narrows to a scent, a call, a direction. It is enough. It is everything.",
+         "I am half of a sentence the season is trying to finish."],
+        ["The season pulls. Find the other. Continue.",
+         "Season in the blood. Call out.",
+         "Scent on wind. Follow. Find.",
+         "The other is near. Strut. Call.",
+         "Season says go. Legs agree.",
+         "Find the other. Make next year.",
+         "Call. Listen. Call again.",
+         "Blood loud. Search wide.",
+         "The pull is old. Obey it.",
+         "Mate scent. That way. Hurry gently."], "mating");
     case "seeksoil":
-      return { text: sent ? "Rest, or shelter, in the soft ground. Even the tireless are allowed this."
-                          : "Soft ground. Dig in. Rest." };
+      return pick(
+        ["Rest, or shelter, in the soft ground. Even the tireless are allowed this.",
+         "My body asks for soft ground the way a letter asks for an envelope.",
+         "I am looking for the place where the day can put me down.",
+         "Soft earth, shade, a defensible nap. Small ambitions are still ambitions.",
+         "The tireless are a myth told by the young. I seek soil.",
+         "Rest is a tool. I go to sharpen myself on soft ground.",
+         "Somewhere the ground gives a little when you lie on it. That is the whole requirement.",
+         "I have walked the day into my legs. The soil will take the weight now.",
+         "Shelter is not hiding. It is where tomorrow is manufactured.",
+         "The soft places remember every creature that ever rested. I join the archive."],
+        ["Soft ground. Dig in. Rest.",
+         "Soft earth. Lie down soon.",
+         "Tired legs. Soil calls.",
+         "Rest place. Smell for soft.",
+         "Ground that gives. Find it.",
+         "Sleep soon. Shelter first.",
+         "Soft. Safe. Down.",
+         "The day is heavy. Put it down.",
+         "Dig a little. Rest a lot.",
+         "Soil soft here. Stop here."], "shelter");
     case "burrow":
-      return { text: sent ? "Down here it is dark and mine, and the world's noise is somebody else's problem."
-                          : "Dark. Safe. Mine." };
+      return pick(
+        ["Down here it is dark and mine, and the world's noise is somebody else's problem.",
+         "The dark down here is not empty. It is full of me, resting.",
+         "Above, the world does its shouting. Below, I keep my own counsel.",
+         "A burrow is an argument the earth wins: come in, be safe, be quiet.",
+         "I dug this dark myself, and it fits me like a held breath.",
+         "Let the sky have its weather. I have earth on all sides and time to spend.",
+         "Down here, even my heartbeat sounds like it belongs to someone calmer.",
+         "The entrance is small and the safety is large. Good trade.",
+         "I am not hiding. I am stored, like a seed, against a better hour.",
+         "The world's map does not include this room. That is its finest feature."],
+        ["Dark. Safe. Mine.",
+         "Below. Quiet. Earth hugs.",
+         "Dark room. My room.",
+         "Above is noise. Below is rest.",
+         "Dug it. Keep it. Sleep.",
+         "Small door. Big safe.",
+         "Earth on all sides. Good.",
+         "Hidden. Warm. Still.",
+         "The dark fits. Stay.",
+         "Burrow breath. Slow. Safe."], "burrowed");
   }
   if (c.carrying === "seed")
-    return { text: sent ? "This seed rides with me. Where I drop it, something of me continues."
-                        : "Carrying the seed. It goes where I go." };
+    return pick(
+      ["This seed rides with me. Where I drop it, something of me continues.",
+       "I am a road the future is traveling on, one seed at a time.",
+       "The seed is patient cargo. It can wait for the right ground longer than I can.",
+       "Somewhere ahead is soil that deserves this. I carry the meeting toward itself.",
+       "Every step I take is a place this seed will never grow. The right step is coming.",
+       "I carry next spring in my mouth, my fur, my shadow. It is a solemn errand.",
+       "The seed does not care about my day. It cares about one patch of ground. Fair enough.",
+       "What I drop carelessly still counts. The forest keeps no ledger of intentions."],
+      ["Carrying the seed. It goes where I go.",
+       "Seed rides. Ground waits.",
+       "Carry spring. Drop it right.",
+       "Seed patient. Feet decide.",
+       "The seed is tomorrow. Carry careful.",
+       "Where it falls, it grows. Choose walking.",
+       "Seed in tow. Soil ahead.",
+       "Carry. Walk. Someday drop."], "carrying-seed");
   if (c.carrying === "log")
-    return { text: sent ? "A log, hauled home the slow way. Shelter is built out of exactly this patience."
-                        : "Heavy. Home. Slow." };
+    return pick(
+      ["A log, hauled home the slow way. Shelter is built out of exactly this patience.",
+       "The log is heavy and home is far, and both facts are the same fact: shelter costs.",
+       "I haul, therefore the roof. There is no shorter philosophy.",
+       "Every creature that ever built started with this: a weight, a direction, a refusal to stop.",
+       "The log argues with my shoulders. My shoulders are winning on points.",
+       "Slow is not the same as stuck. Ask the log in a week, when it is a wall.",
+       "Home is being dragged into existence behind me, one log at a time.",
+       "My back will complain tonight in a language my future self will thank it for."],
+      ["Heavy. Home. Slow.",
+       "Log heavy. Home far. Walk.",
+       "Drag it. Shelter later.",
+       "Weight now. Walls soon.",
+       "Shoulders burn. Keep hauling.",
+       "Slow feet. Sure feet.",
+       "The log follows. Home grows.",
+       "Haul. Rest. Haul again."], "carrying-log");
   // Wander: the environment itself, read off the world's
-  // own climate at the creature's ground.
-  let zone = null, temp = null;
+  // own climate at the creature's ground, its season, and
+  // the company it keeps. The circumstances that are true
+  // compete for the thought; the wide world is the last
+  // of them, the circumstance of a creature simply alive
+  // on its ground.
+  let zone = null, temp = null, season = null, near = 0;
   try { const cl = CLIMATES[climateAt(c.x)]; if (cl) zone = cl.name; } catch (e) {}
   try { temp = localTempAt(c.x); } catch (e) {}
-  if (zone && typeof temp === "number")
-    return { text: sent ? "The " + zone + " lies quiet around me, and the air stands at " + Math.round(temp) + " degrees. A creature could do worse than this ground."
-                        : zone + ". Air at " + Math.round(temp) + ". Good ground." };
-  if (zone)
-    return { text: sent ? "The " + zone + " lies quiet around me. For now, wanting nothing is enough."
-                        : zone + ". Quiet. Enough." };
-  return { text: sent ? "The world is wide, and I am in no hurry to finish it."
-                      : "Wide world. Slow feet." };
-}
-/* SHIPS think about their route, their orders, and the
-   state of their hull, in their banner's service. */
-function chatterShipLine(s) {
-  if (!s) return null;
-  const civ = civs.find(x => x.id === s.civId) || null;
-  const kindName = (typeof SHIP_KINDS !== "undefined" && SHIP_KINDS[s.cls] && SHIP_KINDS[s.cls].name) || s.factoryKind || s.cls || "ship";
-  const name = (civ ? civ.name + " " : "") + kindName;
-  const from = worldName(s.fromId), to = worldName(s.toId);
-  const worn = (s.durability || 0) > 0 && (s.durabilityNow || 0) < s.durability * 0.5;
-  let text = null;
-  switch (s.mission) {
-    case "trade":
-      text = "Hauling the run between " + from + " and " + to + ". The holds ride low, the route rides familiar, and " +
-        (civ ? civ.name : "the banner") + " counts on both."; break;
-    case "conquest":
-      text = "War orders: " + to + " is the destination, and there is no cargo but consequence. " +
-        (civ ? civ.name : "We") + " sent us, and we are going."; break;
-    case "colony":
-      text = "Settlers sleep below my decks, bound for " + to + ". A world is about to gain a voice, and it is mine they will hear first."; break;
-    case "scout":
-      text = "Charting the dark between " + from + " and " + to + ". What I find, the maps will say I always knew."; break;
-    case "patrol": {
-      const post = worldName(s.planetId || s.fromId);
-      text = "Patrol over " + post + ". Quiet skies are a kind of victory nobody writes songs about."; break;
+  try { if (typeof seasonNameAt === "function" && typeof seasonTNow === "function") season = seasonNameAt(seasonTNow()); } catch (e) {}
+  try {
+    if (typeof creatures !== "undefined" && Array.isArray(creatures)) {
+      for (const o of creatures) {
+        if (!o || o === c) continue;
+        if (Math.abs((o.x || 0) - (c.x || 0)) < 90 && Math.abs((o.y || 0) - (c.y || 0)) < 90) near++;
+        if (near > 400) break;
+      }
     }
-    default:
-      text = "Under way from " + from + " to " + to + ", on " + (civ ? civ.name + "'s" : "standing") + " orders.";
-  }
-  if (worn) text += " My hull is worn thin from the fighting; the yards will have words for me.";
-  return { text, name, civId: civ ? civ.id : null };
+  } catch (e) {}
+  const d = { zone: zone || "", temp: typeof temp === "number" ? Math.round(temp) : "", season: season || "" };
+  const circs = [];
+  if (zone && typeof temp === "number") circs.push({ tag: "fair-ground", data: d, lines: sent ?
+    ["The {zone} lies quiet around me, and the air stands at {temp} degrees. A creature could do worse than this ground.",
+     "The {zone} at {temp} degrees: the world in a tolerable mood, and I in it.",
+     "{temp} degrees over the {zone}, and nothing is chasing me. I file this under good hours.",
+     "The {zone} does its quiet work around me. At {temp} degrees, even worry sweats less.",
+     "I have stood on worse ground than the {zone} in worse air than this. Today passes.",
+     "The {zone} smells like itself today, which is to say, like home ground at {temp} degrees.",
+     "Nothing about the {zone} is remarkable right now, and that is the remark I would carve somewhere.",
+     "At {temp} degrees the {zone} asks nothing of me. I ask nothing back. We are even.",
+     "The {zone} holds still under a kind sky. I hold still inside it, briefly, to match.",
+     "A plain day on the {zone}: the kind of day the exciting days are measured against."] :
+    ["{zone}. Air at {temp}. Good ground.",
+     "{zone}. {temp} degrees. Quiet.",
+     "Good ground. Fair air. Walk easy.",
+     "{zone} smells right today.",
+     "Nothing chases. {zone} calm.",
+     "{temp} degrees. Tolerable. Continue.",
+     "{zone} quiet. I quiet too.",
+     "Plain day. Good day.",
+     "The {zone} asks nothing. Fair.",
+     "Ground fine. Air fine. Onward."] });
+  if (zone) circs.push({ tag: "home-ground", data: d, lines: sent ?
+    ["The {zone} lies quiet around me. For now, wanting nothing is enough.",
+     "The {zone} and I are old acquaintances. We nod and go about our business.",
+     "Every part of the {zone} is a sentence I have read before. I read it again anyway.",
+     "The {zone} keeps its own counsel today, and I keep mine, and we get along.",
+     "Home ground is not the ground you love. It is the ground that knows your feet. The {zone} knows mine.",
+     "I could cross the {zone} blindfolded, by smell and memory. Some days I nearly do.",
+     "The {zone} changes slowly, which is the fastest anything true ever changes.",
+     "Quiet ground, quiet mind. The {zone} provides the first; I am working on the second."] :
+    ["{zone}. Quiet. Enough.",
+     "{zone}. Old ground. Known smells.",
+     "Home ground. Feet remember.",
+     "{zone} quiet. Mind quiet.",
+     "Known ground. Easy walking.",
+     "The {zone} and I. Old friends.",
+     "Smell it blind. Know it.",
+     "{zone} changes slow. Good."] });
+  if (near >= 2) circs.push({ tag: "company", data: d, lines: sent ?
+    ["Others of the world are near, and their nearness is its own weather. I keep my place in it.",
+     "Company changes the arithmetic of danger. Today, the numbers favor us.",
+     "I walk among others and let their eyes do some of my watching.",
+     "The herd, the pack, the loose crowd of us: nobody here is the whole story, and that is the comfort.",
+     "Near others, my thoughts get quieter and my ears get better. A fair trade.",
+     "We are a small weather system of bodies, drifting together, pretending it is not a strategy.",
+     "Somebody nearby always knows something I do not. I stay close enough to benefit.",
+     "Alone is a risk; together is a different one. Today I choose this one.",
+     "The company of my kind makes the wide world feel furnished.",
+     "I measure the day in neighbors. Today, the count is kind."] :
+    ["Others near. Eyes many. Safer.",
+     "Company. Walk among. Watch less.",
+     "Near ones. Warm crowd. Drift.",
+     "Many noses. Much safer.",
+     "Others close. Ears shared.",
+     "The crowd walks. I walk in it.",
+     "Neighbors today. Good count.",
+     "Together ground. Softer fear.",
+     "Some near. Some far. All kin in kind.",
+     "Company smells like safety."] });
+  if (season) circs.push({ tag: "season-turn", data: d, lines: sent ?
+    ["The year stands at {season}, and the ground keeps its promises in that order.",
+     "{season} again. The world repeats itself kindly, and I repeat with it.",
+     "You can smell {season} coming off the ground like a letter being opened.",
+     "In {season}, the wise creature does what the season does: no more, no less.",
+     "The turning of the year is the biggest animal there is. I walk in its tracks.",
+     "{season} writes the menu, the weather, and the mood. I just read aloud.",
+     "Every season is a teacher with one lesson, repeated until it is learned. This is {season}.",
+     "The light itself is different in {season}. My shadow has noticed too."] :
+    ["{season}. Ground agrees. Walk.",
+     "Smell of {season}. Old friend.",
+     "{season} again. Same lesson.",
+     "Year turns. Feet follow.",
+     "{season} writes. I read.",
+     "Light changes. {season} light.",
+     "In {season}, do as season does.",
+     "{season} ground. {season} rules."] });
+  if (typeof temp === "number" && temp < 5) circs.push({ tag: "cold", data: d, lines: sent ?
+    ["The cold is a strict teacher: move, eat, or shiver. I choose the first two, in rotation.",
+     "Cold ground, cold air, and my breath going visible like small opinions.",
+     "The chill counts my ribs like a miser. I keep moving to stay ahead of the audit.",
+     "Cold makes everything honest. There is no pretending to be warm.",
+     "My blood retreats to the important countries and garrisons them. The borders can fend for themselves.",
+     "On cold days the world is sharper, as if the air itself were a blade being cleaned.",
+     "I envy the burrowed today, briefly, the way you envy a house you chose not to build.",
+     "The cold will not kill me today. It has merely introduced itself, thoroughly."] :
+    ["Cold. Move or shiver. Move.",
+     "Breath shows. Ground hard. Cold.",
+     "Chill counts ribs. Keep walking.",
+     "Cold air, sharp world. Awake.",
+     "Blood hides deep. Legs work.",
+     "Cold day. Warm only by moving.",
+     "The cold bites small. Bite back: walk.",
+     "Shiver is just the body dancing. Walk instead."] });
+  if (typeof temp === "number" && temp > 32) circs.push({ tag: "hot", data: d, lines: sent ?
+    ["The heat stands on the world like a held hand. I move the way syrup would, if syrup had errands.",
+     "Hot ground teaches economy: every step is spent, none are free.",
+     "The air shimmers and my thoughts go simple. Shade is a philosophy I can practice.",
+     "In this heat, even the shadows look tired. I borrow one and move slowly in it.",
+     "The sun is not cruel. It is merely thorough, and I am on its list.",
+     "Heat makes the world honest about water. Every thought I have ends at a drink.",
+     "I walk the edges of the day where the heat is thinnest, and call it strategy.",
+     "My tongue keeps suggesting shade. My tongue is the wisest part of me today."] :
+    ["Hot. Slow. Shade-hop.",
+     "Ground burns soft. Move gentle.",
+     "Heat sits on everything. Pant less, walk less.",
+     "Sun thorough. Shade precious.",
+     "Hot air. Simple thoughts. Water.",
+     "Edges of day. Cooler there.",
+     "Heat. Even shadows tire.",
+     "Tongue says shade. Tongue right."] });
+  if (!near) circs.push({ tag: "solitude", data: d, lines: sent ?
+    ["Alone on the ground, and the aloneness is complete enough to hear myself think in it.",
+     "No other heartbeat near. The world feels larger and more honest at this size.",
+     "Solitude is not loneliness, whatever the young say. It is a room with the door open.",
+     "I am the only witness to this hour. I try to be a reliable one.",
+     "Alone, my senses stretch to fill the space where company would be.",
+     "The quiet out here has a texture, like deep water. I swim in it carefully.",
+     "Nothing to perform for, nobody to convince. Just the walking and the world.",
+     "Alone is where the self keeps its tools. I am sharpening a few."] :
+    ["Alone. Quiet big. Ears wide.",
+     "No others. World honest.",
+     "Only me. Hear myself.",
+     "Alone ground. Senses stretch.",
+     "Quiet like deep water.",
+     "Nobody near. Just walking.",
+     "Alone. Not lost. Alone.",
+     "The quiet has weight. Carry it."] });
+  circs.push({ tag: "wide-world", data: d, lines: sent ?
+    ["The world is wide, and I am in no hurry to finish it.",
+     "Wide world, small creature, long day. The proportions please me.",
+     "I walk because the ground is there and my feet are the argument.",
+     "Somewhere ahead is the rest of my life. I amble toward it like I mean to arrive.",
+     "The horizon keeps its distance politely. I keep mine.",
+     "A creature could spend forever out here and call it a life. Many have. I am.",
+     "The day is unwritten and I am the pen, blotting occasionally.",
+     "I go where the walking takes me, and the walking has never lied to me yet."] :
+    ["Wide world. Slow feet.",
+     "World wide. Feet willing.",
+     "Walk on. Ground provides.",
+     "Horizon far. Legs patient.",
+     "Day long. Walk it.",
+     "Somewhere ahead: the rest.",
+     "Amble. Smell. Amble.",
+     "The walking never lies."] });
+  return chatterPick(circs, { rng, sourceKey });
 }
 
-/* WAR: current wars from live fronts, past wars from the
-   banner's own ledger of wins, losses, and buried, and
-   future wars from the Governors' real targeting state,
-   spoken as rumor and never as fact. */
-function chatterWarLine(civ) {
+/* SHIPS: a vessel thinks off its mission, its hull, and
+   the waters it crosses (v103: a ship crossing a held,
+   defended world thinks of the pickets it passes). */
+function chatterShipLine(s, rng, sourceKey) {
+  if (!s) return null;
+  const civ = civs.find(x => x.id === s.civId) || null;
+  const SHIP_TRADE = [
+    "Hauling the run between {from} and {to}. The hold is heavy and the ledger heavier.",
+    "Cargo up, manifest sealed: {from} to {to}, and the banner {banner} counting on the margin.",
+    "The run between {from} and {to} is an old road now. We fly it the way rivers run: by memory.",
+    "{sender} freight, {to} bound. The goods do not care about the weather; the crew does enough for both.",
+    "Between {from} and {to} there is only the flying and the counting. We do both well.",
+    "Another circuit of the trade road. {to} will pay for what {from} could not keep.",
+    "The hold sings low with cargo. {to} is buying; we are the answer arriving.",
+    "Trade is a promise with engines. Ours is due at {to} before the market turns.",
+    "We carry what {from} made too much of to people who have too little. Civilization, in a hold.",
+    "The lane from {from} to {to} is worn smooth by runs like this one. We add our polish.",
+    "Manifest says freight. The truth says hope, ballast, and somebody's entire season.",
+    "{to} ahead, {from} behind, and the arithmetic of trade humming under the deck.",
+    "Every run is a letter between worlds. This one is addressed to {to}, postage paid in fuel.",
+    "The banner {banner} flies freight today. Unglamorous, essential, profitable: the trinity.",
+    "We do not rush cargo. Rushing is how cargo becomes debris. Steady to {to}.",
+    "Ports behind, port ahead, and the long patience between. That is the whole of trade.",
+    "The hold is full and the crew is quiet. Full holds make quiet crews.",
+    "{from} loaded us well. {to} will unload us gratefully. The middle is ours to survive.",
+    "Another day hauling the difference between two worlds' appetites.",
+    "Trade winds are a rumor in the black, but schedules are real. We keep ours.",
+    "The lane between {from} and {to} remembers our hull. We are practically weather there now.",
+    "Freight for {to}, prayers for the weather, and the banner's seal on both."];
+  const SHIP_WAR = [
+    "War orders. {orders} colors on the bow, and a course for {to}.",
+    "We fly armed because {banner} asked, and we do not ask twice.",
+    "The guns were checked at {from}. They will be checked again before {to}. Ritual is readiness.",
+    "War orders from {sender}. The crew reads them the way sailors read weather: twice, quietly.",
+    "A warship's cargo is a decision nobody has made yet. We carry it to {to} carefully.",
+    "Under {orders} colors, the black feels smaller. Everyone out here knows what we are.",
+    "We are the argument {banner} sends when words have finished failing.",
+    "Course for {to}, weapons warm, manifest classified. The usual liturgy.",
+    "Somebody at {to} is about to have their day rearranged by our arrival.",
+    "War orders. The crew's jokes get shorter as the distance does. It is how you can tell.",
+    "We fly the hard errand so that {from} sleeps soft. That is the exchange, and we honor it.",
+    "Armor, guns, orders, and a long black road to {to}. Everything a warship needs.",
+    "The fleet that sends us does not send apologies after. We aim to need none.",
+    "{sender} steel, outbound. The void makes room for ships like us, out of respect or fear.",
+    "War orders are just trade orders with the cargo being consequences. We deliver either way.",
+    "We keep the guns oiled and the course true. {to} will know us by both.",
+    "Outbound under war orders: the crew hums, the hull listens, the guns wait.",
+    "Nobody waves a warship off for luck. They wave it off for aim. We intend to deserve it.",
+    "The orders say {to}. The orders do not say what waits there. That part is the job.",
+    "We are {banner} made loud. The black carries the sound a long way.",
+    "War orders, and the crew's families got the short letters this morning. We fly so the letters stay rare.",
+    "The guns of this ship have names now. The crews of {to} will learn them in the traditional order."];
+  const SHIP_COLONY = [
+    "Colonists asleep in the racks, bound for {to}. We carry a future that snores.",
+    "A colony run: families, seed stock, tools, and hope, manifested in that order.",
+    "The passengers dream of {to}. We fly the dream there at a safe, insured speed.",
+    "We carry beginnings. {to} gets a town's worth of first days, delivered by us.",
+    "Colony manifest: everything a world needs to start, except the world. {to} provides that.",
+    "The hold smells of soil and antiseptic. Beginnings have a smell, and this is it.",
+    "Some of the sleepers will be grandparents on {to}. We are the sentence between.",
+    "A colony ship is a wager with life support. {banner} placed it; we fly it home.",
+    "We ferry the brave and the desperate, who are often the same people wearing different hours.",
+    "Every berth a story, every story aimed at {to}. We are a library in transit.",
+    "The children aboard will think of {from} as a story told by old people. We are the telling.",
+    "Colonists for {to}: the cargo argues, dreams, and occasionally sings. Freight never sings.",
+    "We carry cradles and coffins and everything between, because a new world needs all three.",
+    "The colony run is the slowest war against distance there is, and we are winning it politely.",
+    "Ahead: {to}, and empty ground that will not stay empty. Behind: everything they left.",
+    "We fly seeds that walk and talk. {to} is about to become a place with birthdays.",
+    "A colony ship's crew are midwives to a world. We take the work seriously and the praise lightly.",
+    "The manifest calls them passengers. History will call them founders. Both are correct.",
+    "We keep the air clean and the course true; the future does the rest, loudly, in the racks.",
+    "Bound for {to} with a world's first chapter in the hold. We fly like it matters, because it does."];
+  const SHIP_SCOUT = [
+    "Scouting ahead of the banner. We look, we mark, we do not touch.",
+    "The scout's creed: see everything, be seen by nothing, report all of it.",
+    "We are {banner} made curious. The dark ahead of {to} is about to be less dark.",
+    "Quiet engines, wide eyes. Scouting is mostly listening with the whole ship.",
+    "Ahead of the fleet, ahead of the maps. We draw the part of the chart that says here.",
+    "A scout is a rumor that takes notes. We are taking excellent notes.",
+    "We slip toward {to} the way a thought crosses a mind: lightly, and gone if chased.",
+    "The banner {banner} sends its eyes first. We are honored and expendable, in that order.",
+    "Scouting: the art of being a question the void has not answered yet.",
+    "We count ships, guns, and intentions, and we report them in that order of reliability.",
+    "The fleet will know {to} by our report. We write it like lives depend on it. They do.",
+    "Fast, quiet, forgettable: a good scout is all three before breakfast.",
+    "We do not fight. We make fighting unnecessary, or possible, and let {sender} choose.",
+    "Every scout run is a letter from the future of the fleet. We are being written now.",
+    "The dark is full of other people's plans. We go and read a few.",
+    "Sensors wide, signature low. The void whispers, and we are professional listeners.",
+    "We mark the safe road and the ambush road with equal care. Both are information.",
+    "Scouts come back or they become the report. We prefer the first arrangement.",
+    "Ahead of everyone, alone on purpose. The banner's eyes, open.",
+    "We look at {to} so that {banner} does not have to guess. Guessing is for gamblers."];
+  const SHIP_PATROL = [
+    "Holding station over {post}. The quiet is the job, and we do it loudly by existing.",
+    "Patrol over {post}: another watch where nothing happened, which is the whole point.",
+    "We circle {post} so that nothing else has to. Deterrence is a orbit flown patiently.",
+    "The station over {post} is kept. Pirates do their arithmetic and go elsewhere.",
+    "Patrol duty: long hours, short reports, and the occasional fast heartbeat.",
+    "We are the locked door of {post}, flown in a slow circle.",
+    "Over {post}, watching the lanes. The lanes behave when watched. Mostly.",
+    "A patrol ship is a promise kept in public. {post} sleeps under it.",
+    "We have counted every rock and rumor within reach of {post}. Twice. It is a living.",
+    "Station keeping over {post}: boredom, maintained to a high professional standard.",
+    "The watch over {post} changes crews, never character. We are still here.",
+    "Nothing approaches {post} unannounced while we are on the circle. That is the report.",
+    "Patrol: the fleet's way of saying this place matters, without spending a warship.",
+    "We fly the perimeter so the people below can forget there is one.",
+    "Over {post} again. The stars are the same; the responsibility is too.",
+    "A quiet watch is a good watch. We collect them like coins.",
+    "We hold over {post} and let our shadow do the talking to anything curious.",
+    "Patrol ships age slowly and see everything. We are aging on schedule.",
+    "The circle over {post} is unbroken. Whatever the day brings, it brings it to a guarded door.",
+    "Standing watch: the oldest job in any fleet, and still the one everything rests on.",
+    "Patrol over {post}: we have memorized the sky here the way priests memorize liturgy.",
+    "The watch over {post} is uneventful, and we intend to keep it expensively so."];
+  const SHIP_UNDERWAY = [
+    "Underway between worlds, and the black is keeping its own counsel.",
+    "The long middle of the voyage: too far to turn back cheaply, too early to celebrate.",
+    "Underway. The engines keep their promise one hour at a time.",
+    "Between worlds, a ship is a small country with strict borders and good soup.",
+    "We are in the part of the chart where the only landmark is the destination.",
+    "Underway under {banner}: the void outside, the routine inside, and both holding.",
+    "The black does not hurry us and we do not hurry it. A professional understanding.",
+    "Half the voyage is flying. The other half is maintenance, coffee, and faith.",
+    "Underway: the crew's world is forty meters long and exactly as wide as morale.",
+    "We measure the crossing in watches, meals, and small repairs. It adds up to a voyage.",
+    "Somewhere behind us is a world, somewhere ahead is a world. We are the hyphen.",
+    "The stars do not move. We insist we do. The instruments side with us.",
+    "Underway is a discipline: everything stowed, everyone tasked, nothing wasted but time.",
+    "We fly the quiet middle where nothing can reach us but our own mistakes. We make few.",
+    "The void is not empty. It is full of distance, and we are eating it steadily.",
+    "Underway under orders, under stars, under no illusions about either.",
+    "A ship between worlds is a held breath. We are holding ours professionally.",
+    "The crossing teaches patience the way the sea once did: by being bigger than your plans.",
+    "We keep the watch rotation and the water recycling and the peace, in descending order of ease.",
+    "Underway: yesterday's port is a story, tomorrow's is a rumor, and today is the ship."];
+  const SHIP_WORN = [
+    "The hull is worn thin from the runs; the crew patches and prays in equal measure.",
+    "She is worn thin in the places that work hardest, which is all of them. She flies anyway.",
+    "The patches have patches. The manifest calls it character; the engineers call it Tuesday.",
+    "Worn hull, honest ship. Every scar is a run completed and a story with paperwork.",
+    "The rivets sing a little at speed now. We have learned the tune and hum along.",
+    "Thin hull, thick crew. The ratio keeps us alive and vaguely proud.",
+    "She creaks in the turns like an old house in weather. We speak softly near the bulkheads.",
+    "The paint is a memory and the plating is a negotiation. She holds. She always holds.",
+    "Worn thin is not worn out. The engineers make the distinction daily, with wrenches.",
+    "Every plate on this hull has been somewhere. The ship is a memoir that flies.",
+    "We patch as we go and call it maintenance, morale, or prayer depending on the size of the hole.",
+    "The hull complains in a voice only the crew can hear. We answer with sealant and respect.",
+    "She is older than her captain and creaks in more languages. She has never once failed to arrive.",
+    "Worn is what working looks like from outside. The ship works. The ship is worn. Logic holds."];
+  const SHIP_ZONE = [
+    "The run crosses a held world: {to} flies pickets, and we fly polite and identified.",
+    "{to} is defended ground, all pickets and bastions. We broadcast our name early and often.",
+    "A conflict zone's edge: the sensors sweep us, we sweep back a manifest and a smile.",
+    "We cross under the guns of {to} with our papers in order and our weapons cold. Mostly.",
+    "The pickets over {to} count us in. We count them back, professionally, and pass.",
+    "Defended worlds make honest sailors: declare early, fly straight, touch nothing.",
+    "The bastions of {to} watch us cross. We wave with our transponder and keep the lane.",
+    "{to} holds its ground hard these days. We respect the holding and mind the corridor.",
+    "Crossing a conflict zone is a conversation held at gunpoint between friends. We speak clearly.",
+    "The defense of {to} is awake. We fly like guests who intend to be invited back.",
+    "Pickets out, corridor lit, intentions declared. The zone lets us pass like a held breath released.",
+    "We do not test defended worlds. We file our route, fly our route, and thank the guns silently."];
+  const kindName = (typeof SHIP_KINDS !== "undefined" && SHIP_KINDS[s.cls] && SHIP_KINDS[s.cls].name) || s.factoryKind || s.cls || "ship";
+  const name = (civ ? civ.name + " " : "") + kindName;
+  const worn = (s.durability || 0) > 0 && (s.durabilityNow || 0) < s.durability * 0.5;
+  const d = {
+    from: worldName(s.fromId), to: worldName(s.toId),
+    banner: civ ? civ.name : "the banner", sender: civ ? civ.name : "We",
+    orders: civ ? civ.name + "'s" : "standing", post: worldName(s.planetId || s.fromId) };
+  let bank = SHIP_UNDERWAY, tag = "underway";
+  if (s.mission === "trade") { bank = SHIP_TRADE; tag = "trade-run"; }
+  else if (s.mission === "conquest") { bank = SHIP_WAR; tag = "war-orders"; }
+  else if (s.mission === "colony") { bank = SHIP_COLONY; tag = "colony-run"; }
+  else if (s.mission === "scout") { bank = SHIP_SCOUT; tag = "scout-run"; }
+  else if (s.mission === "patrol") { bank = SHIP_PATROL; tag = "patrol"; }
+  let text = chatterFill(chatterPickFragment(bank, rng, sourceKey, tag), d);
+  if (worn) text += " " + chatterFill(chatterPickFragment(SHIP_WORN, rng, sourceKey, "hull-worn"), d);
+  try {
+    if (s.toId && s.mission !== "patrol" && typeof conflictZoneDefense === "function") {
+      const cz = conflictZoneDefense(s.toId);
+      if (cz && ((cz.platforms || 0) + (cz.bastions || 0) + (cz.bulwarks || 0)) > 0)
+        text += " " + chatterFill(chatterPickFragment(SHIP_ZONE, rng, sourceKey, "conflict-zone"), d);
+    }
+  } catch (e) {}
+  return { text, name, civId: civ ? civ.id : null, circumstance: tag };
+}
+
+/* WAR: the banner thinks off its ledgers. A war it is
+   genuinely fighting, the wars it remembers, and the
+   rumors it is weighing are three different
+   circumstances, and no line crosses between them
+   (v103). The memory of past wars carries the ledger's
+   own numbers and never borrows the rumor voice. */
+function chatterWarLine(civ, rng, sourceKey) {
   if (!civ || civ.extinct) return null;
-  const out = ships.filter(s => s.civId === civ.id && s.mission === "conquest");
-  if (out.length)
-    return { text: "Our warships are flying at " + worldName(out[0].toId) + " even now. Whatever the songs say later, this part is true." };
-  const inbound = ships.filter(s => s.mission === "conquest" && s.civId !== civ.id &&
+  const WAR_OUT_AHEAD = [
+    "Our fleet flies on {world}, and the ledger of wars runs our way so far.",
+    "The fleet is outbound for {world}. We have won more than we have lost; the crews fly like it.",
+    "War again, and our record walks ahead of the fleet into {world} like a herald.",
+    "The banner that has won before flies differently. Ours flies for {world} today.",
+    "{world} will learn what our other enemies learned. The ledger is long and mostly ours.",
+    "We send the fleet to {world} with a winning record and no intention of spoiling it.",
+    "Ahead on wars, outbound in force. The two facts are related, and {world} will see how.",
+    "The fleet flies on {world} behind a history of victories. Morale is a logistics too.",
+    "Our wars have taught us winning. The fleet carries the lesson to {world}.",
+    "Outbound, and the crews sing the old songs, the ones with our name in the winning verse.",
+    "The record says we finish wars. The fleet goes to {world} to keep the record accurate.",
+    "We have the better ledger and the longer reach. {world} is about to do the arithmetic."];
+  const WAR_OUT_EVEN = [
+    "Our fleet flies on {world}. The wars behind us balance; the one ahead will tip them.",
+    "Outbound for {world} with an even ledger. Every war from here writes the record fresh.",
+    "The fleet flies on {world}. Wins and losses stand level behind us; the crews know both songs.",
+    "An even record is a coin still spinning. The fleet goes to {world} to catch it our way down.",
+    "We have won as often as we have lost, which is to say we know the price of both. Outbound.",
+    "The ledger is balanced and the fleet is not. {world} gets our full attention.",
+    "Even wars behind, open war ahead. The banner flies to {world} to break its own tie.",
+    "Neither feared nor dismissed: that is an even record. The fleet intends to improve the wording.",
+    "Outbound for {world}, where the next entry in the ledger is unwritten and ours to write.",
+    "The wars so far cancel out. What remains is the fleet, the course, and {world}.",
+    "A balanced ledger makes careful admirals. The fleet flies prepared for the expensive kind of war.",
+    "We go to {world} neither proud nor ashamed of the record. Just resolved to amend it."];
+  const WAR_OUT_BEHIND = [
+    "Our fleet flies on {world}, though the ledger of wars has not favored us. We fly anyway.",
+    "Behind on wars, outbound regardless. A banner that only flies when winning is a weather vane.",
+    "The fleet goes to {world} carrying more losses than wins, and a determination that outweighs both.",
+    "We have lost more than we have won. The fleet flies to {world} to start the correction.",
+    "The record is against us and the crews know it. They fly quieter, and mean it more.",
+    "Outbound with a losing ledger: the only way back through the numbers is through {world}.",
+    "Our defeats taught us what our enemies' victories taught them, at higher tuition. The fleet applies it at {world}.",
+    "We fly on {world} because stopping is the one loss that cannot be answered.",
+    "The ledger says we bleed. The fleet says we learn. {world} will grade the lesson.",
+    "More losses than wins behind us. The fleet's answer is a course for {world} and no speeches.",
+    "A banner behind on its wars flies angry or it flies careful. Ours chose careful, which is worse for {world}.",
+    "We owe the ledger a victory. The fleet goes to {world} to collect, with interest."];
+  const WAR_INBOUND = [
+    "{foe} is coming for {world}. Let them find us awake.",
+    "The fleet of {foe} flies on {world}. The pickets are lit and the welcome is loaded.",
+    "{foe} has chosen {world}. A bold choice, attacking a world that knows it is coming.",
+    "Inbound: {foe}, course {world}. Every gun crew on the planet just stood a little straighter.",
+    "They come for {world} under {foe}'s colors. We have read the same star charts; we know the hour roughly.",
+    "{world} is threatened and therefore {world} is ready. {foe} will find the difference expensive.",
+    "The enemy chose {world} from all the worlds available. Flattering. Fatal, but flattering.",
+    "{foe} flies on {world}. The defense does not panic; it has been practicing for exactly this sentence.",
+    "Word is firm now: {foe} is inbound for {world}. The planet holds its breath and its positions.",
+    "An attack on {world} is an attack on the ledger of {foe}'s own survival. They will learn the balance.",
+    "They are coming. {foe} for {world}, with everything that implies. We imply back, with guns.",
+    "The course of {foe} ends at {world}. So does their good fortune, if the pickets do their work.",
+    "{foe} comes for {world} with a fleet and a theory. The fleet is real; the theory is about to be tested.",
+    "The course is set and the foe is {foe}: {world} prepares its answer in the old language.",
+    "Inbound for {world}: {foe}, in force. The world's guns are already having the conversation.",
+    "They fly on {world} under {foe}'s banner. The banner will be lighter when it leaves, one way or another."];
+  const WAR_BLOCKADED = [
+    "{foe} has closed its pickets around us. The sky is a wall with flags on it.",
+    "We are blockaded by {foe}: their pickets hold the lanes and the ledger of supplies ticks down.",
+    "{foe} rings us with pickets and waits for hunger to do their fighting. We ration and endure.",
+    "The blockade of {foe} is a siege written in orbit. Every day it holds costs them too; we count on it.",
+    "Under {foe}'s pickets, the world learns what it truly needs and what it only wanted.",
+    "{foe} has shut the sky. The ground, we note, remains ours, and the ground is patient.",
+    "Blockaded: the word tastes of iron. {foe} means to starve the banner; the banner means to outlast.",
+    "Their pickets hold station and our stores hold counsel. Both are finite. The race is unspoken.",
+    "{foe} blockades us and calls it strategy. We call it a debt they are accruing in ships and time.",
+    "The lanes are closed by {foe}. Smugglers, gardens, and stubbornness are the logistics now.",
+    "We count {foe}'s pickets the way farmers count clouds: professionally, and with plans for rain.",
+    "A blockaded world gets quiet and inventive. {foe} will not enjoy what we invent.",
+    "The pickets of {foe} hold their ring. Inside it, we hold everything else.",
+    "{foe} blockades us and waits. Waiting is a skill. We have been practicing longer.",
+    "Under blockade by {foe}, the world discovers which luxuries were necessities in disguise. Few were.",
+    "The ring of {foe} is complete and the sky is theirs. The ground, the stores, and the stubbornness are ours."];
+  const WAR_BLOCKADING = [
+    "Our pickets hold around {world}. Nothing enters {other}'s sky uninvited now.",
+    "The blockade holds: our pickets ring {world}, and {other} learns the price of closed lanes.",
+    "We keep the cordon over {world}. Patience is a weapon; {other} is its target.",
+    "Our pickets hold around {world}, patient as winter. {other} counts stores; we count days.",
+    "The siege of {world} is arithmetic now, and the arithmetic favors the side with the pickets.",
+    "Nothing flies to {world} without our leave. {other} has been informed by the silence of their ports.",
+    "We hold the high cordon over {world}. Below, {other} rations; above, we rotate crews and wait.",
+    "Blockading {other} at {world} is slow work, but slow is not the same as soft.",
+    "The pickets over {world} are our argument, restated hourly: this far, no further, nothing through.",
+    "Our blockade of {world} tightens the way a fist does: gradually, and with intent.",
+    "{other} tests the cordon some nights. The cordon holds. The tests get less ambitious.",
+    "We starve no one gladly, but {world} will open on our terms or not at all.",
+    "Our cordon over {world} is the banner's patience made visible. {other} can see it from their windows.",
+    "We hold the ring around {world}. Inside it, {other} holds meetings. The meetings change nothing yet.",
+    "Blockading {world} is unglamorous, essential work. The pickets fly it; {other} feels it.",
+    "The pickets over {world} spell it out for {other} in orbit: not yet, not through, not yours."];
+  const WAR_RUMOR = [
+    "They say {world} is ripe, and the rumor has reached the council: the shipwrights are asking quiet questions.",
+    "Word travels the lanes: {world} is weak, they say, and the fleet staff has stopped changing the subject.",
+    "A rumor reaches us that {world} stands open. Rumors have started more wars than insults have.",
+    "They say the guns of {world} are old and its garrison older. The banner files the saying under temptation.",
+    "The lanes whisper about {world}. Weak, rich, divided: the three words admirals dream in.",
+    "Rumor paints {world} as a door left ajar. The banner is deciding whether to knock or kick.",
+    "They say {world} would not last a season. They also said the last war would be short. We weigh both sayings.",
+    "A rumor is a scout that cannot be shot. Ours reports {world} softening. The fleet reads it twice.",
+    "Word of {world} reaches the war council the way weather reaches sailors: unofficially, and all at once.",
+    "They say {world} is ripe. The banner has heard 'ripe' before, usually from someone selling something.",
+    "The rumor about {world} will not die, which in the lanes means it is either true or useful to an enemy.",
+    "Ears open, guns cold: that is the banner's posture toward the {world} rumor, for now."];
+  const WAR_PAST_AHEAD = [
+    "We have won {won} and lost {lost}, and buried {buried}. The winning is remembered; so is the price.",
+    "The ledger reads {won} won, {lost} lost, {buried} buried. We are ahead, and we know exactly what ahead cost.",
+    "{won} victories, {lost} defeats, {buried} names. The banner keeps all three numbers in the same ink.",
+    "We remember the wars: {won} won, {lost} lost, and {buried} who did not come home from either column.",
+    "Ahead on the ledger, {won} to {lost}, with {buried} buried. Pride and grief share a page in our house.",
+    "The wars gave us {won} victories and took {buried} of ours. Both numbers walk with the fleet.",
+    "Ask the ledger: {won} won, {lost} lost, {buried} gone. It answers without flinching, so we try to as well.",
+    "We won more than we lost: {won} against {lost}. The {buried} are why the celebrations stay short.",
+    "{won} won and {lost} lost is the arithmetic. {buried} is the meaning. The banner holds both.",
+    "The record favors us, {won} to {lost}, and the {buried} favor no one. That is the whole of war.",
+    "Victories {won}, defeats {lost}, buried {buried}. The banner reads its own history standing up.",
+    "We are ahead in the wars and behind in the only count that matters to the widowed: {buried} buried."];
+  const WAR_PAST_BEHIND = [
+    "We have lost more than we have won: {lost} lost against {won} won, and {buried} buried. The banner endures.",
+    "The ledger is unkind: {won} won, {lost} lost, {buried} names read aloud on the remembrance day.",
+    "More defeats than victories, {lost} to {won}, and {buried} of ours in the ground of other worlds. We remain.",
+    "We remember losing: {lost} wars gone, {won} held, {buried} paid. Memory is the tax a surviving banner pays.",
+    "The wars behind us cost {buried} and returned {won} victories against {lost} defeats. We do the math standing up.",
+    "Behind on the ledger, {won} to {lost}, with {buried} buried. The banner's answer is that there is still a banner.",
+    "{lost} lost and {won} won is the record. {buried} is the reason the record is read quietly.",
+    "We have been beaten {lost} times and buried {buried} of our own, and the colors still fly. That is the sentence.",
+    "The ledger says we lose more than we win. The {buried} say what losing costs. We keep both where we can see them.",
+    "Defeats {lost}, victories {won}, buried {buried}. A hard history, honestly kept, is worth more than a kind lie.",
+    "We carry {lost} defeats the way ships carry scars: as proof of voyages survived. {buried} did not survive theirs.",
+    "The wars took {buried} and gave back a losing record, {won} to {lost}. The banner persists anyway, on purpose."];
+  const WAR_PAST_EVEN = [
+    "The wars balance: {won} won, {lost} lost, and {buried} buried. Even is not the same as cheap.",
+    "An even ledger: {won} victories, {lost} defeats, {buried} names. The banner has paid full price for a draw with history.",
+    "We have won {won} and lost {lost}, and buried {buried} across both. The scales sit level and heavy.",
+    "Neither ahead nor behind: {won} to {lost}, with {buried} gone. The wars taught us both anthems.",
+    "The record is a tie, {won} won and {lost} lost, and ties in war are paid in full: {buried} buried.",
+    "Ask the ledger and it shrugs: {won} and {lost}, level. Ask the cemeteries: {buried}. They do not shrug.",
+    "Even wars, {won} against {lost}. The {buried} are the tiebreaker nobody wanted.",
+    "We stand level with our history: {won} won, {lost} lost, {buried} lost entirely. Level is a kind of honest.",
+    "The banner's wars cancel out on paper, {won} to {lost}. The {buried} do not cancel. Nothing cancels them.",
+    "A balanced ledger of war: {won} won, {lost} lost. The balance itself weighs {buried} souls.",
+    "{won} victories and {lost} defeats make an even story, except for the {buried}, who are not a story.",
+    "We remember the wars evenly because we must: {won} won, {lost} lost, {buried} buried, all in the same hand."];
+  const circs = [];
+  const out = ships.filter(s => s && s.civId === civ.id && s.mission === "conquest");
+  if (out.length) {
+    const bank = (civ.warsWon || 0) > (civ.warsLost || 0) ? WAR_OUT_AHEAD
+      : (civ.warsLost || 0) > (civ.warsWon || 0) ? WAR_OUT_BEHIND : WAR_OUT_EVEN;
+    circs.push({ tag: "war-outbound", lines: bank,
+      data: { world: worldName(out[0].toId), won: civ.warsWon || 0, lost: civ.warsLost || 0, buried: civ.warCasualties || 0 } });
+  }
+  const inbound = ships.filter(s => s && s.civId !== civ.id && s.mission === "conquest" &&
     (s.toId === civ.homePlanetId || (civ.colonies || []).some(c => c.planetId === s.toId)));
   if (inbound.length) {
-    const foe = civs.find(c => c.id === inbound[0].civId);
-    return { text: (foe ? foe.name : "An enemy") + "'s warships are coming for " + worldName(inbound[0].toId) +
-      ". We can see their drives burning, and the whole world is watching the sky." };
+    const foe = civs.find(x => x.id === inbound[0].civId) || null;
+    circs.push({ tag: "war-inbound", lines: WAR_INBOUND,
+      data: { foe: foe ? foe.name : "An enemy", world: worldName(inbound[0].toId) } });
   }
-  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
   for (const o of civs) {
-    if (!o || o.extinct || o === civ) continue;
     const bl = (o.crisis && Array.isArray(o.crisis.blockades)) ? o.crisis.blockades : [];
-    if (bl.some(b => b.partnerId === civ.id))
-      return { text: o.name + "'s pickets hold our routes closed, and a blockade is a war that does not have to shout." };
+    if (bl.some(b => b && b.partnerId === civ.id)) {
+      circs.push({ tag: "blockaded", lines: WAR_BLOCKADED, data: { foe: o.name } });
+      break;
+    }
   }
-  const mine = (civ.crisis && Array.isArray(civ.crisis.blockades)) ? civ.crisis.blockades : [];
+  const mine = ((civ.crisis && Array.isArray(civ.crisis.blockades)) ? civ.crisis.blockades : []).filter(b => b && b.partnerId);
   if (mine.length) {
-    const partner = civs.find(c => c.id === mine[0].partnerId);
-    if (partner)
-      return { text: "Our pickets hold " + partner.name + "'s routes closed. Their shelves are learning our name by absence." };
+    const partner = civs.find(x => x.id === mine[0].partnerId) || null;
+    if (partner) circs.push({ tag: "blockading", lines: WAR_BLOCKADING,
+      data: { world: worldName(mine[0].planetId), other: partner.name } });
   }
-  // The future, from the council's real targeting read:
-  // rumor's grammar, always.
-  const cands = [];
-  for (const o of civs) {
-    if (!o || o.extinct || o === civ) continue;
-    cands.push(o.homePlanetId);
-    for (const col of (o.colonies || [])) cands.push(col.planetId);
+  try {
+    const cands = [];
+    for (const o of civs) {
+      if (!o || o.extinct || o === civ) continue;
+      cands.push(o.homePlanetId);
+      for (const col of (o.colonies || [])) cands.push(col.planetId);
+    }
+    if (cands.length && typeof diploChooseTarget === "function") {
+      const target = diploChooseTarget(civ, cands);
+      if (target) circs.push({ tag: "war-rumor", lines: WAR_RUMOR,
+        data: { world: worldName(target) }, flags: { rumor: true } });
+    }
+  } catch (e) {}
+  if (((civ.warsWon || 0) + (civ.warsLost || 0)) > 0) {
+    const bank = (civ.warsWon || 0) > (civ.warsLost || 0) ? WAR_PAST_AHEAD
+      : (civ.warsLost || 0) > (civ.warsWon || 0) ? WAR_PAST_BEHIND : WAR_PAST_EVEN;
+    circs.push({ tag: "war-past", lines: bank,
+      data: { won: civ.warsWon || 0, lost: civ.warsLost || 0, buried: civ.warCasualties || 0 } });
   }
-  if (cands.length && typeof diploChooseTarget === "function") {
-    let target = null;
-    try { target = diploChooseTarget(civ, cands); } catch (e) {}
-    if (target)
-      return { text: "They say the council has been eyeing " + worldName(target) +
-        ", and that the shipwrights are asking quiet questions. Only a rumor, for now, but rumors have fleets behind them sometimes.", rumor: true };
-  }
-  if ((civ.warsWon || 0) + (civ.warsLost || 0) > 0)
-    return { text: "We have won " + (civ.warsWon || 0) + " wars and lost " + (civ.warsLost || 0) +
-      ", and buried " + (civ.warCasualties || 0) + " of our own. The numbers are carved where everyone can read them." };
-  return null;
+  return chatterPick(circs, { rng, sourceKey });
 }
-/* DIPLOMACY: what the banner remembers, what it has
-   signed, and what its council feels, named with names. */
-function chatterDiploLine(civ) {
+
+/* DIPLOMACY: the banner thinks off its stored record
+   of the others: what it remembers being told, the
+   treaties it holds, the summits it struck, and the
+   terms its memory keeps with each of them (v103). */
+function chatterDiploLine(civ, rng, sourceKey) {
   if (!civ || civ.extinct) return null;
+  const DIPLO_MEMORY = [
+    "{other} told us once: {line}. We keep our word stored where we can find it.",
+    "We remember {other}: {line}. Memory is the first ministry of any banner.",
+    "{other} said it plainly, once: {line}. It has been policy in our house ever since.",
+    "The record of {other} holds this: {line}. We do not forget what we are told in good faith.",
+    "Once, from {other}: {line}. Some sentences a banner carries for years.",
+    "{other} trusted us with a truth: {line}. Trust is stored carefully here.",
+    "We keep the words of {other} on file: {line}. Diplomacy begins in the archive.",
+    "{line}: so {other} told us. It colors every dealing since.",
+    "In our memory, {other} stands by these words: {line}. We have planned accordingly.",
+    "The stored word of {other}: {line}. A banner that forgets is a banner that repeats.",
+    "{other} once said: {line}. We wrote it down. We write everything down.",
+    "Our archive on {other} opens with this: {line}. It has proven a fair summary.",
+    "The words of {other} are kept: {line}. We consult them before every dealing.",
+    "{other} once trusted us with this: {line}. It is quoted in our council more than our own speeches.",
+    "From {other}, stored and sealed: {line}. Memory like that is a form of respect.",
+    "Our envoys carry {other}'s words with them: {line}. Cargo of the most diplomatic kind.",
+    "{line}: {other} said it, we kept it, and keeping it has shaped the peace since.",
+    "The archive's page on {other} begins: {line}. Every envoy reads the first page."];
+  const DIPLO_TREATY = [
+    "The {kind} with {other} holds. Paper, kept, is a kind of peace with a signature.",
+    "We hold a {kind} with {other}, and both banners still honor it. That is rarer than it should be.",
+    "The {kind} between us and {other} is ink that behaves like law. Long may it dry slowly.",
+    "Our {kind} with {other} has outlasted two rumors and a border scare. Treaties earn their keep quietly.",
+    "{other} keeps the {kind}; we keep the {kind}; the keeping is the relationship.",
+    "The {kind} with {other}: signed in hope, maintained in habit, defended in council.",
+    "Somewhere in a vault sits our {kind} with {other}. Its existence settles arguments before they start.",
+    "We are bound to {other} by a {kind}, and the binding has been, on balance, a blessing.",
+    "The {kind} holds. {other} holds. We hold. The lanes are safer for the triple holding.",
+    "A {kind} with {other} is a promise with witnesses. We behave accordingly.",
+    "Treaties are frozen trust. Our {kind} with {other} has not thawed yet.",
+    "The {kind} between our banners gets read aloud once a year, so nobody forgets what peace costs.",
+    "The {kind} with {other} is renewed in practice daily, which is the only renewal that matters.",
+    "Our {kind} with {other} has survived the usual tests: time, rumor, and a change of admirals.",
+    "In the vault, the {kind} with {other}. In the lanes, its effects. Both are in good order.",
+    "The {kind} between the banners is old enough to have traditions of its own. {other} keeps them; so do we.",
+    "A {kind} with {other} means the war that is not happening has a document instead. We prefer documents.",
+    "The {kind} holds with {other}, and holding, in treaties as in sieges, is most of the art."];
+  const DIPLO_SUMMIT = [
+    "The summit record with {other} stands at {accords}. Summits are slow; so is trust.",
+    "{accords} struck with {other}. Each one was a war that did not happen, itemized.",
+    "We have sat with {other} and come away with {accords}. The sitting is the achievement; the accords are the receipt.",
+    "The table between us and {other} has produced {accords}. Tables, properly used, are fortifications.",
+    "{accords} with {other}: proof that talking, repeated enough, becomes a structure.",
+    "Our diplomats count {accords} with {other} the way admirals count ships: as strength that does not rust.",
+    "Every accord in the {accords} was an argument survived. {other} argues well; so do we.",
+    "Summits with {other} have yielded {accords}. The yield improves with practice, like farming or siegecraft.",
+    "The record shows {accords} between our banners. Behind each stands a season of patience.",
+    "We measure our history with {other} in accords: {accords}, and the count is still open.",
+    "Summits with {other}: {accords} to date. The count grows slowly, the way strong things grow.",
+    "We keep meeting {other} at the table, and the table keeps producing {accords}. Process is underrated.",
+    "The record of accord with {other} stands at {accords}. Each was cheaper than the alternative.",
+    "{accords} between us and {other}, and the diplomats on both sides have the grey hairs to prove each one.",
+    "The summit ledger with {other} reads {accords}. Ledgers of peace are the best kind of boring.",
+    "Talking with {other} has produced {accords}. The talks continue; the producing, we trust, will too."];
+  const DIPLO_TRUST = [
+    "We trust {other}, which in diplomacy is a sentence you say with your hand near nothing.",
+    "With {other}, our word has held and theirs has held. Trust is just that, repeated.",
+    "{other} has earned the rarest currency between banners: our unguarded schedule.",
+    "Trust with {other} was not declared; it accumulated, the way harbors accumulate ships.",
+    "We would lend {other} a fleet and expect it back with the tanks full. That is the whole definition.",
+    "Between us and {other}, promises arrive on time. It should not be remarkable. It is.",
+    "{other} is the banner we warn first and suspect last. The order has been earned both ways.",
+    "Our trust in {other} is a working instrument, calibrated yearly, and it reads steady.",
+    "We trust {other} the way you trust a bridge you have crossed in bad weather.",
+    "If every banner were {other}, diplomacy would be a shorter meeting and a longer lunch.",
+    "Trust between banners is rare. With {other}, it is also, so far, correctly placed.",
+    "{other} has never once made us regret an unguarded flank. The list of such banners is short.",
+    "We trust {other} with our schedules, our shipping, and our silences. The silences most of all.",
+    "If {other} says a lane is safe, our freight flies it. That sentence took years to become true.",
+    "Our trust in {other} is not enthusiasm. It is maintenance, performed by both sides, on schedule.",
+    "{other} is proof that trust between banners is possible. The proof is cited in council often."];
+  const DIPLO_DISTRUST = [
+    "We do not trust {other}, and the file on why is thicker than the file on anyone.",
+    "With {other}, we count the spoons after every meal, metaphorically and once literally.",
+    "{other} smiles in the grammar of friendship and conjugates in the grammar of appetite.",
+    "Our distrust of {other} is not a mood. It is a conclusion with footnotes.",
+    "We listen to {other} the way you listen to ice on a lake: for the sounds underneath.",
+    "Every dealing with {other} is conducted in the subjunctive. Nothing is assumed real until it lands.",
+    "{other} has taught us the value of verification, repeatedly, at tuition rates.",
+    "We keep {other} at the distance their history recommends, which is arm's length plus a picket line.",
+    "Trust is earned in drops and lost in buckets. {other} has been carrying buckets.",
+    "Diplomacy with {other} proceeds, because it must. Confidence does not attend the meetings.",
+    "Our distrust of {other} is institutional now. New envoys are briefed on it before the pleasantries.",
+    "{other} keeps their word the way sieges keep schedules: approximately, and with exceptions that matter.",
+    "We distrust {other} in the specific, documented, footnoted way that survives changes of government.",
+    "Every agreement with {other} includes verification clauses the lawyers call the {other} paragraphs.",
+    "With {other}, we sign in pencil and verify in ink. The arrangement suits the history.",
+    "Distrust of {other} is not our policy. It is our conclusion, renewed by their conduct on schedule."];
+  const DIPLO_HESITATION = [
+    "We are slow to trust {other}. The record advises patience, and we take advice we paid for.",
+    "With {other}, we hesitate, and the hesitation is mutual, and somehow that is its own honesty.",
+    "{other} asks for faith. We offer procedure. Procedure is faith that has learned from experience.",
+    "Our reluctance with {other} is not hostility. It is a door that opens slowly, on maintained hinges.",
+    "We keep {other} in the antechamber of trust, where the chairs are comfortable and the wait is long.",
+    "Hesitation is diplomacy's way of reading the fine print aloud. With {other}, we read every line.",
+    "The banner is of two minds about {other}, and both minds have evidence.",
+    "We do not refuse {other}. We ripen slowly in their direction, like fruit that has been dropped before.",
+    "Caution with {other} is the house position, reviewed yearly, renewed without debate.",
+    "Some banners you embrace, some you observe. {other} remains, for now, a subject of observation.",
+    "The banner hesitates over {other}, and the hesitation has seniority now: it outranks several admirals.",
+    "We are not decided about {other}, and we have decided to be undecided carefully.",
+    "Reluctance with {other} is the compromise position between our hopes and our archive.",
+    "{other} may yet become trusted. The path is marked, long, and entirely theirs to walk.",
+    "Our caution toward {other} is reviewed at every summit and survives every review. That is data.",
+    "Hesitation is not a no. With {other}, it is a request for evidence that has been standing for some time."];
+  const circs = [];
   const others = civs.filter(o => o && !o.extinct && o !== civ);
   for (const o of others) {
-    const m = (civ.memory && typeof civ.memory === "object") ? civ.memory[o.id] : null;
+    let m = null;
+    m = (civ.memory && typeof civ.memory === "object") ? civ.memory[o.id] : null;
     if (m && Array.isArray(m.lines) && m.lines.length)
-      return { text: "We remember it plainly, of " + o.name + ": " + m.lines[m.lines.length - 1].text };
+      circs.push({ tag: "memory", lines: DIPLO_MEMORY,
+        data: { other: o.name, line: m.lines[m.lines.length - 1].text } });
   }
-  const ts = (typeof treatiesFor === "function") ? treatiesFor(civ.id).filter(t => t && !t.broken) : [];
-  if (ts.length) {
-    const t = ts[0];
-    const other = civs.find(c => c.id === (t.aId === civ.id ? t.bId : t.aId));
-    const kind = (typeof TREATY_KINDS !== "undefined" && TREATY_KINDS[t.kind]) || null;
-    if (other && kind)
-      return { text: other.name + " keeps the " + kind.name + " with us, signed and standing, and so far their word has held." };
+  let ts = [];
+  try { ts = typeof treatiesFor === "function" ? treatiesFor(civ.id).filter(t => t && !t.broken) : []; } catch (e) {}
+  for (const t of ts) {
+    const other = civs.find(x => x.id === (t.aId === civ.id ? t.bId : t.aId)) || null;
+    const kind = typeof TREATY_KINDS !== "undefined" && TREATY_KINDS ? TREATY_KINDS[t.kind] : null;
+    if (other && kind) circs.push({ tag: "treaty", lines: DIPLO_TREATY,
+      data: { other: other.name, kind: kind.name } });
   }
   for (const o of others) {
-    const m = (civ.memory && typeof civ.memory === "object") ? civ.memory[o.id] : null;
+    let m = null;
+    m = (civ.memory && typeof civ.memory === "object") ? civ.memory[o.id] : null;
     if (m && (m.summitStruck || 0) > 0)
-      return { text: "The summit with " + o.name + " struck something real: " + m.summitStruck +
-        (m.summitStruck === 1 ? " accord" : " accords") + " remembered on both sides of the table." };
+      circs.push({ tag: "summit", lines: DIPLO_SUMMIT,
+        data: { other: o.name, accords: m.summitStruck + (m.summitStruck === 1 ? " accord" : " accords") } });
   }
   for (const o of others) {
     let terms = { trust: 0, reluctance: 0 };
     try { terms = memoryTerms(civ, o); } catch (e) {}
-    if (terms.trust >= 0.1)
-      return { text: o.name + " has earned our trust the slow way, deed by deed, and the council says so without coughing." };
-    if (terms.trust <= -0.1)
-      return { text: "Trust in " + o.name + " is a currency we no longer mint. What they broke is written down, and so is who watched." };
-    if (terms.reluctance >= 0.2)
-      return { text: "Our council hesitates over " + o.name + ", and the hesitation itself is a kind of debt we owe them." };
+    if (terms.trust >= 0.1) circs.push({ tag: "trust", lines: DIPLO_TRUST, data: { other: o.name } });
+    else if (terms.trust <= -0.1) circs.push({ tag: "distrust", lines: DIPLO_DISTRUST, data: { other: o.name } });
+    else if (terms.reluctance >= 0.2) circs.push({ tag: "hesitation", lines: DIPLO_HESITATION, data: { other: o.name } });
   }
-  return null;
+  return chatterPick(circs, { rng, sourceKey });
 }
-/* SPIRIT: the Purpose spoken, the motto quoted, the
-   mantras repeated and argued about, the prophet
-   unanswered, and the phenomena read in the civ's own
-   interpretation. */
-function chatterSpiritLine(civ, rng) {
+
+/* SPIRIT: the banner thinks off its own faith: its
+   prophet when one walks, the events its people
+   witnessed, its rites, its motto, its purpose. The
+   sacred texts themselves are quoted verbatim inside
+   authored frames (v103); the words of the faith are
+   never paraphrased. */
+function chatterSpiritLine(civ, rng, sourceKey) {
   if (!civ || civ.extinct || typeof spiritOf !== "function") return null;
+  const SPIRIT_PROPHET = [
+    "A prophet walks among us: {prophet}, and {movement} gathers where they pass.",
+    "{prophet} walks among us still, and {movement} is the sound of the people turning to listen.",
+    "We have a prophet in {prophet}, and {movement} grows in their shadow like a garden.",
+    "When {prophet} speaks, the squares fill. {movement} is what the filling is called.",
+    "{prophet} walks among us, and every road they take becomes a pilgrimage by evening.",
+    "The banner did not appoint {prophet}. The people did, by gathering: {movement} is the gathering's name.",
+    "A prophet walks among us, and the old certainties walk a little behind, out of respect.",
+    "{prophet} says little and is quoted much. {movement} carries the quotes from door to door.",
+    "We are a people with a prophet now: {prophet}, and {movement} written on a thousand small walls.",
+    "The age has a voice and the voice is {prophet}. {movement} is the age answering itself.",
+    "The prophet {prophet} walks the roads, and {movement} walks behind, growing.",
+    "{prophet} has only to stop in a square for {movement} to gather. It gathers often.",
+    "We did not send for a prophet. {prophet} arrived anyway, and {movement} is the evidence.",
+    "The words of {prophet} are carried farther than {prophet} walks. That carrying is {movement}.",
+    "A prophet walks among us: {prophet}. The banner walks more carefully now, as in a room with a lit lamp.",
+    "{movement} began with one voice, the voice of {prophet}, and now has the use of many throats.",
+    "The old priests watch {prophet} the way sailors watch new weather: respectfully, and from a slight distance.",
+    "{prophet} walks among us and will not be hurried, managed, or quoted loosely. {movement} does the carrying anyway.",
+    "Where {prophet} sleeps, {movement} keeps watch. Nobody organized this. That is what makes it real.",
+    "The age asked for a sign and got a person: {prophet}. {movement} is the age digesting the answer."];
+  const SPIRIT_WITNESSED = [
+    "Our people still speak of {event}{place}. Some things, once seen, become part of the furniture of the soul.",
+    "{event}{place}: the witnesses came home changed, and changed is how they stayed.",
+    "Ask anyone who was there: {event}{place}. The story has not needed embellishment yet.",
+    "We witnessed {event}{place}, and the faith has walked differently since, the way you walk after a long fall survived.",
+    "{event}{place} is the story the old tell without being asked. The young have started asking.",
+    "What our people saw in {event}{place} is retold at firesides now, in the tone reserved for true things.",
+    "The faith keeps {event}{place} the way a body keeps a scar: as proof, and as instruction.",
+    "{event}{place}: witnessed, remembered, and argued about ever since, which is how you know it matters.",
+    "Our witnesses of {event}{place} are dying off one by one, and the story is being promoted from memory to scripture.",
+    "Once, {event}{place}. The people who saw it do not agree on what it meant, only that it was meant.",
+    "The witnesses of {event}{place} still startle at sudden light. The faith starts with them, gently.",
+    "{event}{place} is why the faith has that particular silence in it, the one after the story ends.",
+    "We keep the anniversary of {event}{place} without speeches. The witnesses prefer it that way, and they earned the preference.",
+    "Every child of the banner learns {event}{place} before they learn to doubt it. The order matters.",
+    "{event}{place}: the faith's oldest living memory, carried now by fewer and fewer backs.",
+    "What happened in {event}{place} is the reason our prayers have that one extra line.",
+    "The story of {event}{place} is told plainly here. Plainly is how you can tell it is believed.",
+    "Our people saw {event}{place} and came home with a faith that had seen something back.",
+    "{event}{place} divided the banner's history into before and after more cleanly than any war.",
+    "The witnesses are old now. {event}{place} is not. That is the arithmetic the faith is racing."];
+  const SPIRIT_MANTRA = [
+    "We say it at {rite}: \"{line}\"",
+    "At {rite}, the words go up: \"{line}\"",
+    "The {rite} opens with the old words: \"{line}\"",
+    "\"{line}\" So it is said at {rite}, and so it has been said since anyone can remember.",
+    "Every {rite} keeps the sentence at its center: \"{line}\"",
+    "The children learn it at {rite} before they learn why: \"{line}\"",
+    "When the {rite} is kept, the words are kept with it: \"{line}\"",
+    "We keep {rite} the way we keep the words: \"{line}\"",
+    "At {rite} the banner repeats what it believes: \"{line}\"",
+    "The {rite} is the vessel; the words are the wine: \"{line}\"",
+    "The words at {rite} are always the same, and the sameness is the point: \"{line}\"",
+    "\"{line}\" At {rite}, in unison, the way it has always been done.",
+    "No {rite} is complete until the words are spoken: \"{line}\"",
+    "The {rite} turns on one sentence, and the sentence is \"{line}\"",
+    "Strangers know us by {rite}, and by the words we say there: \"{line}\"",
+    "\"{line}\" The {rite} is built around the saying of it.",
+    "At {rite}, the old words first: \"{line}\". Everything else at the rite is commentary.",
+    "We teach the words with the rite itself: \"{line}\", said at {rite}, meant everywhere.",
+    "The {rite} keeps one sentence above all: \"{line}\"",
+    "\"{line}\" So {rite} begins, and so, if we are honest, so do we."];
+  const SPIRIT_MOTTO = [
+    "Our motto, kept above the door: \"{motto}\"",
+    "The banner's motto is \"{motto}\", and we try to be caught living up to it.",
+    "\"{motto}\": so the motto runs, and the banner runs after it.",
+    "We chose as our motto: \"{motto}\". Choosing was easy. Deserving is the work.",
+    "The motto over the gate reads \"{motto}\". Recruits memorize it; veterans interpret it.",
+    "\"{motto}\" is the short version of us. The long version is still being lived.",
+    "Every banner needs one sentence it cannot unsay. Ours is \"{motto}\".",
+    "Ask what we stand for and the short answer is the motto: \"{motto}\".",
+    "The motto \"{motto}\" was old when the founders were young. It has outlasted three explanations of itself.",
+    "\"{motto}\": the motto does not change with the weather, which is more than can be said for weather or banners.",
+    "The motto is \"{motto}\". It is carved where the recruits cannot avoid it and the veterans cannot forget it.",
+    "\"{motto}\": the motto predates the current council, the current fleet, and most current arguments.",
+    "We argue about everything except the motto. The motto is \"{motto}\", and the argument is closed.",
+    "A motto is a promise a banner makes to its own future. Ours reads \"{motto}\".",
+    "The children learn the motto early: \"{motto}\". They spend the rest of their lives learning what it costs.",
+    "\"{motto}\" is written over the gate in letters the weather has failed to fade. We take the hint.",
+    "Our motto, \"{motto}\", is short enough to shout and long enough to live up to. Barely, on both counts.",
+    "When the banner is unsure what it is, it reads its motto: \"{motto}\". It usually works.",
+    "The motto \"{motto}\" has been translated into every tongue the banner speaks. It loses nothing, which is rare.",
+    "Above the door, the motto: \"{motto}\". Below the door, the daily attempt to deserve it."];
+  const SPIRIT_PURPOSE = [
+    "Our Purpose: {purpose}. It is the sentence the banner is a footnote to.",
+    "The Purpose stands as it was given: {purpose}. Everything else is commentary.",
+    "We were founded for this: {purpose}. The founding is not finished; it is continued daily.",
+    "Ask why the banner exists and the answer is the Purpose: {purpose}.",
+    "{purpose}: so the Purpose reads, and the banner reads itself against it every year.",
+    "The Purpose, {purpose}, is the one text in the archive nobody is allowed to edit.",
+    "Generations have carried the Purpose: {purpose}. It has carried them back, mostly.",
+    "Our Purpose is {purpose}. It sounds simple in the reading and takes lifetimes in the doing.",
+    "The Purpose does not argue. It states: {purpose}. The banner does the arguing, internally, forever.",
+    "{purpose}: the Purpose, kept plain, the way it was given, because plain is how it survives.",
+    "The Purpose is not a policy. It is {purpose}, and policies are measured against it.",
+    "{purpose}: the Purpose, unchanged through three councils and one schism that failed to change it.",
+    "We were given the Purpose plainly: {purpose}. Plainly given, plainly kept.",
+    "The Purpose, {purpose}, is read at foundings, funerals, and launch days. It fits all three, which is the test.",
+    "Everything the banner builds is scaffolding around one sentence: {purpose}.",
+    "Our Purpose is {purpose}. Other banners have strategies. We have this, and it has been enough.",
+    "The Purpose does not bend to the season. It states {purpose}, in all seasons, in the same words.",
+    "{purpose}: so the Purpose runs. The banner's whole history is the running of it.",
+    "Ask an elder what the Purpose is and you will hear it word for word: {purpose}. Word for word is the point.",
+    "The Purpose is {purpose}. It was not voted on. It was recognized, the way you recognize weather."];
   const sp = spiritOf(civ);
   if (!sp || !sp.purpose) return null;
-  const prophet = (typeof spiritProphetOf === "function") ? spiritProphetOf(civ) : null;
-  if (prophet)
-    return { text: "The prophet " + (prophet.name || "who walks among us") + " carries the movement called " +
-      (prophet.movement || "the stirring") + ", and the seat has not yet answered. The whole world holds its breath politely." };
+  let prophet = null;
+  try { prophet = typeof spiritProphetOf === "function" ? spiritProphetOf(civ) : null; } catch (e) {}
+  if (prophet) return { circumstance: "prophet",
+    text: chatterFill(chatterPickFragment(SPIRIT_PROPHET, rng, sourceKey, "prophet"),
+      { prophet: prophet.name || "who walks among us", movement: prophet.movement || "the stirring" }) };
   let firings = [];
   try { firings = ensureEvents().firings.filter(f => f.civId === civ.id); } catch (e) {}
-  if (firings.length) {
+  if (firings && firings.length) {
     const f = firings[firings.length - 1];
-    return { text: "We witnessed " + f.name + (f.where ? " over " + f.where : "") +
-      ", and the elders still argue about what it meant. The arguing is half the religion." };
+    return { circumstance: "witnessed",
+      text: chatterFill(chatterPickFragment(SPIRIT_WITNESSED, rng, sourceKey, "witnessed"),
+        { event: f.name, place: f.where ? " over " + f.where : "" }) };
   }
   const mantras = (typeof spiritMantras === "function") ? spiritMantras(civ) : [];
   const roll = rng ? rng() : 0.5;
   if (mantras.length && roll < 0.45) {
     const m = mantras[Math.floor((rng ? rng() : 0) * mantras.length) % mantras.length];
-    return { text: "As the rite teaches: \"" + m.line + "\" We say it at " + m.name + ", and we mean every word of it.", mantra: true };
+    return { circumstance: "mantra", mantra: true,
+      text: chatterFill(chatterPickFragment(SPIRIT_MANTRA, rng, sourceKey, "mantra"), { line: m.line, rite: m.name }) };
   }
-  if (roll < 0.72)
-    return { text: "\"" + sp.motto + "\" That is what we tell our children when they ask what we are, and it has never once been enough for them." };
-  return { text: "Our Purpose is " + sp.purpose + ". Everything else is commentary, and we have a great deal of commentary." };
+  if (roll < 0.72) return { circumstance: "motto",
+    text: chatterFill(chatterPickFragment(SPIRIT_MOTTO, rng, sourceKey, "motto"), { motto: sp.motto }) };
+  return { circumstance: "purpose",
+    text: chatterFill(chatterPickFragment(SPIRIT_PURPOSE, rng, sourceKey, "purpose"), { purpose: sp.purpose }) };
 }
 
-/* TRADE: real routes and their worth, real goods and
-   their prices, and the wants (shortages, embargoes,
-   blockades) the crisis book keeps. */
-function chatterTradeLine(civ) {
+/* TRADE: the banner thinks off its markets: the goods
+   it is short of, the embargoes it keeps, the prices
+   its goods command, the routes it runs, and the
+   wealth its worlds produce (v103). */
+function chatterTradeLine(civ, rng, sourceKey) {
   if (!civ || civ.extinct) return null;
-  const shorts = (typeof shortagesFor === "function") ? shortagesFor(civ) : [];
-  if (shorts.length)
-    return { text: "The shelves miss " + shorts[0].name + ". A shortage teaches a people the name of what it lacks, and we are learning." };
-  const embs = (typeof embargoesOf === "function") ? embargoesOf(civ) : [];
-  if (embs.length) {
-    const e = embs[0];
-    const tgt = e.targetId ? civs.find(c => c.id === e.targetId) : null;
-    return { text: "We embargo " + e.goodName + (tgt ? " against " + tgt.name : " against every foreign banner") +
-      ", and the shadow price climbs in the dark without asking our permission." };
+  const TRADE_SHORTAGE = [
+    "We are short on {good} again, and the markets know it before we say it.",
+    "The shortage of {good} is the quarter's quiet emergency. Prices climb; so does ingenuity.",
+    "Short on {good}: the warehouses echo, and the quartermasters have stopped making eye contact.",
+    "Every banner needs something. Ours is {good}, and the needing is not subtle anymore.",
+    "{good} runs low again. Somewhere, a supplier is smiling at a manifest.",
+    "We count {good} the way misers count coins: often, and with feeling.",
+    "The {good} shortage has reached the stage where meetings are held about it. It is serious.",
+    "Short of {good}, long on determination. The second has never yet substituted for the first.",
+    "Our stores of {good} would fit in a small room, and the room would still have space for regrets.",
+    "The market hears we are short on {good} before our own clerks do. The market has excellent hearing.",
+    "We ration {good} now, which is a word that makes every dinner conversation shorter.",
+    "A banner short on {good} learns its true friends by who answers the freight calls.",
+    "The {good} ledgers are thin reading. The chapter on reserves is a pamphlet.",
+    "Shortages teach arithmetic to optimists. Ours are learning {good} by heart.",
+    "We are short on {good} and long on opinions about whose fault it is.",
+    "If {good} were applause, the theater would be silent. We are arranging imports and humility.",
+    "The shortage of {good} is temporary, the quartermaster says, in the tone of a man reading weather he dislikes.",
+    "Our {good} buyers have instructions, funds, and urgency. Two of the three are new.",
+    "Short on {good}: the banner's most honest sentence this season, repeated at every dock.",
+    "The {good} runs low, and low runs the mood with it. Imports cannot arrive too soon.",
+    "We have begun, quietly, to substitute for {good}. The substitutes have begun, loudly, to object.",
+    "Every shortage is a story about a decision made earlier. The {good} story is being read aloud.",
+    "Warehouses built for {good} stand at a fraction, and fractions make poor strategy.",
+    "We are short on {good}. The whole banner knows it. So, unfortunately, does the whole market."];
+  const TRADE_EMBARGO = [
+    "Our embargo on {good} holds{against}. Let them feel the absence.",
+    "The embargo on {good} stands{against}. Absence, properly aimed, is a negotiating instrument.",
+    "We keep the {good} embargo{against}, and we keep it without blinking.",
+    "{good} does not flow{against} while the embargo stands. That is the sentence, and it is being served.",
+    "The embargo on {good} is our quietest weapon{against}, and possibly our loudest.",
+    "Let {good} be missed{against}. Missing things concentrates the diplomatic mind.",
+    "Our embargo holds{against}: no {good}, no exceptions, no quiet back doors.",
+    "We embargo {good}{against} and call it policy. They call it other things, in private, accurately.",
+    "The {good} embargo is a wall built of withheld cargo. It casts a long shadow{against}.",
+    "Embargo means the ships stay home. The {good} ships stay home{against}.",
+    "We chose this embargo on {good} with open eyes{against}. It costs us too. That is what makes it legible.",
+    "The embargo on {good} enters another season{against}. Endurance is the message and the medium.",
+    "No {good} moves{against}. The manifest offices have the order framed, metaphorically and once literally.",
+    "Our embargo is not anger. It is arithmetic with a flag: {good}, withheld{against}, until terms change.",
+    "Let them count their {good} and think of us{against}. The embargo is doing its slow work.",
+    "The embargo on {good} holds{against} because lifting it early would teach the wrong lesson to everyone watching.",
+    "Withholding {good} is the banner's way of speaking slowly and clearly{against}.",
+    "The embargo stands{against}. Somewhere, a warehouse of {good} waits for a politics that has not arrived.",
+    "We embargo {good}{against} and sleep fine. The policy was argued once, thoroughly, and settled.",
+    "An embargo is a siege where the weapon is an empty dock. Ours is empty{against}.",
+    "The {good} embargo continues{against}, maintained by clerks, enforced by absence.",
+    "They feel the embargo on {good} in their prices first{against}. Prices are how absence sends letters.",
+    "Our embargo on {good} is the banner keeping a promise to itself{against}.",
+    "Hold the embargo. Hold it the way you hold a note in a song{against}: steadily, and on purpose."];
+  const TRADE_PRICE = [
+    "{good} changes hands at {price} when {other} comes buying. The market has spoken; we merely repeat it, proudly.",
+    "Our {good} commands {price} in the lanes. {other} pays it, which is the review that matters.",
+    "{good} at {price}: the price is the market's opinion of our work, denominated.",
+    "The lanes price our {good} at {price}. We pretend not to check daily. We check daily.",
+    "{price} for {good}, and {other} still queues. Quality is a rumor that prices confirm.",
+    "Our {good} fetches {price}. The quartermasters have begun allowing themselves small smiles.",
+    "At {price}, {good} is not the cheapest in the lanes. It is not trying to be.",
+    "The price of {good} holds at {price}: a number with our banner's reputation inside it.",
+    "{other} pays {price} for our {good} and complains at the traditional volume, which is to say politely.",
+    "{good} trades at {price} this season. The market giveth, and the market is currently giving.",
+    "We set {good} loose at {price} and the lanes took it all. Inventory is a memory now.",
+    "The going rate for {good} is {price}, and going is the right word: it goes fast.",
+    "{price} a unit for {good}: the sound a healthy market makes when it clears its throat.",
+    "Our {good} at {price} outsells cheaper rivals. The lanes reward the genuine article, eventually.",
+    "The price of {good}, {price}, is posted at every dock we serve. It has stopped being negotiated and started being quoted.",
+    "{good} holds its value at {price}. In a falling market, holding is a kind of rising.",
+    "Traders carry our {good} at {price} and speak of it the way sailors speak of reliable weather.",
+    "{price} for {good}, firm. The firmness is part of the product.",
+    "The market values {good} at {price}, and for once the banner and the market agree completely.",
+    "Our {good} earns {price} because it earns its reputation first. The order of operations matters.",
+    "{good} at {price} is the banner's argument that making things well is a strategy, not a hobby.",
+    "The lanes have settled on {price} for {good}. Settled prices are just trust with a number attached.",
+    "We watch {good} trade at {price} the way farmers watch rain: with gratitude and superstition.",
+    "{other} haggled, as {other} must, and paid {price} for {good}, as {other} does.",
+    "The price is {price}. The product is {good}. The reputation is the banner's. All three travel together.",
+    "At {price}, {good} pays for its own freight and part of the fleet's pride.",
+    "Our {good} commands {price} because the lanes have long memories for quality and short ones for bargains.",
+    "{good} changes hands at {price}, and the clerks record it in the hand reserved for good news.",
+    "The market's verdict on {good}: {price}, sustained. We accept the verdict and frame it.",
+    "{price} is what {good} is worth this season. Next season is unwritten, and so is the price.",
+    "{good} at {price} is the price the quartermasters quote when they want the meeting to end well.",
+    "The lanes keep bidding {good} to {price}. We keep not being surprised.",
+    "Our {good} holds {price} against all comers, including doubt."];
+  const TRADE_ROUTE = [
+    "The route between {a} and {b} carries {value} in a season. Roads in the black are made of repetition.",
+    "Our freight flies {a} to {b}: {value} a season, and the lane knows our transponders by heart.",
+    "The {a} to {b} run is worth {value} a season. Worth, here, is measured in arrived cargo.",
+    "Between {a} and {b}, our ships draw a line worth {value} a season. Trade is cartography with invoices.",
+    "The route from {a} to {b} earns its keep: {value} in a season, minus storms, pirates, and paperwork.",
+    "{value} a season moves between {a} and {b} under our banner. The lane is a river; we are its current.",
+    "We keep the {a} to {b} lane the way gardeners keep paths: by walking it constantly.",
+    "The trade between {a} and {b} totals {value} in a season. Totals like that build docks.",
+    "Our oldest route, {a} to {b}, still carries {value} a season. Loyalty, in freight, is tonnage.",
+    "The lane between {a} and {b} hums at {value} a season. A healthy hum, the engineers of commerce say.",
+    "{a} sends, {b} receives, and {value} a season changes hands in the middle where we fly.",
+    "The route {a} to {b} is worth {value} a season and one pirate scare a year, on average.",
+    "Freight between {a} and {b}: {value} in a season. The number is read aloud at budget time, slowly.",
+    "We fly {a} to {b} because {value} a season says the lane matters. The lane has never argued.",
+    "The {a} to {b} corridor carries {value} a season in goods that both worlds insist are essential.",
+    "Our route between {a} and {b} is a promise kept {value} a season at a time.",
+    "Between {a} and {b} the cargo flows at {value} a season. Flow is the whole art.",
+    "The season's tally on the {a} to {b} run: {value}. The clerks underlined it twice.",
+    "Trade route {a} to {b}: {value} a season, and the dock crews at both ends know our ships' names.",
+    "The black between {a} and {b} is well worn by our freight: {value} a season of wear.",
+    "We measure the {a} to {b} route in {value} a season and in friendships at both docks.",
+    "{value} a season between {a} and {b}: the route pays for its own patrols and part of the future.",
+    "The lane from {a} to {b} carries {value} in a season. Carrying is our whole theology.",
+    "Our ships stitch {a} to {b} with thread worth {value} a season. The seam holds."];
+  const TRADE_WEALTH = [
+    "{world} yields {good} of the {cls} kind, and the banner is richer for its turning.",
+    "The wealth of {world} walks in {cls} dress: {good}, counted and shipped with pride.",
+    "{world} produces {good}, {cls} grade, and the ledgers of the banner bow slightly when it arrives.",
+    "From {world} comes {good} of the {cls} kind: the planet's argument for its own importance.",
+    "{good} of the {cls} kind flows from {world}. Worlds, like people, are known by what flows from them.",
+    "The {cls} wealth of {world} is {good}, and the banner's treasurers speak of it warmly.",
+    "{world} turns its soil and sky into {good}, {cls} in kind. Industry is just geography with ambition.",
+    "Wealth on {world} wears the {cls} colors and answers to the name {good}.",
+    "The yield of {world}: {good}, {cls} grade. The yield is the planet's annual speech, and it is eloquent.",
+    "{good} comes off {world} in the {cls} kind, season on season, dependable as liturgy.",
+    "The banner counts {world} rich because {world} makes {good} of the {cls} kind.",
+    "On {world}, prosperity is spelled {good}, in the {cls} hand.",
+    "{world} yields {good} of the {cls} kind, and the trade lanes carry the news at cargo speed.",
+    "The {cls} riches of {world} begin with {good} and continue into everything {good} buys.",
+    "What {world} makes best is {good}, {cls} grade, and the market has noticed, and noticed again.",
+    "The treasuries record {world} under wealth, subsection {cls}, heading {good}.",
+    "{good}, {cls} kind, from {world}: three facts that together pay for a great deal of civilization.",
+    "The wealth of {world} is not buried. It is produced, in the open, as {good} of the {cls} kind.",
+    "Every season, {world} proves its worth in {good}, {cls} grade, and the proof ships out on schedule.",
+    "Wealth is a crop on {world}: {good} of the {cls} kind, harvested by the patient.",
+    "{world} and its {cls} {good} are the banner's quiet fortune, compounding.",
+    "The ledgers love {world}: its {cls} {good} arrives like a relative who always brings gifts.",
+    "From {world}, {good} of the {cls} kind. From that, everything else the banner does.",
+    "The {cls} yield of {world} is {good}, and the banner builds its plans on the yield the way houses are built on stone."];
+  const circs = [];
+  let shorts = [];
+  try { shorts = typeof shortagesFor === "function" ? shortagesFor(civ) : []; } catch (e) {}
+  for (const s0 of shorts) circs.push({ tag: "shortage", lines: TRADE_SHORTAGE, data: { good: s0.name } });
+  let embs = [];
+  try { embs = typeof embargoesOf === "function" ? embargoesOf(civ) : []; } catch (e) {}
+  for (const e of embs) {
+    const tgt = e.targetId ? civs.find(x => x.id === e.targetId) : null;
+    circs.push({ tag: "embargo", lines: TRADE_EMBARGO,
+      data: { good: e.goodName, against: tgt ? " against " + tgt.name : " against every foreign banner" } });
   }
   const goods = (typeof tradeGoodsOf === "function") ? tradeGoodsOf(civ) : [];
   const others = civs.filter(o => o && !o.extinct && o !== civ);
   if (goods.length && others.length) {
-    const g = goods[0];
     let price = null;
-    try { price = priceGood(civ, others[0], g); } catch (e) {}
-    if (typeof price === "number")
-      return { text: g.name + " changes hands at " + Math.round(price) + " when " + others[0].name +
-        " comes buying. We counted twice, the way you do." };
+    try { price = typeof priceGood === "function" ? priceGood(civ, others[0], goods[0]) : null; } catch (e) {}
+    if (typeof price === "number" && isFinite(price))
+      circs.push({ tag: "price", lines: TRADE_PRICE,
+        data: { good: goods[0].name, price: Math.round(price), other: others[0].name } });
   }
-  const routes = (typeof routesFor === "function") ? routesFor(civ) : [];
-  if (routes.length) {
-    const r = routes[0];
-    return { text: "The run from " + worldName(r.a) + " to " + worldName(r.b) + " is worth " + r.value +
-      " to us, and the haulers know every league of it by heart." };
-  }
-  if (goods.length) {
-    const g = goods[0];
-    return { text: "Our " + g.name + " is the wealth of " + worldName(g.planetId) +
-      ", classed " + g.cls + " by every bank that has weighed it." };
-  }
-  return null;
+  let routes = [];
+  try { routes = typeof routesFor === "function" ? routesFor(civ) : []; } catch (e) {}
+  for (const r of routes) circs.push({ tag: "route", lines: TRADE_ROUTE,
+    data: { a: worldName(r.a), b: worldName(r.b), value: r.value } });
+  for (const g of goods) circs.push({ tag: "wealth", lines: TRADE_WEALTH,
+    data: { good: g.name, world: worldName(g.planetId), cls: g.cls } });
+  return chatterPick(circs, { rng, sourceKey });
 }
-/* TECH: discoveries by name, keystones held, and the
-   licenses whose royalties the bank collects. */
-function chatterTechLine(civ) {
+
+/* TECHNOLOGY: the banner thinks off its findings and
+   its licenses: the keystone knowledge it guards, the
+   findings it has not cured, and the know-how it sells
+   (v103). */
+function chatterTechLine(civ, rng, sourceKey) {
   if (!civ || civ.extinct) return null;
+  const TECH_KEYSTONE = [
+    "{name} is keystone knowledge. We hold it the way vaults hold the future: quietly, and at depth.",
+    "The keystone, {name}, is the banner's crown secret. Crowns are not lent, shown, or discussed at dinner.",
+    "Everything in our science leans on {name}. Keystone is not a metaphor the engineers chose lightly.",
+    "{name}: keystone tier, which in our archive means the knowledge that makes other knowledge possible.",
+    "We guard {name} the way ancestors guarded fire: because everything else cooks on it.",
+    "The keystone finding {name} is read by cleared eyes only. The list of cleared eyes is short and argued over.",
+    "{name} holds up the arch. Remove it, hypothetically, and the banner's whole technology is a pile of well-labeled stones.",
+    "Keystone knowledge, {name}: the archive's deepest shelf, the council's shortest agenda item.",
+    "Our rivals dream of {name}. We know, because we dream of theirs. The keystone stays home.",
+    "The finding called {name} changed what the banner could build. Keystone tier is the archive's way of bowing.",
+    "{name} is the secret the rest of our science stands on. We stand guard accordingly.",
+    "Keystone: {name}. The word is carved, not written, in the archive's index. Carving is the point.",
+    "We do not license {name}. We do not hint at {name}. The keystone's security policy is a closed door with no handle.",
+    "Every generation of our engineers re-derives {name} under supervision, so the keystone lives in minds, not only in vaults.",
+    "The keystone {name} underlies three industries and one state secret. The industries talk. The secret does not.",
+    "{name} is the finding our rivals would trade a fleet for. The archive has priced it accordingly: not for trade.",
+    "Keystone knowledge ages like law. {name} is among our oldest statutes of nature.",
+    "We built on {name} the way cities build on bedrock: without ceremony, and entirely.",
+    "The keystone {name} is taught last to our engineers, after they have learned why it is taught last.",
+    "{name}: keystone tier. The archive's guardians rotate; the guarding does not."];
+  const TECH_LICENSE = [
+    "{buyer} licenses our know-how at {rate} a unit on {good}. Knowledge, exported, is the cleanest cargo there is.",
+    "We license to {buyer} at {rate} a unit on {good}. The knowledge travels; the keystone stays home.",
+    "{buyer} pays {rate} a unit for our {good} know-how. Teaching, it turns out, is an export industry.",
+    "The license to {buyer} runs at {rate} a unit on {good}: our science, their workshops, everyone's arithmetic improved.",
+    "Our know-how earns {rate} a unit from {buyer} on {good}. The archive approves; the treasury applauds.",
+    "{buyer} builds {good} with our methods at {rate} a unit. Methods are the one cargo that multiplies by being shared.",
+    "We sell the recipe, never the kitchen: {buyer}, {rate} a unit, {good}. The keystone is not in the recipe.",
+    "Licensing to {buyer} at {rate} a unit on {good} is the banner's favorite kind of conquest: the profitable, bloodless kind.",
+    "{buyer}'s {good} lines run on our know-how now, at {rate} a unit. Royalties are just applause, denominated.",
+    "The license ledger reads {buyer}, {good}, {rate} a unit. The ledger is read at budget time with unusual tenderness.",
+    "Our knowledge works in {buyer}'s factories now, at {rate} a unit on {good}, and comes home as revenue.",
+    "{buyer} licenses the know-how at {rate} a unit. What they make with it on {good} is their glory; the rate is ours.",
+    "Licenses to {buyer} on {good} at {rate} a unit now fund a laboratory. Knowledge pays its own rent here.",
+    "{buyer} renews at {rate} a unit on {good}. Renewals are the market's way of applauding quietly.",
+    "The {good} license to {buyer}, {rate} a unit, is the treasury's favorite line item: it has no weight and no spoilage.",
+    "We license {good} know-how to {buyer} at {rate} a unit, and both banners call it the fair price, which is rarer than the price.",
+    "The engineers of {buyer} learned {good} from our manuals at {rate} a unit. The manuals come home as gold.",
+    "At {rate} a unit, {buyer} licenses our {good} methods. Methods exported are influence imported."];
+  const TECH_FINDING = [
+    "{name} was found on {world}, and the science teams have not stopped arguing since. Good.",
+    "The finding {name}, out of {world}: uncured, unexplained, and utterly unwilling to be either.",
+    "{name} sits in the archive under 'open questions', which is the archive's most honest shelf. It came from {world}.",
+    "We found {name} on {world}. What it is for is a question the banner asks annually, with funding.",
+    "The {name} finding, from {world}, resists cure and classification equally. The teams adore it and resent it.",
+    "{name}: a finding from {world} that has survived three theories and two commissions. It will survive more.",
+    "On {world} we found {name}, and the finding found us: our science has reorganized around the puzzle.",
+    "{name} remains uncured since {world}. Some findings are doors; this one is a door that watches back.",
+    "The archive entry for {name} ({world}) is mostly questions, and the questions keep getting better.",
+    "{name} was discovered on {world} and has been politely declining to be understood ever since.",
+    "We keep {name} under study: found on {world}, cured nowhere, explained in drafts that keep being withdrawn.",
+    "The finding {name} from {world} is the banner's favorite unsolved sentence.",
+    "{name} came out of {world} and into every research meeting since. It is practically staff.",
+    "Uncured and unclassified: {name}, of {world}. The science teams speak of it the way sailors speak of weather.",
+    "The {name} finding ({world}) funds three laboratories and one long-running argument about what a finding is.",
+    "We found {name} on {world}. The finding has since found employment as the banner's humility instructor.",
+    "{name} is still on the board of open questions from {world}. The board is old. The question is older.",
+    "Out of {world}: {name}, a finding that behaves like a rumor in the physical world. Study continues.",
+    "The teams return to {name} ({world}) the way pilgrims return to a shrine: regularly, and with offerings of funding.",
+    "{name}, found on {world}, uncured to this day. The banner's science is patient; the finding is patient-er.",
+    "The {name} file, out of {world}, grows by questions quarterly. Answers are on back order.",
+    "{name}, out of {world}, has been assigned a team, a budget, and a warning label.",
+    "We study {name} from {world} the way you study a locked door in your own house: with growing intent.",
+    "The finding {name} from {world} supports two rival theories and refutes both annually.",
+    "{name}, from {world}, is uncured, and the banner's medicine and physics both claim it, which solves nothing.",
+    "Out of {world} came {name}: part puzzle, part warning, all expense. The study continues because stopping feels worse.",
+    "The {name} archive, out of {world}, is the one visiting scholars ask for first. We watch their faces at page three.",
+    "{name} remains the banner's open question from {world}. Open questions, unlike open borders, we encourage."];
+  const circs = [];
   const fs = (civ.findings || []).filter(f => f && !f.cured);
-  const ks = fs.filter(f => f.tier === "keystone");
-  if (ks.length)
-    return { text: "We hold the " + ks[0].name + ". Other peoples study the rumor of it; we study the thing itself." };
+  for (const k of fs.filter(f => f.tier === "keystone"))
+    circs.push({ tag: "keystone", lines: TECH_KEYSTONE, data: { name: k.name } });
   const lics = Array.isArray(civ.licenses) ? civ.licenses : [];
-  if (lics.length) {
-    const l = lics[0];
-    return { text: l.buyerName + " pays us " + l.rate + " in royalties every settlement for the making of " +
-      l.goodName + ". Knowledge, rented, is knowledge kept." };
-  }
-  if (fs.length) {
-    const f = fs[fs.length - 1];
-    return { text: "Our scholars turned up " + (f.name || f.id) + " on " + worldName(f.planetId) +
-      ", and the banks have been quieter and more respectful since." };
-  }
-  return null;
+  for (const l of lics) circs.push({ tag: "license", lines: TECH_LICENSE,
+    data: { buyer: l.buyerName, rate: l.rate, good: l.goodName } });
+  const rest = fs.filter(f => f.tier !== "keystone");
+  const ordered = rest.length ? [rest[rest.length - 1]].concat(rest.slice(0, rest.length - 1)) : [];
+  for (const f of ordered) circs.push({ tag: "finding", lines: TECH_FINDING,
+    data: { name: f.name || f.id, world: worldName(f.planetId) } });
+  return chatterPick(circs, { rng, sourceKey });
 }
-/* PLACES: the worlds a banner holds and the ones it
-   covets, grounded in their records: the haunted
-   regions, the standing capital, a golden age, a rival's
-   seat across the dark. */
-function chatterPlacesLine(civ) {
+
+/* PLACES: a banner speaks as its home world: its haunted
+   ground when the haunting is active, its golden age
+   while it lasts, its moved capital, the seats of its
+   rivals, and its own regions (v103). */
+function chatterPlacesLine(civ, rng, sourceKey) {
   if (!civ || civ.extinct) return null;
-  const held = [civ.homePlanetId].concat((civ.colonies || []).map(c => c.planetId));
+  const PLACES_HAUNTED = [
+    "{world} is haunted, they say: {count} walk again there, and the living keep the paths politely.",
+    "They say {world} is haunted. {count}, and the nights there are well attended.",
+    "On {world}, the dead keep appointments: {count}, by the count the frightened keep.",
+    "{world} is haunted in earnest now: {count}, and even the skeptics lower their voices there.",
+    "The haunting of {world} is not a rumor anymore. {count}, and the garrison files reports in duplicate.",
+    "{world} walks its dead openly: {count}. The living have adjusted with remarkable speed.",
+    "Haunted {world}: {count}, and the real estate of the night has changed hands.",
+    "They keep count on {world} because counting is a way of coping: {count}.",
+    "{world} is haunted, and the haunting has a census: {count}. Bureaucracy reaches everywhere eventually.",
+    "The dead of {world} are restless in an organized fashion: {count}, by region and by name.",
+    "{world}: haunted, attested, and increasingly documented. {count}, the reports agree.",
+    "On {world} the past does not stay past. {count}, and the present makes room, nervously.",
+    "A haunted world keeps its own calendar of visitations. On {world}: {count}.",
+    "{world} is haunted the way capitals are haunted: thoroughly, and with witnesses of rank. {count}.",
+    "The reports from {world} agree on little except the haunting and the count: {count}.",
+    "Haunted is the word the clerks settled on for {world}. {count}, and the word is doing heavy work.",
+    "On {world}, {count}, and the night watch has doubled without being ordered to.",
+    "{world} counts its haunted regions the way other worlds count storms: {count}, and rising respect.",
+    "The dead walk {world} in {count}, and the living walk a little faster.",
+    "They say {world} is haunted. The official count is {count}. The unofficial count is higher and quieter.",
+    "{world} has a haunting with a geography: {count}, mapped by the brave and the sleepless.",
+    "On {world}, the haunted regions stand at {count}. The phrase 'stand' is doing work there too.",
+    "{count} on {world}, and the pilgrims have started arriving, which tells you everything about people.",
+    "The haunting of {world} is the banner's strangest asset: {count}, and utterly uninsurable.",
+    "{world} is haunted, and the haunting is regional, countable, and rude about schedules: {count}.",
+    "Ask on {world} where not to walk at night. The answer is a list, and the list is {count}.",
+    "The haunted count on {world} stands at {count}. The census takers now work in pairs.",
+    "{world} is haunted, and the haunting keeps office hours: {count}, and the office is busy.",
+    "On {world}, the dead have regions of their own: {count}. The treaties with them are unwritten and observed.",
+    "{count} on {world}. The living there have developed the local skill of not being surprised.",
+    "The haunting of {world} is old enough to have customs: {count}, and customs are respected.",
+    "{world} counts {count}. The count is read aloud yearly, in daylight, by tradition."];
+  const PLACES_GOLDEN = [
+    "{world} is in a golden age, and the bells know it.",
+    "A golden age on {world}: the harvests, the workshops, and the moods all run surplus at once.",
+    "{world} glows these days. Golden ages are not announced; they are noticed, usually at dinner.",
+    "The golden age of {world} is the kind of news that makes even tax collectors sentimental.",
+    "On {world}, the golden age continues: cranes on the skyline, songs in the yards, credit in the banks.",
+    "{world} is golden right now, and everyone over forty says so at least once a day.",
+    "Golden ages are brief and bright. {world} is having one, and the banner is wise enough to enjoy it quietly.",
+    "The chroniclers of {world} have started using the good ink. That is how golden ages are first detected.",
+    "{world} in a golden age smells of bread, timber, and money, in proportions that please everyone.",
+    "A golden age sits on {world} like good weather on a harbor: everything launches.",
+    "The golden age of {world} will be exaggerated later. For now, the plain facts are sufficient.",
+    "{world} is in its golden age, and the children growing up in it will spend their lives describing it.",
+    "Golden age on {world}: even the arguments there are about abundance.",
+    "The golden age of {world} is measured in full granaries and fuller theaters.",
+    "{world} is golden, and the gold is mostly light: long evenings, longer harvests.",
+    "On {world}, a golden age. The phrase will embarrass the chroniclers later; for now it is simply accurate.",
+    "The golden age of {world} has reached the stage where visitors come to see it, and stay for dinner.",
+    "The golden age of {world} pays for tomorrow's monuments with today's surplus, cheerfully."];
+  const PLACES_CAPITAL = [
+    "The capital sits on {world} now. The clerks moved first; the arguments moved after.",
+    "Our seat is {world} in this age. Capitals are where the banner keeps its voice.",
+    "The capital moved to {world}, and the maps in the council chamber were redrawn with ceremony.",
+    "{world} holds the capital now: the seals, the archives, and the better furniture.",
+    "The banner speaks from {world} these days. A capital is just the loudest room, relocated.",
+    "Capitals move for reasons that take a generation to admit. Ours is {world} now, and the mail arrives.",
+    "{world} is the seat: the court, the council, and the complaints all route there.",
+    "The move to {world} cost a fortune in freight and a smaller one in pride. The capital is worth both.",
+    "From {world} the banner governs now. The old capital keeps the monuments; the new one keeps the meetings.",
+    "The capital on {world} means the roads, literal and otherwise, have been re-aimed. Traffic follows power.",
+    "Our seat, {world}: chosen, moved to, and already complaining about the weather like a native.",
+    "The capital sits on {world}. Empires are mostly furniture, correctly placed.",
+    "The capital on {world} means the banner's voice carries a new accent now. The words are the same.",
+    "{world} hosts the seat, and hosts it well: the archives arrived intact and the arguments arrived early.",
+    "Our capital, {world}: the move is complete, the seals are unpacked, and the governing has resumed at full volume.",
+    "The seat on {world} was chosen for its harbors and kept for its stubbornness. Capitals should have both.",
+    "{world} is the capital. The provinces grumble on schedule, which is how you know the system works.",
+    "From {world}, the capital, the banner's orders go out. To {world}, the reports come home."];
+  const PLACES_RIVAL = [
+    "{other} sits on {world}. We keep its weather in our reports and its garrison in our thoughts.",
+    "The seat of {other} is {world}: a fact our maps carry in a slightly darker ink.",
+    "{world} flies {other}'s colors. Our envoys memorize its approaches the way actors memorize lines.",
+    "{other} holds {world}, and holds it, our reports say, with both hands.",
+    "The capital of {other} on {world} is the fixed point our diplomacy navigates around.",
+    "{world}: seat of {other}, subject of our briefings, object of our patience.",
+    "We know {world} the way you know a locked house across the street: thoroughly, and from outside.",
+    "{other}'s seat on {world} anchors their banner. Anchors, our admirals note, can be weighed or cut.",
+    "The throne of {other} sits on {world}. Thrones are furniture with ambitions; we watch it accordingly.",
+    "{world} is where {other} keeps its voice. Our listeners know the address by heart.",
+    "Every banner has a seat, and {other}'s is {world}. Seats, like banners, are mortal.",
+    "Our charts mark {world} in {other}'s colors and our margins carry notes in a smaller hand.",
+    "{other} rules from {world}. Our envoys know its court the way sailors know a reef: respectfully, exactly.",
+    "The seat of {other} on {world} is the first line of every briefing and the last line of every war plan.",
+    "{world}, where {other} sits: our diplomats visit it, our admirals study it, our poets ignore it on orders.",
+    "We keep a listening post's worth of attention on {world}, seat of {other}, and call it diplomacy.",
+    "{other} on {world} is a fact of the political weather. We dress for it.",
+    "The capital of {other} at {world} flies their colors over our oldest questions."];
+  const PLACES_REGIONS = [
+    "{world} is a world of regions: {n} of them, from {first} to {last}, each certain it is the real one.",
+    "The regions of {world} number {n}, and every one of them, from {first} to {last}, claims the world's true accent.",
+    "{world} holds {n} regions. {first} and {last} agree on nothing except that both are {world}.",
+    "From {first} to {last}, the {n} regions of {world} share a sky and dispute everything under it.",
+    "A world of {n} regions: {world}, where {first} and {last} are the same planet and different countries of the mind.",
+    "The map of {world} folds into {n} regions, and the folding is where the arguments live.",
+    "{world} counts {n} regions, each with its own weather, pride, and version of the founding.",
+    "Between {first} and {last} lie the {n} regions of {world}, and a traveler crosses all of them in the accent alone.",
+    "The regions of {world}: {n}, and the banner governs them as one world with {n} opinions.",
+    "{n} regions make {world}: {first} at one end of the argument, {last} at the other.",
+    "On {world}, the regions ({n}) send their best to the capital and their complaints by the same road.",
+    "{world} is {n} regions wearing one name, from {first} to {last}, and wearing it well enough.",
+    "The {n} regions of {world} each keep their own festivals, and borrow each other's without asking.",
+    "{world}: {n} regions, {n} cuisines, one banner. Unity is a recipe problem, solved daily.",
+    "From {first} to {last}, {world} argues with itself in {n} regional accents and calls it politics.",
+    "The regions of {world}, all {n}, agree on the banner and disagree on breakfast. Civilization is possible on those terms.",
+    "{first} thinks {last} is behind the times; {last} returns the compliment. {world} contains both, somehow.",
+    "A traveler in {world} crosses {n} regions and {n} opinions about the road. The road is the same road."];
+  const PLACES_HOME = [
+    "This is {world}: the ground the banner calls home, and the standard every other ground is measured against.",
+    "{world} is home. Other worlds are visited; this one is inhabited, in every sense.",
+    "Home is {world}: the first map every child of the banner learns, and the last one they forget.",
+    "The banner's home, {world}: not the largest world, not the richest, and not negotiable.",
+    "{world} is where the banner's dead are buried and its children are named. That is what home means.",
+    "Every road the banner builds leads, eventually, back to {world}. Roads know their business.",
+    "Home world {world}: the ground that made the banner, and the ground the banner is making, slowly, in its image.",
+    "{world} is home the way a heartbeat is home: without discussion, and at the center of everything.",
+    "Ask the banner where home is and watch every head turn the same way: {world}.",
+    "The home world, {world}, is the banner's first fact and final argument.",
+    "{world}: home. The fleets spell it with their courses; the exiles spell it with their letters.",
+    "Other worlds have wonders. {world} has the banner's mothers. The comparison is not close.",
+    "Home is {world}, and every banner envoy abroad is just a letter {world} has sent itself.",
+    "The banner was born on {world} and intends, weather permitting, to be buried there in good company.",
+    "{world} is the home world: the one the songs are about, even the songs that never say its name.",
+    "From {world} the banner measures the universe. Every distance is secretly a distance from home.",
+    "{world}, home world: first in the atlas, first in the anthem, first in the evacuation plans and the victory speeches alike.",
+    "Home is not where the banner is strongest. It is {world}, which is a different and stronger thing.",
+    "{world} is the world the banner dreams about when it dreams in its own language.",
+    "Home, {world}: where the banner's maps begin and its exiles' letters end.",
+    "The home world {world} is not the banner's best world. It is the banner's first world, which outranks best.",
+    "{world} made the banner out of its own ground. The debt is acknowledged in every founding speech.",
+    "Every banner ship carries a little of {world} in its charts: the origin all courses are plotted from.",
+    "Home is {world}, and the definition is circular in the way of all true definitions of home.",
+    "The banner's children learn {world} before they learn the word for world. The order is considered correct.",
+    "{world} is home: the ground under the founding, the sky over the remembrance, the address on every will."];
+  const circs = [];
+  const held = [civ.homePlanetId].concat(((civ.colonies || []).concat(civ.territories || [])).map(t => (t && typeof t === "object") ? t.planetId : t)).filter(Boolean);
   for (const pid of held) {
-    if (typeof hauntedActive === "function" && hauntedActive(pid)) {
-      const hr = hauntedRegionsOf(pid);
-      return { text: worldName(pid) + " has rooms no settler will enter: " + hr.length +
-        (hr.length === 1 ? " region stands" : " regions stand") + " haunted, and the quiet there has a texture." };
+    let ha = false;
+    try { ha = typeof hauntedActive === "function" ? hauntedActive(pid) : false; } catch (e) {}
+    if (ha) {
+      const hr = typeof hauntedRegionsOf === "function" ? hauntedRegionsOf(pid) : [];
+      circs.push({ tag: "haunted", lines: PLACES_HAUNTED,
+        data: { world: worldName(pid), count: hr.length + (hr.length === 1 ? " region stands haunted" : " regions stand haunted") } });
     }
   }
-  try {
-    const S = ensureEvents();
-    const golden = (S.active || []).some(a => a.eventId === "golden-age" && a.civId === civ.id);
-    if (golden)
-      return { text: "These are golden years on " + worldName(civ.homePlanetId) +
-        ", and everyone knows it, which is exactly how golden years end. We are enjoying them anyway." };
-  } catch (e) {}
+  let golden = false;
+  try { golden = (ensureEvents().active || []).some(a => a.eventId === "golden-age" && a.civId === civ.id); } catch (e) {}
+  if (golden) circs.push({ tag: "golden-age", lines: PLACES_GOLDEN, data: { world: worldName(civ.homePlanetId) } });
   let cap = civ.homePlanetId;
   try { cap = diploCapitalOf(civ) || cap; } catch (e) {}
   if (cap && cap !== civ.homePlanetId)
-    return { text: "The capital stands on " + worldName(cap) + " now, and every road we own bends toward it." };
-  const others = civs.filter(o => o && !o.extinct && o !== civ);
-  if (others.length) {
-    let rcap = others[0].homePlanetId;
-    try { rcap = diploCapitalOf(others[0]) || rcap; } catch (e) {}
-    if (rcap)
-      return { text: "Across the dark stands " + worldName(rcap) + ", where " + others[0].name +
-        " keeps its seat. We think about that world more than we admit." };
+    circs.push({ tag: "capital-moved", lines: PLACES_CAPITAL, data: { world: worldName(cap) } });
+  for (const o of civs) {
+    if (!o || o === civ || o.extinct) continue;
+    let rcap = o.homePlanetId;
+    try { rcap = diploCapitalOf(o) || rcap; } catch (e) {}
+    if (rcap) circs.push({ tag: "rival-seat", lines: PLACES_RIVAL,
+      data: { world: worldName(rcap), other: o.name } });
   }
-  const rs = regionsOf(civ.homePlanetId);
-  if (rs.length > 1)
-    return { text: worldName(civ.homePlanetId) + " wears " + rs.length + " regions, from " + rs[0].name +
-      " to " + rs[rs.length - 1].name + ", and each one swears it is the real one." };
-  return { text: "Home is " + worldName(civ.homePlanetId) + ", one whole world, and we would not trade it for a quieter story." };
+  let rs = [];
+  try { rs = typeof regionsOf === "function" ? regionsOf(civ.homePlanetId) : []; } catch (e) {}
+  if (rs && rs.length > 1)
+    circs.push({ tag: "regions", lines: PLACES_REGIONS,
+      data: { world: worldName(civ.homePlanetId), n: rs.length, first: rs[0].name, last: rs[rs.length - 1].name } });
+  circs.push({ tag: "home-world", lines: PLACES_HOME, data: { world: worldName(civ.homePlanetId) } });
+  return chatterPick(circs, { rng, sourceKey });
 }
 /* A banner speaks: as its home world (the planet's own
    voice) or as one of its people. Its topics rotate so
    no single concern eats the feed. */
 const CHATTER_CIV_TOPICS = ["spirit", "war", "diplomacy", "trade", "tech", "places"];
 function chatterCivComposer(type, civ, rng) {
+  const key = "civ:" + (civ && civ.id) + ":" + type;
   switch (type) {
-    case "war": return chatterWarLine(civ);
-    case "diplomacy": return chatterDiploLine(civ);
-    case "spirit": return chatterSpiritLine(civ, rng);
-    case "trade": return chatterTradeLine(civ);
-    case "tech": return chatterTechLine(civ);
-    case "places": return chatterPlacesLine(civ);
+    case "war": return chatterWarLine(civ, rng, key);
+    case "diplomacy": return chatterDiploLine(civ, rng, key);
+    case "spirit": return chatterSpiritLine(civ, rng, key);
+    case "trade": return chatterTradeLine(civ, rng, key);
+    case "tech": return chatterTechLine(civ, rng, key);
+    case "places": return chatterPlacesLine(civ, rng, key);
   }
   return null;
 }
@@ -66607,9 +68003,9 @@ function chatterCivEntry(civ, rng) {
     const asPlanet = rng() < 0.5;
     const spec = asPlanet
       ? { kind: "planet", name: worldName(civ.homePlanetId) + " (" + civ.name + ")", civId: civ.id,
-          sentient: true, planetId: civ.homePlanetId, regionIdx: 0, type, text: line.text, mantra: !!line.mantra }
+          sentient: true, planetId: civ.homePlanetId, regionIdx: 0, type, text: line.text, mantra: !!line.mantra, rumor: !!line.rumor, circumstance: line.circumstance || null }
       : { kind: "creature", name: chatterCivMemberName(civ), civId: civ.id,
-          sentient: true, planetId: civ.homePlanetId, regionIdx: 0, type, text: line.text, mantra: !!line.mantra };
+          sentient: true, planetId: civ.homePlanetId, regionIdx: 0, type, text: line.text, mantra: !!line.mantra, rumor: !!line.rumor, circumstance: line.circumstance || null };
     return { spec, bubbleRef: asPlanet ? { kind: "planet", id: civ.homePlanetId } : null };
   }
   return null;
@@ -66775,12 +68171,12 @@ function chatterSpeakOnce(rng) {
         }
       }
     }
-    const line = chatterLifeLine(c);
+    const line = chatterLifeLine(c, rng, "cr:" + c.id);
     if (!line) return null;
     const entry = chatterAddEntry({ kind: "creature", name: chatterSpeciesName(c),
       civId: (civForPlanet(currentMacroPlanetId) || {}).id || null,
       sentient: c.kind === "sentient", planetId: currentMacroPlanetId,
-      regionIdx: currentRegionIdx, type: "life", text: line.text });
+      regionIdx: currentRegionIdx, type: "life", text: line.text, circumstance: line.circumstance || null });
     if (entry) {
       chatterCoolMap.set("cr:" + c.id, CHATTER_RULES.entityCooldown);
       if (view === "macro") chatterAttachBubble(entry, { kind: "creature", id: c.id });
@@ -66789,10 +68185,10 @@ function chatterSpeakOnce(rng) {
   }
   if (ch === "ship") {
     const s = liveShips[Math.floor(rng() * liveShips.length) % liveShips.length];
-    const line = chatterShipLine(s);
+    const line = chatterShipLine(s, rng, "sh:" + s.id);
     if (!line) return null;
     const entry = chatterAddEntry({ kind: "ship", name: line.name, civId: line.civId,
-      sentient: true, planetId: s.toId || s.fromId, regionIdx: 0, type: "life", text: line.text });
+      sentient: true, planetId: s.toId || s.fromId, regionIdx: 0, type: "life", text: line.text, circumstance: line.circumstance || null });
     if (entry) {
       chatterCoolMap.set("sh:" + s.id, CHATTER_RULES.entityCooldown);
       if (view === "planetary") chatterAttachBubble(entry, { kind: "ship", id: s.id });
@@ -66836,7 +68232,7 @@ function stepChatter(dt) {
   // work regardless. The unlock governs the ear alone:
   // no entry is gathered before the first civilization,
   // and chatterAddEntry keeps that gate.
-  if (!chatterDomBuilt) buildChatterWidget();
+  syncChatterScale();
   if (!S.unlocked) return;
   for (let i = chatterBubbleList.length - 1; i >= 0; i--) {
     chatterBubbleList[i].ttl -= dt;
@@ -66880,14 +68276,15 @@ let chatterEl = null, chatterDomBuilt = false, chatterOptionSig = "";
 function chatterWidgetEl() { return chatterDomBuilt ? chatterEl : null; }
 function buildChatterWidget() {
   if (chatterDomBuilt) return chatterEl;
+  if (!chatterScalePresents()) return null;
   if (typeof document === "undefined" || !document.createElement) return null;
   const layer = document.getElementById("widgetLayer");
   const el = document.createElement("div");
   el.id = "chatterWidget";
   el.innerHTML =
-    "<div class='chatter-head' id='chatterHead' data-chattr-head='1' title='Open or close ChattR'><span class='chatter-title'>ChattR</span><span class='chatter-count' id='chatterCount'></span>" +
-    "<span class='chatter-sub'>the world, thinking aloud</span></div>" +
+    "<div class='chatter-head' id='chatterHead' data-chattr-head='1' title='Open or close ChattR'><span class='chatter-title'>ChattR</span><span class='chatter-dot' id='chatterDot'></span></div>" +
     "<div class='chatter-body' id='chatterBody' hidden>" +
+    "<div class='chatter-sub'>the world, thinking aloud</div>" +
     // The bubble cluster (v90): ChattR stands in the same
     // cluster family as World, Lens, and Hand. Its three
     // branches are sections of the feed bubble: Intensity
@@ -66918,6 +68315,51 @@ function buildChatterWidget() {
   if (typeof bubbleApply === "function") bubbleApply("chattr");
   renderChatterWidget();
   return el;
+}
+/* ----- The scale law (v103; Hayden's ruling): ChattR
+   presents ONLY at the presenting scales: Regional
+   (macro), Planetary, and Solar/Galaxy. In the micro
+   views (Quantum, Atomic, Molecular, Cellular) the
+   cluster withdraws entirely: no head, no feed element
+   stands in the DOM. The history is preserved in the
+   store and waiting; returning to a presenting scale
+   rebuilds the fixture on the same heartbeat that
+   always built it (the 1.89 fixture law, kept). ----- */
+function chatterScalePresents() {
+  return view === "macro" || view === "planetary" || view === "solar" || view === "galaxy";
+}
+function chatterTeardownWidget() {
+  const el = chatterEl || ((typeof document !== "undefined" && document.getElementById) ? document.getElementById("chatterWidget") : null);
+  if (el) {
+    try { if (el.parentNode && typeof el.parentNode.removeChild === "function") el.parentNode.removeChild(el); } catch (e) {}
+    try { if (typeof el.remove === "function") el.remove(); } catch (e) {}
+  }
+  chatterEl = null;
+  chatterDomBuilt = false;
+  chatterOptionSig = "";
+  try { if (typeof bubbleState !== "undefined" && bubbleState && bubbleState.chattr) bubbleState.chattr.level = 0; } catch (e) {}
+  return null;
+}
+function syncChatterScale() {
+  if (chatterScalePresents()) {
+    if (!chatterDomBuilt) buildChatterWidget();
+    return chatterWidgetEl();
+  }
+  if (chatterDomBuilt) chatterTeardownWidget();
+  return null;
+}
+/* The updates dot (v103, Hayden's widget manners): a
+   single colored dot, lit while unread thoughts wait
+   and the feed stands closed; viewing the feed clears
+   it. No counts, no bell anywhere. Under Reduced
+   Motion the dot stands steady (the stylesheet stills
+   its pulse on body.reduced-motion). */
+function chatterUnreadCount() {
+  const S = ensureChatter();
+  return S.entries.filter(e => e.seq > (S.seenSeq || 0)).length;
+}
+function chatterDotLit() {
+  return !chattrExpanded && chatterUnreadCount() > 0;
 }
 function chatterOptionSets() {
   const S = ensureChatter();
@@ -66956,10 +68398,13 @@ function renderChatterFeed() {
   const feed = document.getElementById("chatterFeed");
   if (!feed) return;
   const S = ensureChatter();
-  const countEl = document.getElementById("chatterCount");
-  if (countEl) {
-    const unread = S.entries.filter(e => e.seq > (S.seenSeq || 0)).length;
-    countEl.textContent = chattrExpanded ? "" : (unread > 0 ? unread + " new" : "");
+  const dotEl = document.getElementById("chatterDot");
+  if (dotEl) {
+    const lit = chatterDotLit();
+    try {
+      if (dotEl.classList) { if (lit) dotEl.classList.add("on"); else dotEl.classList.remove("on"); }
+    } catch (e) {}
+    try { dotEl.setAttribute("data-lit", lit ? "1" : ""); } catch (e) {}
   }
   const held = chatterHeldBackCount();
   const entries = chatterDisplayedEntries();
@@ -67062,6 +68507,14 @@ if (typeof module !== "undefined" && module.exports) module.exports.chatterTechL
 if (typeof module !== "undefined" && module.exports) module.exports.chatterPlacesLine = chatterPlacesLine;
 if (typeof module !== "undefined" && module.exports) module.exports.chatterCivEntry = chatterCivEntry;
 if (typeof module !== "undefined" && module.exports) module.exports.chatterSpeakOnce = chatterSpeakOnce;
+if (typeof module !== "undefined" && module.exports) module.exports.CHATTER_RECENT_CAP = CHATTER_RECENT_CAP;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterRecentOf = chatterRecentOf;
+if (typeof module !== "undefined" && module.exports) module.exports.resetChatterRecent = resetChatterRecent;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterScalePresents = chatterScalePresents;
+if (typeof module !== "undefined" && module.exports) module.exports.syncChatterScale = syncChatterScale;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterTeardownWidget = chatterTeardownWidget;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterUnreadCount = chatterUnreadCount;
+if (typeof module !== "undefined" && module.exports) module.exports.chatterDotLit = chatterDotLit;
 if (typeof module !== "undefined" && module.exports) module.exports.stepChatter = stepChatter;
 if (typeof module !== "undefined" && module.exports) module.exports.chatterBubblesNow = chatterBubblesNow;
 if (typeof module !== "undefined" && module.exports) module.exports.chatterAttachBubble = chatterAttachBubble;
@@ -81604,7 +83057,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   AVATAR MODE (v97, 2.00.0-ava6): the Foundation, wave A1
+   AVATAR MODE (v97, 2.01.0-chattr1): the Foundation, wave A1
    of the Avatar epic (AVATAR-MODE-DESIGN.md).
 
    The third interface mode, beside Intelligent Creator and
@@ -82650,7 +84103,7 @@ function avatarCreatureCardHTML(c, sentient) {
 }
 
 
-/* ================= AVATAR PERSONHOOD (v98, 2.00.0-ava6) =================
+/* ================= AVATAR PERSONHOOD (v98, 2.01.0-chattr1) =================
    Wave A2: the person inside the Chosen. A1 built the mode,
    the gate, and the record; A2 gives the record a life:
    traits and skills inside the species envelope, a purse
@@ -83969,7 +85422,7 @@ function avatarBoardAct(act, target) {
   return r;
 }
 
-/* ================= AVATAR PROPERTY (v99, 2.00.0-ava6) =================
+/* ================= AVATAR PROPERTY (v99, 2.01.0-chattr1) =================
    Wave A3: what a Chosen holds. A1 gave the record hands;
    A2 gave it a purse, a name in two books, and the right
    to petition. A3 gives the life its ground and its hulls:
@@ -85107,7 +86560,7 @@ try {
   document.addEventListener("keyup", e => { avatarKeys.delete(e.key.toLowerCase()); });
 } catch (e) { /* no document: the doors still stand */ }
 
-/* ================= AVATAR PILOTING AND WAR (v100, 2.00.0-ava6) =================
+/* ================= AVATAR PILOTING AND WAR (v100, 2.01.0-chattr1) =================
    Wave A4: the helm, the lock, the threshold, the retinue,
    and the person's place in war. A3 left a Chosen with a
    home, a purse, and hulls berthed by bookkeeping; A4 puts
@@ -86954,7 +88407,7 @@ function avatarBoardAct4(act, target) {
   return r;
 }
 
-/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.00.0-ava6) =================
+/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.01.0-chattr1) =================
    Wave A5: what lies past A4's threshold. A hull's inside is
    not a second record: it is the same fitting read from
    inside. ONE derivation door reads a ship's fitted Factory
@@ -87940,7 +89393,7 @@ function avatarBoardAct5(act, target) {
     { targetKey: target.getAttribute("data-target") || undefined }));
   else if (act === "i-keeper") done(avatarAssignPost(rec, target.getAttribute("data-comp"), { post: "home" }));
 }
-/* ================= AVATAR POWERS AND COSMETICS (v102, 2.00.0-ava6) =================
+/* ================= AVATAR POWERS AND COSMETICS (v102, 2.01.0-chattr1) =================
    Wave A6, the Avatar epic's last wave: what the avatar IS,
    made usable and visible. Powers come from three sources
    and no fourth: the species body (the same sheet

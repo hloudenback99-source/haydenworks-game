@@ -704,7 +704,10 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
    it. Its filters are dropdowns, per the UI law. */
 #chatterWidget{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:var(--cluster-w,300px);max-height:64dvh;display:flex;flex-direction:column;gap:8px;background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,#7fc8ff);border-radius:14px;padding:10px 12px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06);z-index:11;font-size:13px;animation:guiSpring .22s ease-out}
 .chatter-head{display:flex;align-items:baseline;gap:8px;flex:none;cursor:pointer}
-.chatter-count{color:var(--gold);font-size:11.5px;font-weight:700}
+.chatter-dot{display:none;width:8px;height:8px;border-radius:50%;background:var(--gold);flex:none;align-self:center}
+.chatter-dot.on{display:inline-block;animation:chatterPulse 2.4s ease-in-out infinite}
+@keyframes chatterPulse{0%,100%{opacity:1}50%{opacity:.3}}
+body.reduced-motion .chatter-dot.on{animation:none}
 .chatter-scope{color:var(--muted);font-size:12px;line-height:1.45;padding:6px 2px;border-bottom:1px solid var(--line)}
 #orgPanel{position:absolute;left:14px;top:64px;width:min(300px,84vw);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;color:var(--ink);box-shadow:0 10px 30px rgba(0,0,0,.4);z-index:31}
 #orgPanel[hidden]{display:none}
@@ -2464,7 +2467,7 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "2.00.0-ava6",
+    version: "2.01.0-chattr1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -2484,6 +2487,6 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=2.00.0-ava6"></script>
+<script src="game.js?v=2.01.0-chattr1"></script>
 </body>
 </html>
