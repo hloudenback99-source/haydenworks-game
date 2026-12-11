@@ -2462,18 +2462,43 @@ function renderToast() {
   if (p1) p1.textContent = toastHistory.length ? toastLabel(toastHistory[toastHistory.length - 1]) : "";
   if (p2) p2.textContent = toastHistory.length > 1 ? toastLabel(toastHistory[toastHistory.length - 2]) : "";
 }
-function showToast(msg) {
+function showToast(msg, opts) {
   if (!msg) return;
   msg = String(msg);
+  const vc = !!(opts && opts.viewCaption);
+  if (vc) {
+    /* View captions (v104): the caption that names the
+       view just entered is true only while that view
+       stands. A new arrival supersedes every older view
+       caption wherever it waits: on the stage, in the
+       queue, and in the history lines above the stage.
+       Without this the stack lagged one view behind on
+       quick crossings (a "View: Planetary" caption
+       standing while the player already stood in Solar,
+       caught in the 1.89 and 1.94 live checks). Ordinary
+       captions are untouched: they queue and age exactly
+       as they always have. */
+    let purged = false;
+    for (let i = toastQueue.length - 1; i >= 0; i--)
+      if (toastQueue[i].viewCaption) { toastQueue.splice(i, 1); purged = true; }
+    for (let i = toastHistory.length - 1; i >= 0; i--)
+      if (toastHistory[i].viewCaption) { toastHistory.splice(i, 1); purged = true; }
+    if (toastCurrent && toastCurrent.viewCaption) {
+      toastCurrent = { msg, count: 1, elapsed: 0, expired: false, viewCaption: true };
+      renderToast();
+      return;
+    }
+    if (purged) renderToast();
+  }
   if (toastCurrent && !toastCurrent.expired && toastCurrent.msg === msg) { toastCurrent.count++; renderToast(); return; }
   const tail = toastQueue[toastQueue.length - 1];
   if (tail && tail.msg === msg) { tail.count++; return; }
   if (!toastCurrent) {
-    toastCurrent = { msg, count: 1, elapsed: 0, expired: false };
+    toastCurrent = { msg, count: 1, elapsed: 0, expired: false, viewCaption: vc };
     renderToast();
     return;
   }
-  toastQueue.push({ msg, count: 1, elapsed: 0, expired: false });
+  toastQueue.push({ msg, count: 1, elapsed: 0, expired: false, viewCaption: vc });
   while (toastQueue.length > TOAST_QUEUE_MAX) toastQueue.shift();   // oldest waiting drops, never the stage
 }
 function toastAdvance(ms) {
@@ -16001,6 +16026,28 @@ function moonScreenPos(moon, layout) {
            y: parent.y + Math.sin(moon.moonAngle || 0) * dist,
            r: 6 + (moon.seedCount || 1) * 1.6 };
 }
+/* The one moon-stepping door (v104, the view-presentation
+   pass). Every moon in every system circles on the step
+   clock: the same timescale-scaled step the home planets
+   ride, at the home family's rate. The home path has
+   always stepped this way; the neighbor and Unfolded
+   steppers once advanced moonAngle at 0.25 rad per raw
+   frame on a clock the time-scale slider could not reach
+   (measured 430 to 874 revolutions a day against the home
+   family's 43, a revolution every 0.42 s at 60 fps),
+   which was the spin Hayden saw in the neighbor orrery.
+   Those steppers now call this door and advance no moon
+   angle of their own. The RATE is the home family's
+   standing constant: whether it stays 0.025 or derives
+   from each moon's orbit radius is Hayden's open tuning
+   call, and it changes here alone when he rules. */
+const MOON_ORBIT_RATE = 0.025;
+function stepMoonAngles(list, dt) {
+  const ts = parseFloat(ui.timescale.value) || DEFAULT_TIME_SCALE;
+  const step = dt * ts;
+  for (const m of list) m.moonAngle = (m.moonAngle || 0) + step * MOON_ORBIT_RATE;
+  return step;
+}
 /* One tick of the whole system: planets ride their parametric
    orbits, moons circle, and the seeds fly, meet, and are judged. */
 function stepOrbits(dt) {
@@ -16017,7 +16064,16 @@ function stepOrbits(dt) {
     const revs = Math.floor(o.total / (Math.PI * 2));
     if (revs > (o.revs || 0)) { o.revs = revs; onPlanetRevolution(p); }
   });
-  for (const m of moons) m.moonAngle = (m.moonAngle || 0) + step * 0.025;
+  stepMoonAngles(moons, dt);
+  // The orrery's presentation spin (v104) rides the same
+  // step clock: the structures' ring (orbitalLayout) and
+  // the discs' rotating highlight arc read planetSpin,
+  // and it once advanced on the raw frame clock inside
+  // stepPlanetary, so their real-time speed ignored the
+  // time scale entirely. It advances here, beside the
+  // moons, at its standing coefficient on the scaled
+  // step; Reduced Motion still quarters it at this door.
+  planetSpin += step * 0.06 * (typeof consolMotionFactor === "function" ? consolMotionFactor() : 1);
   if (!seeds.length) return;
   const band = formationBand(solValue);
   const starR = (starLayout(W, H).r || 29) / (orbitScale(W, H) || 1);
@@ -21136,6 +21192,10 @@ function updateZoomUI() {
   syncZoomBar();
   if (typeof updateCamUI === "function") updateCamUI();
   if (view === "planetary") renderPlanetInfo();
+  // The World cluster's Scale branch follows the same
+  // format rule at the view door itself (v104), not only
+  // on the bubble reconciler's cadence.
+  if (typeof bubbleSyncScaleBranch === "function") { try { bubbleSyncScaleBranch(); } catch (e) { /* a courtesy, never a fault */ } }
 }
 
 /* Planetary bank: the Cosmic category. The Planet Seed is a brush:
@@ -21169,7 +21229,9 @@ function stepPlanetary(dt) {
   // Planetary Presence (v69): flares age and the first
   // standing attention condition earns its tip.
   if (typeof stepPresence === "function") stepPresence(dt);
-  planetSpin += dt * 0.06 * (typeof consolMotionFactor === "function" ? consolMotionFactor() : 1);
+  // planetSpin advances inside stepOrbits now (v104), on
+  // the step clock with the moons; it no longer turns on
+  // the raw frame clock here.
   // Painted shields fade (v28): a Magnetosphere Shield is a
   // charge, and charges bleed off on the field's own timescale.
   for (const p of planets) if (p.shield > 0) { p.shield *= Math.pow(ATMOS_RULES.shieldDecay, dt); if (p.shield < 0.005) p.shield = 0; }
@@ -22998,6 +23060,11 @@ function loop(t) {
     // sixty paintings a second. The v41 gate skips the
     // redraw entirely while its signature stands still.
     if (typeof drawMinimapThrottled === "function") drawMinimapThrottled();
+    // The view transition label's watcher (v104) rides
+    // this cadence too: it is the door that catches the
+    // arrivals no switchView makes (the Planetary phase
+    // crossings inside one view).
+    if (typeof viewLabelTick === "function") viewLabelTick();
   }
 }
 /* The pointer's terrain readout (Terrain, v10): over the macro
@@ -24519,7 +24586,7 @@ function switchView(v, silent) {
   if (!had) seedStackScene(v);
   if (v === "molecular") detectAndCount();
   if (typeof updateZoomUI === "function") updateZoomUI();
-  if (!silent) showToast("View: " + (ZOOM_LABELS[v] || (v[0].toUpperCase() + v.slice(1))) + ". Your other scenes are saved and waiting.");
+  if (!silent) showToast("View: " + (ZOOM_LABELS[v] || (v[0].toUpperCase() + v.slice(1))) + ". Your other scenes are saved and waiting.", { viewCaption: true });
   soundSetBed(v);
   // Story epilogue: the first entry into Planetary with the Chain
   // complete derives Home from the macro world the player built
@@ -24557,6 +24624,10 @@ function switchView(v, silent) {
   // door the fixture law has always used, never eagerly
   // here: a widget unborn stays unborn until it ticks.
   if (typeof chatterScalePresents === "function" && typeof chatterTeardownWidget === "function" && !chatterScalePresents()) chatterTeardownWidget();
+  // The view transition label (v104): an arrival labels
+  // itself at the door, so a dropdown or key arrival does
+  // not wait for the frame cadence to name where it landed.
+  if (typeof viewLabelTick === "function") viewLabelTick();
 }
 
 /* ----- The GUI structural pass (v21) -----
@@ -25531,7 +25602,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "2.01.0-chattr1",
+    version: "2.02.0-view2",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -50317,6 +50388,12 @@ function guiSetOpen(parent, open, opts) {
      only the slow reconciler: chains rise and panels
      stand down in the same press that opens the widget. */
   if (typeof bubbleSyncSurfaces === "function") { try { bubbleSyncSurfaces(); } catch (e) { /* a courtesy surface, never a fault */ } }
+  /* The widget law's memory (v104): a deliberate fold
+     through this door gives back whatever the folded
+     cluster was holding down for the law. The law's own
+     fold loop stands inside widgetLawRestoreFolds'
+     guard, so its folds never restore early. */
+  if (!open && typeof widgetLawRestoreFolds === "function") { try { widgetLawRestoreFolds(parent); } catch (e) { /* a courtesy, never a fault */ } }
   return open;
 }
 function guiToggle(parent) {
@@ -50943,7 +51020,14 @@ function setMinimapEnabled(on) {
   applyMinimap();
   return minimapEnabledState();
 }
-function setMinimapCollapsed(c) { minimapCollapsed = !!c; applyMinimap(); return minimapCollapsed; }
+function setMinimapCollapsed(c) {
+  minimapCollapsed = !!c; applyMinimap();
+  // The widget law's memory (v104): a deliberate fold
+  // through this door (the Hide button) gives back
+  // whatever the mini-map was holding down for the law.
+  if (minimapCollapsed && typeof widgetLawRestoreFolds === "function") { try { widgetLawRestoreFolds("minimap"); } catch (e) { /* a courtesy, never a fault */ } }
+  return minimapCollapsed;
+}
 /* The mini-map's change gate (v41): the schematic redraws
    only when something it can show has actually changed,
    or on a slow heartbeat (about half a second) so its
@@ -51144,7 +51228,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "2.01.0-chattr1",
+    version: "2.02.0-view2",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -51981,7 +52065,11 @@ function stepNeighborPlanetary(dt) {
     p.orbit.angle += n * dt;
     p.orbit.total = (p.orbit.total || 0) + n * dt;
   }
-  for (const m of sys.moons) m.moonAngle = (m.moonAngle || 0) + dt * 0.25;
+  // Moons step through the one door (v104): the step
+  // clock, timescale-scaled, at the home family's rate.
+  // This stepper once advanced them at 0.25 rad per raw
+  // frame, the fastest spin in the game.
+  stepMoonAngles(sys.moons, dt);
 }
 
 /* ----- The Solar and Galaxy views ----- */
@@ -55989,7 +56077,10 @@ function stepUnfolded(dt) {
         p.orbit.angle += n * dt;
         p.orbit.total = (p.orbit.total || 0) + n * dt;
       }
-      for (const m of sys.moons) m.moonAngle = (m.moonAngle || 0) + dt * 0.25;
+      // Moons step through the one door (v104), as in
+      // every other system: the step clock, not the
+      // raw frame clock this stepper once used.
+      stepMoonAngles(sys.moons, dt);
     }
     return;
   }
@@ -63190,6 +63281,129 @@ function syncPhaseBanner() {
     if (el.style.top !== dockTop) el.style.top = dockTop;
   } catch (e) { /* a partial DOM leaves the banner unwritten, never broken */ }
 }
+/* ----- The view transition label (v104) -----
+   Hayden's direction, Dec 10, 2026 (VIEW-TRANSITION-
+   LABEL.md): arriving at a new view names it, briefly,
+   at the top center of the screen. One dedicated
+   element, its own element (not the status line, not
+   the toast): the label fades in, holds a moment, and
+   fades out; a new arrival mid-cycle replaces it and
+   restarts the cycle; labels never queue. Every band
+   carries a UNIQUE label, the three Planetary phases
+   included, so crossing between any two bands fires
+   the new band's name. It fires on arrivals however
+   reached (wheel, smart-zoom crossings, keys, the
+   dropdown) and never on pan, scroll, or camera moves
+   inside one view, and never over menus: an arrival
+   under a menu is not an arrival yet, and the watcher
+   leaves its key unaccounted until the game stands
+   uncovered, so entering the game names the standing
+   view once. Under Reduced Motion the label appears
+   and clears as a plain cut, the hold still applying.
+   The watcher is one door: a band key derived from the
+   standing view (and, inside Planetary, its phase),
+   compared on the frame cadence and at the switchView
+   door. Views off the ladder (the Unfolded focus, the
+   Accelerator, the Workshop, the Factory) carry no
+   label, as the note names only the ladder's bands. */
+const VIEW_LABEL_TEXT = { quantum: "Quantum", particle: "Atomic", molecular: "Molecular",
+  cellular: "Cellular", macro: "Regional", solar: "Solar", galaxy: "Galaxy" };
+const VIEW_LABEL_PHASE_TEXT = { system: "Total System View", planetary: "Planetary View", regional: "Planet Stage" };
+const VIEW_LABEL_CYCLE_MS = 2800;   // fade in, hold, fade out (the stylesheet's animation)
+const VIEW_LABEL_HOLD_MS = 2000;    // Reduced Motion: a plain cut after this hold
+let viewLabelKey = null;            // the band the watcher last accounted for
+let viewLabelCycle = 0;             // the standing cycle's token; a new arrival restarts it
+let viewLabelTimer = null;
+function viewBandKey() {
+  if (typeof view === "undefined") return "";
+  if (view === "planetary") {
+    const p = (typeof planetaryPhase === "function") ? planetaryPhase() : null;
+    return "planetary:" + (p || "system");
+  }
+  return view;
+}
+function viewBandLabel(key) {
+  if (!key) return "";
+  if (key.indexOf("planetary:") === 0) return VIEW_LABEL_PHASE_TEXT[key.slice("planetary:".length)] || "";
+  return VIEW_LABEL_TEXT[key] || "";
+}
+function viewLabelOnStage() {
+  // The label stands over the game alone: the game view
+  // must be the standing screen, the menu layer closed,
+  // and no body worn (inside an avatar the bands are not
+  // the player's presentation; leaving the body is the
+  // arrival, and the watcher names it then).
+  try {
+    const gv = (typeof document !== "undefined" && document.getElementById) ? document.getElementById("gameView") : null;
+    if (!gv || gv.style.display === "none") return false;
+    if (typeof menuIsOpen === "function" && menuIsOpen()) return false;
+    if (typeof avatarActive === "function" && avatarActive()) return false;
+    return true;
+  } catch (e) { return false; }
+}
+function viewLabelShow(text) {
+  let el = null;
+  try { el = document.getElementById("viewLabel"); } catch (e) { el = null; }
+  if (!el) return false;
+  viewLabelCycle++;
+  const mine = viewLabelCycle;
+  el.textContent = text;
+  el.hidden = false;
+  /* The dock: top center is crowded ground (the
+     mini-map panel stands there, the phase pill docks
+     under it), so the label docks under whatever stands
+     there, measured from the live DOM the way the phase
+     pill's own dock is measured. */
+  try {
+    let dockTop = 14;
+    const lr = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    for (const id of ["minimapPanel", "phaseBanner"]) {
+      const o = document.getElementById(id);
+      if (o && o !== el && o.style.display !== "none" && !o.hidden && o.offsetHeight) {
+        const r = o.getBoundingClientRect ? o.getBoundingClientRect() : null;
+        if (!lr || !r || (lr.left < r.right && lr.right > r.left))
+          dockTop = Math.max(dockTop, (o.offsetTop || 0) + o.offsetHeight + 8);
+      }
+    }
+    el.style.top = dockTop + "px";
+  } catch (e) { /* a partial DOM leaves the label at its stylesheet top, never broken */ }
+  if (el.classList) {
+    el.classList.remove("show");
+    // Restart the cycle: a real DOM restarts the
+    // animation when the class returns after a reflow.
+    try { if (el.getBoundingClientRect) el.getBoundingClientRect(); } catch (e) { /* the restart is a courtesy */ }
+    el.classList.add("show");
+  }
+  if (viewLabelTimer) { clearTimeout(viewLabelTimer); viewLabelTimer = null; }
+  const reduced = (typeof feelReducedMotion === "function") && feelReducedMotion();
+  viewLabelTimer = setTimeout(() => {
+    if (mine !== viewLabelCycle) return;
+    if (el.classList) el.classList.remove("show");
+    el.hidden = true;
+  }, reduced ? VIEW_LABEL_HOLD_MS : VIEW_LABEL_CYCLE_MS);
+  if (viewLabelTimer && viewLabelTimer.unref) viewLabelTimer.unref();
+  return true;
+}
+function viewLabelTick() {
+  if (!viewLabelOnStage()) return false;
+  const key = viewBandKey();
+  if (key === viewLabelKey) return false;
+  viewLabelKey = key;
+  const label = viewBandLabel(key);
+  if (!label) return false;
+  return viewLabelShow(label);
+}
+function viewLabelState() {
+  let el = null, text = "", shown = false;
+  try { el = document.getElementById("viewLabel"); } catch (e) { el = null; }
+  if (el) { text = el.textContent || ""; shown = !el.hidden && !!(el.classList && el.classList.contains("show")); }
+  return { key: viewLabelKey, band: viewBandKey(), label: viewBandLabel(viewBandKey()), cycle: viewLabelCycle, shown, text };
+}
+function resetViewLabelForTest() {
+  viewLabelKey = null; viewLabelCycle = 0;
+  if (viewLabelTimer) { clearTimeout(viewLabelTimer); viewLabelTimer = null; }
+  try { const el = document.getElementById("viewLabel"); if (el) { el.hidden = true; if (el.classList) el.classList.remove("show"); el.textContent = ""; } } catch (e) { /* a partial DOM leaves nothing to reset */ }
+}
 /* The bands of the Planetary View, derived from the
    world's own records and nothing else. The gravity band
    reads the world's mass of seeds; each moon's band reads
@@ -68435,6 +68649,10 @@ let chattrExpanded = false;
 function chattrIsExpanded() { return chattrExpanded; }
 function setChattrExpanded(open) {
   chattrExpanded = !!open;
+  // The widget law's memory (v104): a deliberate fold
+  // through this door gives back whatever ChattR was
+  // holding down for the law.
+  if (!open && typeof widgetLawRestoreFolds === "function") { try { widgetLawRestoreFolds("chattr"); } catch (e) { /* a courtesy, never a fault */ } }
   const body = (typeof document !== "undefined") ? document.getElementById("chatterBody") : null;
   if (body) body.hidden = !chattrExpanded;
   if (chattrExpanded) {
@@ -78898,13 +79116,65 @@ function widgetLawPinned(id) {
   if (id === "chattr" || id === "minimap") return false;
   return typeof guiPinned === "function" ? guiPinned(id) : false;
 }
+/* The law's memory (v104): what a widget's opening
+   folded, it gives back when it closes. Before this,
+   opening the Lens folded the mini-map (the status
+   ribbon rides inside it) and nothing ever stood it
+   back up: the player who merely peeked at the Lens
+   lost the mini-map and the status line for the rest
+   of the session, the anomaly the 2.01 live check
+   caught. The record is the law's own: it remembers
+   only the folds it made itself, a fold inherited from
+   a widget it folds passes to the folder, and closing
+   the folder restores exactly its record, through the
+   same doors, skipping anything the player has since
+   opened or settled for themselves. Deliberate closes
+   through the widgets' own doors (the chip toggles,
+   an outside press, the mini-map's Hide) reach the
+   restore through hooks in those doors; the fold loop
+   itself raises widgetLawFolding so a fold never
+   triggers the restore it would undo. */
+const widgetLawFolds = {};
+let widgetLawFolding = false;
+function widgetLawFoldedBy(id) {
+  for (const k of Object.keys(widgetLawFolds)) if (widgetLawFolds[k].includes(id)) return k;
+  return null;
+}
+function widgetLawRestoreFolds(id) {
+  if (widgetLawFolding) return [];
+  const folded = widgetLawFolds[id];
+  if (!folded || !folded.length) return [];
+  delete widgetLawFolds[id];
+  const restored = [];
+  for (const other of folded) {
+    if (!widgetLawIsOpen(other)) {
+      widgetLawSetOne(other, true);
+      if (widgetLawIsOpen(other)) restored.push(other);
+    }
+  }
+  return restored;
+}
 function widgetLawSetOpen(id, open) {
   if (!WIDGET_LAW_IDS.includes(id)) return false;
   if (open) {
+    const folded = [];
+    widgetLawFolding = true;
     for (const other of WIDGET_LAW_IDS) {
       if (other === id) continue;
-      if (widgetLawIsOpen(other) && !widgetLawPinned(other)) widgetLawSetOne(other, false);
+      if (widgetLawIsOpen(other) && !widgetLawPinned(other)) {
+        // A widget folded while it was itself holding
+        // folds passes them to its folder, so the chain
+        // of responsibility never drops a fold.
+        if (widgetLawFolds[other]) {
+          for (const f of widgetLawFolds[other]) if (f !== id && !folded.includes(f)) folded.push(f);
+          delete widgetLawFolds[other];
+        }
+        widgetLawSetOne(other, false);
+        folded.push(other);
+      }
     }
+    widgetLawFolding = false;
+    if (folded.length) widgetLawFolds[id] = folded; else delete widgetLawFolds[id];
   }
   widgetLawSetOne(id, open);
   return widgetLawIsOpen(id);
@@ -79487,6 +79757,10 @@ if (typeof document !== "undefined" && document.addEventListener) {
 if (typeof module !== "undefined" && module.exports) {
   Object.assign(module.exports, {
     WIDGET_LAW_IDS, widgetLawIsOpen, widgetLawSetOpen, widgetLawToggle, widgetLawOpenIds, guiPlayerToggle,
+    widgetLawRestoreFolds, widgetLawFoldedBy,
+    stepMoonAngles, MOON_ORBIT_RATE, getPlanetSpin: () => planetSpin,
+    viewBandKey, viewBandLabel, viewLabelTick, viewLabelState, resetViewLabelForTest,
+    scaleLadderLives,
     voxelNoticeState, syncVoxelNotice, voxelRetry,
     orgZoomState, pickOrganismAt, enterOrganismZoom, exitOrganismZoom, orgWheelCrossing, orgPinchCrossing,
     orgAncestralTree, orgShowTree, openOrgGenomeEditor, orgGenomeHash, renderOrgPanel,
@@ -81791,12 +82065,56 @@ function bubbleSyncSurfaces() {
       if (open && !branch) chain.classList.add("on"); else chain.classList.remove("on");
     }
   }
+  // The Scale branch's standing follows the view (v104):
+  // every level change re-reads it, and the view door
+  // itself calls it through updateZoomUI.
+  bubbleSyncScaleBranch();
+}
+/* The Scale branch's standing (v104): the hybrid scale
+   ladder lives only Quantum through Regional (the v52
+   format rule updateZoomUI enforces on the bar itself);
+   from Planetary outward there is no persistent slider,
+   and the World cluster's place is taken by the Back
+   and Galaxy row on the View branch. The bubble system
+   never learned the rule: it offered the Scale branch
+   in Solar and Galaxy, whose only section is the
+   view-gated bar, so the press folded the branches away
+   and stood an empty tertiary in their place, which
+   read as the panel closing (the 1.89 live
+   observation). Now the branch follows the rule: its
+   bubble is not offered where the ladder does not
+   live, a standing Scale tertiary steps back to the
+   branches when the view crosses outward, and the
+   branch door itself refuses there. */
+function scaleLadderLives() {
+  if (typeof view === "undefined") return false;
+  if (typeof storyMode !== "undefined" && storyMode &&
+      !(typeof story !== "undefined" && story && story.planetaryUnlocked)) return false;
+  return !(view === "planetary" || view === "solar" || view === "galaxy" || view === "unfolded");
+}
+function bubbleSyncScaleBranch() {
+  if (typeof document === "undefined") return;
+  try {
+    const lives = scaleLadderLives();
+    const chain = bubbleChainEl("world");
+    if (chain && chain.querySelectorAll) {
+      for (const b of chain.querySelectorAll(".bubble-branch")) {
+        if (b.getAttribute && b.getAttribute("data-bubble-branch") === "scale" && b.style)
+          b.style.display = lives ? "" : "none";
+      }
+    }
+    if (!lives && bubbleState.world === "scale") {
+      bubbleState.world = null;
+      bubbleApply("world");
+    }
+  } catch (e) { /* the branch's standing is a courtesy, never a fault */ }
 }
 /* Triggering the active branch again steps back to the
    branches; triggering another branch moves sideways
    into it. */
 function bubbleSetBranch(parent, branch) {
   if (!bubbleBranchDef(parent, branch)) return bubbleState[parent];
+  if (parent === "world" && branch === "scale" && !scaleLadderLives()) return bubbleState[parent];
   bubbleState[parent] = bubbleState[parent] === branch ? null : branch;
   bubbleApply(parent);
   return bubbleState[parent];
@@ -81947,7 +82265,7 @@ if (typeof module !== "undefined" && module.exports) {
     menuMatchCode, menuCreatePrivateMatch, menuJoinMatch, menuJoinByCode, menuEnterPrivateUniverse,
     menuClearPrivateSession, menuPrivateCreatorOpen, backdropMakeVistaScene, vistaCubeData, menuBackdropStart, menuLogout,
     MENU_BANNER_COLORS, MENU_SECURITY_LABELS,
-    BUBBLE_BRANCHES, BUBBLE_CLUSTERS, BUBBLE_CHIPS, BUBBLE_PARENTS, bubbleStateOf, bubbleSetBranch, bubbleApply, bubbleSyncChips, bubbleSections, bubbleSyncSurfaces, bubbleChainEl, bubbleEnsureChain, bubbleParentOpen,
+    BUBBLE_BRANCHES, BUBBLE_CLUSTERS, BUBBLE_CHIPS, BUBBLE_PARENTS, bubbleStateOf, bubbleSetBranch, bubbleApply, bubbleSyncChips, bubbleSections, bubbleSyncSurfaces, bubbleChainEl, bubbleEnsureChain, bubbleParentOpen, bubbleSyncScaleBranch,
     settingsOpenFromMenu, settingsHostInMenu, settingsHostInGame, syncSettingsControls,
     get settingsMenuReturnState() { return settingsMenuReturn; }
   });
@@ -83057,7 +83375,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   AVATAR MODE (v97, 2.01.0-chattr1): the Foundation, wave A1
+   AVATAR MODE (v97, 2.02.0-view2): the Foundation, wave A1
    of the Avatar epic (AVATAR-MODE-DESIGN.md).
 
    The third interface mode, beside Intelligent Creator and
@@ -84103,7 +84421,7 @@ function avatarCreatureCardHTML(c, sentient) {
 }
 
 
-/* ================= AVATAR PERSONHOOD (v98, 2.01.0-chattr1) =================
+/* ================= AVATAR PERSONHOOD (v98, 2.02.0-view2) =================
    Wave A2: the person inside the Chosen. A1 built the mode,
    the gate, and the record; A2 gives the record a life:
    traits and skills inside the species envelope, a purse
@@ -85422,7 +85740,7 @@ function avatarBoardAct(act, target) {
   return r;
 }
 
-/* ================= AVATAR PROPERTY (v99, 2.01.0-chattr1) =================
+/* ================= AVATAR PROPERTY (v99, 2.02.0-view2) =================
    Wave A3: what a Chosen holds. A1 gave the record hands;
    A2 gave it a purse, a name in two books, and the right
    to petition. A3 gives the life its ground and its hulls:
@@ -86560,7 +86878,7 @@ try {
   document.addEventListener("keyup", e => { avatarKeys.delete(e.key.toLowerCase()); });
 } catch (e) { /* no document: the doors still stand */ }
 
-/* ================= AVATAR PILOTING AND WAR (v100, 2.01.0-chattr1) =================
+/* ================= AVATAR PILOTING AND WAR (v100, 2.02.0-view2) =================
    Wave A4: the helm, the lock, the threshold, the retinue,
    and the person's place in war. A3 left a Chosen with a
    home, a purse, and hulls berthed by bookkeeping; A4 puts
@@ -88407,7 +88725,7 @@ function avatarBoardAct4(act, target) {
   return r;
 }
 
-/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.01.0-chattr1) =================
+/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.02.0-view2) =================
    Wave A5: what lies past A4's threshold. A hull's inside is
    not a second record: it is the same fitting read from
    inside. ONE derivation door reads a ship's fitted Factory
@@ -89393,7 +89711,7 @@ function avatarBoardAct5(act, target) {
     { targetKey: target.getAttribute("data-target") || undefined }));
   else if (act === "i-keeper") done(avatarAssignPost(rec, target.getAttribute("data-comp"), { post: "home" }));
 }
-/* ================= AVATAR POWERS AND COSMETICS (v102, 2.01.0-chattr1) =================
+/* ================= AVATAR POWERS AND COSMETICS (v102, 2.02.0-view2) =================
    Wave A6, the Avatar epic's last wave: what the avatar IS,
    made usable and visible. Powers come from three sources
    and no fourth: the species body (the same sheet

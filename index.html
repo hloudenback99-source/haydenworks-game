@@ -290,6 +290,11 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
 #voxelNotice button{flex:none;background:none;border:1px solid var(--gold);color:var(--gold);border-radius:999px;padding:4px 12px;cursor:pointer;font-size:12.5px}
 #phaseBanner{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:12;pointer-events:none;color:#eaf4ff;background:rgba(8,14,24,.55);border:1px solid rgba(160,200,255,.25);border-radius:999px;padding:5px 16px;font-size:13px;letter-spacing:.05em;text-transform:uppercase}
 #phaseBanner[hidden]{display:none}
+#viewLabel{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:13;pointer-events:none;color:#eaf4ff;background:rgba(8,14,24,.55);border:1px solid rgba(160,200,255,.25);border-radius:999px;padding:6px 18px;font-size:15px;letter-spacing:.14em;text-transform:uppercase;opacity:0;white-space:nowrap}
+#viewLabel[hidden]{display:none}
+#viewLabel.show{animation:viewLabelCycle 2.8s ease forwards}
+@keyframes viewLabelCycle{0%{opacity:0}11%{opacity:1}68%{opacity:1}100%{opacity:0}}
+body.reduced-motion #viewLabel.show{animation:none;opacity:1}
 #surfaceLabel{position:absolute;top:10px;left:10px;z-index:3;background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:6px 10px;font-size:13px;font-weight:600;display:none}
 .tile:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .tile.sel::after{content:"\2713";position:absolute;top:4px;right:7px;color:var(--cyan);font-size:13px;font-weight:700}
@@ -959,6 +964,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
     <canvas id="voxelStage"></canvas>
     <div id="surfaceLabel"></div>
     <div id="phaseBanner" hidden></div>
+    <div id="viewLabel" hidden></div>
     <div id="voxelNotice" hidden><span id="voxelNoticeText"></span><button id="voxelRetryBtn" type="button">Try the voxel view again</button></div>
     <div id="storyBar"><span class="sb-label" id="storyPhaseLabel">Story</span><span class="sb-btns"><button id="storyTreeBtn2" type="button">Progression</button><button id="storyExitBtn" type="button">Exit Story</button></span></div>
     <div id="storyCard"><div class="sc-title">STORY GOAL</div><div id="storyGoalText"></div></div>
@@ -2467,7 +2473,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "2.01.0-chattr1",
+    version: "2.02.0-view2",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -2487,6 +2493,6 @@ body.reduced-motion .chatter-dot.on{animation:none}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=2.01.0-chattr1"></script>
+<script src="game.js?v=2.02.0-view2"></script>
 </body>
 </html>
