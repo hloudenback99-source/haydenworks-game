@@ -25343,7 +25343,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.95.0-ava1",
+    version: "1.96.0-ava2",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -50939,7 +50939,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.95.0-ava1",
+    version: "1.96.0-ava2",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -81379,7 +81379,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   AVATAR MODE (v97, 1.95.0-ava1): the Foundation, wave A1
+   AVATAR MODE (v97, 1.96.0-ava2): the Foundation, wave A1
    of the Avatar epic (AVATAR-MODE-DESIGN.md).
 
    The third interface mode, beside Intelligent Creator and
@@ -82151,6 +82151,7 @@ function renderAvatarCard() {
   const hands = !avatarState.ou && !!(rec && rec.chosen);
   if (pick) pick.hidden = !hands;
   if (drop) drop.hidden = !hands;
+  renderAvatarPersonhood();
 }
 let avatarWired = false;
 function avatarWire() {
@@ -82160,6 +82161,15 @@ function avatarWire() {
   on("avatarExamineBtn", () => avatarExamine());
   on("avatarPickBtn", () => { const r = avatarPickUp(); if (!r.ok) showToast(r.reason); else showToast("Taken up: " + r.item.name + "."); });
   on("avatarDropBtn", () => { const r = avatarPutDown(); if (!r.ok) showToast(r.reason); else showToast("Set down: " + r.item.name + "."); });
+  on("avatarMarketBtn", () => { avatarBoard = avatarBoard === "market" ? null : "market"; avatarBoardSig = ""; renderAvatarCard(); });
+  on("avatarContractsBtn", () => { avatarBoard = avatarBoard === "contracts" ? null : "contracts"; avatarBoardSig = ""; renderAvatarCard(); });
+  on("avatarGatherBtn", () => { avatarBoard = avatarBoard === "gather" ? null : "gather"; avatarBoardSig = ""; renderAvatarCard(); });
+  on("avatarPetitionBtn", () => { avatarBoard = avatarBoard === "petition" ? null : "petition"; avatarBoardSig = ""; renderAvatarCard(); });
+  const cardEl = el("avatarCard");
+  if (cardEl && cardEl.addEventListener) cardEl.addEventListener("click", (e) => {
+    const t = e.target && e.target.closest ? e.target.closest("[data-av2]") : null;
+    if (t) avatarBoardAct(t.getAttribute("data-av2"), t);
+  });
   on("avatarReleaseBtn", () => avatarExit("release"));
   on("avatarExit", () => closeAvatarCreator());
   on("avatarSaveBtn", () => avatarCreatorSave());
@@ -82318,7 +82328,7 @@ function avatarCardHTML(civ) {
     h += " <button type='button' class='feat-btn' data-avatar-enter-civ='" + civ.id + "'>Step into " + escHTML(rec.name) + "</button>";
   else if (rec.alive && rec.released) h += " The Chosen's seat stands open again.";
   else h += " The Chosen's seat stands open.";
-  return h + "</div>";
+  return h + "</div>" + avatarPersonLineHTML(rec);
 }
 function avatarTechSetLine(civ) {
   const t = civ && civ.techSet;
@@ -82338,6 +82348,7 @@ function avatarOuCardLineHTML(civ) {
   else h += "<div class='ms'>Founder: none stands in this record: the founder is established when the people are, and this record predates the keeping.</div>";
   const tl = avatarTechSetLine(civ);
   if (tl) h += "<div class='ms'>" + escHTML(tl) + "</div>";
+  if (rec) h += avatarPersonLineHTML(rec);
   return h;
 }
 function avatarCreatureCardHTML(c, sentient) {
@@ -82353,6 +82364,1153 @@ function avatarCreatureCardHTML(c, sentient) {
     " <button type='button' class='feat-btn' data-avatar-designate='1'>Name as Chosen</button>" +
     " <button type='button' class='feat-btn' data-avatar-create-species='1'>Shape an individual of this kind</button></div>" +
     "<div class='card-sub'>Stepping in is the light tier: presence, and nothing kept. A Chosen keeps a record, and what their hands hold.</div>";
+}
+
+
+/* ================= AVATAR PERSONHOOD (v98, 1.96.0-ava2) =================
+   Wave A2: the person inside the Chosen. A1 built the mode,
+   the gate, and the record; A2 gives the record a life:
+   traits and skills inside the species envelope, a purse
+   that trades through the world's own markets and its
+   Trade Bank, standing earned by deeds and by nothing
+   else, rapport kept in two books (peoples, and the named
+   people who hold their offices), grants and stewardship
+   petitioned for and received through the world's own
+   doors, and gatherings and contracts as the deed engine
+   that feeds all of it at once.
+
+   The laws A1 set stand untouched: only a Chosen carries
+   any of this (a light wearing has no record, so there is
+   nothing for a purse or a name in the books to land on),
+   and nothing here opens a Creator tool or gives a colony
+   order from inside a body. The petitions are the person's
+   own acts, judged by their people's seat; the colony
+   itself is still run from Colony Management, exactly as
+   before, with the stewardship written on both records. */
+
+const AVATAR2_RULES = {
+  foundingPurse: 30,          // drawn once, from the home treasury, never minted
+  marginFloor: 0.78,          // the personal margin's bounds against the world's price
+  marginCeil: 1.28,
+  marginPerSkill: 0.02,       // per trade level, either way
+  rapportBendCap: 0.06,       // the most rapport alone bends a personal price
+  contractSpan: 3,            // settlements a taken contract stands before it lapses
+  serveBase: 0.5,             // the untrained chance a service act lands
+  servePerSkill: 0.07,
+  serveCap: 0.95
+};
+const AVATAR2_SKILLS = ["piloting", "crafting", "trade", "locks", "weapons"];
+const AVATAR2_SKILL_LABELS = { piloting: "Piloting", crafting: "Crafting", trade: "Trade", locks: "Locks and ways", weapons: "Weapons" };
+const AVATAR2_XP_LEVELS = [0, 2, 5, 9, 14, 20, 27, 35, 44, 54];
+const AVATAR2_STATUS_TIERS = [
+  { at: 0, name: "Unproven" }, { at: 10, name: "Known" }, { at: 25, name: "Trusted" },
+  { at: 50, name: "Honored" }, { at: 90, name: "Storied" }
+];
+const AVATAR2_GATES = {
+  property:    { at: 10, label: "the right to hold property of one's own", judge: "leader", rapport: 0 },
+  commission:  { at: 25, label: "the right to commission a ship of one's own", judge: "leader", rapport: 5 },
+  command:     { at: 50, label: "command of a fleet in the people's name", judge: "general", rapport: 10 },
+  stewardship: { at: 90, label: "stewardship of a colony", judge: "leader", rapport: 15 }
+};
+/* What a deed is worth, and how each temperament of reader
+   takes it. The multipliers are the Warband lesson in this
+   game's own terms: mercy in a rescue delights the
+   honorable and the devout and leaves the martial cold;
+   a bargain kept is the cunning reader's delight and
+   barely stirs the martial at all. Status is the deed's
+   weight at home; the notable's book moves by the base
+   read through their personality; the people's book moves
+   at half the base, whoever holds the office. */
+const AVATAR2_DEEDS = {
+  "contract:deliver": { base: 6, status: 6, mult: { honorable: 1.1, martial: 0.5, cunning: 1.2, devout: 1.2 } },
+  "contract:escort":  { base: 6, status: 6, mult: { honorable: 1.1, martial: 1.3, cunning: 0.8, devout: 0.7 } },
+  "contract:hunt":    { base: 7, status: 7, mult: { honorable: 0.7, martial: 1.5, cunning: 1.1, devout: 0.6 } },
+  "contract:scout":   { base: 5, status: 5, mult: { honorable: 0.8, martial: 1.0, cunning: 1.5, devout: 0.8 } },
+  "contract:rescue":  { base: 8, status: 8, mult: { honorable: 1.5, martial: 0.6, cunning: 0.6, devout: 1.2 } },
+  "tradeKept":        { base: 3, status: 2, mult: { honorable: 1.1, martial: 0.3, cunning: 1.5, devout: 0.8 } },
+  "gathering:council":     { base: 2, status: 1, mult: { honorable: 1.1, martial: 0.7, cunning: 1.3, devout: 0.9 } },
+  "gathering:celebration": { base: 2, status: 1, mult: { honorable: 1.1, martial: 1.1, cunning: 0.9, devout: 1.0 } },
+  "gathering:funeral":     { base: 3, status: 1, mult: { honorable: 1.2, martial: 0.8, cunning: 0.5, devout: 1.5 } }
+};
+const AVATAR2_CONTRACT_SKILL = { escort: "piloting", scout: "piloting", hunt: "weapons", rescue: "locks", deliver: "trade" };
+/* What the hands can work: a carried thing of these kinds
+   becomes a ware of the person's own making. The full
+   craft system is a later wave; this is the practice act
+   the Crafting skill is earned at, and it says so. */
+const AVATAR2_CRAFTABLE = {
+  wood:   { name: "Worked Timber", value: 0.06, depth: 4 },
+  ice:    { name: "Cut Ice", value: 0.04, depth: 3 },
+  sand:   { name: "Glass Sand", value: 0.05, depth: 3 },
+  rubber: { name: "Shaped Rubber", value: 0.05, depth: 3 },
+  seed:   { name: "Milled Seed Meal", value: 0.03, depth: 2 }
+};
+
+/* ---------- The personhood book ----------
+   One book per Chosen, kept on the record itself, so it
+   rides every road the record rides: the save, the civ
+   card, and the Open payload whole. It is opened lazily,
+   the way the spirit and the Trade Bank open theirs, and
+   opening it draws the founding purse ONCE, out of the
+   home treasury: a transfer, never a minting, so the
+   world's money is the same money before and after. A
+   Chosen of no banner starts with empty hands and earns
+   the way the contracts pay. */
+function avatarPersonhoodOf(rec) {
+  if (!rec || !rec.chosen) return null;
+  if (!rec.person || typeof rec.person !== "object") {
+    rec.person = { funds: 0, purseDrawn: false,
+      skills: { piloting: { xp: 0 }, crafting: { xp: 0 }, trade: { xp: 0 }, locks: { xp: 0 }, weapons: { xp: 0 } },
+      deeds: [], rapportCivs: {}, rapportNotables: {},
+      grants: [], stewardship: null, contracts: [], gatherings: {},
+      wares: [], wareSeq: 0, ledger: [] };
+    avatarPersistRecord(rec);
+  }
+  const P = rec.person;
+  if (!P.purseDrawn) {
+    /* The draw completes only when it lands: a people
+       founded broke (every Open banner starts at an empty
+       treasury) owes its founder the purse still, and it
+       is drawn at the first opening their treasury can
+       carry. Drawn once, whenever it lands, and never
+       minted: the treasury pays it, or it is not paid. */
+    const home = avatarHomeCivOf(rec);
+    if (home) {
+      const purse = Math.min(AVATAR2_RULES.foundingPurse, Math.max(0, Math.floor(home.treasury || 0)));
+      if (purse > 0) {
+        P.purseDrawn = true;
+        home.treasury = (home.treasury || 0) - purse;
+        P.funds += purse;
+        P.ledger.push({ delta: purse, with: home.id, why: "the founding purse, drawn from the treasury of " + home.name, at: avatarCivNow(home, rec.ou) });
+        avatarPersistRecord(rec);
+      }
+    }
+  }
+  return P;
+}
+/* The home banner of a record, in whichever world the
+   record lives: the single player peoples, or the Open
+   roster. A book Chosen has none, and the doors that need
+   a people say so rather than inventing one. */
+function avatarHomeCivOf(rec) {
+  if (!rec || !rec.civId) return null;
+  return avatarCivByIdAny(rec.civId);
+}
+function avatarCivByIdAny(id) {
+  if (!id) return null;
+  const sp = civs.find(c => c.id === id);
+  if (sp) return sp;
+  try { const S = ensureOpen(); return (S.civs || []).find(c => c.id === id) || null; } catch (e) { return null; }
+}
+/* The clock a record's world keeps: settlements at home,
+   seasons in the Open sky. Every dated entry in the book
+   reads this and no other clock. */
+function avatarCivNow(civ, ou) {
+  if (ou) { try { return ensureOpen().season || 0; } catch (e) { return 0; } }
+  return civ ? (civ.settleCount || 0) : 0;
+}
+function avatarNow(rec) {
+  return avatarCivNow(avatarHomeCivOf(rec), !!(rec && rec.ou));
+}
+/* Money moves between a person and a treasury, or it does
+   not move at all: neither side is ever carried below
+   zero, and every movement is written in the ledger.
+   delta > 0 pays the person out of the treasury;
+   delta < 0 pays the treasury out of the purse. */
+function avatarFundsMove(rec, delta, civ, why) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P || !civ || !delta) return { ok: false, reason: "No purse and no treasury stand behind that movement." };
+  if (delta > 0 && (civ.treasury || 0) < delta)
+    return { ok: false, reason: civ.name + "'s treasury cannot carry it: the movement is refused whole, and nothing moves." };
+  if (delta < 0 && P.funds < -delta)
+    return { ok: false, reason: rec.name + "'s purse cannot carry it: the movement is refused whole, and nothing moves." };
+  civ.treasury = (civ.treasury || 0) - delta;
+  P.funds += delta;
+  P.ledger.push({ delta, with: civ.id, why: why || "", at: avatarCivNow(civ, rec.ou) });
+  if (P.ledger.length > 40) P.ledger.splice(0, P.ledger.length - 40);
+  avatarPersistRecord(rec);
+  if (typeof persistCivs === "function") persistCivs();
+  return { ok: true, funds: P.funds };
+}
+
+/* ---------- Traits and skills: the person inside the kind ----------
+   The species decides the envelope; the person's life
+   decides where inside it they land. Aptitudes derive
+   from the species' own sheet, the same sheet A1 reads
+   the senses from. Practice raises experience without a
+   ceiling; the LEVEL a door can spend is the earned level
+   read against the envelope's cap, so no life, however
+   long, makes a person more than their kind can be. */
+function avatarAptitudesOf(rec) {
+  const flat = { piloting: 0.45, crafting: 0.45, trade: 0.45, locks: 0.45, weapons: 0.45 };
+  const gen = rec && rec.gen;
+  if (!gen) return flat;
+  try {
+    const sheet = sheetFromGen(gen, { sentient: true });
+    const s = sheet.senses || {};
+    const total = Math.max(1, (s.vision || 0) + (s.scent || 0) + (s.sound || 0) + (s.touch || 0) + (s.em || 0));
+    const share = k => Math.min(1, ((s[k] || 0) / total) * 2.5);
+    const manip = sheet.sentient && typeof sheet.sentient.manipulation === "number" ? sheet.sentient.manipulation : 0.3;
+    const coop = sheet.sentient && typeof sheet.sentient.cooperation === "number" ? sheet.sentient.cooperation : 0.5;
+    const dom = Math.max(sheet.domains.ground || 0, sheet.domains.aviation || 0, sheet.domains.aquatic || 0);
+    const clamp01 = v => Math.max(0, Math.min(1, v));
+    return {
+      piloting: clamp01(0.65 * dom + 0.35 * Math.min(1, (sheet.groundSpeed || 0) / 45)),
+      crafting: clamp01(0.7 * manip + 0.3 * share("touch")),
+      trade:    clamp01(0.6 * coop + 0.4 * share("sound")),
+      locks:    clamp01(0.55 * manip + 0.45 * share("touch")),
+      weapons:  clamp01(0.55 * Math.min(1, (sheet.strength || 0) / 40) +
+                        0.25 * ((sheet.seeking === "pursuit" || sheet.seeking === "ambush") ? 1 : 0.4) +
+                        0.2 * Math.min(1, (gen.claws || 0) / 3))
+    };
+  } catch (e) { return flat; }
+}
+function avatarSkillCap(rec, family) {
+  const apt = avatarAptitudesOf(rec)[family] || 0.45;
+  return 2 + Math.round(apt * 6);
+}
+function avatarEarnedLevel(xp) {
+  let lvl = 0;
+  for (let i = 0; i < AVATAR2_XP_LEVELS.length; i++) if ((xp || 0) >= AVATAR2_XP_LEVELS[i]) lvl = i;
+  return lvl;
+}
+/* The level a door may spend: earned, read against the
+   envelope. This is the only skill read in the build. */
+function avatarSkillLevel(rec, family) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return 0;
+  return Math.min(avatarEarnedLevel(P.skills[family] ? P.skills[family].xp : 0), avatarSkillCap(rec, family));
+}
+function avatarSkillEffect(rec, family) {
+  const P = avatarPersonhoodOf(rec);
+  const xp = P && P.skills[family] ? P.skills[family].xp : 0;
+  const level = P ? avatarSkillLevel(rec, family) : 0;
+  return { level, cap: avatarSkillCap(rec, family), xp,
+    serveChance: Math.min(AVATAR2_RULES.serveCap, AVATAR2_RULES.serveBase + AVATAR2_RULES.servePerSkill * level) };
+}
+/* The ONE door experience enters by: doing the thing.
+   Nothing else in the game calls it: not the tick, not
+   the settlement, not the passage of seasons. Time alone
+   teaches a person nothing here. */
+function avatarPractice(rec, family, xp, why) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P || !P.skills[family] || !(xp > 0)) return null;
+  P.skills[family].xp += xp;
+  avatarPersistRecord(rec);
+  return P.skills[family].xp;
+}
+
+/* ---------- Status: standing at home, from deeds only ----------
+   Standing is the sum of the deed book, derived on read:
+   there is no status field to drift, and no clock in the
+   game adds to it. A deed done for the home people counts
+   whole; a deed done abroad counts at half, because fame
+   travels home thinner than it is lived. */
+function avatarStatusOf(rec) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return 0;
+  return P.deeds.reduce((sum, d) => sum + (d.status || 0), 0);
+}
+function avatarStatusTierOf(rec) {
+  const st = avatarStatusOf(rec);
+  let tier = AVATAR2_STATUS_TIERS[0];
+  for (const t of AVATAR2_STATUS_TIERS) if (st >= t.at) tier = t;
+  return tier;
+}
+/* THE gate door. Every grant in this wave is judged here
+   first: the standing the door asks, the standing the
+   person holds, and the refusal in words when the two do
+   not meet. */
+function avatarStatusGate(rec, gateKind) {
+  const gate = AVATAR2_GATES[gateKind];
+  if (!gate) return { ok: false, reason: "No such door stands in the people's law." };
+  const standing = avatarStatusOf(rec);
+  const tier = avatarStatusTierOf(rec);
+  if (standing < gate.at)
+    return { ok: false, gate: gateKind, standing, tier, needed: gate.at,
+      reason: rec.name + " asks for " + gate.label + ", and the people do not grant it at standing " + standing +
+        " (" + tier.name + "): it is granted at " + gate.at + ". Deeds raise standing; waiting does not." };
+  return { ok: true, gate: gateKind, standing, tier, needed: gate.at };
+}
+
+/* ---------- Rapport: two books, read through personalities ----------
+   A person's name is kept in two books: how each people
+   holds them, and how each office-holder holds them. The
+   second book is the Warband heart of the wave: a notable
+   is a person, with a personality derived from their
+   people's temperament and faith and their office's own
+   traits, and the same deed lands differently on
+   different readers. Rapport is never set, only earned:
+   it moves when a deed is recorded, by the deed's table,
+   and by nothing else. */
+function avatarPersonalityOf(civ, traits) {
+  const score = { honorable: 0, martial: 0, cunning: 0, devout: 0 };
+  let temp = (civ && civ.temperament) || null;
+  if (!temp && civ && civ.genome) temp = civ.genome.temperament;
+  if (!temp && civ && typeof genomeForCivSpecies === "function") {
+    try { const g = genomeForCivSpecies(civ); if (g) temp = g.temperament; } catch (e) { /* the kind keeps its counsel */ }
+  }
+  temp = temp || "wary";
+  if (temp === "fierce") score.martial += 3;
+  else if (temp === "aggressive") { score.martial += 3; score.cunning += 1; }
+  else if (temp === "bold") { score.martial += 2; score.honorable += 1; }
+  else if (temp === "wary") { score.cunning += 2; score.honorable += 1; }
+  else if (temp === "skittish") score.cunning += 2;
+  else if (temp === "docile") { score.honorable += 2; score.devout += 1; }
+  let ratios = null;
+  if (civ) {
+    if (civ.spirit && civ.spirit.ratios) ratios = civ.spirit.ratios;
+    else if (typeof spiritOf === "function") { try { const sp = spiritOf(civ); if (sp && sp.ratios) ratios = sp.ratios; } catch (e) { /* no faith read */ } }
+  }
+  if (ratios) {
+    let top = null, topV = -Infinity;
+    for (const k of Object.keys(ratios)) if (typeof ratios[k] === "number" && ratios[k] > topV) { topV = ratios[k]; top = k; }
+    if (top === "belief") score.devout += 2;
+    else if (top === "ritual") score.devout += 2;
+    else if (top === "tradition") { score.honorable += 1; score.devout += 1; }
+    else if (top === "material") score.cunning += 2;
+    else if (top === "righteous") score.honorable += 2;
+    else if (top === "afterlife") score.devout += 1;
+    else if (top === "proselytism") { score.devout += 1; score.cunning += 1; }
+  }
+  for (const t of (traits || [])) {
+    if (t === "decadent" || t === "venal") score.cunning += 2;
+    else if (t === "cruel") score.martial += 2;
+    else if (t === "cowardly") score.cunning += 1;
+  }
+  let best = "honorable";
+  for (const k of ["honorable", "martial", "cunning", "devout"]) if (score[k] > score[best]) best = k;
+  return best;
+}
+/* The office-holders of a people, from the records the
+   game already keeps: in the single player world, the
+   diplomacy registry's raised people (the seat, its
+   second, and the general), and the keeper of the
+   station-keeping hull in the seniority book; in the
+   Open sky, the other founders themselves, and the
+   captain of the people's flagship. A holder who has
+   died holds no office and is not listed. */
+function avatarNotablesOf(civ) {
+  if (!civ) return [];
+  const out = [];
+  if (civ.ou || (typeof ensureOpen === "function" && (() => { try { return (ensureOpen().civs || []).some(c => c.id === civ.id); } catch (e) { return false; } })())) {
+    if (civ.avatar && civ.avatar.id) {
+      out.push({ key: civ.id + ":founder", civId: civ.id, name: civ.avatar.name, office: "founder",
+        officeLabel: "Founder of " + civ.name, personality: avatarPersonalityOf(civ, null), recordId: civ.avatar.id });
+    }
+    try {
+      const book = ouShipBook(civ);
+      const flag = book && book.vessels && book.vessels.flagship;
+      if (flag) out.push({ key: civ.id + ":captain", civId: civ.id, name: avatarNameFor("ou-captain:" + civ.id),
+        office: "captain", officeLabel: "Captain of the " + flag.name, personality: avatarPersonalityOf(civ, null), vesselId: "flagship" });
+    } catch (e) { /* no book, no captain */ }
+    return out;
+  }
+  let assets = [];
+  try { assets = ensureDiploAssets(civ) || []; } catch (e) { assets = []; }
+  const kinds = seatKindsFor(civ);
+  const officeOf = (kind) => kind === kinds[0] ? "leader" : kind === kinds[1] ? "cabinet" : kind === "general" ? "general" : kind;
+  const labelOf = (kind) => kind === kinds[0] ? (civ.order === "guide" ? "the Charter" : "the Leader")
+    : kind === kinds[1] ? (civ.order === "guide" ? "the Assembly" : "the Cabinet")
+    : kind === "general" ? "the General" : kind;
+  for (const a of assets) {
+    if (!a || a.dead) continue;
+    out.push({ key: civ.id + ":asset:" + a.id, civId: civ.id, name: a.name, office: officeOf(a.kind),
+      officeLabel: labelOf(a.kind) + " of " + civ.name, personality: avatarPersonalityOf(civ, a.traits), assetId: a.id });
+  }
+  try {
+    const book = seniorityBookFor(civ);
+    if (book) {
+      for (const id of Object.keys(book)) {
+        const v = book[id];
+        if (v && !v.closed && v.kind === "satellite") {
+          out.push({ key: civ.id + ":station:" + id, civId: civ.id, name: avatarNameFor("station:" + id),
+            office: "station", officeLabel: "Station Master of the " + v.name, personality: avatarPersonalityOf(civ, null), vesselId: id });
+          break;
+        }
+      }
+    }
+  } catch (e) { /* no book, no station */ }
+  return out;
+}
+function avatarNotableByKey(civId, key) {
+  const civ = avatarCivByIdAny(civId);
+  if (!civ) return null;
+  return avatarNotablesOf(civ).find(n => n.key === key) || null;
+}
+function avatarRapportWith(rec, civId) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return 0;
+  return P.rapportCivs[civId] || 0;
+}
+function avatarRapportWithNotable(rec, key) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return 0;
+  const e = P.rapportNotables[key];
+  return e ? e.score : 0;
+}
+/* A small direct movement of one notable's book, for the
+   world's own accidents (a service failed, a contract
+   lapsed): the deed table is for deeds; this is for the
+   rest, and it is the only other hand that touches the
+   book. */
+function avatarRapportMove(rec, notable, delta, why) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P || !notable || !delta) return 0;
+  const e = P.rapportNotables[notable.key] || (P.rapportNotables[notable.key] =
+    { score: 0, name: notable.name, office: notable.office, officeLabel: notable.officeLabel, civId: notable.civId, personality: notable.personality });
+  e.score += delta;
+  e.name = notable.name; e.personality = notable.personality;
+  avatarPersistRecord(rec);
+  return e.score;
+}
+/* THE deed door. Every witnessed act of a person's life
+   lands here once, and lands everywhere at once: the
+   deed book (and so the standing), the notable's book
+   read through their personality, and the people's book
+   at half weight. Skills are not deeds and funds are not
+   deeds; they move at their own doors, called beside
+   this one by the acts themselves. */
+function avatarRecordDeed(rec, kind, opts) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return null;
+  const table = AVATAR2_DEEDS[kind];
+  if (!table) return null;
+  opts = opts || {};
+  const home = !!opts.civId && !!rec.civId && opts.civId === rec.civId;
+  const statusGain = Math.round(table.status * (home || !rec.civId ? 1 : 0.5) * (opts.statusScale == null ? 1 : opts.statusScale));
+  P.deeds.push({ kind, label: opts.label || kind, civId: opts.civId || null,
+    notableKey: opts.notable ? opts.notable.key : null, status: statusGain, at: avatarNow(rec) });
+  if (P.deeds.length > 60) P.deeds.splice(0, P.deeds.length - 60);
+  let notableDelta = 0, civDelta = 0;
+  if (opts.notable) {
+    notableDelta = Math.round(table.base * (table.mult[opts.notable.personality] != null ? table.mult[opts.notable.personality] : 1));
+    const e = P.rapportNotables[opts.notable.key] || (P.rapportNotables[opts.notable.key] =
+      { score: 0, name: opts.notable.name, office: opts.notable.office, officeLabel: opts.notable.officeLabel,
+        civId: opts.notable.civId, personality: opts.notable.personality });
+    e.score += notableDelta;
+    e.name = opts.notable.name; e.personality = opts.notable.personality;
+  }
+  if (opts.civId) {
+    civDelta = Math.round(table.base * 0.5);
+    P.rapportCivs[opts.civId] = (P.rapportCivs[opts.civId] || 0) + civDelta;
+  }
+  avatarPersistRecord(rec);
+  return { statusGain, notableDelta, civDelta };
+}
+
+/* ---------- Presence ----------
+   The doors of personhood open where the person stands.
+   At home in the world, that is the body underfoot: worn,
+   on a world, in a mode where bodies walk. In the Open
+   sky the founder's presence is the record itself, as A1
+   ruled it: the founder's ground is staged work, and the
+   founder's book is kept whole in the meantime. */
+function avatarPresence(rec) {
+  if (!rec || !rec.chosen || !rec.alive || rec.released) return { ok: false, reason: "No living Chosen stands behind that door." };
+  if (rec.ou) return { ok: true, ou: true, civ: avatarHomeCivOf(rec) };
+  if (!avatarState || avatarState.ou || avatarState.recordId !== rec.id)
+    return { ok: false, reason: rec.name + " is not the body being worn. The doors of a person's life open where the person stands." };
+  return { ok: true, ou: false, planetId: currentMacroPlanetId, civ: civForPlanet(currentMacroPlanetId) };
+}
+/* The people whose market the person stands in. At home,
+   the people of the world underfoot; in the Open sky,
+   the founder's own people, whose Trade Bank is the
+   founder's door to the sky's trade. */
+function avatarMarketCiv(rec) {
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return { ok: false, reason: pres.reason };
+  if (pres.ou) {
+    if (!pres.civ) return { ok: false, reason: "The founder's people are not on the roster; there is no market to stand in." };
+    return { ok: true, civ: pres.civ };
+  }
+  if (!pres.civ) return { ok: false, reason: "No people's market stands on this world. A market is a people's door; stand on a world a people holds." };
+  return { ok: true, civ: pres.civ };
+}
+
+/* ---------- Economics: the purse in the world's markets ----------
+   No private currency and no second economy: the goods
+   are the Trade Bank's goods, the prices are the world's
+   own prices, and the money is the same stored energy the
+   treasuries hold. What the person brings is only the
+   personal margin: their trade craft and their name with
+   the market's people bend the price they personally
+   meet, inside fixed bounds, and the treasury on the
+   other side of the counter settles at that same price,
+   so nothing is minted and nothing vanishes. */
+function avatarMarginFactor(rec, marketCiv, selling) {
+  const lvl = avatarSkillLevel(rec, "trade");
+  const bend = Math.max(-AVATAR2_RULES.rapportBendCap, Math.min(AVATAR2_RULES.rapportBendCap,
+    avatarRapportWith(rec, marketCiv.id) / 200));
+  const raw = selling
+    ? 1 + AVATAR2_RULES.marginPerSkill * lvl + bend
+    : 1 - AVATAR2_RULES.marginPerSkill * lvl - bend;
+  return Math.max(AVATAR2_RULES.marginFloor, Math.min(AVATAR2_RULES.marginCeil, raw));
+}
+function avatarMarketPrice(rec, marketCiv, good, selling) {
+  const home = avatarHomeCivOf(rec);
+  const base = priceGood(null, selling ? marketCiv : (home || marketCiv), good);
+  const factor = avatarMarginFactor(rec, marketCiv, selling);
+  return { base, factor, price: Math.max(1, Math.round(base * factor)) };
+}
+function avatarBuyGood(rec, goodKey) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen keeps a purse." };
+  const mk = avatarMarketCiv(rec);
+  if (!mk.ok) return mk;
+  const good = tradeGoodsOf(mk.civ).find(g => g.key === goodKey);
+  if (!good) return { ok: false, reason: "That good is not on this market's shelves." };
+  if (P.wares.length >= avatarCapacity(rec))
+    return { ok: false, reason: rec.name + " can carry no more wares: the hands and the pack are full (" + avatarCapacity(rec) + ")." };
+  const quote = avatarMarketPrice(rec, mk.civ, good, false);
+  const paid = avatarFundsMove(rec, -quote.price, mk.civ, "bought " + good.name + " at the market of " + mk.civ.name);
+  if (!paid.ok) return { ok: false, reason: paid.reason };
+  P.wares.push({ uid: "w" + (++P.wareSeq), key: good.key, kind: good.kind, id: good.id, name: good.name,
+    cls: good.cls, depth: good.depth || 0, value: good.value || 0, complexity: good.complexity || 0, paid: quote.price });
+  avatarPractice(rec, "trade", 1, "a bargain struck");
+  avatarRecordDeed(rec, "tradeKept", { civId: mk.civ.id, label: "Bought " + good.name + " at the market of " + mk.civ.name });
+  avatarPersistRecord(rec);
+  return { ok: true, good, price: quote.price, line: "Bought " + good.name + " for " + quote.price + ". The bargain is written in the book." };
+}
+function avatarSellGood(rec, wareUid) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen keeps a purse." };
+  const mk = avatarMarketCiv(rec);
+  if (!mk.ok) return mk;
+  const ix = P.wares.findIndex(w => w.uid === wareUid);
+  if (ix < 0) return { ok: false, reason: "That ware is not in the pack." };
+  const ware = P.wares[ix];
+  const snap = { key: ware.key, kind: ware.kind, id: ware.id, name: ware.name, cls: ware.cls,
+    depth: ware.depth || 0, value: ware.value || 0, complexity: ware.complexity || 0 };
+  const quote = avatarMarketPrice(rec, mk.civ, snap, true);
+  const got = avatarFundsMove(rec, quote.price, mk.civ, "sold " + ware.name + " at the market of " + mk.civ.name);
+  if (!got.ok) return { ok: false, reason: got.reason };
+  P.wares.splice(ix, 1);
+  avatarPractice(rec, "trade", 1, "a bargain struck");
+  avatarRecordDeed(rec, "tradeKept", { civId: mk.civ.id, label: "Sold " + ware.name + " at the market of " + mk.civ.name });
+  avatarPersistRecord(rec);
+  /* A delivery contract whose good has just changed hands
+     at the issuer's own market is fulfilled by the sale
+     itself: the world asked for the good, and the good
+     arrived by the person's own road. */
+  let fulfilled = null;
+  for (const ct of P.contracts) {
+    if (ct.state === "accepted" && ct.kind === "deliver" && ct.issuerCivId === mk.civ.id && ct.goodKey === ware.key) {
+      fulfilled = avatarFulfillContract(rec, ct, "delivered");
+      break;
+    }
+  }
+  return { ok: true, ware, price: quote.price, fulfilled,
+    line: "Sold " + ware.name + " for " + quote.price + "." + (fulfilled && fulfilled.ok ? " The delivery stands fulfilled, and the reward is paid." : "") };
+}
+/* The craft practice act: a carried thing the hands can
+   work becomes a ware of the person's own. The worked
+   ware is priced by the Trade Bank's own worked goods,
+   so a made thing and a bought thing meet the same
+   market on the same terms. */
+function avatarCraftWare(rec) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen keeps a purse." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  const ix = (rec.carried || []).findIndex(it => it && AVATAR2_CRAFTABLE[it.mat]);
+  if (ix < 0) return { ok: false, reason: "Nothing in the hands can be worked yet: plain wood, ice, sand, rubber, or seed is what the hands know. The fuller craft is a later wave's work." };
+  if (P.wares.length >= avatarCapacity(rec))
+    return { ok: false, reason: rec.name + " can carry no more wares: the hands and the pack are full (" + avatarCapacity(rec) + ")." };
+  const item = rec.carried[ix];
+  const form = AVATAR2_CRAFTABLE[item.mat];
+  rec.carried.splice(ix, 1);
+  P.wares.push({ uid: "w" + (++P.wareSeq), key: "product:worked-goods", kind: "product", id: "worked-goods",
+    name: form.name, cls: "material", depth: form.depth, value: form.value, complexity: 3, paid: 0, made: true });
+  avatarPractice(rec, "crafting", 2, "worked " + item.mat + " into " + form.name);
+  avatarPersistRecord(rec);
+  return { ok: true, line: "Worked the " + item.mat + " into " + form.name + ". The making is written in the book." };
+}
+
+/* ---------- Grants and stewardship ----------
+   The Avatar-to-Colony-Management bridge, and it is a
+   grant inside the world, never a mode door: the person
+   petitions, the people's seat judges by the standing
+   door and by the judge's own regard, and the grant is
+   written on the person's record (and, for stewardship,
+   on the colony's own record too). The civ can take it
+   back: the revocation door below is the politics of it,
+   and a grant also lapses when its ground goes (the
+   colony lost, or the granting seat fallen). */
+function avatarGrantOf(rec, kind) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return null;
+  return P.grants.find(g => g.kind === kind && !g.revoked) || null;
+}
+function avatarPetitionGrant(rec, kind, opts) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen can petition a people." };
+  opts = opts || {};
+  const gate = AVATAR2_GATES[kind];
+  if (!gate) return { ok: false, reason: "No such grant stands in the people's law." };
+  const home = avatarHomeCivOf(rec);
+  if (!home) return { ok: false, reason: rec.name + " keeps no banner: a grant is a people's to give, and no people holds this name." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  if (kind === "stewardship") avatarReviewStewardship(rec);
+  const judged = avatarStatusGate(rec, kind);
+  if (!judged.ok) return judged;
+  const notables = avatarNotablesOf(home);
+  const judge = notables.find(n => n.office === gate.judge) || notables[0] || null;
+  if (!judge) return { ok: false, reason: home.name + " keeps no office that could judge the petition. The seat must stand before it can grant." };
+  const regard = avatarRapportWithNotable(rec, judge.key);
+  if (regard < gate.rapport)
+    return { ok: false, reason: judge.name + ", " + judge.officeLabel + ", does not hold " + rec.name + " warmly enough to grant " +
+      gate.label + ": their regard stands at " + regard + " and the grant asks " + gate.rapport + ". Deeds in their sight raise it." };
+  if (kind === "stewardship") {
+    if (P.stewardship && !P.stewardship.revoked)
+      return { ok: false, reason: rec.name + " already holds a stewardship. One colony, one steward: the law keeps it so." };
+    const target = avatarStewardshipTarget(home, opts.planetId, rec);
+    if (!target.ok) return target;
+    P.stewardship = { civId: home.id, planetId: target.planetId, byAssetId: judge.assetId || null,
+      byKey: judge.key, byName: judge.name, at: avatarNow(rec), revoked: null };
+    if (target.mark) target.mark();
+    try { chronicleAdd(home.id, "avatar", rec.name + " is named steward of " + target.planetName + " by " + judge.name + ".", currentRev(target.planetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+    avatarPersistRecord(rec);
+    return { ok: true, line: judge.name + " names " + rec.name + " steward of " + target.planetName + ". It is written on both records, and the colony is still run from Colony Management, as before." };
+  }
+  if (avatarGrantOf(rec, kind))
+    return { ok: false, reason: rec.name + " already holds that grant. A right held is not granted twice." };
+  P.grants.push({ kind, civId: home.id, byKey: judge.key, byName: judge.name, at: avatarNow(rec), revoked: null });
+  try { chronicleAdd(home.id, "avatar", judge.name + " grants " + rec.name + " " + gate.label + ".", currentRev(home.homePlanetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+  avatarPersistRecord(rec);
+  return { ok: true, line: judge.name + " grants the petition: " + gate.label + ", written in the book." };
+}
+/* The stewardship ground: a real colony of the home
+   people, never the home world itself (the seat's own
+   ground is not stewarded), and the colony's own record
+   is where the second half of the grant is written. In
+   the Open sky the occupancy book is the colony record,
+   and the stewardship lives whole on the person's book. */
+function avatarStewardshipTarget(civ, planetId, rec) {
+  if (!planetId) return { ok: false, reason: "Name the colony. A stewardship is of a place, and the place must be named." };
+  if (planetId === civ.homePlanetId) return { ok: false, reason: "The home world is the seat's own ground; it is not given in stewardship." };
+  if (rec && rec.ou) {
+    let occ = null;
+    try { occ = ensureOpen().occupancy[planetId] || null; } catch (e) { occ = null; }
+    if (occ !== civ.id) return { ok: false, reason: "That world is not held by " + civ.name + "; a stewardship can only be granted over the people's own ground." };
+    let name = planetId;
+    try { const hit = openPlanetById(planetId); if (hit && hit.planet) name = hit.planet.name || planetId; } catch (e) { /* the id stands */ }
+    return { ok: true, planetId, planetName: name, mark: null };
+  }
+  const col = (civ.colonies || []).find(c => c.planetId === planetId);
+  if (!col) return { ok: false, reason: "That world is not a colony of " + civ.name + "; a stewardship can only be granted over the people's own ground." };
+  const w = findWorld(planetId);
+  return { ok: true, planetId, planetName: (w && w.name) || planetId,
+    mark: () => { col.stewardAvatarId = rec.id; if (typeof persistCivs === "function") persistCivs(); } };
+}
+/* Revocation: the civ takes a stewardship back, through
+   this door, and the taking is written on both records.
+   It is called by the world's politics (and by the suite
+   that audits it); the lapse review below calls it too,
+   when the ground the grant stood on is gone. */
+function avatarRevokeStewardship(rec, why) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P || !P.stewardship || P.stewardship.revoked) return { ok: false, reason: "No standing stewardship to revoke." };
+  const st = P.stewardship;
+  st.revoked = { why: why || "the seat's will", at: avatarNow(rec) };
+  const civ = avatarCivByIdAny(st.civId);
+  if (civ && !rec.ou) {
+    const col = (civ.colonies || []).find(c => c.planetId === st.planetId);
+    if (col && col.stewardAvatarId === rec.id) { delete col.stewardAvatarId; if (typeof persistCivs === "function") persistCivs(); }
+  }
+  try { if (civ) chronicleAdd(civ.id, "avatar", "The stewardship of " + rec.name + " is taken back: " + st.revoked.why + ".", currentRev(st.planetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+  avatarPersistRecord(rec);
+  return { ok: true, line: "The stewardship is taken back: " + st.revoked.why + "." };
+}
+/* A grant stands on ground, and ground moves: the colony
+   taken or fallen, the granting seat's holder dead. This
+   review is the lapse door, read at the petition door and
+   at the person's own card; it never invents a fall, it
+   only reads the records the world already keeps. */
+function avatarReviewStewardship(rec) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P || !P.stewardship || P.stewardship.revoked) return null;
+  const st = P.stewardship;
+  const civ = avatarCivByIdAny(st.civId);
+  if (!civ) return avatarRevokeStewardship(rec, "the people who granted it are gone from the world");
+  const held = rec.ou
+    ? (() => { try { return ensureOpen().occupancy[st.planetId] === civ.id; } catch (e) { return false; } })()
+    : (civ.colonies || []).some(c => c.planetId === st.planetId);
+  if (!held) return avatarRevokeStewardship(rec, "the colony it named is no longer the people's to give");
+  if (st.byKey) {
+    const judge = avatarNotableByKey(st.civId, st.byKey);
+    if (!judge) return avatarRevokeStewardship(rec, "the seat that granted it stands empty");
+  }
+  return null;
+}
+
+/* ---------- Gatherings: the social scenes ----------
+   Councils, celebrations, and funerals for the storied
+   are not decorations: they are where a face becomes a
+   name. Presence is the price (the person must stand on
+   the people's own ground), the room is the people's
+   office-holders, and what moves there moves through the
+   deed door like everything else. A gathering of a kind
+   can be kept once per settlement of the people's own
+   clock; a people with nothing to celebrate and no dead
+   to bury holds neither, and the door says so. */
+const AVATAR2_GATHERING_LABELS = { council: "a council of the people", celebration: "a celebration of the people", funeral: "a funeral for the storied" };
+function avatarGatheringsFor(rec, civ) {
+  if (!civ) return [];
+  const out = [];
+  const add = (kind, ok, why) => out.push({ kind, label: AVATAR2_GATHERING_LABELS[kind], ok, why: ok ? "" : (why || "") });
+  if (rec && rec.ou) {
+    add("council", true, "");
+    let held = 1;
+    try { const S = ensureOpen(); held += Object.keys(S.occupancy).filter(k => S.occupancy[k] === civ.id && k !== civ.homePlanetId).length; } catch (e) { /* the home world alone */ }
+    let flagTier = null;
+    try { const b = ouShipBook(civ); const f = b && b.vessels && b.vessels.flagship; if (f) flagTier = seniorityTierOf(f, civ); } catch (e) { /* no flagship read */ }
+    add("celebration", held > 1 || (flagTier && flagTier !== "Green"),
+      "Nothing yet stands to celebrate: no second world held, and the flagship still green.");
+    let storied = false;
+    try { const b = ouShipBook(civ); for (const id of Object.keys(b.vessels || {})) { const v = b.vessels[id]; if (v && v.closed && seniorityTierOf(v, civ) === "Storied") storied = true; } } catch (e) { /* no book read */ }
+    add("funeral", storied, "No storied dead of this people wait for rites.");
+    return out;
+  }
+  let seat = null;
+  try { seat = seatStanding(civ); } catch (e) { seat = null; }
+  add("council", !!seat, "The seat does not stand at the capital; no council sits to attend.");
+  const badgeCount = civ.badges ? (Array.isArray(civ.badges) ? civ.badges.length : Object.keys(civ.badges).length) : 0;
+  add("celebration", (civ.colonies || []).length > 0 || badgeCount > 0,
+    "Nothing yet stands to celebrate: no colony raised and no badge earned.");
+  let dead = false, storiedShip = false;
+  try { dead = (ensureDiploAssets(civ) || []).some(a => a && a.dead); } catch (e) { /* no registry read */ }
+  try { const book = seniorityBookFor(civ); if (book) for (const id of Object.keys(book)) { const v = book[id]; if (v && v.closed && seniorityTierOf(v, civ) === "Storied") storiedShip = true; } } catch (e) { /* no book read */ }
+  add("funeral", dead || storiedShip, "No storied dead of this people wait for rites.");
+  return out;
+}
+function avatarAttendGathering(rec, civId, kind) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen keeps a name in the books." };
+  const civ = avatarCivByIdAny(civId);
+  if (!civ) return { ok: false, reason: "No such people stand in the world." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  if (!pres.ou) {
+    const holder = civForPlanet(currentMacroPlanetId);
+    if (!holder || holder.id !== civ.id)
+      return { ok: false, reason: "A gathering is kept standing on the people's own ground. " + rec.name + " does not stand on a world of " + civ.name + "." };
+  }
+  const g = avatarGatheringsFor(rec, civ).find(x => x.kind === kind);
+  if (!g) return { ok: false, reason: "No such gathering is kept." };
+  if (!g.ok) return { ok: false, reason: g.why };
+  const mark = avatarCivNow(civ, rec.ou);
+  const key = civ.id + ":" + kind;
+  if (P.gatherings[key] === mark)
+    return { ok: false, reason: rec.name + " has already kept " + g.label + " this turn of " + civ.name + "'s clock. A face is remembered; it is not worn out." };
+  P.gatherings[key] = mark;
+  const notables = avatarNotablesOf(civ);
+  let first = true;
+  for (const nb of notables) {
+    avatarRecordDeed(rec, "gathering:" + kind, { civId: civ.id, notable: nb, label: g.label + " of " + civ.name, statusScale: first ? 1 : 0 });
+    first = false;
+  }
+  if (!notables.length) avatarRecordDeed(rec, "gathering:" + kind, { civId: civ.id, label: g.label + " of " + civ.name });
+  avatarPersistRecord(rec);
+  return { ok: true, line: "Kept " + g.label + " of " + civ.name + ". The names in the room will remember the face." };
+}
+
+/* ---------- Contracts: the deed engine ----------
+   Notables issue work the world itself asks for: a
+   shortage where a people lacks what another holds, a
+   road that wants an escort, a sickness walking a held
+   world, a seat traveling with its guard failed, an
+   uncharted world the charts want eyes on. No trigger in
+   the world, no contract: the offers are derived from
+   the live records each time they are read, never
+   stockpiled. A contract taken stands for three turns of
+   the issuer's clock; fulfilled, it writes funds,
+   standing, and rapport in the one act, through the one
+   fulfillment door below. */
+function avatarReviewContracts(rec) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return 0;
+  let n = 0;
+  for (const ct of P.contracts) {
+    if (ct.state !== "accepted") continue;
+    const issuer = avatarCivByIdAny(ct.issuerCivId);
+    if (avatarCivNow(issuer, rec.ou) > ct.dueMark) {
+      ct.state = "lapsed"; n++;
+      const nb = avatarNotableByKey(ct.issuerCivId, ct.notableKey);
+      if (nb) avatarRapportMove(rec, nb, -3, "a contract left standing past its term");
+    }
+  }
+  if (n) avatarPersistRecord(rec);
+  return n;
+}
+function avatarContractOffers(rec) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return [];
+  avatarReviewContracts(rec);
+  const offers = [];
+  const taken = new Set(P.contracts.filter(c => c.state === "accepted" || c.state === "done").map(c => c.id));
+  const push = (o) => { if (offers.length < 10 && !taken.has(o.id)) offers.push(o); };
+  const home = avatarHomeCivOf(rec);
+  if (rec.ou) {
+    if (!home) return offers;
+    const cap = avatarNotablesOf(home).find(n => n.office === "captain") || avatarNotablesOf(home)[0] || null;
+    if (cap) {
+      try {
+        const S = ensureOpen();
+        const geo = openUniverse();
+        const sys = (geo.systems || []).find(s => s.id === home.systemId);
+        if (sys) {
+          const target = (sys.planets || []).find(p => !S.occupancy[p.id] && p.id !== home.homePlanetId);
+          if (target) push({ id: "ct2:scout:" + home.id + ":" + target.id, kind: "scout", issuerCivId: home.id,
+            notableKey: cap.key, notableName: cap.name, targetPlanetId: target.id,
+            label: "Scout " + (target.name || target.id) + " for " + home.name,
+            detail: "The sky around home holds worlds no banner claims. The flagship's captain wants a scout's report on " + (target.name || target.id) + ".",
+            reward: 10 });
+        }
+        const link = S.links && S.links[home.id];
+        if (link) push({ id: "ct2:escort:" + home.id + ":link", kind: "escort", issuerCivId: home.id,
+          notableKey: cap.key, notableName: cap.name,
+          label: "Escort the linked road of " + home.name,
+          detail: "The people's link in the sky carries their name outward, and its road wants a sworn escort.",
+          reward: 12 });
+      } catch (e) { /* the sky keeps its own counsel */ }
+    }
+    return offers;
+  }
+  const all = civs.filter(c => !c.extinct);
+  for (const A of all) {
+    const goodsA = tradeGoodsOf(A);
+    if (!goodsA.length) continue;
+    const genA = avatarNotablesOf(A).find(n => n.office === "general");
+    for (const B of all) {
+      if (B === A) continue;
+      const heldByB = new Set(goodHolders ? civGoodsHeldBy(B) : []);
+      for (const g of goodsA) {
+        if (heldByB.has(g.key)) continue;
+        const dem = goodDemand(B, g);
+        const leaderB = avatarNotablesOf(B).find(n => n.office === "leader");
+        if (dem >= 1.4 && leaderB) push({ id: "ct2:deliver:" + B.id + ":" + g.key, kind: "deliver", issuerCivId: B.id,
+          notableKey: leaderB.key, notableName: leaderB.name, goodKey: g.key, fromCivId: A.id,
+          label: "Deliver " + g.name + " to " + B.name,
+          detail: B.name + " lacks " + g.name + ", and " + A.name + " holds it. Buy it at " + A.name + "'s market, carry it, and sell it at " + B.name + "'s.",
+          reward: Math.round(priceGood(A, B, g) * 1.5) + 10 });
+        if (genA) push({ id: "ct2:escort:" + A.id + ":" + g.key + ":" + B.id, kind: "escort", issuerCivId: A.id,
+          notableKey: genA.key, notableName: genA.name, goodKey: g.key, toCivId: B.id,
+          label: "Escort the " + g.name + " road toward " + B.name,
+          detail: "The road that carries " + g.name + " out of " + A.name + " toward " + B.name + " wants a sworn escort. Answer standing on a world of " + A.name + ".",
+          reward: 12 + Math.round(priceGood(A, B, g) / 2) });
+      }
+    }
+  }
+  for (const C of all) {
+    const notC = avatarNotablesOf(C);
+    const worlds = [{ planetId: C.homePlanetId }].concat(C.colonies || []);
+    for (const col of worlds) {
+      let pan = null;
+      try { pan = pandemicTermsFor(C, col.planetId); } catch (e) { pan = null; }
+      if (pan) {
+        const gen = notC.find(n => n.office === "general");
+        const w = findWorld(col.planetId);
+        if (gen) push({ id: "ct2:hunt:" + C.id + ":" + col.planetId, kind: "hunt", issuerCivId: C.id,
+          notableKey: gen.key, notableName: gen.name, targetPlanetId: col.planetId,
+          label: "Hunt the plague carriers of " + ((w && w.name) || col.planetId),
+          detail: "Sickness walks the ground of " + C.name + ", and the General wants the carriers hunted. Answer standing on a world of " + C.name + ".",
+          reward: 18 });
+      }
+    }
+    let convoy = null;
+    try { convoy = seatInTransit(C); } catch (e) { convoy = null; }
+    if (convoy) {
+      const cab = notC.find(n => n.office === "cabinet");
+      if (cab) push({ id: "ct2:rescue:" + C.id + ":" + convoy.id, kind: "rescue", issuerCivId: C.id,
+        notableKey: cab.key, notableName: cab.name, targetPlanetId: convoy.destId || null,
+        label: "Rescue the seat's convoy of " + C.name,
+        detail: "The seat of " + C.name + " travels, and its guard has failed it. Answer standing on a world of " + C.name + ", and quickly.",
+        reward: 20 });
+    }
+  }
+  if (home) {
+    const cab = avatarNotablesOf(home).find(n => n.office === "cabinet");
+    if (cab) {
+      const target = planets.find(p => p && !civForPlanet(p.id));
+      if (target) push({ id: "ct2:scout:" + home.id + ":" + target.id, kind: "scout", issuerCivId: home.id,
+        notableKey: cab.key, notableName: cab.name, targetPlanetId: target.id,
+        label: "Scout " + (target.name || target.id) + " for " + home.name,
+        detail: "The people's charts want eyes on " + (target.name || target.id) + ", which no banner holds. Answer from home ground: the report is the service.",
+        reward: 10 });
+    }
+  }
+  return offers;
+}
+/* The goods a people itself holds, for the shortage read:
+   the holders list is the world's; this is its mirror. */
+function civGoodsHeldBy(civ) {
+  const out = [];
+  for (const g of tradeGoodsOf(civ)) out.push(g.key);
+  return out;
+}
+function avatarAcceptContract(rec, offerId) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen takes contracts." };
+  const offer = avatarContractOffers(rec).find(o => o.id === offerId);
+  if (!offer) return { ok: false, reason: "That contract is no longer offered. The world's needs move; read the board again." };
+  const issuer = avatarCivByIdAny(offer.issuerCivId);
+  const now = avatarCivNow(issuer, rec.ou);
+  P.contracts.push(Object.assign({}, offer, { state: "accepted", attempts: 0, bornMark: now, dueMark: now + AVATAR2_RULES.contractSpan }));
+  avatarPersistRecord(rec);
+  return { ok: true, line: "Taken: " + offer.label + ". It stands for " + AVATAR2_RULES.contractSpan + " turns of " + (issuer ? issuer.name : "the issuer") + "'s clock." };
+}
+/* THE fulfillment door: reward, practice, deed, and
+   chronicle in one act, so no contract can ever pay one
+   book and forget the others. */
+function avatarFulfillContract(rec, ct, via) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen fulfills contracts." };
+  const issuer = avatarCivByIdAny(ct.issuerCivId);
+  let paid = 0;
+  if (issuer && ct.reward > 0) {
+    paid = Math.min(ct.reward, Math.max(0, Math.floor(issuer.treasury || 0)));
+    if (paid > 0) avatarFundsMove(rec, paid, issuer, "the reward of the contract: " + ct.label);
+  }
+  ct.state = "done"; ct.doneVia = via || "served"; ct.paid = paid;
+  const fam = AVATAR2_CONTRACT_SKILL[ct.kind];
+  if (fam) avatarPractice(rec, fam, 2, "the contract fulfilled: " + ct.kind);
+  const nb = avatarNotableByKey(ct.issuerCivId, ct.notableKey);
+  avatarRecordDeed(rec, "contract:" + ct.kind, { civId: ct.issuerCivId, notable: nb, label: ct.label });
+  try { if (issuer) chronicleAdd(issuer.id, "avatar", rec.name + " fulfills the contract: " + ct.label + ".", currentRev(issuer.homePlanetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+  avatarPersistRecord(rec);
+  return { ok: true, paid, line: "Fulfilled: " + ct.label + ". The reward, the standing, and the name all move at once." };
+}
+/* Service contracts are answered where the issuer's
+   people hold ground, with the person's own craft as the
+   edge: the roll is seeded by the attempt, so the same
+   attempt always reads the same way, and a failure costs
+   a little of the issuer's regard and nothing else. */
+function avatarServeContract(rec, contractId) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen serves contracts." };
+  avatarReviewContracts(rec);
+  const ct = P.contracts.find(c => c.id === contractId);
+  if (!ct) return { ok: false, reason: "No such contract stands in the book." };
+  if (ct.state === "done") return { ok: false, reason: "That contract already stands fulfilled." };
+  if (ct.state !== "accepted") return { ok: false, reason: "That contract has lapsed. The board holds new work." };
+  if (ct.kind === "deliver")
+    return { ok: false, reason: "A delivery is fulfilled at the issuer's market counter, not by service: sell the good at their market, and the contract closes itself." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  const issuer = avatarCivByIdAny(ct.issuerCivId);
+  if (!pres.ou) {
+    const holder = civForPlanet(currentMacroPlanetId);
+    if (!holder || holder.id !== ct.issuerCivId)
+      return { ok: false, reason: "The service must be answered standing on a world of " + (issuer ? issuer.name : "the issuer") + "." };
+  }
+  const family = AVATAR2_CONTRACT_SKILL[ct.kind];
+  const chance = avatarSkillEffect(rec, family).serveChance;
+  const roll = genAlea("avatar2-serve:" + rec.id + ":" + ct.id + ":" + ct.attempts)();
+  ct.attempts = (ct.attempts || 0) + 1;
+  if (roll <= chance) return avatarFulfillContract(rec, ct, "served");
+  const nb = avatarNotableByKey(ct.issuerCivId, ct.notableKey);
+  if (nb) avatarRapportMove(rec, nb, -1, "a service attempted and failed");
+  avatarPersistRecord(rec);
+  return { ok: false, failed: true, reason: "The service fails this time, and " + (nb ? nb.name : "the issuer") +
+    " notes the failure. The attempt is written in the book; standing does not move for a failure, and the contract still stands." };
+}
+
+/* ---------- The person's face on the chip ----------
+   The worn body's card grows a second life: the purse,
+   the standing, the practiced crafts, and four boards
+   (market, contracts, gatherings, petitions) that open
+   under the card. The boards are the world's own doors
+   brought to where the person stands; every act on them
+   is a call into the doors above, and every refusal comes
+   back in the doors' own words. A light wearing shows the
+   law instead: no purse, no standing, no book. */
+let avatarBoard = null;      // null | "market" | "contracts" | "gather" | "petition"
+let avatarBoardSig = "";
+function avatarSkillsLine(rec) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return "";
+  const parts = [];
+  for (const f of AVATAR2_SKILLS) {
+    const lvl = avatarSkillLevel(rec, f);
+    if (lvl > 0 || (P.skills[f] && P.skills[f].xp > 0)) parts.push(AVATAR2_SKILL_LABELS[f] + " " + lvl);
+  }
+  return parts.length ? parts.join(", ") : "no practiced craft yet";
+}
+function avatarPersonLineHTML(rec) {
+  if (!rec || !rec.chosen || !rec.alive || rec.released) return "";
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return "";
+  const st = avatarStatusTierOf(rec);
+  const bits = ["purse " + P.funds, "standing " + avatarStatusOf(rec) + " (" + st.name + ")", avatarSkillsLine(rec)];
+  const grants = P.grants.filter(g => !g.revoked).map(g => g.kind);
+  if (P.stewardship && !P.stewardship.revoked) grants.push("stewardship");
+  if (grants.length) bits.push("grants: " + grants.join(", "));
+  return "<div class='ms'>The person: " + escHTML(bits.join(" · ")) + ".</div>";
+}
+function avatarBoardMarketHTML(rec) {
+  const mk = avatarMarketCiv(rec);
+  const P = avatarPersonhoodOf(rec);
+  if (!mk.ok) return { sig: "mk:none", html: "<div class='ms'>" + escHTML(mk.reason) + "</div>" };
+  const goods = tradeGoodsOf(mk.civ);
+  let h = "<div class='ms'><b>The market of " + escHTML(mk.civ.name) + "</b> · purse " + P.funds + " · pack " + P.wares.length + "/" + avatarCapacity(rec) + "</div>";
+  if (!goods.length) h += "<div class='ms'>The shelves stand empty: this people holds no tradable goods.</div>";
+  for (const g of goods) {
+    const q = avatarMarketPrice(rec, mk.civ, g, false);
+    h += "<div class='ms'>" + escHTML(g.name) + " (" + escHTML(g.cls) + ") · " + q.price +
+      " <button class='mini' data-av2='buy' data-key='" + escHTML(g.key) + "'>Buy</button></div>";
+  }
+  for (const w of P.wares) {
+    const q = avatarMarketPrice(rec, mk.civ, w, true);
+    h += "<div class='ms'>In the pack: " + escHTML(w.name) + " · sells here at " + q.price +
+      " <button class='mini' data-av2='sell' data-uid='" + escHTML(w.uid) + "'>Sell</button></div>";
+  }
+  if ((rec.carried || []).some(it => it && AVATAR2_CRAFTABLE[it.mat]))
+    h += "<div class='ms'><button class='mini' data-av2='craft'>Work what the hands hold</button></div>";
+  return { sig: "mk:" + mk.civ.id + ":" + P.funds + ":" + P.wares.map(w => w.uid).join(",") + ":" + goods.map(g => g.key).join(","),
+    html: h };
+}
+function avatarBoardContractsHTML(rec) {
+  const P = avatarPersonhoodOf(rec);
+  avatarReviewContracts(rec);
+  const offers = avatarContractOffers(rec);
+  let h = "<div class='ms'><b>Work the world asks for</b></div>";
+  if (!offers.length && !P.contracts.some(c => c.state === "accepted"))
+    h += "<div class='ms'>No contract stands open. Contracts rise from the world's own state: a shortage, a road, a sickness, a seat in danger.</div>";
+  for (const o of offers)
+    h += "<div class='ms'>" + escHTML(o.label) + " · reward " + o.reward + " · from " + escHTML(o.notableName) +
+      "<br><span class='dim'>" + escHTML(o.detail) + "</span> <button class='mini' data-av2='accept' data-id='" + escHTML(o.id) + "'>Take it</button></div>";
+  for (const ct of P.contracts) {
+    if (ct.state === "accepted") {
+      h += "<div class='ms'>Taken: " + escHTML(ct.label) + " · reward " + ct.reward +
+        (ct.kind === "deliver" ? " · sell the good at the issuer's market to fulfill"
+          : " <button class='mini' data-av2='serve' data-id='" + escHTML(ct.id) + "'>Answer it</button>") + "</div>";
+    } else if (ct.state === "done") {
+      h += "<div class='ms dim'>Fulfilled: " + escHTML(ct.label) + " (paid " + (ct.paid || 0) + ").</div>";
+    } else if (ct.state === "lapsed") {
+      h += "<div class='ms dim'>Lapsed: " + escHTML(ct.label) + ".</div>";
+    }
+  }
+  return { sig: "ct:" + offers.map(o => o.id).join(",") + "|" + P.contracts.map(c => c.id + c.state + (c.attempts || 0)).join(",") + "|" + P.funds, html: h };
+}
+function avatarBoardGatherHTML(rec) {
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return { sig: "g:none", html: "<div class='ms'>" + escHTML(pres.reason) + "</div>" };
+  const civ = pres.ou ? avatarHomeCivOf(rec) : pres.civ;
+  if (!civ) return { sig: "g:none2", html: "<div class='ms'>No people's ground underfoot; gatherings are kept on a people's own ground.</div>" };
+  const P = avatarPersonhoodOf(rec);
+  let h = "<div class='ms'><b>Gatherings of " + escHTML(civ.name) + "</b></div>";
+  for (const g of avatarGatheringsFor(rec, civ)) {
+    h += "<div class='ms'>" + escHTML(g.label.charAt(0).toUpperCase() + g.label.slice(1)) +
+      (g.ok ? " <button class='mini' data-av2='attend' data-civ='" + escHTML(civ.id) + "' data-kind='" + g.kind + "'>Attend</button>"
+            : " · <span class='dim'>" + escHTML(g.why) + "</span>") + "</div>";
+  }
+  const notables = avatarNotablesOf(civ);
+  if (notables.length) {
+    h += "<div class='ms'><b>The names in the room</b></div>";
+    for (const n of notables) {
+      const e = P.rapportNotables[n.key];
+      h += "<div class='ms'>" + escHTML(n.name) + ", " + escHTML(n.officeLabel) + " · " + escHTML(n.personality) +
+        " · regard " + (e ? e.score : 0) + "</div>";
+    }
+  }
+  return { sig: "g:" + civ.id + ":" + avatarCivNow(civ, rec.ou) + ":" + notables.map(n => n.key + (P.rapportNotables[n.key] ? P.rapportNotables[n.key].score : 0)).join(","), html: h };
+}
+function avatarBoardPetitionHTML(rec) {
+  const home = avatarHomeCivOf(rec);
+  const P = avatarPersonhoodOf(rec);
+  if (!home) return { sig: "p:none", html: "<div class='ms'>" + escHTML(rec.name + " keeps no banner: a grant is a people's to give, and no people holds this name.") + "</div>" };
+  avatarReviewStewardship(rec);
+  let h = "<div class='ms'><b>Petitions to " + escHTML(home.name) + "</b> · standing " + avatarStatusOf(rec) + " (" + avatarStatusTierOf(rec).name + ")</div>";
+  for (const kind of ["property", "commission", "command"]) {
+    const gate = AVATAR2_GATES[kind];
+    const held = avatarGrantOf(rec, kind);
+    h += "<div class='ms'>" + escHTML(gate.label.charAt(0).toUpperCase() + gate.label.slice(1)) + " · asks standing " + gate.at +
+      (held ? " · <b>held</b>, granted by " + escHTML(held.byName)
+            : " <button class='mini' data-av2='petition' data-kind='" + kind + "'>Petition</button>") + "</div>";
+  }
+  const st = P.stewardship;
+  h += "<div class='ms'>Stewardship of a colony · asks standing " + AVATAR2_GATES.stewardship.at;
+  if (st && !st.revoked) {
+    const w = findWorld(st.planetId);
+    h += " · <b>held</b>: steward of " + escHTML((w && w.name) || st.planetId) + ", granted by " + escHTML(st.byName) + "</div>";
+  } else {
+    h += "</div>";
+    const cols = rec.ou ? [] : (home.colonies || []);
+    for (const col of cols) {
+      const w = findWorld(col.planetId);
+      h += "<div class='ms'>Petition for " + escHTML((w && w.name) || col.planetId) +
+        " <button class='mini' data-av2='petition' data-kind='stewardship' data-planet='" + escHTML(col.planetId) + "'>Petition</button></div>";
+    }
+    if (rec.ou) {
+      try {
+        const S = ensureOpen();
+        for (const pid of Object.keys(S.occupancy)) {
+          if (S.occupancy[pid] !== home.id || pid === home.homePlanetId) continue;
+          const hit = openPlanetById(pid);
+          h += "<div class='ms'>Petition for " + escHTML((hit && hit.planet && hit.planet.name) || pid) +
+            " <button class='mini' data-av2='petition' data-kind='stewardship' data-planet='" + escHTML(pid) + "'>Petition</button></div>";
+        }
+      } catch (e) { /* the sky keeps its own counsel */ }
+    }
+    if (!cols.length && !rec.ou) h += "<div class='ms dim'>The people hold no colony to give in stewardship.</div>";
+  }
+  return { sig: "p:" + home.id + ":" + avatarStatusOf(rec) + ":" + P.grants.map(g => g.kind + (g.revoked ? "x" : "")).join(",") +
+    ":" + (P.stewardship ? P.stewardship.planetId + (P.stewardship.revoked ? "x" : "") : ""), html: h };
+}
+function renderAvatarPersonhood() {
+  try {
+    const lineEl = el("avatarPersonLine"), boardEl = el("avatarBoardLine");
+    const rec = (avatarState && avatarState.recordId) ? avatarRecordById(avatarState.recordId) : null;
+    const btnIds = ["avatarMarketBtn", "avatarContractsBtn", "avatarGatherBtn", "avatarPetitionBtn"];
+    if (!rec || !rec.chosen) {
+      if (lineEl) lineEl.textContent = avatarState
+        ? "Worn lightly: no purse, no standing, no name in the books. Only a Chosen lives a person's life." : "";
+      if (boardEl) boardEl.innerHTML = "";
+      avatarBoard = null; avatarBoardSig = "";
+      for (const b of btnIds) { const n = el(b); if (n) n.hidden = true; }
+      return;
+    }
+    const P = avatarPersonhoodOf(rec);
+    const st = avatarStatusTierOf(rec);
+    if (lineEl) lineEl.textContent = "The person: purse " + P.funds + " · standing " + avatarStatusOf(rec) + " (" + st.name + ") · " +
+      avatarSkillsLine(rec) + " · pack " + P.wares.length + "/" + avatarCapacity(rec);
+    for (const b of btnIds) { const n = el(b); if (n) n.hidden = false; }
+    if (boardEl) {
+      if (!avatarBoard) { if (boardEl.innerHTML) boardEl.innerHTML = ""; avatarBoardSig = ""; }
+      else {
+        const built = avatarBoard === "market" ? avatarBoardMarketHTML(rec)
+          : avatarBoard === "contracts" ? avatarBoardContractsHTML(rec)
+          : avatarBoard === "gather" ? avatarBoardGatherHTML(rec)
+          : avatarBoardPetitionHTML(rec);
+        if (built.sig !== avatarBoardSig) { boardEl.innerHTML = built.html; avatarBoardSig = built.sig; }
+      }
+    }
+  } catch (e) { /* the card keeps its own counsel */ }
+}
+/* One delegated hand for every board act: the boards are
+   rebuilt from state, so their buttons are read by the
+   data attributes they carry, and each act is a call into
+   the doors above. */
+function avatarBoardAct(act, target) {
+  const rec = (avatarState && avatarState.recordId) ? avatarRecordById(avatarState.recordId) : null;
+  if (!rec) return { ok: false, reason: "No Chosen is being worn." };
+  const get = (k) => target.getAttribute ? target.getAttribute(k) : null;
+  let r = null;
+  if (act === "buy") r = avatarBuyGood(rec, get("data-key"));
+  else if (act === "sell") r = avatarSellGood(rec, get("data-uid"));
+  else if (act === "craft") r = avatarCraftWare(rec);
+  else if (act === "accept") r = avatarAcceptContract(rec, get("data-id"));
+  else if (act === "serve") r = avatarServeContract(rec, get("data-id"));
+  else if (act === "attend") r = avatarAttendGathering(rec, get("data-civ"), get("data-kind"));
+  else if (act === "petition") r = avatarPetitionGrant(rec, get("data-kind"), { planetId: get("data-planet") });
+  if (r) {
+    if (!r.ok && r.reason) showToast(r.reason);
+    else if (r.ok && r.line) showToast(r.line);
+  }
+  avatarBoardSig = "";
+  renderAvatarCard();
+  return r;
 }
 
 /* ---------- The Open Universe founding set ----------
@@ -82597,6 +83755,53 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.avatarCreatorSave = avatarCreatorSave;
   module.exports.avatarCreatorFill = avatarCreatorFill;
   module.exports.resetAvatarBookForTest = resetAvatarBookForTest;
+  module.exports.AVATAR2_RULES = AVATAR2_RULES;
+  module.exports.AVATAR2_SKILLS = AVATAR2_SKILLS;
+  module.exports.AVATAR2_DEEDS = AVATAR2_DEEDS;
+  module.exports.AVATAR2_GATES = AVATAR2_GATES;
+  module.exports.avatarPersonhoodOf = avatarPersonhoodOf;
+  module.exports.avatarHomeCivOf = avatarHomeCivOf;
+  module.exports.avatarCivByIdAny = avatarCivByIdAny;
+  module.exports.avatarFundsMove = avatarFundsMove;
+  module.exports.avatarAptitudesOf = avatarAptitudesOf;
+  module.exports.avatarSkillCap = avatarSkillCap;
+  module.exports.avatarEarnedLevel = avatarEarnedLevel;
+  module.exports.avatarSkillLevel = avatarSkillLevel;
+  module.exports.avatarSkillEffect = avatarSkillEffect;
+  module.exports.avatarPractice = avatarPractice;
+  module.exports.avatarStatusOf = avatarStatusOf;
+  module.exports.avatarStatusTierOf = avatarStatusTierOf;
+  module.exports.avatarStatusGate = avatarStatusGate;
+  module.exports.avatarPersonalityOf = avatarPersonalityOf;
+  module.exports.avatarNotablesOf = avatarNotablesOf;
+  module.exports.avatarNotableByKey = avatarNotableByKey;
+  module.exports.avatarRapportWith = avatarRapportWith;
+  module.exports.avatarRapportWithNotable = avatarRapportWithNotable;
+  module.exports.avatarRapportMove = avatarRapportMove;
+  module.exports.avatarRecordDeed = avatarRecordDeed;
+  module.exports.avatarPresence = avatarPresence;
+  module.exports.avatarMarketCiv = avatarMarketCiv;
+  module.exports.avatarMarginFactor = avatarMarginFactor;
+  module.exports.avatarMarketPrice = avatarMarketPrice;
+  module.exports.avatarBuyGood = avatarBuyGood;
+  module.exports.avatarSellGood = avatarSellGood;
+  module.exports.avatarCraftWare = avatarCraftWare;
+  module.exports.avatarGrantOf = avatarGrantOf;
+  module.exports.avatarPetitionGrant = avatarPetitionGrant;
+  module.exports.avatarRevokeStewardship = avatarRevokeStewardship;
+  module.exports.avatarReviewStewardship = avatarReviewStewardship;
+  module.exports.avatarStewardshipTarget = avatarStewardshipTarget;
+  module.exports.avatarGatheringsFor = avatarGatheringsFor;
+  module.exports.avatarAttendGathering = avatarAttendGathering;
+  module.exports.avatarContractOffers = avatarContractOffers;
+  module.exports.avatarAcceptContract = avatarAcceptContract;
+  module.exports.avatarServeContract = avatarServeContract;
+  module.exports.avatarFulfillContract = avatarFulfillContract;
+  module.exports.avatarReviewContracts = avatarReviewContracts;
+  module.exports.avatarPersonLineHTML = avatarPersonLineHTML;
+  module.exports.avatarSkillsLine = avatarSkillsLine;
+  module.exports.renderAvatarPersonhood = renderAvatarPersonhood;
+  module.exports.avatarBoardAct = avatarBoardAct;
   module.exports.ensureAvatarBook = ensureAvatarBook;
   module.exports.getAvatarState = () => avatarState;
   module.exports.getAvatarBook = () => avatarBook;
