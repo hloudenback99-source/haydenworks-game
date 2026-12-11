@@ -1,0 +1,51 @@
+{
+ "build": "1.94.0-ship1",
+ "generator": "assets/gen/catalog.cjs + assets/gen/convert.cjs",
+ "assets": [
+  {
+   "file": "assets/ships/analog-std.glb",
+   "bytes": 24640
+  },
+  {
+   "file": "assets/ships/device-std.glb",
+   "bytes": 31304
+  },
+  {
+   "file": "assets/ships/electric-std.glb",
+   "bytes": 29064
+  },
+  {
+   "file": "assets/ships/engine-std.glb",
+   "bytes": 36296
+  },
+  {
+   "file": "assets/ships/hull-colony.glb",
+   "bytes": 33568
+  },
+  {
+   "file": "assets/ships/hull-hauler.glb",
+   "bytes": 35232
+  },
+  {
+   "file": "assets/ships/hull-scout.glb",
+   "bytes": 34560
+  },
+  {
+   "file": "assets/ships/hull-warship.glb",
+   "bytes": 44060
+  },
+  {
+   "file": "assets/ships/storage-std.glb",
+   "bytes": 22976
+  },
+  {
+   "file": "assets/ships/structure-std.glb",
+   "bytes": 33576
+  },
+  {
+   "file": "assets/ships/weapon-std.glb",
+   "bytes": 41264
+  }
+ ],
+ "totalBytes": 366540
+}
