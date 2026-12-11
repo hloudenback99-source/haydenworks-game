@@ -9663,7 +9663,18 @@ function arriveShip(ship) {
       // once, exactly as it always has.
       seniorityNote(ship, { battles: 1, voyages: 1, distance: seniorityRouteDistance(ship) });
       if (stageBattleFor("conquest", civ, targetId, null, undefined)) return "staged";
-      const rc96 = resolveConquest(civ, targetId, undefined, { atkMult: seniorityEffects(seniorityRecordFor(ship)).targeting });
+      /* Avatar presence (v100): a person standing in this
+         fight bends it through the same options the
+         resolution already reads, and the consequences
+         land on the life the same way the Spectacle's do.
+         No presence, and every number is the number it
+         always was. */
+      const def100 = civForPlanet(targetId);
+      const bend100 = typeof avatarBattleBendFor === "function" ? avatarBattleBendFor(targetId, civ, def100) : null;
+      const rc96 = resolveConquest(civ, targetId, undefined, { atkMult: seniorityEffects(seniorityRecordFor(ship)).targeting * (bend100 && bend100.side === "attacker" ? bend100.mult : 1),
+        defMult: bend100 && bend100.side === "defender" ? bend100.mult : 1 });
+      if (rc96 && bend100) avatarPresenceConsequences(bend100, rc96 === "attacker" || rc96 === "recapture" ? "attacker" : "defender", targetId,
+        { attackerId: civ.id, defenderId: def100 ? def100.id : null });
       if (rc96 === "attacker") seniorityNote(ship, { wins: 1 });
       return rc96;
     }
@@ -24301,7 +24312,7 @@ function switchView(v, silent) {
   // Avatar (v97): the first person ends when the view leaves
   // the ground. Every road out of Regional passes this door,
   // so the law needs no other keeper.
-  if (typeof avatarActive === "function" && avatarActive() && avatarState && !avatarState.ou && v !== "macro") avatarExit("view");
+  if (typeof avatarActive === "function" && avatarActive() && avatarState && !avatarState.ou && v !== "macro" && !(avatarState.flight && v === "planetary")) avatarExit("view");
   // The stack syncs to the selection on entry (v33): standing
   // in a small view means standing in the selected world's
   // stack, whoever changed the selection last.
@@ -25353,7 +25364,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.97.0-ava3",
+    version: "1.98.0-ava4",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -30475,6 +30486,10 @@ function beginBattle(kind, attacker, planetId, defender, roll) {
     const pos = planetOrbitPos(planet, W, H, false);
     if (pos && isFinite(pos.x) && isFinite(pos.y)) { const cam = camOf("planetary"); cam.fx = pos.x; cam.fy = pos.y; }
   }
+  /* Avatar presence (v100): a person standing where this
+     battle is staged has their presence noted on the
+     battle's own record, to be folded in at resolution. */
+  if (typeof avatarNoteBattlePresence === "function") avatarNoteBattlePresence(battle);
   battleCaption("start", "Battle over " + worldName(planetId) + ": " + attacker.name +
     (defender ? " moves on " + defender.name + "." : " moves on an undefended world."));
   renderBattlePanel();
@@ -30687,6 +30702,12 @@ function battleOpts(b) {
   if (b.pressed === "defender") { o.defMult = BATTLE_RULES.pressMult; o.casMultAtk = BATTLE_RULES.pressCasMult; o.casMultDef = BATTLE_RULES.pressCasMult; }
   if (b.withdrawn === "attacker") { o.concede = "attacker"; o.casMultAtk = BATTLE_RULES.withdrawLossMult; }
   if (b.withdrawn === "defender") { o.concede = "defender"; o.casMultDef = BATTLE_RULES.withdrawLossMult; }
+  /* Avatar presence (v100): the noted presence folds into
+     the same multipliers the player's levers use. */
+  if (b.avatarPresence) {
+    if (b.avatarPresence.side === "attacker") o.atkMult = (o.atkMult || 1) * b.avatarPresence.mult;
+    else if (b.avatarPresence.side === "defender") o.defMult = (o.defMult || 1) * b.avatarPresence.mult;
+  }
   return o;
 }
 /* Survivors carry their damage home: each class design of
@@ -30728,6 +30749,10 @@ function resolveBattle() {
   // during the fight settle into the capturer's fleet
   // records here, banner changed, wear and design kept.
   if (typeof settleBattleCaptures === "function") settleBattleCaptures(b);
+  /* Avatar presence (v100): the stood-in battle writes
+     its consequences on the life, through the same door
+     the unstaged road calls. */
+  if (b.avatarPresence && typeof avatarOnBattleResolved === "function") avatarOnBattleResolved(b, result);
   persistCivs();
   battleCaption("done", result === "attacker" ? "The day is theirs: " + worldName(b.planetId) + " changes hands in fact as it did in fire."
                                                : "The world holds: the defense over " + worldName(b.planetId) + " stands.");
@@ -50949,7 +50974,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.97.0-ava3",
+    version: "1.98.0-ava4",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -81389,7 +81414,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   AVATAR MODE (v97, 1.97.0-ava3): the Foundation, wave A1
+   AVATAR MODE (v97, 1.98.0-ava4): the Foundation, wave A1
    of the Avatar epic (AVATAR-MODE-DESIGN.md).
 
    The third interface mode, beside Intelligent Creator and
@@ -81954,6 +81979,9 @@ function avatarEnsureBody(rec) {
 function avatarExit(reason) {
   if (!avatarState) return false;
   const st = avatarState;
+  /* A4: stepping back mid-flight berths the hull first:
+     the world does not leave a ship hanging on a leaving. */
+  if (st.flight) { try { avatarFlightAbandon(st); } catch (e) { /* the berth keeps what it holds */ } }
   if (st.creatureRef) st.creatureRef.avatarWorn = false;
   avatarState = null;
   avatarKeys.clear();
@@ -81982,7 +82010,12 @@ function avatarInputVec() {
   return d > 1 ? { x: x / d, y: y / d } : { x, y };
 }
 function avatarTick(dt) {
-  if (!avatarState || avatarState.ou) return;
+  if (!avatarState) return;
+  /* A4: a flight stands in either world, and while it
+     stands the tick flies the hull instead of walking the
+     body: the body is aboard, not underfoot. */
+  if (avatarState.flight) { avatarFlightTick(dt); return; }
+  if (avatarState.ou) return;
   const c = avatarState.creatureRef;
   if (!c || !creatures.includes(c)) { avatarExit("gone"); return; }
   const iv = avatarInputVec();
@@ -82184,10 +82217,13 @@ function avatarWire() {
   on("avatarGatherBtn", () => { avatarBoard = avatarBoard === "gather" ? null : "gather"; avatarBoardSig = ""; renderAvatarCard(); });
   on("avatarPetitionBtn", () => { avatarBoard = avatarBoard === "petition" ? null : "petition"; avatarBoardSig = ""; renderAvatarCard(); });
   on("avatarPropertyBtn", () => { avatarBoard = avatarBoard === "property" ? null : "property"; avatarBoardSig = ""; renderAvatarCard(); });
+  on("avatarHelmBtn", () => { avatarBoard = avatarBoard === "helm" ? null : "helm"; avatarBoardSig = ""; renderAvatarCard(); });
   const cardEl = el("avatarCard");
   if (cardEl && cardEl.addEventListener) cardEl.addEventListener("click", (e) => {
     const t = e.target && e.target.closest ? e.target.closest("[data-av2]") : null;
     if (t) avatarBoardAct(t.getAttribute("data-av2"), t);
+    const t4 = e.target && e.target.closest ? e.target.closest("[data-av4]") : null;
+    if (t4) avatarBoardAct4(t4.getAttribute("data-av4"), t4);
   });
   on("avatarReleaseBtn", () => avatarExit("release"));
   on("avatarExit", () => closeAvatarCreator());
@@ -82386,7 +82422,7 @@ function avatarCreatureCardHTML(c, sentient) {
 }
 
 
-/* ================= AVATAR PERSONHOOD (v98, 1.97.0-ava3) =================
+/* ================= AVATAR PERSONHOOD (v98, 1.98.0-ava4) =================
    Wave A2: the person inside the Chosen. A1 built the mode,
    the gate, and the record; A2 gives the record a life:
    traits and skills inside the species envelope, a purse
@@ -82826,6 +82862,12 @@ function avatarRecordDeed(rec, kind, opts) {
    founder's book is kept whole in the meantime. */
 function avatarPresence(rec) {
   if (!rec || !rec.chosen || !rec.alive || rec.released) return { ok: false, reason: "No living Chosen stands behind that door." };
+  /* A4: a held person stands nowhere the doors can use.
+     The ransom, the people's ransom, and the escape read
+     the captivity itself and never pass this door, so the
+     refusal costs them nothing. */
+  if (rec.person && rec.person.captivity)
+    return { ok: false, captive: true, reason: avatarCaptiveReason(rec) };
   if (rec.ou) return { ok: true, ou: true, civ: avatarHomeCivOf(rec) };
   if (!avatarState || avatarState.ou || avatarState.recordId !== rec.id)
     return { ok: false, reason: rec.name + " is not the body being worn. The doors of a person's life open where the person stands." };
@@ -83487,7 +83529,7 @@ function renderAvatarPersonhood() {
   try {
     const lineEl = el("avatarPersonLine"), boardEl = el("avatarBoardLine");
     const rec = (avatarState && avatarState.recordId) ? avatarRecordById(avatarState.recordId) : null;
-    const btnIds = ["avatarMarketBtn", "avatarContractsBtn", "avatarGatherBtn", "avatarPetitionBtn", "avatarPropertyBtn"];
+    const btnIds = ["avatarMarketBtn", "avatarContractsBtn", "avatarGatherBtn", "avatarPetitionBtn", "avatarPropertyBtn", "avatarHelmBtn"];
     if (!rec || !rec.chosen) {
       if (lineEl) lineEl.textContent = avatarState
         ? "Worn lightly: no purse, no standing, no name in the books. Only a Chosen lives a person's life." : "";
@@ -83511,6 +83553,7 @@ function renderAvatarPersonhood() {
           : avatarBoard === "contracts" ? avatarBoardContractsHTML(rec)
           : avatarBoard === "gather" ? avatarBoardGatherHTML(rec)
           : avatarBoard === "property" ? avatarBoardPropertyHTML(rec)
+          : avatarBoard === "helm" ? avatarBoardHelmHTML(rec)
           : avatarBoardPetitionHTML(rec);
         if (built.sig !== avatarBoardSig) { boardEl.innerHTML = built.html; avatarBoardSig = built.sig; }
       }
@@ -83542,7 +83585,7 @@ function avatarBoardPropertyHTML(rec) {
   if (P.home) {
     h += "<div class='ms'>Home: <b>" + escHTML(P.home.name) + "</b>, held since the household was made. The walls are bare in this wave: building and decorating them is later work.</div>";
     if (rec.ou || here === P.home.planetId) {
-      h += "<div class='ms'>The store room holds " + P.home.stored.length + " of " + AVATAR3_RULES.homeStoredCap + ":</div>";
+      h += "<div class='ms'>The store room holds " + P.home.stored.length + " of " + (typeof avatarHomeStoreCap === "function" ? avatarHomeStoreCap(rec) : AVATAR3_RULES.homeStoredCap) + ":</div>";
       for (const s of P.home.stored)
         h += "<div class='ms'>· " + escHTML(s.name) + " <button type='button' data-av2='p-take' data-sid='" + escHTML(s.sid) + "'>Take up</button></div>";
       (rec.carried || []).forEach((it, ix) => {
@@ -83686,7 +83729,7 @@ function avatarBoardAct(act, target) {
   return r;
 }
 
-/* ================= AVATAR PROPERTY (v99, 1.97.0-ava3) =================
+/* ================= AVATAR PROPERTY (v99, 1.98.0-ava4) =================
    Wave A3: what a Chosen holds. A1 gave the record hands;
    A2 gave it a purse, a name in two books, and the right
    to petition. A3 gives the life its ground and its hulls:
@@ -84024,8 +84067,12 @@ function avatarStoreAtHome(rec, ref) {
   const at = avatarAtHome(rec);
   if (!at.ok) return at;
   const home = at.home;
-  if (home.stored.length >= AVATAR3_RULES.homeStoredCap)
-    return { ok: false, reason: "The store room is full: " + AVATAR3_RULES.homeStoredCap + " things is what it holds. Take something back into the hands first." };
+  /* A4: a kept home holds more: the cap is read through
+     the retinue's keeping door, and stands at A3's number
+     when no companion keeps the home. */
+  const cap100 = typeof avatarHomeStoreCap === "function" ? avatarHomeStoreCap(rec) : AVATAR3_RULES.homeStoredCap;
+  if (home.stored.length >= cap100)
+    return { ok: false, reason: "The store room is full: " + cap100 + " things is what it holds. Take something back into the hands first." };
   let entry = null;
   if (ref && ref.ware) {
     const ix = P.wares.findIndex(w => w.uid === ref.ware);
@@ -84409,17 +84456,24 @@ function avatarStealShip(rec, civId, shipId) {
     const w = findWorld(locus);
     return { ok: false, reason: "She lies at " + ((w && w.name) || locus) + ": a theft is done standing where the hull is kept." };
   }
-  const lock = avatarShipLockOf(handle);
-  const n = P.theftMarks[handle.key] || 0;
-  const lvl = avatarSkillLevel(rec, "locks");
-  const chance = Math.max(AVATAR3_RULES.theftFloor, Math.min(AVATAR3_RULES.theftCap,
-    AVATAR3_RULES.theftBase + AVATAR3_RULES.theftPerSkill * lvl + avatarToolBonus(rec) - AVATAR3_RULES.theftPerLock * (lock - 1)));
-  const roll = genAlea("avatar3-theft:" + rec.id + ":" + handle.key + ":" + n)();
-  P.theftMarks[handle.key] = n + 1;
+  /* A4: the taking re-reads through the lock system
+     entire. The attempt goes through the one lock door,
+     on A3's own seeded stream and mark book, with the
+     means the hand carries (a tool if one rides ready,
+     bare skill if not), so the arithmetic, the stream,
+     and the consequences are A3's exactly, and a lock
+     whose kind refuses the means fails the attempt the
+     same way a held lock does, naming what it wanted. */
+  const lockObj = avatarLockOf(handle);
+  const attempt = avatarLockAttempt(rec, lockObj, avatarToolBonus(rec) > 0 ? "tool" : "skill",
+    { seedHead: "avatar3-theft", marks: P.theftMarks });
+  const lock = lockObj.level;
+  const chance = attempt.chance;
+  const roll = attempt.roll;
   avatarPractice(rec, "locks", 2, "worked a lock that was not theirs");
   const leader = avatarNotablesOf(victim).find(x => x.office === "leader") || avatarNotablesOf(victim)[0] || null;
   if (!handle.ou) victim.robbedOnce = true;
-  if (roll <= chance) {
+  if (attempt.open) {
     if (owned) {
       owned.entry.state = "taken";
       owned.entry.lostWhy = "stolen by " + rec.name;
@@ -84446,7 +84500,9 @@ function avatarStealShip(rec, civId, shipId) {
     ", and the law of " + victim.name + " remembers the face.", rec.ou ? 0 : currentRev(locus)); } catch (e) { /* the chronicle keeps its own counsel */ }
   avatarPersistRecord(rec);
   return { ok: false, success: false, chance, lock,
-    reason: "The lock holds, and the alarm is the world's: " + victim.name + " knows your face now. The attempt is written in the book, and the standing pays for it." };
+    reason: attempt.refused
+      ? attempt.reason + " The attempt is written in the book, and the standing pays for it."
+      : "The lock holds, and the alarm is the world's: " + victim.name + " knows your face now. The attempt is written in the book, and the standing pays for it." };
 }
 /* The resale: a flown hull at a market counter, priced
    off her own numbers at the used factor, the buyer's
@@ -84811,6 +84867,1842 @@ try {
   document.addEventListener("keyup", e => { avatarKeys.delete(e.key.toLowerCase()); });
 } catch (e) { /* no document: the doors still stand */ }
 
+/* ================= AVATAR PILOTING AND WAR (v100, 1.98.0-ava4) =================
+   Wave A4: the helm, the lock, the threshold, the retinue,
+   and the person's place in war. A3 left a Chosen with a
+   home, a purse, and hulls berthed by bookkeeping; A4 puts
+   their hands on those hulls. A personal ship flies from
+   inside the wearing, by the character of her class: the
+   scout and the strike craft answer the hands directly,
+   the hauler carries her way, the warship divides her work
+   across stations, and the colony and capital hulls are
+   commanded from the bridge by orders. The piloting craft
+   bends how any of them answer, through A2's own skill
+   arithmetic, and flying is itself the practice.
+
+   A3's five-level lock derivation becomes the level input
+   of the lock system entire: locks have kinds as well as
+   levels, fitted from the hull's or the structure's own
+   record, and each kind opens by its own means or refuses
+   in words naming what it wants. The theft door of A3
+   re-reads through this one door; there is no second lock
+   arithmetic anywhere in the build. Boarding crosses a
+   lock to a threshold: what lies past it is A5's interiors,
+   and the copy says so where a player meets the staging.
+
+   The Warband layer stands on A2's books: companions are
+   people of the world, raised by its own office machinery,
+   recruited through the standing and rapport doors, posted
+   to stations, the home, and the landing party; presence
+   at a battle bends it through the shipped battle doors
+   inside a hard bound; defeat in person ends in release,
+   capture, ransom, or escape, with the money moving
+   through A2's funds door to the coin; a stolen hull's
+   owner pursues through the same lock and law; and a
+   defection keeps what is personal and lapses what was
+   the people's, through the lapse doors A2 already keeps.
+
+   The laws of the earlier waves stand untouched: only a
+   Chosen flies, crews, boards, or defects (the light tier
+   is refused in words at every door below), the helm is
+   the person's own hands on their own ship and opens no
+   Creator tool and no colony surface, and every roll is
+   seeded by its attempt, so the same attempt always reads
+   the same way. */
+
+const AVATAR4_RULES = {
+  dockRange: 30,          // system units from a world's heart: near enough to berth her
+  respPerSkill: 0.03,     // responsiveness bend per piloting level, through the skill door's level
+  cruisePerSkill: 0.01,   // cruise bend per piloting level
+  bendWeaponPost: 0.012,  // the person's bend at a weapons post, per weapons level
+  bendAshore: 0.006,      // the person's bend standing in the fight in person, per weapons level
+  bendManeuver: 0.004,    // a helm or bridge presence in the fight, per piloting level
+  bendCrewWeapon: 0.008,  // a companion at a weapons post, per their weapons level
+  bendCrewGround: 0.005,  // a companion of the landing party, per their weapons level
+  bendCap: 0.15,          // the whole presence bend, bounded: presence sways a battle, it does not decide one
+  recruitStanding: 10,    // Known: the standing the first companion asks
+  recruitRegard: 5,       // the regard the person asked must hold for the Chosen
+  welcomeRapport: 20,     // a people's rapport at which their locks open to a visit
+  defectWelcome: 10,      // the rapport a receiving people asks of a defector
+  defectJudgeRegard: 15,  // or their seat's regard, read instead of the people's book
+  homeKeeperCap: 6,       // a kept home's store room holds this many more things
+  ransomBase: 40, ransomPerStatus: 1, ransomPerCompanion: 15, ransomCap: 500,
+  perilDeath: 0.18,       // a posted companion's chance of falling when their side loses with the person present
+  perilDeathCrewOnly: 0.12 // the same, when the crew stood in the fire without the person
+};
+/* The war kinds join the ONE deed table A2 keeps, read by
+   the same personalities as every other act of the life:
+   the martial love a battle won in person, the honorable
+   remember a mercy and despise an oath broken, the cunning
+   price a settled ransom and shrug at a defector's use. */
+AVATAR2_DEEDS["battleWon"]     = { base: 7,   status: 8,   mult: { honorable: 1.1, martial: 1.5, cunning: 0.8, devout: 0.7 } };
+AVATAR2_DEEDS["battleStood"]   = { base: 2,   status: 2,   mult: { honorable: 1.0, martial: 1.0, cunning: 1.0, devout: 1.0 } };
+AVATAR2_DEEDS["mercyReceived"] = { base: 6,   status: 0,   mult: { honorable: 1.4, martial: 0.6, cunning: 0.9, devout: 1.3 } };
+AVATAR2_DEEDS["ransomPaid"]    = { base: 3,   status: 0,   mult: { honorable: 1.2, martial: 0.8, cunning: 1.3, devout: 1.0 } };
+AVATAR2_DEEDS["escaped"]       = { base: -5,  status: 3,   mult: { honorable: 0.9, martial: 1.3, cunning: 0.5, devout: 1.0 } };
+AVATAR2_DEEDS["defection"]     = { base: -10, status: -10, mult: { honorable: 1.4, martial: 0.8, cunning: 0.4, devout: 1.1 } };
+AVATAR2_DEEDS["reclaim"]       = { base: 5,   status: 4,   mult: { honorable: 1.3, martial: 1.1, cunning: 0.7, devout: 1.0 } };
+AVATAR2_DEEDS["boarding"]      = { base: -4,  status: -3,  mult: { honorable: 1.4, martial: 0.9, cunning: 0.5, devout: 1.2 } };
+AVATAR2_DEEDS["visit"]         = { base: 2,   status: 1,   mult: { honorable: 1.1, martial: 1.0, cunning: 1.0, devout: 1.1 } };
+
+/* ---------- The war book ----------
+   Kept inside the personhood book beside the property
+   book, so it rides every road the record rides. The
+   retinue, the captivity, the post the person stands at,
+   the threshold they have crossed, and the attempt marks
+   of the locks they have worked: all of it is the
+   record's own fields, opened lazily and read fresh. */
+function avatarWarOf(rec) {
+  const P = avatarPropertyOf(rec);
+  if (!P) return null;
+  if (!Array.isArray(P.retinue)) P.retinue = [];
+  if (!("captivity" in P)) P.captivity = null;
+  if (!("post" in P)) P.post = null;
+  if (!("aboard" in P)) P.aboard = null;
+  if (!P.lockMarks || typeof P.lockMarks !== "object" || Array.isArray(P.lockMarks)) P.lockMarks = {};
+  if (!P.quarrelMarks || typeof P.quarrelMarks !== "object" || Array.isArray(P.quarrelMarks)) P.quarrelMarks = {};
+  if (typeof P.captureMarks !== "number") P.captureMarks = 0;
+  if (typeof P.escapeMarks !== "number") P.escapeMarks = 0;
+  if (typeof P.battleMarks !== "number") P.battleMarks = 0;
+  return P;
+}
+/* Flight is a wearing-session fact, never a saved one: a
+   world restored from its bytes finds every hull at her
+   last written berth. This review, read at the helm doors,
+   writes that truth back onto any entry a closed session
+   left reading as flown. */
+function avatarReviewWar(rec) {
+  const P = avatarWarOf(rec);
+  if (!P) return 0;
+  let n = 0;
+  const live = avatarState && avatarState.recordId === rec.id ? avatarState.flight : null;
+  for (const e of P.ships) {
+    if (e.state === "flying" && (!live || live.key !== e.key)) { e.state = "docked"; n++; }
+  }
+  if (n) avatarPersistRecord(rec);
+  return n;
+}
+function avatarCaptiveReason(rec) {
+  const P = rec && rec.person;
+  if (!P || !P.captivity) return null;
+  const by = avatarCivByIdAny(P.captivity.byCivId);
+  return rec.name + " is held by " + (by ? by.name : "a people gone from the world") +
+    ": the doors of the life wait on the ransom, an escape, or a release.";
+}
+
+/* ---------- Where the person stands ----------
+   One read of a person's place, used by the helm, the
+   boarding doors, and the war: the flight they are flying,
+   the threshold they have crossed, the post they stand at,
+   the ground under the worn body, or the record's own
+   ground when the person is not worn. A captive stands
+   nowhere the doors can use, and the read says so. */
+function avatarLocationOf(rec) {
+  const P = avatarWarOf(rec);
+  if (!P) return null;
+  if (P.captivity) return { captive: true, byCivId: P.captivity.byCivId, planetId: P.captivity.planetId || null };
+  if (avatarState && avatarState.recordId === rec.id && avatarState.flight) {
+    const F = avatarState.flight;
+    return { planetId: F.toId || F.fromId, flying: true, shipKey: F.key, station: F.station, flight: F };
+  }
+  let planetId = null, shipKey = null, station = null;
+  if (P.post) {
+    station = P.post.station;
+    if (P.post.kind === "ship") {
+      shipKey = P.post.key;
+      const e = P.ships.find(s => s.key === P.post.key && s.state === "docked");
+      if (e) planetId = e.dockedAt;
+      else if (P.aboard && P.aboard.kind === "ship" && P.aboard.key === P.post.key) planetId = P.aboard.planetId;
+    } else if (P.post.kind === "structure" && P.aboard && P.aboard.kind === "structure") {
+      planetId = P.aboard.planetId;
+    }
+  }
+  if (!planetId && P.aboard) planetId = P.aboard.planetId;
+  if (!planetId) {
+    if (!rec.ou && avatarState && avatarState.recordId === rec.id && !avatarState.ou) planetId = currentMacroPlanetId;
+    else if (rec.ou) {
+      const e = P.ships.find(s => s.state === "docked");
+      planetId = e ? e.dockedAt : (avatarHomeCivOf(rec) || {}).homePlanetId || null;
+      if (e && !shipKey) shipKey = e.key;
+    } else planetId = rec.planetId || null;
+  }
+  if (planetId && !shipKey) {
+    const e = P.ships.find(s => s.state === "docked" && s.dockedAt === planetId);
+    if (e) shipKey = e.key;
+  }
+  return { planetId, shipKey, station, post: P.post, aboard: P.aboard };
+}
+/* A world's place in its sky, in system units: at home,
+   the orbit the world actually rides, read live, with a
+   moon's place derived from her parent's at a fixed
+   remove; under the open sky, where the geography carries
+   no orbits, the same derivation the founding orbits use,
+   from the planet's name and her place in her system, so
+   every read agrees. */
+function avatarWorldPos(planetId, ou) {
+  if (!planetId) return null;
+  if (ou) {
+    let hit = null;
+    try { hit = openPlanetById(planetId); } catch (e) { hit = null; }
+    if (!hit) return null;
+    const ix = Math.max(0, hit.system.planets.findIndex(p => p.id === planetId));
+    const a = ix * 2.4 + hash01(planetId) * 1.3;
+    const r = 165 + ix * 58;
+    return { ux: Math.cos(a) * r, uy: Math.sin(a) * r };
+  }
+  const w = findWorld(planetId);
+  if (!w) return null;
+  if (planets.includes(w)) {
+    const p = planetOrbitPos(w, W, H, false);
+    return { ux: p.ux, uy: p.uy };
+  }
+  const parent = w.moonOf ? findWorld(w.moonOf) : null;
+  if (parent && planets.includes(parent)) {
+    const p = planetOrbitPos(parent, W, H, false);
+    const ang = w.moonAngle || 0;
+    return { ux: p.ux + Math.cos(ang) * 34, uy: p.uy + Math.sin(ang) * 34 };
+  }
+  return null;
+}
+function avatarWorldNameOf(planetId, ou) {
+  if (ou) {
+    try { const hit = openPlanetById(planetId); if (hit && hit.planet) return hit.planet.name || planetId; } catch (e) { /* the id stands */ }
+    return planetId;
+  }
+  const w = findWorld(planetId);
+  return (w && w.name) || planetId;
+}
+
+/* ---------- The lock system entire ----------
+   A3 derived a hull's lock as a level and nothing more.
+   The level stands: it is this system's level input,
+   read from the same derivation. What A4 adds is the
+   kind, fitted from the record of the thing locked: a
+   fitted device makes a lock coded, a fighting family's
+   fittings or a fitted weapon make it sealed, and the
+   plain hull of the world locks keyed. Structures read
+   the same way off their own kind: the military works
+   are sealed, the works of making and power are coded,
+   and the rest are keyed. Each kind opens by its own
+   means, and each refusal names what the lock wants. */
+const AVATAR4_LOCK_KINDS = {
+  keyed:  { label: "a keyed lock",  wants: "its key, a tool in the hand, or a practiced hand" },
+  coded:  { label: "a coded lock",  wants: "its code, or a practiced hand at its pins" },
+  sealed: { label: "a sealed lock", wants: "her keeper's key, or the right tool in a practiced hand" }
+};
+function avatarLockOf(handle) {
+  if (!handle) return null;
+  const level = avatarShipLockOf(handle);
+  const comps = handle.design && handle.design.components ? handle.design.components : null;
+  let kind = "keyed";
+  if ((comps && comps.device) || (!comps && (handle.stats && (handle.stats.device || 0) > 0))) kind = "coded";
+  else if (handle.family === "security" || handle.family === "law" || (comps && comps.weapon)) kind = "sealed";
+  return { level, kind, targetKey: handle.key, name: handle.name, handle, civId: handle.civ.id, ou: handle.ou };
+}
+const AVATAR4_LOCK_MILITARY = ["defense", "bastion", "bulwark"];
+const AVATAR4_LOCK_CODED = ["shipyard", "shipfactory", "manufactory", "powerplant"];
+function avatarStructureLockOf(civ, srec) {
+  if (!civ || !srec) return null;
+  const military = AVATAR4_LOCK_MILITARY.includes(srec.kind);
+  let level = 2 + (military ? 1 : 0) + ((civ.stage || 0) >= 5 ? 1 : 0);
+  level = Math.max(1, Math.min(5, level));
+  const kind = military ? "sealed" : AVATAR4_LOCK_CODED.includes(srec.kind) ? "coded" : "keyed";
+  return { level, kind, targetKey: "orb:" + civ.id + ":" + srec.id,
+    name: (ORBITAL_DEFS[srec.kind] || {}).name || srec.kind, structure: srec, civId: civ.id, ou: false };
+}
+/* The key is the owner's deed: a hull in the person's own
+   name answers to their hand outright, and a structure of
+   the person's own people answers to their Chosen. No one
+   else's key exists to be carried, copied, or found: the
+   world keeps no loose keys in this wave, and the door
+   says what a key is when it refuses. */
+function avatarLockOwnership(rec, lock) {
+  if (!rec || !lock) return false;
+  if (lock.handle) {
+    /* The owner's deed is the key, and a deed stands in
+       the owner's own book even while the hull stands
+       taken: that is what makes the pursuit possible.
+       The current docked holder reads as owner too, for
+       the hull they in fact hold. */
+    const P = rec.person;
+    if (P && Array.isArray(P.ships) &&
+        P.ships.some(s => s.key === lock.handle.key && (s.state === "docked" || s.state === "taken")))
+      return true;
+    const owned = avatarShipOwnerEntry(lock.handle.key);
+    return !!(owned && owned.record.id === rec.id);
+  }
+  if (lock.structure) return !!rec.civId && rec.civId === lock.civId;
+  return false;
+}
+/* A code is learned in the world, never guessed: the
+   owner knows their own, a Chosen of the people knows
+   theirs, a friend of the house is told it (the seat's or
+   the station master's regard standing high), and a
+   person who has fulfilled two contracts for a people is
+   trusted with the codes of their berths. */
+function avatarCodeKnown(rec, lock) {
+  if (!rec || !lock) return false;
+  if (avatarLockOwnership(rec, lock)) return true;
+  if (rec.civId && rec.civId === lock.civId) return true;
+  const civ = avatarCivByIdAny(lock.civId);
+  if (civ) {
+    for (const n of avatarNotablesOf(civ))
+      if (avatarRapportWithNotable(rec, n.key) >= 15) return true;
+  }
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return false;
+  return (P.contracts || []).filter(ct => ct.issuerCivId === lock.civId && ct.state === "done").length >= 2;
+}
+/* The chance a worked lock gives: A3's theft arithmetic,
+   kept whole and kept here only, so the theft door, the
+   boarding doors, and the pursuit all read one number.
+   The locks craft bends it, an equipped tool bends it,
+   and the lock's level resists it, inside the same floor
+   and cap A3 ruled. */
+function avatarLockChance(rec, lock) {
+  if (!rec || !lock) return 0;
+  const lvl = avatarSkillLevel(rec, "locks");
+  return Math.max(AVATAR3_RULES.theftFloor, Math.min(AVATAR3_RULES.theftCap,
+    AVATAR3_RULES.theftBase + AVATAR3_RULES.theftPerSkill * lvl + avatarToolBonus(rec) - AVATAR3_RULES.theftPerLock * (lock.level - 1)));
+}
+/* THE lock door. Every opening in the build passes here:
+   the means is named (key, code, tool, skill), the kind
+   judges whether the means can engage at all, and a means
+   that cannot engage refuses in words, returning the
+   chance a worked attempt would have carried, without
+   spending the attempt. An engaged attempt rolls on the
+   attempt's own seeded stream, in the caller's mark book,
+   so theft keeps A3's stream and every other door keeps
+   its own. */
+function avatarLockAttempt(rec, lock, means, opts) {
+  opts = opts || {};
+  const P = avatarWarOf(rec);
+  if (!P || !lock) return { ok: false, refused: true, open: false, chance: 0, reason: "Only a Chosen works a lock." };
+  means = means || "skill";
+  const chance = avatarLockChance(rec, lock);
+  const kindDef = AVATAR4_LOCK_KINDS[lock.kind] || AVATAR4_LOCK_KINDS.keyed;
+  const base = { chance, lock, kind: lock.kind, level: lock.level };
+  if (means === "key") {
+    if (!avatarLockOwnership(rec, lock))
+      return Object.assign(base, { ok: false, refused: true, open: false,
+        reason: "You hold no key to " + lock.name + ": a key is the owner's deed itself, and this lock is not yours to open by right." });
+    if (lock.kind === "coded")
+      return Object.assign(base, { ok: false, refused: true, open: false,
+        reason: lock.name + " carries a coded lock: a key does not speak to it. It wants " + kindDef.wants + "." });
+    return Object.assign(base, { ok: true, refused: false, open: true, byMeans: "key",
+      line: "Your key turns in " + lock.name + ": the lock knows its owner's hand." });
+  }
+  if (means === "code") {
+    if (lock.kind !== "coded")
+      return Object.assign(base, { ok: false, refused: true, open: false,
+        reason: lock.name + " carries " + kindDef.label + ": there is no code to speak to it. It wants " + kindDef.wants + "." });
+    if (!avatarCodeKnown(rec, lock))
+      return Object.assign(base, { ok: false, refused: true, open: false,
+        reason: "The code of " + lock.name + " is not known to you: codes are learned in the world, from a people's trust or their service, and this lock does not answer guesses." });
+    return Object.assign(base, { ok: true, refused: false, open: true, byMeans: "code",
+      line: "The code is spoken, and " + lock.name + " opens to it." });
+  }
+  if (means === "tool" && avatarToolBonus(rec) <= 0)
+    return Object.assign(base, { ok: false, refused: true, open: false,
+      reason: "No tool rides ready in your hand: a lock reads what the body carries ready, and the hands hold no gear. Ready a tool on the Property board first." });
+  if (means === "skill" && lock.kind === "sealed")
+    return Object.assign(base, { ok: false, refused: true, open: false,
+      reason: lock.name + " is sealed: bare hands do not move a sealed lock. It wants " + kindDef.wants + "." });
+  const marks = opts.marks || P.lockMarks;
+  const n = marks[lock.targetKey] || 0;
+  const roll = genAlea((opts.seedHead || "avatar4-lock") + ":" + rec.id + ":" + lock.targetKey + ":" + n)();
+  marks[lock.targetKey] = n + 1;
+  const open = roll <= chance;
+  return Object.assign(base, { ok: open, refused: false, open, roll, byMeans: means,
+    reason: open ? "" : "The lock holds: " + lock.name + " does not give to that hand this time.",
+    line: open ? lock.name + " gives to the " + (means === "tool" ? "tool" : "hand") + ": the lock is worked open." : "" });
+}
+const avatarLockOpen = avatarLockAttempt;
+
+/* ---------- The helm ----------
+   A personal hull flies the way her class is flown, and
+   the table below is the whole of that character: one
+   input, four different answers. The scout and the strike
+   craft answer the hands directly; the hauler thrusts and
+   drifts, heavy with her way; the warship answers at the
+   helm at a crew's pace and divides her posts; the colony
+   and capital hulls turn at an order's pace, their heading
+   a command the bridge gives and the hull obeys slowly.
+   The piloting craft bends the answering through the
+   skill door's own level: responsiveness and cruise rise
+   by fixed steps per level, capped by the envelope A2
+   already rules, whoever holds the post. */
+const AVATAR4_HELM_TABLE = {
+  direct:   { cruise: 34,   answer: 6.0,  label: "direct and fast: the hands are the controls" },
+  heavy:    { cruise: 15,   answer: 0.55, label: "heavy: she answers slowly and carries her way" },
+  stations: { cruise: 21,   answer: 2.2,  label: "by stations: helm and weapons are separate posts" },
+  bridge:   { cruise: 10.5, answer: 0.30, label: "from the bridge: orders, not sticks" }
+};
+function avatarHelmCharacter(handle) {
+  if (!handle) return null;
+  let mode = "bridge";
+  if (handle.kind === "strike" || handle.cls === "scout") mode = "direct";
+  else if (handle.cls === "hauler") mode = "heavy";
+  else if (handle.cls === "warship") mode = "stations";
+  const t = AVATAR4_HELM_TABLE[mode];
+  return { mode, cruise: t.cruise, answer: t.answer, label: t.label };
+}
+function avatarShipArmed(handle) {
+  if (!handle) return false;
+  if (handle.design && handle.design.components && handle.design.components.weapon) return true;
+  return !!(((handle.stats && handle.stats.firepower) || 0) > 0);
+}
+function avatarStationsOf(handle) {
+  if (!handle) return [];
+  const ch = avatarHelmCharacter(handle);
+  const armed = avatarShipArmed(handle);
+  if (ch.mode === "direct" || ch.mode === "heavy") return ["helm"];
+  if (ch.mode === "stations") return armed ? ["helm", "weapons"] : ["helm"];
+  return armed ? ["bridge", "helm", "weapons"] : ["bridge", "helm"];
+}
+/* The bend the skill lays on a hull's answering, read in
+   one place so the board, the suite, and the flight step
+   all quote the same numbers. */
+function avatarHelmFactors(rec, handle, pilotLevel) {
+  const ch = avatarHelmCharacter(handle);
+  if (!ch) return null;
+  const lvl = typeof pilotLevel === "number" ? pilotLevel : avatarSkillLevel(rec, "piloting");
+  return { mode: ch.mode, character: ch, pilotLevel: lvl,
+    resp: 1 + AVATAR4_RULES.respPerSkill * lvl,
+    cruise: ch.cruise * (1 + AVATAR4_RULES.cruisePerSkill * lvl) };
+}
+/* Who holds the flying post of a flight in progress: the
+   person, at the helm or the bridge; a companion posted
+   to the helm, flying her by their own craft; or no one,
+   and the hull flies her standing orders at her base
+   pace. */
+function avatarFlightPilot(rec, F) {
+  if (!F) return { level: 0, who: "orders" };
+  if (F.station === "helm" || F.station === "bridge") return { level: avatarSkillLevel(rec, "piloting"), who: "avatar" };
+  const P = avatarWarOf(rec);
+  const comp = P ? P.retinue.find(c => c.alive && !c.heldWith && c.post && c.post.kind === "ship" &&
+    c.post.shipKey === F.key && c.post.station === "helm") : null;
+  if (comp) return { level: avatarCompanionSkill(comp, "piloting"), who: "crew", comp };
+  return { level: 0, who: "orders" };
+}
+function avatarTakeHelm(rec, key, station) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen takes a helm: the light wearing flies nothing and crews nothing." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  if (!avatarState || avatarState.recordId !== rec.id)
+    return { ok: false, reason: "The helm is taken standing inside the wearing: wear " + rec.name + " first." };
+  if (avatarState.flight)
+    return { ok: false, reason: "You already fly the " + avatarState.flight.name + ": dock her before another helm is taken." };
+  avatarReviewWar(rec);
+  const entry = P.ships.find(s => s.key === key && s.state === "docked");
+  if (!entry) return { ok: false, reason: "No such hull stands berthed in your name." };
+  const handle = avatarShipHandle(entry.ou, entry.bookCivId, entry.shipId);
+  if (!handle) return { ok: false, reason: "Her record is gone from the book: there is no helm to take." };
+  if (!rec.ou && currentMacroPlanetId !== entry.dockedAt)
+    return { ok: false, reason: "She lies at " + avatarWorldNameOf(entry.dockedAt, false) + ": the helm is taken standing at her berth." };
+  const ch = avatarHelmCharacter(handle);
+  const stations = avatarStationsOf(handle);
+  station = station || (ch.mode === "bridge" ? "bridge" : "helm");
+  if (!stations.includes(station))
+    return { ok: false, reason: "The " + handle.name + " keeps no " + station + " post: her posts are " + stations.join(", ") + "." };
+  if (P.post && !(P.post.kind === "ship" && P.post.key === key))
+    return { ok: false, reason: "You stand at a post elsewhere: step away from it before taking a helm." };
+  if (P.aboard && !(P.aboard.kind === "ship" && P.aboard.key === key))
+    return { ok: false, reason: "You stand on the threshold of the " + P.aboard.name + ": leave her before taking a helm of your own." };
+  const pos = avatarWorldPos(entry.dockedAt, entry.ou);
+  if (!pos) return { ok: false, reason: "Her berth's place in the sky cannot be read: the helm waits on the world's own chart." };
+  const F = { key, shipId: entry.shipId, ou: entry.ou, bookCivId: entry.bookCivId, name: handle.name,
+    station, fromId: entry.dockedAt, toId: null, ux: pos.ux, uy: pos.uy, vx: 0, vy: 0,
+    heading: 0, orderedHeading: null, distance: 0, body: null, at: avatarNow(rec) };
+  entry.state = "flying";
+  if (P.post && P.post.kind === "ship" && P.post.key === key) P.post = null;
+  if (P.aboard && P.aboard.kind === "ship" && P.aboard.key === key) P.aboard = null;
+  avatarState.flight = F;
+  if (!rec.ou) {
+    const live = ships.find(s => s.id === entry.shipId);
+    if (live) {
+      const sp = unitsToStage(pos.ux, pos.uy);
+      live.manualPos = { ux: pos.ux, uy: pos.uy, x: sp.x, y: sp.y };
+    }
+    const c = avatarState.creatureRef;
+    if (c) {
+      const ix = creatures.indexOf(c);
+      if (ix >= 0) creatures.splice(ix, 1);
+      F.body = c;
+    }
+    try { switchView("planetary", true); } catch (e) { /* the view keeps what it holds */ }
+  }
+  avatarPersistRecord(rec);
+  return { ok: true, flight: F, character: ch,
+    line: "You take the " + station + " of the " + handle.name + ": she flies " + ch.label + "." };
+}
+function avatarSetCourse(rec, planetId) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen sets a course." };
+  const F = avatarState && avatarState.recordId === rec.id ? avatarState.flight : null;
+  if (!F) return { ok: false, reason: "No helm is in your hands: take a helm before a course is set." };
+  if (!planetId) return { ok: false, reason: "Name the world. A course is to a place, and the place must be named." };
+  const pos = avatarWorldPos(planetId, F.ou);
+  if (!pos) return { ok: false, reason: "No such world stands in the sky to steer for." };
+  if (F.ou) {
+    let from = null, to = null;
+    try { from = openPlanetById(F.fromId); to = openPlanetById(planetId); } catch (e) { /* the check below refuses */ }
+    if (!from || !to || from.system.id !== to.system.id)
+      return { ok: false, reason: "The founder's helm flies their own sky in this wave: " + avatarWorldNameOf(planetId, true) +
+        " lies in another system, and the crossing between systems is later work." };
+  }
+  F.toId = planetId;
+  F.orderedHeading = Math.atan2(pos.uy - F.uy, pos.ux - F.ux);
+  return { ok: true, line: "Course set for " + avatarWorldNameOf(planetId, F.ou) + ": the " + F.name + " answers." };
+}
+/* The flight step: the one door a flight moves through,
+   called by the tick with the worn body's own input, and
+   by the Open founder's standing orders with none. dt is
+   the frame clock the whole build keeps. */
+function avatarFlightStep(dt, input) {
+  const st = avatarState;
+  if (!st || !st.flight) return null;
+  const F = st.flight;
+  const rec = avatarRecordById(st.recordId);
+  if (!rec) { st.flight = null; return null; }
+  const entry = avatarOwnEntry(rec, F.key);
+  const handle = entry ? avatarShipHandle(entry.ou, entry.bookCivId, entry.shipId) : null;
+  if (!entry || !handle) { st.flight = null; return null; }
+  const ch = avatarHelmCharacter(handle);
+  const pilot = avatarFlightPilot(rec, F);
+  const resp = 1 + AVATAR4_RULES.respPerSkill * pilot.level;
+  const cruise = ch.cruise * (1 + AVATAR4_RULES.cruisePerSkill * pilot.level);
+  const dtS = Math.max(0, (dt || 0) / 60);
+  const destPos = F.toId ? avatarWorldPos(F.toId, F.ou) : null;
+  const stick = input && (input.x || input.y) ? input : null;
+  let arrived = null;
+  if (dtS > 0) {
+    if (ch.mode === "heavy") {
+      let tx = 0, ty = 0;
+      if (stick && pilot.who === "avatar") { tx = stick.x; ty = stick.y; }
+      else if (destPos) {
+        const dx = destPos.ux - F.ux, dy = destPos.uy - F.uy, d = Math.hypot(dx, dy) || 1;
+        tx = dx / d; ty = dy / d;
+      }
+      const thrust = cruise * ch.answer * resp;
+      F.vx += tx * thrust * dtS; F.vy += ty * thrust * dtS;
+      const drag = Math.exp(-0.30 * dtS);
+      F.vx *= drag; F.vy *= drag;
+      const sp = Math.hypot(F.vx, F.vy), cap = cruise * 1.12;
+      if (sp > cap) { F.vx = F.vx / sp * cap; F.vy = F.vy / sp * cap; }
+    } else if (ch.mode === "bridge") {
+      if (stick && pilot.who === "avatar") F.orderedHeading = Math.atan2(stick.y, stick.x);
+      else if (destPos) F.orderedHeading = Math.atan2(destPos.uy - F.uy, destPos.ux - F.ux);
+      if (F.orderedHeading != null) {
+        let dh = F.orderedHeading - F.heading;
+        while (dh > Math.PI) dh -= Math.PI * 2;
+        while (dh < -Math.PI) dh += Math.PI * 2;
+        const turn = ch.answer * resp * dtS;
+        F.heading += Math.max(-turn, Math.min(turn, dh));
+        const k = 1 - Math.exp(-0.6 * dtS);
+        F.vx += (Math.cos(F.heading) * cruise - F.vx) * k;
+        F.vy += (Math.sin(F.heading) * cruise - F.vy) * k;
+      } else {
+        const k = 1 - Math.exp(-0.6 * dtS);
+        F.vx *= (1 - k); F.vy *= (1 - k);
+      }
+    } else {
+      let dvx = 0, dvy = 0;
+      if (stick && pilot.who === "avatar") { dvx = stick.x * cruise; dvy = stick.y * cruise; }
+      else if (destPos) {
+        const dx = destPos.ux - F.ux, dy = destPos.uy - F.uy, d = Math.hypot(dx, dy) || 1;
+        dvx = dx / d * cruise; dvy = dy / d * cruise;
+      }
+      const rate = ch.mode === "direct" ? ch.answer * resp : (pilot.who === "avatar" ? ch.answer * resp : 1.2 * resp);
+      const k = 1 - Math.exp(-rate * dtS);
+      F.vx += (dvx - F.vx) * k; F.vy += (dvy - F.vy) * k;
+    }
+    F.ux += F.vx * dtS; F.uy += F.vy * dtS;
+    F.distance += Math.hypot(F.vx, F.vy) * dtS;
+    if (ch.mode !== "bridge" && (F.vx || F.vy)) F.heading = Math.atan2(F.vy, F.vx);
+    if (!F.ou) {
+      const live = ships.find(s => s.id === F.shipId);
+      if (live) {
+        const sp2 = unitsToStage(F.ux, F.uy);
+        live.manualPos = { ux: F.ux, uy: F.uy, x: sp2.x, y: sp2.y };
+        live.ux = F.ux; live.uy = F.uy;
+      }
+    }
+    if (F.toId && destPos) {
+      const d = Math.hypot(destPos.ux - F.ux, destPos.uy - F.uy);
+      if (d <= AVATAR4_RULES.dockRange) {
+        const docked = avatarFlightDock(rec, F.toId);
+        if (docked && docked.ok) arrived = F.toId;
+      }
+    }
+  }
+  return { flight: st.flight || F, arrived, speed: Math.hypot(F.vx, F.vy) };
+}
+/* A flight's service, written at her berth the way every
+   hull's service is written: a voyage, and the distance
+   she actually flew, in her own book. */
+function avatarFlightNote(rec, entry, distance) {
+  if (entry.ou) {
+    const handle = avatarShipHandle(true, entry.bookCivId, entry.shipId);
+    if (handle && handle.rec && handle.rec.counters) {
+      handle.rec.counters.voyages = (handle.rec.counters.voyages || 0) + 1;
+      handle.rec.counters.distance = (handle.rec.counters.distance || 0) + distance;
+      if (typeof persistOpen === "function") persistOpen();
+    }
+    return;
+  }
+  seniorityNote({ id: entry.shipId, civId: entry.bookCivId }, { voyages: 1, distance });
+  if (typeof persistCivs === "function") persistCivs();
+}
+/* Stepping off at a new world: the record's ground moves
+   with the person, and the body is stood again on the
+   arrival world through A1's own standing door. The old
+   body is a scene creature of the departure world and is
+   left to it; the person is the record, never the body. */
+function avatarFlightDisembark(rec, planetId, F) {
+  if (!avatarState || avatarState.ou) return;
+  if (F && F.body) F.body.aboardShip = null;
+  rec.creatureId = null;
+  rec.planetId = planetId;
+  avatarPersistRecord(rec);
+  /* The ground view returns before the body is stood.
+     Standing the body first, while the sky view still
+     holds, spawns it into the departure scene's creature
+     list (the destination scene is not loaded under the
+     sky view), and the scene load that follows leaves
+     the fresh body behind: the wearing then reads its
+     own body as gone and ends. With the ground view
+     restored first, the planet switch inside the
+     standing door loads the arrival scene, and the body
+     is stood in the list the tick will read. */
+  try { switchView("macro", true); } catch (e) { /* the view keeps what it holds */ }
+  const fresh = avatarEnsureBody(rec);
+  if (fresh) {
+    avatarState.creatureRef = fresh;
+    avatarState.creatureId = fresh.id;
+    avatarState.planetId = planetId;
+  }
+}
+/* Docking: the flight act that ends at a berth. A3's
+   berth bookkeeping becomes the record of where the
+   flight left the hull, her service is noted, the flying
+   practices the flying (the person's own craft, and a
+   crew helm's by the same measure), and the person stays
+   aboard at their post until they step away from it. */
+function avatarFlightDock(rec, planetId) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen berths a hull." };
+  const F = avatarState && avatarState.recordId === rec.id ? avatarState.flight : null;
+  if (!F) return { ok: false, reason: "No helm is in your hands: there is nothing to berth." };
+  if (!planetId) return { ok: false, reason: "Name the berth world." };
+  const pos = avatarWorldPos(planetId, F.ou);
+  if (!pos) return { ok: false, reason: "No such world stands in the sky." };
+  const d = Math.hypot(pos.ux - F.ux, pos.uy - F.uy);
+  if (d > AVATAR4_RULES.dockRange * 1.5)
+    return { ok: false, reason: "The " + F.name + " is too far from " + avatarWorldNameOf(planetId, F.ou) +
+      " to berth (" + Math.round(d) + " off): fly her in." };
+  const entry = P.ships.find(s => s.key === F.key);
+  if (!entry) { avatarState.flight = null; return { ok: false, reason: "Her deed is gone from the book." }; }
+  entry.state = "docked";
+  entry.dockedAt = planetId;
+  if (F.ou) { try { entry.dockedCivId = ensureOpen().occupancy[planetId] || null; } catch (e) { entry.dockedCivId = null; } }
+  else entry.dockedCivId = civForPlanet(planetId) ? civForPlanet(planetId).id : null;
+  const dist = Math.round(F.distance);
+  avatarFlightNote(rec, entry, dist);
+  const xp = 1 + Math.floor(dist / 150);
+  avatarPractice(rec, "piloting", xp, "flew the " + F.name);
+  const pilot = avatarFlightPilot(rec, F);
+  if (pilot.who === "crew" && pilot.comp) avatarCompanionPractice(rec, pilot.comp, "piloting", xp);
+  P.post = { kind: "ship", key: F.key, station: F.station };
+  const name = F.name;
+  avatarState.flight = null;
+  if (!F.ou) {
+    const live = ships.find(s => s.id === F.shipId);
+    if (live) {
+      live.manualPos = null;
+      live.fromId = planetId; live.toId = planetId; live.planetId = planetId;
+      const pp = shipPos(live); live.ux = pp.ux; live.uy = pp.uy;
+      if (typeof persistDrake === "function") persistDrake();
+    }
+    avatarFlightDisembark(rec, planetId, F);
+  }
+  avatarPersistRecord(rec);
+  return { ok: true, entry, distance: dist,
+    line: "The " + name + " berths at " + avatarWorldNameOf(planetId, F.ou) +
+      ": the flight stands in her record, and the berth book names her there." };
+}
+function avatarNearestWorld(F) {
+  let best = null, bd = Infinity;
+  let list = [];
+  if (F.ou) {
+    let hit = null;
+    try { hit = openPlanetById(F.fromId); } catch (e) { hit = null; }
+    list = hit ? hit.system.planets.map(p => p.id) : [F.fromId];
+  } else {
+    list = planets.map(p => p.id).concat(moons.map(m => m.id));
+  }
+  for (const pid of list) {
+    const pos = avatarWorldPos(pid, F.ou);
+    if (!pos) continue;
+    const d = Math.hypot(pos.ux - F.ux, pos.uy - F.uy);
+    if (d < bd) { bd = d; best = pid; }
+  }
+  return { planetId: best, dist: bd };
+}
+function avatarLeaveHelm(rec) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen leaves a helm." };
+  const F = avatarState && avatarState.recordId === rec.id ? avatarState.flight : null;
+  if (!F) return { ok: false, reason: "No helm is in your hands." };
+  const near = avatarNearestWorld(F);
+  if (!near.planetId || near.dist > AVATAR4_RULES.dockRange * 1.5)
+    return { ok: false, reason: "You are her helm, and no berth is within reach: fly the " + F.name + " in to a world before her helm is left." };
+  return avatarFlightDock(rec, near.planetId);
+}
+/* Stepping back out of the wearing mid-flight: the world
+   does not leave a hull hanging on a leaving. She berths
+   herself at the nearest world, her record written as
+   A3's bookkeeping writes any berth, and the person's
+   ground moves with the berth. Called by avatarExit. */
+function avatarFlightAbandon(st) {
+  const F = st.flight;
+  if (!F) return;
+  st.flight = null;
+  const rec = avatarRecordById(st.recordId);
+  if (!rec) return;
+  const P = avatarWarOf(rec);
+  if (!P) return;
+  const entry = P.ships.find(s => s.key === F.key);
+  if (!entry) return;
+  const near = avatarNearestWorld(F);
+  const best = near.planetId || F.fromId;
+  entry.state = "docked";
+  entry.dockedAt = best;
+  if (!F.ou) {
+    entry.dockedCivId = civForPlanet(best) ? civForPlanet(best).id : null;
+    const live = ships.find(s => s.id === F.shipId);
+    if (live) {
+      live.manualPos = null;
+      live.fromId = best; live.toId = best; live.planetId = best;
+      const pp = shipPos(live); live.ux = pp.ux; live.uy = pp.uy;
+      if (typeof persistDrake === "function") persistDrake();
+    }
+    rec.creatureId = null;
+    rec.planetId = best;
+  } else {
+    try { entry.dockedCivId = ensureOpen().occupancy[best] || null; } catch (e) { /* the berth keeps its holder */ }
+  }
+  avatarPersistRecord(rec);
+}
+/* The flight tick: the frame loop's hand on the helm.
+   At home the worn body's own keys steer; under the open
+   sky the founder's ship flies her standing orders, the
+   founder's ground being later work, as A1 ruled it. */
+function avatarFlightTick(dt) {
+  const st = avatarState;
+  if (!st || !st.flight) return;
+  const input = st.ou ? null : avatarInputVec();
+  avatarFlightStep(dt, input && (input.x || input.y) ? input : null);
+  if (!st.ou && st.flight && view === "planetary") {
+    try {
+      const cam = camOf("planetary");
+      const sp = unitsToStage(st.flight.ux, st.flight.uy);
+      cam.fx = cam.fx == null ? sp.x : cam.fx + (sp.x - cam.fx) * 0.12;
+      cam.fy = cam.fy == null ? sp.y : cam.fy + (sp.y - cam.fy) * 0.12;
+    } catch (e) { /* the camera keeps what it holds */ }
+  }
+  if ((frame & 7) === 0) renderAvatarCard();
+}
+
+/* ---------- Boarding: through the lock, to the threshold ----------
+   From a docked or matched ship, or standing on a
+   structure's own world, the person crosses another
+   hull's or a structure's lock and stands on its
+   threshold. What lies past the threshold, the walking
+   of her assembly, is A5's interiors; A4 delivers the
+   arrival, the access, and the station posts reachable
+   from the threshold, and the copy names the staging
+   where a player meets it. A welcomed crossing is a
+   visit, written kindly; an unwelcomed one is a deed,
+   and the law of the hull's people marks it. */
+function avatarBoardTargets(rec) {
+  const out = [];
+  if (!rec || !rec.chosen) return out;
+  const loc = avatarLocationOf(rec);
+  if (!loc || loc.captive || !loc.planetId) return out;
+  if (rec.ou) {
+    for (const c of (function () { try { return ensureOpen().civs || []; } catch (e) { return []; } })()) {
+      const book = ouShipBook(c);
+      for (const id of Object.keys(book.vessels || {})) {
+        const v = book.vessels[id];
+        if (!v || v.closed) continue;
+        const owned = avatarShipOwnerEntry("ou:" + c.id + ":" + id);
+        const locus = owned ? owned.entry.dockedAt : c.homePlanetId;
+        if (locus !== loc.planetId) continue;
+        const h = avatarShipHandle(true, c.id, id);
+        if (h) out.push({ kind: "ship", handle: h, locus });
+      }
+    }
+    return out;
+  }
+  for (const h of avatarTheftTargets(rec)) out.push({ kind: "ship", handle: h, locus: currentMacroPlanetId });
+  const holder = civForPlanet(currentMacroPlanetId);
+  if (holder) {
+    for (const s of orbitalOf(holder))
+      if (s.planetId === currentMacroPlanetId) out.push({ kind: "structure", civ: holder, srec: s, locus: currentMacroPlanetId });
+  }
+  return out;
+}
+function avatarBoardWelcomed(rec, civId) {
+  if (!rec || !civId) return false;
+  if (rec.civId === civId) return true;
+  return avatarRapportWith(rec, civId) >= AVATAR4_RULES.welcomeRapport;
+}
+function avatarBoardShip(rec, civId, shipId, means) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen boards another's hull: the light wearing crosses no lock." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  const handle = avatarShipHandle(rec.ou, civId, shipId);
+  if (!handle) return { ok: false, reason: "No hull of that name stands in their book." };
+  if (handle.rec.closed) return { ok: false, reason: "She is lost already: there is no threshold to stand on." };
+  const owned = avatarShipOwnerEntry(handle.key);
+  if (owned && owned.record.id === rec.id)
+    return { ok: false, reason: "She is yours: her helm and her posts are your own doors, not a boarding." };
+  const locus = owned ? owned.entry.dockedAt : handle.civ.homePlanetId;
+  if (!rec.ou && currentMacroPlanetId !== locus) {
+    return { ok: false, reason: "She lies at " + avatarWorldNameOf(locus, false) + ": a boarding is done standing where the hull is kept." };
+  }
+  if (rec.ou) {
+    const loc = avatarLocationOf(rec);
+    if (!loc || loc.planetId !== locus)
+      return { ok: false, reason: "She lies at " + avatarWorldNameOf(locus, true) + ": the founder boards where their own hulls and holdings stand." };
+  }
+  const welcomed = avatarBoardWelcomed(rec, handle.civ.id);
+  const lock = avatarLockOf(handle);
+  const attempt = avatarLockAttempt(rec, lock, means || "skill", {});
+  if (attempt.refused) return { ok: false, refused: true, chance: attempt.chance, lock, reason: attempt.reason };
+  const leader = avatarNotablesOf(handle.civ).find(x => x.office === "leader") ||
+    avatarNotablesOf(handle.civ).find(x => x.office === "founder") || avatarNotablesOf(handle.civ)[0] || null;
+  if (!attempt.open) {
+    if (!welcomed) {
+      avatarRecordDeed(rec, "boarding", { civId: handle.civ.id, notable: leader, label: "Caught at the airlock of the " + handle.name });
+      avatarWantedRaise(rec, handle.civ.id, 1, "caught at the airlock of the " + handle.name);
+      avatarPersistRecord(rec);
+      return { ok: false, chance: attempt.chance, lock,
+        reason: "The lock holds, and the alarm is the world's: " + handle.civ.name + " knows whose hands were at the " + handle.name + "'s airlock." };
+    }
+    return { ok: false, chance: attempt.chance, lock,
+      reason: "The lock holds: even a welcome does not turn a lock, and " + handle.civ.name + "'s hull stays shut to you this time." };
+  }
+  if (means === "skill" || means === "tool") avatarPractice(rec, "locks", 2, "worked the lock of the " + handle.name);
+  P.aboard = { kind: "ship", key: handle.key, civId: handle.civ.id, shipId, name: handle.name, planetId: locus, at: avatarNow(rec) };
+  if (welcomed) {
+    avatarRecordDeed(rec, "visit", { civId: handle.civ.id, notable: leader, label: "Came aboard the " + handle.name + " as a welcomed guest" });
+    try { chronicleAdd(handle.civ.id, "avatar", rec.name + " comes aboard the " + handle.name +
+      " as a welcomed guest, and stands on her threshold.", rec.ou ? 0 : currentRev(locus)); } catch (e) { /* the chronicle keeps its own counsel */ }
+  } else {
+    avatarRecordDeed(rec, "boarding", { civId: handle.civ.id, notable: leader, label: "Boarded the " + handle.name + " uninvited" });
+    avatarWantedRaise(rec, handle.civ.id, 1, "boarded the " + handle.name + " of " + handle.civ.name + " uninvited");
+    try { chronicleAdd(handle.civ.id, "avatar", rec.name + " boards the " + handle.name +
+      " uninvited, through her lock, and the law of " + handle.civ.name + " remembers it.", rec.ou ? 0 : currentRev(locus)); } catch (e) { /* the chronicle keeps its own counsel */ }
+  }
+  avatarPersistRecord(rec);
+  return { ok: true, welcomed, lock, aboard: P.aboard,
+    line: "Through the lock, and you stand on the threshold of the " + handle.name + ". Her posts open from here; " +
+      "what lies past the threshold, her insides walked at your own scale, is later work." };
+}
+function avatarBoardStructure(rec, structureId, means) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen boards a structure: the light wearing crosses no lock." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  if (rec.ou) return { ok: false, reason: "The open sky keeps no standing structures to board in this wave: the founder's thresholds are her hulls." };
+  const holder = civForPlanet(currentMacroPlanetId);
+  if (!holder) return { ok: false, reason: "No people holds this world: no structure stands here to board." };
+  const srec = orbitalOf(holder).find(o => o.id === structureId && o.planetId === currentMacroPlanetId);
+  if (!srec) return { ok: false, reason: "No such structure stands over this world." };
+  const welcomed = avatarBoardWelcomed(rec, holder.id);
+  const lock = avatarStructureLockOf(holder, srec);
+  const attempt = avatarLockAttempt(rec, lock, means || "skill", {});
+  if (attempt.refused) return { ok: false, refused: true, chance: attempt.chance, lock, reason: attempt.reason };
+  const leader = avatarNotablesOf(holder).find(x => x.office === "leader") || avatarNotablesOf(holder)[0] || null;
+  const sname = (ORBITAL_DEFS[srec.kind] || {}).name || srec.kind;
+  if (!attempt.open) {
+    if (!welcomed) {
+      avatarRecordDeed(rec, "boarding", { civId: holder.id, notable: leader, label: "Caught at the lock of the " + sname });
+      avatarWantedRaise(rec, holder.id, 1, "caught at the lock of the " + sname);
+      avatarPersistRecord(rec);
+      return { ok: false, chance: attempt.chance, lock,
+        reason: "The lock holds, and the alarm is the world's: " + holder.name + " knows whose hands were at the " + sname + "'s lock." };
+    }
+    return { ok: false, chance: attempt.chance, lock, reason: "The lock holds: even a welcome does not turn a lock." };
+  }
+  if (means === "skill" || means === "tool") avatarPractice(rec, "locks", 2, "worked the lock of the " + sname);
+  P.aboard = { kind: "structure", id: srec.id, civId: holder.id, name: sname, structKind: srec.kind,
+    planetId: currentMacroPlanetId, at: avatarNow(rec) };
+  if (welcomed) {
+    avatarRecordDeed(rec, "visit", { civId: holder.id, notable: leader, label: "Came aboard the " + sname + " as a welcomed guest" });
+  } else {
+    avatarRecordDeed(rec, "boarding", { civId: holder.id, notable: leader, label: "Boarded the " + sname + " uninvited" });
+    avatarWantedRaise(rec, holder.id, 1, "boarded the " + sname + " of " + holder.name + " uninvited");
+  }
+  try { chronicleAdd(holder.id, "avatar", rec.name + (welcomed ? " comes aboard the " : " boards the ") + sname +
+    (welcomed ? " as a welcomed guest" : " uninvited") + ", and stands on its threshold.", currentRev(currentMacroPlanetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+  avatarPersistRecord(rec);
+  return { ok: true, welcomed, lock, aboard: P.aboard,
+    line: "Through the lock, and you stand on the threshold of the " + sname + ". Its posts open from here; " +
+      "what lies past the threshold, its insides walked at your own scale, is later work." };
+}
+function avatarLeaveBoard(rec) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen leaves a threshold." };
+  if (!P.aboard) return { ok: false, reason: "You stand on no threshold: there is nothing to leave." };
+  const name = P.aboard.name;
+  if (P.post && ((P.post.kind === "ship" && P.aboard.kind === "ship" && P.post.key === P.aboard.key) ||
+      (P.post.kind === "structure" && P.aboard.kind === "structure"))) P.post = null;
+  P.aboard = null;
+  avatarPersistRecord(rec);
+  return { ok: true, line: "You leave the threshold of the " + name + ", and stand on your own ground again." };
+}
+/* The posts reachable from where the person stands: their
+   own berthed hull's stations, a boarded hull's stations
+   from her threshold, and a military structure's guns
+   from its threshold. One person, one post: standing at
+   one leaves any other. */
+function avatarTakePost(rec, targetKey, station) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen stands at a post: the light wearing crews nothing." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  if (avatarState && avatarState.recordId === rec.id && avatarState.flight)
+    return { ok: false, reason: "You are flying: your post is the one in your hands. Dock her to stand at another." };
+  let kind = null, handle = null, name = "";
+  const own = P.ships.find(s => s.key === targetKey && s.state === "docked");
+  if (own) {
+    kind = "ship"; name = own.name;
+    handle = avatarShipHandle(own.ou, own.bookCivId, own.shipId);
+    if (!handle) return { ok: false, reason: "Her record is gone from the book." };
+    if (!rec.ou && currentMacroPlanetId !== own.dockedAt)
+      return { ok: false, reason: "She lies at " + avatarWorldNameOf(own.dockedAt, false) + ": stand at her berth to take her post." };
+  } else if (P.aboard && P.aboard.kind === "ship" && P.aboard.key === targetKey) {
+    kind = "ship"; name = P.aboard.name;
+    handle = avatarShipHandle(P.aboard.ou || rec.ou, P.aboard.civId, P.aboard.shipId);
+    if (!handle) return { ok: false, reason: "Her record is gone from the book." };
+  } else if (P.aboard && P.aboard.kind === "structure" && targetKey === "orb:" + P.aboard.civId + ":" + P.aboard.id) {
+    kind = "structure"; name = P.aboard.name;
+    if (!AVATAR4_LOCK_MILITARY.includes(P.aboard.structKind))
+      return { ok: false, reason: "The " + name + " keeps no guns to crew: her threshold opens no war post. Her insides are later work." };
+    if (station !== "weapons")
+      return { ok: false, reason: "The one post her threshold opens is her guns: the weapons post." };
+  } else {
+    return { ok: false, reason: "No such post stands within your reach: take a post on your own berthed hull, or from a threshold you have crossed." };
+  }
+  if (kind === "ship") {
+    const stations = avatarStationsOf(handle);
+    if (!stations.includes(station))
+      return { ok: false, reason: "The " + name + " keeps no " + station + " post: her posts are " + stations.join(", ") + "." };
+    const crew = P.retinue.find(c => c.alive && c.post && c.post.kind === "ship" && c.post.shipKey === targetKey && c.post.station === station);
+    if (crew) return { ok: false, reason: crew.name + " already stands at her " + station + " post: one post, one person." };
+  }
+  P.post = { kind, key: targetKey, station };
+  avatarPersistRecord(rec);
+  return { ok: true, line: "You stand at the " + station + " post of the " + name + "." };
+}
+function avatarStepAshore(rec) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen steps away from a post." };
+  if (!P.post) return { ok: false, reason: "You stand at no post." };
+  P.post = null;
+  avatarPersistRecord(rec);
+  return { ok: true, line: "You step away from the post, and stand on your own feet." };
+}
+
+/* ---------- Retinue and crew ----------
+   The Warband layer, at personal scale: companions are
+   people the world itself raised, through the diplomacy
+   registry's own machinery, never conjured for the
+   purpose. The seat and its second do not leave their
+   posts; the general, the colonels, and the aces of the
+   person's own people can take service, judged by the
+   standing door and by their own regard, both of which
+   already exist. Under the open sky the one named officer
+   a banner carries in this wave is her flagship's
+   captain, and the captain is who can be asked. A
+   companion's craft is derived from their own record the
+   way A2 derives the person's: a cap from what they are,
+   a level from what they have practiced at their posts. */
+function avatarRetinueCap(rec) {
+  const tier = avatarStatusTierOf(rec);
+  const ix = AVATAR2_STATUS_TIERS.indexOf(tier);
+  return 2 + Math.max(0, ix - 1);
+}
+function avatarCompanionCapsOf(cand) {
+  if (cand && cand.stats) {
+    const cmd = cand.stats.command || 0, auth = cand.stats.authority || 0;
+    return {
+      weapons: Math.max(1, Math.min(9, Math.round(cmd / 2.2))),
+      piloting: Math.max(1, Math.min(9, Math.round((cmd + auth) / 4) + (cand.office === "ace" ? 2 : 0)))
+    };
+  }
+  if (cand && cand.vesselId) {
+    try {
+      const civ = avatarCivByIdAny(cand.civId);
+      const book = civ ? ouShipBook(civ) : null;
+      const flag = book && book.vessels ? book.vessels[cand.vesselId] : null;
+      const ct = flag && flag.counters ? flag.counters : {};
+      return {
+        weapons: Math.max(1, Math.min(9, Math.round(((ct.battles || 0) + (ct.wins || 0)) / 2) + 2)),
+        piloting: Math.max(1, Math.min(9, Math.round((ct.voyages || 0) / 2) + 3))
+      };
+    } catch (e) { /* the base read below stands */ }
+  }
+  return { weapons: 2, piloting: 2 };
+}
+function avatarRetinuePool(rec) {
+  const out = [];
+  if (!rec || !rec.chosen) return out;
+  const home = avatarHomeCivOf(rec);
+  if (!home) return out;
+  const P = avatarWarOf(rec);
+  const taken = new Set((P ? P.retinue : []).filter(c => c.alive).map(c => c.key));
+  if (rec.ou) {
+    const cap = avatarNotablesOf(home).find(n => n.office === "captain");
+    if (cap && !taken.has(cap.key))
+      out.push({ key: cap.key, name: cap.name, office: "captain", officeLabel: cap.officeLabel,
+        personality: cap.personality, civId: home.id, stats: null, vesselId: cap.vesselId || "flagship" });
+    return out;
+  }
+  let assets = [];
+  try { assets = ensureDiploAssets(home) || []; } catch (e) { assets = []; }
+  const seat = seatKindsFor(home);
+  for (const a of assets) {
+    if (!a || a.dead) continue;
+    if (!DIPLO_PEOPLE_KINDS.includes(a.kind)) continue;
+    if (seat.includes(a.kind)) continue;
+    const key = home.id + ":asset:" + a.id;
+    if (taken.has(key)) continue;
+    out.push({ key, name: a.name, office: a.kind, officeLabel: a.kind + " of " + home.name,
+      personality: avatarPersonalityOf(home, a.traits), civId: home.id, assetId: a.id, stats: a.stats, traits: a.traits });
+  }
+  return out;
+}
+function avatarCompanionSkill(comp, family) {
+  if (!comp || !comp.caps) return 0;
+  return Math.min(avatarEarnedLevel(comp.xp ? comp.xp[family] || 0 : 0), comp.caps[family] || 0);
+}
+/* The companion's own practice door: experience enters a
+   companion's life the way it enters the person's, by
+   doing the work at a post, and by no other road. */
+function avatarCompanionPractice(rec, comp, family, xp) {
+  if (!comp || !(xp > 0)) return null;
+  if (!comp.xp) comp.xp = { piloting: 0, weapons: 0 };
+  comp.xp[family] = (comp.xp[family] || 0) + xp;
+  if (rec) avatarPersistRecord(rec);
+  return comp.xp[family];
+}
+function avatarRecruitCompanion(rec, key) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen keeps a retinue: the light wearing gathers no one." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  const cand = avatarRetinuePool(rec).find(c => c.key === key);
+  if (!cand) return { ok: false, reason: "No such person stands free to take service: the retinue is drawn from your own people's officers, and the seat does not leave its post." };
+  const alive = P.retinue.filter(c => c.alive);
+  const capN = avatarRetinueCap(rec);
+  if (alive.length >= capN)
+    return { ok: false, reason: "Your retinue stands at its measure: " + capN + " companions is what a name of your standing gathers. Standing gathers more." };
+  const standing = avatarStatusOf(rec);
+  if (standing < AVATAR4_RULES.recruitStanding)
+    return { ok: false, reason: cand.name + " does not take service with the unproven: your standing stands at " + standing +
+      " and service is sworn at " + AVATAR4_RULES.recruitStanding + " (Known). Deeds raise standing; waiting does not." };
+  const regard = avatarRapportWithNotable(rec, cand.key);
+  if (regard < AVATAR4_RULES.recruitRegard)
+    return { ok: false, reason: cand.name + " holds you at " + regard + ", and service is sworn at " + AVATAR4_RULES.recruitRegard +
+      ": earn their regard in their sight first, through deeds their office witnesses." };
+  const comp = { key: cand.key, name: cand.name, civId: cand.civId, office: cand.office, officeLabel: cand.officeLabel,
+    personality: cand.personality, caps: avatarCompanionCapsOf(cand), xp: { piloting: 0, weapons: 0 },
+    morale: 55 + (cand.personality === "martial" ? 5 : cand.personality === "devout" ? 3 : cand.personality === "honorable" ? 2 : 0),
+    regard, post: null, alive: true, heldWith: false, quarrels: 0, at: avatarNow(rec) };
+  P.retinue.push(comp);
+  const home = avatarHomeCivOf(rec);
+  try { if (home) chronicleAdd(home.id, "avatar", cand.name + ", " + cand.officeLabel + ", takes service with " +
+    rec.name + ", and their name is written in the retinue.", rec.ou ? 0 : currentRev(home.homePlanetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+  avatarPersistRecord(rec);
+  avatarRetinueQuarrelCheck(rec);
+  return { ok: true, companion: comp, line: cand.name + " takes service with you, and the retinue keeps their name." };
+}
+/* A companion's post: a station on a hull the person owns
+   or has boarded, the keeping of the home, or the landing
+   party that goes ashore with the person. One post, one
+   person, and a station is crewed by one companion at a
+   time: an empty post and a crewed one are different
+   facts, and the war doors below read the difference. */
+function avatarAssignPost(rec, compKey, target) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen posts a retinue." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  const comp = P.retinue.find(c => c.key === compKey && c.alive);
+  if (!comp) return { ok: false, reason: "No living companion of yours answers to that name." };
+  if (comp.heldWith) return { ok: false, reason: comp.name + " is held with you: no post is kept from inside a holding." };
+  if (!target) {
+    comp.post = null;
+    avatarPersistRecord(rec);
+    return { ok: true, companion: comp, line: comp.name + " stands down from their post." };
+  }
+  if (target.post === "home") {
+    if (!P.home) return { ok: false, reason: "There is no home for " + comp.name + " to keep: make one first, on the Property board." };
+    const keeper = P.retinue.find(c => c.alive && c.key !== compKey && c.post && c.post.kind === "home");
+    if (keeper) return { ok: false, reason: keeper.name + " already keeps the home: one keeper is what a household asks." };
+    comp.post = { kind: "home" };
+    avatarPersistRecord(rec);
+    return { ok: true, companion: comp, line: comp.name + " keeps the home: the store room is tended, and holds more for it." };
+  }
+  if (target.post === "landing") {
+    comp.post = { kind: "landing" };
+    avatarPersistRecord(rec);
+    return { ok: true, companion: comp, line: comp.name + " joins the landing party: where you stand ashore, they stand with you." };
+  }
+  if (target.shipKey) {
+    const entry = P.ships.find(s => s.key === target.shipKey && (s.state === "docked" || s.state === "flying"));
+    if (!entry) return { ok: false, reason: "No hull of yours answers to that name." };
+    const handle = avatarShipHandle(entry.ou, entry.bookCivId, entry.shipId);
+    if (!handle) return { ok: false, reason: "Her record is gone from the book." };
+    const stations = avatarStationsOf(handle);
+    if (!stations.includes(target.station))
+      return { ok: false, reason: "The " + handle.name + " keeps no " + target.station + " post: her posts are " + stations.join(", ") + "." };
+    const other = P.retinue.find(c => c.alive && c.key !== compKey && c.post && c.post.kind === "ship" &&
+      c.post.shipKey === target.shipKey && c.post.station === target.station);
+    if (other) return { ok: false, reason: other.name + " already stands at her " + target.station + " post: one post, one person." };
+    if (P.post && P.post.kind === "ship" && P.post.key === target.shipKey && P.post.station === target.station)
+      return { ok: false, reason: "You stand at that post yourself: one post, one person." };
+    if (avatarState && avatarState.recordId === rec.id && avatarState.flight &&
+        avatarState.flight.key === target.shipKey && avatarState.flight.station === target.station)
+      return { ok: false, reason: "You fly her from that post yourself: one post, one person." };
+    comp.post = { kind: "ship", shipKey: target.shipKey, station: target.station };
+    avatarPersistRecord(rec);
+    return { ok: true, companion: comp, line: comp.name + " stands at the " + target.station + " post of the " + handle.name + "." };
+  }
+  return { ok: false, reason: "Name the post: a station on a hull, the keeping of the home, or the landing party." };
+}
+/* A kept home is a tended home: its store room holds more
+   while a companion keeps it. Read by A3's store door,
+   which asks this door for the cap. */
+function avatarHomeStoreCap(rec) {
+  const P = rec && rec.person;
+  let cap = AVATAR3_RULES.homeStoredCap;
+  if (P && Array.isArray(P.retinue) && P.retinue.some(c => c.alive && c.post && c.post.kind === "home"))
+    cap += AVATAR4_RULES.homeKeeperCap;
+  return cap;
+}
+/* Quarrels: companions whose personalities clash by the
+   derivation's own lines (the honorable against the
+   cunning, the martial against the devout) wear on each
+   other, and the wear is judged once per settlement of
+   the home clock per pair, on a seeded roll, so the same
+   company in the same season always quarrels the same
+   way. A quarrel that lands is written in the chronicle,
+   costs both their morale, and cools their regard for
+   the person who keeps such company. */
+const AVATAR4_CLASH_PAIRS = [["honorable", "cunning"], ["martial", "devout"]];
+function avatarPersonalitiesClash(a, b) {
+  return AVATAR4_CLASH_PAIRS.some(p => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
+}
+function avatarRetinueQuarrelCheck(rec) {
+  const P = avatarWarOf(rec);
+  if (!P) return [];
+  const mark = avatarNow(rec);
+  const alive = P.retinue.filter(c => c.alive);
+  const fired = [];
+  for (let i = 0; i < alive.length; i++) {
+    for (let j = i + 1; j < alive.length; j++) {
+      const a = alive[i], b = alive[j];
+      if (!avatarPersonalitiesClash(a.personality, b.personality)) continue;
+      const pk = [a.key, b.key].sort().join("+");
+      if (P.quarrelMarks[pk] === mark) continue;
+      P.quarrelMarks[pk] = mark;
+      const roll = genAlea("avatar4-quarrel:" + rec.id + ":" + pk + ":" + mark)();
+      if (roll >= 0.5) continue;
+      a.morale = Math.max(0, a.morale - 8);
+      b.morale = Math.max(0, b.morale - 8);
+      a.regard -= 2; b.regard -= 2;
+      a.quarrels = (a.quarrels || 0) + 1; b.quarrels = (b.quarrels || 0) + 1;
+      fired.push({ a: a.name, b: b.name });
+      const home = avatarHomeCivOf(rec);
+      try { if (home) chronicleAdd(home.id, "avatar", a.name + " and " + b.name + " quarrel in " + rec.name +
+        "'s service: the " + a.personality + " and the " + b.personality + " do not keep easy company, and the whole retinue hears it.",
+        rec.ou ? 0 : currentRev(home.homePlanetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+    }
+  }
+  if (fired.length) avatarPersistRecord(rec);
+  return fired;
+}
+
+/* ---------- Personal presence in war ----------
+   When a battle resolves where the person stands, flying,
+   crewing a station, ashore with the landing party, or
+   through their posted crew on a hull lying in the fire,
+   the person's and the retinue's craft bend the fight:
+   read here, in one place, and folded into the shipped
+   battle doors (the conquest resolution and the Battle
+   Spectacle's own options) as a multiplier on the side
+   they stand with. The bend is bounded by the cap in the
+   rules: presence sways a battle, it does not decide one,
+   and absence bends nothing at all. */
+function avatarBattleBendFor(planetId, attacker, defender) {
+  if (!planetId || !attacker) return null;
+  let best = null;
+  for (const rec of avatarAllRecords()) {
+    if (!rec.chosen || !rec.alive || rec.released || !rec.person) continue;
+    const P = rec.person;
+    const loc = avatarLocationOf(rec);
+    if (!loc || loc.captive) continue;
+    const units = [];
+    const avatarHere = loc.planetId === planetId;
+    if (avatarHere) {
+      const wLvl = avatarSkillLevel(rec, "weapons"), pLvl = avatarSkillLevel(rec, "piloting");
+      if (loc.station === "weapons")
+        units.push({ who: rec.name, kind: "avatar", family: "weapons", level: wLvl, bend: wLvl * AVATAR4_RULES.bendWeaponPost });
+      else if (loc.station)
+        units.push({ who: rec.name, kind: "avatar", family: "piloting", level: pLvl, bend: pLvl * AVATAR4_RULES.bendManeuver });
+      else
+        units.push({ who: rec.name, kind: "avatar", family: "weapons", level: wLvl, bend: wLvl * AVATAR4_RULES.bendAshore });
+    }
+    const compsHere = [];
+    for (const comp of (P.retinue || [])) {
+      if (!comp.alive || comp.heldWith || !comp.post) continue;
+      let here = false;
+      if (comp.post.kind === "ship") {
+        const e = P.ships.find(s => s.key === comp.post.shipKey);
+        if (e && e.state === "docked" && e.dockedAt === planetId) here = true;
+        if (loc.flying && loc.shipKey === comp.post.shipKey) here = true;
+      } else if (comp.post.kind === "landing") {
+        here = avatarHere;
+      }
+      if (!here) continue;
+      const family = comp.post.station === "helm" ? "piloting" : "weapons";
+      const lvl = avatarCompanionSkill(comp, family);
+      const bend = comp.post.kind === "landing" ? lvl * AVATAR4_RULES.bendCrewGround
+        : family === "weapons" ? lvl * AVATAR4_RULES.bendCrewWeapon
+        : lvl * AVATAR4_RULES.bendManeuver;
+      units.push({ who: comp.name, kind: "crew", compKey: comp.key, family, level: lvl, bend });
+      compsHere.push(comp.key);
+    }
+    if (!units.length) continue;
+    let side = null;
+    if (rec.civId === attacker.id) side = "attacker";
+    else if (defender && rec.civId === defender.id) side = "defender";
+    else {
+      const crewShipLies = (P.retinue || []).some(c => c.alive && c.post && c.post.kind === "ship" &&
+        P.ships.some(s => s.key === c.post.shipKey && s.dockedAt === planetId));
+      const ownLies = P.ships.some(s => s.dockedAt === planetId);
+      if (crewShipLies || (avatarHere && ownLies)) side = "defender";
+    }
+    if (!side) continue;
+    const bendSum = units.reduce((a, u) => a + u.bend, 0);
+    const cand = { recId: rec.id, side, mult: 1 + Math.min(AVATAR4_RULES.bendCap, bendSum),
+      bend: bendSum, planetId, units, companions: compsHere, avatarPresent: avatarHere };
+    if (!best || cand.bend > best.bend) best = cand;
+  }
+  return best;
+}
+/* The Spectacle's staging hook: a battle staged over a
+   world where a person stands carries their presence on
+   its own record, and the battle's options fold it in at
+   resolution, through the same door every other battle
+   term passes. */
+function avatarNoteBattlePresence(b) {
+  if (!b || b.kind !== "conquest") return null;
+  const attacker = civs.find(c => c.id === b.attackerId) || null;
+  const defender = b.defenderId ? civs.find(c => c.id === b.defenderId) || null : civForPlanet(b.planetId);
+  const bend = avatarBattleBendFor(b.planetId, attacker, defender);
+  if (bend) b.avatarPresence = { recId: bend.recId, side: bend.side, mult: bend.mult,
+    companions: bend.companions, avatarPresent: bend.avatarPresent,
+    units: bend.units.map(u => ({ who: u.who, kind: u.kind, compKey: u.compKey || null, family: u.family, level: u.level })) };
+  return bend;
+}
+function avatarOnBattleResolved(b, result) {
+  if (!b || !b.avatarPresence) return null;
+  const winnerSide = result === "attacker" || result === "recapture" ? "attacker" : "defender";
+  return avatarPresenceConsequences(b.avatarPresence, winnerSide, b.planetId,
+    { attackerId: b.attackerId, defenderId: b.defenderId });
+}
+/* What a stood-in battle writes on the life: the deed,
+   read by the other side's seat through their
+   personality; the practice of the post stood at; the
+   retinue's experience, morale, and peril; and, on a
+   loss in person, the captor's choice between release
+   and a holding, judged by their seat's personality on
+   a seeded roll. Called by the Spectacle's resolution
+   and by the unstaged conquest road alike, so a battle
+   writes the same life either way it was fought. */
+function avatarPresenceConsequences(presence, winnerSide, planetId, ctx) {
+  if (!presence) return null;
+  const rec = avatarRecordById(presence.recId);
+  if (!rec) return null;
+  const P = avatarWarOf(rec);
+  if (!P) return null;
+  ctx = ctx || {};
+  const won = presence.side === winnerSide;
+  const winnerCivId = winnerSide === "attacker" ? ctx.attackerId : ctx.defenderId;
+  const foeCivId = presence.side === "attacker" ? ctx.defenderId : ctx.attackerId;
+  const foe = foeCivId ? avatarCivByIdAny(foeCivId) : null;
+  const foeLeader = foe ? (avatarNotablesOf(foe).find(n => n.office === "leader") ||
+    avatarNotablesOf(foe).find(n => n.office === "founder") || avatarNotablesOf(foe)[0] || null) : null;
+  const mark = P.battleMarks;
+  P.battleMarks = mark + 1;
+  const wname = avatarWorldNameOf(planetId, !!rec.ou);
+  const out = { won, captured: false, released: false, died: [], recId: rec.id, side: presence.side };
+  if (presence.avatarPresent) {
+    avatarRecordDeed(rec, won ? "battleWon" : "battleStood", { civId: foeCivId, notable: foeLeader,
+      label: (won ? "Stood in the winning fight over " : "Stood in the losing fight over ") + wname });
+    const au = (presence.units || []).find(u => u.kind === "avatar");
+    if (au) avatarPractice(rec, au.family, 2, "stood at their post in the fight over " + wname);
+  }
+  for (const key of (presence.companions || [])) {
+    const comp = P.retinue.find(c => c.key === key && c.alive);
+    if (!comp) continue;
+    const family = comp.post && comp.post.station === "helm" ? "piloting" : "weapons";
+    avatarCompanionPractice(rec, comp, family, 3);
+    comp.morale = Math.max(0, Math.min(100, comp.morale + (won ? 6 : -8)));
+    if (!won) {
+      const roll = genAlea("avatar4-peril:" + rec.id + ":" + comp.key + ":" + mark)();
+      const deathLine = presence.avatarPresent ? AVATAR4_RULES.perilDeath : AVATAR4_RULES.perilDeathCrewOnly;
+      if (roll < deathLine) {
+        comp.alive = false;
+        comp.post = null;
+        out.died.push(comp.name);
+        for (const other of P.retinue) if (other.alive && other.key !== comp.key) other.morale = Math.max(0, other.morale - 4);
+        const home = avatarHomeCivOf(rec);
+        try { if (home) chronicleAdd(home.id, "avatar", comp.name + ", of " + rec.name + "'s retinue, falls in the fight over " +
+          wname + ", and the chronicle keeps their name.", rec.ou ? 0 : currentRev(planetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+      }
+    }
+  }
+  if (presence.avatarPresent && !won && winnerCivId && winnerCivId !== rec.civId) {
+    const captor = avatarCivByIdAny(winnerCivId);
+    if (captor) {
+      const cLeader = avatarNotablesOf(captor).find(n => n.office === "leader") ||
+        avatarNotablesOf(captor).find(n => n.office === "founder") || avatarNotablesOf(captor)[0] || null;
+      const roll = genAlea("avatar4-capture:" + rec.id + ":" + planetId + ":" + P.captureMarks)();
+      P.captureMarks++;
+      const pers = cLeader ? cLeader.personality : "honorable";
+      const releaseLine = pers === "honorable" ? 0.55 : pers === "martial" ? 0.25 : pers === "cunning" ? 0.15 : 0.40;
+      if (roll < releaseLine) {
+        out.released = true;
+        avatarRecordDeed(rec, "mercyReceived", { civId: captor.id, notable: cLeader,
+          label: "Released by " + captor.name + " after the fall of " + wname });
+        try { chronicleAdd(captor.id, "avatar", captor.name + " releases " + rec.name + " after the fight over " + wname +
+          ": a beaten foe, sent home with their name intact.", rec.ou ? 0 : currentRev(planetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+      } else {
+        const held = P.retinue.filter(c => c.alive && (presence.companions || []).includes(c.key));
+        const ransom = Math.min(AVATAR4_RULES.ransomCap,
+          AVATAR4_RULES.ransomBase + avatarStatusOf(rec) * AVATAR4_RULES.ransomPerStatus + held.length * AVATAR4_RULES.ransomPerCompanion);
+        P.captivity = { byCivId: captor.id, planetId, at: avatarNow(rec), ransom };
+        for (const c of held) c.heldWith = true;
+        P.post = null;
+        P.aboard = null;
+        out.captured = true;
+        out.ransom = ransom;
+        try { chronicleAdd(captor.id, "avatar", rec.name + " is taken in the fight over " + wname + ", and " + captor.name +
+          " holds them for a ransom of " + ransom + ".", rec.ou ? 0 : currentRev(planetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+        const home = avatarHomeCivOf(rec);
+        try { if (home && home.id !== captor.id) chronicleAdd(home.id, "avatar", rec.name + " is taken in the fight over " +
+          wname + ", and held by " + captor.name + " for a ransom of " + ransom + ".", rec.ou ? 0 : currentRev(planetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+      }
+    }
+  }
+  avatarRetinueQuarrelCheck(rec);
+  avatarPersistRecord(rec);
+  return out;
+}
+/* ---------- Captivity: ransom, the people's ransom, escape ----------
+   A holding ends three ways, and each is a door with its
+   own law. The person's own purse pays, to the coin,
+   through A2's funds door. The person's own people pay
+   what the purse cannot, when the standing door and the
+   seat's regard both say the name is worth the treasury's
+   coin. Or the locks craft works at the holding's own
+   locks, on the service arithmetic A2 rules, and the
+   failure is remembered by the captor's seat. */
+function avatarFreeCaptivity(rec) {
+  const P = avatarWarOf(rec);
+  if (!P || !P.captivity) return null;
+  const cap = P.captivity;
+  P.captivity = null;
+  for (const c of P.retinue) if (c.heldWith) c.heldWith = false;
+  avatarPersistRecord(rec);
+  return cap;
+}
+function avatarCaptorLeader(captor) {
+  if (!captor) return null;
+  return avatarNotablesOf(captor).find(n => n.office === "leader") ||
+    avatarNotablesOf(captor).find(n => n.office === "founder") || avatarNotablesOf(captor)[0] || null;
+}
+function avatarPayRansom(rec) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen is ransomed: the light wearing is held by no one." };
+  if (!P.captivity) return { ok: false, reason: "No one holds " + rec.name + ": there is no ransom to pay." };
+  const captor = avatarCivByIdAny(P.captivity.byCivId);
+  if (!captor) {
+    avatarFreeCaptivity(rec);
+    return { ok: true, line: "The people who held you are gone from the world: the holding ends with them, and you walk free." };
+  }
+  const ransom = P.captivity.ransom;
+  const heldAt = P.captivity.planetId;
+  const paid = avatarFundsMove(rec, -ransom, captor, "ransom to " + captor.name + " for the freedom of " + rec.name);
+  if (!paid.ok)
+    return { ok: false, reason: paid.reason + " The people's road stands open beside it: a trusted name can be ransomed by their own banner." };
+  avatarRecordDeed(rec, "ransomPaid", { civId: captor.id, notable: avatarCaptorLeader(captor),
+    label: "Ransomed from " + captor.name + " at " + ransom });
+  avatarFreeCaptivity(rec);
+  try { chronicleAdd(captor.id, "avatar", rec.name + " is ransomed from " + captor.name + " at " + ransom +
+    ", paid to the coin, and walks free.", rec.ou ? 0 : currentRev(heldAt || captor.homePlanetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+  return { ok: true, ransom, line: "The ransom is paid to the coin: " + ransom + " to " + captor.name + ", and " + rec.name + " walks free." };
+}
+function avatarCivRansom(rec) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen is ransomed by a people." };
+  if (!P.captivity) return { ok: false, reason: "No one holds " + rec.name + ": there is no ransom to pay." };
+  const home = avatarHomeCivOf(rec);
+  if (!home) return { ok: false, reason: rec.name + " keeps no banner: there is no people's treasury to ransom them." };
+  if (home.id === P.captivity.byCivId)
+    return { ok: false, reason: "Your own people are the ones holding you: that is a politics no ransom settles." };
+  const gate = avatarStatusGate(rec, "commission");
+  if (!gate.ok)
+    return { ok: false, reason: "A people ransoms a name it trusts: " + gate.reason };
+  const leader = avatarCaptorLeader(home);
+  const regard = leader ? avatarRapportWithNotable(rec, leader.key) : 0;
+  if (!leader || regard < AVATAR2_GATES.commission.rapport)
+    return { ok: false, reason: "The seat of " + home.name + " does not hold " + rec.name + " warmly enough to open the treasury: their regard stands at " +
+      regard + " and the ransom asks " + AVATAR2_GATES.commission.rapport + "." };
+  const ransom = P.captivity.ransom;
+  const short = ransom - P.funds;
+  if (short <= 0)
+    return { ok: false, reason: "Your own purse carries the ransom whole: the people's treasury is not for what your own hands can pay." };
+  const gift = avatarFundsMove(rec, short, home, home.name + " ransoms its own: the treasury carries what " + rec.name + "'s purse cannot");
+  if (!gift.ok) return { ok: false, reason: gift.reason };
+  return avatarPayRansom(rec);
+}
+function avatarEscapeCapture(rec) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen escapes a holding." };
+  if (!P.captivity) return { ok: false, reason: "No one holds " + rec.name + ": there is nothing to escape." };
+  const captor = avatarCivByIdAny(P.captivity.byCivId);
+  if (!captor) {
+    avatarFreeCaptivity(rec);
+    return { ok: true, line: "The people who held you are gone from the world: the holding ends with them, and you walk free." };
+  }
+  const eff = avatarSkillEffect(rec, "locks");
+  const n = P.escapeMarks;
+  const roll = genAlea("avatar4-escape:" + rec.id + ":" + P.captivity.byCivId + ":" + n)();
+  P.escapeMarks = n + 1;
+  avatarPractice(rec, "locks", 2, "worked at the holding's own locks");
+  const leader = avatarCaptorLeader(captor);
+  if (roll <= eff.serveChance) {
+    avatarRecordDeed(rec, "escaped", { civId: captor.id, notable: leader, label: "Escaped the holding of " + captor.name });
+    avatarWantedRaise(rec, captor.id, 1, "escaped the holding of " + captor.name);
+    avatarFreeCaptivity(rec);
+    try { chronicleAdd(captor.id, "avatar", rec.name + " escapes the holding of " + captor.name +
+      ", and their law remembers the empty room.", rec.ou ? 0 : currentRev(captor.homePlanetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+    return { ok: true, chance: eff.serveChance,
+      line: "The holding's own locks give to the craft that works them: " + rec.name + " is gone from " + captor.name + "'s hands." };
+  }
+  if (leader) avatarRapportMove(rec, leader, -2, "a failed escape from the holding of " + captor.name);
+  avatarPersistRecord(rec);
+  return { ok: false, chance: eff.serveChance,
+    reason: "The way out holds shut, and the holding knows a way was tried: " + captor.name + " holds you the colder for it." };
+}
+
+/* ---------- Defection ----------
+   The person leaves their people for another that will
+   have them, or for no banner at all. What is personal
+   stays personal: the home, the hulls, the goods, the
+   purse, and the retinue sworn to the person. What was
+   the people's lapses through the people's own doors:
+   the stewardship is revoked through its revocation
+   door, and every grant takes the revoked mark the grant
+   doors read. The abandoned people's books are written
+   by the deed door while home is still home, so the
+   standing pays the whole price; the receiving people
+   read the act through their seat's personality, the
+   cunning welcoming what the honorable despise. Founding
+   anything new still runs only through civ creation and
+   its roster slots: a defection founds nothing. */
+function avatarDefect(rec, newCivId) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen can defect: the light wearing has no banner to leave." };
+  if (P.captivity)
+    return { ok: false, reason: "A captive defects to no one: the ransom, an escape, or a release comes first." };
+  if (avatarState && avatarState.recordId === rec.id && avatarState.flight)
+    return { ok: false, reason: "You are flying: dock her before a banner is left. A defection is sworn standing on ground." };
+  const oldCiv = avatarHomeCivOf(rec);
+  const target = newCivId ? avatarCivByIdAny(newCivId) : null;
+  if (newCivId && !target) return { ok: false, reason: "No such people stands in the world to defect to." };
+  if (target && oldCiv && target.id === oldCiv.id)
+    return { ok: false, reason: rec.name + " already stands with " + target.name + ": there is nothing to defect from." };
+  if (target && avatarIsOuCiv(target) !== !!rec.ou)
+    return { ok: false, reason: "A defection does not cross between the world and the open sky: the two skies keep separate peoples." };
+  if (!target && rec.ou)
+    return { ok: false, reason: "A founder defects to another banner or not at all: the open sky keeps no bannerless founders." };
+  if (!target && !oldCiv)
+    return { ok: false, reason: rec.name + " keeps no banner already: there is nothing to defect from." };
+  if (target && target.avatar && target.avatar.id !== rec.id && target.avatar.alive && !target.avatar.released)
+    return { ok: false, reason: target.avatar.name + " stands as the Chosen of " + target.name +
+      ": that seat is filled, and a people keeps one Chosen. A seat opens by death or release, never by arrival." };
+  if (target) {
+    const rap = avatarRapportWith(rec, target.id);
+    const leader = avatarCaptorLeader(target);
+    const regard = leader ? avatarRapportWithNotable(rec, leader.key) : 0;
+    if (rap < AVATAR4_RULES.defectWelcome && regard < AVATAR4_RULES.defectJudgeRegard)
+      return { ok: false, reason: target.name + " will not have " + rec.name + " yet: their people's book stands at " + rap +
+        " (the welcome asks " + AVATAR4_RULES.defectWelcome + ") and their seat's regard at " + regard +
+        " (read instead at " + AVATAR4_RULES.defectJudgeRegard + "). Rapport decides the welcome, and it is earned by deeds in their sight." };
+  }
+  const now = avatarNow(rec);
+  if (P.stewardship && !P.stewardship.revoked)
+    avatarRevokeStewardship(rec, "defection: the steward leaves the people who named them");
+  for (const g of P.grants) if (!g.revoked) g.revoked = { why: "defection", at: now };
+  const oldLeader = oldCiv ? avatarCaptorLeader(oldCiv) : null;
+  if (oldCiv) {
+    avatarRecordDeed(rec, "defection", { civId: oldCiv.id, notable: oldLeader,
+      label: "Defected from " + oldCiv.name + (target ? " to " + target.name : ", to no banner") });
+    avatarWantedRaise(rec, oldCiv.id, 1, "defected from " + oldCiv.name);
+    try { chronicleAdd(oldCiv.id, "avatar", rec.name + " defects from " + oldCiv.name +
+      (target ? " to " + target.name : ", to no banner") + ", keeping only what is personally theirs: the home, the hulls, the goods, the purse.",
+      rec.ou ? 0 : currentRev(oldCiv.homePlanetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+  }
+  for (const comp of P.retinue) {
+    if (!comp.alive || !oldCiv || comp.civId !== oldCiv.id) continue;
+    comp.morale = Math.max(0, comp.morale - 6);
+    if (comp.personality !== "cunning") comp.regard -= 4;
+  }
+  if (oldCiv && oldCiv.avatar && oldCiv.avatar.id === rec.id) oldCiv.avatar = null;
+  let displaced = null;
+  if (target) {
+    if (target.avatar && target.avatar.id !== rec.id) displaced = target.avatar;
+    target.avatar = rec;
+  } else {
+    const book = ensureAvatarBook();
+    if (!book.chosen.some(r => r.id === rec.id)) book.chosen.push(rec);
+  }
+  if (displaced && (!displaced.alive || displaced.released)) {
+    const book = ensureAvatarBook();
+    if (!book.chosen.some(r => r.id === displaced.id)) book.chosen.push(displaced);
+  }
+  rec.civId = target ? target.id : null;
+  rec.home = target ? (rec.ou ? "ou" : "civ") : "book";
+  if (target) rec.planetId = target.homePlanetId;
+  P.post = null;
+  P.aboard = null;
+  if (target) {
+    const leader = avatarCaptorLeader(target);
+    const delta = !leader ? 0 : leader.personality === "cunning" ? 6 : leader.personality === "martial" ? 2
+      : leader.personality === "devout" ? -2 : -5;
+    if (leader && delta) avatarRapportMove(rec, leader, delta, "the defection read by " + leader.name);
+    if (delta) P.rapportCivs[target.id] = (P.rapportCivs[target.id] || 0) + Math.round(delta / 2);
+    try { chronicleAdd(target.id, "avatar", rec.name + " comes over to " + target.name + " from " +
+      (oldCiv ? oldCiv.name : "no banner") + ", and " + target.name + " reads the coming by its seat's own lights.",
+      rec.ou ? 0 : currentRev(target.homePlanetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+  }
+  avatarPersistRecord(rec);
+  if (typeof persistCivs === "function") persistCivs();
+  if (rec.ou && typeof persistOpen === "function") persistOpen();
+  return { ok: true, from: oldCiv ? oldCiv.id : null, to: target ? target.id : null,
+    line: rec.name + " stands with " + (target ? target.name : "no banner") + " now. What was the people's has lapsed; what is yours stayed yours." };
+}
+/* ---------- The pursuit of a taken hull ----------
+   The hook A3 staged: a hull taken by a person's hand
+   can be pursued by her owner through the same lock and
+   the same law this wave ships. The owner comes to the
+   berth where the taken hull stands and opens her with
+   the owner's own means, key or code, which no lock
+   refuses its owner; or the owner denounces the taking,
+   and the law's mark and the seat's cold regard fall on
+   the thief without a journey. No funds move in a
+   pursuit: what moves is the hull, the wanted mark, and
+   the names in the books. */
+function avatarTakenEntry(rec, key) {
+  const P = avatarWarOf(rec);
+  if (!P) return null;
+  const entry = P.ships.find(s => s.key === key && s.state === "taken");
+  if (!entry) return null;
+  if (!/^stolen by/.test(entry.lostWhy || "")) return null;
+  return entry;
+}
+function avatarReclaimShip(rec, key) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen pursues a taken hull." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  const entry = avatarTakenEntry(rec, key);
+  if (!entry) return { ok: false, reason: "No hull of yours stands taken by a person's hand under that name: the pursuit answers thefts, not losses." };
+  const thief = avatarShipOwnerEntry(key);
+  if (!thief) return { ok: false, reason: "The " + entry.name + " stands berthed nowhere the record can read: pursuit waits on her standing somewhere." };
+  const locus = thief.entry.dockedAt;
+  if (!rec.ou && currentMacroPlanetId !== locus)
+    return { ok: false, reason: "She lies at " + avatarWorldNameOf(locus, false) + ": come to the berth where she stands, and take her back through her own lock." };
+  const handle = avatarShipHandle(entry.ou, entry.bookCivId, entry.shipId);
+  if (!handle) return { ok: false, reason: "Her record is gone from the book." };
+  const lock = avatarLockOf(handle);
+  const attempt = avatarLockAttempt(rec, lock, lock.kind === "coded" ? "code" : "key", {});
+  if (!attempt.open) return { ok: false, reason: attempt.reason };
+  thief.entry.state = "taken";
+  thief.entry.lostWhy = "reclaimed by her owner " + rec.name;
+  avatarPersistRecord(thief.record);
+  entry.state = "docked";
+  entry.dockedAt = locus;
+  entry.dockedCivId = thief.entry.dockedCivId;
+  entry.lostWhy = null;
+  if (!entry.ou) {
+    const live = ships.find(s => s.id === entry.shipId);
+    if (live) { live.personalOf = rec.id; if (typeof persistDrake === "function") persistDrake(); }
+  }
+  if (rec.civId) avatarWantedRaise(thief.record, rec.civId, 1, "took a hull that was not theirs, and her owner came for her");
+  const thiefCiv = avatarCivByIdAny(thief.record.civId);
+  avatarRecordDeed(rec, "reclaim", { civId: thief.record.civId, notable: thiefCiv ? avatarCaptorLeader(thiefCiv) : null,
+    label: "Reclaimed the " + entry.name + " from " + thief.record.name });
+  try { if (thiefCiv) chronicleAdd(thiefCiv.id, "avatar", rec.name + " comes for the " + entry.name + " at " +
+    avatarWorldNameOf(locus, !!rec.ou) + " and takes her back through her own lock: the pursuit ends at the berth.",
+    rec.ou ? 0 : currentRev(locus)); } catch (e) { /* the chronicle keeps its own counsel */ }
+  avatarPersistRecord(rec);
+  return { ok: true, entry, line: "Through her own lock, and the " + entry.name + " is yours again: the pursuit is written, and " +
+    thief.record.name + " carries the mark of it." };
+}
+function avatarDenounceTheft(rec, key) {
+  const P = avatarWarOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen denounces a taking." };
+  const entry = avatarTakenEntry(rec, key);
+  if (!entry) return { ok: false, reason: "No hull of yours stands taken by a person's hand under that name." };
+  const thiefName = (entry.lostWhy || "").replace(/^stolen by /, "");
+  const thiefRec = avatarAllRecords().find(r => r.id !== rec.id && r.name === thiefName) || null;
+  const home = avatarHomeCivOf(rec);
+  if (thiefRec) {
+    if (home) avatarWantedRaise(thiefRec, home.id, 1, "denounced by " + rec.name + " for the taking of the " + entry.name);
+    const leader = home ? avatarCaptorLeader(home) : null;
+    if (leader) avatarRapportMove(thiefRec, leader, -4, "denounced for the taking of the " + entry.name);
+    avatarPersistRecord(thiefRec);
+  }
+  try { if (home) chronicleAdd(home.id, "avatar", rec.name + " denounces the taking of the " + entry.name +
+    " before the seat of " + home.name + ", and the law writes " + thiefName + "'s name beside the deed.",
+    rec.ou ? 0 : currentRev(home.homePlanetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
+  avatarPersistRecord(rec);
+  return { ok: true, thief: thiefRec,
+    line: "The taking of the " + entry.name + " is denounced" + (home ? " before " + home.name : "") +
+      ": the law's mark falls on " + thiefName + ", whether or not the hull is ever stood before you again." };
+}
+
+/* ---------- The Helm board ----------
+   The one screen of the wave: the flight in progress and
+   the courses it can steer, the posts of the person's
+   hulls and who stands at them, the locks and thresholds
+   of what lies at this berth, the retinue and its
+   gathering, the holding and its three doors, the taken
+   hulls and their pursuit, and the banners a defection
+   could swear to. Everything on it is a call into the
+   doors above, and it reads the world fresh each pass. */
+function avatarBoardHelmHTML(rec) {
+  const P = avatarWarOf(rec);
+  if (!P) return { sig: "helm:none", html: "<div class='ms'>Only a Chosen holds a helm.</div>" };
+  avatarReviewWar(rec);
+  avatarRetinueQuarrelCheck(rec);
+  const F = avatarState && avatarState.recordId === rec.id ? avatarState.flight : null;
+  const here = rec.ou ? null : currentMacroPlanetId;
+  const loc = avatarLocationOf(rec);
+  let sig = "helm:" + (P.captivity ? P.captivity.byCivId + P.captivity.ransom : "free") +
+    ":" + (F ? F.key + F.station + (F.toId || "") + Math.round(Math.hypot(F.vx, F.vy)) : "noflight") +
+    ":" + P.ships.map(s => s.key + s.state + (s.dockedAt || "")).join(",") +
+    ":" + P.retinue.map(c => c.key + (c.alive ? 1 : 0) + (c.post ? c.post.kind + (c.post.station || "") : "") + c.morale).join(",") +
+    ":" + (P.aboard ? P.aboard.key || P.aboard.id : "") + ":" + (P.post ? P.post.key + P.post.station : "") + ":" + here +
+    ":" + avatarStatusOf(rec) + ":" + P.funds;
+  let h = "<div class='ms'><b>The Helm</b> · the person's own hands, on their own hulls</div>";
+  if (P.captivity) {
+    const by = avatarCivByIdAny(P.captivity.byCivId);
+    h += "<div class='ms'><b>Held by " + escHTML(by ? by.name : "a people gone") + "</b>: the ransom stands at " + P.captivity.ransom +
+      " and your purse holds " + P.funds + ". The doors of the life wait on one of three endings.</div>";
+    h += "<div class='ms'><button type='button' data-av4='h-ransom'>Pay the ransom (" + P.captivity.ransom + ")</button> " +
+      "<button type='button' data-av4='h-civr'>Ask your people to ransom you</button> " +
+      "<button type='button' data-av4='h-escape'>Work the holding's locks</button></div>";
+    return { sig, html: h };
+  }
+  if (F) {
+    const entry = P.ships.find(s => s.key === F.key);
+    const handle = entry ? avatarShipHandle(entry.ou, entry.bookCivId, entry.shipId) : null;
+    const ch = handle ? avatarHelmCharacter(handle) : null;
+    const pilot = avatarFlightPilot(rec, F);
+    const fac = handle ? avatarHelmFactors(rec, handle, pilot.level) : null;
+    h += "<div class='ms'><b>Flying the " + escHTML(F.name) + "</b> from her " + escHTML(F.station) + " post (" +
+      escHTML(ch ? ch.label : "") + "). Speed " + Math.round(Math.hypot(F.vx, F.vy)) + " of " + (fac ? Math.round(fac.cruise) : 0) +
+      ", flown " + Math.round(F.distance) + " so far" +
+      (pilot.who === "crew" ? ", under " + escHTML(pilot.comp.name) + "'s hands at the helm" : pilot.who === "orders" ? ", on her standing orders" : "") +
+      ". Course: " + (F.toId ? escHTML(avatarWorldNameOf(F.toId, F.ou)) : "none set") + ".</div>";
+    let worlds = [];
+    if (F.ou) {
+      try { const hit = openPlanetById(F.fromId); if (hit) worlds = hit.system.planets.map(p => p.id); } catch (e) { worlds = []; }
+    } else worlds = planets.map(p => p.id);
+    h += "<div class='ms'>Steer for: " + worlds.filter(pid => pid !== F.fromId).map(pid =>
+      "<button type='button' data-av4='h-course' data-pid='" + escHTML(pid) + "'>" + escHTML(avatarWorldNameOf(pid, F.ou)) + "</button>").join(" ") + "</div>";
+    sig += ":w" + worlds.join(",");
+    h += "<div class='ms'><button type='button' data-av4='h-dock'>Berth at the nearest world</button>" +
+      (F.toId ? " <button type='button' data-av4='h-dockat' data-pid='" + escHTML(F.toId) + "'>Berth at " + escHTML(avatarWorldNameOf(F.toId, F.ou)) + "</button>" : "") + "</div>";
+  } else {
+    const mine = P.ships.filter(s => s.state === "docked");
+    h += "<div class='ms'><b>Your hulls</b> (" + mine.length + " berthed)</div>";
+    for (const s of mine) {
+      const handle = avatarShipHandle(s.ou, s.bookCivId, s.shipId);
+      if (!handle) continue;
+      const lock = avatarLockOf(handle);
+      const ch = avatarHelmCharacter(handle);
+      const stations = avatarStationsOf(handle);
+      const atBerth = rec.ou || s.dockedAt === here;
+      h += "<div class='ms'>· " + escHTML(s.name) + " (" + escHTML(s.cls) + ", " + escHTML(lock.kind) + " lock " + lock.level + ") at " +
+        escHTML(avatarWorldNameOf(s.dockedAt, s.ou)) + ", flies " + escHTML(ch.label) + "." +
+        (atBerth ? stations.map(stn => " <button type='button' data-av4='h-helm' data-key='" + escHTML(s.key) + "' data-station='" + stn + "'>Take the " + stn + "</button>").join("") : " Stand at her berth to take her helm.") + "</div>";
+      if (atBerth) {
+        h += "<div class='ms'>&nbsp;&nbsp;Posts: " + stations.map(stn =>
+          "<button type='button' data-av4='h-post' data-key='" + escHTML(s.key) + "' data-station='" + stn + "'>Stand at " + stn + "</button>").join(" ") +
+          (P.post && P.post.kind === "ship" && P.post.key === s.key ? " <button type='button' data-av4='h-ashore'>Step away</button>" : "") + "</div>";
+      }
+      sig += ":s" + s.key + stations.join("");
+    }
+    if (!mine.length) h += "<div class='ms'>No hull stands berthed in your name: the Property board is where hulls are come by.</div>";
+  }
+  if (P.aboard) {
+    h += "<div class='ms'><b>On the threshold of the " + escHTML(P.aboard.name) + "</b>. Her insides, walked at your own scale, are later work. " +
+      "<button type='button' data-av4='h-leave'>Leave her</button></div>";
+    if (P.aboard.kind === "ship") {
+      const handle = avatarShipHandle(P.aboard.ou || rec.ou, P.aboard.civId, P.aboard.shipId);
+      if (handle) {
+        h += "<div class='ms'>Her posts, from the threshold: " + avatarStationsOf(handle).map(stn =>
+          "<button type='button' data-av4='h-post' data-key='" + escHTML(P.aboard.key) + "' data-station='" + stn + "'>Stand at " + stn + "</button>").join(" ") + "</div>";
+      }
+    } else if (P.aboard.kind === "structure" && AVATAR4_LOCK_MILITARY.includes(P.aboard.structKind)) {
+      h += "<div class='ms'>Her guns, from the threshold: <button type='button' data-av4='h-post' data-key='" +
+        escHTML("orb:" + P.aboard.civId + ":" + P.aboard.id) + "' data-station='weapons'>Stand at the weapons</button></div>";
+    }
+  } else if (!F) {
+    const targets = avatarBoardTargets(rec).filter(t => {
+      if (t.kind !== "ship") return true;
+      const owned = avatarShipOwnerEntry(t.handle.key);
+      return !(owned && owned.record.id === rec.id);
+    });
+    if (targets.length) {
+      h += "<div class='ms'><b>Locks and thresholds here</b>: a welcomed crossing is a visit; an unwelcomed one is a deed.</div>";
+      for (const t of targets) {
+        if (t.kind === "ship") {
+          const lock = avatarLockOf(t.handle);
+          sig += ":t" + t.handle.key + lock.kind + lock.level;
+          h += "<div class='ms'>· " + escHTML(t.handle.name) + " of " + escHTML(t.handle.civ.name) + ", " + escHTML(lock.kind) + " lock " + lock.level + ": " +
+            ["skill", "tool", "code", "key"].map(m => "<button type='button' data-av4='h-board' data-civ='" + escHTML(t.handle.civ.id) +
+              "' data-ship='" + escHTML(t.handle.rec.shipId) + "' data-means='" + m + "'>Board by " + m + "</button>").join(" ") + "</div>";
+        } else {
+          const lock = avatarStructureLockOf(t.civ, t.srec);
+          sig += ":t" + lock.targetKey + lock.kind + lock.level;
+          h += "<div class='ms'>· " + escHTML(lock.name) + " of " + escHTML(t.civ.name) + ", " + escHTML(lock.kind) + " lock " + lock.level + ": " +
+            ["skill", "tool", "code", "key"].map(m => "<button type='button' data-av4='h-boards' data-sid='" + escHTML(t.srec.id) +
+              "' data-means='" + m + "'>Board by " + m + "</button>").join(" ") + "</div>";
+        }
+      }
+    }
+  }
+  /* The retinue. */
+  const activeShip = F ? P.ships.find(s => s.key === F.key) : P.ships.find(s => s.state === "docked" && (rec.ou || s.dockedAt === here)) || P.ships.find(s => s.state === "docked");
+  const activeHandle = activeShip ? avatarShipHandle(activeShip.ou, activeShip.bookCivId, activeShip.shipId) : null;
+  const activeStations = activeHandle ? avatarStationsOf(activeHandle) : [];
+  h += "<div class='ms'><b>The retinue</b> (" + P.retinue.filter(c => c.alive).length + " of " + avatarRetinueCap(rec) + ")</div>";
+  for (const c of P.retinue) {
+    if (!c.alive) {
+      h += "<div class='ms'>· " + escHTML(c.name) + ", " + escHTML(c.office) + ": fallen, and the chronicle keeps their name.</div>";
+      continue;
+    }
+    const postLine = !c.post ? "no post" : c.post.kind === "home" ? "keeping the home" : c.post.kind === "landing" ? "of the landing party"
+      : "at the " + c.post.station + " post of the " + ((P.ships.find(s => s.key === c.post.shipKey) || {}).name || "a hull");
+    h += "<div class='ms'>· " + escHTML(c.name) + ", " + escHTML(c.office) + " (" + escHTML(c.personality) + "), morale " + c.morale +
+      ", regard " + c.regard + ", piloting " + avatarCompanionSkill(c, "piloting") + ", weapons " + avatarCompanionSkill(c, "weapons") +
+      (c.heldWith ? ", held with you" : "") + ": " + escHTML(postLine) + "." +
+      (activeShip ? activeStations.map(stn => " <button type='button' data-av4='h-assign' data-comp='" + escHTML(c.key) + "' data-post='ship:" + stn + "'>" + stn + "</button>").join("") : "") +
+      " <button type='button' data-av4='h-assign' data-comp='" + escHTML(c.key) + "' data-post='home'>home</button>" +
+      " <button type='button' data-av4='h-assign' data-comp='" + escHTML(c.key) + "' data-post='landing'>landing</button>" +
+      " <button type='button' data-av4='h-assign' data-comp='" + escHTML(c.key) + "' data-post='rest'>rest</button></div>";
+  }
+  const pool = avatarRetinuePool(rec);
+  for (const cand of pool) {
+    sig += ":p" + cand.key;
+    h += "<div class='ms'>· " + escHTML(cand.name) + ", " + escHTML(cand.officeLabel) + " (" + escHTML(cand.personality) +
+      "), holds you at " + avatarRapportWithNotable(rec, cand.key) + " <button type='button' data-av4='h-recruit' data-comp='" + escHTML(cand.key) + "'>Ask their service</button></div>";
+  }
+  if (!pool.length && !P.retinue.length)
+    h += "<div class='ms'>No officer of your people stands free to take service: the retinue is drawn from the general, the colonels, and the aces of your own banner.</div>";
+  /* The pursuit. */
+  const taken = P.ships.filter(s => s.state === "taken" && /^stolen by/.test(s.lostWhy || ""));
+  for (const s of taken) {
+    sig += ":x" + s.key;
+    h += "<div class='ms'><b>Taken</b>: the " + escHTML(s.name) + " (" + escHTML(s.lostWhy) + "). " +
+      "<button type='button' data-av4='h-reclaim' data-key='" + escHTML(s.key) + "'>Pursue her</button> " +
+      "<button type='button' data-av4='h-denounce' data-key='" + escHTML(s.key) + "'>Denounce the taking</button></div>";
+  }
+  /* Allegiance. */
+  const home = avatarHomeCivOf(rec);
+  h += "<div class='ms'><b>Allegiance</b>: you stand with " + escHTML(home ? home.name : "no banner") +
+    ". A defection keeps what is personal and lapses what was the people's, and founds nothing.</div>";
+  const others = rec.ou
+    ? (function () { try { return (ensureOpen().civs || []).filter(c => !home || c.id !== home.id); } catch (e) { return []; } })()
+    : civs.filter(c => !home || c.id !== home.id);
+  for (const c of others) {
+    sig += ":d" + c.id + avatarRapportWith(rec, c.id);
+    h += "<div class='ms'>· " + escHTML(c.name) + ", whose book holds you at " + avatarRapportWith(rec, c.id) +
+      " <button type='button' data-av4='h-defect' data-civ='" + escHTML(c.id) + "'>Defect to them</button></div>";
+  }
+  if (!rec.ou && home)
+    h += "<div class='ms'>· No banner at all <button type='button' data-av4='h-defect' data-civ=''>Defect to no banner</button></div>";
+  return { sig, html: h };
+}
+function avatarBoardAct4(act, target) {
+  const rec = (avatarState && avatarState.recordId) ? avatarRecordById(avatarState.recordId) : null;
+  if (!rec) return { ok: false, reason: "No Chosen is being worn." };
+  const get = (k) => target.getAttribute ? target.getAttribute(k) : null;
+  let r = null;
+  if (act === "h-helm") r = avatarTakeHelm(rec, get("data-key"), get("data-station"));
+  else if (act === "h-course") r = avatarSetCourse(rec, get("data-pid"));
+  else if (act === "h-dock") r = avatarLeaveHelm(rec);
+  else if (act === "h-dockat") r = avatarFlightDock(rec, get("data-pid"));
+  else if (act === "h-post") r = avatarTakePost(rec, get("data-key"), get("data-station"));
+  else if (act === "h-ashore") r = avatarStepAshore(rec);
+  else if (act === "h-board") r = avatarBoardShip(rec, get("data-civ"), get("data-ship"), get("data-means"));
+  else if (act === "h-boards") r = avatarBoardStructure(rec, get("data-sid"), get("data-means"));
+  else if (act === "h-leave") r = avatarLeaveBoard(rec);
+  else if (act === "h-recruit") r = avatarRecruitCompanion(rec, get("data-comp"));
+  else if (act === "h-assign") {
+    const post = get("data-post") || "";
+    if (post === "rest") r = avatarAssignPost(rec, get("data-comp"), null);
+    else if (post === "home") r = avatarAssignPost(rec, get("data-comp"), { post: "home" });
+    else if (post === "landing") r = avatarAssignPost(rec, get("data-comp"), { post: "landing" });
+    else if (post.startsWith("ship:")) {
+      const P = avatarWarOf(rec);
+      const F = avatarState && avatarState.recordId === rec.id ? avatarState.flight : null;
+      const ship = F ? P.ships.find(s => s.key === F.key)
+        : P.ships.find(s => s.state === "docked" && (rec.ou || s.dockedAt === currentMacroPlanetId)) || P.ships.find(s => s.state === "docked");
+      r = ship ? avatarAssignPost(rec, get("data-comp"), { shipKey: ship.key, station: post.slice(5) })
+        : { ok: false, reason: "No hull of yours stands here to post crew to." };
+    }
+  }
+  else if (act === "h-ransom") r = avatarPayRansom(rec);
+  else if (act === "h-civr") r = avatarCivRansom(rec);
+  else if (act === "h-escape") r = avatarEscapeCapture(rec);
+  else if (act === "h-defect") r = avatarDefect(rec, get("data-civ") || null);
+  else if (act === "h-reclaim") r = avatarReclaimShip(rec, get("data-key"));
+  else if (act === "h-denounce") r = avatarDenounceTheft(rec, get("data-key"));
+  if (r) {
+    if (!r.ok && r.reason) showToast(r.reason);
+    else if (r.ok && r.line) showToast(r.line);
+  }
+  avatarBoardSig = "";
+  renderAvatarCard();
+  return r;
+}
+
 /* v95 smoke-test exports, appended in the same pattern:
    the Planet Editor's doors. */
 if (typeof module !== "undefined" && module.exports) {
@@ -84974,6 +86866,74 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.avatarTheftTargets = avatarTheftTargets;
   module.exports.avatarBoardPropertyHTML = avatarBoardPropertyHTML;
   module.exports.validateFactoryBuild = validateFactoryBuild;
+}
+
+/* v100 smoke-test exports, appended in the same pattern:
+   Avatar Mode, Piloting and War (wave A4). */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.AVATAR4_RULES = AVATAR4_RULES;
+  module.exports.AVATAR4_LOCK_KINDS = AVATAR4_LOCK_KINDS;
+  module.exports.AVATAR4_HELM_TABLE = AVATAR4_HELM_TABLE;
+  module.exports.avatarWarOf = avatarWarOf;
+  module.exports.avatarReviewWar = avatarReviewWar;
+  module.exports.avatarCaptiveReason = avatarCaptiveReason;
+  module.exports.avatarLocationOf = avatarLocationOf;
+  module.exports.avatarWorldPos = avatarWorldPos;
+  module.exports.avatarLockOf = avatarLockOf;
+  module.exports.avatarStructureLockOf = avatarStructureLockOf;
+  module.exports.avatarLockOwnership = avatarLockOwnership;
+  module.exports.avatarCodeKnown = avatarCodeKnown;
+  module.exports.avatarLockChance = avatarLockChance;
+  module.exports.avatarLockAttempt = avatarLockAttempt;
+  module.exports.avatarLockOpen = avatarLockOpen;
+  module.exports.avatarHelmCharacter = avatarHelmCharacter;
+  module.exports.avatarShipArmed = avatarShipArmed;
+  module.exports.avatarStationsOf = avatarStationsOf;
+  module.exports.avatarHelmFactors = avatarHelmFactors;
+  module.exports.avatarFlightPilot = avatarFlightPilot;
+  module.exports.avatarTakeHelm = avatarTakeHelm;
+  module.exports.avatarSetCourse = avatarSetCourse;
+  module.exports.avatarFlightStep = avatarFlightStep;
+  module.exports.avatarFlightDock = avatarFlightDock;
+  module.exports.avatarLeaveHelm = avatarLeaveHelm;
+  module.exports.avatarBoardTargets = avatarBoardTargets;
+  module.exports.avatarBoardWelcomed = avatarBoardWelcomed;
+  module.exports.avatarBoardShip = avatarBoardShip;
+  module.exports.avatarBoardStructure = avatarBoardStructure;
+  module.exports.avatarLeaveBoard = avatarLeaveBoard;
+  module.exports.avatarTakePost = avatarTakePost;
+  module.exports.avatarStepAshore = avatarStepAshore;
+  module.exports.avatarRetinueCap = avatarRetinueCap;
+  module.exports.avatarRetinuePool = avatarRetinuePool;
+  module.exports.avatarCompanionCapsOf = avatarCompanionCapsOf;
+  module.exports.avatarCompanionSkill = avatarCompanionSkill;
+  module.exports.avatarCompanionPractice = avatarCompanionPractice;
+  module.exports.avatarRecruitCompanion = avatarRecruitCompanion;
+  module.exports.avatarAssignPost = avatarAssignPost;
+  module.exports.avatarHomeStoreCap = avatarHomeStoreCap;
+  module.exports.avatarPersonalitiesClash = avatarPersonalitiesClash;
+  module.exports.avatarRetinueQuarrelCheck = avatarRetinueQuarrelCheck;
+  module.exports.avatarBattleBendFor = avatarBattleBendFor;
+  module.exports.avatarNoteBattlePresence = avatarNoteBattlePresence;
+  module.exports.avatarOnBattleResolved = avatarOnBattleResolved;
+  module.exports.avatarPresenceConsequences = avatarPresenceConsequences;
+  module.exports.avatarFreeCaptivity = avatarFreeCaptivity;
+  module.exports.avatarPayRansom = avatarPayRansom;
+  module.exports.avatarCivRansom = avatarCivRansom;
+  module.exports.avatarEscapeCapture = avatarEscapeCapture;
+  module.exports.avatarDefect = avatarDefect;
+  module.exports.avatarTakenEntry = avatarTakenEntry;
+  module.exports.avatarReclaimShip = avatarReclaimShip;
+  module.exports.avatarDenounceTheft = avatarDenounceTheft;
+  module.exports.avatarBoardHelmHTML = avatarBoardHelmHTML;
+  module.exports.avatarBoardAct4 = avatarBoardAct4;
+  module.exports.getAvatarFlight = () => avatarState ? avatarState.flight : null;
+  module.exports.beginBattle = beginBattle;
+  module.exports.stepBattle = stepBattle;
+  module.exports.resolveBattle = resolveBattle;
+  module.exports.battleOpts = battleOpts;
+  module.exports.conquestStrengths = conquestStrengths;
+  module.exports.activeBattle = activeBattle;
 }
 
 /* Boot restores (moved to the end of the file in v78; see the
