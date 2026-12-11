@@ -25602,7 +25602,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "2.03.0-orb1",
+    version: "2.04.0-pwa1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -51229,7 +51229,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "2.03.0-orb1",
+    version: "2.04.0-pwa1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -83648,7 +83648,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   AVATAR MODE (v97, 2.03.0-orb1): the Foundation, wave A1
+   AVATAR MODE (v97, 2.04.0-pwa1): the Foundation, wave A1
    of the Avatar epic (AVATAR-MODE-DESIGN.md).
 
    The third interface mode, beside Intelligent Creator and
@@ -84694,7 +84694,7 @@ function avatarCreatureCardHTML(c, sentient) {
 }
 
 
-/* ================= AVATAR PERSONHOOD (v98, 2.03.0-orb1) =================
+/* ================= AVATAR PERSONHOOD (v98, 2.04.0-pwa1) =================
    Wave A2: the person inside the Chosen. A1 built the mode,
    the gate, and the record; A2 gives the record a life:
    traits and skills inside the species envelope, a purse
@@ -86013,7 +86013,7 @@ function avatarBoardAct(act, target) {
   return r;
 }
 
-/* ================= AVATAR PROPERTY (v99, 2.03.0-orb1) =================
+/* ================= AVATAR PROPERTY (v99, 2.04.0-pwa1) =================
    Wave A3: what a Chosen holds. A1 gave the record hands;
    A2 gave it a purse, a name in two books, and the right
    to petition. A3 gives the life its ground and its hulls:
@@ -87151,7 +87151,7 @@ try {
   document.addEventListener("keyup", e => { avatarKeys.delete(e.key.toLowerCase()); });
 } catch (e) { /* no document: the doors still stand */ }
 
-/* ================= AVATAR PILOTING AND WAR (v100, 2.03.0-orb1) =================
+/* ================= AVATAR PILOTING AND WAR (v100, 2.04.0-pwa1) =================
    Wave A4: the helm, the lock, the threshold, the retinue,
    and the person's place in war. A3 left a Chosen with a
    home, a purse, and hulls berthed by bookkeeping; A4 puts
@@ -88998,7 +88998,7 @@ function avatarBoardAct4(act, target) {
   return r;
 }
 
-/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.03.0-orb1) =================
+/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.04.0-pwa1) =================
    Wave A5: what lies past A4's threshold. A hull's inside is
    not a second record: it is the same fitting read from
    inside. ONE derivation door reads a ship's fitted Factory
@@ -89984,7 +89984,7 @@ function avatarBoardAct5(act, target) {
     { targetKey: target.getAttribute("data-target") || undefined }));
   else if (act === "i-keeper") done(avatarAssignPost(rec, target.getAttribute("data-comp"), { post: "home" }));
 }
-/* ================= AVATAR POWERS AND COSMETICS (v102, 2.03.0-orb1) =================
+/* ================= AVATAR POWERS AND COSMETICS (v102, 2.04.0-pwa1) =================
    Wave A6, the Avatar epic's last wave: what the avatar IS,
    made usable and visible. Powers come from three sources
    and no fourth: the species body (the same sheet

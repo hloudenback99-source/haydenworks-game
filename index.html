@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#080d18">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
 <title>OddOdyssey</title>
 <style>
 :root{--ink:#f4f7fd;--muted:#9db0c6;--cyan:#1fe2ff;--gold:#d7b36a;--card:rgba(16,24,39,.94);--line:rgba(120,160,190,.22);--btn:#16233a;--btn2:#1a2c47}
@@ -2473,7 +2476,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "2.03.0-orb1",
+    version: "2.04.0-pwa1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -2493,6 +2496,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=2.03.0-orb1"></script>
+<script src="game.js?v=2.04.0-pwa1"></script>
+<script>if('serviceWorker' in navigator&&location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});</script>
 </body>
 </html>
