@@ -249,8 +249,8 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
 /* The feature sheets share ONE geometry and ONE panel class
    (GUI pass 4.9): a sheet anchored bottom-center of the stage,
    learned once and used by every feature surface. */
-#dnaOverlay,#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay,#ruledOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
-#dnaOverlay.open,#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open,#ruledOverlay.open{display:block}
+#dnaOverlay,#bannerOverlay,#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay,#ruledOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
+#dnaOverlay.open,#bannerOverlay.open,#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open,#ruledOverlay.open{display:block}
 #possTouch[hidden]{display:none}
 #possName{font-weight:700;color:var(--gold)}
 #possMissionLine{color:var(--muted);font-size:13px}
@@ -422,10 +422,10 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
    The overlay spans the stage inset so a tall panel anchors
    to the bottom and scrolls inside itself instead of
    clipping its top off the stage. */
-#dnaOverlay,#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay,#ruledOverlay{top:10px;width:min(960px,96vw);z-index:12}
+#dnaOverlay,#bannerOverlay,#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay,#ruledOverlay{top:10px;width:min(960px,96vw);z-index:12}
 /* Game Settings (v90): the sheet joins the family's anchored geometry with a top of its own, so its panel's definite height resolves and the sheet scrolls inside the glass instead of growing past its top. Its width stays its own base rule's. */
 #settingsOverlay{top:10px}
-#dnaOverlay.open,#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open,#ruledOverlay.open{display:flex;flex-direction:column;justify-content:flex-end}
+#dnaOverlay.open,#bannerOverlay.open,#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open,#ruledOverlay.open{display:flex;flex-direction:column;justify-content:flex-end}
 .sheet-panel{max-width:min(960px,96vw);max-height:min(92dvh,100%);overflow-y:auto;overscroll-behavior:contain;min-height:0}
 /* Layering (v31): the sheet layer (bank, panels, feature
    sheets) sits strictly above the console and stage chrome,
@@ -1225,6 +1225,36 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <div id="facMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:10px"></div>
         <div id="facRoster" style="margin-top:6px"></div>
         <p class="bank-hint">The Workshop invents; the Factory multiplies. A ship is drawn from her fitted components: the hull artifact frames her, the engine drives her, the electric heart powers her, and every fitting shows on her bake. Planetary flies the simplified bake of the same design. One weapon hardpoint per hull. A combination that does not balance does not fly.</p>
+      </div>
+    </div>
+    <div id="bannerOverlay">
+      <div class="accel-panel sheet-panel">
+        <div class="bank-head"><h2 id="bannerTitle">The Banner</h2><button class="x" id="bannerExit" type="button">Return</button></div>
+        <p id="bannerInfo" style="color:var(--muted);font-size:13px;margin:0 0 10px"></p>
+        <div style="display:flex;gap:14px;align-items:flex-end;justify-content:center;margin:6px 0 10px">
+          <div style="text-align:center"><canvas id="bannerPrevFull" width="168" height="118" style="background:#05080f;border:1px solid var(--line)"></canvas><div class="ms">Full</div></div>
+          <div style="text-align:center"><canvas id="bannerPrevCard" width="84" height="59" style="background:#05080f;border:1px solid var(--line)"></canvas><div class="ms">Card</div></div>
+          <div style="text-align:center"><canvas id="bannerPrevDecal" width="34" height="24" style="background:#05080f;border:1px solid var(--line)"></canvas><div class="ms">Ship decal</div></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="bannerFieldSel">Field</label><select id="bannerFieldSel"></select></div>
+          <div class="grp grow"><label for="bannerFrameSel">Frame</label><select id="bannerFrameSel"></select></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp"><label for="bannerCol0">Field color</label><input type="color" id="bannerCol0"></div>
+          <div class="grp"><label for="bannerCol1">Second color</label><input type="color" id="bannerCol1"></div>
+          <div class="grp"><label for="bannerCol2">Third color</label><input type="color" id="bannerCol2"></div>
+          <div class="grp"><label for="bannerFrameCol">Frame color</label><input type="color" id="bannerFrameCol"></div>
+        </div>
+        <div id="bannerLayers"></div>
+        <div class="ws-btns">
+          <button id="bannerAddLayer" type="button">Add a symbol layer</button>
+          <button class="primary" id="bannerSaveBtn" type="button">Raise this banner</button>
+        </div>
+        <div id="bannerWarn" style="color:var(--gold);font-size:13px;min-height:18px;margin-top:8px"></div>
+        <label id="bannerTwinWrap" style="display:none;font-size:13px;color:var(--muted)"><input type="checkbox" id="bannerTwinChk"> This resemblance is on purpose: a splinter house, a shared faith. Let it stand as a deliberate twin.</label>
+        <div id="bannerMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:8px"></div>
+        <p class="bank-hint">A banner is a recipe, not a picture: a field, a frame, and a symbol built from layered shapes. It renders the same on the civ card, on the flags of taken worlds, and on the hull of every ship the banner flies. No two banners in a world stand alike, unless the likeness is chosen on purpose and recorded as a twin.</p>
       </div>
     </div>
     <div id="ruledOverlay">
@@ -2365,11 +2395,17 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.93.0-edit1",
+    version: "1.94.0-ship1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
   };
+</script>
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three.module.js",
+  "three/addons/": "./vendor/addons/"
+} }
 </script>
 <script src="vendor/alea.js"></script>
 <script>var exports = {};</script>
@@ -2379,6 +2415,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.93.0-edit1"></script>
+<script src="game.js?v=1.94.0-ship1"></script>
 </body>
 </html>

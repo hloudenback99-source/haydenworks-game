@@ -8104,6 +8104,11 @@ function freshCiv(id, planetId, identity, genomeRef, foundedRev) {
            // temperament's proposal stands until the player
            // rules one of their banners and sets it.
            autonomyLevel: null, autonomy: { approvedKinds: [], lastQueueSettle: -9999, acts: 0 },
+           // The Banner System and Ship Seniority (1.94): the
+           // banner recipe (null until first read derives the
+           // grandfather banner from the standing identity) and
+           // the per-ship service book, keyed by ship id.
+           banner: null, shipBook: {},
            infra: {},
            // Badges + features (v17): the badge record (id to the
            // revolution it was earned), the history the badges
@@ -9292,6 +9297,175 @@ function shipPos(ship) {
   const sp = unitsToStage(ux, uy);
   return { ux, uy, x: sp.x, y: sp.y };
 }
+/* ================= SHIP SENIORITY (1.94, GAME-0006) =================
+   Every hull carries a service record from her commissioning:
+   the operations she completes, counted at the doors where
+   they resolve. Standing is DERIVED from the record on read,
+   never stored: Green, Seasoned, Veteran, Storied. Age alone
+   carries a hull no further than Seasoned; the higher tiers
+   are earned in operations. The buffs flow through ONE door,
+   seniorityEffects, and every factor in the Green row is
+   exactly the old behavior, so a young fleet flies precisely
+   as fleets always have. The record lives on the civ
+   (civ.shipBook, keyed by ship id) and rides the save; the
+   Open Universe keeps the same book inside its civ record,
+   where it rides the civ sync. */
+const SENIORITY_TIERS = ["Green", "Seasoned", "Veteran", "Storied"];
+const SENIORITY_EFFECTS = {
+  Green: { transit: 1, damageMul: 1, survey: 1, landing: 0, trade: 1, targeting: 1, presence: 0 },
+  Seasoned: { transit: 1.03, damageMul: 0.95, survey: 1.10, landing: 0.02, trade: 1.03, targeting: 1.05, presence: 0 },
+  Veteran: { transit: 1.06, damageMul: 0.90, survey: 1.25, landing: 0.04, trade: 1.07, targeting: 1.12, presence: 1 },
+  Storied: { transit: 1.10, damageMul: 0.82, survey: 1.40, landing: 0.06, trade: 1.12, targeting: 1.20, presence: 2 }
+};
+function seniorityFamilyFor(kind, cls) {
+  if (kind === "colony" || kind === "generation" || cls === "colony") return "colony";
+  if (kind === "satellite" || kind === "recon" || kind === "scout" || cls === "scout") return "survey";
+  const k = kind && typeof SHIP_KINDS !== "undefined" ? SHIP_KINDS[kind] : null;
+  if (k) return k.family;
+  if (cls === "warship") return "security";
+  if (cls === "hauler") return "trade";
+  return "civilian";
+}
+function seniorityBookFor(civ) {
+  if (!civ) return null;
+  if (!civ.shipBook || typeof civ.shipBook !== "object" || Array.isArray(civ.shipBook)) civ.shipBook = {};
+  return civ.shipBook;
+}
+function seniorityRecordFor(ship) {
+  if (!ship) return null;
+  const civ = civs.find(c => c.id === ship.civId);
+  if (!civ) return null;
+  const book = seniorityBookFor(civ);
+  return (book && book[ship.id]) || null;
+}
+function seniorityCommission(ship, civ, fd) {
+  if (!ship || !civ) return null;
+  const book = seniorityBookFor(civ);
+  if (!book) return null;
+  const kind = fd ? fd.kind : null;
+  const rec = { shipId: ship.id, civId: civ.id, designId: fd ? fd.id : null, kind,
+    family: seniorityFamilyFor(kind, ship.cls),
+    name: fd && fd.name ? fd.name : (ship.cls ? ship.cls.charAt(0).toUpperCase() + ship.cls.slice(1) : "Ship") + " " + String(ship.id).replace(/\D/g, ""),
+    born: civ.settleCount || 0,
+    counters: { voyages: 0, cargo: 0, distance: 0, battles: 0, wins: 0, damage: 0, surveys: 0, colonists: 0, worlds: 0 },
+    closed: false, lostWhy: null };
+  book[ship.id] = rec;
+  return rec;
+}
+function seniorityOpScore(rec) {
+  if (!rec) return 0;
+  const c = rec.counters || {};
+  switch (rec.family) {
+    case "security": case "law": return (c.battles || 0) * 10 + (c.wins || 0) * 15 + (c.damage || 0) / 20;
+    case "trade": return (c.voyages || 0) * 6 + (c.cargo || 0) / 50 + (c.distance || 0) / 400;
+    case "colony": return (c.colonists || 0) / 100 + (c.worlds || 0) * 25 + (c.voyages || 0) * 2;
+    default: return (c.surveys || 0) * 12 + (c.distance || 0) / 400 + (c.voyages || 0) * 2;
+  }
+}
+function seniorityTierOf(rec, civ) {
+  if (!rec) return "Green";
+  const op = seniorityOpScore(rec);
+  const now = civ && civ.settleCount != null ? civ.settleCount
+    : (rec.ou && typeof ensureOpen === "function" ? (ensureOpen().season || rec.born || 0) : (rec.born || 0));
+  const age = Math.max(0, now - (rec.born || 0));
+  const score = op + Math.min(10, age / 50);
+  if (score >= 130 && op >= 100) return "Storied";
+  if (score >= 55 && op >= 40) return "Veteran";
+  if (score >= 20 || age >= 400) return "Seasoned";
+  return "Green";
+}
+/* THE buff door. Every seniority factor in the game is read
+   here and nowhere else; Green is the identity row. */
+function seniorityEffects(rec) {
+  if (!rec) return SENIORITY_EFFECTS.Green;
+  const civ = civs.find(c => c.id === rec.civId) || (typeof ensureOpen === "function" ? (ensureOpen().civs || []).find(c => c.id === rec.civId) : null);
+  return SENIORITY_EFFECTS[seniorityTierOf(rec, civ)] || SENIORITY_EFFECTS.Green;
+}
+function seniorityNote(ship, patch) {
+  const rec = seniorityRecordFor(ship);
+  if (!rec || rec.closed) return null;
+  for (const k of Object.keys(patch || {})) rec.counters[k] = (rec.counters[k] || 0) + patch[k];
+  return rec;
+}
+function seniorityRouteDistance(ship) {
+  const a = findWorld(ship.fromId), b = findWorld(ship.toId);
+  if (!a || !b || !a.orbit || !b.orbit) return 60;
+  const dAng = Math.abs((a.orbit.ang || 0) - (b.orbit.ang || 0));
+  const chord = Math.sqrt(Math.max(0, a.orbit.a * a.orbit.a + b.orbit.a * b.orbit.a - 2 * a.orbit.a * b.orbit.a * Math.cos(dAng)));
+  return Math.max(10, Math.round(chord * 50));
+}
+function seniorityClose(ship, why) {
+  const rec = seniorityRecordFor(ship);
+  if (!rec || rec.closed) return null;
+  rec.closed = true; rec.lostWhy = why || "lost";
+  return rec;
+}
+/* The assembler's marks spec: what a hull's record paints on
+   her side. Stripes by tier, tallies from the real counters,
+   wear from the damage she has survived, and her name at
+   Veteran, larger at Storied. */
+function seniorityMarksFor(rec, civ) {
+  if (!rec) return null;
+  const tier = seniorityTierOf(rec, civ);
+  const c = rec.counters || {};
+  return { tier, tierIdx: SENIORITY_TIERS.indexOf(tier),
+    stripes: SENIORITY_TIERS.indexOf(tier),
+    tallies: { battles: Math.min(12, c.battles || 0), voyages: Math.min(12, c.voyages || 0), worlds: Math.min(8, c.worlds || 0), surveys: Math.min(12, c.surveys || 0) },
+    wear: Math.max(0, Math.min(1, (c.damage || 0) / 120)),
+    tradeLights: rec.family === "trade" ? Math.min(6, Math.floor((c.voyages || 0) / 2)) : 0,
+    name: tier === "Veteran" || tier === "Storied" ? rec.name : null,
+    nameLarge: tier === "Storied" };
+}
+function seniorityCardHTML(civ) {
+  const book = seniorityBookFor(civ);
+  if (!book) return "";
+  const recs = Object.values(book);
+  if (!recs.length) return "";
+  const serving = recs.filter(r => !r.closed), lost = recs.filter(r => r.closed);
+  let h = "<div class='ms'><b>The fleet's service.</b> ";
+  h += serving.length ? serving.slice(0, 6).map(r => {
+    const c = r.counters;
+    return escHTML(r.name) + " (" + seniorityTierOf(r, civ) + ": " + (c.voyages || 0) + " voyages, " + (c.battles || 0) + " battles, " + (c.surveys || 0) + " surveys, " + (c.worlds || 0) + " worlds founded)";
+  }).join("; ") : "No hulls in service.";
+  if (lost.length) h += "<br>Lost and remembered: " + lost.slice(-4).map(r => escHTML(r.name) + " (" + seniorityTierOf(r, civ) + ")").join("; ") + ".";
+  h += "</div>";
+  return h;
+}
+/* ---- Open Universe: the same book, inside the OU civ record.
+   The flagship is commissioned at founding; colony and conquest
+   doors count her service, and a link's trade counts as cargo
+   carried under her banner. ---- */
+function ouShipBook(civ) {
+  if (!civ) return null;
+  if (!civ.shipBook || typeof civ.shipBook !== "object" || !civ.shipBook.vessels) civ.shipBook = { vessels: {}, seq: 0 };
+  return civ.shipBook;
+}
+function ouCommissionFlagship(civ) {
+  const book = ouShipBook(civ);
+  if (!book) return null;
+  if (book.vessels.flagship) return book.vessels.flagship;
+  const rec = { shipId: "flagship", civId: civ.id, designId: null, kind: null, family: "civilian", ou: true,
+    name: "Flagship of " + (civ.name || "the banner"), born: (typeof ensureOpen === "function" ? ensureOpen().season : 0) || 0,
+    counters: { voyages: 0, cargo: 0, distance: 0, battles: 0, wins: 0, damage: 0, surveys: 0, colonists: 0, worlds: 0 },
+    closed: false, lostWhy: null };
+  book.vessels.flagship = rec;
+  return rec;
+}
+function ouSeniorityNote(civ, patch) {
+  const rec = ouCommissionFlagship(civ);
+  if (!rec) return null;
+  for (const k of Object.keys(patch || {})) rec.counters[k] = (rec.counters[k] || 0) + patch[k];
+  return rec;
+}
+function ouSeniorityLineHTML(civ) {
+  const book = ouShipBook(civ);
+  const rec = (book && book.vessels.flagship) || ouCommissionFlagship(civ);
+  if (!rec) return "";
+  const tier = seniorityTierOf(rec, civ);
+  const c = rec.counters;
+  return "<div class='ms'>The flagship's service: <b>" + tier + "</b>: " + (c.voyages || 0) + " voyages, " + (c.battles || 0) + " battles (" + (c.wins || 0) + " won), " + (c.worlds || 0) + " worlds raised, " + Math.round(c.cargo || 0) + " in goods carried under the banner.</div>";
+}
+
 function makeShip(civ, cls, fromId, toId, mission) {
   if (!civ || civ.extinct) return null;
   const d = civ.designs && civ.designs.classes[cls];
@@ -9327,6 +9501,7 @@ function makeShip(civ, cls, fromId, toId, mission) {
   const pos = shipPos(ship);
   ship.ux = pos.ux; ship.uy = pos.uy;
   ships.push(ship);
+  seniorityCommission(ship, civ, fd);
   persistDrake();
   return ship;
 }
@@ -9340,6 +9515,14 @@ function destroyShip(ship, why) {
   // A colony ship lost in the dark is a failed first attempt,
   // if it was the first (Scientific Revelation, v17).
   if (civ && ship.mission === "colony") noteAttemptFailed(civ);
+  // Ship Seniority (1.94): the record closes with the hull,
+  // and a veteran or storied loss is named in the chronicle.
+  const srec96 = seniorityClose(ship, why);
+  if (srec96 && civ) {
+    const st96 = seniorityTierOf(srec96, civ);
+    if (st96 === "Veteran" || st96 === "Storied")
+      drakeEvent("The " + st96.toLowerCase() + " hull " + srec96.name + " of " + civ.name + " is lost: " + why + ". Her record stands in the fleet book.", true);
+  }
   drakeEvent("A " + ship.cls + " ship of " + (civ ? civ.name : "a lost fleet") + " is lost: " + why + ".", false);
   persistDrake();
   if (typeof syncProgress === "function") syncProgress();
@@ -9364,7 +9547,11 @@ function stepShips(dt) {
     // term. shipTransitFactor is exactly 1 on every road
     // flown before this build, so every old trajectory
     // stands unchanged.
-    ship.t += step * 0.0011 * ship.speed * shipTransitFactor(ship);
+    // Ship Seniority (1.94) reads at the same door: a seasoned
+    // crew flies the lane faster and shrugs off part of what
+    // the dark does to the hull. Green is exactly 1 and 1.
+    const senFx96 = seniorityEffects(seniorityRecordFor(ship));
+    ship.t += step * 0.0011 * ship.speed * shipTransitFactor(ship) * senFx96.transit;
     const pos = shipPos(ship); ship.ux = pos.ux; ship.uy = pos.uy;
     // An anomaly in the path chews on any ship whose civilization
     // has not yet learned to bend around them (Trade Web, stage 4).
@@ -9372,7 +9559,9 @@ function stepShips(dt) {
       let died = false;
       for (const an of anomalies) {
         if (an.integrity > 0 && Math.hypot(ship.ux - an.ux, ship.uy - an.uy) <= an.r) {
-          ship.durabilityNow -= an.strength * step * 0.10;
+          const dmg96 = an.strength * step * 0.10 * senFx96.damageMul;
+          ship.durabilityNow -= dmg96;
+          seniorityNote(ship, { damage: dmg96 });
           if (ship.durabilityNow <= 0) { destroyShip(ship, "an anomaly tore it apart"); died = true; }
           break;
         }
@@ -9399,7 +9588,8 @@ function arriveShip(ship) {
     // destination's holder buys what the hauler's banner
     // sells and lacks, at the price both sides' real state
     // sets, and the imports land on the buyer.
-    completeGoodsHaul(ship, civ);
+    const haul96 = completeGoodsHaul(ship, civ);
+    seniorityNote(ship, { voyages: 1, distance: seniorityRouteDistance(ship), cargo: haul96 ? (haul96.total || 0) : 0 });
     const f = ship.fromId; ship.fromId = ship.toId; ship.toId = f; ship.t = 0;
     const pos = shipPos(ship); ship.ux = pos.ux; ship.uy = pos.uy;
     persistDrake();
@@ -9409,20 +9599,23 @@ function arriveShip(ship) {
     // A xenolinguistics signal ship (v17): it was heard, or it
     // was not; the resolution already happened at the sending.
     // The hull simply goes home and is struck from the board.
+    seniorityNote(ship, { voyages: 1, distance: seniorityRouteDistance(ship) });
     removeShip(ship);
     persistDrake();
     return "signal";
   }
   if (ship.mission === "scout") {
+    seniorityNote(ship, { voyages: 1, distance: seniorityRouteDistance(ship) });
     removeShip(ship);
     if (civ && !civ.scouted.includes(ship.toId)) {
       civ.scouted.push(ship.toId);
+      seniorityNote(ship, { surveys: 1 });
       drakeEvent(civ.name + " has scouted " + worldName(ship.toId) + ". Its skies and shores are charted.", false);
       // A device-fitted scout sees further than the world it
       // touches (v23): every uncharted world whose orbit lies
       // within the design's detection reach is charted too.
       const fd = ship.factoryDesignId ? factoryDesignById(civ, ship.factoryDesignId) : null;
-      const reach = deviceDetectionReach(fd);
+      const reach = deviceDetectionReach(fd) * seniorityEffects(seniorityRecordFor(ship)).survey;
       if (reach > 0) {
         const target = findWorld(ship.toId);
         const tA = target && target.orbit ? target.orbit.a : null;
@@ -9431,6 +9624,7 @@ function arriveShip(ship) {
             if (!w.orbit || w.id === ship.toId || civ.scouted.includes(w.id)) continue;
             if (Math.abs(w.orbit.a - tA) <= reach) {
               civ.scouted.push(w.id);
+              seniorityNote(ship, { surveys: 1 });
               drakeEvent(civ.name + "'s instruments chart " + worldName(w.id) + " from the neighboring lane.", false);
             }
           }
@@ -9451,8 +9645,11 @@ function arriveShip(ship) {
       // fight when the presentation is armed; the resolution
       // lands when the battle does. Unarmed, it resolves at
       // once, exactly as it always has.
+      seniorityNote(ship, { battles: 1, voyages: 1, distance: seniorityRouteDistance(ship) });
       if (stageBattleFor("conquest", civ, targetId, null, undefined)) return "staged";
-      return resolveConquest(civ, targetId);
+      const rc96 = resolveConquest(civ, targetId, undefined, { atkMult: seniorityEffects(seniorityRecordFor(ship)).targeting });
+      if (rc96 === "attacker") seniorityNote(ship, { wins: 1 });
+      return rc96;
     }
     return null;
   }
@@ -9462,6 +9659,7 @@ function arriveShip(ship) {
     // embargoer's own security. The hull does not fly home:
     // a covert run is struck from the board either way.
     const out = (typeof resolveSmugglingRun === "function") ? resolveSmugglingRun(ship) : null;
+    seniorityNote(ship, { voyages: 1, distance: seniorityRouteDistance(ship) });
     removeShip(ship);
     persistDrake();
     return out ? out.outcome : null;
@@ -9603,6 +9801,11 @@ function resolveColonyArrival(ship, roll) {
   // standing clamp. Zero while no point stands there.
   const focExp84 = typeof focusTermsFor === "function" ? focusTermsFor(civ).expansionTerm : 0;
   if (focExp84) chance += focExp84;
+  // Ship Seniority (1.94): a seasoned colony crew lands surer,
+  // through the one buff door, before the standing clamp.
+  const senLand96 = seniorityEffects(seniorityRecordFor(ship)).landing;
+  if (senLand96) chance += senLand96;
+  seniorityNote(ship, { voyages: 1, distance: seniorityRouteDistance(ship) });
   chance = Math.min(0.95, chance);
   const r = roll === undefined ? drakeRng() : roll;
   if (r >= chance) {
@@ -9615,6 +9818,7 @@ function resolveColonyArrival(ship, roll) {
     if (typeof syncProgress === "function") syncProgress();
     return "failed";
   }
+  seniorityNote(ship, { colonists: Math.max(10, Math.round(civ.pop * DRAKE_RULES.colonyShare)), worlds: 1 });
   foundColonyHere(civ, targetId);
   return "founded";
 }
@@ -10435,6 +10639,463 @@ function drawBannerGlyph(x, y, size, color, glyph, gc) {
   c2.fillStyle = color; c2.fill();
   drawGlyphMark(x + size * 0.8, y - size * 0.3, size * 0.42, glyph, "rgba(6,10,18,0.85)", c2);
 }
+/* ================= THE BANNER SYSTEM (1.94, GAME-0006) =================
+   A banner is a recipe, not a picture: a field pattern, up to
+   three colors, a layered stack of shapes, and a frame. One
+   rendering door (drawBanner) serves every surface: the civ
+   card, the Open Universe panels, fleet markers, and the decal
+   on every assembled ship's hull. The recipe lives on the civ
+   record (civ.banner), so it persists and, for Open Universe
+   civs, rides the civ sync inside the record itself.
+   Uniqueness is law: no two banners in a world stand alike
+   above the similarity threshold, unless the likeness is
+   chosen on purpose in the builder and recorded on the recipe
+   as a deliberate twin (twinOf). Role tags are presentation
+   context only: stamped on ship and fleet banners from the
+   ship's family, never stored in the recipe. */
+const BANNER_FIELDS = ["solid", "bars", "bands", "cross", "quarters", "pale", "chief", "border"];
+const BANNER_FIELD_NAMES = { solid: "Solid field", bars: "Vertical bars", bands: "Horizontal bands", cross: "Cross", quarters: "Quartered", pale: "Central pale", chief: "Chief band", border: "Bordered field" };
+const BANNER_SHAPES = ["circle", "crescent", "star", "chevron", "cross", "diamond", "wave", "peak", "orbit", "flame", "leaf"];
+const BANNER_FRAMES = ["none", "single", "double", "laurel", "spikes", "wave-edge"];
+const BANNER_FRAME_NAMES = { none: "No frame", single: "Single line", double: "Double line", laurel: "Laurel dots", spikes: "Spikes", "wave-edge": "Wave edge" };
+const BANNER_TWIN_THRESHOLD = 0.75;
+const BANNER_GLYPH_TO_SHAPE = { ring: "orbit", star: "star", wave: "wave", peak: "peak", flame: "flame", leaf: "leaf", jollyroger: "cross" };
+const BANNER_TAGS = ["trade", "security", "law", "civilian", "colony", "survey", "spiritual"];
+const BANNER_TAG_NAMES = { trade: "Trade", security: "Security", law: "Law", civilian: "Civilian", colony: "Colony", survey: "Survey", spiritual: "Spiritual" };
+function bannerHexRgb(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+  if (!m) return [216, 180, 106];
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function bannerContrast(hex) {
+  const [r, g, b] = bannerHexRgb(hex);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62 ? "#131824" : "#e9edf5";
+}
+function bannerColorDist(a, b) {
+  const A = bannerHexRgb(a), B = bannerHexRgb(b);
+  return Math.sqrt((A[0] - B[0]) ** 2 + (A[1] - B[1]) ** 2 + (A[2] - B[2]) ** 2) / 441.7;
+}
+function bannerNormalize(rec) {
+  const r = rec && typeof rec === "object" ? rec : {};
+  const colors = Array.isArray(r.colors) && r.colors.length ? r.colors.slice(0, 3).map(c => String(c)) : ["#d8b46a"];
+  while (colors.length < 2) colors.push(bannerContrast(colors[0]));
+  const layers = (Array.isArray(r.layers) ? r.layers : []).slice(0, 3).map(L => ({
+    shape: BANNER_SHAPES.includes(L && L.shape) ? L.shape : "circle",
+    color: L && L.color ? String(L.color) : colors[1],
+    scale: Math.max(0.15, Math.min(1, +(L && L.scale) || 0.6)),
+    rot: ((+(L && L.rot) || 0) % 4 + 4) % 4,
+    flip: !!(L && L.flip)
+  }));
+  if (!layers.length) layers.push({ shape: "star", color: colors[1], scale: 0.6, rot: 0, flip: false });
+  return {
+    field: BANNER_FIELDS.includes(r.field) ? r.field : "solid",
+    colors,
+    layers,
+    frame: BANNER_FRAMES.includes(r.frame) ? r.frame : "single",
+    frameColor: r.frameColor ? String(r.frameColor) : colors[1],
+    twinOf: r.twinOf || null
+  };
+}
+/* The grandfather derivation: a civ founded before the banner
+   system keeps exactly the identity it already had. Its field
+   is its banner color, its charge is its seeded glyph, its
+   frame a single line. Nothing about a pre-system civ changes
+   visibly the day the system lands. */
+function bannerGrandfather(civ) {
+  const primary = (civ && civ.bannerColor) || "#d8b46a";
+  const contra = bannerContrast(primary);
+  const glyph = civ ? bannerGlyph(civ) : "star";
+  return bannerNormalize({
+    field: "solid", colors: [primary, contra],
+    layers: [{ shape: BANNER_GLYPH_TO_SHAPE[glyph] || "star", color: contra, scale: 0.62, rot: 0, flip: false }],
+    frame: "single", frameColor: contra, twinOf: null
+  });
+}
+function civBanner(civ) {
+  if (!civ) return bannerGrandfather(null);
+  if (!civ.banner) civ.banner = bannerGrandfather(civ);
+  return civ.banner;
+}
+function bannerPathRect(g, x, y, w, h) {
+  g.moveTo(x, y); g.lineTo(x + w, y); g.lineTo(x + w, y + h); g.lineTo(x, y + h); g.closePath();
+}
+function drawBannerShape(g, shape, cx, cy, s, color, rot, flip) {
+  g.save();
+  g.translate(cx, cy);
+  if (rot) g.rotate(rot * Math.PI / 2);
+  if (flip) g.scale(-1, 1);
+  g.fillStyle = color; g.strokeStyle = color;
+  g.beginPath();
+  if (shape === "circle") { g.arc(0, 0, s, 0, 6.29); g.fill(); }
+  else if (shape === "crescent") { g.arc(0, 0, s, 0, 6.29); g.arc(s * 0.45, -s * 0.2, s * 0.8, 0, 6.29, true); g.fill("evenodd"); }
+  else if (shape === "star") {
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? s * 0.45 : s; const px2 = Math.cos(a) * r, py2 = Math.sin(a) * r; i ? g.lineTo(px2, py2) : g.moveTo(px2, py2); }
+    g.closePath(); g.fill();
+  }
+  else if (shape === "chevron") { g.lineWidth = Math.max(1, s * 0.42); g.lineJoin = "miter"; g.moveTo(-s, s * 0.55); g.lineTo(0, -s * 0.5); g.lineTo(s, s * 0.55); g.stroke(); }
+  else if (shape === "cross") { const w = s * 0.34; bannerPathRect(g, -w / 2, -s, w, s * 2); bannerPathRect(g, -s, -w / 2, s * 2, w); g.fill(); }
+  else if (shape === "diamond") { g.moveTo(0, -s); g.lineTo(s * 0.72, 0); g.lineTo(0, s); g.lineTo(-s * 0.72, 0); g.closePath(); g.fill(); }
+  else if (shape === "wave") { g.lineWidth = Math.max(1, s * 0.3); g.moveTo(-s, 0); g.quadraticCurveTo(-s * 0.5, -s * 0.95, 0, 0); g.quadraticCurveTo(s * 0.5, s * 0.95, s, 0); g.stroke(); }
+  else if (shape === "peak") { g.lineWidth = Math.max(1, s * 0.3); g.lineJoin = "miter"; g.moveTo(-s, s * 0.7); g.lineTo(0, -s * 0.8); g.lineTo(s, s * 0.7); g.stroke(); }
+  else if (shape === "orbit") { g.lineWidth = Math.max(1, s * 0.2); g.arc(0, 0, s * 0.78, 0, 6.29); g.stroke(); g.beginPath(); g.arc(s * 0.78, 0, Math.max(1.2, s * 0.2), 0, 6.29); g.fill(); }
+  else if (shape === "flame") { g.moveTo(0, -s); g.quadraticCurveTo(s * 0.95, s * 0.35, 0, s); g.quadraticCurveTo(-s * 0.95, s * 0.35, 0, -s); g.fill(); }
+  else { g.ellipse(0, 0, s, s * 0.55, -0.6, 0, 6.29); g.fill(); } // leaf
+  g.restore();
+}
+function drawTagMark(g, tag, cx, cy, s, color) {
+  g.save(); g.translate(cx, cy); g.fillStyle = color; g.strokeStyle = color; g.lineWidth = Math.max(1, s * 0.16);
+  g.beginPath();
+  if (tag === "trade") { for (let i = -1; i <= 1; i++) bannerPathRect(g, -s * 0.8, i * s * 0.45 - s * 0.11, s * 1.6, s * 0.22); g.fill(); }
+  else if (tag === "security") { g.moveTo(-s * 0.75, -s * 0.6); g.lineTo(s * 0.75, -s * 0.6); g.lineTo(s * 0.75, s * 0.1); g.lineTo(0, s * 0.85); g.lineTo(-s * 0.75, s * 0.1); g.closePath(); g.fill(); }
+  else if (tag === "law") { g.moveTo(0, -s * 0.85); g.lineTo(0, s * 0.7); g.moveTo(-s * 0.8, -s * 0.55); g.lineTo(s * 0.8, -s * 0.55); g.moveTo(-s * 0.8, -s * 0.55); g.lineTo(-s * 0.45, s * 0.15); g.lineTo(-s * 1.05, s * 0.15); g.closePath(); g.moveTo(s * 0.8, -s * 0.55); g.lineTo(s * 1.05, s * 0.15); g.lineTo(s * 0.55, s * 0.15); g.closePath(); g.stroke(); g.beginPath(); bannerPathRect(g, -s * 0.5, s * 0.7, s, s * 0.18); g.fill(); }
+  else if (tag === "civilian") { bannerPathRect(g, -s * 0.55, -s * 0.05, s * 1.1, s * 0.8); g.moveTo(-s * 0.8, -s * 0.05); g.lineTo(0, -s * 0.8); g.lineTo(s * 0.8, -s * 0.05); g.closePath(); g.fill(); }
+  else if (tag === "colony") { g.moveTo(0, s * 0.85); g.lineTo(0, -s * 0.3); g.stroke(); g.beginPath(); g.ellipse(-s * 0.4, -s * 0.35, s * 0.42, s * 0.22, -0.6, 0, 6.29); g.ellipse(s * 0.4, -s * 0.55, s * 0.42, s * 0.22, 0.6, 0, 6.29); g.fill(); }
+  else if (tag === "survey") { g.lineWidth = Math.max(1, s * 0.18); g.arc(0, 0, s * 0.62, 0, 6.29); g.stroke(); g.beginPath(); g.arc(0, 0, Math.max(1.2, s * 0.22), 0, 6.29); g.fill(); }
+  else { g.moveTo(0, -s * 0.9); g.quadraticCurveTo(s * 0.8, s * 0.3, 0, s * 0.9); g.quadraticCurveTo(-s * 0.8, s * 0.3, 0, -s * 0.9); g.fill(); } // spiritual: a flame
+  g.restore();
+}
+/* THE rendering door. Every banner on every surface comes
+   through here: civ card, OU panels, fleet markers, and the
+   ship decal (through bannerCanvas). opts.tag stamps a role
+   tag as presentation context; the tag is never part of the
+   recipe. */
+function drawBanner(g, recipeIn, x, y, w, h, opts) {
+  if (!g || w <= 0 || h <= 0) return;
+  const r = bannerNormalize(recipeIn);
+  const [c0, c1, c2] = [r.colors[0], r.colors[1], r.colors[2] || r.colors[1]];
+  g.save();
+  g.beginPath(); bannerPathRect(g, x, y, w, h); g.clip();
+  g.fillStyle = c0; g.fillRect(x, y, w, h);
+  if (r.field === "bars" || r.field === "bands") {
+    const cols = [c0, c1, r.colors[2] ? c2 : c0];
+    for (let i = 0; i < 3; i++) { g.fillStyle = cols[i]; if (r.field === "bars") g.fillRect(x + w * i / 3, y, w / 3 + 1, h); else g.fillRect(x, y + h * i / 3, w, h / 3 + 1); }
+  } else if (r.field === "cross") {
+    g.fillStyle = c1; g.fillRect(x + w * 0.39, y, w * 0.22, h); g.fillRect(x, y + h * 0.39, w, h * 0.22);
+  } else if (r.field === "quarters") {
+    g.fillStyle = c1; g.fillRect(x, y, w / 2, h / 2); g.fillRect(x + w / 2, y + h / 2, w / 2, h / 2);
+  } else if (r.field === "pale") { g.fillStyle = c1; g.fillRect(x + w * 0.35, y, w * 0.3, h); }
+  else if (r.field === "chief") { g.fillStyle = c1; g.fillRect(x, y, w, h * 0.3); }
+  else if (r.field === "border") { g.fillStyle = c1; g.fillRect(x, y, w, h); g.fillStyle = c0; g.fillRect(x + w * 0.13, y + h * 0.13, w * 0.74, h * 0.74); }
+  const cx = x + w / 2, cy = y + h / 2, base = Math.min(w, h) * 0.36;
+  for (const L of r.layers) drawBannerShape(g, L.shape, cx, cy, base * L.scale * 1.35, L.color, L.rot, L.flip);
+  if (r.frame !== "none") {
+    g.strokeStyle = r.frameColor; g.fillStyle = r.frameColor;
+    const lw = Math.max(1, Math.min(w, h) * 0.03);
+    if (r.frame === "single") { g.lineWidth = lw; g.beginPath(); bannerPathRect(g, x + lw, y + lw, w - lw * 2, h - lw * 2); g.stroke(); }
+    else if (r.frame === "double") { g.lineWidth = lw; g.beginPath(); bannerPathRect(g, x + lw, y + lw, w - lw * 2, h - lw * 2); g.stroke(); g.beginPath(); bannerPathRect(g, x + w * 0.07, y + h * 0.07, w * 0.86, h * 0.86); g.stroke(); }
+    else if (r.frame === "laurel") {
+      g.lineWidth = lw; g.beginPath(); bannerPathRect(g, x + lw, y + lw, w - lw * 2, h - lw * 2); g.stroke();
+      const step = Math.max(8, w / 7);
+      g.beginPath();
+      for (let px2 = x + step / 2; px2 < x + w; px2 += step) { g.moveTo(px2 + 2, y + h * 0.055); g.arc(px2, y + h * 0.055, 2, 0, 6.29); g.moveTo(px2 + 2, y + h * 0.945); g.arc(px2, y + h * 0.945, 2, 0, 6.29); }
+      g.fill();
+    } else if (r.frame === "spikes") {
+      const n = Math.max(3, Math.round(w / 14)), tw = w / n;
+      g.beginPath();
+      for (let i = 0; i < n; i++) { g.moveTo(x + i * tw, y); g.lineTo(x + (i + 0.5) * tw, y + h * 0.12); g.lineTo(x + (i + 1) * tw, y); g.moveTo(x + i * tw, y + h); g.lineTo(x + (i + 0.5) * tw, y + h * 0.88); g.lineTo(x + (i + 1) * tw, y + h); }
+      g.fill();
+    } else if (r.frame === "wave-edge") {
+      g.lineWidth = Math.max(1.4, lw * 1.4); g.beginPath();
+      const seg = Math.max(3, Math.round(w / 16)), sw = w / seg;
+      for (let i = 0; i < seg; i++) { const sx = x + i * sw; i ? g.quadraticCurveTo(sx + sw / 2, y + h * 0.07, sx + sw, y + 2) : g.moveTo(sx, y + 2); }
+      g.stroke(); g.beginPath();
+      for (let i = 0; i < seg; i++) { const sx = x + i * sw; i ? g.quadraticCurveTo(sx + sw / 2, y + h - h * 0.07, sx + sw, y + h - 2) : g.moveTo(sx, y + h - 2); }
+      g.stroke();
+    }
+  }
+  if (opts && opts.tag && BANNER_TAGS.includes(opts.tag)) {
+    const tr = Math.min(w, h) * 0.17, tx = x + w - tr - 2, ty = y + h - tr - 2;
+    g.beginPath(); g.arc(tx + tr / 2, ty + tr / 2, tr / 2, 0, 6.29);
+    g.fillStyle = "rgba(8,11,18,0.82)"; g.fill();
+    drawTagMark(g, opts.tag, tx + tr / 2, ty + tr / 2, tr * 0.32, "#e9edf5");
+  }
+  g.restore();
+}
+function bannerCanvas(recipe, w, h, opts) {
+  if (typeof document === "undefined" || !document.createElement) return null;
+  try {
+    const cv = document.createElement("canvas");
+    cv.width = Math.max(2, Math.round(w)); cv.height = Math.max(2, Math.round(h));
+    const g = cv.getContext && cv.getContext("2d");
+    if (!g) return null;
+    drawBanner(g, recipe, 0, 0, cv.width, cv.height, opts);
+    return cv;
+  } catch (e) { return null; }
+}
+function bannerDataURL(recipe, w, h, opts) {
+  const cv = bannerCanvas(recipe, w || 84, h || 59, opts);
+  if (!cv || !cv.toDataURL) return "";
+  try { return cv.toDataURL("image/png"); } catch (e) { return ""; }
+}
+/* Similarity: field match, layer shape sequence, and color
+   closeness, weighted 0.3 / 0.4 / 0.3. At or above the twin
+   threshold the builder names the resembling civ and the new
+   banner does not stand unless the likeness is confirmed as
+   deliberate, which the recipe records. */
+function bannerSimilarity(aIn, bIn) {
+  const a = bannerNormalize(aIn), b = bannerNormalize(bIn);
+  let s = a.field === b.field ? 0.3 : 0;
+  const n = Math.max(a.layers.length, b.layers.length, 1);
+  let m = 0;
+  for (let i = 0; i < n; i++) if (a.layers[i] && b.layers[i] && a.layers[i].shape === b.layers[i].shape) m++;
+  s += 0.4 * (m / n);
+  s += 0.3 * (1 - bannerColorDist(a.colors[0], b.colors[0]));
+  return s;
+}
+function bannerConflict(recipe, pool, selfId) {
+  let best = null;
+  for (const other of pool || []) {
+    if (!other || other.id === selfId) continue;
+    const theirs = civBanner(other);
+    const score = bannerSimilarity(recipe, theirs);
+    if (score >= BANNER_TWIN_THRESHOLD && (!best || score > best.score)) best = { civ: other, score };
+  }
+  return best;
+}
+/* AI generation: seeded off the civ's own seed, re-rolled until
+   the banner clears every standing banner in the pool. The
+   civ's banner color anchors the field: identity first, then
+   novelty around it. */
+function bannerGenerateFor(civ, pool) {
+  const primary = (civ && civ.bannerColor) || "#d8b46a";
+  const [pr, pg, pb] = bannerHexRgb(primary).map(v => v / 255);
+  const mx = Math.max(pr, pg, pb), mn = Math.min(pr, pg, pb);
+  let hue0 = 0;
+  if (mx !== mn) {
+    if (mx === pr) hue0 = ((pg - pb) / (mx - mn)) % 6;
+    else if (mx === pg) hue0 = (pb - pr) / (mx - mn) + 2;
+    else hue0 = (pr - pg) / (mx - mn) + 4;
+    hue0 *= 60; if (hue0 < 0) hue0 += 360;
+  }
+  let fallback = null;
+  for (let attempt = 0; attempt < 48; attempt++) {
+    const rng = drakeSeededRng("banner:" + (civ ? civ.seed : "none") + ":" + attempt);
+    const hueShift = 30 + Math.floor(rng() * 300);
+    const light = 30 + Math.floor(rng() * 45);
+    const secondary = hslHex((hue0 + hueShift) % 360, 45 + Math.floor(rng() * 30), light);
+    const contra = bannerContrast(primary);
+    const colors = [primary, rng() < 0.5 ? secondary : contra];
+    if (rng() < 0.45) colors.push(rng() < 0.5 ? contra : secondary);
+    const nLayers = 1 + Math.floor(rng() * 3);
+    const layers = [];
+    const used = new Set();
+    for (let i = 0; i < nLayers; i++) {
+      let shape = BANNER_SHAPES[Math.floor(rng() * BANNER_SHAPES.length)];
+      if (used.has(shape) && rng() < 0.8) shape = BANNER_SHAPES[Math.floor(rng() * BANNER_SHAPES.length)];
+      used.add(shape);
+      layers.push({ shape, color: colors[Math.min(colors.length - 1, Math.floor(rng() * colors.length) || 1)] || colors[1], scale: 0.35 + rng() * 0.55, rot: Math.floor(rng() * 4), flip: rng() < 0.3 });
+    }
+    const rec = bannerNormalize({ field: BANNER_FIELDS[Math.floor(rng() * BANNER_FIELDS.length)], colors, layers, frame: BANNER_FRAMES[Math.floor(rng() * BANNER_FRAMES.length)], frameColor: colors[1] });
+    fallback = rec;
+    if (!bannerConflict(rec, pool, civ && civ.id)) return rec;
+  }
+  return fallback;
+}
+/* Role tags: presentation context stamped from the ship's
+   family, never stored in a recipe. A fleet's tag follows its
+   dominant family; the flagship (the strongest design flying)
+   breaks a tie. */
+function roleTagForFamily(family) {
+  if (family === "trade") return "trade";
+  if (family === "security") return "security";
+  if (family === "law") return "law";
+  return "civilian";
+}
+function roleTagForKind(kind) {
+  const k = typeof SHIP_KINDS !== "undefined" ? SHIP_KINDS[kind] : null;
+  if (!k) return "civilian";
+  if (kind === "colony" || kind === "generation") return "colony";
+  if (kind === "satellite" || kind === "recon" || kind === "scout") return "survey";
+  if (kind === "mission" || kind === "pilgrim") return "spiritual";
+  return roleTagForFamily(k.family);
+}
+function fleetTagForDesigns(designs) {
+  const counts = {};
+  let flagship = null, flagScore = -1;
+  for (const d of designs || []) {
+    if (!d) continue;
+    const k = typeof SHIP_KINDS !== "undefined" ? SHIP_KINDS[d.kind] : null;
+    const fam = k ? k.family : "civilian";
+    counts[fam] = (counts[fam] || 0) + 1;
+    const sc = d.stats ? (d.stats.firepower || 0) + (d.stats.durability || 0) : 0;
+    if (sc > flagScore) { flagScore = sc; flagship = fam; }
+  }
+  let best = null, bestN = 0;
+  for (const fam of Object.keys(counts)) if (counts[fam] > bestN) { bestN = counts[fam]; best = fam; }
+  const tied = Object.keys(counts).filter(f => counts[f] === bestN);
+  if (tied.length > 1 && flagship && tied.includes(flagship)) best = flagship;
+  return best ? roleTagForFamily(best) : "civilian";
+}
+function bannerCardHTML(civ) {
+  if (!civ) return "";
+  const rec = civBanner(civ);
+  const url = bannerDataURL(rec, 84, 59);
+  let h = "<div class='ms' style='display:flex;gap:10px;align-items:center;margin:6px 0'>";
+  if (url) h += "<img alt='The banner of " + escHTML(civ.name) + "' src='" + url + "' width='84' height='59' style='border:1px solid var(--line)'>";
+  h += "<span>The banner: " + BANNER_FIELD_NAMES[rec.field] + ", " + rec.layers.map(L => L.shape).join(" over ") +
+    (rec.twinOf ? " - a deliberate twin, recorded" : "") +
+    ".<br><button type='button' class='feat-btn' data-banner-edit='" + civ.id + "'>Raise a new banner</button></span></div>";
+  return h;
+}
+/* ---------------- the banner builder ---------------- */
+const bannerEditor = { civId: null, mode: "edit", draft: null, wired: false };
+function bannerEditorPool() {
+  const pool = civs.slice();
+  if (typeof ensureOpen === "function") {
+    const S = ensureOpen();
+    if (S && Array.isArray(S.civs)) for (const oc of S.civs) if (!pool.find(c => c.id === oc.id)) pool.push(oc);
+  }
+  return pool;
+}
+function bannerFindCiv(id) {
+  const sp = civs.find(c => c.id === id);
+  if (sp) return sp;
+  if (typeof ensureOpen === "function") { const S = ensureOpen(); if (S && Array.isArray(S.civs)) return S.civs.find(c => c.id === id) || null; }
+  return null;
+}
+function openBannerEditor(civ, opts) {
+  if (!civ) return;
+  bannerEditor.civId = civ.id;
+  bannerEditor.mode = (opts && opts.mode) || "edit";
+  bannerEditor.draft = bannerNormalize(JSON.parse(JSON.stringify(civBanner(civ))));
+  const ov = document.getElementById("bannerOverlay");
+  if (ov) ov.classList.add("open");
+  bannerEditorWire();
+  bannerEditorFill();
+}
+function closeBannerEditor() {
+  const ov = document.getElementById("bannerOverlay");
+  if (ov) ov.classList.remove("open");
+  bannerEditor.civId = null; bannerEditor.draft = null;
+}
+function bannerEditorFill() {
+  const d = bannerEditor.draft; if (!d) return;
+  const set = (id, v) => { const e = document.getElementById(id); if (e) e.value = v; };
+  const fillSel = (id, values, names, cur) => {
+    const e = document.getElementById(id); if (!e) return;
+    e.innerHTML = values.map(v => "<option value='" + v + "'" + (v === cur ? " selected" : "") + ">" + names[v] + "</option>").join("");
+  };
+  fillSel("bannerFieldSel", BANNER_FIELDS, BANNER_FIELD_NAMES, d.field);
+  fillSel("bannerFrameSel", BANNER_FRAMES, BANNER_FRAME_NAMES, d.frame);
+  set("bannerCol0", d.colors[0]); set("bannerCol1", d.colors[1]); set("bannerCol2", d.colors[2] || d.colors[1]); set("bannerFrameCol", d.frameColor);
+  const title = document.getElementById("bannerTitle");
+  const civ = bannerEditorPool().find(c => c.id === bannerEditor.civId);
+  if (title) title.textContent = "The Banner" + (civ ? " - " + civ.name : "");
+  const info = document.getElementById("bannerInfo");
+  if (info) info.textContent = bannerEditor.mode === "ou-create"
+    ? "Choose the banner this people will raise in the Open Universe. It is judged against every banner already standing there."
+    : "Rework the banner and raise it anew. The old one is remembered in the chronicle; the new one flies everywhere the old one did.";
+  bannerEditorRenderLayers();
+  bannerEditorPreview();
+}
+function bannerEditorRenderLayers() {
+  const host = document.getElementById("bannerLayers");
+  const d = bannerEditor.draft;
+  if (!host || !d) return;
+  host.innerHTML = d.layers.map((L, i) =>
+    "<div class='bank-controls'><div class='grp grow'><label>Symbol " + (i + 1) + "</label><select data-banner-layer='" + i + "'>" +
+    BANNER_SHAPES.map(s => "<option value='" + s + "'" + (s === L.shape ? " selected" : "") + ">" + s + "</option>").join("") + "</select></div>" +
+    "<div class='grp'><label>Color</label><input type='color' data-banner-layer-color='" + i + "' value='" + L.color + "'></div>" +
+    "<div class='grp'><label>Size</label><select data-banner-layer-scale='" + i + "'>" +
+    [0.3, 0.45, 0.6, 0.75, 0.9].map(v => "<option value='" + v + "'" + (Math.abs(v - L.scale) < 0.08 ? " selected" : "") + ">" + Math.round(v * 100) + "%</option>").join("") + "</select></div>" +
+    "<div class='grp'><label>Turn</label><select data-banner-layer-rot='" + i + "'>" +
+    [0, 1, 2, 3].map(v => "<option value='" + v + "'" + (v === L.rot ? " selected" : "") + ">" + (v * 90) + " deg</option>").join("") + "</select></div>" +
+    (d.layers.length > 1 ? "<div class='grp'><label>Remove</label><button type='button' data-banner-layer-del='" + i + "'>Take it off</button></div>" : "") +
+    "</div>").join("");
+}
+function bannerEditorReadControls() {
+  const d = bannerEditor.draft; if (!d) return;
+  const get = id => { const e = document.getElementById(id); return e ? e.value : null; };
+  d.field = get("bannerFieldSel") || d.field;
+  d.frame = get("bannerFrameSel") || d.frame;
+  d.colors = [get("bannerCol0") || d.colors[0], get("bannerCol1") || d.colors[1], get("bannerCol2") || d.colors[2] || d.colors[1]];
+  d.frameColor = get("bannerFrameCol") || d.frameColor;
+}
+function bannerEditorPreview() {
+  bannerEditorReadControls();
+  const d = bannerEditor.draft; if (!d) return;
+  for (const [id, w, h] of [["bannerPrevFull", 168, 118], ["bannerPrevCard", 84, 59], ["bannerPrevDecal", 34, 24]]) {
+    const cv = document.getElementById(id);
+    if (cv && cv.getContext) { const g = cv.getContext("2d"); if (g) { g.clearRect(0, 0, w, h); drawBanner(g, d, 0, 0, w, h, id === "bannerPrevDecal" ? { tag: "survey" } : null); } }
+  }
+  const warn = document.getElementById("bannerWarn");
+  const twinWrap = document.getElementById("bannerTwinWrap");
+  const conflict = bannerConflict(d, bannerEditorPool(), bannerEditor.civId);
+  bannerEditor.conflict = conflict;
+  if (warn) warn.textContent = conflict ? "This banner stands too close to the banner of " + conflict.civ.name + " (likeness " + Math.round(conflict.score * 100) + "%). Change the design, or confirm the likeness is deliberate." : "";
+  if (twinWrap) twinWrap.style.display = conflict ? "block" : "none";
+}
+function bannerEditorSave() {
+  bannerEditorReadControls();
+  const d = bannerEditor.draft; if (!d) return;
+  const msg = document.getElementById("bannerMsg");
+  const conflict = bannerConflict(d, bannerEditorPool(), bannerEditor.civId);
+  const twinChk = document.getElementById("bannerTwinChk");
+  if (conflict && !(twinChk && twinChk.checked)) {
+    if (msg) msg.textContent = "Too close to the banner of " + conflict.civ.name + ". The sky has room; find another design, or mark the likeness deliberate.";
+    return;
+  }
+  d.twinOf = conflict ? conflict.civ.id : null;
+  if (bannerEditor.mode === "ou-create") {
+    if (typeof openUi !== "undefined" && openUi) openUi.bannerDraft = bannerNormalize(JSON.parse(JSON.stringify(d)));
+    closeBannerEditor();
+    if (typeof renderOpenPanel === "function") renderOpenPanel();
+    return;
+  }
+  const civ = bannerFindCiv(bannerEditor.civId);
+  if (civ) {
+    civ.banner = bannerNormalize(JSON.parse(JSON.stringify(d)));
+    civ.bannerColor = civ.banner.colors[0];
+    for (const p of planets) if (p.bannerCivId === civ.id) { p.bannerColor = civ.bannerColor; p.bannerGlyph = bannerGlyph(civ); }
+    persistCivs(); if (typeof persistPlanets === "function") persistPlanets();
+    if (bannerEditor.mode === "ou-edit" && typeof ouSaveCiv === "function") ouSaveCiv(civ);
+    drakeEvent(civ.name + " raises a new banner: " + BANNER_FIELD_NAMES[civ.banner.field] + ", " + civ.banner.layers.map(L => L.shape).join(" over ") + (civ.banner.twinOf ? ", a deliberate twin" : "") + ".", true);
+  }
+  closeBannerEditor();
+  if (bannerEditor.mode === "ou-edit" && typeof renderOpenPanel === "function") renderOpenPanel();
+  if (typeof renderDrakePanel === "function") renderDrakePanel();
+  if (typeof renderPlanetInfo === "function") renderPlanetInfo();
+}
+function bannerEditorWire() {
+  if (bannerEditor.wired) return;
+  bannerEditor.wired = true;
+  wireFeatureButton("bannerExit", () => closeBannerEditor());
+  wireFeatureButton("bannerSaveBtn", () => bannerEditorSave());
+  wireFeatureButton("bannerAddLayer", () => {
+    const d = bannerEditor.draft; if (!d || d.layers.length >= 3) return;
+    d.layers.push({ shape: "circle", color: d.colors[1], scale: 0.4, rot: 0, flip: false });
+    bannerEditorRenderLayers(); bannerEditorPreview();
+  });
+  for (const id of ["bannerFieldSel", "bannerFrameSel", "bannerCol0", "bannerCol1", "bannerCol2", "bannerFrameCol"]) {
+    const e = document.getElementById(id);
+    if (e) e.addEventListener("change", () => bannerEditorPreview());
+  }
+  document.addEventListener("change", e => {
+    const t = e.target; if (!t || !bannerEditor.draft) return;
+    const li = t.getAttribute && t.getAttribute("data-banner-layer");
+    if (li !== null && li !== undefined) { bannerEditor.draft.layers[+li].shape = t.value; bannerEditorPreview(); return; }
+    const lc = t.getAttribute && t.getAttribute("data-banner-layer-color");
+    if (lc !== null && lc !== undefined) { bannerEditor.draft.layers[+lc].color = t.value; bannerEditorPreview(); return; }
+    const ls = t.getAttribute && t.getAttribute("data-banner-layer-scale");
+    if (ls !== null && ls !== undefined) { bannerEditor.draft.layers[+ls].scale = +t.value; bannerEditorPreview(); return; }
+    const lr = t.getAttribute && t.getAttribute("data-banner-layer-rot");
+    if (lr !== null && lr !== undefined) { bannerEditor.draft.layers[+lr].rot = +t.value; bannerEditorPreview(); }
+  });
+  document.addEventListener("click", e => {
+    const t = e.target && e.target.closest ? e.target : null;
+    if (!t || !t.closest) return;
+    const del = t.closest("[data-banner-layer-del]");
+    if (del && bannerEditor.draft) { bannerEditor.draft.layers.splice(+del.getAttribute("data-banner-layer-del"), 1); bannerEditorRenderLayers(); bannerEditorPreview(); return; }
+    const edit = t.closest("[data-banner-edit]");
+    if (edit) {
+      const id = edit.getAttribute("data-banner-edit");
+      const civ = bannerFindCiv(id);
+      if (civ) openBannerEditor(civ, { mode: civs.find(c => c.id === id) ? "edit" : "ou-edit" });
+    }
+  });
+}
+
 /* The ceremony itself: the pole climbs, the cloth unfurls, and
    the flag waves, all inside a few seconds of the landing. */
 function drawFlagRaise(x, y, r, bm, age) {
@@ -10736,6 +11397,8 @@ function civCardHTML(planetId) {
     " - Stage " + civ.stage + ": " + DRAKE_STAGE_NAMES[civ.stage] + " - " + orderWord + "</div>";
   h += "<div class='card-sub'>Traits: " + civ.traits.join(", ") + " - Banner glyph: " + bannerGlyph(civ) +
     (civ.rogue ? " - rogue civilization, broken away" : "") + (civ.drakeComplete ? " - the equation complete" : "") + "</div>";
+  h += bannerCardHTML(civ);
+  if (typeof seniorityCardHTML === "function") h += seniorityCardHTML(civ);
   // The people's format (v68): the Being Type the dawn
   // drew first and the body confirmed, inherited whole,
   // and the omens that preceded the dawn when any were
@@ -24633,7 +25296,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.93.0-edit1",
+    version: "1.94.0-ship1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -29078,16 +29741,26 @@ function renderFactoryPanel() {
       const bake = bakeFactoryShip(civ, pseudo, true);
       civ.factory.designs.splice(civ.factory.designs.indexOf(pseudo), 1);
       if (bake) drawBakeGrid(g, bake, cv.width / 2, cv.height / 2, 4);
-      if (bake && typeof voxelDrydockRender === "function") voxelDrydockRender(civ, bake);
+      // The assembled model stands in the drydock when every
+      // fitted part is authored (1.94); the extruded bake
+      // stands where any part is not, and the panel
+      // names the unauthored parts below.
+      const modeled96 = typeof shipDrydockRender === "function" && shipDrydockRender(civ, pseudo);
+      if (bake && !modeled96 && typeof voxelDrydockRender === "function") voxelDrydockRender(civ, bake);
+      const un96 = shipUnauthoredFor(civ, pseudo);
+      if (statsEl) statsEl.textContent += un96.length
+        ? " Unauthored in the wave-one catalog, drawn by her bake: " + un96.join(", ") + "."
+        : " Every fitted part stands authored in the catalog: she flies her assembled model.";
     }
   }
   const roster = document.getElementById("facRoster");
   if (roster) {
     roster.innerHTML = civ.factory.designs.length
-      ? civ.factory.designs.map(d => { const ab = designAbilities(civ, d); return "<div class='ms'>" + SHIP_KINDS[d.kind].name + " <b>" + d.name + "</b> - durability " + d.stats.durability +
+      ? civ.factory.designs.map(d => { const ab = designAbilities(civ, d); const un = shipUnauthoredFor(civ, d); return "<div class='ms'>" + SHIP_KINDS[d.kind].name + " <b>" + d.name + "</b> - durability " + d.stats.durability +
           ", speed " + d.stats.speed + ", endurance " + d.stats.endurance + ", firepower " + d.stats.firepower + ", cargo " + d.stats.cargo +
           (ab.abilities.length ? " - " + ab.abilities.map(a => a.name).join(", ") : "") +
           (ab.specials.length ? " - <b>" + ab.specials.map(s => s.name).join(", ") + "</b>" : "") +
+          (un.length ? " - unauthored, drawn by her bake: " + un.join(", ") : " - fully authored model") +
           (d.auto ? " (auto-managed)" : "") + (preferredFactoryDesign(civ, d.kind) === d ? " - <b>preferred</b>" : "") + "</div>"; }).join("")
       : "<div class='ms'>No Factory designs yet. The rolled classes fly alone.</div>";
   }
@@ -50195,7 +50868,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.93.0-edit1",
+    version: "1.94.0-ship1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -53191,6 +53864,11 @@ function completeGoodsHaul(ship, seller) {
     total += price;
   }
   if (!sold.length) return { sold: [], total: 0, buyer };
+  // Ship Seniority (1.94): the hull's own trade factor, read
+  // through the one buff door. Green is exactly 1, so a young
+  // fleet's hauls price as they always have.
+  const senTrade96 = seniorityEffects(seniorityRecordFor(ship)).trade;
+  if (senTrade96 !== 1) total = Math.round(total * senTrade96);
   const tb = tradeBankOf(seller);
   tb.pendingIncome += total;
   tb.sales.push({ settle: seller.settleCount, buyerId: buyer.id, buyerName: buyer.name,
@@ -55194,6 +55872,11 @@ function drawUnfoldStruct(g, e) {
   g.textAlign = "left";
 }
 function drawUnfoldShipSprite(g, civ, s, x, y) {
+  // The authored model first (1.94): a Factory hull at this
+  // depth flies her assembled sprite, banner, tag, and marks.
+  const fdU96 = (civ && s && s.factoryDesignId) ? factoryDesignById(civ, s.factoryDesignId) : null;
+  const mSprU96 = (civ && fdU96 && typeof shipModelSprite === "function") ? shipModelSprite(civ, fdU96, s) : null;
+  if (mSprU96) { g.drawImage(mSprU96, x - 36, y - 20, 72, 41); return true; }
   if (typeof voxelUnfoldShipDraw === "function" && voxelUnfoldShipDraw(g, civ, s, x, y)) return true;
   const bk = unfoldShipBake(civ, s);
   if (bk) { drawBakeGrid(g, bk, x, y, UNFOLD_RULES.shipCell); return true; }
@@ -62798,6 +63481,7 @@ function drawPlanetFocus() {
       const shCiv = civs.find(cc => cc.id === sh.civId);
       const shFd = (shCiv && sh.factoryDesignId) ? factoryDesignById(shCiv, sh.factoryDesignId) : null;
       const shBake = shCiv ? (shFd ? bakeFactoryShip(shCiv, shFd, false) : bakeForDesign(shCiv, sh.cls, "lod")) : null;
+      if (shCiv && typeof shipModelPlanetaryDraw === "function" && shipModelPlanetaryDraw(shCiv, sh, { x: sx, y: sy })) continue;
       if (shBake && typeof voxelPlanetaryShipDraw === "function" && voxelPlanetaryShipDraw(shBake, { x: sx, y: sy })) continue;
       if (shBake) { drawBakeGrid(ctx, shBake, sx, sy, 1.15); continue; }
       if (inZone) continue;
@@ -63354,6 +64038,8 @@ function drawStageTraffic(world, c, R, regT) {
     const shCiv = civs.find(cc => cc.id === sh.civId);
     const shFd = (shCiv && sh.factoryDesignId) ? factoryDesignById(shCiv, sh.factoryDesignId) : null;
     const shBake = shCiv ? (shFd ? bakeFactoryShip(shCiv, shFd, false) : bakeForDesign(shCiv, sh.cls, "lod")) : null;
+    const mSpr96 = shCiv && shFd && typeof shipModelSprite === "function" ? shipModelSprite(shCiv, shFd, sh) : null;
+    if (mSpr96) { ctx.drawImage(mSpr96, sx - 14, sy - 8, 28, 16); continue; }
     const shSpr = shBake && typeof voxelModelCanvas === "function"
       ? voxelModelCanvas("pship:" + shBake.hash, voxelModelFromBake(shBake), 96) : null;
     if (shSpr) { ctx.drawImage(shSpr, sx - 12, sy - 12, 24, 24); continue; }
@@ -67856,7 +68542,19 @@ function openCreateCiv(opts) {
     genome: JSON.parse(JSON.stringify(gen)), genomeText: genCanonical(gen),
     homePlanetId: found.planet.id, systemId: found.system.id, galaxyId: found.system.galaxyId,
     spirit, treasury: 0, createdSeason: S.season, rollsUsed: shaped.rollsUsed,
-    autonomyLevel: null, autonomyLog: [] };
+    autonomyLevel: null, autonomyLog: [], banner: null, shipBook: { vessels: {}, seq: 0 } };
+  // The Banner System (1.94): a banner designed in the
+  // creation flow flies as chosen; otherwise one is
+  // generated, anchored on a seeded color, clear of every
+  // banner standing in either world.
+  civ.seed = "open:" + id;
+  if (opts.banner) { civ.banner = bannerNormalize(opts.banner); civ.bannerColor = civ.banner.colors[0]; }
+  else {
+    const brng = drakeSeededRng("ou-banner-color:" + id);
+    civ.bannerColor = hslHex(Math.floor(brng() * 360), 55, 55);
+    civ.banner = bannerGenerateFor(civ, bannerEditorPool());
+  }
+  ouCommissionFlagship(civ);
   isoFoundCiv(civ);
   S.civs.push(civ);
   S.occupancy[civ.homePlanetId] = id;
@@ -67911,7 +68609,19 @@ function openCopyCiv(assetId, homePlanetId) {
       findings: (p.findings || []).length, techScore: p.techScore || 0 },
     homePlanetId: found.planet.id, systemId: found.system.id, galaxyId: found.system.galaxyId,
     spirit, treasury: 0, createdSeason: S.season, rollsUsed: 0,
-    autonomyLevel: null, autonomyLog: [] };
+    autonomyLevel: null, autonomyLog: [], banner: null, shipBook: { vessels: {}, seq: 0 } };
+  // The Banner System (1.94): a copy carries its Story
+  // banner when the snapshot holds one and it stands clear
+  // in the Open sky; otherwise a fresh one is generated.
+  civ.seed = "open:" + id;
+  if (p.banner && !bannerConflict(bannerNormalize(p.banner), bannerEditorPool(), id)) {
+    civ.banner = bannerNormalize(p.banner); civ.bannerColor = civ.banner.colors[0];
+  } else {
+    const brng = drakeSeededRng("ou-banner-color:" + id);
+    civ.bannerColor = (p.bannerColor) || hslHex(Math.floor(brng() * 360), 55, 55);
+    civ.banner = bannerGenerateFor(civ, bannerEditorPool());
+  }
+  ouCommissionFlagship(civ);
   isoFoundCiv(civ);
   S.civs.push(civ);
   S.occupancy[civ.homePlanetId] = id;
@@ -68144,6 +68854,10 @@ function openLinkBenefit(openCivId, assetId) {
   S.links[openCivId] = { assetId, assetName: asset.name, power: reading.power,
     worlds: reading.worlds, findings: reading.findings, spirit: reading.spirit,
     tradeTerm: terms.tradeTerm, discoveryTerm: terms.discoveryTerm, season: S.season };
+  // Ship Seniority (1.94): the link's trade flies under the
+  // flagship's banner: the crossing counts, and the first
+  // term's goods are entered as cargo she carried.
+  ouSeniorityNote(civ, { voyages: 1, cargo: terms.tradeTerm });
   life.openBenefitLinks++;
   persistOpen();
   soundEvent("open:link");
@@ -68171,7 +68885,16 @@ function openRefreshBenefits() {
     link.tradeTerm = terms.tradeTerm; link.discoveryTerm = terms.discoveryTerm;
     link.season = S.season; link.stale = false;
     const civ = openCivById(civId);
-    if (civ) civ.treasury = Math.round(((civ.treasury || 0) + terms.tradeTerm) * 100) / 100;
+    if (civ) {
+      // Ship Seniority (1.94): the flagship's trade factor,
+      // through the one buff door, on the local payment only.
+      // The link record keeps its canonical terms, the same
+      // terms the civ payload carries, so client and server
+      // read one figure.
+      const paid96 = Math.round(terms.tradeTerm * seniorityEffects(ouCommissionFlagship(civ)).trade * 100) / 100;
+      civ.treasury = Math.round(((civ.treasury || 0) + paid96) * 100) / 100;
+      ouSeniorityNote(civ, { cargo: paid96 });
+    }
   }
   persistOpen();
   return S.links;
@@ -68417,6 +69140,11 @@ function openCivCardHTML(civ) {
   if (typeof autonomyLevelOf === "function")
     h += "<div class='ms'>Autonomy: <b>Level " + autonomyLevelOf(civ) + ", " + autonomyLevelDef(autonomyLevelOf(civ)).name + "</b>" +
       (autonomySetByPlayer(civ) ? ", set by your hand." : ", its temperament's proposal until you set it in the colony panel.") + "</div>";
+  { const bUrl = bannerDataURL(civBanner(civ), 84, 59);
+    h += "<div class='ms' style='display:flex;gap:10px;align-items:center;margin:6px 0'>" +
+      (bUrl ? "<img alt='The banner of " + escHTML(civ.name) + "' src='" + bUrl + "' width='84' height='59' style='border:1px solid var(--line)'>" : "") +
+      "<span>The banner of the Open sky.<br><button type='button' class='feat-btn' data-banner-edit='" + civ.id + "'>Raise a new banner</button></span></div>"; }
+  if (typeof ouSeniorityLineHTML === "function") h += ouSeniorityLineHTML(civ);
   if (civ.genomeText) h += "<div class='ms'>Genome: " + escHTML(civ.genomeText.slice(0, 90)) + "...</div>";
   if (civ.copiedFrom) h += "<div class='ms'>" + escHTML(openProvenanceLine(civ)) + "</div>";
   if (civ.storySnapshot) h += "<div class='ms'>As saved: stage " + escHTML(civ.storySnapshot.stageName || "") +
@@ -68504,7 +69232,11 @@ function renderOpenPanel() {
       "<label>Homeworld <select id='openHomeSel'>" + homeOpts + "</select></label>" +
       "<label>Being Type <select id='openTypeSel'>" + typeOpts + "</select></label></div>" +
       preview +
-      "<div class='cre-controls'><button type='button' class='feat-btn' id='openRerollBtn'>Re-roll the people</button>" +
+      "<div class='ms'>" + (openUi.bannerDraft
+        ? "The banner stands designed: " + BANNER_FIELD_NAMES[bannerNormalize(openUi.bannerDraft).field] + ", " + bannerNormalize(openUi.bannerDraft).layers.map(L => L.shape).join(" over ") + ". It flies the moment the people do."
+        : "No banner designed yet: one will be generated for the people, or design it yourself before they rise.") + "</div>" +
+      "<div class='cre-controls'><button type='button' class='feat-btn' id='openBannerBtn'>Design the banner</button>" +
+      "<button type='button' class='feat-btn' id='openRerollBtn'>Re-roll the people</button>" +
       "<button type='button' class='feat-btn' id='openCreateBtn'>Create civilization</button></div>" +
       "</div></div>");
     const storyAssets = openStoryCivAssets();
@@ -68581,13 +69313,21 @@ function renderOpenPanel() {
       if (nEl) openUi.name = nEl.value;
       openUi.roll++; renderOpenPanel(); return;
     }
+    if (t.id === "openBannerBtn") {
+      const nEl = document.getElementById("openNameInput");
+      if (nEl) openUi.name = nEl.value;
+      if (!openUi.bannerColor) { const brng = drakeSeededRng("ou-banner-color:" + (openUi.name || "pending")); openUi.bannerColor = hslHex(Math.floor(brng() * 360), 55, 55); }
+      const pseudo = { id: "ou-pending", seed: "open:pending", name: openUi.name || "The unrisen", bannerColor: openUi.bannerColor, banner: openUi.bannerDraft || null };
+      openBannerEditor(pseudo, { mode: "ou-create" });
+      return;
+    }
     if (t.id === "openCreateBtn") {
       const nameEl = document.getElementById("openNameInput");
       const homeEl = document.getElementById("openHomeSel");
       const typeEl = document.getElementById("openTypeSel");
       const r = openCreateCiv({ name: nameEl ? nameEl.value : "", homePlanetId: homeEl ? homeEl.value : "",
-        typePref: typeEl ? typeEl.value : "any", roll: openUi.roll });
-      if (r.ok) { openUi.msg = r.civ.name + " stands in the Open Universe: " + r.civ.spirit.purpose; openUi.roll = 0; openUi.name = ""; renderOpenPanel(); }
+        typePref: typeEl ? typeEl.value : "any", roll: openUi.roll, banner: openUi.bannerDraft || null });
+      if (r.ok) { openUi.msg = r.civ.name + " stands in the Open Universe: " + r.civ.spirit.purpose; openUi.roll = 0; openUi.name = ""; openUi.bannerDraft = null; openUi.bannerColor = null; renderOpenPanel(); }
       else fail(r);
       return;
     }
@@ -71887,6 +72627,290 @@ function voxelDrydockRender(civ, bake) {
   cv.style.display = "block";
   if (note) note.style.display = "block";
   life.voxelDrydock = (life.voxelDrydock || 0) + 1;
+  return true;
+}
+
+/* ================= THE SHIP MODEL ADAPTER (1.94, GAME-0006) =================
+   Authored component models (assets/ships/, glTF binaries
+   converted from .bbmodel sources authored in code) composed
+   by ONE door: shipAssemblyPlan reads a design's fitted
+   components, mounts each authored part on the hull's named
+   anchors, and the renderer paints the assembly with the
+   civ's livery, its rendered banner as the hull decal, the
+   family's role tag, and the hull's seniority marks. Models
+   are presentation only: stats, abilities, and validation
+   never leave factoryStatsFor and the fitted-part records.
+   The wave-one catalog authors the four class hulls and the
+   standard component set (the questline bank's stock parts);
+   a design fitting any part the catalog has not authored
+   flies her bake instead, and the Factory names the part.
+   No ship ever fails to appear: every failure in this
+   adapter, a model that will not load, a missing file, no
+   WebGL, answers null and the bake stands. */
+const SHIP_ASSET_IDS = ["hull-scout", "hull-colony", "hull-hauler", "hull-warship",
+  "engine-std", "electric-std", "storage-std", "weapon-std", "structure-std", "analog-std", "device-std"];
+const SHIP_CLASS_SCALE = { scout: 0.8, colony: 1.25, hauler: 1.1, warship: 1.0 };
+const shipModel = { state: "idle", three: null, loader: null, scenes: new Map(), pending: new Map(), sprites: new Map(), renderer: null };
+function shipComponentAsset(civ, design, slot) {
+  if (!design || !design.components) return null;
+  const key = design.components[slot];
+  if (!key) return null;
+  const e = (typeof findBankEntry === "function" && civ) ? findBankEntry(civ.tech, key) : null;
+  if (!e) return null; // the part is gone from the bank: unauthored
+  // The nuclear drive is a variant form (wave two): the bake,
+  // which already draws its glow, stands in for it here.
+  if (slot === "engine" && e.art && e.art.materials && (e.art.materials.nucfuel || 0) > 0) return null;
+  return slot === "hull" ? "hull-" + design.cls : slot + "-std";
+}
+function shipUnauthoredFor(civ, design) {
+  const out = [];
+  if (!design || !design.components) return out;
+  for (const slot of FACTORY_SLOTS) {
+    const key = design.components[slot];
+    if (!key) continue;
+    if (!shipComponentAsset(civ, design, slot)) {
+      const e = (typeof findBankEntry === "function" && civ) ? findBankEntry(civ.tech, key) : null;
+      out.push((e && e.art ? e.art.name : key + ", no longer in the bank") + " (" + slot + ")");
+    }
+  }
+  return out;
+}
+/* The plan: pure data, the same in the suite as in the sky.
+   Parts mount on anchors; the weapon is the hull's single
+   hardpoint, as validateFactoryBuild has always held. */
+function shipAssemblyPlan(civ, design, shipRec) {
+  if (!civ || !design || !design.components) return null;
+  const banner = civBanner(civ);
+  const rec = shipRec ? seniorityRecordFor(shipRec) : null;
+  const marks = rec ? seniorityMarksFor(rec, civ) : null;
+  const parts = [];
+  let hullAsset = null;
+  for (const slot of FACTORY_SLOTS) {
+    const asset = shipComponentAsset(civ, design, slot);
+    if (!asset) continue;
+    if (slot === "hull") hullAsset = asset;
+    else parts.push({ slot, asset, anchor: "anchor_" + slot });
+  }
+  if (!hullAsset) return null;
+  const missing = shipUnauthoredFor(civ, design);
+  const tag = roleTagForKind(design.kind);
+  const key = [design.cls, design.kind, hullAsset, parts.map(p => p.asset).join("+"),
+    banner.field, banner.colors.join("."), banner.layers.map(L => L.shape).join("+"), banner.frame, tag,
+    marks ? [marks.tier, marks.tallies.battles, marks.tallies.voyages, marks.tallies.worlds, marks.tallies.surveys, Math.round(marks.wear * 4), marks.name || ""].join(".") : "green"].join("|");
+  return { key, cls: design.cls, kind: design.kind, hullAsset, parts, missing,
+    authored: missing.length === 0,
+    liveryColor: banner.colors[0], banner, tag, marks,
+    scale: SHIP_CLASS_SCALE[design.cls] || 1 };
+}
+function shipModelEnsure() {
+  if (shipModel.state === "loading" || shipModel.state === "ready") return shipModel.state;
+  if (shipModel.state === "failed") return shipModel.state;
+  shipModel.state = "loading";
+  try {
+    if (typeof document === "undefined" || !document.baseURI) throw new Error("no document base");
+    const threeUrl = new URL("vendor/three.module.js", document.baseURI).href;
+    const loaderUrl = new URL("vendor/addons/loaders/GLTFLoader.js", document.baseURI).href;
+    const threeP = (typeof voxelThree !== "undefined" && voxelThree) ? Promise.resolve(voxelThree) : import(threeUrl);
+    threeP.then(m => {
+      shipModel.three = m;
+      return import(loaderUrl);
+    }).then(lm => {
+      shipModel.loader = new lm.GLTFLoader();
+      shipModel.state = "ready";
+    }).catch(() => { shipModel.state = "failed"; });
+  } catch (e) { shipModel.state = "failed"; }
+  return shipModel.state;
+}
+function shipModelScene(id) {
+  if (shipModel.scenes.has(id)) return shipModel.scenes.get(id);
+  if (shipModel.state !== "ready" || !shipModel.loader) { shipModelEnsure(); return null; }
+  if (!shipModel.pending.has(id)) {
+    const url = new URL("assets/ships/" + id + ".glb", document.baseURI).href;
+    shipModel.pending.set(id, shipModel.loader.loadAsync(url).then(g => {
+      shipModel.scenes.set(id, g.scene); shipModel.pending.delete(id);
+    }).catch(() => { shipModel.pending.delete(id); shipModel.scenes.set(id, null); }));
+  }
+  return null;
+}
+/* The seniority marks canvas: stripes in the banner's own
+   colors, tallies from the record's real counters, wear by
+   the damage survived, running lights for trade veterans,
+   and the ship's name at Veteran, larger at Storied. */
+function shipMarksCanvas(plan) {
+  if (typeof document === "undefined" || !document.createElement) return null;
+  const m = plan.marks;
+  const cv = document.createElement("canvas");
+  cv.width = 256; cv.height = 128;
+  const g = cv.getContext && cv.getContext("2d");
+  if (!g) return null;
+  g.clearRect(0, 0, 256, 128);
+  if (!m) return cv;
+  const cols = plan.banner.colors;
+  // Wear first, under everything: scorched translucent patches.
+  if (m.wear > 0.03) {
+    g.fillStyle = "rgba(10,8,6," + (0.25 + m.wear * 0.45).toFixed(2) + ")";
+    for (let i = 0; i < 5; i++) {
+      const wx = 20 + ((i * 53) % 200), wy = 18 + ((i * 37) % 84), wr = 10 + m.wear * 22 * ((i % 3) + 1) / 3;
+      g.beginPath(); g.ellipse(wx, wy, wr, wr * 0.55, i * 1.3, 0, 6.29); g.fill();
+    }
+  }
+  // Tier stripes at the left, in the banner's colors.
+  for (let i = 0; i < m.stripes; i++) {
+    g.fillStyle = cols[i % cols.length];
+    g.fillRect(8 + i * 13, 14, 8, 100);
+  }
+  // Tallies: a row of ticks per counter family that has flown.
+  const rows = [["battles", m.tallies.battles], ["voyages", m.tallies.voyages], ["surveys", m.tallies.surveys], ["worlds", m.tallies.worlds]];
+  let ry = 22;
+  for (const [label, n] of rows) {
+    if (!n) continue;
+    g.fillStyle = "rgba(233,237,245,0.92)";
+    for (let i = 0; i < n; i++) g.fillRect(52 + i * 11, ry, 5, 13);
+    ry += 22;
+  }
+  // Trade veterans burn extra running lights along the keel line.
+  for (let i = 0; i < m.tradeLights; i++) {
+    g.beginPath(); g.arc(56 + i * 16, 116, 3.2, 0, 6.29);
+    g.fillStyle = "#ffd9a0"; g.fill();
+  }
+  if (m.name) {
+    g.fillStyle = "rgba(240,244,250,0.95)";
+    g.font = (m.nameLarge ? "bold 30px" : "bold 21px") + " Inter, sans-serif";
+    g.textAlign = "center";
+    g.fillText(m.name, 148, m.nameLarge ? 78 : 70);
+    g.textAlign = "left";
+  }
+  return cv;
+}
+function shipModelRender(plan, mode) {
+  const T = shipModel.three;
+  if (!T || shipModel.state !== "ready") return null;
+  const hullScene0 = shipModelScene(plan.hullAsset);
+  if (!hullScene0) return null;
+  for (const p of plan.parts) if (!shipModelScene(p.asset)) return null;
+  try {
+    if (!shipModel.renderer) {
+      const cv = document.createElement("canvas");
+      cv.width = 440; cv.height = 248;
+      shipModel.renderer = new T.WebGLRenderer({ canvas: cv, alpha: true, antialias: true });
+      shipModel.renderer.setSize(440, 248, false);
+    }
+    const R = shipModel.renderer;
+    const scene = new T.Scene();
+    const wrap = new T.Group();
+    wrap.scale.setScalar(plan.scale);
+    scene.add(wrap);
+    const hull = hullScene0.clone(true);
+    // Livery and banner materials are per-assembly: clone them
+    // off the shared scene before touching either.
+    const bannerTexCv = bannerCanvas(plan.banner, 168, 118, { tag: plan.tag });
+    let bannerTex = null;
+    if (bannerTexCv) {
+      bannerTex = new T.CanvasTexture(bannerTexCv);
+      bannerTex.flipY = false;
+      if ("colorSpace" in bannerTex && T.SRGBColorSpace) bannerTex.colorSpace = T.SRGBColorSpace;
+      // The panel's UVs address the banner tile inside the
+      // shared atlas; retarget them onto the whole banner.
+      bannerTex.repeat.set(8, 8); bannerTex.offset.set(-2, -3);
+      bannerTex.wrapS = bannerTex.wrapT = T.ClampToEdgeWrapping;
+    }
+    hull.traverse(o => {
+      if (!o.isMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      const next = mats.map(mt => {
+        if (!mt) return mt;
+        if (mt.name === "livery") { const c = mt.clone(); c.color = new T.Color(plan.liveryColor); return c; }
+        if (mt.name === "banner" && bannerTex) { const c = mt.clone(); c.map = bannerTex; c.color = new T.Color("#ffffff"); return c; }
+        return mt;
+      });
+      o.material = Array.isArray(o.material) ? next : next[0];
+    });
+    wrap.add(hull);
+    hull.updateMatrixWorld(true);
+    for (const p of plan.parts) {
+      const anchor = hull.getObjectByName(p.anchor);
+      const compScene = shipModelScene(p.asset);
+      if (!anchor || !compScene) continue;
+      const comp = compScene.clone(true);
+      comp.position.copy(anchor.position);
+      (anchor.parent || hull).add(comp);
+    }
+    // The marks plane rides the hull's side, just proud of the
+    // plating, read off the assembled bounds.
+    const bounds = new T.Box3().setFromObject(wrap);
+    const size = bounds.getSize(new T.Vector3()), center = bounds.getCenter(new T.Vector3());
+    const marksCv = shipMarksCanvas(plan);
+    if (marksCv) {
+      const mtex = new T.CanvasTexture(marksCv);
+      if ("colorSpace" in mtex && T.SRGBColorSpace) mtex.colorSpace = T.SRGBColorSpace;
+      const pw = size.x * 0.36, ph = size.y * 0.62;
+      const plane = new T.Mesh(new T.PlaneGeometry(pw, ph),
+        new T.MeshBasicMaterial({ map: mtex, transparent: true, depthWrite: false }));
+      plane.position.set(center.x + size.x * 0.04, center.y, bounds.max.z + 0.09);
+      wrap.add(plane);
+    }
+    scene.add(new T.AmbientLight(0xbdd0e8, 1.15));
+    const key = new T.DirectionalLight(0xfff2dd, 2.4); key.position.set(30, 42, 55); scene.add(key);
+    const rim = new T.DirectionalLight(0x7fb2ff, 1.1); rim.position.set(-38, -12, 28); scene.add(rim);
+    const cam = new T.PerspectiveCamera(34, 440 / 248, 0.1, 500);
+    const radius = Math.max(size.x, size.y, size.z) * 0.5;
+    const dist = radius / Math.tan((34 * Math.PI / 180) / 2) * 1.12;
+    if (mode === "drydock") cam.position.set(center.x + dist * 0.42, center.y + dist * 0.34, center.z + dist * 0.82);
+    else cam.position.set(center.x, center.y + dist * 0.06, center.z + dist);
+    cam.lookAt(center.x, center.y, center.z);
+    R.render(scene, cam);
+    const out = document.createElement("canvas");
+    out.width = 440; out.height = 248;
+    const og = out.getContext && out.getContext("2d");
+    if (!og) return null;
+    og.drawImage(R.domElement, 0, 0);
+    return out;
+  } catch (e) { return null; }
+}
+/* The distance sprite door the system views draw through:
+   a canvas of the assembled ship, or null while the model
+   loads or when the design fits anything unauthored, in
+   which case the caller's bake stands, as it always has. */
+function shipModelSprite(civ, design, shipRec) {
+  const plan = shipAssemblyPlan(civ, design, shipRec);
+  if (!plan || !plan.authored) return null;
+  if (shipModel.sprites.has(plan.key)) return shipModel.sprites.get(plan.key);
+  if (shipModel.state === "failed") return null;
+  if (shipModel.state !== "ready") { shipModelEnsure(); return null; }
+  const spr = shipModelRender(plan, "profile");
+  if (spr) {
+    if (shipModel.sprites.size > 48) shipModel.sprites.clear();
+    shipModel.sprites.set(plan.key, spr);
+  }
+  return spr;
+}
+function shipModelPlanetaryDraw(civ, ship, pos) {
+  if (!ship || !ship.factoryDesignId) return false;
+  const design = factoryDesignById(civ, ship.factoryDesignId);
+  if (!design) return false;
+  const spr = shipModelSprite(civ, design, ship);
+  if (!spr) return false;
+  const S = (typeof voxelPlanetarySpriteSize === "function") ? voxelPlanetarySpriteSize(56) : 56;
+  ctx.drawImage(spr, pos.x - S / 2, pos.y - (S * 248 / 440) / 2, S, S * 248 / 440);
+  return true;
+}
+/* The near presentation: the drydock's 3D read of the design
+   on the panel, at a three-quarter angle. */
+function shipDrydockRender(civ, design) {
+  let cv = null, note = null;
+  try { cv = document.getElementById("facVoxelCanvas"); note = document.getElementById("facVoxelNote"); } catch (e) { return false; }
+  if (!cv || !design) return false;
+  const plan = shipAssemblyPlan(civ, design, null);
+  if (!plan || !plan.authored) return false;
+  if (shipModel.state !== "ready") { shipModelEnsure(); return false; }
+  const spr = shipModelRender(plan, "drydock");
+  if (!spr) return false;
+  const g = cv.getContext ? cv.getContext("2d") : null;
+  if (!g) return false;
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.drawImage(spr, 0, 0, cv.width, cv.height);
+  cv.style.display = "block";
+  if (note) { note.style.display = "block"; note.textContent = "The drydock model: the assembled ship, authored parts on her hull's anchors, wearing her banner" + (plan.marks ? ", her service marks on her side" : "") + "."; }
   return true;
 }
 
@@ -75222,6 +76246,15 @@ function open2Colonize(worldId, forCiv) {
     return { ok: false, reason: "That world is already held: a held world is taken by conquest, not by a colony ship." };
   S.occupancy[worldId] = civ.id;
   life.open2Colonies++;
+  // Ship Seniority (1.94): the flagship made the crossing,
+  // and the colony hull that landed is entered in the book
+  // as settled, her service complete the moment she lands.
+  ouSeniorityNote(civ, { voyages: 1, worlds: 1 });
+  { const bk96 = ouShipBook(civ); const vid96 = "oucol" + (++bk96.seq);
+    bk96.vessels[vid96] = { shipId: vid96, civId: civ.id, designId: null, kind: "colony", family: "colony", ou: true,
+      name: "Colony ship of " + civ.name, born: S.season,
+      counters: { voyages: 1, cargo: 0, distance: 0, battles: 0, wins: 0, damage: 0, surveys: 0, colonists: 0, worlds: 1 },
+      closed: true, lostWhy: "settled" }; }
   persistOpen();
   soundEvent("open:civ");
   if (typeof syncProgress === "function") syncProgress();
@@ -75240,6 +76273,7 @@ function open2Conquer(worldId) {
   if (holder === civ.id) return { ok: false, reason: "That world already flies " + civ.name + "'s banner." };
   const clash = openPlayCosmicClash();
   if (!clash.ok) return clash;
+  ouSeniorityNote(civ, { battles: 1, wins: clash.won ? 1 : 0 });
   if (clash.won) {
     S.occupancy[worldId] = civ.id;
     S.ou2.ledger.push({ kind: "conquest", phase: open2Phase(), galaxyId: open2GalaxyOf(worldId),
@@ -78227,7 +79261,8 @@ function menuBuildCopyRecord(assetId, world) {
       findings: (p.findings || []).length, techScore: p.techScore || 0 },
     homePlanetId: world ? world.id : null, systemId: world ? world.systemId : null,
     galaxyId: world ? world.galaxyId : null,
-    spirit, treasury: 0, createdSeason: S.season, rollsUsed: 0, spawnedByMenu: true };
+    spirit, treasury: 0, createdSeason: S.season, rollsUsed: 0, spawnedByMenu: true,
+    banner: p.banner ? bannerNormalize(p.banner) : null, bannerColor: p.bannerColor || null, shipBook: { vessels: {}, seq: 0 } };
 }
 function menuStandCivOnWorld(civ, world, how) {
   const S = ensureOpen();
@@ -80038,8 +81073,24 @@ if (typeof module !== "undefined" && module.exports) {
     ouAdoptServerWorld, ouSyncProfileDown, ouSyncProfileUp, ouSyncCivs, ouReadUniverse,
     ouFetchLedger, ouNetLedgerRows, ouFetchLog, ouNetEnterUniverse, ouNetSpawnFlow, ouMirrorProject,
     ouNetColonize, ouNetConquer, ouNetTerraform, ouNetDestroy, ouNetStepProject, ouNetTick,
-    OU_SERVER_SECURITY, OU_LOCAL_SECURITY, renderLobby, ouSyncMatchUp, ouFetchMatches, menuJoinServerMatch, ouNetRefreshNotes
+    OU_SERVER_SECURITY, OU_LOCAL_SECURITY, renderLobby, ouSyncMatchUp, ouFetchMatches, menuJoinServerMatch, ouNetRefreshNotes,
+    // 1.94: the Banner System, the Ship Model adapter, Ship Seniority
+    BANNER_FIELDS, BANNER_SHAPES, BANNER_FRAMES, BANNER_TAGS, BANNER_TWIN_THRESHOLD,
+    bannerNormalize, bannerGrandfather, civBanner, drawBanner, drawBannerShape, drawTagMark,
+    bannerCanvas, bannerDataURL, bannerSimilarity, bannerConflict, bannerGenerateFor,
+    roleTagForFamily, roleTagForKind, fleetTagForDesigns, bannerCardHTML,
+    openBannerEditor, closeBannerEditor, bannerEditorSave, bannerEditorPreview, bannerEditorPool, bannerFindCiv,
+    SHIP_ASSET_IDS, SHIP_CLASS_SCALE, shipComponentAsset, shipUnauthoredFor, shipAssemblyPlan,
+    shipModelSprite, shipModelPlanetaryDraw, shipDrydockRender, shipMarksCanvas, shipModelEnsure,
+    SENIORITY_TIERS, SENIORITY_EFFECTS, seniorityFamilyFor, seniorityBookFor, seniorityRecordFor,
+    seniorityCommission, seniorityOpScore, seniorityTierOf, seniorityEffects, seniorityNote,
+    seniorityRouteDistance, seniorityClose, seniorityMarksFor, seniorityCardHTML,
+    ouShipBook, ouCommissionFlagship, ouSeniorityNote, ouSeniorityLineHTML
   });
+}
+if (typeof module !== "undefined" && module.exports) {
+  Object.defineProperty(module.exports, "bannerEditor", { get: () => bannerEditor });
+  Object.defineProperty(module.exports, "shipModel", { get: () => shipModel });
 }
 
 /* v91 smoke-test exports: appended at the end of the file,
