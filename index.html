@@ -313,6 +313,8 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
 #removePlanetBtn{color:#ff8a8a;background:none;border:none;padding:4px 6px;font-size:12px;cursor:pointer}
 .pc-foot{margin-top:8px;border-top:1px solid rgba(120,160,190,.14);padding-top:6px}
 #ecoCard{margin-top:8px}
+#planetEditor{margin-top:8px}
+#planetEditor .ms{padding:3px 0}
 #ecoCard h4{margin:8px 0 3px;font-size:12px;color:var(--gold);letter-spacing:.05em;text-transform:uppercase}
 #ecoCard .ms{padding:3px 0}
 /* The battle panel (v21): influence and the two levers */
@@ -1496,6 +1498,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
           </div>
           <div id="ecoCard"></div>
           <div id="planetPresence"></div>
+          <div id="planetEditor"></div>
           <div id="tipCard" hidden>
             <div class="tip-head"><span class="tip-title" id="tipTitle"></span><button class="tip-x" id="tipCloseX" type="button" aria-label="Close tip">&times;</button></div>
             <div class="tip-text" id="tipText"></div>
@@ -2362,7 +2365,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.92.0-gen1",
+    version: "1.93.0-edit1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -2376,6 +2379,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.92.0-gen1"></script>
+<script src="game.js?v=1.93.0-edit1"></script>
 </body>
 </html>

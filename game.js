@@ -13623,6 +13623,13 @@ function makePlanetRecord(id, name, hue) {
            // generation events; form carries the formation state
            // of an actively generated world, null until it forms.
            origin: "pre", heldType: null, genEvents: [], form: null, recipeKind: null,
+           // The Planet Editor (v95): null while the world's
+           // terrain has never been taken into the editor;
+           // { state: "open", throws, sculpts } while it
+           // stands open to the outside brushes; state
+           // "locked" once the player locks the terrain in,
+           // which is permanent. See editorStateOf.
+           editor: null,
            // Sentience (v13): the permanent ecosphere lock-in. Set
            // once, never cleared; restored records migrate to false.
            ecosphereLocked: false,
@@ -14177,29 +14184,39 @@ const FORM_CARGO = ["bacteria", "elements", "seeds", "heat", "cold", "gases", "g
    state; on a moon (an intercepted strike) it writes the
    moon's own record, fields and delivery lists alike:
    intercepted cargo is delivered, never deleted. */
-function formationDeliverCargo(target, rng, isMoon, form) {
-  const cargo = FORM_CARGO[Math.floor(rng() * FORM_CARGO.length) % FORM_CARGO.length];
+function formationDeliverCargo(target, rng, isMoon, form, forcedCargo, mag) {
+  /* The natural sky rolls its cargo; a thrown body (the
+     Planet Editor, v95) names its own through forcedCargo,
+     and its size rides as mag. "rock" is the editor's plain
+     body: it is not in FORM_CARGO because the natural sky
+     never throws bare mass with nothing in it. With neither
+     argument passed, this door behaves exactly as shipped. */
+  mag = (typeof mag === "number" && mag > 0) ? mag : 1;
+  const cargo = (forcedCargo && (forcedCargo === "rock" || FORM_CARGO.includes(forcedCargo)))
+    ? forcedCargo : FORM_CARGO[Math.floor(rng() * FORM_CARGO.length) % FORM_CARGO.length];
   let text = "";
   if (!isMoon && form) {
     const L = form.ledgers;
-    if (cargo === "bacteria") { form.bacteria = true; text = "bacteria ride the strike down: microbial life now stands wherever this world can hold it."; try { const led = stackLedger(target.id); if (led && led.bio) led.bio.cells = (led.bio.cells || 0) + 3; } catch (e) { /* no stack yet */ } }
+    if (cargo === "rock") { text = "plain rock comes down: mass into the ground, a crater and nothing more."; }
+    else if (cargo === "bacteria") { form.bacteria = true; text = "bacteria ride the strike down: microbial life now stands wherever this world can hold it."; try { const led = stackLedger(target.id); if (led && led.bio) led.bio.cells = (led.bio.cells || 0) + 3; } catch (e) { /* no stack yet */ } }
     else if (cargo === "elements") { form.elements++; text = "specialized elements come down with the strike: rare materials join the world's composition."; try { const led = stackLedger(target.id); if (led && led.chem) led.chem.diversity = (led.chem.diversity || 0) + 1; } catch (e) { /* no stack yet */ } }
     else if (cargo === "seeds") { form.dormantSeeds++; text = "frozen seeds come down sleeping: a seed line delivered dormant, to wake when conditions allow."; }
-    else if (cargo === "heat") { L.heat = clamp01(L.heat + 0.12); text = "the strike lands hot: a molten deposit, a local spike of heat, lava refreshed."; }
-    else if (cargo === "cold") { target.ice = clamp01((target.ice || 0) + 0.08); L.heat = clamp01(L.heat - 0.05); text = "the strike lands cold: a frozen deposit, ice where it fell, the ground chilled around it."; }
-    else if (cargo === "gases") { L.atmosphere = clamp01(L.atmosphere + 0.09); text = "the strike carries atmosphere gases down with it: the sky thickens directly."; }
-    else if (cargo === "glacier") { form.glacier = Math.round((form.glacier + 0.25) * 100) / 100; text = "a glacier body comes down whole: it will melt out over time into surface water."; }
+    else if (cargo === "heat") { L.heat = clamp01(L.heat + 0.12 * mag); text = "the strike lands hot: a molten deposit, a local spike of heat, lava refreshed."; }
+    else if (cargo === "cold") { target.ice = clamp01((target.ice || 0) + 0.08 * mag); L.heat = clamp01(L.heat - 0.05 * mag); text = "the strike lands cold: a frozen deposit, ice where it fell, the ground chilled around it."; }
+    else if (cargo === "gases") { L.atmosphere = clamp01(L.atmosphere + 0.09 * mag); text = "the strike carries atmosphere gases down with it: the sky thickens directly."; }
+    else if (cargo === "glacier") { form.glacier = Math.round((form.glacier + 0.25 * mag) * 100) / 100; text = "a glacier body comes down whole: it will melt out over time into surface water."; }
     else if (cargo === "cells") { form.cells = true; text = "beginning cells come down alive: the earliest cellular life, which can found the creature line if the Spark's windows are later met."; }
   } else {
     if (!Array.isArray(target.deliveries)) target.deliveries = [];
     target.deliveries.push(cargo);
-    if (cargo === "bacteria") { target.bacteriaDelivered = true; text = "bacteria ride it down: microbial life stands on the moon now."; }
+    if (cargo === "rock") { text = "plain rock comes down on the moon: mass and a crater, nothing more."; }
+    else if (cargo === "bacteria") { target.bacteriaDelivered = true; text = "bacteria ride it down: microbial life stands on the moon now."; }
     else if (cargo === "elements") { target.elementsDelivered = (target.elementsDelivered || 0) + 1; text = "specialized elements come down: rare materials join the moon's composition."; }
     else if (cargo === "seeds") { target.dormantSeeds = (target.dormantSeeds || 0) + 1; text = "frozen seeds come down sleeping on the moon: a seed line delivered dormant."; }
-    else if (cargo === "heat") { target.heat = clamp01((target.heat || 0) + 0.08); text = "it lands hot on the moon: a molten deposit in the crater."; }
-    else if (cargo === "cold") { target.ice = clamp01((target.ice || 0) + 0.08); text = "it lands cold on the moon: ice where it fell."; }
-    else if (cargo === "gases") { target.atmosphere = clamp01((target.atmosphere || 0) + 0.05); text = "atmosphere gases come down with it: the moon's thin sky thickens a little."; }
-    else if (cargo === "glacier") { target.ice = clamp01((target.ice || 0) + 0.10); text = "a glacier body comes down whole on the moon, frozen into its ice."; }
+    else if (cargo === "heat") { target.heat = clamp01((target.heat || 0) + 0.08 * mag); text = "it lands hot on the moon: a molten deposit in the crater."; }
+    else if (cargo === "cold") { target.ice = clamp01((target.ice || 0) + 0.08 * mag); text = "it lands cold on the moon: ice where it fell."; }
+    else if (cargo === "gases") { target.atmosphere = clamp01((target.atmosphere || 0) + 0.05 * mag); text = "atmosphere gases come down with it: the moon's thin sky thickens a little."; }
+    else if (cargo === "glacier") { target.ice = clamp01((target.ice || 0) + 0.10 * mag); text = "a glacier body comes down whole on the moon, frozen into its ice."; }
     else if (cargo === "cells") { target.cellsDelivered = true; text = "beginning cells come down alive on the moon: its first life, standing directly."; }
   }
   return { cargo, text };
@@ -14425,10 +14442,21 @@ function stepFormationOpen() {
    molecule by molecule. */
 const FORM_GASES = ["O2", "N2", "CO2", "CH4", "NH3", "H2", "O3", "N2O", "NO", "NO2", "SO2", "CO", "H2S"];
 let _formMicroToastAt = 0;
+let _editorGateToastAt = 0;
 function formationMicroDeposit(planetId, newly) {
   const p = (typeof findWorld === "function") ? findWorld(planetId) : null;
   const f = p ? formationOf(p) : null;
   if (!p || !f || f.complete) return { water: 0, atmosphere: 0 };
+  /* The Planet Editor's gate (v95): on a world whose
+     terrain stands open in the editor, the small work
+     refuses until the terrain is locked in. Terrain first,
+     then air and life. A world never edited is never gated. */
+  const gate = (typeof editorMicroGate === "function") ? editorMicroGate(p) : null;
+  if (gate) {
+    const nowG = (typeof performance !== "undefined" ? performance.now() : 0);
+    if (nowG - _editorGateToastAt > 4000 && typeof showToast === "function") { _editorGateToastAt = nowG; showToast(gate); }
+    return { water: 0, atmosphere: 0, refused: gate };
+  }
   if (f.phase !== "gathering" && f.phase !== "firstwater") return { water: 0, atmosphere: 0 };
   let water = 0, atmo = 0;
   for (const m of (newly || [])) {
@@ -14471,6 +14499,527 @@ function formationShapeNewScene(planetId, scene) {
   if (f) for (const c of f.craters) formationApplyCrater(p, c);
   return true;
 }
+/* ---------- The Planet Editor (v95) ----------
+   Hayden's Planet Editor, 2026-12-10 (PLANET-EDITOR-DESIGN.md).
+   A player shapes a planet from outside, on its Planet Stage,
+   before ever standing in its regions: an ASTEROID BRUSH that
+   throws bodies from beyond the orbit and lets gravity and the
+   standing impact doors do the rest, and a PHYSICS BRUSH that
+   moves the ground itself (push, pull, smudge, raise, lower).
+   The editor establishes TERRAIN MAKEUP ONLY: its palette is
+   the terrain kinds (plain rock, element-rich, glacier ice,
+   hot, cold); the atmosphere and life cargoes (gases, frozen
+   seeds, bacteria, beginning cells) are not in it, because air
+   and life are post-lock-in matters. The sequence is enforced:
+   the editor stands open only while the terrain is not locked
+   in, and on an edited world the Atomic and Molecular micro
+   door refuses until the lock-in lands (editorMicroGate).
+   Lock-in is permanent: no door in this build reopens terrain.
+   The mode lives in Freeplay only. Story's worlds are staged
+   by their telling and no beat grants the editor; the Open
+   Universe takes no Creator tools at all, its colony-side
+   analog being the terraforming projects, unchanged here. */
+const EDITOR_ASTEROIDS = [
+  { id: "rock", name: "Plain rock", cargo: "rock", color: "#b8ab98",
+    blurb: "Bare mass: a crater, thrown rims, and nothing delivered." },
+  { id: "elements", name: "Element-rich", cargo: "elements", color: "#ffd76e",
+    blurb: "Specialized elements ride it down into the world's composition." },
+  { id: "glacier", name: "Glacier ice", cargo: "glacier", color: "#cfeaff",
+    blurb: "A glacier body, frozen into the ground: ice now, water the world will hold when warmth frees it." },
+  { id: "heat", name: "Hot body", cargo: "heat", color: "#ff8c5a",
+    blurb: "It lands hot: molten deposits, lava refreshed, the ground's heat spiked." },
+  { id: "cold", name: "Cold body", cargo: "cold", color: "#eaf6ff",
+    blurb: "It lands cold: ice where it fell and the ground chilled around it." } ];
+const EDITOR_ASTEROID_SIZES = [
+  { id: "small", name: "Small", depth: 5, mag: 0.6, r: 3.5 },
+  { id: "medium", name: "Medium", depth: 10, mag: 1, r: 5.5 },
+  { id: "large", name: "Large", depth: 18, mag: 1.8, r: 8 } ];
+const EDITOR_PHYSICS_MODES = ["push", "pull", "smudge", "raise", "lower"];
+/* The session is runtime only: which world stands in the
+   editor, and with what in hand. The RECORD of editing (the
+   state itself) lives on the planet record as p.editor. */
+let editorSession = null;
+let editorFalls = [];
+let editorStroke = null;
+let editorLockArm = null;
+/* The editor state of a world, in plain words everywhere it
+   is named: "untouched" (never taken into the editor),
+   "open" (edited, terrain not yet locked in), "locked". */
+function editorStateOf(p) {
+  if (!p) return "untouched";
+  if (p.editor && p.editor.state === "locked") return "locked";
+  if (p.editor) return "open";
+  return "untouched";
+}
+/* Who may stand in the editor, and why not, in the refusal's
+   own words. Every editor door reads this one gate, so the
+   Story absence and the Open Universe absence are the same
+   fact everywhere, not per-surface habits. */
+function editorEligibility(p) {
+  if (!p) return { ok: false, reason: "No such world." };
+  if (p.moonOf) return { ok: false, reason: "A moon is ridden, not shaped from orbit: the Planet Editor works on planets." };
+  if (typeof openModeActive === "function" && openModeActive())
+    return { ok: false, reason: "The Open Universe takes no Creator tools: a colony shapes its world through terraforming projects, never a live orbit brush." };
+  if (typeof storyMode !== "undefined" && storyMode)
+    return { ok: false, reason: "The Planet Editor stands in Freeplay. In Story a world's terrain is part of its telling, and no beat has granted the editor." };
+  if (planetClassOf(p) === "gas")
+    return { ok: false, reason: "There is no ground to shape: " + p.name + " is a gas giant, and descent ends at its cloud deck. The editor ends there too." };
+  if (editorStateOf(p) === "locked")
+    return { ok: false, reason: p.name + "'s terrain is locked in. The outside brushes are closed for good; its regions are worked from inside now." };
+  return { ok: true };
+}
+/* Open the record of editing on a world (first entry, first
+   throw, first sculpt). A locked record is never recreated:
+   this runs only while no record stands. */
+function editorEnsure(p) {
+  if (!p) return null;
+  if (!p.editor) {
+    p.editor = { state: "open", throws: 0, sculpts: 0, openedAt: (typeof frame === "number") ? frame : 0, lockedAt: null };
+    if (typeof persistPlanets === "function" && !p.galaxyId) persistPlanets();
+  }
+  return p.editor;
+}
+/* The micro door's gate (read by formationMicroDeposit): on
+   an edited world whose terrain still stands open, the
+   Atomic and Molecular work refuses, naming the lock-in it
+   waits for. Untouched and locked worlds pass silently. */
+function editorMicroGate(p) {
+  if (!p || editorStateOf(p) !== "open") return null;
+  return "The small work waits on " + p.name + ": its terrain stands open in the Planet Editor, and Atomic and Molecular work cannot begin until the terrain is locked in. Lock in the terrain first; then its air and water can be assembled.";
+}
+/* Enter the editor over a world: the stage stands, the
+   record opens, the session takes the brushes in hand. */
+function enterPlanetEditor(planetId) {
+  const p = findWorld(planetId);
+  if (!p) return { ok: false, reason: "No such world." };
+  const el = editorEligibility(p);
+  if (!el.ok) { if (typeof showToast === "function") showToast(el.reason); return { ok: false, reason: el.reason }; }
+  const st = enterPlanetStage(planetId);
+  if (!st.ok) { if (typeof showToast === "function") showToast(st.reason); return st; }
+  editorEnsure(p);
+  editorSession = { planetId, brush: "asteroid", astKind: "rock", astSize: "medium", physMode: "raise" };
+  editorLockArm = null;
+  if (typeof renderEditorPanel === "function") renderEditorPanel();
+  if (typeof renderPlanetInfo === "function") renderPlanetInfo();
+  if (typeof showToast === "function")
+    showToast("The Planet Editor stands over " + p.name + ": its terrain is open. Shape it from orbit, and lock it in when the large shape is right.");
+  return { ok: true, planetId };
+}
+function exitPlanetEditor() {
+  if (!editorSession) return false;
+  const p = findWorld(editorSession.planetId);
+  editorFlushFalls();
+  editorSession = null;
+  editorStroke = null;
+  editorLockArm = null;
+  if (typeof renderEditorPanel === "function") renderEditorPanel();
+  if (typeof renderPlanetInfo === "function") renderPlanetInfo();
+  if (p && typeof showToast === "function")
+    showToast("The Planet Editor closes over " + p.name + ": its terrain stands open, not locked in.");
+  return true;
+}
+/* Leaving the stage ends the session standing on it (the
+   editor lives on the stage), and any body still falling
+   lands at once: the sky does not wait for a redraw. */
+function editorOnStageExit() {
+  editorFlushFalls();
+  if (editorSession && typeof stageState !== "undefined" && stageState.worldId === editorSession.planetId) {
+    editorSession = null;
+    editorStroke = null;
+    editorLockArm = null;
+  }
+  if (typeof renderEditorPanel === "function") renderEditorPanel();
+}
+/* THE LOCK-IN. Deliberate and permanent: the large shape is
+   settled, the outside brushes close for good, and the
+   world's regions are worked from inside from here on. No
+   door in this build sets the state back to open. */
+function editorLockIn(planetId) {
+  const p = findWorld(planetId);
+  if (!p) return { ok: false, reason: "No such world." };
+  if (editorStateOf(p) === "locked") return { ok: false, reason: p.name + "'s terrain already stands locked in." };
+  const ed = editorEnsure(p);
+  ed.state = "locked";
+  ed.lockedAt = (typeof frame === "number") ? frame : 0;
+  if (editorSession && editorSession.planetId === planetId) editorSession = null;
+  editorLockArm = null;
+  genLogEvent(p, p.name + "'s terrain is locked in from the Planet Editor: the large shape is settled, and the outside brushes are closed for good.");
+  if (typeof persistPlanets === "function" && !p.galaxyId) persistPlanets();
+  if (typeof showToast === "function")
+    showToast(p.name + "'s terrain is locked in. Its regions are worked from inside now, and its small work stands open.");
+  if (typeof renderEditorPanel === "function") renderEditorPanel();
+  if (typeof renderPlanetInfo === "function") renderPlanetInfo();
+  return { ok: true, planetId };
+}
+/* Where a stage press lands, in the stage's own terms: the
+   region whose sector holds the point, and the radial
+   fraction (center 0, rim 1) that reads as the position
+   along that region's ground. Off the disc: regionIdx -1. */
+function editorAimAt(planetId, x, y) {
+  const c = stageCenter(), R = stageRadius();
+  const d = Math.hypot(x - c.x, y - c.y);
+  return { regionIdx: stageRegionAtPoint(planetId, x, y),
+    x01: Math.round(clamp01(d / Math.max(1, R)) * 1000) / 1000,
+    angle: Math.atan2(y - c.y, x - c.x), dist: d, R };
+}
+/* The crater profile, torn into one scene's ground: the
+   same law formationApplyCrater writes into the planet's
+   own scene (center sinks by the depth, the near ring sinks
+   at four tenths, the far ring rises), aimed at a region. */
+function editorCraterInto(scene, crater) {
+  const pts = scene && scene.terrain && Array.isArray(scene.terrain.pts) ? scene.terrain.pts : null;
+  if (!pts) return false;
+  const c = Math.max(2, Math.min(pts.length - 3, Math.round(crater.x01 * (pts.length - 1))));
+  for (let d = -2; d <= 2; d++) {
+    const idx = c + d;
+    if (idx < 0 || idx >= pts.length) continue;
+    if (d === 0) pts[idx] += crater.depth;
+    else if (Math.abs(d) === 1) pts[idx] += Math.round(crater.depth * 0.4);
+    else pts[idx] -= Math.round(crater.depth * 0.4);
+  }
+  if (scene.surface) scene.surface.hSynced = false;
+  return true;
+}
+/* A terrain cargo delivered onto a standing (not forming)
+   world: the editor's palette writes ground, ice, and
+   composition only. It never writes atmosphere or water:
+   air and life are not the editor's to give. */
+function editorDeliverTerrain(p, cargo, mag) {
+  mag = (typeof mag === "number" && mag > 0) ? mag : 1;
+  let text = "";
+  if (cargo === "rock") text = "plain rock comes down: mass into the ground, a crater and nothing more.";
+  else if (cargo === "elements") {
+    try { const led = stackLedger(p.id); if (led && led.chem) led.chem.diversity = (led.chem.diversity || 0) + 1; } catch (e) { /* no stack yet */ }
+    text = "specialized elements come down with the strike: rare materials join the world's composition.";
+  }
+  else if (cargo === "glacier") { p.ice = clamp01((p.ice || 0) + 0.10 * mag); text = "a glacier body comes down whole: frozen into the ground, water this world will hold in its ice until warmth frees it."; }
+  else if (cargo === "heat") { p.heat = clamp01((p.heat || 0) + 0.10 * mag); text = "the strike lands hot: a molten deposit, a local spike of heat, lava refreshed in the ground."; }
+  else if (cargo === "cold") { p.ice = clamp01((p.ice || 0) + 0.08 * mag); p.heat = clamp01((p.heat || 0) - 0.05 * mag); text = "the strike lands cold: a frozen deposit, ice where it fell, the ground chilled around it."; }
+  return { cargo, text };
+}
+/* ONE THROWN BODY, resolved whole, through the standing
+   doors: the moon system's interception roll first (the
+   same coverage the natural sky faces), then the crater
+   into the aimed region's ground, then the cargo through
+   formationDeliverCargo on a forming world or the terrain
+   delivery on a standing one, then the type watcher, since
+   thrown heat and ice are trait work like any other door's. */
+function editorResolveImpact(p, def, size, aim, rng) {
+  rng = rng || Math.random;
+  const ed = editorEnsure(p);
+  const ms = genMoonsOf(p);
+  const cov = moonCoverageOf(p);
+  if (ms.length && rng() < cov) {
+    const moon = ms.reduce((a, b) => (((b.seedCount || 1) > (a.seedCount || 1)) ? b : a), ms[0]);
+    const res = formationDeliverCargo(moon, rng, true, null, def.cargo, size.mag);
+    const text = "Your " + def.name.toLowerCase() + ", thrown at " + p.name + ", is taken by its moon " + moon.name + ": " + res.text;
+    formationLogStrike(p, text, res.cargo === "cells" || res.cargo === "seeds");
+    if (typeof visFlash === "function") visFlash("formation:impact");
+    ed.throws++;
+    return { intercepted: true, moon, cargo: res.cargo, text };
+  }
+  const crater = { x01: aim.x01, depth: size.depth, r01: 0.05 };
+  const f = formationOf(p);
+  if (f) {
+    f.strikes++;
+    f.craters.push(crater);
+    if (f.craters.length > 40) f.craters.shift();
+  }
+  if (aim.regionIdx === 0) { sceneForRegion(p.id, 0); formationApplyCrater(p, crater); }
+  else { const sc = sceneForRegion(p.id, aim.regionIdx); if (sc) editorCraterInto(sc, crater); }
+  const res = f ? formationDeliverCargo(p, rng, false, f, def.cargo, size.mag)
+                : editorDeliverTerrain(p, def.cargo, size.mag);
+  const notable = res.cargo === "cells" || res.cargo === "seeds" || res.cargo === "glacier" || res.cargo === "elements";
+  const text = "Your " + def.name.toLowerCase() + " strikes " + p.name + ": a crater torn into its ground, and " + res.text;
+  if (f) formationLogStrike(p, text, notable);
+  else {
+    if (notable) genLogEvent(p, text);
+    const sysId = (typeof systemOfWorld === "function") ? systemOfWorld(p.id) : "home";
+    if (sysId === "home" && typeof drakeEvent === "function") drakeEvent(text, false);
+  }
+  formationFlash = { planetId: p.id, x01: crater.x01, at: (typeof performance !== "undefined" ? performance.now() : 0) };
+  if (typeof visFlash === "function") visFlash("formation:impact");
+  genWatchType(p, "planet editor");
+  ed.throws++;
+  if (typeof persistPlanets === "function" && !p.galaxyId) persistPlanets();
+  return { intercepted: false, cargo: res.cargo, crater, text };
+}
+/* The throw door: eligibility first (a locked world refuses
+   here, in the gate's own words), then the resolution. The
+   falling body the player watches is presentation over this
+   door; suites and the probe call the door itself. */
+function editorThrowAsteroid(planetId, kindId, sizeId, aim, rng) {
+  const p = findWorld(planetId);
+  if (!p) return { ok: false, reason: "No such world." };
+  const el = editorEligibility(p);
+  if (!el.ok) return { ok: false, reason: el.reason };
+  const def = EDITOR_ASTEROIDS.find(a => a.id === kindId) || EDITOR_ASTEROIDS[0];
+  const size = EDITOR_ASTEROID_SIZES.find(s => s.id === sizeId) || EDITOR_ASTEROID_SIZES[1];
+  const a = aim && typeof aim.x01 === "number" ? aim : { regionIdx: 0, x01: 0.5 };
+  const res = editorResolveImpact(p, def, size, a, rng);
+  return Object.assign({ ok: true, kind: def.id, size: size.id }, res);
+}
+/* The falling body: released outside the disc, on the ray
+   the press named, and drawn falling inward under gravity's
+   quickening (the ease is the acceleration, honestly
+   labeled as presentation). Reduced motion lands it at
+   once. The impact itself resolves through the throw door
+   when the fall completes, never before. */
+function editorLaunchFall(planetId, stagePt) {
+  const p = findWorld(planetId);
+  if (!p || !editorSession || editorSession.planetId !== planetId) return null;
+  const aim = editorAimAt(planetId, stagePt.x, stagePt.y);
+  if (!aim || aim.regionIdx < 0) return null;
+  const c = stageCenter(), R = stageRadius();
+  const dx = Math.cos(aim.angle), dy = Math.sin(aim.angle);
+  const reduced = (typeof voxelReducedMotion === "function" && voxelReducedMotion()) ||
+    (typeof consolMotionFactor === "function" && consolMotionFactor() < 1);
+  const fall = { planetId, kindId: editorSession.astKind, sizeId: editorSession.astSize,
+    aim: { regionIdx: aim.regionIdx, x01: aim.x01 },
+    sx: c.x + dx * R * 1.6, sy: c.y + dy * R * 1.6, tx: stagePt.x, ty: stagePt.y,
+    x: c.x + dx * R * 1.6, y: c.y + dy * R * 1.6,
+    t0: (typeof performance !== "undefined" ? performance.now() : 0), dur: reduced ? 0 : 620 };
+  editorFalls.push(fall);
+  return fall;
+}
+function stepEditorFalls() {
+  if (!editorFalls.length) return 0;
+  const now = (typeof performance !== "undefined" ? performance.now() : 0);
+  let done = 0;
+  for (let i = editorFalls.length - 1; i >= 0; i--) {
+    const f = editorFalls[i];
+    const k = f.dur > 0 ? Math.min(1, (now - f.t0) / f.dur) : 1;
+    const e = k * k;
+    f.x = f.sx + (f.tx - f.sx) * e;
+    f.y = f.sy + (f.ty - f.sy) * e;
+    if (k >= 1) {
+      editorFalls.splice(i, 1);
+      done++;
+      const res = editorThrowAsteroid(f.planetId, f.kindId, f.sizeId, f.aim, Math.random);
+      if (res && res.ok && typeof showToast === "function") showToast(res.text);
+      if (typeof renderEditorPanel === "function") renderEditorPanel();
+      if (typeof renderPlanetInfo === "function") renderPlanetInfo();
+    }
+  }
+  return done;
+}
+function editorFlushFalls() {
+  if (!editorFalls.length) return 0;
+  const pending = editorFalls.slice();
+  editorFalls = [];
+  for (const f of pending) editorThrowAsteroid(f.planetId, f.kindId, f.sizeId, f.aim, Math.random);
+  return pending.length;
+}
+function drawEditorFalls(world) {
+  if (!world || !editorFalls.length) return;
+  for (const f of editorFalls) {
+    if (f.planetId !== world.id) continue;
+    const def = EDITOR_ASTEROIDS.find(a => a.id === f.kindId) || EDITOR_ASTEROIDS[0];
+    const size = EDITOR_ASTEROID_SIZES.find(s => s.id === f.sizeId) || EDITOR_ASTEROID_SIZES[1];
+    ctx.beginPath(); ctx.moveTo(f.sx + (f.x - f.sx) * 0.82, f.sy + (f.y - f.sy) * 0.82); ctx.lineTo(f.x, f.y);
+    ctx.strokeStyle = "rgba(230,238,248,0.35)"; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.beginPath(); ctx.arc(f.x, f.y, size.r, 0, 6.29);
+    ctx.fillStyle = def.color; ctx.fill();
+    ctx.strokeStyle = "rgba(20,26,36,0.6)"; ctx.lineWidth = 1; ctx.stroke();
+  }
+}
+/* THE PHYSICS BRUSH'S HAND on one profile. pts are the
+   standing offsets (positive is lower ground). raise and
+   lower move the window's ground bodily; push displaces
+   ground along the stroke's radial component (the outer
+   side of the window rises as the inner side sinks, ground
+   carried outward); pull gathers the profile toward the
+   brush point (features walk inward from both sides);
+   smudge drags the profile along the stroke, features
+   translating under a falloff that smears them. Nothing is
+   added from outside: every mode rearranges what stands. */
+function editorSculptProfile(pts, x01, mode, dr01) {
+  const len = pts.length;
+  if (!len) return 0;
+  const c = Math.max(0, Math.min(len - 1, Math.round(x01 * (len - 1))));
+  const rw = Math.max(6, Math.round(len * 0.09));
+  const lo = Math.max(0, c - rw), hi = Math.min(len - 1, c + rw);
+  const fall = i => { const d = Math.abs(i - c); return d >= rw ? 0 : Math.cos((d / rw) * Math.PI * 0.5); };
+  let moved = 0;
+  if (mode === "raise" || mode === "lower") {
+    const s = mode === "raise" ? -7 : 7;
+    for (let i = lo; i <= hi; i++) { const a = s * fall(i); pts[i] += a; moved += Math.abs(a); }
+    return Math.round(moved * 10) / 10;
+  }
+  if (mode === "push") {
+    const k = Math.max(-1, Math.min(1, (dr01 || 0) * 6)) * 26;
+    for (let i = lo; i <= hi; i++) { const a = -k * ((i - c) / rw) * fall(i); pts[i] += a; moved += Math.abs(a); }
+    return Math.round(moved * 10) / 10;
+  }
+  const sampleSrc = (src, x) => {
+    const a = Math.max(0, Math.min(len - 1, Math.floor(x))), b = Math.min(len - 1, a + 1), fr = x - a;
+    return src[a] * (1 - fr) + src[b] * fr;
+  };
+  if (mode === "pull") {
+    const src = pts.slice();
+    const s = Math.max(2, rw * 0.35);
+    for (let i = lo; i <= hi; i++) {
+      if (i === c) continue;
+      // Compression toward the point: each place reads the
+      // ground farther from the point than itself, so every
+      // feature in the window walks inward.
+      const dir = i < c ? -1 : 1;
+      const v = Math.round(sampleSrc(src, i + dir * s * fall(i)));
+      moved += Math.abs(v - pts[i]); pts[i] = v;
+    }
+    return Math.round(moved * 10) / 10;
+  }
+  if (mode === "smudge") {
+    const src = pts.slice();
+    const shift = Math.max(-rw, Math.min(rw, (dr01 || 0) * len * 0.6));
+    for (let i = lo; i <= hi; i++) {
+      const v = Math.round(sampleSrc(src, i - shift * fall(i)));
+      moved += Math.abs(v - pts[i]); pts[i] = v;
+    }
+    return Math.round(moved * 10) / 10;
+  }
+  return 0;
+}
+/* One sculpt application at a stage point: the region under
+   the point takes it, in that region's own ground. The
+   stroke arrives as stage pixels and reads radially: only
+   its component along the disc's radius moves a profile
+   whose axis is the radius. */
+function editorSculptAt(planetId, stagePt, mode, stroke) {
+  const p = findWorld(planetId);
+  if (!p) return { ok: false, reason: "No such world." };
+  const el = editorEligibility(p);
+  if (!el.ok) return { ok: false, reason: el.reason };
+  const aim = editorAimAt(planetId, stagePt.x, stagePt.y);
+  if (!aim || aim.regionIdx < 0) return { ok: false, reason: "Off the disc: the sculpt lands on the world or not at all." };
+  const sc = sceneForRegion(p.id, aim.regionIdx);
+  if (!sc || !sc.terrain || !Array.isArray(sc.terrain.pts)) return { ok: false, reason: "That region has no ground to move." };
+  let dr01 = 0;
+  if (stroke && aim.R > 0)
+    dr01 = ((stroke.dx || 0) * Math.cos(aim.angle) + (stroke.dy || 0) * Math.sin(aim.angle)) / aim.R;
+  const moved = editorSculptProfile(sc.terrain.pts, aim.x01, mode, dr01);
+  if (sc.surface) sc.surface.hSynced = false;
+  editorEnsure(p);
+  genWatchType(p, "planet editor");
+  if (typeof persistRegions === "function" && aim.regionIdx > 0) persistRegions();
+  if (typeof persistPlanets === "function" && !p.galaxyId) persistPlanets();
+  return { ok: true, regionIdx: aim.regionIdx, x01: aim.x01, moved };
+}
+/* The stage press, while the editor stands: the asteroid
+   brush throws at the press; the physics brush begins a
+   stroke there. Returns true when the press was the
+   editor's, so the stage's own descent never sees it. */
+function editorStagePress(pt) {
+  if (!editorSession || typeof stageActive !== "function" || !stageActive()) return false;
+  if (stageState.worldId !== editorSession.planetId) return false;
+  const aim = editorAimAt(editorSession.planetId, pt.x, pt.y);
+  if (!aim || aim.regionIdx < 0) return false;
+  if (editorSession.brush === "physics") {
+    editorStroke = { planetId: editorSession.planetId, last: { x: pt.x, y: pt.y } };
+    editorSculptAt(editorSession.planetId, pt, editorSession.physMode, { dx: 0, dy: 0 });
+    const p = findWorld(editorSession.planetId);
+    if (p && p.editor) p.editor.sculpts++;
+    return true;
+  }
+  editorLaunchFall(editorSession.planetId, pt);
+  return true;
+}
+function editorStrokeMove(pt) {
+  if (!editorStroke || !editorSession) return false;
+  const dx = pt.x - editorStroke.last.x, dy = pt.y - editorStroke.last.y;
+  editorStroke.last = { x: pt.x, y: pt.y };
+  if (Math.hypot(dx, dy) < 2) return true;
+  editorSculptAt(editorStroke.planetId, pt, editorSession.physMode, { dx, dy });
+  return true;
+}
+function editorStrokeEnd() {
+  if (!editorStroke) return false;
+  editorStroke = null;
+  if (typeof renderEditorPanel === "function") renderEditorPanel();
+  return true;
+}
+/* The card's editor line: the state in plain words, and the
+   door, standing only where the editor itself stands
+   (Freeplay, unlocked, a planet with ground). In Story and
+   in the Open Universe the card carries no editor line at
+   all: the absence is the ruling, not an oversight. */
+function editorCardLineHTML(p, isMoon) {
+  if (!p || isMoon || typeof editorEligibility !== "function") return "";
+  const st = editorStateOf(p);
+  if (st === "locked")
+    return "<div class='ms'>Terrain: locked in. The large shape is settled for good; the regions are worked from inside now, and the small work stands open.</div>";
+  const el = editorEligibility(p);
+  if (!el.ok) return "";
+  if (st === "open")
+    return "<div class='ms'>Terrain: open, and worked from orbit in the Planet Editor (" + p.editor.throws + " throws, " + p.editor.sculpts + " sculpts). The small work, Atomic and Molecular, waits for the lock-in.</div>" +
+      "<div class='ms'><button type='button' class='feat-btn' data-editor-open='" + p.id + "'>Open the Planet Editor</button></div>";
+  return "<div class='ms'>Terrain: open. Its large shape can still be worked from orbit in the Planet Editor, before any lock-in.</div>" +
+    "<div class='ms'><button type='button' class='feat-btn' data-editor-open='" + p.id + "'>Open the Planet Editor</button></div>";
+}
+/* The editor's own panel, standing in the info widget under
+   the presence block while its world is staged: one focus,
+   the planet, its two brushes, and the lock-in door. Every
+   switcher is a dropdown, per the standing law. */
+function renderEditorPanel() {
+  const el = document.getElementById("planetEditor");
+  if (!el) return;
+  const p = (typeof currentPlanet === "function") ? currentPlanet() : null;
+  const staged = p && typeof stageActive === "function" && stageActive() && stageState.worldId === p.id && !p.moonOf;
+  if (editorSession && p && editorSession.planetId === p.id && staged) {
+    const s = editorSession, ed = p.editor || { throws: 0, sculpts: 0 };
+    const astOpts = EDITOR_ASTEROIDS.map(a => "<option value='" + a.id + "'" + (s.astKind === a.id ? " selected" : "") + ">" + a.name + "</option>").join("");
+    const sizeOpts = EDITOR_ASTEROID_SIZES.map(z => "<option value='" + z.id + "'" + (s.astSize === z.id ? " selected" : "") + ">" + z.name + "</option>").join("");
+    const physOpts = EDITOR_PHYSICS_MODES.map(m => "<option value='" + m + "'" + (s.physMode === m ? " selected" : "") + ">" + m.charAt(0).toUpperCase() + m.slice(1) + "</option>").join("");
+    const astDef = EDITOR_ASTEROIDS.find(a => a.id === s.astKind) || EDITOR_ASTEROIDS[0];
+    let html = "<div class='ms'><b>Planet Editor</b> - " + escHTML(p.name) + " - terrain open (" + ed.throws + " throws, " + ed.sculpts + " sculpts). The editor shapes terrain only: no atmosphere and no life comes from orbit.</div>" +
+      "<div class='ms'><label for='editorBrushSel'>Brush</label> <select id='editorBrushSel'>" +
+      "<option value='asteroid'" + (s.brush === "asteroid" ? " selected" : "") + ">Asteroid brush</option>" +
+      "<option value='physics'" + (s.brush === "physics" ? " selected" : "") + ">Physics brush</option></select></div>";
+    if (s.brush === "asteroid") {
+      html += "<div class='ms'><label for='editorAstSel'>Asteroid</label> <select id='editorAstSel'>" + astOpts + "</select> " +
+        "<label for='editorSizeSel'>Size</label> <select id='editorSizeSel'>" + sizeOpts + "</select></div>" +
+        "<div class='ms'>" + escHTML(astDef.blurb) + " Press the disc to throw: the body falls from outside the orbit and lands where you press. Its moons may take it instead.</div>";
+    } else {
+      html += "<div class='ms'><label for='editorPhysSel'>Mode</label> <select id='editorPhysSel'>" + physOpts + "</select></div>" +
+        "<div class='ms'>Press and drag on the disc: the ground itself moves, and nothing is added. Push and smudge follow your stroke; pull gathers the ground toward your press; raise and lower move it bodily.</div>";
+    }
+    if (editorLockArm === p.id) {
+      html += "<div class='ms'>Locking in is permanent: " + escHTML(p.name) + "'s large shape settles, the outside brushes close for good, and its Atomic and Molecular work opens. There is no reopening.</div>" +
+        "<div class='ms'><button type='button' class='feat-btn' id='editorLockConfirmBtn'>Confirm lock-in, permanently</button> " +
+        "<button type='button' class='feat-btn' id='editorLockCancelBtn'>Not yet</button></div>";
+    } else {
+      html += "<div class='ms'><button type='button' class='feat-btn' id='editorLockBtn'>Lock in terrain</button> " +
+        "<button type='button' class='feat-btn' id='editorCloseBtn'>Close the editor</button></div>";
+    }
+    el.innerHTML = html;
+    const wire = (id, ev, fn) => { const n = document.getElementById(id); if (n) n.addEventListener(ev, fn); };
+    wire("editorBrushSel", "change", e => { editorSession.brush = e.target.value; renderEditorPanel(); });
+    wire("editorAstSel", "change", e => { editorSession.astKind = e.target.value; renderEditorPanel(); });
+    wire("editorSizeSel", "change", e => { editorSession.astSize = e.target.value; });
+    wire("editorPhysSel", "change", e => { editorSession.physMode = e.target.value; });
+    wire("editorLockBtn", "click", () => { editorLockArm = p.id; renderEditorPanel(); });
+    wire("editorLockCancelBtn", "click", () => { editorLockArm = null; renderEditorPanel(); });
+    wire("editorLockConfirmBtn", "click", () => { editorLockIn(p.id); });
+    wire("editorCloseBtn", "click", () => { exitPlanetEditor(); });
+    return;
+  }
+  if (staged) {
+    const st = editorStateOf(p);
+    if (st === "locked") {
+      el.innerHTML = "<div class='ms'><b>Planet Editor</b> - " + escHTML(p.name) + "'s terrain is locked in. Its regions are worked from inside now.</div>";
+      return;
+    }
+    const elig = editorEligibility(p);
+    if (elig.ok) {
+      el.innerHTML = "<div class='ms'><b>Planet Editor</b> - " + escHTML(p.name) + "'s terrain stands open." +
+        (st === "open" ? " It has been worked from orbit (" + p.editor.throws + " throws, " + p.editor.sculpts + " sculpts) and not yet locked in." : "") +
+        "</div><div class='ms'><button type='button' class='feat-btn' data-editor-open='" + p.id + "'>Open the Planet Editor</button></div>";
+      return;
+    }
+  }
+  el.innerHTML = "";
+}
+
 /* ---------- Orbital mechanics (v12) ----------
    The Planetary view is an orrery now: the star sits at the
    center and every planet rides an orbit around it. Planet
@@ -19757,6 +20306,7 @@ function renderPlanetInfo() {
     // Planetary Presence (v69): the star owns no regions;
     // the presence block folds away with the world.
     if (typeof renderPresenceWidget === "function") renderPresenceWidget(null);
+    if (typeof renderEditorPanel === "function") renderEditorPanel();
     return;
   }
   const p = currentPlanet();
@@ -19802,6 +20352,9 @@ function renderPlanetInfo() {
   // auto-expands here: its attention reasons and its
   // region rows, the same records the stage draws.
   if (typeof renderPresenceWidget === "function") renderPresenceWidget(p);
+  // The Planet Editor (v95): its panel stands under the
+  // presence block while its world is staged.
+  if (typeof renderEditorPanel === "function") renderEditorPanel();
   renderEcosphereCard(p);
   // World data (v33): the selected world's four stack ledgers,
   // in their own disclosure under the ecosphere card.
@@ -22439,7 +22992,8 @@ canvas.addEventListener("pointermove", e => {
   // Remove drag works its own errand instead (v20). An Atmos
   // drag paints the system field instead (v28).
   if (view === "planetary") {
-    if (drag.mode === "stage") { /* the stage press already landed; a drag on the stage does nothing */ }
+    if (drag.mode === "stage") { /* the stage press already landed; a drag on the stage does nothing, except work a Planet Editor stroke (v95) */
+      if (typeof editorStrokeMove === "function") editorStrokeMove(p); }
     else if (drag.mode === "grab-seed") planetaryGrabMove(drag, p);
     else if (drag.mode === "remove") removeToolAt(p);
     else if (drag.mode === "atmos") atmosPaintAt(p, drag.vx, drag.vy);
@@ -22468,6 +23022,7 @@ canvas.addEventListener("pointerup", e => {
   if (drag.mode === "pan") { panFling(view, drag.vx, drag.vy); }
   if (drag.mode === "grab") grabFling(drag.last, drag.vx, drag.vy);
   if (drag.mode === "grab-seed") planetaryGrabRelease(drag);
+  if (typeof editorStrokeEnd === "function") editorStrokeEnd();
   if (drag.mode === "build-space" && drag.buildStart) finishBuildSpace(drag.buildStart, drag.buildCur || drag.last);
   if (drag.mode === "iso-move" || drag.mode === "iso-resize") renderIsoBank();
   if (view === "cellular") cellPointer = null;
@@ -24078,7 +24633,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.92.0-gen1",
+    version: "1.93.0-edit1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -37599,7 +38154,10 @@ function planetCardHTML(p, isMoon) {
           for (const s of (p.form.notableStrikes || []).slice(0, 2)) out += "<div class='ms'>" + escHTML(s) + "</div>";
         }
         for (const e of (p.genEvents || []).slice(0, 3)) out += "<div class='ms'>" + escHTML(e.text) + "</div>";
-        return out; })()
+        return out; })() +
+      // The Planet Editor (v95): the terrain state in plain
+      // words, with the door, where the editor stands.
+      (typeof editorCardLineHTML === "function" ? editorCardLineHTML(p, isMoon) : "")
   });
 }
 /* The creature card's property list (v43): every property the
@@ -39803,6 +40361,8 @@ function renderAssetBank() {
     if (bc) { saveSpeciesToBank(bc.getAttribute("data-bank-creature")); return; }
     const bw = t.closest("[data-bank-world]");
     if (bw) { saveWorldToBank(bw.getAttribute("data-bank-world")); return; }
+    const eo = t.closest("[data-editor-open]");
+    if (eo && typeof enterPlanetEditor === "function") { enterPlanetEditor(eo.getAttribute("data-editor-open")); return; }
     const bv = t.closest("[data-bank-civ]");
     if (bv) { saveCivToBank(bv.getAttribute("data-bank-civ")); return; }
     // Crisis and Consequence (v65): the pandemic response
@@ -49635,7 +50195,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.92.0-gen1",
+    version: "1.93.0-edit1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -61568,6 +62128,9 @@ function enterPlanetStage(worldId, opts) {
 }
 function exitPlanetStage() {
   if (!stageState.worldId) return false;
+  // The Planet Editor (v95) lives on the stage: leaving it
+  // lands any falling body at once and closes the session.
+  if (typeof editorOnStageExit === "function") editorOnStageExit();
   stageState = { worldId: null, regionIdx: 0, engagedAt: 0, startFrame: 0, fromMacro: false };
   if (view === "planetary") renderPlanetInfo();
   return true;
@@ -62300,6 +62863,11 @@ function stageSelectAt(p) {
    off the disc it steps back to the orrery. */
 function stagePointerDown(p) {
   if (!stageActive()) return false;
+  // The Planet Editor (v95): while the editor stands over
+  // the staged world, its presses are throws and strokes,
+  // never descents. The Select tool still reads regions:
+  // it is routed before this door is reached.
+  if (typeof editorStagePress === "function" && editorStagePress(p)) return true;
   if (stageState.worldId !== selectedPlanetId) { enterPlanetStage(selectedPlanetId); return true; }
   const idx = stageRegionAtPoint(stageState.worldId, p.x, p.y);
   if (idx >= 0) { enterStageRegion(idx); return true; }
@@ -62745,6 +63313,11 @@ function drawPlanetStage() {
   for (const fx of presenceFXFor(world.id)) drawPresenceFXAt(fx, c.x, c.y, R);
   if (planetAttention(world.id)) drawCautionMark(c.x, c.y - Rfull - 52);
   drawStageTraffic(world, c, R, regT);
+  // The Planet Editor (v95): bodies thrown from orbit fall
+  // here, over the staged face, and land through the throw
+  // door as they arrive.
+  if (typeof stepEditorFalls === "function") stepEditorFalls();
+  if (typeof drawEditorFalls === "function") drawEditorFalls(world);
 }
 
 /* ----- Phase Three traffic (v83): the staged world's
@@ -77327,7 +77900,7 @@ function menuEnterStandingWorld(elm) {
   if (typeof consolApplySeedFromSurface === "function") consolApplySeedFromSurface();
   hideMenu();
   if (storyMode) exitStory(false);
-  if (typeof isFreshUniverse === "function" && isFreshUniverse()) { beginNewGame("freeplay"); showToast("Freeplay. Every view is open."); return true; }
+  if (typeof isFreshUniverse === "function" && isFreshUniverse()) { beginNewGame("freeplay"); showToast("Freeplay. Every view is open. Your home world's terrain stands open as well: its card offers the Planet Editor, if you want it."); return true; }
   showToast("Freeplay. Every view is open.");
   return true;
 }
@@ -79617,6 +80190,36 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.getMoons = () => moons;
   module.exports.getCurrentStackPlanetId = () => currentStackPlanetId;
   module.exports.getCurrentMacroPlanetId = () => currentMacroPlanetId;
+}
+
+/* v95 smoke-test exports, appended in the same pattern:
+   the Planet Editor's doors. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.EDITOR_ASTEROIDS = EDITOR_ASTEROIDS;
+  module.exports.EDITOR_ASTEROID_SIZES = EDITOR_ASTEROID_SIZES;
+  module.exports.EDITOR_PHYSICS_MODES = EDITOR_PHYSICS_MODES;
+  module.exports.editorStateOf = editorStateOf;
+  module.exports.editorEligibility = editorEligibility;
+  module.exports.editorEnsure = editorEnsure;
+  module.exports.editorMicroGate = editorMicroGate;
+  module.exports.enterPlanetEditor = enterPlanetEditor;
+  module.exports.exitPlanetEditor = exitPlanetEditor;
+  module.exports.editorLockIn = editorLockIn;
+  module.exports.editorAimAt = editorAimAt;
+  module.exports.editorCraterInto = editorCraterInto;
+  module.exports.editorDeliverTerrain = editorDeliverTerrain;
+  module.exports.editorResolveImpact = editorResolveImpact;
+  module.exports.editorThrowAsteroid = editorThrowAsteroid;
+  module.exports.editorLaunchFall = editorLaunchFall;
+  module.exports.stepEditorFalls = stepEditorFalls;
+  module.exports.editorFlushFalls = editorFlushFalls;
+  module.exports.editorSculptProfile = editorSculptProfile;
+  module.exports.editorSculptAt = editorSculptAt;
+  module.exports.editorStagePress = editorStagePress;
+  module.exports.editorCardLineHTML = editorCardLineHTML;
+  module.exports.renderEditorPanel = renderEditorPanel;
+  module.exports.getEditorSession = () => editorSession;
+  module.exports.getEditorFalls = () => editorFalls;
 }
 
 /* Boot restores (moved to the end of the file in v78; see the
