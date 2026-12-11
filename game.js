@@ -25364,7 +25364,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.98.0-ava4",
+    version: "1.99.0-ava5",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -50974,7 +50974,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.98.0-ava4",
+    version: "1.99.0-ava5",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -81414,7 +81414,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   AVATAR MODE (v97, 1.98.0-ava4): the Foundation, wave A1
+   AVATAR MODE (v97, 1.99.0-ava5): the Foundation, wave A1
    of the Avatar epic (AVATAR-MODE-DESIGN.md).
 
    The third interface mode, beside Intelligent Creator and
@@ -82218,12 +82218,15 @@ function avatarWire() {
   on("avatarPetitionBtn", () => { avatarBoard = avatarBoard === "petition" ? null : "petition"; avatarBoardSig = ""; renderAvatarCard(); });
   on("avatarPropertyBtn", () => { avatarBoard = avatarBoard === "property" ? null : "property"; avatarBoardSig = ""; renderAvatarCard(); });
   on("avatarHelmBtn", () => { avatarBoard = avatarBoard === "helm" ? null : "helm"; avatarBoardSig = ""; renderAvatarCard(); });
+  on("avatarInteriorBtn", () => { avatarBoard = avatarBoard === "interior" ? null : "interior"; avatarBoardSig = ""; renderAvatarCard(); });
   const cardEl = el("avatarCard");
   if (cardEl && cardEl.addEventListener) cardEl.addEventListener("click", (e) => {
     const t = e.target && e.target.closest ? e.target.closest("[data-av2]") : null;
     if (t) avatarBoardAct(t.getAttribute("data-av2"), t);
     const t4 = e.target && e.target.closest ? e.target.closest("[data-av4]") : null;
     if (t4) avatarBoardAct4(t4.getAttribute("data-av4"), t4);
+    const t5 = e.target && e.target.closest ? e.target.closest("[data-av5]") : null;
+    if (t5) avatarBoardAct5(t5.getAttribute("data-av5"), t5);
   });
   on("avatarReleaseBtn", () => avatarExit("release"));
   on("avatarExit", () => closeAvatarCreator());
@@ -82422,7 +82425,7 @@ function avatarCreatureCardHTML(c, sentient) {
 }
 
 
-/* ================= AVATAR PERSONHOOD (v98, 1.98.0-ava4) =================
+/* ================= AVATAR PERSONHOOD (v98, 1.99.0-ava5) =================
    Wave A2: the person inside the Chosen. A1 built the mode,
    the gate, and the record; A2 gives the record a life:
    traits and skills inside the species envelope, a purse
@@ -82974,7 +82977,7 @@ function avatarCraftWare(rec) {
   const pres = avatarPresence(rec);
   if (!pres.ok) return pres;
   const ix = (rec.carried || []).findIndex(it => it && AVATAR2_CRAFTABLE[it.mat]);
-  if (ix < 0) return { ok: false, reason: "Nothing in the hands can be worked yet: plain wood, ice, sand, rubber, or seed is what the hands know. The fuller craft is a later wave's work." };
+  if (ix < 0) return { ok: false, reason: "Nothing in the hands can be worked bare: plain wood, ice, sand, rubber, or seed is what the hands work without a bench. The fuller craft stands at the benches, the work nook at home and the engine room aboard, on the Interiors board." };
   if (P.wares.length >= avatarCapacity(rec))
     return { ok: false, reason: rec.name + " can carry no more wares: the hands and the pack are full (" + avatarCapacity(rec) + ")." };
   const item = rec.carried[ix];
@@ -83529,7 +83532,7 @@ function renderAvatarPersonhood() {
   try {
     const lineEl = el("avatarPersonLine"), boardEl = el("avatarBoardLine");
     const rec = (avatarState && avatarState.recordId) ? avatarRecordById(avatarState.recordId) : null;
-    const btnIds = ["avatarMarketBtn", "avatarContractsBtn", "avatarGatherBtn", "avatarPetitionBtn", "avatarPropertyBtn", "avatarHelmBtn"];
+    const btnIds = ["avatarMarketBtn", "avatarContractsBtn", "avatarGatherBtn", "avatarPetitionBtn", "avatarPropertyBtn", "avatarHelmBtn", "avatarInteriorBtn"];
     if (!rec || !rec.chosen) {
       if (lineEl) lineEl.textContent = avatarState
         ? "Worn lightly: no purse, no standing, no name in the books. Only a Chosen lives a person's life." : "";
@@ -83554,6 +83557,7 @@ function renderAvatarPersonhood() {
           : avatarBoard === "gather" ? avatarBoardGatherHTML(rec)
           : avatarBoard === "property" ? avatarBoardPropertyHTML(rec)
           : avatarBoard === "helm" ? avatarBoardHelmHTML(rec)
+          : avatarBoard === "interior" ? avatarBoardInteriorHTML(rec)
           : avatarBoardPetitionHTML(rec);
         if (built.sig !== avatarBoardSig) { boardEl.innerHTML = built.html; avatarBoardSig = built.sig; }
       }
@@ -83583,7 +83587,7 @@ function avatarBoardPropertyHTML(rec) {
   let h = "<div class='ms'><b>Property</b> · purse " + P.funds + "</div>";
   /* The home. */
   if (P.home) {
-    h += "<div class='ms'>Home: <b>" + escHTML(P.home.name) + "</b>, held since the household was made. The walls are bare in this wave: building and decorating them is later work.</div>";
+    h += "<div class='ms'>Home: <b>" + escHTML(P.home.name) + "</b>, held since the household was made. Its rooms stand open on the Interiors board, and the walls take what the building raises there.</div>";
     if (rec.ou || here === P.home.planetId) {
       h += "<div class='ms'>The store room holds " + P.home.stored.length + " of " + (typeof avatarHomeStoreCap === "function" ? avatarHomeStoreCap(rec) : AVATAR3_RULES.homeStoredCap) + ":</div>";
       for (const s of P.home.stored)
@@ -83729,7 +83733,7 @@ function avatarBoardAct(act, target) {
   return r;
 }
 
-/* ================= AVATAR PROPERTY (v99, 1.98.0-ava4) =================
+/* ================= AVATAR PROPERTY (v99, 1.99.0-ava5) =================
    Wave A3: what a Chosen holds. A1 gave the record hands;
    A2 gave it a purse, a name in two books, and the right
    to petition. A3 gives the life its ground and its hulls:
@@ -84048,7 +84052,7 @@ function avatarEstablishHome(rec, planetId) {
     ", and what is set down there stays there.", rec.ou ? 0 : currentRev(planetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
   avatarPersistRecord(rec);
   return { ok: true, line: (moving ? "The household moves with its store room, and " : "") + rec.name + "'s home stands on " + wname +
-    ". The walls are bare in this wave: building and decorating them is later work, and the home keeps what is stored in it meanwhile." };
+    ". Its rooms stand open on the Interiors board, and the walls take what the building raises there." };
 }
 /* Standing in one's own doorway: the presence the store
    room asks, in either world. */
@@ -84867,7 +84871,7 @@ try {
   document.addEventListener("keyup", e => { avatarKeys.delete(e.key.toLowerCase()); });
 } catch (e) { /* no document: the doors still stand */ }
 
-/* ================= AVATAR PILOTING AND WAR (v100, 1.98.0-ava4) =================
+/* ================= AVATAR PILOTING AND WAR (v100, 1.99.0-ava5) =================
    Wave A4: the helm, the lock, the threshold, the retinue,
    and the person's place in war. A3 left a Chosen with a
    home, a purse, and hulls berthed by bookkeeping; A4 puts
@@ -85113,9 +85117,11 @@ function avatarStructureLockOf(civ, srec) {
 /* The key is the owner's deed: a hull in the person's own
    name answers to their hand outright, and a structure of
    the person's own people answers to their Chosen. No one
-   else's key exists to be carried, copied, or found: the
-   world keeps no loose keys in this wave, and the door
-   says what a key is when it refuses. */
+   else's key exists to be carried or found loose: the only
+   copies in the world are the ones an owner strikes from
+   their own deed at a bench (A5's cut keys, read by the
+   lock door through avatarKeyHeld), and the door says what
+   a key is when it refuses. */
 function avatarLockOwnership(rec, lock) {
   if (!rec || !lock) return false;
   if (lock.handle) {
@@ -85183,22 +85189,29 @@ function avatarLockAttempt(rec, lock, means, opts) {
   const kindDef = AVATAR4_LOCK_KINDS[lock.kind] || AVATAR4_LOCK_KINDS.keyed;
   const base = { chance, lock, kind: lock.kind, level: lock.level };
   if (means === "key") {
-    if (!avatarLockOwnership(rec, lock))
+    const heldKey = (typeof avatarKeyHeld === "function") ? avatarKeyHeld(rec, lock) : null;
+    if (!heldKey)
       return Object.assign(base, { ok: false, refused: true, open: false,
         reason: "You hold no key to " + lock.name + ": a key is the owner's deed itself, and this lock is not yours to open by right." });
     if (lock.kind === "coded")
       return Object.assign(base, { ok: false, refused: true, open: false,
         reason: lock.name + " carries a coded lock: a key does not speak to it. It wants " + kindDef.wants + "." });
-    return Object.assign(base, { ok: true, refused: false, open: true, byMeans: "key",
-      line: "Your key turns in " + lock.name + ": the lock knows its owner's hand." });
+    return Object.assign(base, { ok: true, refused: false, open: true, byMeans: "key", keyVia: heldKey,
+      line: heldKey === "cut key"
+        ? "The cut key turns in " + lock.name + ": a copy of the deed, struck at your own bench, and the lock knows it."
+        : "Your key turns in " + lock.name + ": the lock knows its owner's hand." });
   }
   if (means === "code") {
     if (lock.kind !== "coded")
       return Object.assign(base, { ok: false, refused: true, open: false,
         reason: lock.name + " carries " + kindDef.label + ": there is no code to speak to it. It wants " + kindDef.wants + "." });
-    if (!avatarCodeKnown(rec, lock))
+    if (!avatarCodeKnown(rec, lock)) {
+      if ((typeof avatarSlateHeld === "function") && avatarSlateHeld(rec, lock))
+        return Object.assign(base, { ok: true, refused: false, open: true, byMeans: "code", codeVia: "slate",
+          line: "The slate speaks the code of " + lock.name + ", learned in the world and carried in your hand, and the lock opens to it." });
       return Object.assign(base, { ok: false, refused: true, open: false,
         reason: "The code of " + lock.name + " is not known to you: codes are learned in the world, from a people's trust or their service, and this lock does not answer guesses." });
+    }
     return Object.assign(base, { ok: true, refused: false, open: true, byMeans: "code",
       line: "The code is spoken, and " + lock.name + " opens to it." });
   }
@@ -85710,8 +85723,8 @@ function avatarBoardShip(rec, civId, shipId, means) {
   }
   avatarPersistRecord(rec);
   return { ok: true, welcomed, lock, aboard: P.aboard,
-    line: "Through the lock, and you stand on the threshold of the " + handle.name + ". Her posts open from here; " +
-      "what lies past the threshold, her insides walked at your own scale, is later work." };
+    line: "Through the lock, and you stand on the threshold of the " + handle.name + ". Her posts open from here, " +
+      "and her insides open below: step inside from the Interiors board, and walk her at your own scale." };
 }
 function avatarBoardStructure(rec, structureId, means) {
   const P = avatarWarOf(rec);
@@ -85752,8 +85765,8 @@ function avatarBoardStructure(rec, structureId, means) {
     (welcomed ? " as a welcomed guest" : " uninvited") + ", and stands on its threshold.", currentRev(currentMacroPlanetId)); } catch (e) { /* the chronicle keeps its own counsel */ }
   avatarPersistRecord(rec);
   return { ok: true, welcomed, lock, aboard: P.aboard,
-    line: "Through the lock, and you stand on the threshold of the " + sname + ". Its posts open from here; " +
-      "what lies past the threshold, its insides walked at your own scale, is later work." };
+    line: "Through the lock, and you stand on the threshold of the " + sname + ". Its posts open from here, " +
+      "and its insides open below: step inside from the Interiors board, and walk it at your own scale." };
 }
 function avatarLeaveBoard(rec) {
   const P = avatarWarOf(rec);
@@ -85793,7 +85806,7 @@ function avatarTakePost(rec, targetKey, station) {
   } else if (P.aboard && P.aboard.kind === "structure" && targetKey === "orb:" + P.aboard.civId + ":" + P.aboard.id) {
     kind = "structure"; name = P.aboard.name;
     if (!AVATAR4_LOCK_MILITARY.includes(P.aboard.structKind))
-      return { ok: false, reason: "The " + name + " keeps no guns to crew: her threshold opens no war post. Her insides are later work." };
+      return { ok: false, reason: "The " + name + " keeps no guns to crew: her threshold opens no war post. Her insides open on the Interiors board." };
     if (station !== "weapons")
       return { ok: false, reason: "The one post her threshold opens is her guns: the weapons post." };
   } else {
@@ -85995,6 +86008,8 @@ function avatarHomeStoreCap(rec) {
   let cap = AVATAR3_RULES.homeStoredCap;
   if (P && Array.isArray(P.retinue) && P.retinue.some(c => c.alive && c.post && c.post.kind === "home"))
     cap += AVATAR4_RULES.homeKeeperCap;
+  if (P && P.home && Array.isArray(P.home.built))
+    cap += AVATAR5_RULES.crateCap * P.home.built.filter(b => b && b.kind === "crate" && b.space === "store").length;
   return cap;
 }
 /* Quarrels: companions whose personalities clash by the
@@ -86570,7 +86585,7 @@ function avatarBoardHelmHTML(rec) {
     if (!mine.length) h += "<div class='ms'>No hull stands berthed in your name: the Property board is where hulls are come by.</div>";
   }
   if (P.aboard) {
-    h += "<div class='ms'><b>On the threshold of the " + escHTML(P.aboard.name) + "</b>. Her insides, walked at your own scale, are later work. " +
+    h += "<div class='ms'><b>On the threshold of the " + escHTML(P.aboard.name) + "</b>. Her insides open below, walked at your own scale, on the Interiors board. " +
       "<button type='button' data-av4='h-leave'>Leave her</button></div>";
     if (P.aboard.kind === "ship") {
       const handle = avatarShipHandle(P.aboard.ou || rec.ou, P.aboard.civId, P.aboard.shipId);
@@ -86703,6 +86718,992 @@ function avatarBoardAct4(act, target) {
   return r;
 }
 
+/* ================= AVATAR INTERIORS AND CRAFT (v101, 1.99.0-ava5) =================
+   Wave A5: what lies past A4's threshold. A hull's inside is
+   not a second record: it is the same fitting read from
+   inside. ONE derivation door reads a ship's fitted Factory
+   components (and a structure's kind and record, and the
+   home record) and produces the plan of spaces those parts
+   imply: the bridge where command components stand, the
+   engine room around the engine, the hold around storage,
+   turret access at the weapon. The derivation writes
+   nothing; plans derive on read, so a refit changes the
+   inside the next time it is read. From A4's threshold the
+   avatar steps in and walks the plan at their own scale:
+   the posts A4 defined are taken standing at them, the
+   hold is where the hull's stored goods physically are,
+   and the engine room carries the bench the full craft
+   system works at. Building raises real placements from
+   world materials the avatar carries or stores, records
+   the interior derivation then reads; crafting turns
+   carried and stored materials into worked goods, tools,
+   and the keys and code carriers A4's lock system reads,
+   cut only through their legitimate material and deed
+   costs, at a quality read from the crafting skill through
+   A2's one practice arithmetic. Everything here is the
+   avatar's own hands on their own property: no Creator
+   tool, no Planet Editor, and no colony surface opens from
+   inside, and a light wearing owns no inside at all. */
+
+const AVATAR5_RULES = {
+  crateCap: 4,           // store room one placed crate adds, at home or in a hold
+  qualityPerLevel: 0.08, // a crafted ware's value bend per level of the crafting skill
+  craftXp: 3,            // the bench's practice, per making
+  buildXp: 2,            // a placement's practice, per building
+  holdBase: 6,           // a hold's floor, before her cargo frames speak
+  holdPerSize: 4         // hold room per point of her cargo space's size
+};
+
+/* ---------- The interior book ----------
+   Standing inside is a fact of the person, kept in the
+   personhood book beside A4's threshold and post, so it
+   rides the save and the Open payload whole. */
+function avatarInteriorBookOf(rec) {
+  const P = avatarWarOf(rec);
+  if (!P) return null;
+  if (!("inside" in P)) P.inside = null;
+  if (typeof P.buildSeq !== "number") P.buildSeq = 0;
+  return P;
+}
+/* Standing inside is, like flight, a fact of the wearing:
+   a single-player record that is not the worn one stands
+   outside, whatever its saved bytes say. The Open founder
+   is record-based, as everywhere in that sky. */
+function avatarReviewInterior(rec) {
+  const P = rec && rec.person;
+  if (!P || !P.inside) return 0;
+  if (!rec.ou && !(typeof avatarState !== "undefined" && avatarState && avatarState.recordId === rec.id)) {
+    P.inside = null;
+    avatarPersistRecord(rec);
+    return 1;
+  }
+  return 0;
+}
+function avatarInsideOf(rec) {
+  const P = avatarInteriorBookOf(rec);
+  if (!P) return null;
+  avatarReviewInterior(rec);
+  return P.inside;
+}
+
+/* ---------- Reading a fitting without touching it ----------
+   The derivation reads the component records raw: the bank
+   and the custom bench, never the shape-normalizing doors,
+   so deriving a plan cannot write so much as a tag default
+   into the world it reads. */
+function avatarComponentArt(civ, key) {
+  if (!civ || !key || !civ.tech) return null;
+  if (civ.tech.bank && civ.tech.bank[key]) return civ.tech.bank[key];
+  if (Array.isArray(civ.tech.custom)) {
+    const c = civ.tech.custom.find(a => a && a.id === key);
+    if (c) return c;
+  }
+  return null;
+}
+function avatarComponentName(civ, key) {
+  if (!key) return null;
+  const art = avatarComponentArt(civ, key);
+  if (art && art.name) return art.name;
+  const step = (typeof techStepDef === "function") ? techStepDef(key) : null;
+  if (step && step.name) return step.name;
+  return key;
+}
+function avatarComponentScore(civ, key) {
+  if (!key) return 0;
+  const art = avatarComponentArt(civ, key);
+  if (!art) return 0;
+  return (typeof artifactCountedScore === "function" ? artifactCountedScore(art) : 0) || 0;
+}
+
+/* ---------- The one derivation door ----------
+   A plan is { kind, key, name, spaces, edges, entry, size }
+   and nothing else: no record is opened, written, or kept.
+   Spaces join in their listed order, and a hub space, where
+   the plan names one, joins to every other space. */
+function avatarPlanFinish(kind, key, name, spaces, entryId, extra) {
+  const edges = {};
+  const ids = spaces.map(s => s.id);
+  for (const id of ids) edges[id] = [];
+  const join = (a, b) => {
+    if (a !== b && ids.includes(a) && ids.includes(b) && !edges[a].includes(b)) {
+      edges[a].push(b); edges[b].push(a);
+    }
+  };
+  const plan = Object.assign({ kind, key, name, spaces, edges, entry: entryId,
+    size: spaces.reduce((t, s) => t + s.size, 0) }, extra || {});
+  if (plan.edgesList) {
+    for (const pair of plan.edgesList) join(pair[0], pair[1]);
+    delete plan.edgesList;
+  } else {
+    for (let i = 0; i + 1 < ids.length; i++) join(ids[i], ids[i + 1]);
+  }
+  if (plan.hub) for (const id of ids) join(plan.hub, id);
+  return plan;
+}
+function avatarSpaceName(plan, spaceId) {
+  const s = plan && plan.spaces.find(x => x.id === spaceId);
+  return s ? s.name : "the way in";
+}
+/* Where a post stands in a plan: the weapons post at the
+   turret or the gunnery, the bridge post on the bridge, and
+   the helm on the bridge where she keeps one, else in the
+   passage where the direct craft are flown from. */
+function avatarPostSpace(plan, station) {
+  if (!plan || !station) return null;
+  const has = (id) => plan.spaces.some(s => s.id === id);
+  if (station === "weapons") return has("turret") ? "turret" : has("gunnery") ? "gunnery" : null;
+  if (station === "bridge") return has("bridge") ? "bridge" : null;
+  if (station === "helm") return has("bridge") ? "bridge" : has("passage") ? "passage" : null;
+  return null;
+}
+
+const AVATAR5_CLS_SIZE = { scout: 2, strike: 2, hauler: 3, warship: 4, colony: 5, capital: 5 };
+/* A ship's plan, from her fitted components where a Factory
+   design stands behind her, and from her record's own
+   shape where she flies without one (the Open sky's rolled
+   hulls): the spaces are the ones her fittings imply, sized
+   by her class and by the weight of the parts themselves. */
+function avatarShipInteriorPlan(handle) {
+  if (!handle) return null;
+  const civ = handle.civ, stats = handle.stats || {};
+  const comps = handle.design && handle.design.components ? handle.design.components : null;
+  const base = AVATAR5_CLS_SIZE[handle.cls] || 2;
+  const big = handle.cls === "warship" || handle.cls === "hauler" || handle.cls === "colony" || handle.cls === "capital";
+  const command = handle.cls === "warship" || handle.cls === "colony" || handle.cls === "capital";
+  const implied = {
+    hull: "her frame", engine: "her drive", electric: "her power trunk",
+    storage: (stats.cargo || 0) > 0 ? "her cargo frames" : null,
+    weapon: (stats.firepower || 0) > 0 ? "her guns" : null,
+    structure: big ? "her strongback" : null,
+    analog: command ? "her analog heart" : null,
+    device: (stats.device || 0) > 0 ? "her device stack" : null
+  };
+  const has = (slot) => comps ? !!comps[slot] : !!implied[slot];
+  const fitName = (slot) => comps ? avatarComponentName(civ, comps[slot]) : implied[slot];
+  const fitSize = (slot) => Math.max(1, Math.round(base / 2) +
+    Math.floor(avatarComponentScore(civ, comps ? comps[slot] : null) / 30));
+  const spaces = [];
+  spaces.push({ id: "airlock", name: "The Airlock", fitting: fitName("hull") || "her frame", size: 1 });
+  if (has("analog") || has("device") || command) {
+    const parts = [fitName("analog"), fitName("device")].filter(Boolean);
+    const stations = (typeof avatarStationsOf === "function" ? avatarStationsOf(handle) : [])
+      .filter(st => st !== "weapons");
+    spaces.push({ id: "bridge", name: "The Bridge",
+      fitting: parts.join(" and ") || "her command chairs",
+      size: Math.max(2, fitSize("analog") + fitSize("device")), posts: stations });
+  }
+  spaces.push({ id: "passage", name: "The Passage", fitting: fitName("hull") || "her frame", size: base });
+  if (has("weapon")) spaces.push({ id: "turret", name: "The Turret Access",
+    fitting: fitName("weapon"), size: fitSize("weapon"), posts: ["weapons"] });
+  let holdCap = 0;
+  if (has("storage")) {
+    const cs = fitSize("storage");
+    holdCap = AVATAR5_RULES.holdBase + cs * AVATAR5_RULES.holdPerSize;
+    spaces.push({ id: "cargo", name: "The Cargo Hold", fitting: fitName("storage"), size: cs, hold: true });
+  }
+  if (has("structure")) spaces.push({ id: "gallery", name: "The Gallery",
+    fitting: fitName("structure"), size: fitSize("structure") });
+  if (has("electric")) spaces.push({ id: "power", name: "The Power Room",
+    fitting: fitName("electric"), size: fitSize("electric") });
+  spaces.push({ id: "engine", name: "The Engine Room", fitting: fitName("engine") || "her drive",
+    size: fitSize("engine"), station: "bench" });
+  const shipId = handle.key ? handle.key.split(":").slice(2).join(":") : null;
+  return avatarPlanFinish("ship", handle.key, handle.name, spaces, "airlock",
+    { ou: !!handle.ou, civId: civ ? civ.id : null, shipId, holdCap, hub: "passage" });
+}
+
+const AVATAR5_STRUCTURE_SPACES = {
+  station: [["dock", "The Dock"], ["commons", "The Commons"], ["ops", "The Ops Room"]],
+  habitat: [["dock", "The Dock"], ["commons", "The Commons"], ["quarters", "The Quarters"]],
+  defense: [["dock", "The Dock"], ["gunnery", "The Gunnery"], ["magazine", "The Magazine"]],
+  bastion: [["dock", "The Dock"], ["gunnery", "The Gunnery"], ["magazine", "The Magazine"]],
+  bulwark: [["dock", "The Dock"], ["gunnery", "The Gunnery"], ["magazine", "The Magazine"]],
+  shipyard: [["dock", "The Dock"], ["yardbay", "The Yard Bay"], ["store", "The Store"]],
+  shipfactory: [["dock", "The Dock"], ["yardbay", "The Yard Bay"], ["store", "The Store"]],
+  powerplant: [["dock", "The Dock"], ["reactor", "The Reactor Room"], ["store", "The Store"]],
+  mine: [["dock", "The Dock"], ["digbay", "The Dig Bay"], ["store", "The Store"]],
+  stripmine: [["dock", "The Dock"], ["digbay", "The Dig Bay"], ["store", "The Store"]],
+  depot: [["dock", "The Dock"], ["store", "The Store"], ["exchange", "The Exchange Hall"]],
+  manufactory: [["dock", "The Dock"], ["works", "The Works Floor"], ["store", "The Store"]],
+  relay: [["dock", "The Dock"], ["signal", "The Signal Room"]],
+  temple: [["dock", "The Dock"], ["shrine", "The Shrine"], ["commons", "The Commons"]],
+  otemple: [["dock", "The Dock"], ["shrine", "The Shrine"], ["commons", "The Commons"]],
+  hyperloop: [["dock", "The Dock"], ["gatehall", "The Gate Hall"]]
+};
+/* A structure's plan, from her kind and her record: the
+   spaces her kind keeps, sized by what she cost to raise. */
+function avatarStructureInteriorPlan(civ, srec) {
+  if (!civ || !srec) return null;
+  const def = (typeof ORBITAL_DEFS !== "undefined" && ORBITAL_DEFS[srec.kind]) || {};
+  const table = AVATAR5_STRUCTURE_SPACES[srec.kind] || [["dock", "The Dock"], ["hall", "The Hall"]];
+  const sz = Math.max(1, Math.round((def.cost || 20) / 15));
+  const military = ["defense", "bastion", "bulwark"].includes(srec.kind);
+  const spaces = table.map(pair => {
+    const s = { id: pair[0], name: pair[1], fitting: def.name || srec.kind, size: sz };
+    if (military && pair[0] === "gunnery") s.posts = ["weapons"];
+    return s;
+  });
+  return avatarPlanFinish("structure", "orb:" + civ.id + ":" + srec.id, def.name || srec.kind,
+    spaces, "dock", { civId: civ.id, structureId: srec.id, structKind: srec.kind });
+}
+/* The home's plan, from the home record alone: its rooms
+   stand as the household stands, and the plan grows only
+   when the building system raises a room into the record. */
+function avatarHomeInteriorPlan(rec) {
+  const P = avatarPropertyOf(rec);
+  if (!P || !P.home) return null;
+  const built = Array.isArray(P.home.built) ? P.home.built : [];
+  const spaces = [
+    { id: "entry", name: "The Entry", fitting: "the door you keep", size: 1 },
+    { id: "hearth", name: "The Hearth Room", fitting: "the fire and the table", size: 2 },
+    { id: "store", name: "The Store Room", fitting: "shelves and the household's keeping", size: 2, hold: true },
+    { id: "worknook", name: "The Work Nook", fitting: "a workbench, scarred by use", size: 1, station: "bench" }
+  ];
+  if (built.some(b => b && b.kind === "annex"))
+    spaces.push({ id: "annex", name: "The Annex", fitting: "the room the building raised", size: 2 });
+  const plan = avatarPlanFinish("home", "home:" + rec.id, P.home.name, spaces, "entry",
+    { planetId: P.home.planetId, civId: P.home.civId, hub: "hearth" });
+  plan.holdCap = avatarHomeStoreCap(rec);
+  return plan;
+}
+/* The plan of the inside the person stands in, derived
+   fresh at every read. */
+function avatarInteriorPlanFor(rec, inside) {
+  if (!inside) return null;
+  if (inside.kind === "home") return avatarHomeInteriorPlan(rec);
+  if (inside.kind === "ship") {
+    const handle = avatarShipHandle(inside.ou, inside.civId, inside.shipId);
+    return handle ? avatarShipInteriorPlan(handle) : null;
+  }
+  if (inside.kind === "structure") {
+    const civ = avatarCivByIdAny(inside.civId);
+    if (!civ) return null;
+    const srec = (typeof orbitalOf === "function" ? orbitalOf(civ) : [])
+      .find(o => o.id === inside.structureId);
+    return srec ? avatarStructureInteriorPlan(civ, srec) : null;
+  }
+  return null;
+}
+
+/* ---------- Stepping in, walking, stepping out ---------- */
+function avatarEnterInterior(rec, target) {
+  const P = avatarInteriorBookOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen walks an inside: the light wearing owns no threshold of its own, and crosses only as a visitor under the boarding laws." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  avatarReviewWar(rec);
+  avatarReviewInterior(rec);
+  if (P.inside) return { ok: false, reason: "You already stand inside the " + P.inside.name + ": step out of her before entering another." };
+  target = target || {};
+  if (target.home) {
+    if (!P.home) return { ok: false, reason: rec.name + " keeps no home yet: there is no inside to step into." };
+    if (!rec.ou && currentMacroPlanetId !== P.home.planetId)
+      return { ok: false, reason: "Your home stands on " + P.home.name + ": you must stand on her ground to step inside." };
+    P.inside = { kind: "home", key: "home:" + rec.id, name: P.home.name, civId: P.home.civId,
+      planetId: P.home.planetId, own: true, spaceId: "entry", at: avatarNow(rec) };
+    const plan = avatarHomeInteriorPlan(rec);
+    avatarPersistRecord(rec);
+    return { ok: true, inside: P.inside, plan,
+      line: "You step inside your home on " + P.home.name + ": " + plan.spaces.length +
+        " rooms stand around you, and what is stored here is here, in the room that keeps it." };
+  }
+  if (target.aboard) {
+    if (!P.aboard) return { ok: false, reason: "You stand on no threshold: board a hull or a work first, and her inside opens from there." };
+    const ab = P.aboard;
+    if (ab.kind === "ship") {
+      P.inside = { kind: "ship", key: ab.key, name: ab.name, civId: ab.civId,
+        shipId: ab.key.split(":").slice(2).join(":"), ou: ab.key.split(":")[0] === "ou",
+        planetId: ab.planetId, own: false, spaceId: "airlock", at: avatarNow(rec) };
+    } else {
+      P.inside = { kind: "structure", key: "orb:" + ab.civId + ":" + ab.id, name: ab.name,
+        civId: ab.civId, structureId: ab.id, planetId: ab.planetId, own: false,
+        spaceId: "dock", at: avatarNow(rec) };
+    }
+    const plan = avatarInteriorPlanFor(rec, P.inside);
+    if (!plan) { P.inside = null; return { ok: false, reason: "Her record is gone: there is no inside to walk." }; }
+    avatarPersistRecord(rec);
+    return { ok: true, inside: P.inside, plan,
+      line: "Past the threshold of the " + ab.name + ", and inside her: " + plan.spaces.length +
+        " spaces, " + plan.size + " in all, opening off the " + avatarSpaceName(plan, P.inside.spaceId) + "." };
+  }
+  if (target.ship) {
+    const entry = P.ships.find(s => s.key === target.ship);
+    if (!entry) return { ok: false, reason: "No hull of yours answers to that name in your book." };
+    if (entry.state === "lost") return { ok: false, reason: "She is lost: " + (entry.lostWhy || "the world took her") + "." };
+    if (P.aboard) return { ok: false, reason: "You stand on the threshold of the " + P.aboard.name + ": leave her before stepping inside your own." };
+    if (!rec.ou) {
+      if (entry.state === "flying" || (typeof avatarState !== "undefined" && avatarState && avatarState.flight && avatarState.flight.key === entry.key))
+        return { ok: false, reason: "She is in flight: her inside is walked when she rests at a berth." };
+      if (entry.state !== "docked" || entry.dockedAt !== currentMacroPlanetId)
+        return { ok: false, reason: "She does not rest at this berth: her inside opens where she lies docked." };
+    }
+    const handle = avatarShipHandle(entry.ou, entry.bookCivId, entry.shipId);
+    if (!handle) return { ok: false, reason: "Her record is gone from the world's books." };
+    const plan = avatarShipInteriorPlan(handle);
+    let start = "airlock";
+    if (P.post && P.post.kind === "ship" && P.post.key === entry.key)
+      start = avatarPostSpace(plan, P.post.station) || "airlock";
+    P.inside = { kind: "ship", key: entry.key, name: entry.name, civId: entry.bookCivId,
+      shipId: entry.shipId, ou: !!entry.ou, planetId: entry.dockedAt || (rec.ou ? null : currentMacroPlanetId),
+      own: true, spaceId: start, at: avatarNow(rec) };
+    avatarPersistRecord(rec);
+    return { ok: true, inside: P.inside, plan,
+      line: "You step inside the " + entry.name + ": " + plan.spaces.length + " spaces, " + plan.size +
+        " in all, and her insides are the shape of her fittings." };
+  }
+  return { ok: false, reason: "Name the inside: your home, a hull of yours at her berth, or the threshold you stand on." };
+}
+function avatarInteriorMove(rec, spaceId) {
+  const P = avatarInteriorBookOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen walks an inside." };
+  const inside = avatarInsideOf(rec);
+  if (!inside) return { ok: false, reason: "You stand outside: step inside first, from the Interiors board." };
+  const plan = avatarInteriorPlanFor(rec, inside);
+  if (!plan) return { ok: false, reason: "Her record is gone: there is no inside left to walk." };
+  const space = plan.spaces.find(s => s.id === spaceId);
+  if (!space) return { ok: false, reason: "No such space stands in her plan: her insides are " +
+    plan.spaces.map(s => s.name).join(", ") + "." };
+  if (spaceId === inside.spaceId) return { ok: false, reason: "You already stand in " + space.name + "." };
+  const adj = plan.edges[inside.spaceId] || [];
+  if (!adj.includes(spaceId)) {
+    const cur = avatarSpaceName(plan, inside.spaceId);
+    return { ok: false, reason: space.name + " does not open off " + cur + ": the way from here runs to " +
+      adj.map(id => avatarSpaceName(plan, id)).join(", ") + "." };
+  }
+  inside.spaceId = spaceId;
+  avatarPersistRecord(rec);
+  return { ok: true, space, plan,
+    line: "You come into " + space.name + (space.fitting ? ", where " + space.fitting + " stands" : "") + "." };
+}
+function avatarLeaveInterior(rec) {
+  const P = avatarInteriorBookOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen steps out of an inside." };
+  const inside = avatarInsideOf(rec);
+  if (!inside) return { ok: false, reason: "You stand outside already: there is no inside to leave." };
+  let postNote = "";
+  if (P.post && inside.kind !== "home" && P.post.key === inside.key) {
+    P.post = null;
+    postNote = " Your post is given up with the leaving.";
+  }
+  const name = inside.name;
+  P.inside = null;
+  avatarPersistRecord(rec);
+  return { ok: true, line: "You step out of the " + name + ", back into the open air of the world." + postNote };
+}
+/* A4's posts, taken from inside: the person walks to the
+   post's own space and takes it standing there, through
+   A4's one post door. */
+function avatarInteriorTakePost(rec, station) {
+  const P = avatarInteriorBookOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen takes a post." };
+  const inside = avatarInsideOf(rec);
+  if (!inside) return { ok: false, reason: "You stand outside: a post is taken standing at it, inside." };
+  if (inside.kind === "home") return { ok: false, reason: "The home keeps no station post: its keeping is a companion's post, set from inside the hearth room or the Helm board." };
+  const plan = avatarInteriorPlanFor(rec, inside);
+  if (!plan) return { ok: false, reason: "Her record is gone: no post stands to take." };
+  const spaceId = avatarPostSpace(plan, station);
+  if (!spaceId) return { ok: false, reason: "Her plan keeps no " + station + " post: her posts stand where her fittings put them." };
+  if (inside.spaceId !== spaceId)
+    return { ok: false, reason: "The " + station + " post stands in the " + avatarSpaceName(plan, spaceId) + ": walk there to take it." };
+  return avatarTakePost(rec, inside.key, station);
+}
+
+/* ---------- The hold: where a hull's goods physically are ----------
+   A3's stored tier aboard a hull lives on the person's own
+   ship entry, in the cargo space and nowhere else: set down
+   standing in the hold, taken up standing in the hold. A
+   guest in a boarded hull's hold reads what her keeper
+   keeps there, and touches none of it. */
+function avatarHoldEntry(rec, inside) {
+  const P = avatarPropertyOf(rec);
+  if (!P || !inside || inside.kind !== "ship") return null;
+  return P.ships.find(s => s.key === inside.key) || null;
+}
+function avatarHoldOwnerEntry(key) {
+  const records = (typeof avatarAllRecords === "function") ? avatarAllRecords() : [];
+  for (const r of records) {
+    if (!r || !r.chosen) continue;
+    const P = avatarPropertyOf(r);
+    if (P && Array.isArray(P.ships)) {
+      const e = P.ships.find(s => s.key === key);
+      if (e) return { rec: r, entry: e };
+    }
+  }
+  return null;
+}
+function avatarShipHoldCap(rec, inside) {
+  const plan = avatarInteriorPlanFor(rec, inside);
+  if (!plan || !plan.holdCap) return 0;
+  const own = avatarHoldEntry(rec, inside);
+  const found = own ? { entry: own } : avatarHoldOwnerEntry(inside.key);
+  let cap = plan.holdCap;
+  if (found && found.entry && Array.isArray(found.entry.built))
+    cap += AVATAR5_RULES.crateCap *
+      found.entry.built.filter(b => b && b.kind === "crate" && b.space === "cargo").length;
+  return cap;
+}
+function avatarHoldContents(rec) {
+  const P = avatarInteriorBookOf(rec);
+  if (!P) return null;
+  const inside = avatarInsideOf(rec);
+  if (!inside || inside.kind !== "ship" || inside.spaceId !== "cargo") return null;
+  if (inside.own) {
+    const e = avatarHoldEntry(rec, inside);
+    return e ? { own: true, name: e.name, list: Array.isArray(e.stored) ? e.stored : [],
+      cap: avatarShipHoldCap(rec, inside) } : null;
+  }
+  const found = avatarHoldOwnerEntry(inside.key);
+  return { own: false, name: inside.name,
+    list: found && Array.isArray(found.entry.stored) ? found.entry.stored : [], cap: 0 };
+}
+function avatarStoreAboard(rec, ref) {
+  const P = avatarInteriorBookOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen keeps a hold." };
+  const inside = avatarInsideOf(rec);
+  if (!inside || inside.kind !== "ship")
+    return { ok: false, reason: "You stand in no hold: a hull's goods are set down standing inside her." };
+  if (!inside.own)
+    return { ok: false, reason: "The " + inside.name + " is not yours: her hold is her keeper's to fill, and a guest's hands stay off it." };
+  if (inside.spaceId !== "cargo")
+    return { ok: false, reason: "Her goods are set down in the Cargo Hold: walk there, where the hold physically is." };
+  const entry = avatarHoldEntry(rec, inside);
+  if (!entry) return { ok: false, reason: "Her record is gone from your book." };
+  if (!Array.isArray(entry.stored)) entry.stored = [];
+  if (typeof entry.storeSeq !== "number") entry.storeSeq = 0;
+  const cap = avatarShipHoldCap(rec, inside);
+  if (entry.stored.length >= cap)
+    return { ok: false, reason: "The hold is full: " + cap + " loads is what her cargo frames and crates hold. Take something up, or raise another crate in her." };
+  ref = ref || {};
+  if (ref.ware) {
+    const ix = P.wares.findIndex(w => w.uid === ref.ware);
+    if (ix < 0) return { ok: false, reason: "No such ware rides in the pack." };
+    const w = P.wares.splice(ix, 1)[0];
+    const s = { sid: "hs" + (++entry.storeSeq), name: w.name, from: "ware", ware: w };
+    entry.stored.push(s);
+    avatarPersistRecord(rec);
+    return { ok: true, stored: s, line: "Set down in the hold of the " + entry.name + ": " + w.name + ". It rides where she rides." };
+  }
+  const ix = typeof ref.carried === "number" ? ref.carried : -1;
+  const it = (rec.carried || [])[ix];
+  if (!it) return { ok: false, reason: "No such thing rides in the hands." };
+  rec.carried.splice(ix, 1);
+  const s = { sid: "hs" + (++entry.storeSeq), name: it.name, from: "carried", mat: it.mat };
+  entry.stored.push(s);
+  avatarPersistRecord(rec);
+  return { ok: true, stored: s, line: "Set down in the hold of the " + entry.name + ": " + it.name + ". It rides where she rides." };
+}
+function avatarTakeFromAboard(rec, sid) {
+  const P = avatarInteriorBookOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen keeps a hold." };
+  const inside = avatarInsideOf(rec);
+  if (!inside || inside.kind !== "ship" || !inside.own)
+    return { ok: false, reason: "This hold is not yours to take from." };
+  if (inside.spaceId !== "cargo")
+    return { ok: false, reason: "Her goods are taken up in the Cargo Hold: walk there, where the hold physically is." };
+  const entry = avatarHoldEntry(rec, inside);
+  if (!entry || !Array.isArray(entry.stored)) return { ok: false, reason: "The hold stands empty." };
+  const ix = entry.stored.findIndex(s => s.sid === sid);
+  if (ix < 0) return { ok: false, reason: "No such thing rests in the hold." };
+  const s = entry.stored[ix];
+  if (s.from === "ware") {
+    if (P.wares.length >= avatarCapacity(rec))
+      return { ok: false, reason: rec.name + " can carry no more wares: the hands and the pack are full (" + avatarCapacity(rec) + ")." };
+    entry.stored.splice(ix, 1);
+    P.wares.push(s.ware);
+    avatarPersistRecord(rec);
+    return { ok: true, took: s, line: "Taken up from the hold: " + s.name + "." };
+  }
+  if ((rec.carried || []).length >= avatarCapacity(rec))
+    return { ok: false, reason: rec.name + " can carry no more: the hands are full (" + avatarCapacity(rec) + ")." };
+  entry.stored.splice(ix, 1);
+  rec.carried.push({ mat: s.mat, name: s.name });
+  avatarPersistRecord(rec);
+  return { ok: true, took: s, line: "Taken up from the hold: " + s.name + "." };
+}
+
+/* ---------- The material pool ----------
+   Building and bench craft draw from one pool: what the
+   hands carry, and what the local store of the inside the
+   person stands in holds. Nothing is drawn from anywhere
+   else, and nothing is drawn twice. */
+function avatarLocalStore(rec, inside) {
+  const P = avatarPropertyOf(rec);
+  if (!P || !inside) return null;
+  if (inside.kind === "home") return P.home && Array.isArray(P.home.stored) ? P.home.stored : null;
+  if (inside.kind === "ship" && inside.own) {
+    const e = avatarHoldEntry(rec, inside);
+    if (e) { if (!Array.isArray(e.stored)) e.stored = []; return e.stored; }
+  }
+  return null;
+}
+function avatarPoolUnits(rec, inside) {
+  const units = [];
+  (rec.carried || []).forEach(it => { if (it && it.mat) units.push({ mat: it.mat }); });
+  const store = avatarLocalStore(rec, inside);
+  if (store) for (const s of store)
+    if (s && s.from === "carried" && s.mat) units.push({ mat: s.mat });
+  return units;
+}
+function avatarNeedsText(needs) {
+  return Object.keys(needs || {}).map(m => needs[m] + " " +
+    ((typeof MATERIALS !== "undefined" && MATERIALS[m] && MATERIALS[m].name) || m)).join(", ");
+}
+function avatarPoolMissing(rec, inside, needs) {
+  const units = avatarPoolUnits(rec, inside);
+  const miss = [];
+  for (const mat of Object.keys(needs || {})) {
+    const have = units.filter(u => u.mat === mat).length;
+    if (have < needs[mat]) miss.push(((typeof MATERIALS !== "undefined" && MATERIALS[mat] && MATERIALS[mat].name) || mat) +
+      " (" + have + " of " + needs[mat] + ")");
+  }
+  return miss;
+}
+function avatarPoolHas(rec, inside, needs) {
+  return avatarPoolMissing(rec, inside, needs).length === 0;
+}
+function avatarPoolConsume(rec, inside, needs) {
+  if (!avatarPoolHas(rec, inside, needs)) return false;
+  for (const mat of Object.keys(needs || {})) {
+    let n = needs[mat];
+    while (n > 0) {
+      const ix = (rec.carried || []).findIndex(it => it && it.mat === mat);
+      if (ix >= 0) { rec.carried.splice(ix, 1); n--; continue; }
+      const store = avatarLocalStore(rec, inside);
+      const six = store ? store.findIndex(s => s && s.from === "carried" && s.mat === mat) : -1;
+      if (six >= 0) { store.splice(six, 1); n--; continue; }
+      return false;
+    }
+  }
+  return true;
+}
+
+/* ---------- Building at avatar scale ----------
+   The builder's book: partitions, furnishings, storage,
+   and decoration, raised from the shipped material kinds
+   and no new matter, at home and aboard the avatar's own
+   hulls. A placement is a record on the home or the ship
+   entry; the derivation reads it (a crate widens the store
+   it stands in; an annex is a room), the save and the Open
+   payload carry it whole, and the builder can unmake it
+   and take the stuff back. */
+const AVATAR5_BUILDABLES = [
+  { id: "partition", name: "a partition", needs: { wood: 2 }, where: ["home", "ship"] },
+  { id: "bunk", name: "a bunk", needs: { wood: 3 }, where: ["home", "ship"] },
+  { id: "table", name: "a table", needs: { plank: 2 }, where: ["home", "ship"] },
+  { id: "lamp", name: "a lamp", needs: { glass: 1, metal: 1 }, where: ["home", "ship"] },
+  { id: "crate", name: "a store crate", needs: { wood: 2 }, where: ["home", "ship"], spaces: ["store", "cargo"] },
+  { id: "rack", name: "a gear rack", needs: { metal: 2 }, where: ["home", "ship"] },
+  { id: "shrine", name: "a small shrine", needs: { cutstone: 2, charcoal: 1 }, where: ["home"] },
+  { id: "plantbox", name: "a planter box", needs: { soil: 1, seed: 1 }, where: ["home"] },
+  { id: "screen", name: "a rated screen", needs: { panel: 1 }, where: ["ship"] },
+  { id: "annex", name: "an annex room", needs: { plank: 4, cutstone: 2 }, where: ["home"], spaces: ["hearth"] }
+];
+function avatarBuild(rec, buildableId) {
+  const P = avatarInteriorBookOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen builds: the light wearing raises nothing." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  const inside = avatarInsideOf(rec);
+  if (!inside) return { ok: false, reason: "Building is done standing inside: step into your home or your own hull first, from the Interiors board." };
+  const def = AVATAR5_BUILDABLES.find(b => b.id === buildableId);
+  if (!def) return { ok: false, reason: "No such work stands in the builder's book." };
+  if (inside.kind === "ship" && !inside.own)
+    return { ok: false, reason: "The " + inside.name + " is not yours to build in: a guest walks her insides, and raises nothing in them." };
+  if (inside.kind !== "home" && inside.kind !== "ship")
+    return { ok: false, reason: "The works of a people are raised through Colony Management, not by one pair of hands: building here is for your home and your own hulls." };
+  if (!def.where.includes(inside.kind))
+    return { ok: false, reason: def.name + " does not stand " + (inside.kind === "home" ? "in a home" : "aboard a hull") +
+      ": the builder's book keeps it for " + (def.where[0] === "home" ? "the home" : "the ship") + "." };
+  const plan = avatarInteriorPlanFor(rec, inside);
+  if (def.spaces && !def.spaces.includes(inside.spaceId))
+    return { ok: false, reason: def.name + " stands in " +
+      def.spaces.map(id => avatarSpaceName(plan, id)).join(" or ") + ": walk there to raise it." };
+  if (!def.spaces && plan && inside.spaceId === plan.entry)
+    return { ok: false, reason: "Nothing is raised in " + avatarSpaceName(plan, inside.spaceId) +
+      ": it is the way in and out, and stays clear." };
+  if (!avatarPoolHas(rec, inside, def.needs))
+    return { ok: false, reason: "The stuff is not here: " + def.name + " wants " + avatarNeedsText(def.needs) +
+      ", and the hands and the store together are short " + avatarPoolMissing(rec, inside, def.needs).join(", ") + "." };
+  avatarPoolConsume(rec, inside, def.needs);
+  const placement = { bid: "b" + (++P.buildSeq), kind: def.id, name: def.name,
+    space: inside.spaceId, mats: Object.assign({}, def.needs), at: avatarNow(rec) };
+  if (inside.kind === "home") {
+    if (!Array.isArray(P.home.built)) P.home.built = [];
+    P.home.built.push(placement);
+  } else {
+    const e = avatarHoldEntry(rec, inside);
+    if (!Array.isArray(e.built)) e.built = [];
+    e.built.push(placement);
+  }
+  avatarPractice(rec, "crafting", AVATAR5_RULES.buildXp,
+    "raised " + def.name + " in the " + avatarSpaceName(plan, inside.spaceId));
+  avatarPersistRecord(rec);
+  return { ok: true, placement,
+    line: "Raised: " + def.name + " stands in the " + avatarSpaceName(plan, inside.spaceId) +
+      ", built of " + avatarNeedsText(def.needs) + " from your own stores." };
+}
+function avatarRemoveBuild(rec, bid) {
+  const P = avatarInteriorBookOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen unmakes their own work." };
+  const inside = avatarInsideOf(rec);
+  if (!inside) return { ok: false, reason: "You stand outside: the work is unmade standing inside, where it stands." };
+  let list = null;
+  if (inside.kind === "home" && P.home) list = Array.isArray(P.home.built) ? P.home.built : null;
+  if (inside.kind === "ship" && inside.own) {
+    const e = avatarHoldEntry(rec, inside);
+    list = e && Array.isArray(e.built) ? e.built : null;
+  }
+  if (!list) return { ok: false, reason: "No work of yours stands here to unmake." };
+  const ix = list.findIndex(b => b && b.bid === bid);
+  if (ix < 0) return { ok: false, reason: "No such work stands in this inside." };
+  const placement = list[ix];
+  const total = Object.keys(placement.mats).reduce((t, m) => t + placement.mats[m], 0);
+  if ((rec.carried || []).length + total > avatarCapacity(rec))
+    return { ok: false, reason: "Your hands cannot take the stuff back: unmaking " + placement.name +
+      " returns " + total + " loads, and the pack has no room. Set something down first." };
+  list.splice(ix, 1);
+  for (const mat of Object.keys(placement.mats))
+    for (let i = 0; i < placement.mats[mat]; i++)
+      rec.carried.push({ mat, name: (typeof MATERIALS !== "undefined" && MATERIALS[mat] && MATERIALS[mat].name) || mat });
+  const plan = avatarInteriorPlanFor(rec, inside);
+  if (plan && !plan.spaces.some(s => s.id === inside.spaceId)) inside.spaceId = plan.entry;
+  avatarPersistRecord(rec);
+  return { ok: true, placement,
+    line: "Unmade: " + placement.name + " comes down, and its stuff (" +
+      avatarNeedsText(placement.mats) + ") is back in your hands." };
+}
+
+/* ---------- The full craft system ----------
+   Behind A2's practice act, which stays its front door for
+   the bare-hands work: the bench recipes. A bench stands
+   where the design sets it, the work nook of the home and
+   the engine room of a hull, and the making consumes real
+   carried and stored materials and produces exactly the
+   recipe's output, at a quality read from the crafting
+   skill through the one practice arithmetic. The keys and
+   code carriers A4's lock system reads are made here, and
+   only here: a cut key is struck from the maker's own deed
+   to that one lock, a code slate carries only a code the
+   maker has honestly learned. */
+const AVATAR5_RECIPES = [
+  { id: "lock-picks", name: "Lock Picks", needs: { metal: 1 },
+    out: { key: "product:lock-picks", id: "lock-picks", cls: "device", depth: 3, value: 0.10, complexity: 4 } },
+  { id: "hull-wrench", name: "Hull Wrench", needs: { metal: 1, fitting: 1 },
+    out: { key: "product:hull-wrench", id: "hull-wrench", cls: "device", depth: 3, value: 0.12, complexity: 4 } },
+  { id: "glass-pane", name: "Glass Pane", needs: { sand: 2 },
+    out: { key: "product:glass-pane", id: "glass-pane", cls: "material", depth: 2, value: 0.07, complexity: 2 } },
+  { id: "fitted-timber", name: "Fitted Timber", needs: { wood: 2 },
+    out: { key: "product:fitted-timber", id: "fitted-timber", cls: "material", depth: 3, value: 0.08, complexity: 2 } },
+  { id: "ships-lamp", name: "Ship's Lamp", needs: { glass: 1, metal: 1 },
+    out: { key: "product:ships-lamp", id: "ships-lamp", cls: "device", depth: 3, value: 0.11, complexity: 3 } },
+  { id: "ceramic-vessel", name: "Ceramic Vessel", needs: { clay: 1 },
+    out: { key: "product:ceramic-vessel", id: "ceramic-vessel", cls: "material", depth: 2, value: 0.06, complexity: 2 } },
+  { id: "forged-fitting", name: "Forged Fitting", needs: { iron: 2 },
+    out: { key: "product:forged-fitting", id: "forged-fitting", cls: "material", depth: 4, value: 0.13, complexity: 4 } },
+  { id: "cut-key", name: "Cut Key", needs: { metal: 1 }, keyTarget: true,
+    out: { key: "product:cut-key", id: "cut-key", cls: "device", depth: 2, value: 0.05, complexity: 3 } },
+  { id: "code-slate", name: "Code Slate", needs: { glass: 1 }, codeTarget: true,
+    out: { key: "product:code-slate", id: "code-slate", cls: "device", depth: 2, value: 0.05, complexity: 3 } }
+];
+function avatarCraftQuality(rec) {
+  const level = avatarSkillLevel(rec, "crafting");
+  const label = level >= 6 ? "Masterwork" : level >= 4 ? "Fine" : level >= 2 ? "Fair" : "Rough";
+  return { level, label, factor: 1 + AVATAR5_RULES.qualityPerLevel * level };
+}
+function avatarCraftStationOf(rec) {
+  const P = avatarInteriorBookOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen works a bench." };
+  const inside = avatarInsideOf(rec);
+  if (!inside) return { ok: false, inside: null,
+    reason: "The bench work wants a bench under your feet: the work nook of your home, or the engine room of a hull you stand inside." };
+  if (inside.kind === "home" && inside.spaceId === "worknook")
+    return { ok: true, inside, where: "home", label: "the work nook's bench" };
+  if (inside.kind === "ship" && inside.spaceId === "engine")
+    return { ok: true, inside, where: "ship", label: "the engine room's bench" };
+  const plan = avatarInteriorPlanFor(rec, inside);
+  return { ok: false, inside,
+    reason: "No bench stands in the " + avatarSpaceName(plan, inside.spaceId) +
+      ": the benches of the life are the home's work nook and a hull's engine room." };
+}
+/* A lock read back from its target key, the same key A4's
+   lock book and the person's post book speak. */
+function avatarLockByTargetKey(rec, targetKey) {
+  if (!targetKey || typeof targetKey !== "string") return null;
+  const parts = targetKey.split(":");
+  if (parts[0] === "orb" && parts.length >= 3) {
+    const civ = avatarCivByIdAny(parts[1]);
+    if (!civ) return null;
+    const srec = (typeof orbitalOf === "function" ? orbitalOf(civ) : [])
+      .find(o => o.id === parts.slice(2).join(":"));
+    return srec ? avatarStructureLockOf(civ, srec) : null;
+  }
+  const handle = avatarShipHandle(parts[0] === "ou", parts[1], parts.slice(2).join(":"));
+  return handle ? avatarLockOf(handle) : null;
+}
+/* The locks of the person's own world, for the bench's
+   key and slate work: their hulls, and their own people's
+   standing works. */
+function avatarKnownLocks(rec) {
+  const P = avatarPropertyOf(rec);
+  if (!P) return [];
+  const out = [];
+  for (const s of P.ships) {
+    if (s.state === "lost") continue;
+    const h = avatarShipHandle(s.ou, s.bookCivId, s.shipId);
+    if (h) out.push(avatarLockOf(h));
+  }
+  const civ = avatarCivByIdAny(rec.civId);
+  if (civ && !rec.ou && typeof orbitalOf === "function")
+    for (const srec of orbitalOf(civ)) out.push(avatarStructureLockOf(civ, srec));
+  return out;
+}
+function avatarCraft(rec, recipeId, opts) {
+  opts = opts || {};
+  const P = avatarInteriorBookOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen works a bench." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  const recipe = AVATAR5_RECIPES.find(r => r.id === recipeId);
+  if (!recipe) return { ok: false, reason: "No such recipe stands in the maker's book." };
+  const station = avatarCraftStationOf(rec);
+  if (!station.ok) return { ok: false, reason: station.reason };
+  const inside = station.inside;
+  let lock = null;
+  if (recipe.keyTarget || recipe.codeTarget) {
+    lock = avatarLockByTargetKey(rec, opts.targetKey);
+    if (!lock) return { ok: false, reason: "Name the lock the work is cut for: a key and a slate are each made for one lock, and no other." };
+    if (recipe.keyTarget) {
+      if (lock.kind === "coded")
+        return { ok: false, reason: lock.name + " carries a coded lock: no key speaks to it. What she takes is a code slate, cut at the same bench." };
+      if (!avatarLockOwnership(rec, lock))
+        return { ok: false, reason: "A key is cut from the deed: " + lock.name + " is not yours, and no honest bench cuts a key to another's lock." };
+    } else {
+      if (lock.kind !== "coded")
+        return { ok: false, reason: lock.name + " carries no coded lock: there is no code for a slate to carry." };
+      if (!avatarCodeKnown(rec, lock))
+        return { ok: false, reason: "The code of " + lock.name + " is not known to you: a slate carries only what the maker knows, and codes are learned in the world." };
+    }
+  }
+  if (P.wares.length >= avatarCapacity(rec))
+    return { ok: false, reason: rec.name + " can carry no more wares: the hands and the pack are full (" + avatarCapacity(rec) + ")." };
+  if (!avatarPoolHas(rec, inside, recipe.needs))
+    return { ok: false, reason: "The stuff is not here: " + recipe.name + " wants " + avatarNeedsText(recipe.needs) +
+      ", and the hands and the store together are short " + avatarPoolMissing(rec, inside, recipe.needs).join(", ") + "." };
+  avatarPoolConsume(rec, inside, recipe.needs);
+  const q = avatarCraftQuality(rec);
+  const ware = { uid: "w" + (++P.wareSeq), key: recipe.out.key, kind: "product", id: recipe.out.id,
+    name: recipe.name, cls: recipe.out.cls, depth: recipe.out.depth,
+    value: Math.round(recipe.out.value * q.factor * 1000) / 1000,
+    complexity: recipe.out.complexity, paid: 0, made: true, quality: q.label };
+  if (recipe.keyTarget) { ware.keyFor = lock.targetKey; ware.forName = lock.name; }
+  if (recipe.codeTarget) { ware.codeFor = lock.targetKey; ware.forName = lock.name; }
+  P.wares.push(ware);
+  avatarPractice(rec, "crafting", AVATAR5_RULES.craftXp, "made " + recipe.name + " at " + station.label);
+  avatarPersistRecord(rec);
+  return { ok: true, ware, quality: q,
+    line: "Made at " + station.label + ": " + recipe.name + ", " + q.label.toLowerCase() +
+      " work, of " + avatarNeedsText(recipe.needs) + "." +
+      (recipe.keyTarget ? " It is cut for " + lock.name + ", and no other lock." : "") +
+      (recipe.codeTarget ? " It carries the code of " + lock.name + ", and no other." : "") };
+}
+/* What the hand holds for a lock, read by A4's one lock
+   door: a cut key riding ready (a copy of the deed, struck
+   at the maker's own bench for that one lock), else the
+   deed itself. A slate likewise carries its one code. */
+function avatarKeyHeld(rec, lock) {
+  if (!rec || !lock) return null;
+  const eq = (typeof avatarEquippedOf === "function") ? avatarEquippedOf(rec) : [];
+  if (eq.some(e => e && e.from === "ware" && e.ware && e.ware.keyFor === lock.targetKey)) return "cut key";
+  return avatarLockOwnership(rec, lock) ? "deed" : null;
+}
+function avatarSlateHeld(rec, lock) {
+  if (!rec || !lock) return false;
+  const eq = (typeof avatarEquippedOf === "function") ? avatarEquippedOf(rec) : [];
+  return eq.some(e => e && e.from === "ware" && e.ware && e.ware.codeFor === lock.targetKey);
+}
+
+/* ---------- The Interiors board ---------- */
+function avatarBoardInteriorHTML(rec) {
+  const P = avatarInteriorBookOf(rec);
+  if (!P) return { sig: "in:none", html: "<div class='ms'>Only a Chosen walks an inside.</div>" };
+  avatarReviewWar(rec);
+  avatarReviewInterior(rec);
+  const inside = P.inside;
+  const here = rec.ou ? null : currentMacroPlanetId;
+  const W = P;
+  let sig = "in:" + (inside ? inside.key + ":" + inside.spaceId : "out") +
+    ":" + (W.aboard ? (W.aboard.key || W.aboard.id) : "") +
+    ":" + P.ships.map(s => s.key + s.state + (s.dockedAt || "") +
+      (Array.isArray(s.stored) ? s.stored.length : 0) +
+      (Array.isArray(s.built) ? s.built.map(b => b.bid).join(".") : "")).join(",") +
+    ":" + (P.home ? P.home.stored.length +
+      (Array.isArray(P.home.built) ? P.home.built.map(b => b.bid).join(".") : "") : "nohome") +
+    ":" + (rec.carried || []).length + ":" + P.wares.map(w => w.uid).join(",") +
+    ":" + P.retinue.map(c => c.key + (c.post ? c.post.kind : "")).join(",");
+  let h = "<div class='ms'><b>Interiors</b> · the insides of hulls, works, and home, walked at your own scale</div>";
+  if (!inside) {
+    let any = false;
+    if (W.aboard) {
+      any = true;
+      h += "<div class='ms'>You stand on the threshold of the <b>" + escHTML(W.aboard.name) + "</b>. " +
+        "<button type='button' data-av5='i-enter-aboard'>Step inside</button></div>";
+    }
+    for (const s of P.ships) {
+      if (s.state === "lost") continue;
+      if (!rec.ou && (s.state !== "docked" || s.dockedAt !== here)) continue;
+      any = true;
+      const plan = (() => { const hd = avatarShipHandle(s.ou, s.bookCivId, s.shipId); return hd ? avatarShipInteriorPlan(hd) : null; })();
+      h += "<div class='ms'>Your <b>" + escHTML(s.name) + "</b> rests at her berth" +
+        (plan ? ": " + plan.spaces.length + " spaces inside, " + plan.size + " in all" : "") + ". " +
+        "<button type='button' data-av5='i-enter-ship' data-key='" + escHTML(s.key) + "'>Step inside</button></div>";
+    }
+    if (P.home && (rec.ou || here === P.home.planetId)) {
+      any = true;
+      const plan = avatarHomeInteriorPlan(rec);
+      h += "<div class='ms'>Your <b>home</b> on " + escHTML(P.home.name) + " stands around its " +
+        plan.spaces.length + " rooms. <button type='button' data-av5='i-enter-home'>Step inside</button></div>";
+    }
+    if (!any) h += "<div class='ms'>No inside stands open here: a hull of yours at her berth, a threshold you have crossed, or your own home under your feet is what opens.</div>";
+    return { sig, html: h };
+  }
+  const plan = avatarInteriorPlanFor(rec, inside);
+  if (!plan) {
+    h += "<div class='ms'>Her record is gone from the world's books. " +
+      "<button type='button' data-av5='i-leave'>Step out</button></div>";
+    return { sig, html: h };
+  }
+  const space = plan.spaces.find(s => s.id === inside.spaceId) || plan.spaces[0];
+  h += "<div class='ms'>Inside the <b>" + escHTML(inside.name) + "</b>: you stand in <b>" + escHTML(space.name) +
+    "</b>" + (space.fitting ? ", where " + escHTML(space.fitting) + " stands" : "") +
+    ". Her plan runs " + plan.spaces.length + " spaces, " + plan.size + " in all.</div>";
+  const adj = plan.edges[inside.spaceId] || [];
+  if (adj.length) {
+    h += "<div class='ms'>The way runs: " + adj.map(id => {
+      const s2 = plan.spaces.find(x => x.id === id);
+      return "<button type='button' data-av5='i-move' data-space='" + id + "'>" + escHTML(s2 ? s2.name : id) + "</button>";
+    }).join(" ") + "</div>";
+  }
+  /* The post of this space, if she keeps one here. */
+  for (const st of (space.posts || []))
+    h += "<div class='ms'>The " + st + " post stands here. " +
+      "<button type='button' data-av5='i-post' data-station='" + st + "'>Take the " + st + " post</button></div>";
+    h += "";
+  if ((plan.spaces.find(s => s.id === inside.spaceId) || {}).id === "passage" &&
+      avatarPostSpace(plan, "helm") === "passage")
+    h += "<div class='ms'>Her helm is flown from the passage. " +
+      "<button type='button' data-av5='i-post' data-station='helm'>Take the helm</button></div>";
+  /* The hold, in the room that is the hold. */
+  if (inside.kind === "ship" && space.hold) {
+    const hold = avatarHoldContents(rec);
+    if (hold && hold.own) {
+      h += "<div class='ms'>The hold holds " + hold.list.length + " of " + hold.cap + ":</div>";
+      for (const s of hold.list)
+        h += "<div class='ms'>· " + escHTML(s.name) + " <button type='button' data-av5='i-take' data-sid='" + escHTML(s.sid) + "'>Take up</button></div>";
+      (rec.carried || []).forEach((it, ix) => {
+        h += "<div class='ms'>· in hand: " + escHTML(it.name) + " <button type='button' data-av5='i-store-c' data-ix='" + ix + "'>Set down in the hold</button></div>";
+      });
+      for (const w of P.wares)
+        h += "<div class='ms'>· ware: " + escHTML(w.name) + " <button type='button' data-av5='i-store-w' data-uid='" + escHTML(w.uid) + "'>Set down in the hold</button></div>";
+    } else if (hold) {
+      h += "<div class='ms'>Her keeper's hold holds " + hold.list.length + ": " +
+        (hold.list.length ? hold.list.map(s => escHTML(s.name)).join(", ") : "nothing") +
+        ". A guest reads it, and touches none of it.</div>";
+    }
+  }
+  /* The home's store room, in the room that keeps it. */
+  if (inside.kind === "home" && space.hold) {
+    h += "<div class='ms'>The store room holds " + P.home.stored.length + " of " + avatarHomeStoreCap(rec) + ":</div>";
+    for (const s of P.home.stored)
+      h += "<div class='ms'>· " + escHTML(s.name) + " <button type='button' data-av5='i-take-home' data-sid='" + escHTML(s.sid) + "'>Take up</button></div>";
+    (rec.carried || []).forEach((it, ix) => {
+      h += "<div class='ms'>· in hand: " + escHTML(it.name) + " <button type='button' data-av5='i-store-home-c' data-ix='" + ix + "'>Set down at home</button></div>";
+    });
+    for (const w of P.wares)
+      h += "<div class='ms'>· ware: " + escHTML(w.name) + " <button type='button' data-av5='i-store-home-w' data-uid='" + escHTML(w.uid) + "'>Set down at home</button></div>";
+  }
+  /* The keeper, in the hearth room. */
+  if (inside.kind === "home" && space.id === "hearth") {
+    const keeper = P.retinue.find(c => c.alive && c.post && c.post.kind === "home");
+    if (keeper) h += "<div class='ms'><b>" + escHTML(keeper.name) + "</b> keeps this home: the store room holds more for their keeping, and the house is tended while you are gone.</div>";
+    else {
+      h += "<div class='ms'>No keeper tends this home.</div>";
+      for (const c of P.retinue.filter(c => c.alive && !c.post))
+        h += "<div class='ms'>· " + escHTML(c.name) + " <button type='button' data-av5='i-keeper' data-comp='" + escHTML(c.key) + "'>Set as keeper of the home</button></div>";
+    }
+  }
+  /* A structure's stores are the people's, and say so. */
+  if (inside.kind === "structure" && space.id === "store")
+    h += "<div class='ms'>Her stores are the people's own, worked through Colony Management: a guest's hands raise nothing and take nothing here.</div>";
+  /* The bench, where a bench stands. */
+  if (space.station === "bench") {
+    h += "<div class='ms'><b>The bench.</b> The making consumes what the hands and the store hold, and gives exactly the recipe's work:</div>";
+    for (const r of AVATAR5_RECIPES) {
+      if (r.keyTarget) {
+        for (const lock of avatarKnownLocks(rec).filter(l => l.kind !== "coded"))
+          h += "<div class='ms'>· Cut Key for " + escHTML(lock.name) + " (" + avatarNeedsText(r.needs) + ") " +
+            "<button type='button' data-av5='i-craft' data-recipe='cut-key' data-target='" + escHTML(lock.targetKey) + "'>Cut the key</button></div>";
+        continue;
+      }
+      if (r.codeTarget) {
+        for (const lock of avatarKnownLocks(rec).filter(l => l.kind === "coded" && avatarCodeKnown(rec, l)))
+          h += "<div class='ms'>· Code Slate for " + escHTML(lock.name) + " (" + avatarNeedsText(r.needs) + ") " +
+            "<button type='button' data-av5='i-craft' data-recipe='code-slate' data-target='" + escHTML(lock.targetKey) + "'>Cut the slate</button></div>";
+        continue;
+      }
+      h += "<div class='ms'>· " + escHTML(r.name) + " (" + avatarNeedsText(r.needs) + ") " +
+        "<button type='button' data-av5='i-craft' data-recipe='" + r.id + "'>Make</button></div>";
+    }
+  }
+  /* Building, in the room the work would stand in. */
+  if (inside.kind === "home" || (inside.kind === "ship" && inside.own)) {
+    const placeable = AVATAR5_BUILDABLES.filter(b => b.where.includes(inside.kind) &&
+      (!b.spaces ? inside.spaceId !== plan.entry : b.spaces.includes(inside.spaceId)));
+    if (placeable.length) {
+      h += "<div class='ms'><b>Raise here</b>, of what the hands and the store hold:</div>";
+      for (const b of placeable)
+        h += "<div class='ms'>· " + escHTML(b.name) + " (" + avatarNeedsText(b.needs) + ") " +
+          "<button type='button' data-av5='i-build' data-kind='" + b.id + "'>Raise</button></div>";
+    }
+    const builtList = inside.kind === "home" ? (Array.isArray(P.home.built) ? P.home.built : [])
+      : (() => { const e = avatarHoldEntry(rec, inside); return e && Array.isArray(e.built) ? e.built : []; })();
+    if (builtList.length) {
+      h += "<div class='ms'><b>Your work stands here:</b></div>";
+      for (const b of builtList)
+        h += "<div class='ms'>· " + escHTML(b.name) + " in the " + escHTML(avatarSpaceName(plan, b.space)) +
+          " <button type='button' data-av5='i-remove' data-bid='" + escHTML(b.bid) + "'>Unmake</button></div>";
+    }
+  }
+  h += "<div class='ms'><button type='button' data-av5='i-leave'>Step out</button></div>";
+  return { sig, html: h };
+}
+function avatarBoardAct5(act, target) {
+  const rec = (typeof avatarState !== "undefined" && avatarState && avatarState.recordId)
+    ? avatarRecordById(avatarState.recordId) : null;
+  if (!rec) return;
+  const done = (r) => {
+    if (r) showToast(r.ok ? (r.line || "Done.") : (r.reason || "It cannot be done."));
+    avatarBoardSig = "";
+    renderAvatarCard();
+  };
+  if (!avatarInteriorBookOf(rec)) { showToast("Only a Chosen walks an inside."); return; }
+  if (act === "i-enter-ship") done(avatarEnterInterior(rec, { ship: target.getAttribute("data-key") }));
+  else if (act === "i-enter-aboard") done(avatarEnterInterior(rec, { aboard: true }));
+  else if (act === "i-enter-home") done(avatarEnterInterior(rec, { home: true }));
+  else if (act === "i-leave") done(avatarLeaveInterior(rec));
+  else if (act === "i-move") done(avatarInteriorMove(rec, target.getAttribute("data-space")));
+  else if (act === "i-post") done(avatarInteriorTakePost(rec, target.getAttribute("data-station")));
+  else if (act === "i-store-c") done(avatarStoreAboard(rec, { carried: Number(target.getAttribute("data-ix")) }));
+  else if (act === "i-store-w") done(avatarStoreAboard(rec, { ware: target.getAttribute("data-uid") }));
+  else if (act === "i-take") done(avatarTakeFromAboard(rec, target.getAttribute("data-sid")));
+  else if (act === "i-store-home-c") done(avatarStoreAtHome(rec, { carried: Number(target.getAttribute("data-ix")) }));
+  else if (act === "i-store-home-w") done(avatarStoreAtHome(rec, { ware: target.getAttribute("data-uid") }));
+  else if (act === "i-take-home") done(avatarTakeFromHome(rec, target.getAttribute("data-sid")));
+  else if (act === "i-build") done(avatarBuild(rec, target.getAttribute("data-kind")));
+  else if (act === "i-remove") done(avatarRemoveBuild(rec, target.getAttribute("data-bid")));
+  else if (act === "i-craft") done(avatarCraft(rec, target.getAttribute("data-recipe"),
+    { targetKey: target.getAttribute("data-target") || undefined }));
+  else if (act === "i-keeper") done(avatarAssignPost(rec, target.getAttribute("data-comp"), { post: "home" }));
+}
 /* v95 smoke-test exports, appended in the same pattern:
    the Planet Editor's doors. */
 if (typeof module !== "undefined" && module.exports) {
@@ -86934,6 +87935,43 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.battleOpts = battleOpts;
   module.exports.conquestStrengths = conquestStrengths;
   module.exports.activeBattle = activeBattle;
+}
+
+/* v101 smoke-test exports, appended in the same pattern:
+   the interiors and craft doors, read-only in the suites'
+   hands like everything else the tests touch. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.AVATAR5_RULES = AVATAR5_RULES;
+  module.exports.AVATAR5_BUILDABLES = AVATAR5_BUILDABLES;
+  module.exports.AVATAR5_RECIPES = AVATAR5_RECIPES;
+  module.exports.avatarInteriorBookOf = avatarInteriorBookOf;
+  module.exports.avatarReviewInterior = avatarReviewInterior;
+  module.exports.avatarInsideOf = avatarInsideOf;
+  module.exports.avatarShipInteriorPlan = avatarShipInteriorPlan;
+  module.exports.avatarStructureInteriorPlan = avatarStructureInteriorPlan;
+  module.exports.avatarHomeInteriorPlan = avatarHomeInteriorPlan;
+  module.exports.avatarInteriorPlanFor = avatarInteriorPlanFor;
+  module.exports.avatarPostSpace = avatarPostSpace;
+  module.exports.avatarEnterInterior = avatarEnterInterior;
+  module.exports.avatarInteriorMove = avatarInteriorMove;
+  module.exports.avatarLeaveInterior = avatarLeaveInterior;
+  module.exports.avatarInteriorTakePost = avatarInteriorTakePost;
+  module.exports.avatarHoldContents = avatarHoldContents;
+  module.exports.avatarHoldOwnerEntry = avatarHoldOwnerEntry;
+  module.exports.avatarShipHoldCap = avatarShipHoldCap;
+  module.exports.avatarStoreAboard = avatarStoreAboard;
+  module.exports.avatarTakeFromAboard = avatarTakeFromAboard;
+  module.exports.avatarBuild = avatarBuild;
+  module.exports.avatarRemoveBuild = avatarRemoveBuild;
+  module.exports.avatarCraft = avatarCraft;
+  module.exports.avatarCraftStationOf = avatarCraftStationOf;
+  module.exports.avatarCraftQuality = avatarCraftQuality;
+  module.exports.avatarLockByTargetKey = avatarLockByTargetKey;
+  module.exports.avatarKnownLocks = avatarKnownLocks;
+  module.exports.avatarKeyHeld = avatarKeyHeld;
+  module.exports.avatarSlateHeld = avatarSlateHeld;
+  module.exports.avatarBoardInteriorHTML = avatarBoardInteriorHTML;
+  module.exports.avatarBoardAct5 = avatarBoardAct5;
 }
 
 /* Boot restores (moved to the end of the file in v78; see the
