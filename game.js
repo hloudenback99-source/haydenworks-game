@@ -25602,7 +25602,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "2.02.1-view2fix",
+    version: "2.03.0-orb1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -42601,6 +42601,7 @@ if (typeof module !== "undefined" && module.exports) {
     get studioCivId() { return studioCivId; },
     guideEntries, guideHTML, guideDetailHTML, renderGuide,
     STORY_ACH, isStoryAch, instanceEarnedSet, profileEarnedSet, noteInstanceEarn,
+    resetInstanceAchForTest: () => { freeplayEarnLog = []; persistFreeplayEarnLog(); },
     instanceAchTick, explorerCounts, explorerHTML, renderExplorer,
     get serverJourneySeen() { return serverJourneySeen; },
     isPossessed, possInputVec, possKeys, pickEntityAt, selectEntity, takePossession,
@@ -51228,7 +51229,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "2.02.1-view2fix",
+    version: "2.03.0-orb1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -71688,10 +71689,27 @@ function consolTimelineSection() {
    on the in-play HUD at all. Nothing here writes
    simulation state. A star's place is a pure hash of its
    record's own id, so it stands where it stands in every
-   session and every save. */
+   session and every save.
+
+   The Orb Enhancement (v106) lays the SARA art recipe
+   over this baseline (CONSTELLATION-ORB-ENHANCEMENT.md,
+   concept frame approved by Hayden 2026-12-10): each
+   surface paints its own washed, grained, vignetted
+   near-black field with faint guide rings; a star's
+   radius inside its family is its state (earned at the
+   core, in progress in the middle band, untouched at
+   the rim), composed with the same hash angle as
+   before, so placement stays a pure derivation and
+   nothing is stored; a just-earned star migrates
+   inward wearing the featured dotted trail and
+   connector, and the replay's head event carries the
+   same featured marks to the spiral's center. */
 visRegister("constellation:earn-flare", "an earned record's star in the constellation skies: a warm core standing in a gold halo, and on the sky's opening one expanding ring that settles as the star locks in, the star standing lit from then on", "fx");
 visRegister("constellation:replay-flare", "a canon event's star in the Chronicle replay: it brightens and rings once as the scrub passes its moment, then stands lit with every event before it", "fx");
 visRegister("constellation:arc-pulse", "the Story arc's current phase on its orbital road in the Journey: a lit bead with a slow breathing ring around it, the phases behind standing lit and the phases ahead dim", "fx");
+visRegister("constellation:band-halo", "an in-progress record's star in the constellation skies (v106): a pale blue-white star with a soft cool halo, standing in its family's middle band, larger and brighter than the dim untouched stars at the rim and cooler than the gold earned stars at the core", "fx");
+visRegister("constellation:migration", "a just-earned record's star in the constellation skies (v106): on the earning the star flies inward along a bowed path from its old band to the core, wearing a dotted gold trail and a thin connector line to its family's center while it flies and while the moment settles", "fx");
+visRegister("constellation:featured-trail", "the featured record's marks in the Chronicle replay (v106): the event under the playhead carries a dotted gold trail tracing the spiral behind it and a thin connector line to the spiral's center, leaning the eye to the moment being shown", "fx");
 const CONSTEL_FIELD = { w: 1000, h: 600 };
 const CONSTEL_ARC_FIELD = { w: 1000, h: 340 };
 const CONSTEL_REPLAY_FIELD = { w: 1000, h: 384 };
@@ -71710,12 +71728,73 @@ function constelClusterCenter(ci) {
   const a = -Math.PI / 2 + ci * (Math.PI * 2 / 7);
   return { x: 500 + 265 * Math.cos(a), y: 300 + 165 * Math.sin(a) };
 }
-function constelStarPos(rec) {
+/* Bands as state (v106, the Orb Enhancement): within its
+   family's cluster a star's radius is its state. Earned
+   records hug the core (band 0), the unearned records of
+   a family the player has entered hold the middle band
+   (band 1, in progress), and the records of a family not
+   yet entered sit at the rim (band 2, untouched). The
+   record builders below stamp each record's band from
+   the full set of its surface, so a filtered sky keeps
+   the true bands. The angle is the record's own hash,
+   the spread inside the band is the same hash, and the
+   resting place stays a pure derivation: the same
+   record in the same state stands in the same place in
+   every session, and nothing is stored. */
+const CONSTEL_BANDS = [{ lo: 3, hi: 22 }, { lo: 28, hi: 46 }, { lo: 52, hi: 72 }];
+function constelStampBands(recs) {
+  const entered = {};
+  for (const r of recs) if (r.earned) entered[r.cluster] = true;
+  for (const r of recs) r.band = r.earned ? 0 : (entered[r.cluster] ? 1 : 2);
+  return recs;
+}
+function constelPosFor(rec, band) {
   const uv = constelHash2(rec.kind + ":" + rec.id);
   const c = constelClusterCenter(rec.cluster);
+  const B = CONSTEL_BANDS[band] || CONSTEL_BANDS[2];
   const ang = uv[0] * Math.PI * 2;
-  const rad = 72 * Math.sqrt(uv[1]);
+  const rad = B.lo + (B.hi - B.lo) * Math.sqrt(uv[1]);
   return { x: c.x + rad * Math.cos(ang), y: c.y + rad * 0.7 * Math.sin(ang) };
+}
+function constelStarPos(rec) {
+  const band = typeof rec.band === "number" ? rec.band : (rec.earned ? 0 : 2);
+  return constelPosFor(rec, band);
+}
+/* Migration and the featured marks (v106): presentation
+   state only, held in memory for the session and never
+   written to any store. The seen map remembers the last
+   state each surface saw a record in; when a record is
+   seen earned that was unearned at the last sighting on
+   the same surface, its star flies from the place its
+   old state derived to the place its new state derives,
+   wearing the featured trail and connector while it
+   flies and while the moment settles. A band change
+   that is not an earning (a family's first earn waking
+   its siblings to the middle band) never flies: the
+   siblings simply rest at their new radius. Under
+   Reduced Motion no flight is registered at all: the
+   star rests at its new radius, a cut, as the brief
+   rules. */
+const constelSeen = new Map();
+const constelFlights = new Map();
+const CONSTEL_FLIGHT_MS = 1500, CONSTEL_FEATURE_MS = 1700;
+function constelRegisterFlights(scope, records, now) {
+  const rm = constelReduced();
+  for (const rec of records) {
+    const key = scope + "|" + rec.kind + ":" + rec.id;
+    const prev = constelSeen.get(key);
+    if (prev && !prev.earned && rec.earned && !rm) {
+      constelFlights.set(key, { from: constelPosFor(rec, prev.band), startAt: now, cluster: rec.cluster });
+    }
+    constelSeen.set(key, { earned: !!rec.earned,
+      band: typeof rec.band === "number" ? rec.band : (rec.earned ? 0 : 2) });
+  }
+}
+function constelFlightPoint(fl, rest, e) {
+  const dx = rest.x - fl.from.x, dy = rest.y - fl.from.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  const bow = Math.sin(Math.PI * e) * 0.16 * dist;
+  return { x: fl.from.x + dx * e + (-dy / dist) * bow, y: fl.from.y + dy * e + (dx / dist) * bow };
 }
 function constelBadgeEarnedSet() {
   const set = new Set();
@@ -71740,31 +71819,33 @@ function constelBadgeHolders(id) {
 function constelAchRecords(layer, filter) {
   filter = filter || "all";
   const earned = layer === "profile" ? profileEarnedSet() : instanceEarnedSet();
-  const out = [];
+  const all = [];
   for (const m of MILESTONES) {
     if (layer === "profile" && !isStoryAch(m[1])) continue;
     const e = earned.has(m[1]);
-    if (filter === "unlocked" && !e) continue;
-    if (filter === "locked" && e) continue;
-    out.push({ kind: "milestone", id: m[1], name: m[2], desc: m[3], points: m[4], cluster: m[0] - 1,
+    all.push({ kind: "milestone", id: m[1], name: m[2], desc: m[3], points: m[4], cluster: m[0] - 1,
       earned: e, blacked: !e && layer === "instance" && isStoryAch(m[1]) });
   }
   if (layer !== "profile") {
     const bEarned = constelBadgeEarnedSet();
     for (const b of BADGES) {
       const e = bEarned.has(b.id);
-      if (filter === "unlocked" && !e) continue;
-      if (filter === "locked" && e) continue;
-      out.push({ kind: "badge", id: b.id, name: b.name, desc: b.desc, cluster: 6, earned: e, blacked: false });
+      all.push({ kind: "badge", id: b.id, name: b.name, desc: b.desc, cluster: 6, earned: e, blacked: false });
     }
   }
-  return out;
+  /* Bands (v106) are stamped from the layer's whole set
+     before the filter narrows it, so a locked-only sky
+     still knows which of its families stand entered. */
+  constelStampBands(all);
+  if (filter === "unlocked") return all.filter(r => r.earned);
+  if (filter === "locked") return all.filter(r => !r.earned);
+  return all;
 }
 /* The progression sky's records: the journey store's own
    milestones, read the way renderJourney reads them. */
 function constelJourneyRecords() {
-  return MILESTONES.map(m => ({ kind: "milestone", id: m[1], name: m[2], desc: m[3], points: m[4],
-    cluster: m[0] - 1, earned: !!ach[m[1]], blacked: false }));
+  return constelStampBands(MILESTONES.map(m => ({ kind: "milestone", id: m[1], name: m[2], desc: m[3], points: m[4],
+    cluster: m[0] - 1, earned: !!ach[m[1]], blacked: false })));
 }
 function constelAmbientCount() {
   const t = (typeof perfTier === "function") ? perfTier() : "desktop";
@@ -71789,6 +71870,63 @@ function constelFit(cv, field) {
   if (cv.height !== H) cv.height = H;
   return { W, H, sx: W / field.w, sy: H / field.h };
 }
+/* The art recipe (v106, the Orb Enhancement, after the
+   SARA dev notes and the approved concept frame): every
+   constellation surface paints its own backdrop on its
+   own canvas: a near-black field washed cool blue on one
+   side and faint teal on the other, a static grain, the
+   surface's faint guide rings, and a vignette at the
+   edges. The wash is drawn fresh by each surface on its
+   own canvas; no backdrop is shared between surfaces
+   and none stands behind the game. The grain is a
+   texture of the wash, placed by hash and still at
+   every motion setting; it is not part of the ambient
+   mote drift the device tiers shed. */
+function constelDrawBackdrop(ctx, fit, field, rings) {
+  ctx.fillStyle = "#05080f"; ctx.fillRect(0, 0, fit.W, fit.H);
+  const wash = (fx, fy, fr, color) => {
+    const g = ctx.createRadialGradient(fx * fit.W, fy * fit.H, 0, fx * fit.W, fy * fit.H, fr * fit.W);
+    g.addColorStop(0, color); g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, fit.W, fit.H);
+  };
+  wash(0.26, 0.27, 0.85, "rgba(40,66,128,0.20)");
+  wash(0.80, 0.74, 0.80, "rgba(18,84,88,0.15)");
+  wash(0.55, 0.45, 0.55, "rgba(24,32,64,0.12)");
+  if (rings && rings.length) {
+    ctx.lineWidth = Math.max(1, fit.sx);
+    for (const r of rings) {
+      ctx.strokeStyle = "rgba(165,185,225," + r.a + ")";
+      ctx.beginPath(); ctx.ellipse(r.x * fit.sx, r.y * fit.sy, r.rx * fit.sx, r.ry * fit.sy, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+  for (let i = 0; i < 200; i++) {
+    const uv = constelHash2("grain:" + i);
+    ctx.fillStyle = uv[0] > 0.82 ? "#ffe9c0" : "#d7e4ff";
+    ctx.globalAlpha = 0.02 + 0.05 * uv[1];
+    ctx.beginPath(); ctx.arc(uv[0] * field.w * fit.sx, uv[1] * field.h * fit.sy, Math.max(0.5, 0.8 * fit.sx), 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function constelDrawVignette(ctx, fit) {
+  const g = ctx.createRadialGradient(fit.W / 2, fit.H / 2, Math.min(fit.W, fit.H) * 0.36,
+    fit.W / 2, fit.H / 2, Math.max(fit.W, fit.H) * 0.72);
+  g.addColorStop(0, "rgba(2,3,8,0)"); g.addColorStop(1, "rgba(2,3,8,0.5)");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, fit.W, fit.H);
+}
+/* The sky's guide rings (v106): two or three faint
+   ellipses under each standing family, at the band
+   edges, reading as orbit guides rather than hard
+   bands. */
+function constelSkyRings(present) {
+  const rings = [];
+  for (const ci of present) {
+    const c = constelClusterCenter(ci);
+    for (const edge of [{ r: 22, a: 0.05 }, { r: 46, a: 0.07 }, { r: 72, a: 0.09 }]) {
+      rings.push({ x: c.x, y: c.y, rx: edge.r, ry: edge.r * 0.7, a: edge.a });
+    }
+  }
+  return rings;
+}
 function constelDrawMotes(ctx, fit, field, now, count, rm) {
   ctx.fillStyle = "#a8bce0";
   for (let i = 0; i < count; i++) {
@@ -71805,22 +71943,80 @@ function constelDrawSky(cv, now) {
   const ctx = cv.getContext && cv.getContext("2d"); if (!ctx) return;
   const fit = constelFit(cv, CONSTEL_FIELD);
   const rm = constelReduced();
-  ctx.clearRect(0, 0, fit.W, fit.H);
-  ctx.fillStyle = "#070b16"; ctx.fillRect(0, 0, fit.W, fit.H);
-  constelDrawMotes(ctx, fit, CONSTEL_FIELD, now, constelAmbientCount(), rm);
-  ctx.font = Math.round(13 * fit.sx) + "px sans-serif"; ctx.textAlign = "center";
   const present = new Set(st.records.map(r => r.cluster));
+  constelDrawBackdrop(ctx, fit, CONSTEL_FIELD, constelSkyRings(present));
+  constelDrawMotes(ctx, fit, CONSTEL_FIELD, now, constelAmbientCount(), rm);
+  constelDrawVignette(ctx, fit);
+  ctx.font = Math.round(13 * fit.sx) + "px sans-serif"; ctx.textAlign = "center";
   for (const ci of present) {
     const c = constelClusterCenter(ci);
     ctx.fillStyle = "rgba(150,165,200,0.6)";
     ctx.fillText(st.clusterNames[ci] || "", c.x * fit.sx, Math.max(10, (c.y - 106) * fit.sy));
   }
   for (const rec of st.records) {
-    const p = constelStarPos(rec);
-    const x = p.x * fit.sx, y = p.y * fit.sy;
+    const rest = constelStarPos(rec);
+    let x = rest.x, y = rest.y, feat = null;
+    const fl = st.scope ? constelFlights.get(st.scope + "|" + rec.kind + ":" + rec.id) : null;
+    if (fl) {
+      const age = now - fl.startAt;
+      if (age > CONSTEL_FLIGHT_MS + CONSTEL_FEATURE_MS) constelFlights.delete(st.scope + "|" + rec.kind + ":" + rec.id);
+      else {
+        const q = Math.min(1, Math.max(0, age / CONSTEL_FLIGHT_MS));
+        const e = q * q * (3 - 2 * q);
+        const pt = constelFlightPoint(fl, rest, e);
+        x = pt.x; y = pt.y;
+        feat = { fl, e, rest, fade: q >= 1 ? Math.max(0, 1 - (age - CONSTEL_FLIGHT_MS) / CONSTEL_FEATURE_MS) : 1 };
+      }
+    }
+    if (!feat && !rm) {
+      /* Idle drift (v106): a breath of motion around the
+         resting place, never a move away from it. The
+         resting place itself stays the pure derivation. */
+      const ph = constelHash2("drift:" + rec.kind + ":" + rec.id)[0] * Math.PI * 2;
+      x += Math.sin(now / 14000 + ph) * 1.6;
+      y += Math.cos(now / 18000 + ph) * 1.1;
+    }
+    if (feat) {
+      /* The featured marks (v106): a thin connector to
+         the family's center and a dotted trail along the
+         flight path already flown, both in the star's
+         gold, fading as the moment settles. */
+      const cc = constelClusterCenter(rec.cluster);
+      ctx.strokeStyle = "rgba(240,210,140," + (0.42 * feat.fade).toFixed(3) + ")";
+      ctx.lineWidth = Math.max(1, 1.1 * fit.sx);
+      ctx.beginPath(); ctx.moveTo(cc.x * fit.sx, cc.y * fit.sy); ctx.lineTo(x * fit.sx, y * fit.sy); ctx.stroke();
+      ctx.fillStyle = "#f0d896";
+      for (let k = 1; k <= 9; k++) {
+        const ee = feat.e - k * 0.055;
+        if (ee < 0) break;
+        const tp = constelFlightPoint(feat.fl, feat.rest, ee);
+        ctx.globalAlpha = 0.55 * (1 - k / 10) * feat.fade;
+        ctx.beginPath(); ctx.arc(tp.x * fit.sx, tp.y * fit.sy, Math.max(0.8, 1.3 * fit.sx), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+    x *= fit.sx; y *= fit.sy;
+    const band = typeof rec.band === "number" ? rec.band : (rec.earned ? 0 : 2);
+    const tw = rm ? 1 : 0.84 + 0.16 * Math.sin(now / 2300 + constelHash2("tw:" + rec.kind + ":" + rec.id)[0] * Math.PI * 2);
+    if (!rec.earned && band === 2) {
+      ctx.fillStyle = "rgba(140,155,190,0.5)";
+      ctx.beginPath(); ctx.arc(x, y, Math.max(1.1, 1.9 * fit.sx), 0, Math.PI * 2); ctx.fill();
+      continue;
+    }
     if (!rec.earned) {
-      ctx.fillStyle = "rgba(140,155,190,0.55)";
-      ctx.beginPath(); ctx.arc(x, y, Math.max(1.2, 2.1 * fit.sx), 0, Math.PI * 2); ctx.fill();
+      /* The middle band (v106): a pale star with a soft
+         cool halo, the family's work in progress. */
+      ctx.globalAlpha = tw;
+      const R = Math.max(4, 7.5 * fit.sx);
+      const g = ctx.createRadialGradient(x, y, 0, x, y, R);
+      g.addColorStop(0, "rgba(215,228,255,0.55)");
+      g.addColorStop(0.4, "rgba(165,190,235,0.22)");
+      g.addColorStop(1, "rgba(165,190,235,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#d9e6ff";
+      ctx.beginPath(); ctx.arc(x, y, Math.max(1.5, 2.3 * fit.sx), 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
       continue;
     }
     let flare = 0;
@@ -71828,7 +72024,8 @@ function constelDrawSky(cv, now) {
       const age = now - st.bornAt - (rec._fd || 0);
       if (age > 0 && age < 1200) flare = 1 - age / 1200;
     }
-    const R = Math.max(5, 10 * fit.sx) * (1 + 0.9 * flare);
+    ctx.globalAlpha = tw;
+    const R = Math.max(5, 11 * fit.sx) * (1 + 0.9 * flare);
     const g = ctx.createRadialGradient(x, y, 0, x, y, R);
     g.addColorStop(0, "rgba(255,236,180,0.95)");
     g.addColorStop(0.35, "rgba(240,200,110,0.5)");
@@ -71841,14 +72038,17 @@ function constelDrawSky(cv, now) {
       ctx.beginPath(); ctx.arc(x, y, (1 - flare) * 26 * fit.sx + 4 * fit.sx, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.fillStyle = "#ffeec2";
-    ctx.beginPath(); ctx.arc(x, y, Math.max(1.6, 3 * fit.sx), 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, Math.max(1.7, 3.2 * fit.sx), 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
   }
 }
 function constelMountSky(cv, records, opts) {
   if (!cv) return;
   const recs = records.map(r => Object.assign({}, r));
   for (const r of recs) r._fd = constelHash2("flare:" + r.kind + ":" + r.id)[0] * 700;
-  cv._cs = { kind: "sky", records: recs, bornAt: constelNow(),
+  const scope = (opts && opts.scope) || ("sky:" + (cv.id || "sky"));
+  constelRegisterFlights(scope, recs, constelNow());
+  cv._cs = { kind: "sky", records: recs, bornAt: constelNow(), scope,
     clusterNames: constelClusterNames(), onPick: (opts && opts.onPick) || null };
   if (cv.dataset && !cv.dataset.constelWired) {
     cv.dataset.constelWired = "1";
@@ -71901,14 +72101,14 @@ function constelMountExplorer(layer, filter) {
   try {
     const cv = document.getElementById("constelSkyCanvas");
     if (!cv) return;
-    constelMountSky(cv, constelAchRecords(layer, filter), { onPick: (rec) => constelShowAchCard(rec, layer) });
+    constelMountSky(cv, constelAchRecords(layer, filter), { scope: "ach:" + layer, onPick: (rec) => constelShowAchCard(rec, layer) });
   } catch (e) { /* a sky that cannot mount leaves the panel as it was */ }
 }
 /* ----- The Journey sky and the Story arc ----- */
 function constelMountJourney() {
   try {
     const sky = document.getElementById("journeySkyCanvas");
-    if (sky) constelMountSky(sky, constelJourneyRecords(), { onPick: (rec) => constelJourneyPick(rec) });
+    if (sky) constelMountSky(sky, constelJourneyRecords(), { scope: "journey", onPick: (rec) => constelJourneyPick(rec) });
     const arc = document.getElementById("journeyArcCanvas");
     if (arc) {
       arc._cs = { kind: "arc", nodes: constelArcNodes(), bornAt: constelNow() };
@@ -71932,7 +72132,7 @@ function constelJourneyPick(rec) {
 function constelMountTreeSky() {
   try {
     const cv = document.getElementById("treeSkyCanvas");
-    if (cv) constelMountSky(cv, constelJourneyRecords(), null);
+    if (cv) constelMountSky(cv, constelJourneyRecords(), { scope: "tree" });
   } catch (e) { /* the screen stands as it was */ }
 }
 function constelArcNodes() {
@@ -71957,9 +72157,13 @@ function constelDrawArc(cv, now) {
   const ctx = cv.getContext && cv.getContext("2d"); if (!ctx) return;
   const fit = constelFit(cv, CONSTEL_ARC_FIELD);
   const rm = constelReduced();
-  ctx.clearRect(0, 0, fit.W, fit.H);
-  ctx.fillStyle = "#070b16"; ctx.fillRect(0, 0, fit.W, fit.H);
+  /* The arc wears the art recipe's wash, grain, and
+     vignette (v106); its guide is the road itself, so it
+     carries no rings. The road's geometry is untouched:
+     bands do not flatten a path into a field. */
+  constelDrawBackdrop(ctx, fit, CONSTEL_ARC_FIELD, null);
   constelDrawMotes(ctx, fit, CONSTEL_ARC_FIELD, now, Math.floor(constelAmbientCount() / 2), rm);
+  constelDrawVignette(ctx, fit);
   ctx.strokeStyle = "rgba(150,165,200,0.35)";
   ctx.lineWidth = Math.max(1, 1.2 * fit.sx);
   ctx.beginPath();
@@ -72047,9 +72251,38 @@ function constelDrawReplay(cv, now) {
   const rm = constelReduced();
   const rows = st.entries;
   const head = constelReplayHead(constelReplay.t, rows.length);
-  ctx.clearRect(0, 0, fit.W, fit.H);
-  ctx.fillStyle = "#070b16"; ctx.fillRect(0, 0, fit.W, fit.H);
+  /* The replay wears the art recipe (v106): its own
+     wash, grain, and vignette, and guide rings drawn as
+     ellipses at the spiral's own stretch around its
+     center. */
+  constelDrawBackdrop(ctx, fit, CONSTEL_REPLAY_FIELD,
+    [46, 92, 138].map(r => ({ x: 500, y: 192, rx: r * 2.1, ry: r, a: 0.09 })));
   constelDrawMotes(ctx, fit, CONSTEL_REPLAY_FIELD, now, Math.floor(constelAmbientCount() / 2), rm);
+  constelDrawVignette(ctx, fit);
+  if (head >= 0 && rows.length) {
+    /* The featured treatment (v106): the event under the
+       playhead carries a dotted trail tracing the spiral
+       behind it and a thin connector to the spiral's
+       center, drawn under the stars so the head star
+       itself stands on top of its own marks. */
+    const hp = constelReplayPos(head, rows.length);
+    ctx.strokeStyle = "rgba(240,210,140,0.4)";
+    ctx.lineWidth = Math.max(1, 1.1 * fit.sx);
+    ctx.beginPath(); ctx.moveTo(500 * fit.sx, 192 * fit.sy); ctx.lineTo(hp.x * fit.sx, hp.y * fit.sy); ctx.stroke();
+    ctx.fillStyle = "#f0d896";
+    for (let k = 1; k <= 12; k++) {
+      const f = head - k * 0.16;
+      if (f < 0) break;
+      const i0 = Math.floor(f), fr = f - i0;
+      const pa = constelReplayPos(i0, rows.length);
+      const pb = constelReplayPos(Math.min(rows.length - 1, i0 + 1), rows.length);
+      ctx.globalAlpha = 0.5 * (1 - k / 13);
+      ctx.beginPath();
+      ctx.arc((pa.x + (pb.x - pa.x) * fr) * fit.sx, (pa.y + (pb.y - pa.y) * fr) * fit.sy,
+        Math.max(0.8, 1.3 * fit.sx), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
   for (let i = 0; i < rows.length; i++) {
     const p = constelReplayPos(i, rows.length);
     const x = p.x * fit.sx, y = p.y * fit.sy;
@@ -73230,6 +73463,11 @@ if (typeof module !== "undefined" && module.exports) {
     constelBadgeEarnedSet, constelBadgeHolders, constelAchCardHTML, constelExplorerHTML, constelArcNodes,
     constelArcPos, constelReplayEntries, constelReplayPos, constelReplayHead, constelReplayCaptionText,
     constelReplaySection, constelAmbientCount, constelReduced,
+    constelPosFor, constelStampBands, constelMountSky, constelDrawSky, constelDrawReplay, constelDrawArc,
+    constelFlightPoint, constelRegisterFlights,
+    constelBandEdges: () => CONSTEL_BANDS.map(b => [b.lo, b.hi]),
+    constelFlights: () => constelFlights, constelSeen: () => constelSeen,
+    resetConstelOrbForTest: () => { constelSeen.clear(); constelFlights.clear(); },
     constelReplayState: () => constelReplay, setConstelReplayT: (t) => { constelReplay.t = t; },
     TIMELINE_KINDS, setConsolTimelineKind: (k) => { consolTimelineKind = k || "all"; },
     consolFindingsRows, consolFindingsFiltered, consolFindingsFilterOptions,
@@ -83410,7 +83648,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   AVATAR MODE (v97, 2.02.1-view2fix): the Foundation, wave A1
+   AVATAR MODE (v97, 2.03.0-orb1): the Foundation, wave A1
    of the Avatar epic (AVATAR-MODE-DESIGN.md).
 
    The third interface mode, beside Intelligent Creator and
@@ -84456,7 +84694,7 @@ function avatarCreatureCardHTML(c, sentient) {
 }
 
 
-/* ================= AVATAR PERSONHOOD (v98, 2.02.1-view2fix) =================
+/* ================= AVATAR PERSONHOOD (v98, 2.03.0-orb1) =================
    Wave A2: the person inside the Chosen. A1 built the mode,
    the gate, and the record; A2 gives the record a life:
    traits and skills inside the species envelope, a purse
@@ -85775,7 +86013,7 @@ function avatarBoardAct(act, target) {
   return r;
 }
 
-/* ================= AVATAR PROPERTY (v99, 2.02.1-view2fix) =================
+/* ================= AVATAR PROPERTY (v99, 2.03.0-orb1) =================
    Wave A3: what a Chosen holds. A1 gave the record hands;
    A2 gave it a purse, a name in two books, and the right
    to petition. A3 gives the life its ground and its hulls:
@@ -86913,7 +87151,7 @@ try {
   document.addEventListener("keyup", e => { avatarKeys.delete(e.key.toLowerCase()); });
 } catch (e) { /* no document: the doors still stand */ }
 
-/* ================= AVATAR PILOTING AND WAR (v100, 2.02.1-view2fix) =================
+/* ================= AVATAR PILOTING AND WAR (v100, 2.03.0-orb1) =================
    Wave A4: the helm, the lock, the threshold, the retinue,
    and the person's place in war. A3 left a Chosen with a
    home, a purse, and hulls berthed by bookkeeping; A4 puts
@@ -88760,7 +88998,7 @@ function avatarBoardAct4(act, target) {
   return r;
 }
 
-/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.02.1-view2fix) =================
+/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.03.0-orb1) =================
    Wave A5: what lies past A4's threshold. A hull's inside is
    not a second record: it is the same fitting read from
    inside. ONE derivation door reads a ship's fitted Factory
@@ -89746,7 +89984,7 @@ function avatarBoardAct5(act, target) {
     { targetKey: target.getAttribute("data-target") || undefined }));
   else if (act === "i-keeper") done(avatarAssignPost(rec, target.getAttribute("data-comp"), { post: "home" }));
 }
-/* ================= AVATAR POWERS AND COSMETICS (v102, 2.02.1-view2fix) =================
+/* ================= AVATAR POWERS AND COSMETICS (v102, 2.03.0-orb1) =================
    Wave A6, the Avatar epic's last wave: what the avatar IS,
    made usable and visible. Powers come from three sources
    and no fourth: the species body (the same sheet
