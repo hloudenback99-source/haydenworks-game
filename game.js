@@ -25602,7 +25602,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "2.02.0-view2",
+    version: "2.02.1-view2fix",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -51228,7 +51228,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "2.02.0-view2",
+    version: "2.02.1-view2fix",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -63298,7 +63298,16 @@ function syncPhaseBanner() {
    under a menu is not an arrival yet, and the watcher
    leaves its key unaccounted until the game stands
    uncovered, so entering the game names the standing
-   view once. Under Reduced Motion the label appears
+   view once. Two more covers stand on the entry path
+   and the on-stage check counts them all (2.02.1):
+   the login gate (the game view stands hidden by
+   stylesheet until sign-in, so the check reads the
+   computed display, never the inline style alone) and
+   the welcome cinematic (an opaque overlay in the
+   menu layer's sense). Without them the entry arrival
+   is spent before the world is ever visible: behind
+   the sign-in screen first, beneath the cinematic
+   next. Under Reduced Motion the label appears
    and clears as a plain cut, the hold still applying.
    The watcher is one door: a band key derived from the
    standing view (and, inside Planetary, its phase),
@@ -63330,13 +63339,39 @@ function viewBandLabel(key) {
 function viewLabelOnStage() {
   // The label stands over the game alone: the game view
   // must be the standing screen, the menu layer closed,
-  // and no body worn (inside an avatar the bands are not
-  // the player's presentation; leaving the body is the
-  // arrival, and the watcher names it then).
+  // the welcome cinematic finished, and no body worn
+  // (inside an avatar the bands are not the player's
+  // presentation; leaving the body is the arrival, and
+  // the watcher names it then). Two covers the first
+  // build of this check never counted (2.02.1, the
+  // entry-path defect): the login gate, where the
+  // shell hides the game view by STYLESHEET at boot
+  // and only enterGame writes the inline style, so an
+  // inline-style test read "not none" over a view that
+  // was never rendered and the watcher spent the boot
+  // band's arrival behind the sign-in screen within
+  // the first frames after page load; and the welcome
+  // cinematic, an opaque overlay in the menu layer's
+  // exact sense, under which the arrival would have
+  // been spent next. The check therefore reads the
+  // view's computed display (its rendered truth, not
+  // its inline style alone) and counts the welcome
+  // overlay as a cover alongside the menu layer, so on
+  // every entry route (sign-in, welcome, menu, close)
+  // the watcher leaves its key unaccounted until the
+  // world first stands uncovered, and names the
+  // standing view once, exactly as an arrival.
   try {
     const gv = (typeof document !== "undefined" && document.getElementById) ? document.getElementById("gameView") : null;
-    if (!gv || gv.style.display === "none") return false;
+    if (!gv) return false;
+    let disp = gv.style ? gv.style.display : "";
+    if (disp !== "none" && typeof window !== "undefined" && window.getComputedStyle) {
+      try { disp = window.getComputedStyle(gv).display; } catch (e) { /* the inline read stands */ }
+    }
+    if (disp === "none") return false;
     if (typeof menuIsOpen === "function" && menuIsOpen()) return false;
+    const wo = document.getElementById("welcomeOverlay");
+    if (wo && wo.classList && wo.classList.contains("open")) return false;
     if (typeof avatarActive === "function" && avatarActive()) return false;
     return true;
   } catch (e) { return false; }
@@ -83375,7 +83410,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   AVATAR MODE (v97, 2.02.0-view2): the Foundation, wave A1
+   AVATAR MODE (v97, 2.02.1-view2fix): the Foundation, wave A1
    of the Avatar epic (AVATAR-MODE-DESIGN.md).
 
    The third interface mode, beside Intelligent Creator and
@@ -84421,7 +84456,7 @@ function avatarCreatureCardHTML(c, sentient) {
 }
 
 
-/* ================= AVATAR PERSONHOOD (v98, 2.02.0-view2) =================
+/* ================= AVATAR PERSONHOOD (v98, 2.02.1-view2fix) =================
    Wave A2: the person inside the Chosen. A1 built the mode,
    the gate, and the record; A2 gives the record a life:
    traits and skills inside the species envelope, a purse
@@ -85740,7 +85775,7 @@ function avatarBoardAct(act, target) {
   return r;
 }
 
-/* ================= AVATAR PROPERTY (v99, 2.02.0-view2) =================
+/* ================= AVATAR PROPERTY (v99, 2.02.1-view2fix) =================
    Wave A3: what a Chosen holds. A1 gave the record hands;
    A2 gave it a purse, a name in two books, and the right
    to petition. A3 gives the life its ground and its hulls:
@@ -86878,7 +86913,7 @@ try {
   document.addEventListener("keyup", e => { avatarKeys.delete(e.key.toLowerCase()); });
 } catch (e) { /* no document: the doors still stand */ }
 
-/* ================= AVATAR PILOTING AND WAR (v100, 2.02.0-view2) =================
+/* ================= AVATAR PILOTING AND WAR (v100, 2.02.1-view2fix) =================
    Wave A4: the helm, the lock, the threshold, the retinue,
    and the person's place in war. A3 left a Chosen with a
    home, a purse, and hulls berthed by bookkeeping; A4 puts
@@ -88725,7 +88760,7 @@ function avatarBoardAct4(act, target) {
   return r;
 }
 
-/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.02.0-view2) =================
+/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.02.1-view2fix) =================
    Wave A5: what lies past A4's threshold. A hull's inside is
    not a second record: it is the same fitting read from
    inside. ONE derivation door reads a ship's fitted Factory
@@ -89711,7 +89746,7 @@ function avatarBoardAct5(act, target) {
     { targetKey: target.getAttribute("data-target") || undefined }));
   else if (act === "i-keeper") done(avatarAssignPost(rec, target.getAttribute("data-comp"), { post: "home" }));
 }
-/* ================= AVATAR POWERS AND COSMETICS (v102, 2.02.0-view2) =================
+/* ================= AVATAR POWERS AND COSMETICS (v102, 2.02.1-view2fix) =================
    Wave A6, the Avatar epic's last wave: what the avatar IS,
    made usable and visible. Powers come from three sources
    and no fourth: the species body (the same sheet
