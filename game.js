@@ -22475,7 +22475,14 @@ function drawCreature(c) {
   // sheet reads is the curve the eye reads.
   const ageNow = ageStageOf(c);
   const scale = 0.5 + 0.5 * ageNow.growth;
-  const r = c.r * scale, legLen = 9 * g.limbLen * scale;
+  /* A6: a worn avatar's body wears its record: the founding
+     look (with its cosmetic layer over it) paints the drawn
+     body, and the founding stature scales it. */
+  const av = avatarBodyRenderOf(c);
+  const r = c.r * scale * (av ? av.scaleMul : 1), legLen = 9 * g.limbLen * scale;
+  const hueA = av ? av.hue : g.hue;
+  const gg = av ? Object.assign({}, g, { hue: av.hue,
+    gen: g.gen ? Object.assign({}, g.gen, { pattern: av.pattern }) : g.gen }) : g;
   // The gait (v77): stride rate, body bob, and the phase
   // between limbs are a pure function of the genome's
   // limb record, derived by gaitOf in the Visual Feel
@@ -22493,17 +22500,28 @@ function drawCreature(c) {
     const pulse = 0.78 + 0.22 * Math.sin(frame * 0.05 + c.id * 1.71);
     const hr = r * 2.4 * pulse;
     const hg = ctx.createRadialGradient(c.x, c.y, r * 0.3, c.x, c.y, hr);
-    hg.addColorStop(0, "hsla(" + ((g.hue + 40) % 360) + ",95%,72%," + (0.42 * pulse).toFixed(3) + ")");
-    hg.addColorStop(1, "hsla(" + ((g.hue + 40) % 360) + ",95%,72%,0)");
+    hg.addColorStop(0, "hsla(" + ((hueA + 40) % 360) + ",95%,72%," + (0.42 * pulse).toFixed(3) + ")");
+    hg.addColorStop(1, "hsla(" + ((hueA + 40) % 360) + ",95%,72%,0)");
     ctx.fillStyle = hg;
     ctx.beginPath(); ctx.arc(c.x, c.y, hr, 0, 6.29); ctx.fill();
+  }
+  /* A6: a worked glow or a lit lamp stands as light on the
+     body while its span holds, whoever lit it. */
+  if ((c.glowT || 0) > 0 || (c.lampT || 0) > 0) {
+    const lh = (c.lampT || 0) > 0 ? 45 : (hueA + 40) % 360;
+    const hr2 = r * 2.8;
+    const hg2 = ctx.createRadialGradient(c.x, c.y, r * 0.3, c.x, c.y, hr2);
+    hg2.addColorStop(0, "hsla(" + lh + ",90%,72%,0.4)");
+    hg2.addColorStop(1, "hsla(" + lh + ",90%,72%,0)");
+    ctx.fillStyle = hg2;
+    ctx.beginPath(); ctx.arc(c.x, c.y, hr2, 0, 6.29); ctx.fill();
   }
   // Legs: two-segment chains swinging with the walk phase.
   // A lost limb (v47) is simply not drawn: the body on screen
   // is the body the sheet describes.
   const lostLegs = (c.lostLimbs || []).filter(l => l.type === "leg" || l.type === "digger").length;
   const drawnLimbs = Math.max(0, g.limbs - lostLegs);
-  ctx.strokeStyle = "hsl(" + g.hue + ",30%,27%)"; ctx.lineWidth = 2.6;
+  ctx.strokeStyle = "hsl(" + hueA + ",30%,27%)"; ctx.lineWidth = 2.6;
   for (let i = 0; i < drawnLimbs; i++) {
     const off = (i - (drawnLimbs - 1) / 2) * (r * 1.5 / Math.max(1, drawnLimbs - 1 || 1));
     const swing = Math.sin(gPhase + i * gait.phaseStep) * r * 0.42 * gait.swingScale;
@@ -22531,7 +22549,7 @@ function drawCreature(c) {
     // glide; the flap angle is the gait's own phase read
     // at the wing door, the same phase the legs read.
     const flap = Math.sin(gPhase) * gait.flapAmp;
-    ctx.fillStyle = "hsla(" + g.hue + ",45%,64%,0.7)";
+    ctx.fillStyle = "hsla(" + hueA + ",45%,64%,0.7)";
     for (const sgn of [-1, 1]) {
       ctx.save();
       ctx.translate(c.x, c.y - r * 0.25);
@@ -22546,10 +22564,10 @@ function drawCreature(c) {
      lines at the segment boundaries, a rim of light on
      the lit edge, and the record's coat desaturated in
      the treatment layer only. */
-  ctx.fillStyle = sfToneColor(texCoatBase(g));
+  ctx.fillStyle = sfToneColor(texCoatBase(gg));
   sfSegPath(ctx, c.x, c.y, r, r * 0.72, Math.max(6, ((g2 && g2.segments) || 3) * 2), c.id || 0);
   ctx.fill();
-  ctx.strokeStyle = sfToneColor(texCoatDark(g)); ctx.lineWidth = 1.1;
+  ctx.strokeStyle = sfToneColor(texCoatDark(gg)); ctx.lineWidth = 1.1;
   const segN = Math.max(2, (g2 && g2.segments) || 3);
   for (let k = 1; k < segN; k++) {
     const sx = c.x - r + (2 * r * k) / segN;
@@ -22557,28 +22575,57 @@ function drawCreature(c) {
   }
   ctx.strokeStyle = "rgba(230,242,255,0.5)"; ctx.lineWidth = 1.4;
   ctx.beginPath(); ctx.ellipse(c.x, c.y, r * 0.97, r * 0.7, 0, Math.PI * 1.08, Math.PI * 1.6); ctx.stroke();
-  ctx.fillStyle = texCoatDark(g);
-  if (g2 && (g2.pattern === "stripes" || g2.pattern === "bands")) {
+  ctx.fillStyle = texCoatDark(gg);
+  /* A6: the pattern the eye reads is the effective look's:
+     the founding pattern, or the overlay laid over it. */
+  const pat = av ? av.pattern : (g2 && g2.pattern);
+  if (pat === "stripes" || pat === "bands") {
     for (let k = -1; k <= 1; k++) ctx.fillRect(c.x + k * r * 0.5 - r * 0.09, c.y - r * 0.68, r * 0.18, r * 1.36);
-  } else if (g2 && g2.pattern === "rings") {
-    ctx.strokeStyle = "hsl(" + g.hue + ",50%,38%)"; ctx.lineWidth = 1.6;
+  } else if (pat === "rings") {
+    ctx.strokeStyle = "hsl(" + hueA + ",50%,38%)"; ctx.lineWidth = 1.6;
     for (const rr of [0.45, 0.75]) { ctx.beginPath(); ctx.ellipse(c.x, c.y, r * rr, r * 0.72 * rr, 0, 0, 6.29); ctx.stroke(); }
-  } else if (!g2 || g2.pattern === "spots" || g2.pattern === "mottled") {
+  } else if (pat === "spots" || pat === "mottled" || (!av && !g2)) {
     for (let k = 0; k < 3; k++) {
       const sx = (hash01(c.id + ":spot" + k) - 0.5) * r * 1.1, sy = (hash01(c.id + ":spy" + k) - 0.5) * r * 0.6;
       ctx.beginPath(); ctx.arc(c.x + sx, c.y + sy, r * (0.16 + hash01(c.id + ":spr" + k) * 0.12), 0, 6.29); ctx.fill();
     }
   }
+  /* A6: the effective markings draw where the Creator (or
+     the layer over the founding choice) put them. */
+  if (av && av.markings && av.markings !== "none") {
+    ctx.fillStyle = texCoatDark(gg); ctx.strokeStyle = texCoatDark(gg);
+    if (av.markings === "dorsal-stripe") {
+      ctx.fillRect(c.x - r * 0.8, c.y - r * 0.8, r * 1.6, r * 0.16);
+    } else if (av.markings === "banded") {
+      for (const bx of [-0.45, 0.45]) ctx.fillRect(c.x + bx * r - r * 0.07, c.y - r * 0.68, r * 0.14, r * 1.36);
+    } else if (av.markings === "crest") {
+      ctx.lineWidth = 1.6;
+      for (let k = -2; k <= 2; k++) {
+        ctx.beginPath(); ctx.moveTo(c.x + k * r * 0.12, c.y - r * 0.6); ctx.lineTo(c.x + k * r * 0.2, c.y - r * 1.08); ctx.stroke();
+      }
+    } else if (av.markings === "mottled-face") {
+      for (let k = 0; k < 3; k++) {
+        const sx = (hash01(c.id + ":mf" + k) - 0.5) * r * 0.5, sy = (hash01(c.id + ":mfy" + k) - 0.5) * r * 0.3;
+        ctx.beginPath(); ctx.arc(c.x + c.dir * r * 0.55 + sx, c.y - r * 0.25 + sy, r * 0.1, 0, 6.29); ctx.fill();
+      }
+    } else if (av.markings === "pale-brow") {
+      ctx.fillStyle = "hsla(" + hueA + ",30%,84%,0.85)";
+      ctx.fillRect(c.x + c.dir * r * 0.3, c.y - r * 0.44, r * 0.55, r * 0.12);
+    } else if (av.markings === "dark-mask") {
+      ctx.fillStyle = "hsla(" + hueA + ",35%,14%,0.8)";
+      ctx.beginPath(); ctx.ellipse(c.x + c.dir * r * 0.55, c.y - r * 0.18, r * 0.34, r * 0.2, 0, 0, 6.29); ctx.fill();
+    }
+  }
   if (g2 && g2.glow) {
-    ctx.fillStyle = "hsla(" + ((g.hue + 40) % 360) + ",90%,72%," + (glowOn ? "0.98" : "0.85") + ")";
+    ctx.fillStyle = "hsla(" + ((hueA + 40) % 360) + ",90%,72%," + (glowOn ? "0.98" : "0.85") + ")";
     for (let k = 0; k < (g2.segments || 3); k++) { ctx.beginPath(); ctx.arc(c.x - r * 0.5 + k * r * 0.5, c.y - r * 0.55, r * 0.13 * (glowOn ? 1.5 : 1), 0, 6.29); ctx.fill(); }
   }
   if (g2 && g2.shell) {
-    ctx.strokeStyle = "hsl(" + g.hue + ",35%,30%)"; ctx.lineWidth = 2.4;
+    ctx.strokeStyle = "hsl(" + hueA + ",35%,30%)"; ctx.lineWidth = 2.4;
     ctx.beginPath(); ctx.ellipse(c.x, c.y - r * 0.08, r * 0.92, r * 0.6, 0, Math.PI, 6.29); ctx.stroke();
   }
   // The underside sits in occlusion now, not in pastel.
-  ctx.fillStyle = "hsla(" + g.hue + ",30%,24%,0.55)";
+  ctx.fillStyle = "hsla(" + hueA + ",30%,24%,0.55)";
   ctx.beginPath(); ctx.ellipse(c.x - c.dir * r * 0.1, c.y + r * 0.3, r * 0.55, r * 0.3, 0, 0, 6.29); ctx.fill();
   // Aging (v54): past prime the coat greys in step with the
   // elder curve, and every scar the sheet counts draws as a
@@ -22608,6 +22655,32 @@ function drawCreature(c) {
       ctx.beginPath(); ctx.moveTo(c.x + c.dir * r * 0.7, c.y + r * 0.1); ctx.lineTo(c.x + c.dir * r * 1.15, c.y + r * 0.95); ctx.stroke();
     }
   }
+  /* A6: what rides ready on the body shows on the body, and
+     its quality reads in its trim: a Masterwork piece reads
+     finer than a Rough one. Ornaments ride as glints. */
+  if (av && av.gear.length) {
+    for (let gi = 0; gi < av.gear.length; gi++) {
+      const gr = av.gear[gi];
+      const gx = c.x + c.dir * r * (0.85 + gi * 0.12), gy2 = c.y - r * (0.05 + gi * 0.3);
+      const trim = gr.tier >= 4 ? "#ffd977" : gr.tier === 3 ? "#e8eef4" : gr.tier === 2 ? "#b9c2cc" : gr.tier === 1 ? "#8a8f96" : "#aab4be";
+      if (gr.wareId === "ships-lamp") {
+        ctx.fillStyle = "hsla(45,95%,72%,0.95)";
+        ctx.beginPath(); ctx.arc(gx, gy2, r * 0.15, 0, 6.29); ctx.fill();
+        ctx.strokeStyle = trim; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(gx, gy2, r * 0.19, 0, 6.29); ctx.stroke();
+      } else {
+        ctx.strokeStyle = trim; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(gx - r * 0.12, gy2 + r * 0.18); ctx.lineTo(gx + r * 0.12, gy2 - r * 0.18); ctx.stroke();
+      }
+    }
+  }
+  if (av && av.ornaments.length) {
+    for (let oi = 0; oi < av.ornaments.length; oi++) {
+      const orn = av.ornaments[oi];
+      ctx.fillStyle = orn.tier >= 4 ? "#ffd977" : orn.tier >= 2 ? "#d8c690" : "#b0a284";
+      ctx.beginPath(); ctx.arc(c.x - r * 0.4 + oi * r * 0.27, c.y - r * 0.62, Math.max(1.2, r * 0.07), 0, 6.29); ctx.fill();
+    }
+  }
   // A sonar reveal (v54): what a ping has touched stands
   // lit for a little while, whoever is looking.
   if ((c.revealT || 0) > 0) {
@@ -22619,7 +22692,7 @@ function drawCreature(c) {
   for (const [ex, ey] of [[0.52, -0.28], [0.78, -0.08]]) {
     ctx.fillStyle = "#0b0f14";
     ctx.fillRect(c.x + c.dir * r * ex - r * 0.1, c.y + r * ey - r * 0.05, r * 0.2, r * 0.1);
-    ctx.fillStyle = "hsl(" + ((g.hue + 40) % 360) + ",85%,68%)";
+    ctx.fillStyle = "hsl(" + ((hueA + 40) % 360) + ",85%,68%)";
     ctx.beginPath(); ctx.arc(c.x + c.dir * r * ex + c.dir * r * 0.03, c.y + r * ey, Math.max(0.8, r * 0.045), 0, 6.29); ctx.fill();
   }
   if (c.sickT > 0) {
@@ -22648,7 +22721,13 @@ function drawSentient(c) {
   const gy = groundY(c.x);
   const g = c.genome;
   const scale = c.ageSec < LIFE_RULES.adultAge ? 0.55 + 0.45 * (c.ageSec / LIFE_RULES.adultAge) : 1;
-  const r = c.r * scale, stat = (g.stature || 1) * scale;
+  /* A6: a worn avatar's body wears its record on this path
+     too: the founding stature, build, and hue, with the
+     cosmetic layer over them. */
+  const av = avatarBodyRenderOf(c);
+  const r = c.r * scale, stat = (g.stature || 1) * scale * (av ? av.scaleMul : 1);
+  const gw = av ? av.girthMul : 1;
+  const hueA = av ? av.hue : g.hue;
   const legLen = r * 1.05 * stat, torsoLen = r * 1.15 * stat, headR = r * 0.52;
   // The dawn kind walks its own gait too (v77): the same
   // derivation, at a biped's measure, the hips riding the
@@ -22656,7 +22735,7 @@ function drawSentient(c) {
   const gaitS = gaitOf(g);
   const bobS = Math.sin(c.walk * gaitS.strideFreq * gaitS.bobFreq + (c.id || 0)) * r * gaitS.bobAmp * 0.6;
   const hipY = gy - legLen + bobS, shoulderY = hipY - torsoLen, headY = shoulderY - headR * 0.95;
-  const dark = "hsl(" + g.hue + ",30%,27%)", mid = "hsl(" + g.hue + ",34%,50%)";
+  const dark = "hsl(" + hueA + ",30%,27%)", mid = "hsl(" + hueA + ",34%,50%)";
   ctx.lineWidth = 2.4; ctx.lineCap = "round";
   // Bioluminescence (v50): the dawn kind glows under the
   // same law as every other animal.
@@ -22664,10 +22743,21 @@ function drawSentient(c) {
     const pulse = 0.78 + 0.22 * Math.sin(frame * 0.05 + c.id * 1.71);
     const hr = r * 2.6 * pulse, cy = shoulderY + torsoLen * 0.35;
     const hg = ctx.createRadialGradient(c.x, cy, r * 0.3, c.x, cy, hr);
-    hg.addColorStop(0, "hsla(" + ((g.hue + 40) % 360) + ",95%,72%," + (0.42 * pulse).toFixed(3) + ")");
-    hg.addColorStop(1, "hsla(" + ((g.hue + 40) % 360) + ",95%,72%,0)");
+    hg.addColorStop(0, "hsla(" + ((hueA + 40) % 360) + ",95%,72%," + (0.42 * pulse).toFixed(3) + ")");
+    hg.addColorStop(1, "hsla(" + ((hueA + 40) % 360) + ",95%,72%,0)");
     ctx.fillStyle = hg;
     ctx.beginPath(); ctx.arc(c.x, cy, hr, 0, 6.29); ctx.fill();
+  }
+  /* A6: a worked glow or a lit lamp stands as light on the
+     body while its span holds. */
+  if ((c.glowT || 0) > 0 || (c.lampT || 0) > 0) {
+    const lh = (c.lampT || 0) > 0 ? 45 : (hueA + 40) % 360;
+    const cy2 = shoulderY + torsoLen * 0.35, hr2 = r * 3;
+    const hg2 = ctx.createRadialGradient(c.x, cy2, r * 0.3, c.x, cy2, hr2);
+    hg2.addColorStop(0, "hsla(" + lh + ",90%,72%,0.4)");
+    hg2.addColorStop(1, "hsla(" + lh + ",90%,72%,0)");
+    ctx.fillStyle = hg2;
+    ctx.beginPath(); ctx.arc(c.x, cy2, hr2, 0, 6.29); ctx.fill();
   }
   // Lost limbs (v47) are not drawn on the dawn kind either.
   const lostArmS = (c.lostLimbs || []).some(l => l.type === "arm");
@@ -22689,7 +22779,7 @@ function drawSentient(c) {
     if (i === 1 && lostArmS) continue;
     const ph = c.walk * gaitS.strideFreq + i * Math.PI;
     const swing = -Math.sin(ph) * r * 0.42;
-    const shX = c.x + (i === 0 ? -r * 0.34 : r * 0.34);
+    const shX = c.x + (i === 0 ? -r * 0.34 : r * 0.34) * gw;
     const elX = shX + swing * 0.4, elY = shoulderY + torsoLen * 0.42;
     const handX = shX + swing, handY = shoulderY + torsoLen * 0.8;
     ctx.beginPath(); ctx.moveTo(shX, shoulderY); ctx.lineTo(elX, elY); ctx.lineTo(handX, handY); ctx.stroke();
@@ -22698,16 +22788,65 @@ function drawSentient(c) {
   // hips and hard-shouldered, with its seam across.
   ctx.fillStyle = mid;
   ctx.beginPath();
-  ctx.moveTo(c.x - r * 0.48, hipY); ctx.lineTo(c.x - r * 0.3, shoulderY);
-  ctx.lineTo(c.x + r * 0.3, shoulderY); ctx.lineTo(c.x + r * 0.48, hipY);
+  ctx.moveTo(c.x - r * 0.48 * gw, hipY); ctx.lineTo(c.x - r * 0.3 * gw, shoulderY);
+  ctx.lineTo(c.x + r * 0.3 * gw, shoulderY); ctx.lineTo(c.x + r * 0.48 * gw, hipY);
   ctx.closePath(); ctx.fill();
   ctx.strokeStyle = dark; ctx.lineWidth = 1.1;
-  ctx.beginPath(); ctx.moveTo(c.x - r * 0.4, (hipY + shoulderY) / 2); ctx.lineTo(c.x + r * 0.4, (hipY + shoulderY) / 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(c.x - r * 0.4 * gw, (hipY + shoulderY) / 2); ctx.lineTo(c.x + r * 0.4 * gw, (hipY + shoulderY) / 2); ctx.stroke();
   ctx.strokeStyle = "rgba(230,242,255,0.45)";
   ctx.beginPath(); ctx.moveTo(c.x + c.dir * r * 0.3, shoulderY); ctx.lineTo(c.x + c.dir * r * 0.46, hipY); ctx.stroke();
+  /* A6: the effective pattern and the torso markings draw
+     on the trunk: this path never drew a pattern before,
+     and the avatar's founding choices are what it reads. */
+  if (av && av.pattern && av.pattern !== "plain") {
+    ctx.fillStyle = dark; ctx.strokeStyle = dark;
+    if (av.pattern === "stripes" || av.pattern === "bands") {
+      for (const fy of [0.35, 0.65]) ctx.fillRect(c.x - r * 0.42 * gw, shoulderY + torsoLen * fy, r * 0.84 * gw, r * 0.09);
+    } else if (av.pattern === "rings") {
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.ellipse(c.x, shoulderY + torsoLen * 0.5, r * 0.3 * gw, torsoLen * 0.3, 0, 0, 6.29); ctx.stroke();
+    } else if (av.pattern === "spots" || av.pattern === "mottled") {
+      for (let k = 0; k < 3; k++) {
+        const sx = (hash01(c.id + ":tsp" + k) - 0.5) * r * 0.5 * gw, sy = shoulderY + torsoLen * (0.25 + 0.25 * k);
+        ctx.beginPath(); ctx.arc(c.x + sx, sy, r * 0.09, 0, 6.29); ctx.fill();
+      }
+    }
+  }
+  if (av && av.markings === "dorsal-stripe") {
+    ctx.fillStyle = dark;
+    ctx.fillRect(c.x - r * 0.05, shoulderY, r * 0.1, torsoLen);
+  } else if (av && av.markings === "banded") {
+    ctx.fillStyle = dark;
+    for (const fy of [0.2, 0.8]) ctx.fillRect(c.x - r * 0.44 * gw, shoulderY + torsoLen * fy, r * 0.88 * gw, r * 0.08);
+  }
   // What it carries rides in front of the torso.
   if (c.carrying === "seed") { ctx.fillStyle = "#8a6b3a"; ctx.beginPath(); ctx.arc(c.x + c.dir * r * 0.4, hipY - torsoLen * 0.3, r * 0.2, 0, 6.29); ctx.fill(); }
   if (c.carrying === "log") { ctx.fillStyle = "#6e4f2a"; ctx.fillRect(c.x - r * 0.7, shoulderY - r * 0.24, r * 1.4, r * 0.3); }
+  /* A6: what rides ready shows at the hand, its quality in
+     its trim, and ornaments ride the shoulder line. */
+  if (av && av.gear.length) {
+    for (let gi = 0; gi < av.gear.length; gi++) {
+      const gr = av.gear[gi];
+      const gx = c.x + c.dir * r * (0.42 + gi * 0.14) * gw, gy2 = shoulderY + torsoLen * (0.78 + gi * 0.1);
+      const trim = gr.tier >= 4 ? "#ffd977" : gr.tier === 3 ? "#e8eef4" : gr.tier === 2 ? "#b9c2cc" : gr.tier === 1 ? "#8a8f96" : "#aab4be";
+      if (gr.wareId === "ships-lamp") {
+        ctx.fillStyle = "hsla(45,95%,72%,0.95)";
+        ctx.beginPath(); ctx.arc(gx, gy2, r * 0.13, 0, 6.29); ctx.fill();
+        ctx.strokeStyle = trim; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(gx, gy2, r * 0.17, 0, 6.29); ctx.stroke();
+      } else {
+        ctx.strokeStyle = trim; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(gx - r * 0.1, gy2 + r * 0.15); ctx.lineTo(gx + r * 0.1, gy2 - r * 0.15); ctx.stroke();
+      }
+    }
+  }
+  if (av && av.ornaments.length) {
+    for (let oi = 0; oi < av.ornaments.length; oi++) {
+      const orn = av.ornaments[oi];
+      ctx.fillStyle = orn.tier >= 4 ? "#ffd977" : orn.tier >= 2 ? "#d8c690" : "#b0a284";
+      ctx.beginPath(); ctx.arc(c.x - r * 0.3 * gw + oi * r * 0.2, shoulderY + r * 0.06, Math.max(1.2, r * 0.06), 0, 6.29); ctx.fill();
+    }
+  }
   // Head (v82): a plated six-segment helm, and sensor
   // eyes: small dark strips with a lit point, never the
   // big cartoon eye.
@@ -22717,8 +22856,30 @@ function drawSentient(c) {
   for (const [ex, ey] of [[0.34, -0.08], [0.72, -0.08]]) {
     ctx.fillStyle = "#0b0f14";
     ctx.fillRect(c.x + c.dir * headR * ex - headR * 0.32, headY + headR * ey - headR * 0.06, headR * 0.24, headR * 0.12);
-    ctx.fillStyle = "hsl(" + ((g.hue + 40) % 360) + ",85%,68%)";
+    ctx.fillStyle = "hsl(" + ((hueA + 40) % 360) + ",85%,68%)";
     ctx.beginPath(); ctx.arc(c.x + c.dir * headR * ex - headR * 0.18, headY + headR * ey, Math.max(0.8, headR * 0.06), 0, 6.29); ctx.fill();
+  }
+  /* A6: the head markings draw where the founding choice
+     (or the layer over it) put them. */
+  if (av && av.markings && av.markings !== "none") {
+    ctx.fillStyle = dark; ctx.strokeStyle = dark;
+    if (av.markings === "crest") {
+      ctx.lineWidth = 1.5;
+      for (let k = -2; k <= 2; k++) {
+        ctx.beginPath(); ctx.moveTo(c.x + k * headR * 0.18, headY - headR * 0.75); ctx.lineTo(c.x + k * headR * 0.26, headY - headR * 1.35); ctx.stroke();
+      }
+    } else if (av.markings === "pale-brow") {
+      ctx.fillStyle = "hsla(" + hueA + ",30%,84%,0.85)";
+      ctx.fillRect(c.x + c.dir * headR * 0.05, headY - headR * 0.32, headR * 0.75, headR * 0.14);
+    } else if (av.markings === "dark-mask") {
+      ctx.fillStyle = "hsla(" + hueA + ",35%,14%,0.8)";
+      ctx.beginPath(); ctx.ellipse(c.x + c.dir * headR * 0.3, headY - headR * 0.05, headR * 0.5, headR * 0.28, 0, 0, 6.29); ctx.fill();
+    } else if (av.markings === "mottled-face") {
+      for (let k = 0; k < 3; k++) {
+        const sx = (hash01(c.id + ":smf" + k) - 0.5) * headR * 0.7, sy = (hash01(c.id + ":smfy" + k) - 0.5) * headR * 0.5;
+        ctx.beginPath(); ctx.arc(c.x + c.dir * headR * 0.3 + sx, headY + sy, headR * 0.11, 0, 6.29); ctx.fill();
+      }
+    }
   }
   if (c.sickT > 0) {
     ctx.fillStyle = "rgba(110,200,90,0.9)";
@@ -25364,7 +25525,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.99.0-ava5",
+    version: "2.00.0-ava6",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -35543,6 +35704,9 @@ function impactCreature(c, force, deaths) {
    clots (hardiness helps) or worsens slightly. */
 function woundTick(c, dt) {
   if (!c.wound) return;
+  /* A6: a standing ward closes the wound the way a clot
+     does, and the body scars for it the same way. */
+  if ((c.wardT || 0) > 0) { c.wound = null; c.scars = (c.scars || 0) + 1; return; }
   const sheet = creatureSheet(c);
   const hardiness = sheet ? sheet.hardiness : 0;
   c.health -= c.wound.rate * dt * (1 - hardiness * 0.5);
@@ -50974,7 +51138,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.99.0-ava5",
+    version: "2.00.0-ava6",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -72300,10 +72464,20 @@ function voxelSyncDynamics() {
   let nc = 0;
   for (const c of creatures) {
     if (!c || c.x == null || c.burrowed) continue;
+    /* A6: a worn avatar's figure wears its record in the
+       skin too: the coat reads the effective look (founding
+       hue and pattern, with the cosmetic layer over them),
+       the figure scales by the founding stature and widens
+       by the founding build, and what rides ready shows as
+       a cube at the figure's side. */
+    const av = (typeof avatarBodyRenderOf === "function") ? avatarBodyRenderOf(c) : null;
+    const coatGen = av && c.genome ? Object.assign({}, c.genome, { hue: av.hue,
+      gen: c.genome.gen ? Object.assign({}, c.genome.gen, { pattern: av.pattern }) : c.genome.gen }) : c.genome;
     let coat = "#9a7b4f";
-    try { coat = (typeof texCoatBase === "function" && c.genome) ? texCoatBase(c.genome) : coat; } catch (e) { /* the hash coat stands */ }
+    try { coat = (typeof texCoatBase === "function" && coatGen) ? texCoatBase(coatGen) : coat; } catch (e) { /* the hash coat stands */ }
     if (typeof coat !== "string" || !coat) coat = "#9a7b4f";
-    const r = Math.max(0.5, (c.r || 6) / edge);
+    const r = Math.max(0.5, (c.r || 6) / edge) * (av ? av.scaleMul : 1);
+    const gw = av ? av.girthMul : 1;
     const cx = c.x / edge, cy = yOf(c.y || groundY(c.x)), cz = voxelCoastZ(field, c.x, 10 + hash01("voxz:c" + c.id) * 28);
     const toned = (typeof sfToneColor === "function") ? sfToneColor(coat) : coat;
     const dark = toned.charAt(0) === "#" ? hexLerp(toned, "#000000", 0.3) : toned;
@@ -72313,9 +72487,25 @@ function voxelSyncDynamics() {
          main segment and a small hard head, where the old
          figure stood as three soft blocks. */
       voxelPutInstance(voxelScene.creatureMesh, nc++, cx - (c.dir || 1) * r * 0.85, cy + r * 0.78, cz, r * 1.05, r * 0.78, r * 0.95, dark);
-      voxelPutInstance(voxelScene.creatureMesh, nc++, cx + (c.dir || 1) * r * 0.25, cy + r * 0.92, cz, r * 1.45, r * 1.0, r * 1.05, toned);
+      voxelPutInstance(voxelScene.creatureMesh, nc++, cx + (c.dir || 1) * r * 0.25, cy + r * 0.92, cz, r * 1.45 * gw, r * 1.0, r * 1.05 * gw, toned);
       voxelPutInstance(voxelScene.creatureMesh, nc++, cx + (c.dir || 1) * r * 1.3, cy + r * 1.42, cz, r * 0.58, r * 0.52, r * 0.58, dark);
       voxelPutInstance(voxelScene.creatureMesh, nc++, cx, cy + r * 0.22, cz, r * 1.8, r * 0.45, r * 0.9, dark);
+    }
+    /* A6: the avatar's gear and ornaments ride the figure
+       as their own cubes, the gear's trim by its quality
+       tier, the lamp warm when the lamp is what rides. */
+    if (av && nc + 2 <= 900) {
+      if (av.gear.length) {
+        const gr = av.gear[0];
+        const trim = gr.tier >= 4 ? "#ffd977" : gr.tier === 3 ? "#e8eef4" : gr.tier === 2 ? "#b9c2cc" : gr.tier === 1 ? "#8a8f96" : "#aab4be";
+        voxelPutInstance(voxelScene.creatureMesh, nc++, cx + (c.dir || 1) * r * 1.78, cy + r * 1.05, cz,
+          r * 0.34, r * 0.34, r * 0.34, gr.wareId === "ships-lamp" ? "#ffd977" : trim);
+      }
+      if (av.ornaments.length) {
+        const orn = av.ornaments[0];
+        voxelPutInstance(voxelScene.creatureMesh, nc++, cx, cy + r * 1.66, cz, r * 0.3, r * 0.3, r * 0.3,
+          orn.tier >= 4 ? "#ffd977" : orn.tier >= 2 ? "#d8c690" : "#b0a284");
+      }
     }
   }
   voxelScene.creatureMesh.count = nc;
@@ -81414,7 +81604,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   AVATAR MODE (v97, 1.99.0-ava5): the Foundation, wave A1
+   AVATAR MODE (v97, 2.00.0-ava6): the Foundation, wave A1
    of the Avatar epic (AVATAR-MODE-DESIGN.md).
 
    The third interface mode, beside Intelligent Creator and
@@ -81982,6 +82172,13 @@ function avatarExit(reason) {
   /* A4: stepping back mid-flight berths the hull first:
      the world does not leave a ship hanging on a leaving. */
   if (st.flight) { try { avatarFlightAbandon(st); } catch (e) { /* the berth keeps what it holds */ } }
+  /* A6: leaving the body ends what the wearing held up:
+     flight falls, and a power's burrow gives the body back. */
+  if (st.creatureRef) {
+    st.creatureRef.aloftT = 0; st.creatureRef.aloftSpd = 0;
+    if ((st.creatureRef.burrowT || 0) > 0) { st.creatureRef.burrowed = false; st.creatureRef.burrowT = 0; }
+  }
+  st.senseBoost = 0; st.senseBoostT = 0;
   if (st.creatureRef) st.creatureRef.avatarWorn = false;
   avatarState = null;
   avatarKeys.clear();
@@ -82020,12 +82217,27 @@ function avatarTick(dt) {
   if (!c || !creatures.includes(c)) { avatarExit("gone"); return; }
   const iv = avatarInputVec();
   if (!c.burrowed && (iv.x || iv.y)) {
-    const spd = c.kind === "sentient" ? 1.5 : Math.max(0.5, (c.genome && c.genome.speed) || 1) * 1.5;
+    const spd0 = c.kind === "sentient" ? 1.5 : Math.max(0.5, (c.genome && c.genome.speed) || 1) * 1.5;
+    /* A6: aloft, the wings' share of the body quickens the pace. */
+    const spd = (c.aloftT || 0) > 0 ? spd0 * (1 + (c.aloftSpd || 0)) : spd0;
     c.x += iv.x * spd * dt;
     if (iv.x) c.dir = iv.x < 0 ? -1 : 1;
     c.walk = (c.walk || 0) + Math.abs(iv.x) * 0.35 * dt + Math.abs(iv.y) * 0.1 * dt;
   }
-  c.y = groundY(c.x) - c.r;
+  /* A6: a worked power's span runs down on the body's own
+     clock, and a lit body keeps what stands near revealed. */
+  for (const k of ["aloftT", "burrowT", "glowT", "wardT", "mightT", "lampT"])
+    if (c[k] > 0) c[k] = Math.max(0, c[k] - dt);
+  if (c.burrowT != null && c.burrowT <= 0 && c.burrowed) { c.burrowed = false; c.burrowT = 0; }
+  if ((avatarState.senseBoostT || 0) > 0) {
+    avatarState.senseBoostT = Math.max(0, avatarState.senseBoostT - dt);
+    if (avatarState.senseBoostT <= 0) avatarState.senseBoost = 0;
+  }
+  if (((c.glowT || 0) > 0 || (c.lampT || 0) > 0) && (frame & 7) === 0) {
+    const rad = avatarState.senses ? avatarState.senses.senseRadius : 200;
+    for (const o of creatures) if (o && o !== c && Math.abs(o.x - c.x) <= rad) o.revealT = Math.max(o.revealT || 0, 40);
+  }
+  c.y = groundY(c.x) - c.r - ((c.aloftT || 0) > 0 ? c.r * AVATAR6_RULES.flightRise * Math.min(1, c.aloftT / 45) : 0);
   const s = camOf("macro").scale || 1;
   const target = c.x - (W / 2) / s;
   macroScrollX += (target - macroScrollX) * 0.35;
@@ -82081,11 +82293,20 @@ function avatarExamine() {
 function avatarCarryable(b) {
   if (!b || b.form === "pool") return false;
   if (["water", "oil", "lava", "vapor"].includes(b.mat)) return false;
-  return (b.mass || 0) <= 2.5;
+  /* A6: while the great lift stands on the worn body, the
+     hands take up what the unlifted hands refuse. */
+  const cap = (typeof avatarState !== "undefined" && avatarState && avatarState.creatureRef &&
+    (avatarState.creatureRef.mightT || 0) > 0) ? AVATAR6_RULES.mightMass : 2.5;
+  return (b.mass || 0) <= cap;
 }
 function avatarCapacity(rec) {
   const build = rec && rec.look && typeof rec.look.build === "number" ? rec.look.build : 0.5;
-  return 3 + Math.round(build * 4);
+  let cap = 3 + Math.round(build * 4);
+  /* A6: while the great lift stands on this record's worn
+     body, the pack rides deeper. */
+  if (typeof avatarState !== "undefined" && avatarState && rec && avatarState.recordId === rec.id &&
+      avatarState.creatureRef && (avatarState.creatureRef.mightT || 0) > 0) cap += AVATAR6_RULES.mightCarry;
+  return cap;
 }
 function avatarPickUp() {
   if (!avatarState) return { ok: false, reason: "No body is worn: there are no hands to take with." };
@@ -82145,7 +82366,8 @@ function drawAvatarSenseOverlay() {
   const inner = Math.min(W, H) * (0.16 + 0.30 * (s.visionShare || 0.3));
   const outer = Math.max(W, H) * 0.72;
   const grd = ctx.createRadialGradient(cx, cy, inner, cx, cy, outer);
-  const dark = 0.25 + 0.55 * (1 - (s.visionShare || 0.3));
+  const dark = (0.25 + 0.55 * (1 - (s.visionShare || 0.3))) *
+    (avatarState.creatureRef && (avatarState.creatureRef.lampT || 0) > 0 ? 0.45 : 1);
   grd.addColorStop(0, "rgba(2,4,10,0)");
   grd.addColorStop(1, "rgba(2,4,10," + dark.toFixed(3) + ")");
   ctx.fillStyle = grd;
@@ -82154,7 +82376,7 @@ function drawAvatarSenseOverlay() {
     const c = avatarState.creatureRef;
     for (const b of bodies) {
       if (!b || !["water", "meat", "seed", "leaf"].includes(b.mat)) continue;
-      if (Math.hypot(b.x - c.x, (b.y || 0) - c.y) > s.senseRadius) continue;
+      if (Math.hypot(b.x - c.x, (b.y || 0) - c.y) > s.senseRadius + (avatarState.senseBoost || 0)) continue;
       const sp = worldToScreen({ x: b.x, y: b.y }, "macro");
       if (sp.x < -20 || sp.x > W + 20 || sp.y < -20 || sp.y > H + 20) continue;
       ctx.beginPath(); ctx.arc(sp.x, sp.y, 3.5, 0, 6.29);
@@ -82219,6 +82441,7 @@ function avatarWire() {
   on("avatarPropertyBtn", () => { avatarBoard = avatarBoard === "property" ? null : "property"; avatarBoardSig = ""; renderAvatarCard(); });
   on("avatarHelmBtn", () => { avatarBoard = avatarBoard === "helm" ? null : "helm"; avatarBoardSig = ""; renderAvatarCard(); });
   on("avatarInteriorBtn", () => { avatarBoard = avatarBoard === "interior" ? null : "interior"; avatarBoardSig = ""; renderAvatarCard(); });
+  on("avatarPowersBtn", () => { avatarBoard = avatarBoard === "powers" ? null : "powers"; avatarBoardSig = ""; renderAvatarCard(); });
   const cardEl = el("avatarCard");
   if (cardEl && cardEl.addEventListener) cardEl.addEventListener("click", (e) => {
     const t = e.target && e.target.closest ? e.target.closest("[data-av2]") : null;
@@ -82227,6 +82450,8 @@ function avatarWire() {
     if (t4) avatarBoardAct4(t4.getAttribute("data-av4"), t4);
     const t5 = e.target && e.target.closest ? e.target.closest("[data-av5]") : null;
     if (t5) avatarBoardAct5(t5.getAttribute("data-av5"), t5);
+    const t6 = e.target && e.target.closest ? e.target.closest("[data-av6]") : null;
+    if (t6) avatarBoardAct6(t6.getAttribute("data-av6"), t6);
   });
   on("avatarReleaseBtn", () => avatarExit("release"));
   on("avatarExit", () => closeAvatarCreator());
@@ -82425,7 +82650,7 @@ function avatarCreatureCardHTML(c, sentient) {
 }
 
 
-/* ================= AVATAR PERSONHOOD (v98, 1.99.0-ava5) =================
+/* ================= AVATAR PERSONHOOD (v98, 2.00.0-ava6) =================
    Wave A2: the person inside the Chosen. A1 built the mode,
    the gate, and the record; A2 gives the record a life:
    traits and skills inside the species envelope, a purse
@@ -83416,6 +83641,10 @@ function avatarPersonLineHTML(rec) {
     const hulls = prop.ships.filter(s => s.state === "docked").length;
     if (hulls) bits.push("hulls " + hulls);
   }
+  const powers = avatarPowersOf(rec);
+  if (powers.length) bits.push("powers: " + powers.map(p => p.name).join(", "));
+  const cz = avatarCosmeticsOf(rec);
+  if (cz && cz.length) bits.push("worn layer: " + cz.map(e => e.name).join("; "));
   return "<div class='ms'>The person: " + escHTML(bits.join(" · ")) + ".</div>";
 }
 function avatarBoardMarketHTML(rec) {
@@ -83532,13 +83761,17 @@ function renderAvatarPersonhood() {
   try {
     const lineEl = el("avatarPersonLine"), boardEl = el("avatarBoardLine");
     const rec = (avatarState && avatarState.recordId) ? avatarRecordById(avatarState.recordId) : null;
-    const btnIds = ["avatarMarketBtn", "avatarContractsBtn", "avatarGatherBtn", "avatarPetitionBtn", "avatarPropertyBtn", "avatarHelmBtn", "avatarInteriorBtn"];
+    const btnIds = ["avatarMarketBtn", "avatarContractsBtn", "avatarGatherBtn", "avatarPetitionBtn", "avatarPropertyBtn", "avatarHelmBtn", "avatarInteriorBtn", "avatarPowersBtn"];
     if (!rec || !rec.chosen) {
       if (lineEl) lineEl.textContent = avatarState
-        ? "Worn lightly: no purse, no standing, no name in the books. Only a Chosen lives a person's life." : "";
-      if (boardEl) boardEl.innerHTML = "";
-      avatarBoard = null; avatarBoardSig = "";
-      for (const b of btnIds) { const n = el(b); if (n) n.hidden = true; }
+        ? "Worn lightly: no purse, no standing, no name in the books. Only a Chosen lives a person's life. The body's own capabilities stand on the Powers board." : "";
+      for (const b of btnIds) { const n = el(b); if (n) n.hidden = !(avatarState && b === "avatarPowersBtn"); }
+      if (boardEl) {
+        if (avatarState && avatarBoard === "powers") {
+          const built = avatarBoardPowersLightHTML();
+          if (built.sig !== avatarBoardSig) { boardEl.innerHTML = built.html; avatarBoardSig = built.sig; }
+        } else { if (boardEl.innerHTML) boardEl.innerHTML = ""; avatarBoard = null; avatarBoardSig = ""; }
+      }
       return;
     }
     const P = avatarPersonhoodOf(rec);
@@ -83547,7 +83780,9 @@ function renderAvatarPersonhood() {
     if (lineEl) lineEl.textContent = "The person: purse " + P.funds + " · standing " + avatarStatusOf(rec) + " (" + st.name + ") · " +
       avatarSkillsLine(rec) + " · pack " + P.wares.length + "/" + avatarCapacity(rec) +
       (propB && propB.home ? " · home: " + propB.home.name : "") +
-      (propB && propB.ships.some(s => s.state === "docked") ? " · hulls " + propB.ships.filter(s => s.state === "docked").length : "");
+      (propB && propB.ships.some(s => s.state === "docked") ? " · hulls " + propB.ships.filter(s => s.state === "docked").length : "") +
+      (() => { const pw = avatarPowersOf(rec); return pw.length ? " · powers: " + pw.map(p => p.name).join(", ") : ""; })() +
+      (() => { const cz = avatarCosmeticsOf(rec); return cz && cz.length ? " · worn layer: " + cz.length : ""; })();
     for (const b of btnIds) { const n = el(b); if (n) n.hidden = false; }
     if (boardEl) {
       if (!avatarBoard) { if (boardEl.innerHTML) boardEl.innerHTML = ""; avatarBoardSig = ""; }
@@ -83558,6 +83793,7 @@ function renderAvatarPersonhood() {
           : avatarBoard === "property" ? avatarBoardPropertyHTML(rec)
           : avatarBoard === "helm" ? avatarBoardHelmHTML(rec)
           : avatarBoard === "interior" ? avatarBoardInteriorHTML(rec)
+          : avatarBoard === "powers" ? avatarBoardPowersHTML(rec)
           : avatarBoardPetitionHTML(rec);
         if (built.sig !== avatarBoardSig) { boardEl.innerHTML = built.html; avatarBoardSig = built.sig; }
       }
@@ -83733,7 +83969,7 @@ function avatarBoardAct(act, target) {
   return r;
 }
 
-/* ================= AVATAR PROPERTY (v99, 1.99.0-ava5) =================
+/* ================= AVATAR PROPERTY (v99, 2.00.0-ava6) =================
    Wave A3: what a Chosen holds. A1 gave the record hands;
    A2 gave it a purse, a name in two books, and the right
    to petition. A3 gives the life its ground and its hulls:
@@ -84871,7 +85107,7 @@ try {
   document.addEventListener("keyup", e => { avatarKeys.delete(e.key.toLowerCase()); });
 } catch (e) { /* no document: the doors still stand */ }
 
-/* ================= AVATAR PILOTING AND WAR (v100, 1.99.0-ava5) =================
+/* ================= AVATAR PILOTING AND WAR (v100, 2.00.0-ava6) =================
    Wave A4: the helm, the lock, the threshold, the retinue,
    and the person's place in war. A3 left a Chosen with a
    home, a purse, and hulls berthed by bookkeeping; A4 puts
@@ -86718,7 +86954,7 @@ function avatarBoardAct4(act, target) {
   return r;
 }
 
-/* ================= AVATAR INTERIORS AND CRAFT (v101, 1.99.0-ava5) =================
+/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.00.0-ava6) =================
    Wave A5: what lies past A4's threshold. A hull's inside is
    not a second record: it is the same fitting read from
    inside. ONE derivation door reads a ship's fitted Factory
@@ -87704,6 +87940,500 @@ function avatarBoardAct5(act, target) {
     { targetKey: target.getAttribute("data-target") || undefined }));
   else if (act === "i-keeper") done(avatarAssignPost(rec, target.getAttribute("data-comp"), { post: "home" }));
 }
+/* ================= AVATAR POWERS AND COSMETICS (v102, 2.00.0-ava6) =================
+   Wave A6, the Avatar epic's last wave: what the avatar IS,
+   made usable and visible. Powers come from three sources
+   and no fourth: the species body (the same sheet
+   derivations A1 reads senses from, so an ability the
+   species has is a power the avatar has, at individual
+   scale), the faith (spiritOf's standing rites, each rite a
+   real act with a real cost, gated by the standing A2's
+   deed book earns), and the equipped tier (a device riding
+   ready grants its power while it rides, and only while it
+   rides). ONE derivation door reads the three and names
+   each power's source; a power with no source does not
+   exist. Powers act at avatar scale through the world's
+   own doors: flight rides the movement clock, the ward
+   closes wounds through the wound door's own clot, the
+   breath refills the reserve the breath clock reads. The
+   guardrail stands over all of it: a power is the avatar's
+   own body, faith, and gear, and opens no Creator tool, no
+   colony surface, and no door the guardrail closes.
+
+   The drawn body wears the record: the Creator's founding
+   choices (stature, build, hue, pattern, markings) paint
+   the creature the renderer draws, on both render paths,
+   and what rides ready on the body shows on it, its
+   quality reading finer or rougher by the tier A5's craft
+   stamped on it. Cosmetics are a layer OVER the founding
+   choices, never a rewrite: goods from the pack (crafted
+   at A5's benches, bought at A2's markets) are spent into
+   tints, pattern overlays, marks, and ornaments, applied
+   and removed freely, and every derivation in the game
+   reads the founding record underneath and never the
+   paint. A light wearing keeps the species' true body and
+   its species abilities, and gains no rites, no devices,
+   and no cosmetics: the full layer is a Chosen's. The
+   epic's staged-copy pass closes here: no Avatar surface
+   defers powers, the painted body, or the worn layer to a
+   later wave any longer, because this is that wave. The
+   Open founder's succession stays staged and named, as it
+   has stood since A1: it is not this wave's work. */
+
+const AVATAR6_RULES = {
+  flightSpan: 900,       // ticks aloft on one working of the wings
+  flightRise: 3.2,       // body radii of lift at full rise
+  burrowSpan: 1200,      // ticks the digging shelter holds
+  glowSpan: 1500,        // ticks the open glow stands
+  wardSpan: 1500,        // ticks a ward stands on the body
+  senseSpan: 1200,       // ticks the far sense stands
+  senseBoost: 160,       // world units the far sense adds to the scent rim
+  mightSpan: 1200,       // ticks the great lift stands
+  mightMass: 9,          // the carry cap while the great lift stands (was 2.5)
+  mightCarry: 2,         // pack room the great lift adds while it stands
+  lampSpan: 1800,        // ticks a lit lamp burns
+  aviationLine: 0.2,     // sheet aviation at which wings are a power
+  breathLine: 260,       // breath reserve at which the long breath is a power (sheets run about 120 to 340)
+  wardHardiness: 0.4,    // sheet hardiness at which the hard coat is a power
+  senseLine: 55,         // a sense channel at which the far sense is a power
+  mightStrength: 5,      // sheet strength at which the great lift is a power (sheets run to about 7)
+  riteGates: { festival: 10, mourning: 10, passage: 25, purpose: 50 },
+  riteCosts: { festival: 4, mourning: 2, passage: 3, purpose: 6 },
+  cosmeticCap: 6         // layers one body wears at once
+};
+const AVATAR6_TINTS = [-60, -30, 30, 60];
+
+/* The rites enter A2's deed table the way A3's theft and
+   A4's war did: by assignment, in this wave's section. */
+AVATAR2_DEEDS["rite:festival"] = { base: 2, status: 1, mult: { honorable: 1.1, martial: 1.1, cunning: 0.9, devout: 1.0 } };
+AVATAR2_DEEDS["rite:mourning"] = { base: 3, status: 2, mult: { honorable: 1.2, martial: 0.7, cunning: 0.6, devout: 1.5 } };
+
+/* ---------- The species source ----------
+   The same sheet A1 reads senses from, read for abilities:
+   an ability the species has is a power the avatar has. */
+function avatarSpeciesPowersOf(gen) {
+  if (!gen) return [];
+  let sheet = null;
+  try { sheet = sheetFromGen(gen, { sentient: true }); } catch (e) { sheet = null; }
+  if (!sheet) return [];
+  const R = AVATAR6_RULES, dom = sheet.domains || {}, s = sheet.senses || {};
+  const out = [];
+  if ((dom.aviation || 0) >= R.aviationLine)
+    out.push({ id: "flight", name: "Wings That Lift", source: "species", ready: true, strength: dom.aviation,
+      sourceName: "the body's own wings",
+      desc: "Rise off the ground and travel above it on the movement clock, at the pace the wings' share of the body sets." });
+  if ((dom.underground || 0) > 0)
+    out.push({ id: "burrow", name: "The Digging Shelter", ready: true, source: "species", strength: dom.underground,
+      sourceName: "the body's digging limbs",
+      desc: "Go under the ground the way the kind does, and stay sheltered there until the working fades." });
+  if (sheet.breath && sheet.breath !== "none" && ((dom.aquatic || 0) > 0 || (sheet.breathReserve || 0) >= R.breathLine))
+    out.push({ id: "longbreath", name: "The Long Breath", ready: true, source: "species", strength: sheet.breathReserve || 0,
+      sourceName: "the body's breath reserve",
+      desc: "Draw the reserve full again in one working: the breath the breath clock spends, restored whole." });
+  if (gen.glow)
+    out.push({ id: "glow", name: "The Open Glow", ready: true, source: "species", strength: 1,
+      sourceName: "the body's own light",
+      desc: "Let the kind's light stand open: what stands near the body stands revealed while it burns." });
+  if ((sheet.hardiness || 0) >= R.wardHardiness)
+    out.push({ id: "ward", name: "The Hard Coat", ready: true, source: "species", strength: sheet.hardiness,
+      sourceName: "the body's hard coat",
+      desc: "Stand the coat's ward: a wound taken while it stands closes the way a clot closes, through the wound door itself." });
+  const senseMax = Math.max(s.vision || 0, s.scent || 0, s.sound || 0, s.touch || 0, s.em || 0);
+  if (senseMax >= R.senseLine) {
+    const names = { vision: "The Far Sight", scent: "The Far Scent", sound: "The Far Hearing", touch: "The Far Touch", em: "The Far Current" };
+    out.push({ id: "keensense", name: names[sheet.senseDominant] || "The Far Sense", source: "species", ready: true, strength: senseMax,
+      sourceName: "the body's keenest sense",
+      desc: "Reach the keenest sense out: what stands within its widened rim stands revealed, and the scent rim itself widens while it stands." });
+  }
+  if ((sheet.strength || 0) >= R.mightStrength)
+    out.push({ id: "might", name: "The Great Lift", source: "species", ready: true, strength: sheet.strength,
+      sourceName: "the body's strength",
+      desc: "Call the strength up: while it stands, the hands take up what the unlifted hands refuse, and the pack rides deeper." });
+  return out;
+}
+
+/* ---------- The faith source ----------
+   spiritOf's standing rites, read for the person: a rite
+   the standing entitles them to is a power of the faith. */
+function avatarFaithPowersOf(rec) {
+  const civ = avatarHomeCivOf(rec);
+  if (!civ) return [];
+  const rites = spiritRitesOf(civ);
+  const standing = avatarStatusOf(rec);
+  return rites.map(r => {
+    const gate = AVATAR6_RULES.riteGates[r.id] != null ? AVATAR6_RULES.riteGates[r.id] : 10;
+    const cost = AVATAR6_RULES.riteCosts[r.id] != null ? AVATAR6_RULES.riteCosts[r.id] : 3;
+    let ready = true, reason = "";
+    if (!r.standing) { ready = false; reason = "The " + r.name + " does not stand in " + civ.name + "'s calendar: a banned rite is no one's to work, at any standing."; }
+    else if (standing < gate) { ready = false; reason = "The " + r.name + " opens at standing " + gate + ", and " + rec.name + " stands at " + standing + ": deeds raise standing, and waiting does not."; }
+    return { id: "rite:" + r.id, riteId: r.id, name: r.name, source: "faith", gate, cost, ready, reason,
+      sourceName: "a standing rite of " + civ.name,
+      desc: "Work the rite at personal scale, at the person's own offering: the act is real in the world, and the deed enters the book." };
+  });
+}
+
+/* ---------- The device source ----------
+   What rides ready grants its power while it rides. The
+   wave's device power is the lamp: the lock tools and the
+   wrench are already read by their own doors (A4's lock
+   arithmetic, A3's tool bonus) and mint no second power. */
+const AVATAR6_DEVICE_POWERS = {
+  "ships-lamp": { power: "lamp", name: "Lamp Light",
+    desc: "The lamp burns: what stands near the body stands revealed, and the dark at the eyes' rim thins while it burns." }
+};
+function avatarDevicePowersOf(rec) {
+  const eq = avatarEquippedOf(rec);
+  if (!eq) return [];
+  const out = [];
+  for (const e of eq) {
+    if (!e || !e.ware) continue;
+    const dp = AVATAR6_DEVICE_POWERS[e.ware.id];
+    if (!dp) continue;
+    out.push({ id: "device:" + dp.power, deviceId: e.ware.id, name: dp.name, source: "device", ready: true,
+      sourceName: "the " + e.ware.name + " riding ready on the body", desc: dp.desc });
+  }
+  return out;
+}
+
+/* ---------- The one derivation door ----------
+   Three sources, read in order, and no fourth: this door
+   reads the species door, the faith door, and the device
+   door, and nothing else in the game feeds it. */
+function avatarPowersOf(rec) {
+  if (!rec || !rec.chosen) return [];
+  const out = [];
+  for (const p of avatarSpeciesPowersOf(rec.gen)) out.push(p);
+  for (const p of avatarFaithPowersOf(rec)) out.push(p);
+  for (const p of avatarDevicePowersOf(rec)) out.push(p);
+  return out;
+}
+
+/* ---------- Working a power ----------
+   Body powers act on the worn body through the world's
+   own state: spans the avatar clock runs down, the wound
+   door's clot, the breath clock's reserve. */
+function avatarWornBodyOf(rec) {
+  if (!avatarState || avatarState.ou || !avatarState.creatureRef) return null;
+  if (rec && avatarState.recordId !== rec.id) return null;
+  return avatarState.creatureRef;
+}
+function avatarPowerActOnBody(c, p, senses) {
+  const R = AVATAR6_RULES;
+  if (p.id === "flight") {
+    if ((c.aloftT || 0) > 0) return { ok: false, reason: "The wings already hold the body: one working stands until it fades." };
+    if (c.burrowed) return { ok: false, reason: "The body is under the ground: come up before the wings can take it." };
+    c.aloftT = R.flightSpan; c.aloftSpd = p.strength || 0;
+    return { ok: true, line: "The wings take the body: it rises, and the ground falls away beneath it." };
+  }
+  if (p.id === "burrow") {
+    if (c.burrowed) return { ok: false, reason: "The body already shelters under the ground." };
+    c.burrowed = true; c.burrowT = R.burrowSpan;
+    return { ok: true, line: "The body goes under: the digging shelter holds it." };
+  }
+  if (p.id === "longbreath") {
+    if (c.breathMax == null) { const sh = creatureSheet(c); if (sh) { c.breathMax = sh.breathReserve; c.breath = c.breathMax; } }
+    if (c.breathMax == null) return { ok: false, reason: "This body keeps no breath reserve to draw on." };
+    c.breath = c.breathMax;
+    return { ok: true, line: "The reserve draws full: the breath stands whole again." };
+  }
+  if (p.id === "glow") { c.glowT = R.glowSpan; return { ok: true, line: "The body's light stands open." }; }
+  if (p.id === "ward") { c.wardT = R.wardSpan; return { ok: true, line: "The hard coat stands as a ward: wounds will close while it holds." }; }
+  if (p.id === "keensense") {
+    const rad = senses ? senses.senseRadius * 1.6 : 200;
+    let seen = 0;
+    for (const o of creatures) if (o && o !== c && Math.abs(o.x - c.x) <= rad) { o.revealT = Math.max(o.revealT || 0, 90); seen++; }
+    return { ok: true, line: "The keenest sense reaches out: " + seen + (seen === 1 ? " creature stands" : " creatures stand") + " revealed within its rim.", seen };
+  }
+  if (p.id === "might") { c.mightT = R.mightSpan; return { ok: true, line: "The strength stands up in the body: heavy things are liftable while it holds." }; }
+  if (p.id === "device:lamp") { c.lampT = R.lampSpan; return { ok: true, line: "The lamp is lit: the near dark thins around the body." }; }
+  return { ok: false, reason: "No such working stands in the derivation." };
+}
+
+/* A rite worked at personal scale: the offering moves
+   through A2's money door, the effect lands in the world,
+   and the deed enters the book. Once a turning of the
+   people's clock, as the people's own rites are. */
+function avatarWorkRite(rec, p) {
+  const civ = avatarHomeCivOf(rec);
+  if (!civ) return { ok: false, reason: "No people holds this name: a rite is a people's to work, and " + rec.name + " has none." };
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen works a rite." };
+  const stamp = avatarNow(rec);
+  P.riteWorked = P.riteWorked || {};
+  if (P.riteWorked[p.riteId] === stamp) return { ok: false, reason: "The " + p.name + " is worked once a turning of the people's clock: its hour comes round again when the clock does." };
+  const needsBody = p.riteId === "festival" || p.riteId === "passage";
+  let c = null;
+  if (needsBody) {
+    c = avatarWornBodyOf(rec);
+    if (!c) return { ok: false, reason: rec.ou
+      ? "The founder's ground is later work: in this build the hosted world's surface is not yet walked, and this rite is worked standing on it."
+      : "Wear the body first: this rite is worked standing inside it, not from the record." };
+  }
+  const pay = avatarFundsMove(rec, -p.cost, civ, "an offering at the " + p.name);
+  if (!pay.ok) return pay;
+  P.riteWorked[p.riteId] = stamp;
+  let line = "";
+  if (p.riteId === "festival") {
+    c.food = 100; c.water = 100; c.health = Math.min(100, (c.health || 100) + 25);
+    const leader = avatarNotablesOf(civ).find(n => n.office === "leader") || null;
+    avatarRecordDeed(rec, "rite:festival", { civId: civ.id, notable: leader });
+    line = "The " + p.name + " is worked: the feast is eaten standing, the offering is paid, and the deed enters the book.";
+  } else if (p.riteId === "mourning") {
+    const leader = avatarNotablesOf(civ).find(n => n.office === "leader") || null;
+    avatarRecordDeed(rec, "rite:mourning", { civId: civ.id, notable: leader });
+    line = "The " + p.name + " is kept: the dead are named, the offering is paid, and the keeping enters the book.";
+  } else if (p.riteId === "passage") {
+    c.wardT = AVATAR6_RULES.wardSpan;
+    line = "The " + p.name + " is spoken over the body: a ward stands on it for the road.";
+  } else if (p.riteId === "purpose") {
+    const sp = spiritOf(civ);
+    const def = riteDef(p.riteId);
+    sp.powerBank = (sp.powerBank || 0) + (def ? def.yieldBank : 0);
+    if (typeof persistCivs === "function") persistCivs();
+    line = "The " + p.name + " is worked: the people's bank of spirit deepens by the rite's yield, and the offering is paid.";
+  } else {
+    line = "The " + p.name + " is worked, and the offering is paid.";
+  }
+  try { if (typeof chronicleAdd === "function" && rec.planetId) chronicleAdd(civ.id, "avatar", rec.name + " works the " + p.name + " at personal scale.", currentRev(rec.planetId)); } catch (e) {}
+  avatarPersistRecord(rec);
+  return { ok: true, line };
+}
+
+/* The Chosen's use door: the derivation decides what
+   exists, the gate decides what stands ready, and the act
+   lands through the world's doors. */
+function avatarUsePower(rec, powerId) {
+  if (!rec || !rec.chosen) return { ok: false, reason: "Only a Chosen carries the full layer: a worn creature keeps its own capabilities, and no more." };
+  if (!rec.alive) return { ok: false, reason: rec.name + " is dead: the dead work nothing." };
+  if (rec.released) return { ok: false, reason: rec.name + " stands retired: the retired work nothing." };
+  const p = avatarPowersOf(rec).find(x => x.id === powerId);
+  if (!p) return { ok: false, reason: "No such power stands in " + rec.name + "'s derivation: a power with no source does not exist." };
+  if (!p.ready) return { ok: false, reason: p.reason };
+  if (p.source === "faith") return avatarWorkRite(rec, p);
+  const c = avatarWornBodyOf(rec);
+  if (!c) return { ok: false, reason: rec.ou
+    ? "The founder's ground is later work: in this build the hosted world's surface is not yet walked, and a body's powers are worked standing on it."
+    : "Wear the body first: a power is worked standing inside it, not from the record." };
+  const r = avatarPowerActOnBody(c, p, avatarState.senses);
+  if (r.ok && p.id === "keensense") { avatarState.senseBoost = AVATAR6_RULES.senseBoost; avatarState.senseBoostT = AVATAR6_RULES.senseSpan; }
+  if (r.ok) renderAvatarCard();
+  return r;
+}
+
+/* The light tier's whole list: the worn creature's own
+   species abilities, and nothing else. No rites, no
+   devices, no cosmetics stand here, by the Chosen law. */
+function avatarLightPowers() {
+  if (!avatarState || avatarState.ou || avatarState.recordId || !avatarState.creatureRef) return [];
+  const gen = avatarState.creatureRef.genome && avatarState.creatureRef.genome.gen;
+  return avatarSpeciesPowersOf(gen || null);
+}
+function avatarUseLightPower(powerId) {
+  if (!avatarState || avatarState.ou || !avatarState.creatureRef) return { ok: false, reason: "No body is worn." };
+  if (avatarState.recordId) return { ok: false, reason: "A record is worn: its powers stand on the full derivation, not the light one." };
+  const c = avatarState.creatureRef;
+  const p = avatarLightPowers().find(x => x.id === powerId);
+  if (!p) return { ok: false, reason: "This body holds no such capability: what a merely worn creature can do is its own, and no more." };
+  const r = avatarPowerActOnBody(c, p, avatarState.senses);
+  if (r.ok && p.id === "keensense") { avatarState.senseBoost = AVATAR6_RULES.senseBoost; avatarState.senseBoostT = AVATAR6_RULES.senseSpan; }
+  if (r.ok) renderAvatarCard();
+  return r;
+}
+
+/* ---------- Cosmetics: the layer over the founding ----------
+   A cosmetic is a good from the pack, spent into a layer:
+   the ware object itself rides in the layer, so taking the
+   layer off hands the good back whole. The founding block
+   is never written by either door: the layer is read over
+   it, and every derivation reads the founding truth. */
+function avatarCosmeticsOf(rec) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return null;
+  if (!Array.isArray(P.cosmetics)) P.cosmetics = [];
+  if (typeof P.cosmeticSeq !== "number") P.cosmeticSeq = 0;
+  return P.cosmetics;
+}
+function avatarMarkingName(id) {
+  const m = AVATAR_MARKINGS.find(x => x.id === id);
+  return m ? m.name : id;
+}
+function avatarApplyCosmetic(rec, opts) {
+  opts = opts || {};
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen wears a layer of their own choosing: a worn creature shows its kind's true body, and no more." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  const list = avatarCosmeticsOf(rec);
+  if (list.length >= AVATAR6_RULES.cosmeticCap) return { ok: false, reason: "The body wears " + AVATAR6_RULES.cosmeticCap + " layers and no more: take one off before another goes on." };
+  const ix = P.wares.findIndex(w => w.uid === opts.ware);
+  if (ix < 0) return { ok: false, reason: "That good is not in the pack: a layer is spent from a good the person holds." };
+  const ware = P.wares[ix];
+  const entry = { uid: "cz" + (P.cosmeticSeq + 1), kind: opts.kind, ware, at: avatarNow(rec) };
+  if (opts.kind === "tint") {
+    if (!AVATAR6_TINTS.includes(opts.hueShift)) return { ok: false, reason: "A tint shifts the hue by a dye's measure: " + AVATAR6_TINTS.join(", ") + ", and no other." };
+    entry.hueShift = opts.hueShift;
+    entry.name = "A tint of " + (opts.hueShift > 0 ? "+" : "") + opts.hueShift + " from " + ware.name;
+  } else if (opts.kind === "overlay") {
+    if (!GEN_PATTERNS.includes(opts.pattern) || opts.pattern === "plain") return { ok: false, reason: "An overlay is one of the kinds' true patterns, and plain is no overlay at all." };
+    entry.pattern = opts.pattern;
+    entry.name = "An overlay of " + opts.pattern + " from " + ware.name;
+  } else if (opts.kind === "mark") {
+    if (!AVATAR_MARKINGS.some(m => m.id === opts.markings) || opts.markings === "none") return { ok: false, reason: "A mark is one of the true markings, and unmarked is no mark at all." };
+    entry.markings = opts.markings;
+    entry.name = avatarMarkingName(opts.markings) + ", laid on from " + ware.name;
+  } else if (opts.kind === "ornament") {
+    entry.name = ware.name + ", worn as an ornament";
+  } else {
+    return { ok: false, reason: "No such layer exists: a tint, an overlay, a mark, or an ornament." };
+  }
+  P.cosmeticSeq += 1;
+  P.wares.splice(ix, 1);
+  list.push(entry);
+  avatarPersistRecord(rec);
+  return { ok: true, entry, line: entry.name + " goes on: the founding choices stand untouched beneath it." };
+}
+function avatarRemoveCosmetic(rec, uid) {
+  const P = avatarPersonhoodOf(rec);
+  if (!P) return { ok: false, reason: "Only a Chosen wears a layer of their own choosing." };
+  const pres = avatarPresence(rec);
+  if (!pres.ok) return pres;
+  const list = avatarCosmeticsOf(rec);
+  const ix = list.findIndex(e => e.uid === uid);
+  if (ix < 0) return { ok: false, reason: "No such layer is worn." };
+  if (P.wares.length >= avatarCapacity(rec)) return { ok: false, reason: "The pack is full: the layer stays on until the pack has room for the good it was spent from." };
+  const entry = list.splice(ix, 1)[0];
+  P.wares.push(entry.ware);
+  avatarPersistRecord(rec);
+  return { ok: true, entry, line: entry.name + " comes off: the good returns to the pack whole, and the founding choices stand as they always did." };
+}
+
+/* The look the eye reads: the founding values with the
+   layer laid over them. Tints add, the last overlay and
+   the last mark win, ornaments accumulate. The founding
+   block is read, never written, by this door. */
+function avatarEffectiveLook(rec, founding) {
+  const base = founding || (rec && rec.look) || { hue: 0, pattern: "plain", markings: "none" };
+  const eff = { hue: base.hue || 0, pattern: base.pattern || "plain", markings: base.markings || "none",
+    tint: 0, ornaments: [], cosmetics: [] };
+  const list = rec ? avatarCosmeticsOf(rec) : null;
+  if (list) for (const e of list) {
+    eff.cosmetics.push(e);
+    if (e.kind === "tint") eff.tint += e.hueShift || 0;
+    else if (e.kind === "overlay") eff.pattern = e.pattern;
+    else if (e.kind === "mark") eff.markings = e.markings;
+    else if (e.kind === "ornament") eff.ornaments.push(e);
+  }
+  eff.hue = ((base.hue || 0) + eff.tint) % 360;
+  if (eff.hue < 0) eff.hue += 360;
+  return eff;
+}
+function avatarQualityTier(ware) {
+  const q = ware && ware.quality;
+  return q === "Masterwork" ? 4 : q === "Fine" ? 3 : q === "Fair" ? 2 : q === "Rough" ? 1 : 0;
+}
+/* What the renderer reads for a body that carries a look:
+   the founding scale and girth, the effective hue, pattern
+   and markings, the gear riding ready with its quality
+   tier, and the ornaments. Null for every body that is not
+   an avatar's: the shipped renderers change nothing else. */
+function avatarBodyRenderOf(c) {
+  if (!c || !c.avatarLook) return null;
+  const founding = c.avatarLook;
+  const rec = c.avatarId ? avatarRecordById(c.avatarId) : null;
+  const eff = avatarEffectiveLook(rec, founding);
+  const g = c.genome || {};
+  const gen = g.gen || null;
+  const statureBase = typeof g.stature === "number" && g.stature > 0 ? g.stature : (founding.stature || 1);
+  const buildBase = gen && typeof gen.size === "number" && gen.size > 0 ? gen.size : 0.5;
+  const clampM = v => Math.max(0.7, Math.min(1.45, v));
+  const gear = [];
+  const eq = rec ? avatarEquippedOf(rec) : null;
+  if (eq) for (const e of eq) {
+    if (!e) continue;
+    gear.push({ name: e.name, kind: avatarGearKindOf(e) || "gear",
+      wareId: e.ware ? e.ware.id : null, mat: e.mat || null,
+      quality: e.ware && e.ware.quality ? e.ware.quality : null, tier: avatarQualityTier(e.ware) });
+  }
+  return {
+    scaleMul: clampM((founding.stature || statureBase) / statureBase),
+    girthMul: clampM((founding.build || buildBase) / buildBase),
+    hue: eff.hue, pattern: eff.pattern, markings: eff.markings, tint: eff.tint,
+    ornaments: eff.ornaments.map(o => ({ name: o.name, wareId: o.ware ? o.ware.id : null,
+      quality: o.ware && o.ware.quality ? o.ware.quality : null, tier: avatarQualityTier(o.ware) })),
+    gear, cosmetics: eff.cosmetics
+  };
+}
+
+/* ---------- The Powers board ----------
+   The derivation, the worn layer, and the pack's goods as
+   layers waiting to be spent, on one board. The light
+   tier's board is the species list alone. */
+function avatarBoardPowersHTML(rec) {
+  const powers = avatarPowersOf(rec);
+  const P = avatarPersonhoodOf(rec);
+  const list = avatarCosmeticsOf(rec) || [];
+  let sig = "pow:" + powers.map(p => p.id + (p.ready ? "1" : "0")).join(",") + ":" + avatarStatusOf(rec) +
+    ":" + (P ? P.funds : 0) + ":" + list.map(e => e.uid).join(",") +
+    ":" + (P ? P.wares.map(w => w.uid).join(",") : "") +
+    ":" + avatarEquippedOf(rec).map(e => e.name).join(",");
+  let h = "<div class='ms'><b>Powers</b> · every power names its source: the body, the faith, or what rides ready. A power with no source does not exist.</div>";
+  if (!powers.length)
+    h += "<div class='ms'>No power stands in the derivation: this kind's sheet grants none, no rite of a home people stands open to this name, and no device rides ready.</div>";
+  for (const p of powers) {
+    h += "<div class='ms'><b>" + escHTML(p.name) + "</b> · from " + escHTML(p.sourceName) + "<br><span class='dim'>" + escHTML(p.desc) + "</span>" +
+      (p.ready
+        ? " <button type='button' data-av6='use' data-id='" + escHTML(p.id) + "'>Work it</button>"
+        : "<br><span class='dim'>" + escHTML(p.reason) + "</span>") + "</div>";
+  }
+  h += "<div class='ms'><b>The worn layer</b> · over the founding choices, never into them. The founding record stands untouched beneath" +
+    (list.length ? ": " + list.map(e => escHTML(e.name)).join("; ") : ": nothing is worn over it") + ".</div>";
+  for (const e of list)
+    h += "<div class='ms'>· " + escHTML(e.name) + " <button type='button' data-av6='cz-remove' data-uid='" + escHTML(e.uid) + "'>Take it off</button></div>";
+  if (P) for (const w of P.wares) {
+    const uid = escHTML(w.uid);
+    h += "<div class='ms'>In the pack: " + escHTML(w.name) + (w.quality ? " (" + escHTML(w.quality) + ")" : "") +
+      " <button type='button' data-av6='cz-apply' data-kind='ornament' data-uid='" + uid + "'>Wear as ornament</button>" +
+      " <button type='button' data-av6='cz-apply' data-kind='tint' data-shift='-30' data-uid='" + uid + "'>Tint -30</button>" +
+      " <button type='button' data-av6='cz-apply' data-kind='tint' data-shift='30' data-uid='" + uid + "'>Tint +30</button></div>";
+    h += "<div class='ms'>· overlay from it: " + GEN_PATTERNS.filter(pt => pt !== "plain").map(pt =>
+      "<button type='button' data-av6='cz-apply' data-kind='overlay' data-pattern='" + pt + "' data-uid='" + uid + "'>" + pt + "</button>").join(" ") + "</div>";
+    h += "<div class='ms'>· mark from it: " + AVATAR_MARKINGS.filter(m => m.id !== "none").map(m =>
+      "<button type='button' data-av6='cz-apply' data-kind='mark' data-markings='" + m.id + "' data-uid='" + uid + "'>" + escHTML(m.name) + "</button>").join(" ") + "</div>";
+  }
+  return { sig, html: h };
+}
+function avatarBoardPowersLightHTML() {
+  const powers = avatarLightPowers();
+  const c = avatarState && avatarState.creatureRef;
+  let sig = "powl:" + powers.map(p => p.id).join(",") + ":" + (c ? c.id : "none");
+  let h = "<div class='ms'><b>Powers</b> · worn lightly, the body's own capabilities are the whole list: no rites, no devices, no cosmetics stand here, by the Chosen law.</div>";
+  if (!powers.length)
+    h += "<div class='ms'>This kind's sheet grants no capability the wearing can work: the body is itself, and that is all.</div>";
+  for (const p of powers)
+    h += "<div class='ms'><b>" + escHTML(p.name) + "</b> · from " + escHTML(p.sourceName) + "<br><span class='dim'>" + escHTML(p.desc) + "</span>" +
+      " <button type='button' data-av6='use-light' data-id='" + escHTML(p.id) + "'>Work it</button></div>";
+  return { sig, html: h };
+}
+function avatarBoardAct6(act, target) {
+  const done = (r) => {
+    if (r) showToast(r.ok ? (r.line || "Done.") : (r.reason || "It cannot be done."));
+    avatarBoardSig = "";
+    renderAvatarCard();
+  };
+  if (act === "use-light") { done(avatarUseLightPower(target.getAttribute("data-id"))); return; }
+  const rec = (typeof avatarState !== "undefined" && avatarState && avatarState.recordId)
+    ? avatarRecordById(avatarState.recordId) : null;
+  if (!rec) return;
+  if (act === "use") done(avatarUsePower(rec, target.getAttribute("data-id")));
+  else if (act === "cz-apply") done(avatarApplyCosmetic(rec, {
+    ware: target.getAttribute("data-uid"), kind: target.getAttribute("data-kind"),
+    hueShift: target.getAttribute("data-shift") != null ? Number(target.getAttribute("data-shift")) : undefined,
+    pattern: target.getAttribute("data-pattern") || undefined,
+    markings: target.getAttribute("data-markings") || undefined
+  }));
+  else if (act === "cz-remove") done(avatarRemoveCosmetic(rec, target.getAttribute("data-uid")));
+}
+
 /* v95 smoke-test exports, appended in the same pattern:
    the Planet Editor's doors. */
 if (typeof module !== "undefined" && module.exports) {
@@ -87972,6 +88702,35 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.avatarSlateHeld = avatarSlateHeld;
   module.exports.avatarBoardInteriorHTML = avatarBoardInteriorHTML;
   module.exports.avatarBoardAct5 = avatarBoardAct5;
+}
+
+
+/* v102 smoke-test exports, appended in the same pattern:
+   Avatar Mode, Powers and Cosmetics (wave A6). */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.AVATAR6_RULES = AVATAR6_RULES;
+  module.exports.AVATAR6_TINTS = AVATAR6_TINTS;
+  module.exports.AVATAR6_DEVICE_POWERS = AVATAR6_DEVICE_POWERS;
+  module.exports.avatarSpeciesPowersOf = avatarSpeciesPowersOf;
+  module.exports.avatarFaithPowersOf = avatarFaithPowersOf;
+  module.exports.avatarDevicePowersOf = avatarDevicePowersOf;
+  module.exports.avatarPowersOf = avatarPowersOf;
+  module.exports.avatarWornBodyOf = avatarWornBodyOf;
+  module.exports.avatarPowerActOnBody = avatarPowerActOnBody;
+  module.exports.avatarWorkRite = avatarWorkRite;
+  module.exports.avatarUsePower = avatarUsePower;
+  module.exports.avatarLightPowers = avatarLightPowers;
+  module.exports.avatarUseLightPower = avatarUseLightPower;
+  module.exports.avatarCosmeticsOf = avatarCosmeticsOf;
+  module.exports.avatarApplyCosmetic = avatarApplyCosmetic;
+  module.exports.avatarRemoveCosmetic = avatarRemoveCosmetic;
+  module.exports.avatarEffectiveLook = avatarEffectiveLook;
+  module.exports.avatarQualityTier = avatarQualityTier;
+  module.exports.avatarBodyRenderOf = avatarBodyRenderOf;
+  module.exports.avatarBoardPowersHTML = avatarBoardPowersHTML;
+  module.exports.avatarBoardPowersLightHTML = avatarBoardPowersLightHTML;
+  module.exports.avatarBoardAct6 = avatarBoardAct6;
+  module.exports.avatarCarryable = avatarCarryable;
 }
 
 /* Boot restores (moved to the end of the file in v78; see the
