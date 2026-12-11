@@ -249,8 +249,8 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
 /* The feature sheets share ONE geometry and ONE panel class
    (GUI pass 4.9): a sheet anchored bottom-center of the stage,
    learned once and used by every feature surface. */
-#dnaOverlay,#bannerOverlay,#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay,#ruledOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
-#dnaOverlay.open,#bannerOverlay.open,#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open,#ruledOverlay.open{display:block}
+#avatarOverlay,#dnaOverlay,#bannerOverlay,#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay,#ruledOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:7;display:none}
+#avatarOverlay.open,#dnaOverlay.open,#bannerOverlay.open,#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open,#ruledOverlay.open{display:block}
 #possTouch[hidden]{display:none}
 #possName{font-weight:700;color:var(--gold)}
 #possMissionLine{color:var(--muted);font-size:13px}
@@ -422,10 +422,12 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
    The overlay spans the stage inset so a tall panel anchors
    to the bottom and scrolls inside itself instead of
    clipping its top off the stage. */
-#dnaOverlay,#bannerOverlay,#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay,#ruledOverlay{top:10px;width:min(960px,96vw);z-index:12}
+#avatarOverlay,#dnaOverlay,#bannerOverlay,#accelOverlay,#workshopOverlay,#cellOverlay,#plantOverlay,#creatureOverlay,#studioOverlay,#factoryOverlay,#ruledOverlay{top:10px;width:min(960px,96vw);z-index:12}
 /* Game Settings (v90): the sheet joins the family's anchored geometry with a top of its own, so its panel's definite height resolves and the sheet scrolls inside the glass instead of growing past its top. Its width stays its own base rule's. */
 #settingsOverlay{top:10px}
-#dnaOverlay.open,#bannerOverlay.open,#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open,#ruledOverlay.open{display:flex;flex-direction:column;justify-content:flex-end}
+#avatarOverlay.open,#dnaOverlay.open,#bannerOverlay.open,#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open,#ruledOverlay.open{display:flex;flex-direction:column;justify-content:flex-end}
+/* Avatar (v97): inside a body there is no map and no time control: the minimap and the time cluster leave the screen while the mode stands. */
+body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTimescale,body.avatar-on #clusterHand{display:none!important}
 .sheet-panel{max-width:min(960px,96vw);max-height:min(92dvh,100%);overflow-y:auto;overscroll-behavior:contain;min-height:0}
 /* Layering (v31): the sheet layer (bank, panels, feature
    sheets) sits strictly above the console and stage chrome,
@@ -1257,6 +1259,34 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <p class="bank-hint">A banner is a recipe, not a picture: a field, a frame, and a symbol built from layered shapes. It renders the same on the civ card, on the flags of taken worlds, and on the hull of every ship the banner flies. No two banners in a world stand alike, unless the likeness is chosen on purpose and recorded as a twin.</p>
       </div>
     </div>
+    <div id="avatarOverlay">
+      <div class="accel-panel sheet-panel">
+        <div class="bank-head"><h2>The Avatar Creator</h2><button class="x" id="avatarExit" type="button">Return</button></div>
+        <p id="avatarSpeciesLine" style="color:var(--muted);font-size:13px;margin:0 0 10px"></p>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="avcName">Name</label><input id="avcName" type="text" maxlength="40" placeholder="Name this person"></div>
+          <div class="grp"><label for="avcSex">Sex</label><select id="avcSex"><option value="female">Female</option><option value="male">Male</option></select></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="avcStature">Stature <span id="avcStatureVal"></span></label><input id="avcStature" type="range"></div>
+          <div class="grp grow"><label for="avcBuild">Build <span id="avcBuildVal"></span></label><input id="avcBuild" type="range"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="avcHue">Coloring <span id="avcHueVal"></span></label><input id="avcHue" type="range"></div>
+          <div class="grp grow"><label for="avcAge">Age <span id="avcAgeVal"></span></label><input id="avcAge" type="range"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="avcPattern">Pattern</label><select id="avcPattern"></select></div>
+          <div class="grp grow"><label for="avcMarkings">Markings</label><select id="avcMarkings"></select></div>
+        </div>
+        <label id="avcChosenWrap" style="display:block;font-size:13px;color:var(--muted)"><input type="checkbox" id="avcChosen"> <span id="avcChosenLabel">Stand as a Chosen</span></label>
+        <div class="ws-btns">
+          <button class="primary" id="avatarSaveBtn" type="button">Shape this person</button>
+        </div>
+        <div id="avatarMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:8px"></div>
+        <p class="bank-hint">The Avatar Creator shapes one individual of a kind that already stands: stature, build, coloring, pattern, markings, sex, and age, all inside the kind's own ranges. The genome is never rewritten; the shaping is a person's variation, not a new species. A Chosen keeps a record and what their hands hold; a person shaped without the Chosen's seat lives in the world unrecorded.</p>
+      </div>
+    </div>
     <div id="ruledOverlay">
       <div class="accel-panel sheet-panel">
         <div class="bank-head"><h2 id="ruledTitle">Ruled From Above</h2><button class="x" id="ruledExit" type="button">Return to god view</button></div>
@@ -1510,6 +1540,18 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
         <div id="possCard" hidden>
           <div class="card-head"><span id="possName"></span></div>
           <div id="possMissionLine"></div>
+        </div>
+        <div id="avatarCard" hidden>
+          <div class="card-head"><span id="avatarName"></span></div>
+          <div id="avatarSenseLine"></div>
+          <div id="avatarCarriedLine"></div>
+          <div id="avatarMsgLine"></div>
+          <div class="ws-btns">
+            <button id="avatarExamineBtn" type="button">Examine</button>
+            <button id="avatarPickBtn" type="button">Take up</button>
+            <button id="avatarDropBtn" type="button">Set down</button>
+            <button id="avatarReleaseBtn" type="button">Step back</button>
+          </div>
         </div>
         <div id="civCard" hidden></div>
         <div id="planetInfo" class="planet-card" hidden>
@@ -1806,8 +1848,23 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
       <div id="navCivDerived"></div>
       <div class="grp"><label for="navCivNameInput">Civilization name</label><input id="navCivNameInput" type="text" maxlength="60" placeholder="Name your civilization"></div>
       <div class="grp"><label for="navCivColorSel">Banner color</label><select id="navCivColorSel"></select></div>
-      <button class="menu-btn primary-menu" id="navCivCreateBtn" type="button">Found this civilization</button>
+      <button class="menu-btn primary-menu" id="navCivCreateBtn" type="button">Shape the founder</button>
       <button class="linkish" data-menuback data-backto="mpfaith" type="button">Back</button>
+    </section>
+    <section class="menu-screen" id="screenMpAvatar" hidden>
+      <h2>The founder</h2>
+      <div id="navAvatarBody"></div>
+      <div class="grp"><label for="navAvatarName">Founder name</label><input id="navAvatarName" type="text" maxlength="40" placeholder="Name the founder"></div>
+      <div class="grp"><label for="navAvatarStature">Stature <span id="navAvatarStatureVal"></span></label><input id="navAvatarStature" type="range"></div>
+      <div class="grp"><label for="navAvatarBuild">Build <span id="navAvatarBuildVal"></span></label><input id="navAvatarBuild" type="range"></div>
+      <div class="grp"><label for="navAvatarHue">Coloring <span id="navAvatarHueVal"></span></label><input id="navAvatarHue" type="range"></div>
+      <div class="grp"><label for="navAvatarAge">Age <span id="navAvatarAgeVal"></span></label><input id="navAvatarAge" type="range"></div>
+      <div class="grp"><label for="navAvatarPattern">Pattern</label><select id="navAvatarPattern"></select></div>
+      <div class="grp"><label for="navAvatarMarkings">Markings</label><select id="navAvatarMarkings"></select></div>
+      <div class="grp"><label for="navAvatarSex">Sex</label><select id="navAvatarSex"><option value="female">Female</option><option value="male">Male</option></select></div>
+      <div id="navAvatarMsg" style="color:var(--gold);font-size:14px;min-height:20px"></div>
+      <button class="menu-btn primary-menu" id="navAvatarSaveBtn" type="button">Stand the founder</button>
+      <button class="linkish" data-menuback data-backto="mpcreator" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenMpUniverse" hidden>
       <h2>Choose the first universe</h2>
@@ -2395,7 +2452,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "1.94.0-ship1",
+    version: "1.95.0-ava1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -2415,6 +2472,6 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=1.94.0-ship1"></script>
+<script src="game.js?v=1.95.0-ava1"></script>
 </body>
 </html>

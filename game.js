@@ -5395,6 +5395,9 @@ function killCreature(c, cause) {
   if (creatures.length === 1 && c.genome)
     lastExtinctSpeciesIds = [c.genome.speciesId || (c.genome.gen && c.genome.gen.speciesId)].filter(Boolean);
   creatures.splice(i, 1);
+  // Avatar (v97): a worn or Chosen body dying ends the
+  // wearing and lands in the chronicle.
+  if (typeof avatarOnCreatureDeath === "function") avatarOnCreatureDeath(c);
   // A species' own last death (v58): when no living member
   // of this creature's line remains on the world, the line
   // is extinct here even if other species live on. The
@@ -6078,7 +6081,7 @@ function stepCreatures(dt) {
     // Possession (v22): the player drives this creature in
     // possessionTick; the AI yields here, but every drain above
     // still ran, so a possessed creature still hungers.
-    if (isPossessed(c)) { c.y = groundY(c.x) - c.r; c.x = wrapWorldX(c.x); continue; }
+    if (isPossessed(c) || (typeof isAvatarWorn === "function" && isAvatarWorn(c))) { c.y = groundY(c.x) - c.r; c.x = wrapWorldX(c.x); continue; }
     c.y = groundY(c.x) - c.r;
     c.thinkT -= dt;
     if (c.thinkT <= 0) { thinkCreature(c); c.thinkT = 16 + Math.random() * 10; }
@@ -7137,6 +7140,9 @@ function killSentient(c, cause) {
   if (i === -1) return null;
   if (c.somaticStamp && typeof noteSomaticDeath === "function") noteSomaticDeath(c);
   creatures.splice(i, 1);
+  // Avatar (v97): a worn or Chosen body dying ends the
+  // wearing and lands in the chronicle.
+  if (typeof avatarOnCreatureDeath === "function") avatarOnCreatureDeath(c);
   const remains = collapseParts(c);
   for (const r of remains) {
     const rb = spawnBody(r.mat, r.x, r.y, r.vx, r.vy);
@@ -7377,7 +7383,7 @@ function stepSentients(dt) {
     c.y = groundY(c.x) - c.r;
     // Possession (v22): a possessed sentient is driven by the
     // player; its needs drained above still tick.
-    if (isPossessed(c)) { c.x = wrapWorldX(c.x); continue; }
+    if (isPossessed(c) || (typeof isAvatarWorn === "function" && isAvatarWorn(c))) { c.x = wrapWorldX(c.x); continue; }
     // Breath steering (v50): a sentient out of its medium
     // walks (or runs) for breathable ground, thinking of
     // nothing else until it can breathe.
@@ -11399,6 +11405,8 @@ function civCardHTML(planetId) {
     (civ.rogue ? " - rogue civilization, broken away" : "") + (civ.drakeComplete ? " - the equation complete" : "") + "</div>";
   h += bannerCardHTML(civ);
   if (typeof seniorityCardHTML === "function") h += seniorityCardHTML(civ);
+  // Avatar (v97): the civ's Chosen, readable on its card.
+  if (typeof avatarCardHTML === "function") h += avatarCardHTML(civ);
   // The people's format (v68): the Being Type the dawn
   // drew first and the body confirmed, inherited whole,
   // and the omens that preceded the dawn when any were
@@ -15253,6 +15261,10 @@ function editorMicroGate(p) {
 /* Enter the editor over a world: the stage stands, the
    record opens, the session takes the brushes in hand. */
 function enterPlanetEditor(planetId) {
+  // Avatar (v97): the editor is a Creator tool, and no
+  // Creator tool is reachable from inside a body.
+  if (typeof avatarActive === "function" && avatarActive())
+    return { ok: false, reason: "The Planet Editor is a Creator tool, and no Creator tool is reachable from inside a body: step back out of the avatar first." };
   const p = findWorld(planetId);
   if (!p) return { ok: false, reason: "No such world." };
   const el = editorEligibility(p);
@@ -22728,6 +22740,9 @@ function loop(t) {
     checkAmbient(Math.min(rawDt, 2));
     stepNavInertia(Math.min(rawDt, 2));
     possessionTick(Math.min(rawDt, 2));
+    // Avatar (v97): the worn body walks beside the console
+    // possession's own tick, on the same clock.
+    if (typeof avatarTick === "function") avatarTick(Math.min(rawDt, 2));
     if (view === "particle") {
       stepParticle(Math.min(rawDt, 2));
       stepQuantumPhenomena(Math.min(rawDt, 2));
@@ -22780,8 +22795,11 @@ function loop(t) {
   // Thought bubbles (v71) ride over the drawn world in
   // screen space, under the brush ring.
   if (typeof drawChatterBubbles === "function") drawChatterBubbles();
+  // Avatar (v97): the sense rim rides over the drawn world
+  // while a body is worn.
+  if (typeof drawAvatarSenseOverlay === "function") drawAvatarSenseOverlay();
   if (typeof drawOrgReturnMark === "function") drawOrgReturnMark();
-  if (view !== "accelerator" && view !== "workshop") drawBrushRing();   // the cursor's footprint rides on top of every view (v16)
+  if (view !== "accelerator" && view !== "workshop" && !(typeof avatarActive === "function" && avatarActive())) drawBrushRing();   // the cursor's footprint rides on top of every view (v16); no god cursor inside a body (v97)
   texFrameEnd();
   if ((frame++ & 7) === 0) {
     // The header HUD is split (v24, the console reckoning): the
@@ -23311,6 +23329,9 @@ canvas.addEventListener("pointerdown", e => {
   // plane loops, so its x wraps into the world.
   const p = screenToWorld(pos(e), view);
   if (view === "macro") p.x = wrapWorldX(p.x);
+  // Avatar (v97): a press while a body is worn is the body's
+  // own reach, never a tool, never a brush.
+  if (typeof avatarActive === "function" && avatarActive()) { avatarPressAt(p); return; }
   // Isolations (v32): with the Isolate toggle on, a press on
   // an isolation's handles works the border before any tool
   // sees the press: the center handle moves it, the edge
@@ -23769,6 +23790,17 @@ function ladderWheelZoom(f, pt) {
   // crossing is choreographed, and a second gesture may
   // not pile onto it (v90).
   if (typeof WARP !== "undefined" && WARP.active) return true;
+  // Avatar (v97): zooming out ends the first person, spent
+  // by the gesture; zooming in leans no closer than the
+  // body's own eyes allow.
+  if (typeof avatarActive === "function" && avatarActive() && avatarState && !avatarState.ou) {
+    if (f < 1) { avatarExit("zoom"); return true; }
+    const avCap = avatarState.senses ? avatarState.senses.viewScale * 1.5 : camRangeFor("macro").max;
+    const avCam = camOf("macro");
+    const avNs = Math.min(avCap, avCam.scale * f);
+    if (avNs > avCam.scale) setCamScale("macro", avNs, pt);
+    return true;
+  }
   // A zoom ends any traveler track (v90).
   if (typeof travelerClearTrack === "function") travelerClearTrack(true);
   const dir = f > 1 ? 1 : -1;
@@ -23830,6 +23862,14 @@ function ladderWheelZoomInner(f, pt) {
    always did; a plain camera move returns false. */
 function ladderPinchZoom(want, midPt) {
   if (typeof WARP !== "undefined" && WARP.active) return false;
+  // Avatar (v97): a pinch outward ends the first person,
+  // exactly as the wheel does.
+  if (typeof avatarActive === "function" && avatarActive() && avatarState && !avatarState.ou) {
+    if (want < camOf("macro").scale) { avatarExit("zoom"); return false; }
+    const avCap2 = avatarState.senses ? avatarState.senses.viewScale * 1.5 : camRangeFor("macro").max;
+    setCamScale("macro", Math.min(want, avCap2), midPt);
+    return true;
+  }
   if (typeof travelerClearTrack === "function") travelerClearTrack(true);
   const sc0 = camOf(view).scale;
   const dir = want > sc0 ? 1 : want < sc0 ? -1 : 0;
@@ -23917,6 +23957,9 @@ document.addEventListener("keydown", e => {
   if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
   const gv = document.getElementById("gameView");
   if (!gv || gv.style.display !== "flex") return;
+  // Avatar (v97): the body's own keys walk the body; the
+  // plane does not slide under a worn creature.
+  if (typeof avatarActive === "function" && avatarActive()) return;
   if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") { macroScrollX -= 70; clampMacroScroll(); syncPlaneSlider(); }
   else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") { macroScrollX += 70; clampMacroScroll(); syncPlaneSlider(); }
 });
@@ -24245,6 +24288,10 @@ document.addEventListener("keydown", e => {
 /* ---------- View switching ---------- */
 function switchView(v, silent) {
   if (!BANK[v]) return;
+  // Avatar (v97): the first person ends when the view leaves
+  // the ground. Every road out of Regional passes this door,
+  // so the law needs no other keeper.
+  if (typeof avatarActive === "function" && avatarActive() && avatarState && !avatarState.ou && v !== "macro") avatarExit("view");
   // The stack syncs to the selection on entry (v33): standing
   // in a small view means standing in the selected world's
   // stack, whoever changed the selection last.
@@ -25062,7 +25109,7 @@ const MENU_SCREENS = { menu: "screenMenu", story: "screenStory", saves: "screenS
   start: "screenStart", single: "screenSingle", how: "screenHow", minigames: "screenMinigames",
   setupsave: "screenSetupSave", setupgfx: "screenSetupGfx", multi: "screenMulti", settings: "screenSettings",
   mpprofile: "screenMpProfile", mpciv: "screenMpCiv", mpimport: "screenMpImport",
-  mpcreator: "screenMpCreator", mpuniverse: "screenMpUniverse", lobby: "screenLobby",
+  mpcreator: "screenMpCreator", mpavatar: "screenMpAvatar", mpuniverse: "screenMpUniverse", lobby: "screenLobby",
   mpreveal: "screenMpReveal", mpfaith: "screenMpFaith" };
 function showMenuPage(name) {
   for (const k of Object.keys(MENU_SCREENS)) {
@@ -25296,7 +25343,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "1.94.0-ship1",
+    version: "1.95.0-ava1",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -37088,6 +37135,8 @@ function defaultFeaturesFor(kind) {
 function takePossession(kind, ref) {
   if (!kind && selectedEntity) { kind = selectedEntity.kind; ref = selectedEntity.ref; }
   if (!kind || !ref) return null;
+  // Avatar (v97): one wearing at a time.
+  if (typeof avatarActive === "function" && avatarActive()) { showToast("You are inside a body: step back out of the avatar before taking console possession of another."); return null; }
   // No possession from the throne (v67): while the ruled
   // view stands, the player wears a civilization, and does
   // not also wear a body inside it.
@@ -37564,6 +37613,7 @@ function renderPossessionChip() {
       // selection, then close the topmost surface.
       if (typeof menuIsOpen === "function" && menuIsOpen()) hideMenu();
       else if (possession) releasePossession();
+      else if (typeof avatarActive === "function" && avatarActive()) avatarExit("release");
       else if (typeof consoleSel !== "undefined" && consoleSel) consoleClearSelection();
       else if (selectedEntity) selectEntity(null);
       else if (typeof closeTopSurface === "function") closeTopSurface();
@@ -38913,7 +38963,10 @@ function creatureCardHTML(c, sentient) {
       // saved from its card, genome and all.
       ((c.genome && ((c.genome.gen && c.genome.gen.speciesId) || c.genome.speciesId))
         ? "<div class='ms'><button type='button' class='feat-btn' data-bank-creature='" +
-          ((c.genome.gen && c.genome.gen.speciesId) || c.genome.speciesId) + "'>Save species to Bank</button></div>" : "")
+          ((c.genome.gen && c.genome.gen.speciesId) || c.genome.speciesId) + "'>Save species to Bank</button></div>" : "") +
+      // Avatar (v97): the wearing doors ride the creature's
+      // own card.
+      (typeof avatarCreatureCardHTML === "function" ? avatarCreatureCardHTML(c, sentient) : "")
   });
 }
 
@@ -41032,6 +41085,24 @@ function renderAssetBank() {
     if (!t || !t.closest) return;
     const bc = t.closest("[data-bank-creature]");
     if (bc) { saveSpeciesToBank(bc.getAttribute("data-bank-creature")); return; }
+    // Avatar (v97): the wearing doors from the cards.
+    const avE = t.closest("[data-avatar-enter]");
+    if (avE) { const r = avatarEnterSelected(); if (r && !r.ok) showToast(r.reason); if (typeof renderConsole === "function") renderConsole(); return; }
+    const avD = t.closest("[data-avatar-designate]");
+    if (avD) { const r = avatarDesignateSelected(); if (r && !r.ok) showToast(r.reason); if (typeof renderConsole === "function") renderConsole(); return; }
+    const avS = t.closest("[data-avatar-create-species]");
+    if (avS) { avatarCreateFromSelected(); return; }
+    const avC = t.closest("[data-avatar-create-civ]");
+    if (avC) { const cv = civs.find(x => x.id === avC.getAttribute("data-avatar-create-civ")); if (cv) openAvatarCreator({ mode: "civ", civ: cv }); return; }
+    const avEC = t.closest("[data-avatar-enter-civ]");
+    if (avEC) {
+      const cv = civs.find(x => x.id === avEC.getAttribute("data-avatar-enter-civ"));
+      const r = cv && cv.avatar ? avatarEnter({ recordId: cv.avatar.id }) : { ok: false, reason: "No Chosen stands for that civilization." };
+      if (!r.ok) showToast(r.reason);
+      return;
+    }
+    const avO = t.closest("[data-open-avatar]");
+    if (avO) { const r = avatarEnter({ ouCivId: avO.getAttribute("data-open-avatar") }); if (r && !r.ok) showToast(r.reason); return; }
     const bw = t.closest("[data-bank-world]");
     if (bw) { saveWorldToBank(bw.getAttribute("data-bank-world")); return; }
     const eo = t.closest("[data-editor-open]");
@@ -50868,7 +50939,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "1.94.0-ship1",
+    version: "1.95.0-ava1",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -60279,6 +60350,9 @@ function ruledRefusal(civ) {
   return null;
 }
 function enterRuled(civId) {
+  // Avatar (v97): no throne from inside a body.
+  if (typeof avatarActive === "function" && avatarActive())
+    return { ok: false, reason: "You are inside a body: step back out of the avatar before taking a throne." };
   const S = ensureRuled();
   const civ = civs.find(c => c.id === civId) || null;
   const refusal = ruledRefusal(civ);
@@ -66914,7 +66988,8 @@ const LEGACY_CHRONICLE_KINDS = [
   { id: "market", name: "Market" }, { id: "debt", name: "Debt" },
   { id: "drift", name: "Drift" }, { id: "faith", name: "Faiths" },
   { id: "pilgrim", name: "Pilgrims" }, { id: "ending", name: "Endings" },
-  { id: "record", name: "Records" }, { id: "autonomy", name: "Autonomy" }
+  { id: "record", name: "Records" }, { id: "autonomy", name: "Autonomy" },
+  { id: "avatar", name: "Avatars" }
 ];
 function legacyKindName(id) {
   const k = LEGACY_CHRONICLE_KINDS.find(x => x.id === id);
@@ -68554,6 +68629,12 @@ function openCreateCiv(opts) {
     civ.bannerColor = hslHex(Math.floor(brng() * 360), 55, 55);
     civ.banner = bannerGenerateFor(civ, bannerEditorPool());
   }
+  // Avatar (v97): the founder and the founding set ride
+  // every founding road: a new people starts from the
+  // minimal set, and its founder is its Chosen.
+  civ.techSet = ouMinimalTechSet();
+  civ.avatar = avatarDefaultFounder(civ.genome, id);
+  if (civ.avatar) { civ.avatar.civId = id; civ.avatar.ou = true; civ.avatar.home = "ou"; }
   ouCommissionFlagship(civ);
   isoFoundCiv(civ);
   S.civs.push(civ);
@@ -68621,6 +68702,14 @@ function openCopyCiv(assetId, homePlanetId) {
     civ.bannerColor = (p.bannerColor) || hslHex(Math.floor(brng() * 360), 55, 55);
     civ.banner = bannerGenerateFor(civ, bannerEditorPool());
   }
+  // Avatar (v97): a copied people carries its tech whole;
+  // its founder is shaped from the snapshot's genome when
+  // the snapshot carries one (this road drops the genome
+  // from the civ record itself, as shipped, so a snapshot
+  // without one stands founderless, and its card says so).
+  civ.techSet = ouCarriedTechSet(asset);
+  civ.avatar = p.genome ? avatarDefaultFounder(p.genome, id) : null;
+  if (civ.avatar) { civ.avatar.civId = id; civ.avatar.ou = true; civ.avatar.home = "ou"; }
   ouCommissionFlagship(civ);
   isoFoundCiv(civ);
   S.civs.push(civ);
@@ -69145,6 +69234,9 @@ function openCivCardHTML(civ) {
       (bUrl ? "<img alt='The banner of " + escHTML(civ.name) + "' src='" + bUrl + "' width='84' height='59' style='border:1px solid var(--line)'>" : "") +
       "<span>The banner of the Open sky.<br><button type='button' class='feat-btn' data-banner-edit='" + civ.id + "'>Raise a new banner</button></span></div>"; }
   if (typeof ouSeniorityLineHTML === "function") h += ouSeniorityLineHTML(civ);
+  // Avatar (v97): the founder and the tech set, readable
+  // on the Open civ's card.
+  if (typeof avatarOuCardLineHTML === "function") h += avatarOuCardLineHTML(civ);
   if (civ.genomeText) h += "<div class='ms'>Genome: " + escHTML(civ.genomeText.slice(0, 90)) + "...</div>";
   if (civ.copiedFrom) h += "<div class='ms'>" + escHTML(openProvenanceLine(civ)) + "</div>";
   if (civ.storySnapshot) h += "<div class='ms'>As saved: stage " + escHTML(civ.storySnapshot.stageName || "") +
@@ -76237,6 +76329,9 @@ function open2SeedCluster(opts) {
 function open2Colonize(worldId, forCiv) {
   const isoRefusal = isoCrossingRefusal(forCiv || openActiveCiv(), worldId, "The expedition does not leave.");
   if (isoRefusal) return { ok: false, reason: isoRefusal };
+  // Avatar (v97): no colony order is given from inside a body.
+  const avRefusal = typeof avatarColonyRefusal === "function" ? avatarColonyRefusal() : null;
+  if (avRefusal) return { ok: false, reason: avRefusal };
   if (!forCiv && typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetColonize(worldId);
   const S = open2Ensure();
   const civ = forCiv || openActiveCiv();
@@ -76264,6 +76359,9 @@ function open2Colonize(worldId, forCiv) {
 function open2Conquer(worldId) {
   const isoRefusal = isoCrossingRefusal(openActiveCiv(), worldId, "The attack does not launch.");
   if (isoRefusal) return { ok: false, reason: isoRefusal };
+  // Avatar (v97): no colony order is given from inside a body.
+  const avRefusal = typeof avatarColonyRefusal === "function" ? avatarColonyRefusal() : null;
+  if (avRefusal) return { ok: false, reason: avRefusal };
   if (typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetConquer(worldId);
   const S = open2Ensure();
   const civ = openActiveCiv();
@@ -76286,6 +76384,9 @@ function open2Conquer(worldId) {
 function open2StartTerraform(worldId, targets, forCiv) {
   const isoRefusal = isoCrossingRefusal(forCiv || openActiveCiv(), worldId, "The project does not start.");
   if (isoRefusal) return { ok: false, reason: isoRefusal };
+  // Avatar (v97): no colony order is given from inside a body.
+  const avRefusal = typeof avatarColonyRefusal === "function" ? avatarColonyRefusal() : null;
+  if (avRefusal) return { ok: false, reason: avRefusal };
   if (!forCiv && typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetTerraform(worldId);
   const S = open2Ensure();
   const st = S.ou2;
@@ -76324,6 +76425,9 @@ function open2LaserEligible(civ) {
 function open2StartLaser(worldId) {
   const isoRefusal = isoCrossingRefusal(openActiveCiv(), worldId, "The laser does not fire.");
   if (isoRefusal) return { ok: false, reason: isoRefusal };
+  // Avatar (v97): no colony order is given from inside a body.
+  const avRefusal = typeof avatarColonyRefusal === "function" ? avatarColonyRefusal() : null;
+  if (avRefusal) return { ok: false, reason: avRefusal };
   if (typeof ouNetForActiveUniverse === "function" && ouNetForActiveUniverse()) return ouNetDestroy(worldId);
   const S = open2Ensure();
   const st = S.ou2;
@@ -79099,9 +79203,13 @@ function renderMenuImport() {
     "<div class='save-actions'><button type='button' data-import-asset='" + a.id + "'>Carry in</button></div></div>").join("");
 }
 function menuImportPick(assetId) {
-  menuFlow.pendingCiv = { source: "import", assetId };
-  showToast("The copy is ready. Choose its first universe.");
-  menuCivRecorded();
+  const asset = assetBank.find(a => a.id === assetId);
+  // Avatar (v97): an imported people carries its tech and
+  // blueprints whole, and its founder is still shaped in
+  // the final panel before the founding.
+  menuFlow.pendingCiv = { source: "import", assetId, techSet: asset ? ouCarriedTechSet(asset) : null };
+  showToast("The copy is ready. One panel remains before the founding: its first person.");
+  showMenuPage("mpavatar");
   return true;
 }
 
@@ -79184,7 +79292,7 @@ function menuPickSpawnWorld(seedKey) {
    shipped generator road, which needs its world. */
 function menuBuildCivFromPending(pend, world) {
   if (!pend) return null;
-  if (pend.source === "import") return menuBuildCopyRecord(pend.assetId, world);
+  if (pend.source === "import") return menuBuildCopyRecord(pend.assetId, world, pend);
   return menuBuildCreatedRecord(pend, world);
 }
 function menuBuildCreatedRecord(pend, world) {
@@ -79219,7 +79327,13 @@ function menuBuildCreatedRecord(pend, world) {
     homePlanetId: world ? world.id : null, systemId: world ? world.systemId : null,
     galaxyId: world ? world.galaxyId : null,
     spirit, treasury: 0, createdSeason: S.season, rollsUsed,
-    bannerColor: pend.color || null, spawnedByMenu: true };
+    bannerColor: pend.color || null, spawnedByMenu: true,
+    // Avatar (v97): the founder the final panel shaped (or
+    // one derived by the same Creator when a founding road
+    // carried none), and the founding tech set.
+    avatar: pend.avatar ? avatarRecordFromDraft(pend.avatar, id, true)
+                        : avatarDefaultFounder(gen, id),
+    techSet: pend.techSet || ouMinimalTechSet() };
 }
 /* The import road (v88): the copy carries its species
    with it. A Bank record written from this build on
@@ -79228,7 +79342,7 @@ function menuBuildCreatedRecord(pend, world) {
    carries none of them, and the copy derives its spirit
    the shipped way and says, in its provenance, that the
    genome was not in the Bank record. */
-function menuBuildCopyRecord(assetId, world) {
+function menuBuildCopyRecord(assetId, world, pend) {
   const S = ensureOpen();
   const asset = assetBank.find(a => a.id === assetId);
   if (!asset || asset.kind !== "civ" || !asset.origin || asset.origin.mode !== "story") return null;
@@ -79262,7 +79376,13 @@ function menuBuildCopyRecord(assetId, world) {
     homePlanetId: world ? world.id : null, systemId: world ? world.systemId : null,
     galaxyId: world ? world.galaxyId : null,
     spirit, treasury: 0, createdSeason: S.season, rollsUsed: 0, spawnedByMenu: true,
-    banner: p.banner ? bannerNormalize(p.banner) : null, bannerColor: p.bannerColor || null, shipBook: { vessels: {}, seq: 0 } };
+    banner: p.banner ? bannerNormalize(p.banner) : null, bannerColor: p.bannerColor || null, shipBook: { vessels: {}, seq: 0 },
+    // Avatar (v97): the founder the final panel shaped (or
+    // one derived from the carried genome), and the tech
+    // the copy carries whole.
+    avatar: pend && pend.avatar ? avatarRecordFromDraft(pend.avatar, id, true)
+                                 : (genome ? avatarDefaultFounder(genome, id) : null),
+    techSet: (pend && pend.techSet) || ouCarriedTechSet(asset) };
 }
 function menuStandCivOnWorld(civ, world, how) {
   const S = ensureOpen();
@@ -79297,14 +79417,19 @@ function menuSpawnCreate(pend, world) {
    own shaping (a deep clone of the Bank record, the
    provenance riding on it), standing on the spawn world
    instead of a starter world. */
-function menuSpawnCopy(assetId, world) {
-  const civ = menuBuildCopyRecord(assetId, world);
+function menuSpawnCopy(assetId, world, pend) {
+  const civ = menuBuildCopyRecord(assetId, world, pend);
   if (!civ) return null;
   return menuStandCivOnWorld(civ, world, "copy");
 }
 function menuMaterializeCiv(universeId) {
   const pend = menuFlow.pendingCiv;
   if (!pend) return { ok: false, reason: "No civilization is waiting to spawn." };
+  // Avatar (v97): the completeness gate. Founding refuses
+  // until creature, civilization, and avatar all stand,
+  // and names the panel that does not.
+  const gate = ouCreationGate(pend);
+  if (!gate.ok) { showMenuPage(gate.page); return { ok: false, reason: gate.reason, panel: gate.panel }; }
   open2SetUniverse(universeId);
   const S = ensureOpen();
   if (S.civs.length >= OPEN_RULES.maxCivs)
@@ -79312,7 +79437,7 @@ function menuMaterializeCiv(universeId) {
   const pick = isoPickSpawnWorld("menu-spawn:" + universeId + ":" + S.civs.length + ":" + (pend.name || pend.assetId || ""));
   if (!pick.ok) return { ok: false, reason: pick.reason };
   const world = pick.world;
-  const civ = pend.source === "import" ? menuSpawnCopy(pend.assetId, world) : menuSpawnCreate(pend, world);
+  const civ = pend.source === "import" ? menuSpawnCopy(pend.assetId, world, pend) : menuSpawnCreate(pend, world);
   if (!civ) return { ok: false, reason: "The founding failed: the civilization could not be shaped." };
   menuFlow.pendingCiv = null;
   return { ok: true, civ, world };
@@ -79713,6 +79838,7 @@ function menuOnShow(name) {
   if (name === "mpreveal") renderMenuReveal();
   if (name === "mpfaith") renderMenuFaith();
   if (name === "mpcreator") renderMenuCreator();
+  if (name === "mpavatar" && typeof renderMenuAvatar === "function") renderMenuAvatar();
   if (name === "mpprofile") {
     const p = mpProfile();
     const inp = el("navMpNameInput");
@@ -79748,6 +79874,7 @@ function menuOnShow(name) {
     on("navMpImportBtn", "click", () => showMenuPage("mpimport"));
     on("navMpCreatorBtn", "click", () => menuDnaStart());
     on("navCivCreateBtn", "click", () => menuCreatorFinish());
+    on("navAvatarSaveBtn", "click", () => menuAvatarSave());
     on("navUniverseGo", "click", () => menuUniverseGo());
     on("navLobbyCreateMatch", "click", () => menuCreatePrivateMatch("minigame"));
     on("navLobbyCreateUni", "click", () => menuCreatePrivateMatch("universe"));
@@ -80503,9 +80630,12 @@ function menuCreatorFinish() {
     beingType: g.beingType, temperament: g.temperament || "wary",
     legacy: menuCreation.legacy ? { stature: menuCreation.legacy.stature || 1, diet: menuCreation.legacy.diet || "plants",
       lifespan: menuCreation.legacy.lifespan || 0, cultivation: menuCreation.legacy.cultivation || 0 } : null,
-    spirit: JSON.parse(JSON.stringify(sp)), traits: (menuCreation.traits || menuDeriveCivTraits(g, sp)).slice() };
-  showToast(name + " is written. Choose its first universe.");
-  menuCivRecorded();
+    spirit: JSON.parse(JSON.stringify(sp)), traits: (menuCreation.traits || menuDeriveCivTraits(g, sp)).slice(),
+    // Avatar (v97): a brand-new people starts from the
+    // minimal founding set; the rest is earned.
+    techSet: ouMinimalTechSet() };
+  showToast(name + " is written. One panel remains before the founding: its first person.");
+  showMenuPage("mpavatar");
   return true;
 }
 /* The species genome behind a banked Story civilization,
@@ -80775,6 +80905,11 @@ async function ouNetSpawnFlow(uid, opts) {
   open2SetUniverse(uid);
   const pend = menuFlow.pendingCiv;
   if (!pend) return { ok: false, reason: "no_pending_civ" };
+  // Avatar (v97): the same completeness gate guards the
+  // hosted road: no record is saved to the server until
+  // every panel stands complete.
+  const avGate = ouCreationGate(pend);
+  if (!avGate.ok) { showToast(avGate.reason); showMenuPage(avGate.page); return { ok: false, reason: "creation_incomplete", panel: avGate.panel }; }
   if (ensureOpen().civs.length >= OPEN_RULES.maxCivs) {
     showToast("All " + OPEN_RULES.maxCivs + " seats of your roster in that universe stand filled.");
     return { ok: false, reason: "roster_full" };
@@ -81243,6 +81378,1144 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.getCurrentMacroPlanetId = () => currentMacroPlanetId;
 }
 
+/* ============================================================
+   AVATAR MODE (v97, 1.95.0-ava1): the Foundation, wave A1
+   of the Avatar epic (AVATAR-MODE-DESIGN.md).
+
+   The third interface mode, beside Intelligent Creator and
+   Colony Management, and strictly first person: you are one
+   creature, in its body, acting only through that body's own
+   hands, senses, and voice. The guardrail is structural, not
+   cosmetic: while the mode stands, the canvas tool dispatch
+   spends every press on the avatar's own reach, the zoom
+   doors end the mode rather than pull the god's camera back,
+   the view door ends it when the ground is left, the throne
+   door and the colony doors refuse in their own words, the
+   console possession will not start, and the map and time
+   controls leave the screen. Nothing the avatar cannot do
+   with its own body is reachable from inside the mode, which
+   is what keeps Avatar legal in the Open Universe, where
+   Creator tools are barred by standing ruling.
+
+   Sentience is the gate, read from the game's own
+   derivations through one door (avatarSentienceOf): the dawn
+   kind (a living sentient, or a species that has dawned, or
+   a dawn body, the biped shape the dawn itself authors), the
+   Being Type's exotic formats (Machine, Energy, Swarm) when
+   the banner's Non-Organic mind has woken sentient at its
+   third tier, and that waking itself. No new flag is minted.
+
+   Possession is the light tier: presence and the creature's
+   own capabilities, and nothing accumulates. Only Chosen
+   avatars carry the personal layer, and A1 builds its
+   foundation: the record, the Chosen slots (Freeplay 3,
+   Open Universe 3 at one per civ, Story 1 avatar and 1 civ),
+   designation, release, death in the chronicle, and the
+   inventory foundation (what the hands hold, capacity by
+   the individual's build, taken up and set down through
+   basic interaction). A2's skills and economics, A3's
+   property, A4's piloting, A5's interiors, and A6's powers
+   are NOT in this build; where a later wave owns a door,
+   this build says so in words rather than pretending.
+   ============================================================ */
+const AVATAR_RULES = {
+  freeplaySlots: 3, ouSlots: 3, storySlots: 1,
+  reach: 52,                 // world units: how far the body's hands and eyes reach for interaction
+  foundingKnowledge: ["Fire", "The Lever", "The Carried Word"]
+};
+const AVATAR_MARKINGS = [
+  { id: "none", name: "Unmarked" }, { id: "crest", name: "A crest" },
+  { id: "banded", name: "Banded limbs" }, { id: "mottled-face", name: "A mottled face" },
+  { id: "dorsal-stripe", name: "A dorsal stripe" }, { id: "pale-brow", name: "A pale brow" },
+  { id: "dark-mask", name: "A dark mask" }
+];
+const AVATAR_NAME_A = ["Ka", "Tor", "Mi", "An", "Sel", "Vor", "Ha", "Ren", "Ith", "Os",
+  "Ul", "Bre", "Cal", "Dor", "Fen", "Gal", "Nym", "Sar", "Vel", "Wren"];
+const AVATAR_NAME_B = ["a", "en", "is", "or", "eth", "il", "un", "ara", "ek", "ow"];
+let avatarState = null;      // the live wearing: { ou, civId, recordId, creatureId, creatureRef, planetId, cameFrom, prevScale, senses, lastExamine }
+const avatarKeys = new Set();
+let avatarCreator = null;    // the overlay's working draft: { mode, civ, gen, legacy, ranges, creatureRef }
+let avatarSeq = 0;
+
+/* ---------- Names ---------- */
+/* A person's name, drawn from the game's syllable habit by
+   a seeded stream keyed to the caller: same seed, same
+   name, in every session. */
+function avatarNameFor(seedKey, rng) {
+  const r = typeof rng === "function" ? rng : genAlea("avatar-name:" + seedKey);
+  const a = AVATAR_NAME_A[Math.floor(r() * AVATAR_NAME_A.length) % AVATAR_NAME_A.length];
+  const b = AVATAR_NAME_B[Math.floor(r() * AVATAR_NAME_B.length) % AVATAR_NAME_B.length];
+  return a + b;
+}
+
+/* ---------- Sentience: the one gate door ---------- */
+function avatarExoticMark(gen) {
+  if (!gen) return false;
+  const d = beingTypeDef(beingTypeOf(gen));
+  return !!(d && d.exotic);
+}
+function avatarNointSentient(civ) {
+  if (!civ) return false;
+  const n = ensureNoint(civ);
+  return !!(n && n.sentient && nointTierOf(civ) >= 3);
+}
+/* Has this species dawned anywhere the game can see: a
+   banner founded from it, in either world, or a living
+   dawn kind of it standing in a scene the game holds. */
+function avatarSpeciesDawned(speciesId) {
+  if (!speciesId) return false;
+  for (const civ of civs) if (civ.speciesId === speciesId) return true;
+  try {
+    const S = ensureOpen();
+    for (const oc of S.civs) if (oc.genome && oc.genome.speciesId === speciesId) return true;
+  } catch (e) { /* no open store */ }
+  const scan = list => (list || []).some(c => c && c.kind === "sentient" && c.genome && c.genome.gen && c.genome.gen.speciesId === speciesId);
+  if (scan(creatures)) return true;
+  try {
+    for (const id of Object.keys(planetScenes || {})) if (scan(planetScenes[id].creatures)) return true;
+  } catch (e) { /* no scene stash */ }
+  return false;
+}
+/* The gate itself. subject is one of { creature }, { genome },
+   { civ }, or { speciesId }. The answer names its road:
+   "dawn" (the dawn kind, in body, in species, or in the
+   dawn body's own shape), "noint" (a woken machine mind at
+   its third tier, embodied in an exotic format), or no road
+   at all, with the refusal in words. */
+function avatarSentienceOf(subject) {
+  subject = subject || {};
+  const no = reason => ({ sentient: false, via: null, reason });
+  if (subject.creature) {
+    const c = subject.creature;
+    if (c.kind === "sentient") return { sentient: true, via: "dawn", reason: "" };
+    const g = c.genome && c.genome.gen;
+    if (g && avatarExoticMark(g)) {
+      const civ = civForHome(currentMacroPlanetId);
+      if (civ && avatarNointSentient(civ)) return { sentient: true, via: "noint", reason: "" };
+    }
+    return no("No dawn mind wakes in this one: it lives, but it does not wake. It can be watched, followed, and studied, but not worn.");
+  }
+  if (subject.civ) {
+    if (avatarNointSentient(subject.civ)) return { sentient: true, via: "noint", reason: "" };
+    return { sentient: true, via: "dawn", reason: "" };
+  }
+  const gen = subject.genome || null;
+  const speciesId = subject.speciesId || (gen && gen.speciesId) || null;
+  if (gen && avatarExoticMark(gen) && subject.homeCiv && avatarNointSentient(subject.homeCiv))
+    return { sentient: true, via: "noint", reason: "" };
+  if (speciesId && avatarSpeciesDawned(speciesId)) return { sentient: true, via: "dawn", reason: "" };
+  if (gen && gen.generated && gen.biped) return { sentient: true, via: "dawn", reason: "" };
+  return no("This kind has not dawned: no sentience stands in its line for an avatar to wake into.");
+}
+
+/* ---------- The Avatar Creator: ranges and the shaping ----------
+   The Creator builds an INDIVIDUAL of a species. Every range
+   is derived from the species' own sheet; every pick is
+   judged against its range and refused in words outside it.
+   The genome is never written: the shaping is phenotypic
+   variation inside the species' derivation, and the suite
+   hashes the vector before and after to prove it. */
+function avatarRangesFor(gen, legacy) {
+  if (!gen) return null;
+  const sheet = sheetFromGen(gen, { sentient: true });
+  const r2 = v => Math.round(v * 100) / 100;
+  const baseStature = legacy && legacy.stature ? legacy.stature
+    : Math.max(0.8, Math.min(1.4, sheet.dims.height / 24));
+  const size = typeof gen.size === "number" ? gen.size : 0.5;
+  const lifespan = legacy && legacy.lifespan ? legacy.lifespan : 480;
+  return {
+    stature: { min: r2(Math.max(0.7, baseStature * 0.88)), max: r2(Math.min(1.6, baseStature * 1.12)), base: r2(baseStature) },
+    build: { min: r2(Math.max(0.2, size - 0.18)), max: r2(Math.min(1, size + 0.18)), base: r2(size) },
+    hue: { min: Math.round(gen.skinHue - 36), max: Math.round(gen.skinHue + 36), base: gen.skinHue },
+    patterns: GEN_PATTERNS.slice(), patternBase: gen.pattern,
+    markings: AVATAR_MARKINGS.map(m => m.id),
+    age: { min: Math.max(1, Math.ceil(lifespan * 0.12)), max: Math.max(2, Math.floor(lifespan * 0.6)),
+           base: Math.max(1, Math.ceil(lifespan * 0.25)), lifespan }
+  };
+}
+function avatarCustomize(gen, legacy, picks) {
+  if (!gen) return { ok: false, reason: "No species stands behind this shaping: the creature comes first." };
+  picks = picks || {};
+  const R = avatarRangesFor(gen, legacy);
+  const name = String(picks.name == null ? "" : picks.name).trim().slice(0, 40);
+  if (!name) return { ok: false, reason: "A person needs a name before they can stand in the world." };
+  const inRange = (v, r) => typeof v === "number" && isFinite(v) && v >= r.min - 1e-9 && v <= r.max + 1e-9;
+  const stature = picks.stature == null ? R.stature.base : +picks.stature;
+  if (!inRange(stature, R.stature))
+    return { ok: false, reason: "Stature " + stature + " stands outside this kind's reach: its people stand between " + R.stature.min + " and " + R.stature.max + "." };
+  const build = picks.build == null ? R.build.base : +picks.build;
+  if (!inRange(build, R.build))
+    return { ok: false, reason: "Build " + build + " stands outside this kind's frame: its bodies run between " + R.build.min + " and " + R.build.max + "." };
+  let hue = picks.hue == null ? R.hue.base : +picks.hue;
+  if (!(typeof hue === "number" && isFinite(hue) && hue >= R.hue.min - 1e-9 && hue <= R.hue.max + 1e-9))
+    return { ok: false, reason: "That coloring stands outside this kind's palette: its hues run from " + R.hue.min + " to " + R.hue.max + " around its own " + R.hue.base + "." };
+  hue = ((Math.round(hue) % 360) + 360) % 360;
+  const pattern = picks.pattern || R.patternBase;
+  if (!R.patterns.includes(pattern))
+    return { ok: false, reason: "No pattern of that name grows on this kind: its palette holds " + R.patterns.join(", ") + "." };
+  const markings = picks.markings || "none";
+  if (!R.markings.includes(markings))
+    return { ok: false, reason: "No marking of that name belongs to the shaping: the marks are " + AVATAR_MARKINGS.map(m => m.name).join(", ") + "." };
+  const sex = picks.sex === "male" ? "male" : "female";
+  const age = picks.age == null ? R.age.base : Math.round(+picks.age);
+  if (!inRange(age, R.age))
+    return { ok: false, reason: "A founder's age runs between " + R.age.min + " and " + R.age.max + " for this kind: younger is a child, older is past the founding years." };
+  return { ok: true, name, ranges: R,
+    look: { stature: Math.round(stature * 100) / 100, build: Math.round(build * 100) / 100,
+            hue, pattern, markings, sex, age } };
+}
+function avatarMarkingName(id) {
+  const m = AVATAR_MARKINGS.find(x => x.id === id);
+  return m ? m.name : "Unmarked";
+}
+function avatarLookLine(rec) {
+  const L = (rec && rec.look) || {};
+  return (L.sex === "male" ? "male" : "female") + ", stature " + (L.stature != null ? L.stature : "?") +
+    ", " + (L.pattern || "plain") + ", " + avatarMarkingName(L.markings).toLowerCase();
+}
+
+/* ---------- The record ----------
+   A named individual: identity, species, the founding
+   customization, alive or dead, Chosen or (for the OU
+   founder) the civ's Chosen by construction. The record
+   lives on its civ's record in both worlds, or in the
+   world book when the person belongs to no banner. */
+function avatarMakeRecord(fields) {
+  const gen = fields.gen ? JSON.parse(JSON.stringify(fields.gen)) : null;
+  return { id: fields.id, role: fields.role || "chosen", chosen: true,
+    name: fields.name, civId: fields.civId || null, ou: !!fields.ou,
+    home: fields.home || (fields.ou ? "ou" : (fields.civId ? "civ" : "book")),
+    speciesId: gen ? gen.speciesId : (fields.speciesId || null),
+    speciesName: gen ? (((gen.genus || "") + " " + (gen.epithet || "")).trim() || fields.speciesName || "")
+                     : (fields.speciesName || ""),
+    beingType: gen ? beingTypeOf(gen) : (fields.beingType || null),
+    gen, look: fields.look || null,
+    alive: true, released: false,
+    bornFrame: typeof frame !== "undefined" ? frame : 0, diedFrame: null,
+    carried: [], creatureId: null, planetId: fields.planetId || null };
+}
+/* The founder a founding derives when no panel shaped
+   them by hand: the same Creator, its picks dealt by a
+   seeded stream inside the same ranges, so a derived
+   founder and a shaped founder are the same kind of fact. */
+function avatarDefaultFounder(gen, seedKey) {
+  if (!gen) return null;
+  const rng = drakeSeededRng("avatar-founder:" + seedKey);
+  const legacy = legacyFromGen2(gen, genAlea("legacy:" + gen.speciesId));
+  legacy.gen = gen;
+  const sheet = sheetFromGen(gen, { sentient: true });
+  legacy.stature = Math.max(0.8, Math.min(1.4, sheet.dims.height / 24));
+  const R = avatarRangesFor(gen, legacy);
+  const span = r => r.min + rng() * (r.max - r.min);
+  const picks = { name: avatarNameFor(seedKey + ":" + gen.speciesId, rng),
+    stature: Math.round(span(R.stature) * 100) / 100, build: Math.round(span(R.build) * 100) / 100,
+    hue: Math.round(R.hue.min + rng() * (R.hue.max - R.hue.min)),
+    pattern: gen.pattern, markings: rng() < 0.55 ? "none" : AVATAR_MARKINGS[1 + Math.floor(rng() * (AVATAR_MARKINGS.length - 1))].id,
+    sex: rng() < 0.5 ? "female" : "male", age: Math.round(span(R.age)) };
+  const r = avatarCustomize(gen, legacy, picks);
+  if (!r.ok) return null;
+  return avatarMakeRecord({ id: "ava:" + seedKey, gen, name: r.name, look: r.look, role: "founder" });
+}
+/* A panel-shaped draft (the OU creation flow carries one)
+   becomes the civ's record at the founding. */
+function avatarRecordFromDraft(draft, civId, ou) {
+  if (!draft || !draft.gen) return null;
+  const rec = avatarMakeRecord({ id: "ava:" + civId, gen: draft.gen, name: draft.name, look: draft.look,
+    role: ou ? "founder" : "chosen", civId, ou: !!ou, home: ou ? "ou" : "civ" });
+  return rec;
+}
+
+/* ---------- The world book: Chosen who belong to no banner ---------- */
+const AVATAR_BOOK_KEY = "hwgame_avatar_v1";
+let avatarBook = null;
+function freshAvatarBook() { return { chosen: [], seq: 0 }; }
+function ensureAvatarBook() {
+  if (avatarBook) return avatarBook;
+  avatarBook = freshAvatarBook();
+  try {
+    const raw = localStorage.getItem(AVATAR_BOOK_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && Array.isArray(p.chosen)) avatarBook = { chosen: p.chosen, seq: p.seq || 0 };
+    }
+  } catch (e) { /* a fresh book stands */ }
+  return avatarBook;
+}
+function persistAvatarBook() {
+  if (!avatarBook) return;
+  try { localStorage.setItem(AVATAR_BOOK_KEY, JSON.stringify(avatarBook)); } catch (e) {}
+}
+function resetAvatarBookForTest() {
+  if (avatarState) avatarExit("release");
+  avatarBook = freshAvatarBook();
+  persistAvatarBook();
+}
+function avatarPersistRecord(rec) {
+  if (!rec) return;
+  if (rec.home === "ou") { if (typeof persistOpen === "function") persistOpen(); }
+  else if (rec.home === "civ") { if (typeof persistCivs === "function") persistCivs(); }
+  else persistAvatarBook();
+}
+function avatarRecordById(id) {
+  if (!id) return null;
+  for (const civ of civs) if (civ.avatar && civ.avatar.id === id) return civ.avatar;
+  try {
+    const S = ensureOpen();
+    for (const oc of S.civs) if (oc.avatar && oc.avatar.id === id) return oc.avatar;
+  } catch (e) { /* no open store */ }
+  const B = ensureAvatarBook();
+  return B.chosen.find(r => r.id === id) || null;
+}
+function avatarRecordForCreature(c) {
+  if (!c) return null;
+  if (c.avatarId) return avatarRecordById(c.avatarId);
+  return null;
+}
+
+/* ---------- The Chosen law: slots ---------- */
+function avatarContextMode() {
+  if (typeof openModeActive === "function" && openModeActive()) return "ou";
+  return storyMode ? "story" : "freeplay";
+}
+function avatarSlotCap(mode) {
+  return mode === "ou" ? AVATAR_RULES.ouSlots : mode === "story" ? AVATAR_RULES.storySlots : AVATAR_RULES.freeplaySlots;
+}
+function avatarChosenCount(mode) {
+  if (mode === "ou") {
+    try {
+      const S = ensureOpen();
+      return S.civs.filter(c => c.avatar && c.avatar.chosen && c.avatar.alive && !c.avatar.released).length;
+    } catch (e) { return 0; }
+  }
+  let n = 0;
+  for (const civ of civs) if (civ.avatar && civ.avatar.chosen && civ.avatar.alive && !civ.avatar.released) n++;
+  const B = ensureAvatarBook();
+  for (const r of B.chosen) if (r.chosen && r.alive && !r.released) n++;
+  return n;
+}
+function avatarSlotState(mode) {
+  mode = mode || avatarContextMode();
+  const cap = avatarSlotCap(mode), used = avatarChosenCount(mode);
+  return { mode, cap, used, open: Math.max(0, cap - used) };
+}
+function avatarStoryFirstCiv() {
+  return civs.find(c => c.homePlanetId === "home") || civs[0] || null;
+}
+
+/* ---------- Designation, release, death ---------- */
+/* A wild sentient, as found, stands as a Chosen: the record
+   takes the body as it stands (its look read off the body),
+   and the slot law and the mode laws judge the act. */
+function avatarDesignateCreature(c, opts) {
+  opts = opts || {};
+  if (!c) return { ok: false, reason: "No creature stands there to name." };
+  const gate = avatarSentienceOf({ creature: c });
+  if (!gate.sentient) return { ok: false, reason: gate.reason };
+  const existing = avatarRecordForCreature(c);
+  if (existing && existing.alive && !existing.released)
+    return { ok: false, reason: existing.name + " already stands as a Chosen: one person, one record." };
+  const mode = avatarContextMode();
+  const slots = avatarSlotState(mode);
+  if (slots.open <= 0)
+    return { ok: false, reason: "All " + slots.cap + " Chosen slots stand filled in this world: a Chosen must die or be released before another rises." };
+  const gen = c.genome && c.genome.gen ? c.genome.gen : null;
+  const speciesId = gen ? gen.speciesId : (c.genome && c.genome.speciesId) || null;
+  let attachCiv = null;
+  if (mode === "story") {
+    const first = avatarStoryFirstCiv();
+    if (!first) return { ok: false, reason: "Story has no first civilization yet: the first avatar rises from it, and from nowhere else." };
+    if (!speciesId || first.speciesId !== speciesId)
+      return { ok: false, reason: "In Story, the first avatar rises from the first civilization and its species: this one is not of " + (first.speciesName || first.name) + "." };
+    if (first.avatar && first.avatar.alive && !first.avatar.released)
+      return { ok: false, reason: first.name + " already stands its Chosen: Story holds one Chosen avatar and one Chosen civilization." };
+    attachCiv = first;
+  } else if (mode === "freeplay") {
+    const home = civForHome(currentMacroPlanetId);
+    if (home && home.speciesId === speciesId && !(home.avatar && home.avatar.alive && !home.avatar.released)) attachCiv = home;
+  } else {
+    return { ok: false, reason: "In the Open Universe a Chosen is established at a civilization's founding, not named in the field." };
+  }
+  const legacy = c.genome || null;
+  const R = gen ? avatarRangesFor(gen, legacy) : null;
+  const look = R ? { stature: R.stature.base, build: R.build.base, hue: gen.skinHue, pattern: gen.pattern,
+                     markings: "none", sex: "female", age: R.age.base }
+                 : { stature: 1, build: 0.5, hue: (c.genome && c.genome.hue) || 120, pattern: "plain", markings: "none", sex: "female", age: 30 };
+  const rec = avatarMakeRecord({ id: "", gen, name: opts.name || avatarNameFor("designate:" + c.id + ":" + (speciesId || "wild")),
+    look, civId: attachCiv ? attachCiv.id : null, home: attachCiv ? "civ" : "book",
+    planetId: currentMacroPlanetId, speciesId, speciesName: gen ? ((gen.genus || "") + " " + (gen.epithet || "")).trim() : "" });
+  if (attachCiv) { rec.id = "ava:" + attachCiv.id; attachCiv.avatar = rec; }
+  else { const B = ensureAvatarBook(); rec.id = "ava:world:" + (++B.seq); B.chosen.push(rec); }
+  rec.creatureId = c.id;
+  c.avatarId = rec.id;
+  c.avatarLook = rec.look;
+  avatarPersistRecord(rec);
+  if (typeof life !== "undefined") life.avatarsChosen = (life.avatarsChosen || 0) + 1;
+  return { ok: true, record: rec };
+}
+/* Release is Freeplay's door (the Chosen law): the person
+   retires into the world as a citizen, their record and
+   their carried things remaining theirs, and the slot
+   opens. Story's Chosen is the story's own, and an Open
+   founder's succession is a later wave's work, named. */
+function avatarReleaseChosen(recordId) {
+  const rec = avatarRecordById(recordId);
+  if (!rec) return { ok: false, reason: "No such Chosen stands in the record." };
+  if (!rec.alive) return { ok: false, reason: rec.name + " is dead: the dead hold no slot to free." };
+  if (rec.released) return { ok: false, reason: rec.name + " already lives as a citizen, released." };
+  if (rec.ou) return { ok: false, reason: "A founder's release is a succession, and succession for an Open founder is later work: the seat stands filled while " + rec.name + " lives." };
+  if (storyMode) return { ok: false, reason: "Story's Chosen is the story's own: the seat does not open by release." };
+  if (avatarState && avatarState.recordId === rec.id) avatarExit("release");
+  rec.released = true;
+  avatarPersistRecord(rec);
+  return { ok: true, record: rec };
+}
+/* Death, from the one death door every creature passes:
+   a Chosen's death frees the slot and lands in the home
+   chronicle by name; a worn light body simply ends the
+   wearing. The record is never deleted. */
+function avatarOnCreatureDeath(c) {
+  if (!c) return;
+  const rec = avatarRecordForCreature(c);
+  if (rec && rec.alive) {
+    rec.alive = false;
+    rec.diedFrame = typeof frame !== "undefined" ? frame : 0;
+    rec.creatureId = null;
+    const civ = rec.civId ? (civs.find(x => x.id === rec.civId) || (typeof openCivById === "function" ? openCivById(rec.civId) : null)) : null;
+    const text = rec.name + ", " + (rec.role === "founder" ? "founder and Chosen of " : "Chosen of ") +
+      (civ ? civ.name : "the wild world") + ", is dead. The seat stands open, and the chronicle keeps the name.";
+    try { chronicleAdd(rec.civId || null, "avatar", text, rec.planetId ? currentRev(rec.planetId) : 0); } catch (e) { /* the book keeps what it can */ }
+    avatarPersistRecord(rec);
+  }
+  if (avatarState && avatarState.creatureRef === c) {
+    const wasChosen = !!(rec && rec.chosen);
+    avatarExit("death");
+    showToast(wasChosen ? "The Chosen is dead, and the wearing ends with them."
+                        : "The body you wore is dead, and the wearing ends with it.");
+  }
+}
+
+/* ---------- Senses: the first-person presentation ---------- */
+/* Eye height, field of view, and the sensory balance derive
+   from the species' own sheet, through the same sense split
+   every sheet reads. A creature with poor eyes and a rich
+   nose gets a narrower, darker rim and a world that smells
+   farther than it sees. */
+function avatarSensesOf(gen, look) {
+  if (!gen) return { eyeHeight: 24, fovDeg: 95, viewScale: 1.7, vision: 50, scent: 50, sound: 50, touch: 50, em: 0,
+    dominant: "vision", visionShare: 0.4, scentShare: 0.25, senseRadius: 280 };
+  const sheet = sheetFromGen(gen, { sentient: true });
+  const s = sheet.senses || {};
+  const vision = s.vision || 0, scent = s.scent || 0, sound = s.sound || 0, touch = s.touch || 0, em = s.em || 0;
+  const total = Math.max(1, vision + scent + sound + touch + em);
+  const stature = look && look.stature ? look.stature : 1;
+  return {
+    eyeHeight: Math.round(sheet.dims.height * stature),
+    fovDeg: Math.round(46 + vision * 0.95),
+    viewScale: Math.round(Math.max(1.15, Math.min(2.3, 2.05 - sheet.dims.height / 90)) * 100) / 100,
+    vision, scent, sound, touch, em,
+    dominant: sheet.senseDominant || "vision",
+    visionShare: Math.round(vision / total * 100) / 100,
+    scentShare: Math.round(scent / total * 100) / 100,
+    senseRadius: Math.round(120 + scent * 3.2)
+  };
+}
+/* The presentation contract, stated once and read by the
+   suite and the screen alike: inside Avatar there is no
+   map, no god cursor, and no time control. */
+function avatarPresentation() {
+  if (!avatarState) return { active: false };
+  const rec = avatarState.recordId ? avatarRecordById(avatarState.recordId) : null;
+  return { active: true, firstPerson: true, hasMap: false, hasGodCursor: false, hasTimeControls: false,
+    ou: !!avatarState.ou, chosen: !!(rec && rec.chosen), light: !(rec && rec.chosen),
+    name: rec ? rec.name : null, senses: avatarState.senses || null, cameFrom: avatarState.cameFrom };
+}
+
+/* ---------- The mode ---------- */
+function avatarActive() { return !!avatarState; }
+function isAvatarWorn(c) { return !!(avatarState && avatarState.creatureRef && avatarState.creatureRef === c); }
+/* The colony doors' refusal, in the isolation doors' own
+   shape: while a body is worn, no colony order is given
+   from inside it, in either world. */
+function avatarColonyRefusal() {
+  if (!avatarState) return null;
+  return "You are inside a body, and colony orders are not given from inside one: step out of the avatar to give this order.";
+}
+function avatarWearBody(c, rec, cameFrom) {
+  if (typeof releasePossession === "function" && typeof possession !== "undefined" && possession) releasePossession();
+  if (typeof editorSession !== "undefined" && editorSession && typeof exitPlanetEditor === "function") exitPlanetEditor();
+  const gen = (c.genome && c.genome.gen) || (rec && rec.gen) || null;
+  avatarState = { ou: false, civId: rec ? rec.civId : null, recordId: rec ? rec.id : null,
+    creatureId: c.id, creatureRef: c, planetId: currentMacroPlanetId,
+    cameFrom: cameFrom || "creator", prevScale: camOf("macro").scale,
+    senses: avatarSensesOf(gen, rec ? rec.look : (c.avatarLook || null)), lastExamine: null };
+  c.avatarWorn = true;
+  if (rec) { rec.creatureId = c.id; avatarPersistRecord(rec); }
+  if (view !== "macro") switchView("macro", true);
+  setCamScale("macro", avatarState.senses.viewScale);
+  avatarSyncDom();
+  return { ok: true, record: rec || null };
+}
+function avatarEnter(opts) {
+  opts = opts || {};
+  if (avatarState) return { ok: false, reason: "You already stand inside " + avatarPresentation().name + ": step back before wearing another." };
+  if (typeof ruledViewActive === "function" && ruledViewActive())
+    return { ok: false, reason: "No wearing a body from the throne: while the ruled view stands, you wear a civilization, not a creature inside it." };
+  if (opts.ouCivId || opts.ouCiv) return avatarEnterOu(opts.ouCiv || (typeof openCivById === "function" ? openCivById(opts.ouCivId) : null));
+  let rec = null, c = opts.creature || null;
+  if (opts.recordId) {
+    rec = avatarRecordById(opts.recordId);
+    if (!rec) return { ok: false, reason: "No such avatar stands in the record." };
+    if (rec.ou) return avatarEnterOu(typeof openCivById === "function" ? openCivById(rec.civId) : null);
+    if (!rec.alive) return { ok: false, reason: rec.name + " is dead: the dead do not stand again to be worn." };
+    if (rec.released) return { ok: false, reason: rec.name + " lives as a citizen now, released: their life is their own." };
+    c = avatarEnsureBody(rec);
+    if (!c) return { ok: false, reason: rec.name + " cannot stand here: their world is not the one under your feet, or its dawn kind stands at its cap." };
+  }
+  if (!c) return { ok: false, reason: "No creature stands there to wear." };
+  if (!rec) rec = avatarRecordForCreature(c);
+  const gate = avatarSentienceOf({ creature: c });
+  if (!gate.sentient) return { ok: false, reason: gate.reason };
+  if (typeof openModeActive === "function" && openModeActive())
+    return { ok: false, reason: "In the Open Universe you wear only your own civilizations' founders: step into one from its card in the Open panel." };
+  if (storyMode && !rec) {
+    const sid = c.genome && c.genome.gen ? c.genome.gen.speciesId : null;
+    const ownKind = civs.some(cv => cv.speciesId && cv.speciesId === sid);
+    if (!ownKind) return { ok: false, reason: "Story keeps its gates: you may wear only the kinds your own peoples spring from." };
+  }
+  return avatarWearBody(c, rec, "creator");
+}
+/* The Open founder: your own civ's Chosen, established at
+   its creation. No stranger is worn in a hosted universe. */
+function avatarEnterOu(civ) {
+  if (!civ) return { ok: false, reason: "No such civilization stands in the Open Universe." };
+  let own = null;
+  try { own = ensureOpen().civs.find(x => x.id === civ.id) || null; } catch (e) { own = null; }
+  if (!own) return { ok: false, reason: "That banner is not yours: in a hosted universe you wear only your own civilizations' founders, never a stranger." };
+  if (!own.avatar) {
+    own.avatar = avatarDefaultFounder(own.genome, own.id);
+    if (own.avatar) { own.avatar.civId = own.id; own.avatar.ou = true; own.avatar.home = "ou"; persistOpen(); }
+  }
+  if (!own.avatar) return { ok: false, reason: "This people's record carries no genome to shape a founder from: the founder cannot be established here." };
+  if (!own.avatar.alive) return { ok: false, reason: own.avatar.name + " is dead: a successor founder is established by later work, and the seat stands empty until then." };
+  avatarState = { ou: true, civId: own.id, recordId: own.avatar.id, creatureId: null, creatureRef: null,
+    planetId: null, cameFrom: "colony", prevScale: null,
+    senses: avatarSensesOf(own.avatar.gen, own.avatar.look), lastExamine: null };
+  avatarSyncDom();
+  showToast("You are " + own.avatar.name + ", founder of " + own.name + ". The ground of the hosted world is later work; in this build the founder's senses and record stand, and the colony doors stay shut while you wear them.");
+  return { ok: true, record: own.avatar };
+}
+/* A Chosen's body, standing in the living scene: the one
+   they already wear there, or a fresh standing on their
+   own world when the player stands on it too. */
+function avatarEnsureBody(rec) {
+  if (!rec) return null;
+  if (rec.creatureId) {
+    const live = creatures.find(x => x.id === rec.creatureId);
+    if (live) return live;
+  }
+  if (rec.planetId && rec.planetId !== currentMacroPlanetId) {
+    if (typeof setMacroPlanet === "function" && !storyMode) setMacroPlanet(rec.planetId);
+    if (rec.planetId !== currentMacroPlanetId) return null;
+  }
+  if (!rec.gen) return null;
+  const gen = JSON.parse(JSON.stringify(rec.gen));
+  const legacy = legacyFromGen2(gen, genAlea("legacy:" + gen.speciesId));
+  legacy.gen = gen;
+  const sheet = sheetFromGen(gen, { sentient: true });
+  legacy.stature = Math.max(0.8, Math.min(1.4, sheet.dims.height / 24));
+  legacy.hue = rec.look ? rec.look.hue : gen.skinHue;
+  const x = Math.max(30, Math.min(macroWorldW() - 30, macroWorldW() / 2 + ((avatarSeq++ * 37) % 120) - 60));
+  const c = spawnSentient(x, legacy);
+  if (!c) return null;
+  c.avatarId = rec.id;
+  c.avatarLook = rec.look;
+  rec.creatureId = c.id;
+  avatarPersistRecord(rec);
+  return c;
+}
+function avatarExit(reason) {
+  if (!avatarState) return false;
+  const st = avatarState;
+  if (st.creatureRef) st.creatureRef.avatarWorn = false;
+  avatarState = null;
+  avatarKeys.clear();
+  if (!st.ou && st.prevScale != null && typeof setCamScale === "function") {
+    try { setCamScale("macro", st.prevScale); } catch (e) { /* the camera keeps what it holds */ }
+  }
+  avatarSyncDom();
+  if (reason === "zoom") showToast("You pull back out of their eyes, and the world is yours to oversee again.");
+  else if (reason === "release") showToast("You step back, and they go on with their life.");
+  else if (reason === "view") showToast("The first person ends where the ground view ends.");
+  return true;
+}
+/* The tick: the body moves at its own locomotion, the
+   camera holds at its eyes, and the world goes on around
+   it. The body's own drains still run in its stepper; its
+   AI yields at the same line the console possession yields. */
+const avatarKeysHeld = () => avatarKeys;
+function avatarInputVec() {
+  let x = 0, y = 0;
+  if (avatarKeys.has("a") || avatarKeys.has("arrowleft")) x -= 1;
+  if (avatarKeys.has("d") || avatarKeys.has("arrowright")) x += 1;
+  if (avatarKeys.has("w") || avatarKeys.has("arrowup")) y -= 1;
+  if (avatarKeys.has("s") || avatarKeys.has("arrowdown")) y += 1;
+  if (typeof possJoyVec !== "undefined" && possJoyVec && (possJoyVec.x || possJoyVec.y)) { x += possJoyVec.x; y += possJoyVec.y; }
+  const d = Math.hypot(x, y);
+  return d > 1 ? { x: x / d, y: y / d } : { x, y };
+}
+function avatarTick(dt) {
+  if (!avatarState || avatarState.ou) return;
+  const c = avatarState.creatureRef;
+  if (!c || !creatures.includes(c)) { avatarExit("gone"); return; }
+  const iv = avatarInputVec();
+  if (!c.burrowed && (iv.x || iv.y)) {
+    const spd = c.kind === "sentient" ? 1.5 : Math.max(0.5, (c.genome && c.genome.speed) || 1) * 1.5;
+    c.x += iv.x * spd * dt;
+    if (iv.x) c.dir = iv.x < 0 ? -1 : 1;
+    c.walk = (c.walk || 0) + Math.abs(iv.x) * 0.35 * dt + Math.abs(iv.y) * 0.1 * dt;
+  }
+  c.y = groundY(c.x) - c.r;
+  const s = camOf("macro").scale || 1;
+  const target = c.x - (W / 2) / s;
+  macroScrollX += (target - macroScrollX) * 0.35;
+  clampMacroScroll();
+  if ((frame & 7) === 0) renderAvatarCard();
+}
+
+/* ---------- Basic interaction ----------
+   Approach and examine the world's standing objects; take
+   up and set down what the hands can hold. Taking up is a
+   Chosen's act in this build: the light tier keeps nothing,
+   by the Chosen law, and says so. */
+function avatarReachTarget() {
+  if (!avatarState || avatarState.ou || !avatarState.creatureRef) return null;
+  const c = avatarState.creatureRef;
+  const reach = AVATAR_RULES.reach + (c.r || 8);
+  let best = null;
+  const consider = (kind, ref, x, label) => {
+    const d = Math.hypot(x - c.x, 0);
+    if (d <= reach && (!best || d < best.dist)) best = { kind, ref, dist: d, label };
+  };
+  for (const t of trees) if (t) consider("tree", t, t.x, "a " + (t.kind || "tree") + " tree");
+  for (const b of bodies) if (b) consider("body", b, b.x, (MATERIALS[b.mat] || {}).name || b.mat);
+  for (const o of creatures) if (o && o !== c) consider(o.kind === "sentient" ? "sentient" : "creature", o, o.x, entityDisplayName(o.kind === "sentient" ? "sentient" : "creature", o));
+  return best;
+}
+function avatarExamineLine(t) {
+  if (!t) return "Nothing stands within reach: step closer, and the world will answer.";
+  if (t.kind === "tree") {
+    const tr = t.ref;
+    return "A " + (tr.kind || "tree") + " tree, " + (tr.stage >= 2 ? "mature" : tr.stage === 1 ? "growing" : "a sprout") +
+      ", growth " + Math.round((tr.growth || 0) * 100) + " percent. It stands as it stands; your hands learn it by standing here.";
+  }
+  if (t.kind === "body") {
+    const b = t.ref;
+    return ((MATERIALS[b.mat] || {}).name || b.mat) + (b.form === "pool" ? ", pooled and standing" : ", loose on the ground") +
+      ". Mass " + Math.round((b.mass || 0) * 10) / 10 + ".";
+  }
+  const o = t.ref;
+  return t.label + ": " + (o.state || "living") + ", health " + Math.round(o.health || 0) +
+    ", food " + Math.round(o.food || 0) + ", water " + Math.round(o.water || 0) + ".";
+}
+function avatarExamine() {
+  if (!avatarState) return { ok: false, reason: "No body is worn: there is nothing to examine with." };
+  if (avatarState.ou) return { ok: false, reason: "The founder's ground is later work: in this build the hosted world's surface is not yet walked." };
+  const t = avatarReachTarget();
+  const line = avatarExamineLine(t);
+  avatarState.lastExamine = line;
+  showToast(line);
+  renderAvatarCard();
+  return { ok: true, target: t, line };
+}
+function avatarCarryable(b) {
+  if (!b || b.form === "pool") return false;
+  if (["water", "oil", "lava", "vapor"].includes(b.mat)) return false;
+  return (b.mass || 0) <= 2.5;
+}
+function avatarCapacity(rec) {
+  const build = rec && rec.look && typeof rec.look.build === "number" ? rec.look.build : 0.5;
+  return 3 + Math.round(build * 4);
+}
+function avatarPickUp() {
+  if (!avatarState) return { ok: false, reason: "No body is worn: there are no hands to take with." };
+  if (avatarState.ou) return { ok: false, reason: "The founder's hands work the hosted world in a later wave: in this build nothing is carried there." };
+  const rec = avatarState.recordId ? avatarRecordById(avatarState.recordId) : null;
+  if (!rec || !rec.chosen)
+    return { ok: false, reason: "A worn creature carries nothing away: only a Chosen keeps a record of what their hands hold." };
+  if (rec.carried.length >= avatarCapacity(rec))
+    return { ok: false, reason: rec.name + "'s hands are full: " + avatarCapacity(rec) + " things is what this build can carry. Set one down first." };
+  const c = avatarState.creatureRef;
+  const reach = AVATAR_RULES.reach + (c.r || 8);
+  let best = null, bd = Infinity;
+  for (const b of bodies) {
+    if (!avatarCarryable(b)) continue;
+    const d = Math.abs(b.x - c.x);
+    if (d <= reach && d < bd) { bd = d; best = b; }
+  }
+  if (!best) return { ok: false, reason: "Nothing loose and light enough stands within reach to take up." };
+  bodies.splice(bodies.indexOf(best), 1);
+  rec.carried.push({ mat: best.mat, name: (MATERIALS[best.mat] || {}).name || best.mat });
+  avatarPersistRecord(rec);
+  renderAvatarCard();
+  return { ok: true, item: rec.carried[rec.carried.length - 1], record: rec };
+}
+function avatarPutDown() {
+  if (!avatarState) return { ok: false, reason: "No body is worn: there is nothing to set down with." };
+  if (avatarState.ou) return { ok: false, reason: "The founder's hands work the hosted world in a later wave: in this build nothing is carried there." };
+  const rec = avatarState.recordId ? avatarRecordById(avatarState.recordId) : null;
+  if (!rec || !rec.chosen) return { ok: false, reason: "A worn creature keeps nothing, so there is nothing to set down." };
+  const item = rec.carried.pop();
+  if (!item) return { ok: false, reason: rec.name + "'s hands are empty." };
+  const c = avatarState.creatureRef;
+  const b = spawnBody(item.mat, c.x + (c.dir || 1) * ((c.r || 8) + 10), groundY(c.x) - 6, 0, 0);
+  avatarPersistRecord(rec);
+  renderAvatarCard();
+  return { ok: true, item, body: b, record: rec };
+}
+/* A press on the canvas while a body is worn is spent on
+   the body's own reach: examine what stands there. It is
+   never a tool, never a brush, never a god's act. */
+function avatarPressAt(p) {
+  if (!avatarState || avatarState.ou || !avatarState.creatureRef) return false;
+  const c = avatarState.creatureRef;
+  if (Math.abs(p.x - c.x) <= AVATAR_RULES.reach + (c.r || 8)) { avatarExamine(); return true; }
+  showToast("Your hands reach only as far as your body stands: walk to it first.");
+  return true;
+}
+/* The sense overlay: the world's rim darkens as the eyes
+   narrow, and what the nose knows stands marked through
+   the dark at its true place. Screen space, over the drawn
+   world, presentation only. */
+function drawAvatarSenseOverlay() {
+  if (!avatarState || avatarState.ou || view !== "macro") return;
+  const s = avatarState.senses;
+  if (!s || typeof ctx === "undefined" || !ctx) return;
+  const cx = W / 2, cy = H * 0.55;
+  const inner = Math.min(W, H) * (0.16 + 0.30 * (s.visionShare || 0.3));
+  const outer = Math.max(W, H) * 0.72;
+  const grd = ctx.createRadialGradient(cx, cy, inner, cx, cy, outer);
+  const dark = 0.25 + 0.55 * (1 - (s.visionShare || 0.3));
+  grd.addColorStop(0, "rgba(2,4,10,0)");
+  grd.addColorStop(1, "rgba(2,4,10," + dark.toFixed(3) + ")");
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 0, W, H);
+  if ((s.scentShare || 0) > 0.18 && avatarState.creatureRef) {
+    const c = avatarState.creatureRef;
+    for (const b of bodies) {
+      if (!b || !["water", "meat", "seed", "leaf"].includes(b.mat)) continue;
+      if (Math.hypot(b.x - c.x, (b.y || 0) - c.y) > s.senseRadius) continue;
+      const sp = worldToScreen({ x: b.x, y: b.y }, "macro");
+      if (sp.x < -20 || sp.x > W + 20 || sp.y < -20 || sp.y > H + 20) continue;
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, 3.5, 0, 6.29);
+      ctx.fillStyle = b.mat === "water" ? "rgba(120,190,255,0.55)" : "rgba(255,205,120,0.5)";
+      ctx.fill();
+    }
+  }
+}
+
+/* ---------- The screen: chip, overlay, cards ---------- */
+function avatarSyncDom() {
+  avatarWire();
+  try {
+    if (document.body && document.body.classList) document.body.classList.toggle("avatar-on", !!avatarState);
+    const card = el("avatarCard");
+    if (card) card.hidden = !avatarState;
+    const ts = el("timescale");
+    if (ts) ts.disabled = !!avatarState;
+    renderAvatarCard();
+  } catch (e) { /* the screen keeps what it holds */ }
+}
+function renderAvatarCard() {
+  if (!avatarState) return;
+  const rec = avatarState.recordId ? avatarRecordById(avatarState.recordId) : null;
+  const c = avatarState.creatureRef;
+  const nameEl = el("avatarName");
+  if (nameEl) nameEl.textContent = "You are " + (rec ? rec.name : (c ? entityDisplayName(c.kind === "sentient" ? "sentient" : "creature", c) : "the founder")) +
+    (rec && rec.chosen ? ", a Chosen" : ", worn lightly");
+  const s = avatarState.senses;
+  const senseEl = el("avatarSenseLine");
+  if (senseEl && s) senseEl.textContent = "Eyes at " + s.eyeHeight + ", field " + s.fovDeg + " degrees; the lead sense is " +
+    ((typeof SENSE_LABELS !== "undefined" && SENSE_LABELS[s.dominant]) || s.dominant) +
+    " (vision " + s.vision + ", scent " + s.scent + ", sound " + s.sound + ").";
+  const carryEl = el("avatarCarriedLine");
+  if (carryEl) {
+    if (avatarState.ou) carryEl.textContent = "The founder's hands work the hosted world in a later wave.";
+    else if (!rec || !rec.chosen) carryEl.textContent = "Worn lightly: nothing is kept, nothing carried away.";
+    else carryEl.textContent = rec.carried.length
+      ? "Carrying (" + rec.carried.length + " of " + avatarCapacity(rec) + "): " + rec.carried.map(i => i.name).join(", ") + "."
+      : "Hands empty (room for " + avatarCapacity(rec) + ").";
+  }
+  const msgEl = el("avatarMsgLine");
+  if (msgEl) msgEl.textContent = avatarState.lastExamine || "";
+  const pick = el("avatarPickBtn"), drop = el("avatarDropBtn");
+  const hands = !avatarState.ou && !!(rec && rec.chosen);
+  if (pick) pick.hidden = !hands;
+  if (drop) drop.hidden = !hands;
+}
+let avatarWired = false;
+function avatarWire() {
+  if (avatarWired) return;
+  avatarWired = true;
+  const on = (id, fn) => { const n = el(id); if (n && n.addEventListener) n.addEventListener("click", fn); };
+  on("avatarExamineBtn", () => avatarExamine());
+  on("avatarPickBtn", () => { const r = avatarPickUp(); if (!r.ok) showToast(r.reason); else showToast("Taken up: " + r.item.name + "."); });
+  on("avatarDropBtn", () => { const r = avatarPutDown(); if (!r.ok) showToast(r.reason); else showToast("Set down: " + r.item.name + "."); });
+  on("avatarReleaseBtn", () => avatarExit("release"));
+  on("avatarExit", () => closeAvatarCreator());
+  on("avatarSaveBtn", () => avatarCreatorSave());
+}
+function avatarEnterSelected() {
+  const sel = (typeof selectedEntity !== "undefined" && selectedEntity) || (typeof consoleSel !== "undefined" && consoleSel);
+  if (!sel || !sel.ref) return { ok: false, reason: "Nothing is selected to step into." };
+  return avatarEnter({ creature: sel.ref });
+}
+function avatarDesignateSelected() {
+  const sel = (typeof selectedEntity !== "undefined" && selectedEntity) || (typeof consoleSel !== "undefined" && consoleSel);
+  if (!sel || !sel.ref) return { ok: false, reason: "Nothing is selected to name." };
+  const r = avatarDesignateCreature(sel.ref);
+  if (r.ok) showToast(r.record.name + " stands as a Chosen now: the record opens, and what their hands hold will be kept.");
+  return r;
+}
+function avatarCreateFromSelected() {
+  const sel = (typeof selectedEntity !== "undefined" && selectedEntity) || (typeof consoleSel !== "undefined" && consoleSel);
+  if (!sel || !sel.ref || !sel.ref.genome || !sel.ref.genome.gen)
+    { showToast("That one carries no genome to shape an individual from."); return false; }
+  return openAvatarCreator({ mode: "species", gen: sel.ref.genome.gen, legacy: sel.ref.genome });
+}
+
+/* The Avatar Creator overlay (single player): the shaping
+   of one individual, judged by the one Creator door. */
+function openAvatarCreator(opts) {
+  opts = opts || {};
+  avatarWire();
+  let gen = opts.gen || null, legacy = opts.legacy || null, civ = opts.civ || null;
+  if (opts.mode === "civ") {
+    if (!civ) return false;
+    if (storyMode && avatarStoryFirstCiv() && civ.id !== avatarStoryFirstCiv().id) {
+      showToast("In Story, the Chosen rises from the first civilization only: " + avatarStoryFirstCiv().name + " is that civilization.");
+      return false;
+    }
+    gen = typeof genomeForCivSpecies === "function" ? genomeForCivSpecies(civ) : null;
+    if (!gen) { showToast(civ.name + "'s species genome stands nowhere in the record to shape an individual from."); return false; }
+    legacy = legacyFromGen2(gen, genAlea("legacy:" + gen.speciesId));
+    legacy.gen = gen;
+  }
+  if (!gen) { showToast("No species stands behind this shaping: the creature comes first."); return false; }
+  const gate = avatarSentienceOf({ genome: gen });
+  if (!gate.sentient) { showToast(gate.reason); return false; }
+  avatarCreator = { mode: opts.mode || "species", civ, gen, legacy, ranges: avatarRangesFor(gen, legacy) };
+  const ov = el("avatarOverlay");
+  if (ov) ov.classList.add("open");
+  avatarCreatorFill();
+  return true;
+}
+function closeAvatarCreator() {
+  const ov = el("avatarOverlay");
+  if (ov) ov.classList.remove("open");
+  avatarCreator = null;
+}
+function avatarCreatorFill() {
+  const A = avatarCreator;
+  if (!A) return;
+  const R = A.ranges, gen = A.gen;
+  const line = el("avatarSpeciesLine");
+  if (line) line.textContent = "An individual of " + ((gen.genus || "") + " " + (gen.epithet || "")).trim() +
+    ", a " + beingTypeName(beingTypeOf(gen)) + " kind. The genome is not touched: every choice below is a person's variation inside the kind's own ranges.";
+  const setRange = (id, valId, r, fmt) => {
+    const inp = el(id), val = el(valId);
+    if (inp) { inp.min = r.min; inp.max = r.max; inp.step = (r.max - r.min) > 5 ? 1 : 0.01; inp.value = r.base; }
+    if (val) val.textContent = fmt(r.base) + " (the kind runs " + fmt(r.min) + " to " + fmt(r.max) + ")";
+  };
+  setRange("avcStature", "avcStatureVal", R.stature, v => String(v));
+  setRange("avcBuild", "avcBuildVal", R.build, v => String(v));
+  setRange("avcHue", "avcHueVal", R.hue, v => v + " deg");
+  setRange("avcAge", "avcAgeVal", R.age, v => v + " steps");
+  const pat = el("avcPattern");
+  if (pat) pat.innerHTML = R.patterns.map(p => "<option value='" + p + "'" + (p === R.patternBase ? " selected" : "") + ">" + p + "</option>").join("");
+  const mark = el("avcMarkings");
+  if (mark) mark.innerHTML = AVATAR_MARKINGS.map(m => "<option value='" + m.id + "'>" + m.name + "</option>").join("");
+  const chosenWrap = el("avcChosenWrap");
+  if (chosenWrap) {
+    const slots = avatarSlotState();
+    chosenWrap.style.display = slots.open > 0 ? "block" : "none";
+    const chk = el("avcChosen");
+    if (chk) chk.checked = slots.open > 0;
+    const lab = el("avcChosenLabel");
+    if (lab) lab.textContent = "Stand as a Chosen (" + slots.open + " of " + slots.cap + " slots open): the full record, and what their hands hold, kept.";
+  }
+  const nameInp = el("avcName");
+  if (nameInp && !nameInp.value) nameInp.value = avatarNameFor("creator:" + gen.speciesId + ":" + (A.civ ? A.civ.id : "wild") + ":" + (++avatarSeq));
+  const msg = el("avatarMsg");
+  if (msg) msg.textContent = "";
+}
+function avatarCreatorRead() {
+  const num = id => { const n = el(id); return n ? +n.value : null; };
+  const str = id => { const n = el(id); return n ? n.value : null; };
+  return { name: str("avcName"), stature: num("avcStature"), build: num("avcBuild"), hue: num("avcHue"),
+    pattern: str("avcPattern"), markings: str("avcMarkings"), sex: str("avcSex"), age: num("avcAge") };
+}
+function avatarCreatorSave() {
+  const A = avatarCreator;
+  if (!A) return false;
+  const r = avatarCustomize(A.gen, A.legacy, avatarCreatorRead());
+  const msg = el("avatarMsg");
+  if (!r.ok) { if (msg) msg.textContent = r.reason; showToast(r.reason); return false; }
+  const asChosen = !!(el("avcChosen") && el("avcChosen").checked);
+  let rec = null;
+  if (A.mode === "civ" && A.civ) {
+    if (A.civ.avatar && A.civ.avatar.alive && !A.civ.avatar.released) {
+      if (msg) msg.textContent = A.civ.name + " already stands its Chosen: one Chosen to a civilization in this build.";
+      return false;
+    }
+    rec = avatarMakeRecord({ id: "ava:" + A.civ.id, gen: A.gen, name: r.name, look: r.look,
+      civId: A.civ.id, home: "civ", planetId: A.civ.homePlanetId });
+    A.civ.avatar = rec;
+  } else {
+    rec = avatarMakeRecord({ id: "", gen: A.gen, name: r.name, look: r.look,
+      civId: null, home: "book", planetId: currentMacroPlanetId });
+    if (asChosen) {
+      const slots = avatarSlotState();
+      if (slots.open <= 0) { if (msg) msg.textContent = "All " + slots.cap + " Chosen slots stand filled: this one can be shaped, but not stood as a Chosen, until a seat opens."; return false; }
+      const B = ensureAvatarBook();
+      rec.id = "ava:world:" + (++B.seq);
+      B.chosen.push(rec);
+    } else {
+      rec.chosen = false;
+      rec.id = "ava:unkept:" + (++avatarSeq);
+    }
+  }
+  // The person stands in the living scene when their world
+  // is the one underfoot; otherwise the record stands, and
+  // the body joins the world when the player stands on it.
+  if (view === "macro" && (!rec.planetId || rec.planetId === currentMacroPlanetId)) {
+    const body = avatarEnsureBody(rec);
+    if (body) showToast(r.name + " stands in the world, of the " + ((A.gen.genus || "") + " " + (A.gen.epithet || "")).trim() + ".");
+  }
+  avatarPersistRecord(rec);
+  if (typeof life !== "undefined") life.avatarsShaped = (life.avatarsShaped || 0) + 1;
+  closeAvatarCreator();
+  if (typeof renderDrakePanel === "function") renderDrakePanel();
+  if (typeof renderConsole === "function") renderConsole();
+  showToast(r.name + " is shaped" + (rec.chosen ? " and stands as a Chosen." : "."));
+  return true;
+}
+
+/* The card lines: the record, readable where its people
+   are read. */
+function avatarCardHTML(civ) {
+  if (!civ) return "";
+  const rec = civ.avatar;
+  if (!rec) return "<div class='ms'>Avatar: no Chosen stands for " + escHTML(civ.name) + " yet. " +
+    "<button type='button' class='feat-btn' data-avatar-create-civ='" + civ.id + "'>Shape the Chosen</button></div>";
+  let h = "<div class='ms'>Avatar: <b>" + escHTML(rec.name) + "</b>, " +
+    (rec.alive
+      ? (rec.released ? "released, living as a citizen of " + escHTML(civ.name)
+                      : "the Chosen of " + escHTML(civ.name))
+      : "dead, and remembered by " + escHTML(civ.name)) +
+    ": " + escHTML(rec.speciesName || "") + ", " + escHTML(avatarLookLine(rec)) +
+    (rec.carried && rec.carried.length ? ", carrying " + rec.carried.map(i => escHTML(i.name)).join(", ") : "") + ".";
+  if (rec.alive && !rec.released)
+    h += " <button type='button' class='feat-btn' data-avatar-enter-civ='" + civ.id + "'>Step into " + escHTML(rec.name) + "</button>";
+  else if (rec.alive && rec.released) h += " The Chosen's seat stands open again.";
+  else h += " The Chosen's seat stands open.";
+  return h + "</div>";
+}
+function avatarTechSetLine(civ) {
+  const t = civ && civ.techSet;
+  if (!t) return "";
+  if (t.carried) return "Tech and blueprints: carried in from Story whole: tech level " + (t.techLevel || 0) +
+    ", tech score " + (t.techScore || 0) + ((t.blueprints && t.blueprints.length) ? ", blueprints " + t.blueprints.join(", ") : ", no ship blueprints in the record") + ".";
+  return "Tech and blueprints: the founding set only (" + AVATAR_RULES.foundingKnowledge.join(", ").toLowerCase() +
+    "): everything beyond it is earned through Civ Research, as it is for every young banner.";
+}
+function avatarOuCardLineHTML(civ) {
+  if (!civ) return "";
+  let h = "";
+  const rec = civ.avatar;
+  if (rec) h += "<div class='ms'>Founder: <b>" + escHTML(rec.name) + "</b>, the Chosen of " + escHTML(civ.name) +
+    (rec.alive ? "" : ", dead, and remembered") + ": " + escHTML(rec.speciesName || "") + ", " + escHTML(avatarLookLine(rec)) + "." +
+    (rec.alive ? " <button type='button' class='feat-btn' data-open-avatar='" + civ.id + "'>Step into " + escHTML(rec.name) + "</button>" : "") + "</div>";
+  else h += "<div class='ms'>Founder: none stands in this record: the founder is established when the people are, and this record predates the keeping.</div>";
+  const tl = avatarTechSetLine(civ);
+  if (tl) h += "<div class='ms'>" + escHTML(tl) + "</div>";
+  return h;
+}
+function avatarCreatureCardHTML(c, sentient) {
+  if (!c) return "";
+  if (!sentient) {
+    if (c.genome && c.genome.gen) {
+      const s = avatarSentienceOf({ genome: c.genome.gen });
+      if (!s.sentient) return "<div class='card-sub'>This one cannot be worn: no dawn mind wakes in it. It can be watched, followed, and studied, but not lived.</div>";
+    }
+    return "";
+  }
+  return "<div class='ms'><button type='button' class='feat-btn' data-avatar-enter='1'>Step into this one</button>" +
+    " <button type='button' class='feat-btn' data-avatar-designate='1'>Name as Chosen</button>" +
+    " <button type='button' class='feat-btn' data-avatar-create-species='1'>Shape an individual of this kind</button></div>" +
+    "<div class='card-sub'>Stepping in is the light tier: presence, and nothing kept. A Chosen keeps a record, and what their hands hold.</div>";
+}
+
+/* ---------- The Open Universe founding set ----------
+   Panel two of the creation gate: an imported civilization
+   carries its tech and blueprints whole; a brand-new one
+   starts from the minimal founding set, and everything
+   beyond it is earned through Civ Research as usual. */
+function ouMinimalTechSet() {
+  return { carried: false, techLevel: 0, techScore: 0, steps: [], blueprints: [],
+    foundingKnowledge: AVATAR_RULES.foundingKnowledge.slice() };
+}
+function ouCarriedTechSet(asset) {
+  const p = (asset && asset.payload) || {};
+  return { carried: true, techLevel: p.techLevel || 0, techScore: p.techScore || 0,
+    steps: [], blueprints: (p.designs || []).map(d => d && d.name).filter(Boolean),
+    bankBests: (p.bankBests || []).slice(), foundingKnowledge: [] };
+}
+/* The completeness gate: founding refuses until every
+   panel stands complete, and names the panel that does
+   not. One door, read by every founding road. */
+function ouCreationPanels(pend) {
+  const asset = pend && pend.source === "import" ? assetBank.find(a => a.id === pend.assetId) : null;
+  const creatureDone = pend
+    ? (pend.source === "import" ? !!asset : !!pend.genome)
+    : false;
+  const civDone = pend
+    ? (pend.source === "import" ? !!(pend.techSet && pend.techSet.carried)
+                                : !!(pend.name && pend.spirit && pend.techSet))
+    : false;
+  return [
+    { id: "creature", label: "Creature", page: pend && pend.source === "import" ? "mpciv" : "mpcreator", done: creatureDone,
+      hint: "Shape the strand in the DNA builder, or carry a people in from Story: a civilization is its creature first." },
+    { id: "civ", label: "Civilization", page: "mpcreator", done: civDone,
+      hint: "Name the civilization, settle its faith, and let its founding set be written: an import carries its tech whole, a new people starts from the founding set." },
+    { id: "avatar", label: "Avatar", page: "mpavatar", done: !!(pend && pend.avatar),
+      hint: "Shape the founder in the Avatar panel: a people does not rise without its first person." }
+  ];
+}
+function ouCreationGate(pend) {
+  const panels = ouCreationPanels(pend);
+  const bad = panels.find(p => !p.done);
+  if (!bad) return { ok: true, panels };
+  return { ok: false, panel: bad.id, page: bad.page, panels,
+    reason: "The founding waits: the " + bad.label + " panel stands unfinished. " + bad.hint };
+}
+
+/* ---------- The OU Avatar panel (the founding's final panel) ---------- */
+let menuAvatarDraft = null;   // { gen, legacy, ranges, fallbackGenome }
+function menuAvatarGenomeFor(pend) {
+  if (!pend) return null;
+  if (pend.source === "import") {
+    const asset = assetBank.find(a => a.id === pend.assetId);
+    const p = (asset && asset.payload) || {};
+    if (p.genome) {
+      const gen = JSON.parse(JSON.stringify(p.genome));
+      const legacy = legacyFromGen2(gen, genAlea("legacy:" + gen.speciesId));
+      legacy.gen = gen;
+      const sheet = sheetFromGen(gen, { sentient: true });
+      legacy.stature = Math.max(0.8, Math.min(1.4, sheet.dims.height / 24));
+      legacy.lifespan = legacy.lifespan || 480;
+      return { gen, legacy, fallbackGenome: false };
+    }
+    // The Bank record carried no genome: the founder is
+    // shaped from a dawn body of the people's kind, rolled
+    // by the standard generator, and the panel says so.
+    const gen = generateGen2("ou-import-founder:" + (pend.assetId || "asset"), DNA_BUILDER_COND, { biped: true });
+    const legacy = legacyFromGen2(gen, genAlea("legacy:" + gen.speciesId));
+    legacy.gen = gen;
+    const sheet = sheetFromGen(gen, { sentient: true });
+    legacy.stature = Math.max(0.8, Math.min(1.4, sheet.dims.height / 24));
+    return { gen, legacy, fallbackGenome: true };
+  }
+  const gen = pend.genome ? JSON.parse(JSON.stringify(pend.genome)) : null;
+  if (!gen) return null;
+  const legacy = pend.legacy ? { stature: pend.legacy.stature || 1, diet: pend.legacy.diet || "plants",
+      lifespan: pend.legacy.lifespan || 480, cultivation: pend.legacy.cultivation || 0, gen }
+    : (() => { const l = legacyFromGen2(gen, genAlea("legacy:" + gen.speciesId)); l.gen = gen; return l; })();
+  return { gen, legacy, fallbackGenome: false };
+}
+function renderMenuAvatar() {
+  const box = el("navAvatarBody");
+  if (!box) return;
+  const pend = menuFlow.pendingCiv;
+  if (!pend) {
+    box.innerHTML = "<p style='color:var(--muted)'>No civilization is being founded: the creature and the civilization come first, and the founder closes the founding.</p>";
+    menuAvatarDraft = null;
+    return;
+  }
+  const src = menuAvatarGenomeFor(pend);
+  if (!src) {
+    box.innerHTML = "<p style='color:var(--muted)'>The creature panel stands unfinished: there is no species to shape the founder from.</p>";
+    menuAvatarDraft = null;
+    return;
+  }
+  menuAvatarDraft = { gen: src.gen, legacy: src.legacy, ranges: avatarRangesFor(src.gen, src.legacy), fallbackGenome: src.fallbackGenome };
+  const R = menuAvatarDraft.ranges, gen = src.gen;
+  box.innerHTML =
+    "<p>The founder of <b>" + escHTML(pend.name || (pend.source === "import" ? "the carried people" : "your civilization")) + "</b>: " +
+    "an individual of <b>" + escHTML(((gen.genus || "") + " " + (gen.epithet || "")).trim()) + "</b>, a " + escHTML(beingTypeName(beingTypeOf(gen))) + " kind. " +
+    "This is the founding's final panel: no civilization is established until the creature, the civilization, and the founder all stand complete.</p>" +
+    (src.fallbackGenome ? "<p style='color:var(--muted);font-size:13px'>The Bank record carried no genome, so the founder is shaped from a dawn body of the people's kind, rolled by the standard generator.</p>" : "") +
+    "<p style='color:var(--muted);font-size:13px'>The genome is not touched: stature between " + R.stature.min + " and " + R.stature.max +
+    ", build between " + R.build.min + " and " + R.build.max + ", coloring within " + Math.abs(R.hue.max - R.hue.base) +
+    " degrees of the kind's own hue, age between " + R.age.min + " and " + R.age.max + " steps. Everywhere else the kind decides.</p>";
+  const setRange = (id, valId, r, fmt) => {
+    const inp = el(id), val = el(valId);
+    if (inp) { inp.min = r.min; inp.max = r.max; inp.step = (r.max - r.min) > 5 ? 1 : 0.01; inp.value = r.base; }
+    if (val) val.textContent = fmt(r.base);
+  };
+  setRange("navAvatarStature", "navAvatarStatureVal", R.stature, v => String(v));
+  setRange("navAvatarBuild", "navAvatarBuildVal", R.build, v => String(v));
+  setRange("navAvatarHue", "navAvatarHueVal", R.hue, v => v + " deg");
+  setRange("navAvatarAge", "navAvatarAgeVal", R.age, v => v + " steps");
+  const pat = el("navAvatarPattern");
+  if (pat) pat.innerHTML = R.patterns.map(p => "<option value='" + p + "'" + (p === R.patternBase ? " selected" : "") + ">" + p + "</option>").join("");
+  const mark = el("navAvatarMarkings");
+  if (mark) mark.innerHTML = AVATAR_MARKINGS.map(m => "<option value='" + m.id + "'>" + m.name + "</option>").join("");
+  const nameInp = el("navAvatarName");
+  if (nameInp) nameInp.value = avatarNameFor("ou-founder:" + (pend.name || pend.assetId || "civ") + ":" + gen.speciesId, drakeSeededRng("ou-founder-name:" + (pend.name || pend.assetId || "civ")));
+  const msg = el("navAvatarMsg");
+  if (msg) msg.textContent = "";
+}
+function menuAvatarSave() {
+  const pend = menuFlow.pendingCiv;
+  const msg = el("navAvatarMsg");
+  if (!pend || !menuAvatarDraft) {
+    if (msg) msg.textContent = "The founding is not standing: return to the civilization panel and finish it first.";
+    return false;
+  }
+  const num = id => { const n = el(id); return n ? +n.value : null; };
+  const str = id => { const n = el(id); return n ? n.value : null; };
+  const r = avatarCustomize(menuAvatarDraft.gen, menuAvatarDraft.legacy, {
+    name: str("navAvatarName"), stature: num("navAvatarStature"), build: num("navAvatarBuild"),
+    hue: num("navAvatarHue"), pattern: str("navAvatarPattern"), markings: str("navAvatarMarkings"),
+    sex: str("navAvatarSex"), age: num("navAvatarAge") });
+  if (!r.ok) { if (msg) msg.textContent = r.reason; showToast(r.reason); return false; }
+  pend.avatar = { name: r.name, look: r.look, gen: JSON.parse(JSON.stringify(menuAvatarDraft.gen)),
+    speciesId: menuAvatarDraft.gen.speciesId, beingType: beingTypeOf(menuAvatarDraft.gen) };
+  menuAvatarDraft = null;
+  showToast(r.name + " stands as the founder. The founding is complete: choose the first universe.");
+  menuCivRecorded();
+  return true;
+}
+/* Avatar's own keys: WASD and arrows walk the body, E
+   examines, F takes up, Q sets down. Registered once; the
+   handler stands down whenever no body is worn. */
+try {
+  document.addEventListener("keydown", e => {
+    if (!avatarState || avatarState.ou) return;
+    const tag = (e.target && e.target.tagName) || "";
+    if (/INPUT|TEXTAREA|SELECT/.test(tag) && e.key !== "Escape") return;
+    const k = e.key.toLowerCase();
+    if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+      avatarKeys.add(k);
+      if (k.startsWith("arrow")) e.preventDefault();
+    }
+    else if (k === "e") avatarExamine();
+    else if (k === "f") { const r = avatarPickUp(); if (!r.ok) showToast(r.reason); else showToast("Taken up: " + r.item.name + "."); }
+    else if (k === "q") { const r = avatarPutDown(); if (!r.ok) showToast(r.reason); else showToast("Set down: " + r.item.name + "."); }
+  });
+  document.addEventListener("keyup", e => { avatarKeys.delete(e.key.toLowerCase()); });
+} catch (e) { /* no document: the doors still stand */ }
+
 /* v95 smoke-test exports, appended in the same pattern:
    the Planet Editor's doors. */
 if (typeof module !== "undefined" && module.exports) {
@@ -81271,6 +82544,65 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.renderEditorPanel = renderEditorPanel;
   module.exports.getEditorSession = () => editorSession;
   module.exports.getEditorFalls = () => editorFalls;
+}
+
+/* v97 smoke-test exports, appended in the same pattern:
+   Avatar Mode, the Foundation (wave A1). */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.AVATAR_RULES = AVATAR_RULES;
+  module.exports.AVATAR_MARKINGS = AVATAR_MARKINGS;
+  module.exports.avatarNameFor = avatarNameFor;
+  module.exports.avatarSentienceOf = avatarSentienceOf;
+  module.exports.avatarSpeciesDawned = avatarSpeciesDawned;
+  module.exports.avatarNointSentient = avatarNointSentient;
+  module.exports.avatarRangesFor = avatarRangesFor;
+  module.exports.avatarCustomize = avatarCustomize;
+  module.exports.avatarCapacity = avatarCapacity;
+  module.exports.avatarSensesOf = avatarSensesOf;
+  module.exports.avatarPresentation = avatarPresentation;
+  module.exports.avatarMakeRecord = avatarMakeRecord;
+  module.exports.avatarDefaultFounder = avatarDefaultFounder;
+  module.exports.avatarRecordFromDraft = avatarRecordFromDraft;
+  module.exports.avatarRecordById = avatarRecordById;
+  module.exports.avatarChosenCount = avatarChosenCount;
+  module.exports.avatarSlotState = avatarSlotState;
+  module.exports.avatarContextMode = avatarContextMode;
+  module.exports.avatarStoryFirstCiv = avatarStoryFirstCiv;
+  module.exports.avatarDesignateCreature = avatarDesignateCreature;
+  module.exports.avatarReleaseChosen = avatarReleaseChosen;
+  module.exports.avatarOnCreatureDeath = avatarOnCreatureDeath;
+  module.exports.avatarActive = avatarActive;
+  module.exports.isAvatarWorn = isAvatarWorn;
+  module.exports.avatarEnter = avatarEnter;
+  module.exports.avatarEnterOu = avatarEnterOu;
+  module.exports.avatarExit = avatarExit;
+  module.exports.avatarTick = avatarTick;
+  module.exports.avatarExamine = avatarExamine;
+  module.exports.avatarPickUp = avatarPickUp;
+  module.exports.avatarPutDown = avatarPutDown;
+  module.exports.avatarReachTarget = avatarReachTarget;
+  module.exports.avatarColonyRefusal = avatarColonyRefusal;
+  module.exports.avatarCardHTML = avatarCardHTML;
+  module.exports.avatarOuCardLineHTML = avatarOuCardLineHTML;
+  module.exports.avatarCreatureCardHTML = avatarCreatureCardHTML;
+  module.exports.ouMinimalTechSet = ouMinimalTechSet;
+  module.exports.ouCarriedTechSet = ouCarriedTechSet;
+  module.exports.avatarTechSetLine = avatarTechSetLine;
+  module.exports.ouCreationPanels = ouCreationPanels;
+  module.exports.ouCreationGate = ouCreationGate;
+  module.exports.renderMenuAvatar = renderMenuAvatar;
+  module.exports.menuAvatarSave = menuAvatarSave;
+  module.exports.openAvatarCreator = openAvatarCreator;
+  module.exports.closeAvatarCreator = closeAvatarCreator;
+  module.exports.avatarCreatorSave = avatarCreatorSave;
+  module.exports.avatarCreatorFill = avatarCreatorFill;
+  module.exports.resetAvatarBookForTest = resetAvatarBookForTest;
+  module.exports.ensureAvatarBook = ensureAvatarBook;
+  module.exports.getAvatarState = () => avatarState;
+  module.exports.getAvatarBook = () => avatarBook;
+  module.exports.avatarKeys = avatarKeys;
+  module.exports.getMenuFlow = () => menuFlow;
+  module.exports.getMenuCreation = () => menuCreation;
 }
 
 /* Boot restores (moved to the end of the file in v78; see the
