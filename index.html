@@ -10,80 +10,152 @@
 <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
 <title>OddOdyssey</title>
 <style>
-:root{--ink:#f4f7fd;--muted:#9db0c6;--cyan:#1fe2ff;--gold:#d7b36a;--card:rgba(16,24,39,.94);--line:rgba(120,160,190,.22);--btn:#16233a;--btn2:#1a2c47}
+/* ===== GUI tokens (v108, 2.05.0-gui1): ONE token set for
+   the interface chrome, per RES-0001 Layer A rules 5 and 8.
+   Every chrome surface (HUD, widgets, panels, sheets, menus)
+   reads these tokens; the world itself (the canvas scene,
+   particle and species colors, civ colors) is content, not
+   chrome, and is never tokenized. The canonical names come
+   first; the legacy names at the end are aliases resolving
+   to the same values, kept because the game's history reads
+   them. Signature exception, named under RES-0001 rule 11:
+   the constellation migration flights keep their durations
+   in game.js (CONSTEL_FLIGHT_MS 1500, CONSTEL_FEATURE_MS
+   1700); a signature moment, not interface motion, standing
+   outside the duration steps below. ===== */
+:root{
+  --surface:rgba(16,24,39,.94);
+  --surface-raised:#1a2c47;
+  --surface-control:#16233a;
+  --surface-dim:rgba(16,24,39,.6);
+  --surface-deep:rgba(10,16,28,.88);
+  --surface-hover:rgba(255,255,255,.04);
+  --surface-faint:rgba(255,255,255,.03);
+  --text:#f4f7fd;
+  --muted:#9db0c6;
+  --accent:#1fe2ff;
+  --accent-warm:#d7b36a;
+  --urgent:#ff9d5c;
+  --urgent-bright:#ffb35e;
+  --success:#3ddc84;
+  --danger:#ff8a8a;
+  --focus:#ffd94d;
+  --on-accent:#04222b;
+  --sky:#7fc8ff;
+  --sky-bright:#8fd8ff;
+  --paper:#eaf4ff;
+  --border:rgba(120,160,190,.22);
+  --border-soft:rgba(120,160,190,.14);
+  --border-faint:rgba(120,160,190,.12);
+  --border-strong:rgba(120,160,190,.4);
+  --border-sky:rgba(160,200,255,.25);
+  --border-warm:rgba(215,179,106,.55);
+  --glass-pill:rgba(8,14,24,.55);
+  --glass:rgba(4,8,16,.6);
+  --glass-soft:rgba(4,8,16,.5);
+  --scrim:rgba(4,8,16,.72);
+  --scrim-strong:rgba(4,8,16,.74);
+  --control-glass:rgba(6,10,18,.55);
+  --track:rgba(255,255,255,.10);
+  --glow-accent:rgba(31,226,255,.35);
+  /* Spacing: an 8pt grid on a 4px unit, half steps between
+     (the step number times 4 is the pixel value). Odd-pixel
+     hairlines and optical offsets stay literal by design. */
+  --sp-05:2px;--sp-1:4px;--sp-15:6px;--sp-2:8px;--sp-25:10px;--sp-3:12px;--sp-35:14px;--sp-4:16px;--sp-45:18px;--sp-5:20px;--sp-55:22px;--sp-6:24px;--sp-65:26px;--sp-7:28px;--sp-75:30px;--sp-8:32px;--sp-9:36px;--sp-16:64px;
+  /* Type scale: the sizes the chrome already used, named. */
+  --fs-100:10px;--fs-105:10.5px;--fs-110:11px;--fs-115:11.5px;--fs-120:12px;--fs-125:12.5px;--fs-130:13px;--fs-135:13.5px;--fs-140:14px;--fs-145:14.5px;--fs-150:15px;--fs-155:15.5px;--fs-160:16px;--fs-170:17px;--fs-180:18px;--fs-190:19px;--fs-210:21px;--fs-240:24px;--fs-260:26px;--fs-300:30px;
+  /* Radii. */
+  --radius-3:3px;--radius-5:5px;--radius-6:6px;--radius-8:8px;--radius-10:10px;--radius-12:12px;--radius-14:14px;--radius-16:16px;--radius-18:18px;--radius-22:22px;--radius-30:30px;--radius-99:99px;--radius-pill:999px;--radius-round:50%;
+  /* Shadows: the panel family's stacks, named once. */
+  --shadow-panel:0 18px 40px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06);
+  --shadow-raised:0 18px 44px rgba(2,6,14,.55),0 3px 10px rgba(2,6,14,.45),inset 0 1px 0 rgba(255,255,255,.07);
+  --shadow-card:0 10px 30px rgba(0,0,0,.4);
+  --shadow-chip:0 6px 18px rgba(0,0,0,.35);
+  --shadow-mini:0 4px 12px rgba(0,0,0,.3);
+  --shadow-pressed:0 2px 6px rgba(0,0,0,.45),inset 0 2px 5px rgba(0,0,0,.35);
+  --shadow-sheet:0 12px 34px rgba(0,0,0,.5);
+  --shadow-dialog:0 18px 50px rgba(0,0,0,.55);
+  /* Motion: the 100/200/300 steps first, then the named
+     durations the chrome already used, kept at their values. */
+  --dur-1:100ms;--dur-2:200ms;--dur-3:300ms;
+  --dur-tile:80ms;--dur-press:160ms;--dur-chip:180ms;--dur-spring:220ms;--dur-fade:450ms;--dur-menu:700ms;--dur-slow:800ms;--dur-pulse:2.4s;--dur-label:2.8s;
+  --ease-menu:cubic-bezier(.2,.8,.25,1);
+  /* Legacy aliases: the names the game's history reads. */
+  --ink:var(--text);--cyan:var(--accent);--gold:var(--accent-warm);--card:var(--surface);--line:var(--border);--btn:var(--surface-control);--btn2:var(--surface-raised);
+}
 *{box-sizing:border-box}html,body{height:100%}
-body{margin:0;color:var(--ink);font-family:Inter,ui-sans-serif,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(900px 600px at 18% 8%,rgba(31,226,255,.14),transparent 60%),radial-gradient(800px 700px at 85% 90%,rgba(215,179,106,.10),transparent 60%),linear-gradient(160deg,#0a1220,#080d18 55%,#0a1626);font-size:16px}
+body{margin:0;color:var(--ink);font-family:Inter,ui-sans-serif,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(900px 600px at 18% 8%,rgba(31,226,255,.14),transparent 60%),radial-gradient(800px 700px at 85% 90%,rgba(215,179,106,.10),transparent 60%),linear-gradient(160deg,#0a1220,#080d18 55%,#0a1626);font-size:var(--fs-160)}
 button,select,input{font:inherit;color:var(--ink)}
-button{background:var(--btn2);border:1px solid var(--line);border-radius:10px;padding:9px 14px;cursor:pointer}
+button{background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);cursor:pointer}
 button:hover{border-color:var(--cyan)}button.active{border-color:var(--gold);color:var(--gold)}
-select{background:var(--btn);border:1px solid var(--line);border-radius:8px;padding:7px;max-width:100%}
+select{background:var(--btn);border:1px solid var(--line);border-radius:var(--radius-8);padding:7px;max-width:100%}
 input[type=range]{width:130px;accent-color:var(--cyan)}
-input[type=text],input[type=email],input[type=password]{background:var(--btn);border:1px solid var(--line);border-radius:8px;padding:10px;width:100%}
-label{font-size:12px;color:var(--muted);display:block;margin-bottom:4px}
+input[type=text],input[type=email],input[type=password]{background:var(--btn);border:1px solid var(--line);border-radius:var(--radius-8);padding:var(--sp-25);width:100%}
+label{font-size:var(--fs-120);color:var(--muted);display:block;margin-bottom:var(--sp-1)}
 /* Login */
-#loginView{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:20px;position:relative;overflow:hidden}
+#loginView{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:var(--sp-5);position:relative;overflow:hidden}
 #loginVoxelBg{position:absolute;inset:0;width:100%;height:100%;z-index:0;opacity:.85;filter:brightness(.72) blur(1.2px)}
 #loginView .login-card{position:relative;z-index:1}
-#loginVoxelNote{color:var(--muted);font-size:11.5px;text-align:center}
-#menuVoxelBg{position:fixed;inset:0;width:100%;height:100%;z-index:20;opacity:0;pointer-events:none;transition:opacity .8s ease;filter:brightness(.8)}
+#loginVoxelNote{color:var(--muted);font-size:var(--fs-115);text-align:center}
+#menuVoxelBg{position:fixed;inset:0;width:100%;height:100%;z-index:20;opacity:0;pointer-events:none;transition:opacity var(--dur-slow) ease;filter:brightness(.8)}
 #menuVoxelBg.on{opacity:1}
-.login-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px;width:min(380px,94vw)}
-.login-card h1{margin:0 0 4px;font-size:26px}.login-card p{color:var(--muted);margin:0 0 18px}
-.field{margin-bottom:14px}.pw-wrap{position:relative}.pw-wrap input{padding-right:64px}
-.pw-toggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);padding:4px 8px;font-size:12px;background:transparent;border:none;color:var(--cyan)}
-.primary{width:100%;background:var(--cyan);color:#04222b;font-weight:700;border:none;padding:12px}
-.linkish{background:none;border:none;color:var(--cyan);padding:6px 0;cursor:pointer}
-#loginMsg{color:var(--gold);font-size:13px;min-height:18px;margin-top:8px}
-.demo{width:100%;margin-top:14px}
+.login-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-16);padding:var(--sp-7);width:min(380px,94vw)}
+.login-card h1{margin:0 0 var(--sp-1);font-size:var(--fs-260)}.login-card p{color:var(--muted);margin:0 0 var(--sp-45)}
+.field{margin-bottom:var(--sp-35)}.pw-wrap{position:relative}.pw-wrap input{padding-right:var(--sp-16)}
+.pw-toggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);padding:var(--sp-1) var(--sp-2);font-size:var(--fs-120);background:transparent;border:none;color:var(--cyan)}
+.primary{width:100%;background:var(--cyan);color:var(--on-accent);font-weight:700;border:none;padding:var(--sp-3)}
+.linkish{background:none;border:none;color:var(--cyan);padding:var(--sp-15) 0;cursor:pointer}
+#loginMsg{color:var(--gold);font-size:var(--fs-130);min-height:18px;margin-top:var(--sp-2)}
+.demo{width:100%;margin-top:var(--sp-35)}
 /* Game */
 #gameView{display:none;flex-direction:column;height:100dvh}
-header{display:flex;gap:10px;align-items:center;padding:10px 14px;flex-wrap:wrap}
-header h1{font-size:18px;margin:0}.hud{color:var(--muted);font-size:13px;margin-left:auto}
-.controls{display:flex;gap:14px;align-items:end;padding:0 14px 10px;flex-wrap:wrap}
+header{display:flex;gap:var(--sp-25);align-items:center;padding:var(--sp-25) var(--sp-35);flex-wrap:wrap}
+header h1{font-size:var(--fs-180);margin:0}.hud{color:var(--muted);font-size:var(--fs-130);margin-left:auto}
+.controls{display:flex;gap:var(--sp-35);align-items:end;padding:0 var(--sp-35) var(--sp-25);flex-wrap:wrap}
 .controls .grp{display:flex;flex-direction:column}
-.stage-wrap{flex:1;position:relative;margin:0 14px 10px;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.stage-wrap{flex:1;position:relative;margin:0 var(--sp-35) var(--sp-25);border:1px solid var(--line);border-radius:var(--radius-14);overflow:hidden}
 #voxelStage{position:absolute;inset:0;width:100%;height:100%;display:none;z-index:3;touch-action:none}
 #voxelStage.on{display:block}
-#terrainReadout{color:var(--muted);font-size:11px;min-height:14px}
+#terrainReadout{color:var(--muted);font-size:var(--fs-110);min-height:14px}
 canvas{display:block;touch-action:none;cursor:crosshair}
 /* Caption queue stack: the current message full-bright at the
    bottom, the last two shown stacked above it, fading. */
 #toastStack{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none;z-index:6;max-width:92%}
-#toast{background:var(--card);border:1px solid var(--gold);color:var(--gold);padding:10px 16px;border-radius:10px;opacity:0;transition:.3s;font-size:14px;text-align:center}
-#tipCard{margin-top:10px;background:var(--card2,rgba(255,255,255,.04));border:1px solid var(--gold);border-radius:12px;padding:10px 12px;color:var(--ink)}
-#tipBell{background:none;border:1px solid var(--gold);color:var(--gold);border-radius:999px;padding:2px 10px;font-size:12px;cursor:pointer;margin-left:8px}
+#toast{background:var(--card);border:1px solid var(--gold);color:var(--gold);padding:var(--sp-25) var(--sp-4);border-radius:var(--radius-10);opacity:0;transition:var(--dur-3);font-size:var(--fs-140);text-align:center}
+#tipCard{margin-top:var(--sp-25);background:var(--card2,var(--surface-hover));border:1px solid var(--gold);border-radius:var(--radius-12);padding:var(--sp-25) var(--sp-3);color:var(--ink)}
+#tipBell{background:none;border:1px solid var(--gold);color:var(--gold);border-radius:var(--radius-pill);padding:var(--sp-05) var(--sp-25);font-size:var(--fs-120);cursor:pointer;margin-left:var(--sp-2)}
 #tipBell[hidden]{display:none}
 #tipCard[hidden]{display:none}
-#tipCard .tip-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}
-#tipCard .tip-title{font-weight:700;color:var(--gold);font-size:13px;letter-spacing:.04em;text-transform:uppercase}
-#tipCard .tip-x{background:none;border:none;color:var(--muted);font-size:18px;line-height:1;cursor:pointer;padding:2px 6px}
+#tipCard .tip-head{display:flex;justify-content:space-between;align-items:center;gap:var(--sp-25);margin-bottom:var(--sp-15)}
+#tipCard .tip-title{font-weight:700;color:var(--gold);font-size:var(--fs-130);letter-spacing:.04em;text-transform:uppercase}
+#tipCard .tip-x{background:none;border:none;color:var(--muted);font-size:var(--fs-180);line-height:1;cursor:pointer;padding:var(--sp-05) var(--sp-15)}
 #tipCard .tip-x:hover{color:var(--ink)}
-#tipCard .tip-text{font-size:13.5px;line-height:1.45}
-#tipCard .tip-actions{margin-top:10px;text-align:right}
-#planetPresence .pp-region{display:flex;justify-content:space-between;gap:10px;width:100%;background:none;border:none;border-bottom:1px solid var(--line);color:var(--ink);font-size:12.5px;padding:5px 2px;cursor:pointer;text-align:left}
-#planetPresence .pp-region:hover{background:var(--card2,rgba(255,255,255,.04))}
-#planetPresence .pp-attn{color:#ffb35e;font-size:12.5px;margin:3px 0}
+#tipCard .tip-text{font-size:var(--fs-135);line-height:1.45}
+#tipCard .tip-actions{margin-top:var(--sp-25);text-align:right}
+#planetPresence .pp-region{display:flex;justify-content:space-between;gap:var(--sp-25);width:100%;background:none;border:none;border-bottom:1px solid var(--line);color:var(--ink);font-size:var(--fs-125);padding:5px var(--sp-05);cursor:pointer;text-align:left}
+#planetPresence .pp-region:hover{background:var(--card2,var(--surface-hover))}
+#planetPresence .pp-attn{color:var(--urgent-bright);font-size:var(--fs-125);margin:3px 0}
 #toast.show{opacity:1}
-.toast-prev{background:var(--card);color:var(--gold);padding:5px 12px;border-radius:8px;font-size:12.5px;text-align:center}
+.toast-prev{background:var(--card);color:var(--gold);padding:5px var(--sp-3);border-radius:var(--radius-8);font-size:var(--fs-125);text-align:center}
 .toast-prev:empty{display:none}
 #toastPrev1{opacity:.55}
 #toastPrev2{opacity:.32}
-.panel{position:absolute;top:64px;right:14px;width:min(360px,92vw);max-height:76dvh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:none;z-index:5}
-.panel.open{display:block}.panel h2{margin:0 0 6px;font-size:17px}.panel .x{float:right}
-.world h3{font-size:14px;margin:14px 0 6px}.world h3 span{color:var(--gold)}
-.ms{font-size:13px;color:var(--muted);padding:5px 0;border-bottom:1px solid rgba(120,160,190,.12)}
-.ms.keystone-line{border-left:3px solid var(--gold);padding-left:8px;color:var(--ink)}.ms.keystone-line b{color:var(--gold)}
-.ms.done{color:var(--ink)}.ms b{color:var(--cyan);font-weight:600}.ms.done b{color:#3ddc84}.ms i{color:var(--gold);font-style:normal}
-.avatar{width:52px;height:52px;border-radius:50%;background:var(--btn2);border:1px solid var(--cyan);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:19px;color:var(--cyan)}
-.prof-head{display:flex;gap:12px;align-items:center;margin-bottom:14px}
-.mode-tag{color:var(--gold);font-size:12px;font-weight:600;letter-spacing:.04em}
-.current-item{display:flex;align-items:center;gap:8px;min-height:38px}
-.current-item .cg{font-size:19px;font-weight:700;min-width:22px;text-align:center}
+.panel{position:absolute;top:64px;right:14px;width:min(360px,92vw);max-height:76dvh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:var(--radius-14);padding:var(--sp-4);display:none;z-index:5}
+.panel.open{display:block}.panel h2{margin:0 0 var(--sp-15);font-size:var(--fs-170)}.panel .x{float:right}
+.world h3{font-size:var(--fs-140);margin:var(--sp-35) 0 var(--sp-15)}.world h3 span{color:var(--gold)}
+.ms{font-size:var(--fs-130);color:var(--muted);padding:5px 0;border-bottom:1px solid var(--border-faint)}
+.ms.keystone-line{border-left:3px solid var(--gold);padding-left:var(--sp-2);color:var(--ink)}.ms.keystone-line b{color:var(--gold)}
+.ms.done{color:var(--ink)}.ms b{color:var(--cyan);font-weight:600}.ms.done b{color:var(--success)}.ms i{color:var(--gold);font-style:normal}
+.avatar{width:52px;height:52px;border-radius:var(--radius-round);background:var(--btn2);border:1px solid var(--cyan);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:var(--fs-190);color:var(--cyan)}
+.prof-head{display:flex;gap:var(--sp-3);align-items:center;margin-bottom:var(--sp-35)}
+.mode-tag{color:var(--gold);font-size:var(--fs-120);font-weight:600;letter-spacing:.04em}
+.current-item{display:flex;align-items:center;gap:var(--sp-2);min-height:38px}
+.current-item .cg{font-size:var(--fs-190);font-weight:700;min-width:22px;text-align:center}
 /* Particle Bank overlay (Minecraft creative inventory style) */
-.bank-overlay{position:absolute;inset:0;background:rgba(4,8,16,.74);display:none;align-items:center;justify-content:center;z-index:8}
+.bank-overlay{position:absolute;inset:0;background:var(--scrim-strong);display:none;align-items:center;justify-content:center;z-index:8}
 .bank-overlay.open{display:flex}
-.bank-panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;width:min(580px,94%);max-height:86%;overflow:auto}
-.bank-panel h2{margin:0;font-size:18px}
+.bank-panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-16);padding:var(--sp-45);width:min(580px,94%);max-height:86%;overflow:auto}
+.bank-panel h2{margin:0;font-size:var(--fs-180)}
 /* Visual Feel (v77): the panel family's material and motion. The
    floating clusters already wear the game's plate treatment (a
    layered shadow stack and an inset top light); this extends the
@@ -95,52 +167,52 @@ canvas{display:block;touch-action:none;cursor:crosshair}
    from the feel section's sync, and these rules do the standing
    down. The world itself is never styled here. */
 :root{--ease-feel:cubic-bezier(.22,.9,.26,1)}
-.panel,.bank-panel,.menu-panel,.login-card,.center-card{box-shadow:0 18px 44px rgba(2,6,14,.55),0 3px 10px rgba(2,6,14,.45),inset 0 1px 0 rgba(255,255,255,.07);background-image:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,0) 42%)}
-.menu-panel{transition:transform .7s var(--ease-feel)}
-.parent-chip{transition:transform .18s var(--ease-feel),box-shadow .18s var(--ease-feel)}
-.tile{transition:transform .1s var(--ease-feel),border-color .1s var(--ease-feel)}
+.panel,.bank-panel,.menu-panel,.login-card,.center-card{box-shadow:var(--shadow-raised);background-image:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,0) 42%)}
+.menu-panel{transition:transform var(--dur-menu) var(--ease-feel)}
+.parent-chip{transition:transform var(--dur-chip) var(--ease-feel),box-shadow var(--dur-chip) var(--ease-feel)}
+.tile{transition:transform var(--dur-1) var(--ease-feel),border-color var(--dur-1) var(--ease-feel)}
 body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .menu-panel,body.reduced-motion .cluster,body.reduced-motion .parent-chip,body.reduced-motion .tile,body.anim-off .panel,body.anim-off .bank-panel,body.anim-off .menu-panel,body.anim-off .cluster,body.anim-off .parent-chip,body.anim-off .tile{transition-duration:.01ms!important}
-.bank-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
-.bank-controls{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.bank-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--sp-3)}
+.bank-controls{display:flex;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-3)}
 .bank-controls .grp{display:flex;flex-direction:column}
 .bank-controls .grow{flex:1;min-width:160px}
-.bank-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:10px}
-.tile{background:var(--btn);border:1px solid var(--line);border-radius:12px;padding:12px 4px 9px;display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;transition:transform .08s,border-color .08s}
+.bank-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:var(--sp-25)}
+.tile{background:var(--btn);border:1px solid var(--line);border-radius:var(--radius-12);padding:var(--sp-3) var(--sp-1) 9px;display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;transition:transform var(--dur-tile),border-color var(--dur-tile)}
 .tile:hover{transform:translateY(-2px);border-color:var(--cyan)}
-.tile.sel{border-color:var(--cyan);box-shadow:0 0 0 1px var(--cyan),0 0 14px rgba(31,226,255,.35)}
-.tile .tg{font-size:24px;font-weight:700;line-height:1.1}
-.tile .tn{font-size:11px;color:var(--muted);text-align:center}
+.tile.sel{border-color:var(--cyan);box-shadow:0 0 0 1px var(--cyan),0 0 14px var(--glow-accent)}
+.tile .tg{font-size:var(--fs-240);font-weight:700;line-height:1.1}
+.tile .tn{font-size:var(--fs-110);color:var(--muted);text-align:center}
 .tile{position:relative}
-.tile:focus-visible{outline:2px solid #ffd94d;outline-offset:1px}
-.tile .tz{position:absolute;top:5px;left:7px;font-size:10px;color:var(--muted);font-weight:600}
-.tile .tstar{position:absolute;top:4px;right:7px;font-size:11px;color:#ffd94d}
-.bank-detail{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:var(--muted);min-height:20px}
-.bank-detail .bd-fav{background:none;border:none;color:var(--cyan);cursor:pointer;font-size:12.5px;padding:0;text-decoration:underline}
-.bank-more{margin-top:10px;width:100%}
-#bankCount{font-size:12px;color:var(--muted);font-weight:400;margin-left:10px}
-.bank-hint{color:var(--muted);font-size:12px;margin:12px 0 0}
-.bank-variants{margin-top:10px;border:1px dashed var(--line);border-radius:12px;padding:10px}
-.bank-variants .bv-head{font-size:12px;color:var(--muted);margin-bottom:8px;letter-spacing:.04em}
-.bank-variants .bv-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:10px}
-.bank-variants .bv-empty{font-size:12px;color:var(--muted);align-self:center;line-height:1.5}
+.tile:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.tile .tz{position:absolute;top:5px;left:7px;font-size:var(--fs-100);color:var(--muted);font-weight:600}
+.tile .tstar{position:absolute;top:4px;right:7px;font-size:var(--fs-110);color:var(--focus)}
+.bank-detail{display:flex;align-items:center;gap:var(--sp-25);flex-wrap:wrap;margin-top:var(--sp-25);font-size:var(--fs-125);color:var(--muted);min-height:20px}
+.bank-detail .bd-fav{background:none;border:none;color:var(--cyan);cursor:pointer;font-size:var(--fs-125);padding:0;text-decoration:underline}
+.bank-more{margin-top:var(--sp-25);width:100%}
+#bankCount{font-size:var(--fs-120);color:var(--muted);font-weight:400;margin-left:var(--sp-25)}
+.bank-hint{color:var(--muted);font-size:var(--fs-120);margin:var(--sp-3) 0 0}
+.bank-variants{margin-top:var(--sp-25);border:1px dashed var(--line);border-radius:var(--radius-12);padding:var(--sp-25)}
+.bank-variants .bv-head{font-size:var(--fs-120);color:var(--muted);margin-bottom:var(--sp-2);letter-spacing:.04em}
+.bank-variants .bv-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:var(--sp-25)}
+.bank-variants .bv-empty{font-size:var(--fs-120);color:var(--muted);align-self:center;line-height:1.5}
 
 /* Welcome animation overlay */
 #welcomeOverlay{position:fixed;inset:0;z-index:40;display:none;background:#04070f;opacity:1}
 #welcomeOverlay.open{display:block}
-#welcomeOverlay.fade{opacity:0;transition:opacity .45s}
+#welcomeOverlay.fade{opacity:0;transition:opacity var(--dur-fade)}
 #welcomeCanvas{position:absolute;inset:0}
-#welcomeCaption{position:absolute;left:0;right:0;bottom:9%;text-align:center;color:var(--muted);font-size:15px;letter-spacing:.03em;pointer-events:none}
+#welcomeCaption{position:absolute;left:0;right:0;bottom:9%;text-align:center;color:var(--muted);font-size:var(--fs-150);letter-spacing:.03em;pointer-events:none}
 #welcomeSkip{position:absolute;right:18px;bottom:18px;z-index:2}
 /* A-NOAH dialog panels and the opening news (v93): cards
    over a dimmed sky, in the welcome overlay's pattern. */
 #anoahOverlay,#isoNewsOverlay{position:fixed;inset:0;z-index:60;display:none;background:rgba(3,6,12,.72)}
 #anoahOverlay.open,#isoNewsOverlay.open{display:flex;align-items:center;justify-content:center}
-.anoah-card{max-width:520px;width:calc(100% - 48px);background:linear-gradient(165deg,rgba(13,22,38,.97),rgba(7,11,20,.98));border:1px solid rgba(120,200,255,.35);border-radius:14px;padding:22px 24px;box-shadow:0 18px 50px rgba(0,0,0,.55)}
-.anoah-speaker{font-size:11px;letter-spacing:.22em;color:#8fd8ff;text-transform:uppercase}
-.anoah-title{font-size:19px;margin:6px 0 8px;color:var(--ink,#e8f1ff)}
-.anoah-text{font-size:14.5px;line-height:1.55;color:var(--muted);min-height:96px}
-.anoah-row{display:flex;align-items:center;gap:10px;margin-top:14px}
-.anoah-step{font-size:12px;color:var(--muted);margin-right:auto;letter-spacing:.06em}
+.anoah-card{max-width:520px;width:calc(100% - 48px);background:linear-gradient(165deg,rgba(13,22,38,.97),rgba(7,11,20,.98));border:1px solid rgba(120,200,255,.35);border-radius:var(--radius-14);padding:var(--sp-55) var(--sp-6);box-shadow:var(--shadow-dialog)}
+.anoah-speaker{font-size:var(--fs-110);letter-spacing:.22em;color:var(--sky-bright);text-transform:uppercase}
+.anoah-title{font-size:var(--fs-190);margin:var(--sp-15) 0 var(--sp-2);color:var(--ink,#e8f1ff)}
+.anoah-text{font-size:var(--fs-145);line-height:1.55;color:var(--muted);min-height:96px}
+.anoah-row{display:flex;align-items:center;gap:var(--sp-25);margin-top:var(--sp-35)}
+.anoah-step{font-size:var(--fs-120);color:var(--muted);margin-right:auto;letter-spacing:.06em}
 /* Main menu layer: panel rises from the bottom edge */
 #menuLayer{position:fixed;inset:0;z-index:20;display:none;align-items:flex-end;justify-content:center;background:radial-gradient(900px 600px at 18% 8%,rgba(31,226,255,.12),transparent 60%),linear-gradient(160deg,rgba(10,18,32,.88),rgba(8,13,24,.94) 55%)}
 #menuLayer.open{display:flex}
@@ -152,67 +224,67 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
 #menuBgCanvas{position:fixed;inset:0;z-index:19;display:none;pointer-events:none}
 #menuBgCanvas.on{display:block}
 #menuLayer.living{background:radial-gradient(900px 600px at 18% 8%,rgba(31,226,255,.10),transparent 60%),linear-gradient(160deg,rgba(10,18,32,.50),rgba(8,13,24,.66) 55%)}
-#vignetteCaption{position:fixed;left:18px;bottom:18px;z-index:21;pointer-events:none;color:#eaf4ff;background:rgba(8,14,24,.55);border:1px solid rgba(160,200,255,.25);border-radius:999px;padding:6px 14px;font-size:13px;letter-spacing:.02em;opacity:0;transform:translateY(6px);transition:opacity .8s ease,transform .8s ease}
+#vignetteCaption{position:fixed;left:18px;bottom:18px;z-index:21;pointer-events:none;color:var(--paper);background:var(--glass-pill);border:1px solid var(--border-sky);border-radius:var(--radius-pill);padding:var(--sp-15) var(--sp-35);font-size:var(--fs-130);letter-spacing:.02em;opacity:0;transform:translateY(6px);transition:opacity var(--dur-slow) ease,transform var(--dur-slow) ease}
 #vignetteCaption.show{opacity:1;transform:none}
-@media (max-width:720px){#vignetteCaption{bottom:auto;top:12px;left:12px;font-size:12px}}
-.menu-panel{width:min(440px,96vw);background:var(--card);border:1px solid var(--line);border-radius:18px 18px 0 0;padding:26px 24px 36px;transform:translateY(106%);transition:transform .7s cubic-bezier(.2,.8,.25,1);max-height:94dvh;overflow:auto}
+@media (max-width:720px){#vignetteCaption{bottom:auto;top:12px;left:12px;font-size:var(--fs-120)}}
+.menu-panel{width:min(440px,96vw);background:var(--card);border:1px solid var(--line);border-radius:var(--radius-18) var(--radius-18) 0 0;padding:var(--sp-65) var(--sp-6) var(--sp-9);transform:translateY(106%);transition:transform var(--dur-menu) var(--ease-menu);max-height:94dvh;overflow:auto}
 #menuLayer.risen .menu-panel{transform:none}
-.menu-title{font-size:30px;font-weight:800;letter-spacing:.01em}
-.menu-sub{color:var(--muted);margin:4px 0 16px}
-.menu-panel h2{margin:0 0 10px;font-size:21px}
-.menu-panel h3{margin:14px 0 6px;font-size:15px}
-.menu-btn{display:block;width:100%;padding:14px;margin:8px 0;font-size:17px;border-radius:12px}
-.primary-menu{background:var(--cyan);color:#04222b;font-weight:700;border:none}
-.menu-links{display:flex;gap:16px;margin-top:10px;flex-wrap:wrap}
-.gm-card{border:1px solid var(--line);border-radius:14px;padding:16px;background:rgba(22,35,58,.5)}
-.gm-card h3{margin:0 0 4px;font-size:18px}.gm-card p{color:var(--muted);margin:0 0 10px;font-size:14px}
-.save-row{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;display:flex;justify-content:space-between;gap:10px;align-items:center}
-.save-row .sm{color:var(--muted);font-size:12px}
-.save-actions{display:flex;gap:8px;flex-shrink:0}
-.info-list{color:var(--muted);font-size:14px;margin:6px 0 10px;padding-left:18px}
+.menu-title{font-size:var(--fs-300);font-weight:800;letter-spacing:.01em}
+.menu-sub{color:var(--muted);margin:var(--sp-1) 0 var(--sp-4)}
+.menu-panel h2{margin:0 0 var(--sp-25);font-size:var(--fs-210)}
+.menu-panel h3{margin:var(--sp-35) 0 var(--sp-15);font-size:var(--fs-150)}
+.menu-btn{display:block;width:100%;padding:var(--sp-35);margin:var(--sp-2) 0;font-size:var(--fs-170);border-radius:var(--radius-12)}
+.primary-menu{background:var(--cyan);color:var(--on-accent);font-weight:700;border:none}
+.menu-links{display:flex;gap:var(--sp-4);margin-top:var(--sp-25);flex-wrap:wrap}
+.gm-card{border:1px solid var(--line);border-radius:var(--radius-14);padding:var(--sp-4);background:rgba(22,35,58,.5)}
+.gm-card h3{margin:0 0 var(--sp-1);font-size:var(--fs-180)}.gm-card p{color:var(--muted);margin:0 0 var(--sp-25);font-size:var(--fs-140)}
+.save-row{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-25) var(--sp-3);margin:var(--sp-2) 0;display:flex;justify-content:space-between;gap:var(--sp-25);align-items:center}
+.save-row .sm{color:var(--muted);font-size:var(--fs-120)}
+.save-actions{display:flex;gap:var(--sp-2);flex-shrink:0}
+.info-list{color:var(--muted);font-size:var(--fs-140);margin:var(--sp-15) 0 var(--sp-25);padding-left:var(--sp-45)}
 .info-list li{margin:3px 0}
 /* Progression tree */
-#treeList{margin:10px 0 6px 8px;border-left:2px solid var(--line);padding-left:18px}
+#treeList{margin:var(--sp-25) 0 var(--sp-15) var(--sp-2);border-left:2px solid var(--line);padding-left:var(--sp-45)}
 .tnode{position:relative;padding:7px 0}
-.tnode::before{content:"";position:absolute;left:-24px;top:13px;width:10px;height:10px;border-radius:50%;background:var(--btn2);border:2px solid var(--line)}
-.tnode.built::before{background:#3ddc84;border-color:#3ddc84}
+.tnode::before{content:"";position:absolute;left:-24px;top:13px;width:10px;height:10px;border-radius:var(--radius-round);background:var(--btn2);border:2px solid var(--line)}
+.tnode.built::before{background:var(--success);border-color:var(--success)}
 .tnode.unlocked::before{background:var(--cyan);border-color:var(--cyan)}
 .tnode .tn-name{font-weight:600}
-.tnode .tstate{font-size:11px;color:var(--gold);margin-left:8px;letter-spacing:.04em}
+.tnode .tstate{font-size:var(--fs-110);color:var(--gold);margin-left:var(--sp-2);letter-spacing:.04em}
 .tnode.locked .tn-name{color:var(--muted)}
-.tnode .thint{color:var(--muted);font-size:12px}
+.tnode .thint{color:var(--muted);font-size:var(--fs-120)}
 /* Story HUD */
 #storyBar{display:none;position:absolute;top:10px;left:10px;right:10px;z-index:4;justify-content:space-between;align-items:center;pointer-events:none}
 #storyBar.on{display:flex}
-#storyBar .sb-label{background:var(--card);border:1px solid var(--gold);color:var(--gold);border-radius:10px;padding:6px 10px;font-size:13px;font-weight:600}
-#storyBar .sb-btns{display:flex;gap:8px;pointer-events:auto}
-#storyCard{display:none;position:absolute;left:10px;top:54px;width:min(340px,88vw);background:var(--card);border:1px solid var(--gold);border-radius:12px;padding:10px 12px;font-size:13px;z-index:4}
+#storyBar .sb-label{background:var(--card);border:1px solid var(--gold);color:var(--gold);border-radius:var(--radius-10);padding:var(--sp-15) var(--sp-25);font-size:var(--fs-130);font-weight:600}
+#storyBar .sb-btns{display:flex;gap:var(--sp-2);pointer-events:auto}
+#storyCard{display:none;position:absolute;left:10px;top:54px;width:min(340px,88vw);background:var(--card);border:1px solid var(--gold);border-radius:var(--radius-12);padding:var(--sp-25) var(--sp-3);font-size:var(--fs-130);z-index:4}
 #storyCard.on{display:block}
-#storyCard .sc-title{color:var(--gold);font-weight:700;font-size:12px;letter-spacing:.05em;margin-bottom:3px}
-.center-overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(4,8,16,.72);z-index:9}
+#storyCard .sc-title{color:var(--gold);font-weight:700;font-size:var(--fs-120);letter-spacing:.05em;margin-bottom:3px}
+.center-overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:var(--scrim);z-index:9}
 .center-overlay.open{display:flex}
-.center-card{background:var(--card);border:1px solid var(--gold);border-radius:16px;padding:24px;width:min(370px,92vw);text-align:center}
-.center-card h2{margin:6px 0 8px}.center-card p{color:var(--muted);margin:0 0 14px}
+.center-card{background:var(--card);border:1px solid var(--gold);border-radius:var(--radius-16);padding:var(--sp-6);width:min(370px,92vw);text-align:center}
+.center-card h2{margin:var(--sp-15) 0 var(--sp-2)}.center-card p{color:var(--muted);margin:0 0 var(--sp-35)}
 /* Sandbox zoom ladder (Freeplay only; Story hides it): a
    VERTICAL slider on the right side of the stage since v15,
    Planetary at the top, Quantum at the bottom. The DOM keeps
    the bands in ladder order (Quantum first); the labels stack
    in reverse so they read top-down beside the slider. */
-#zoomBar{position:absolute;right:10px;top:50%;transform:translateY(-50%);z-index:3;display:flex;flex-direction:column;align-items:center;gap:7px;background:rgba(10,18,32,.78);border:1px solid var(--line);border-radius:12px;padding:10px 7px}
-.zoom-cap{font-size:10px;color:var(--muted);letter-spacing:.08em}
+#zoomBar{position:absolute;right:10px;top:50%;transform:translateY(-50%);z-index:3;display:flex;flex-direction:column;align-items:center;gap:7px;background:rgba(10,18,32,.78);border:1px solid var(--line);border-radius:var(--radius-12);padding:var(--sp-25) 7px}
+.zoom-cap{font-size:var(--fs-100);color:var(--muted);letter-spacing:.08em}
 .ladder-mid{display:flex;gap:7px;align-items:stretch}
 #zoomSlider{writing-mode:vertical-lr;direction:rtl;width:22px;height:176px;accent-color:var(--cyan)}
-.zoom-labels{display:flex;flex-direction:column-reverse;justify-content:space-between;height:176px;font-size:10px;color:var(--muted)}
+.zoom-labels{display:flex;flex-direction:column-reverse;justify-content:space-between;height:176px;font-size:var(--fs-100);color:var(--muted)}
 .zoom-labels span{text-align:left;line-height:1}
 .zoom-labels span.on{color:var(--gold);font-weight:700}
 /* Hybrid scale control (v43): detents are tappable ladder stops;
    a gated detent goes Dark and names its condition on tap. */
-.zoom-labels span.scale-detent{cursor:pointer;padding:2px 0}
+.zoom-labels span.scale-detent{cursor:pointer;padding:var(--sp-05) 0}
 .zoom-labels span.scale-detent:hover{color:var(--ink)}
 .zoom-labels span.scale-detent:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 .zoom-labels span.scale-detent.dark{opacity:.42;cursor:not-allowed}
 .zoom-labels span.scale-detent.dark.on{color:var(--gold)}
-#scaleReadout{font-size:11px;color:var(--ink);letter-spacing:.03em;margin-top:6px;max-width:150px}
+#scaleReadout{font-size:var(--fs-110);color:var(--ink);letter-spacing:.03em;margin-top:var(--sp-15);max-width:150px}
 /* Parent symbols (v43): white line geometry titles for Hand,
    Lens, and World; one stroke weight, no fills but the pupil.
    On the chips the symbol rides out of flow at the left edge,
@@ -224,31 +296,31 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
 .parent-chip.has-sym{padding-left:33px}
 /* Gamified selection cards (v43). */
 .card-glyph{margin-right:7px;color:var(--gold)}
-.card-kind{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold);margin-bottom:3px}
-.meter-row{display:flex;align-items:center;gap:8px;font-size:12px;margin:3px 0}
+.card-kind{font-size:var(--fs-110);letter-spacing:.08em;text-transform:uppercase;color:var(--gold);margin-bottom:3px}
+.meter-row{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-120);margin:3px 0}
 .meter-l{flex:0 0 74px;color:var(--muted)}
-.meter{flex:1;height:7px;background:rgba(255,255,255,.10);border-radius:99px;overflow:hidden}
-.meter-fill{display:block;height:100%;background:linear-gradient(90deg,#3f9be0,var(--gold));border-radius:99px}
+.meter{flex:1;height:7px;background:var(--track);border-radius:var(--radius-99);overflow:hidden}
+.meter-fill{display:block;height:100%;background:linear-gradient(90deg,#3f9be0,var(--gold));border-radius:var(--radius-99)}
 .meter-v{flex:0 0 auto;font-weight:600;color:var(--ink);min-width:34px;text-align:right}
-.chip-row{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 2px}
-.tier-chip{font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted);background:rgba(255,255,255,.04)}
+.chip-row{display:flex;flex-wrap:wrap;gap:5px;margin:var(--sp-15) 0 var(--sp-05)}
+.tier-chip{font-size:var(--fs-110);padding:var(--sp-05) var(--sp-2);border-radius:var(--radius-99);border:1px solid var(--line);color:var(--muted);background:var(--surface-hover)}
 .tier-chip.t1{color:#9fd8ff;border-color:rgba(159,216,255,.45)}
 .tier-chip.t2{color:var(--gold);border-color:rgba(240,199,106,.55)}
 .tier-chip.t3{color:#ff9d7a;border-color:rgba(255,157,122,.6)}
 .tier-chip.trait{font-weight:700}
 .tier-chip.trait::before{content:"\25C6  ";color:var(--gold)}
-.card-verdict{font-size:12.5px;color:var(--ink);margin:6px 0 2px;font-style:italic}
+.card-verdict{font-size:var(--fs-125);color:var(--ink);margin:var(--sp-15) 0 var(--sp-05);font-style:italic}
 .card-raw{opacity:.82}
-.card-raw .stat-grid{font-size:12px}
-#planetGameCard{margin:6px 0}
+.card-raw .stat-grid{font-size:var(--fs-120)}
+#planetGameCard{margin:var(--sp-15) 0}
 #planetGameCard:empty{display:none}
-.cam-btns{display:flex;gap:6px;align-items:center}
-.cam-btns button{padding:6px 12px;font-weight:700}
-#planetInfo{display:flex;gap:14px;align-items:center;margin-top:6px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+.cam-btns{display:flex;gap:var(--sp-15);align-items:center}
+.cam-btns button{padding:var(--sp-15) var(--sp-3);font-weight:700}
+#planetInfo{display:flex;gap:var(--sp-35);align-items:center;margin-top:var(--sp-15);font-size:var(--fs-130);color:var(--muted);flex-wrap:wrap}
 #planetInfo[hidden]{display:none}
 #planetInfoText{color:var(--ink)}
-#removePlanetBtn{padding:4px 10px;font-size:12px}
-.feat-btn{padding:4px 10px;font-size:12px}
+#removePlanetBtn{padding:var(--sp-1) var(--sp-25);font-size:var(--fs-120)}
+.feat-btn{padding:var(--sp-1) var(--sp-25);font-size:var(--fs-120)}
 /* The feature sheets share ONE geometry and ONE panel class
    (GUI pass 4.9): a sheet anchored bottom-center of the stage,
    learned once and used by every feature surface. */
@@ -256,77 +328,77 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
 #avatarOverlay.open,#dnaOverlay.open,#bannerOverlay.open,#accelOverlay.open,#workshopOverlay.open,#cellOverlay.open,#plantOverlay.open,#creatureOverlay.open,#studioOverlay.open,#factoryOverlay.open,#ruledOverlay.open{display:block}
 #possTouch[hidden]{display:none}
 #possName{font-weight:700;color:var(--gold)}
-#possMissionLine{color:var(--muted);font-size:13px}
-#possCmds{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px}
+#possMissionLine{color:var(--muted);font-size:var(--fs-130)}
+#possCmds{display:flex;gap:var(--sp-25);align-items:center;flex-wrap:wrap;font-size:var(--fs-130)}
 #possCmds[hidden]{display:none}
-#possCard{border:1px solid var(--gold);border-radius:10px;padding:8px 12px;margin-bottom:8px}
+#possCard{border:1px solid var(--gold);border-radius:var(--radius-10);padding:var(--sp-2) var(--sp-3);margin-bottom:var(--sp-2)}
 #possCard[hidden]{display:none}
-#possTouch{position:absolute;left:0;right:0;bottom:120px;z-index:8;display:flex;justify-content:space-between;padding:0 18px;pointer-events:none}
-#possJoy{width:96px;height:96px;border-radius:50%;border:2px solid rgba(215,179,106,.6);background:rgba(10,18,28,.35);pointer-events:auto}
-#possActionBtn{width:72px;height:72px;border-radius:50%;pointer-events:auto}
-.guide-card{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0;cursor:pointer;background:rgba(255,255,255,.03)}
+#possTouch{position:absolute;left:0;right:0;bottom:120px;z-index:8;display:flex;justify-content:space-between;padding:0 var(--sp-45);pointer-events:none}
+#possJoy{width:96px;height:96px;border-radius:var(--radius-round);border:2px solid rgba(215,179,106,.6);background:rgba(10,18,28,.35);pointer-events:auto}
+#possActionBtn{width:72px;height:72px;border-radius:var(--radius-round);pointer-events:auto}
+.guide-card{border:1px solid var(--line);border-radius:var(--radius-8);padding:var(--sp-2) var(--sp-25);margin:var(--sp-15) 0;cursor:pointer;background:var(--surface-faint)}
 .guide-card:hover{border-color:var(--cyan)}
 .guide-sil{opacity:.45}
-.ach-tile{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0;background:rgba(255,255,255,.03)}
-.constel-canvas{display:block;width:100%;background:#070b16;border:1px solid var(--line);border-radius:10px;margin:8px 0}
+.ach-tile{border:1px solid var(--line);border-radius:var(--radius-8);padding:var(--sp-2) var(--sp-25);margin:var(--sp-15) 0;background:var(--surface-faint)}
+.constel-canvas{display:block;width:100%;background:#070b16;border:1px solid var(--line);border-radius:var(--radius-10);margin:var(--sp-2) 0}
 .ms.constel-flash,.ach-tile.constel-flash{outline:2px solid var(--gold);outline-offset:-2px}
 .ach-tile.locked{opacity:.55}
 .ach-tile.blacked{background:#000;border-color:#000;min-height:44px}
-.cell-card{border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin:6px 0}
-.cell-card .cr-stats{color:var(--cyan);font-size:12px}
-.sheet-panel{background:var(--card);border:1px solid var(--gold);border-radius:14px;padding:14px 16px;box-shadow:0 12px 34px rgba(0,0,0,.5)}
-.sheet-panel h2{margin:0;font-size:17px}
-.cell-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(120,160,190,.12);font-size:13px}
+.cell-card{border:1px solid var(--line);border-radius:var(--radius-8);padding:var(--sp-15) var(--sp-25);margin:var(--sp-15) 0}
+.cell-card .cr-stats{color:var(--cyan);font-size:var(--fs-120)}
+.sheet-panel{background:var(--card);border:1px solid var(--gold);border-radius:var(--radius-14);padding:var(--sp-35) var(--sp-4);box-shadow:var(--shadow-sheet)}
+.sheet-panel h2{margin:0;font-size:var(--fs-170)}
+.cell-row{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-15) 0;border-bottom:1px solid var(--border-faint);font-size:var(--fs-130)}
 .cell-row .cr-name{font-weight:600;min-width:118px}
 .cell-row .cr-blurb{color:var(--muted);flex:1}
 .cell-row .cr-count{color:var(--gold);min-width:52px;text-align:center}
-.cell-row button{padding:4px 10px;font-size:13px}
+.cell-row button{padding:var(--sp-1) var(--sp-25);font-size:var(--fs-130)}
 
-.ws-grid{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
-.ws-item{padding:5px 10px;font-size:12px;border-radius:8px}
+.ws-grid{display:flex;flex-wrap:wrap;gap:var(--sp-15);margin:var(--sp-2) 0}
+.ws-item{padding:5px var(--sp-25);font-size:var(--fs-120);border-radius:var(--radius-8)}
 .ws-item.sel{outline:2px solid var(--gold);font-weight:700}
-.ws-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-#voxelNotice{position:absolute;left:50%;transform:translateX(-50%);bottom:52px;z-index:40;max-width:min(520px,90%);background:rgba(10,16,26,.92);border:1px solid var(--gold);border-radius:12px;padding:10px 14px;color:#eaf4ff;font-size:13px;line-height:1.45;display:flex;gap:10px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.45);pointer-events:none}
+.ws-btns{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-25)}
+#voxelNotice{position:absolute;left:50%;transform:translateX(-50%);bottom:52px;z-index:40;max-width:min(520px,90%);background:rgba(10,16,26,.92);border:1px solid var(--gold);border-radius:var(--radius-12);padding:var(--sp-25) var(--sp-35);color:var(--paper);font-size:var(--fs-130);line-height:1.45;display:flex;gap:var(--sp-25);align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.45);pointer-events:none}
 /* The notice announces; it never intercepts (v90): its text is click-through, so it can never cover a door, in play or over a menu screen; only its own button takes a press. */
 #voxelNotice button{pointer-events:auto}
 #voxelNotice[hidden]{display:none}
-#voxelNotice button{flex:none;background:none;border:1px solid var(--gold);color:var(--gold);border-radius:999px;padding:4px 12px;cursor:pointer;font-size:12.5px}
-#phaseBanner{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:12;pointer-events:none;color:#eaf4ff;background:rgba(8,14,24,.55);border:1px solid rgba(160,200,255,.25);border-radius:999px;padding:5px 16px;font-size:13px;letter-spacing:.05em;text-transform:uppercase}
+#voxelNotice button{flex:none;background:none;border:1px solid var(--gold);color:var(--gold);border-radius:var(--radius-pill);padding:var(--sp-1) var(--sp-3);cursor:pointer;font-size:var(--fs-125)}
+#phaseBanner{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:12;pointer-events:none;color:var(--paper);background:var(--glass-pill);border:1px solid var(--border-sky);border-radius:var(--radius-pill);padding:5px var(--sp-4);font-size:var(--fs-130);letter-spacing:.05em;text-transform:uppercase}
 #phaseBanner[hidden]{display:none}
-#viewLabel{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:13;pointer-events:none;color:#eaf4ff;background:rgba(8,14,24,.55);border:1px solid rgba(160,200,255,.25);border-radius:999px;padding:6px 18px;font-size:15px;letter-spacing:.14em;text-transform:uppercase;opacity:0;white-space:nowrap}
+#viewLabel{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:13;pointer-events:none;color:var(--paper);background:var(--glass-pill);border:1px solid var(--border-sky);border-radius:var(--radius-pill);padding:var(--sp-15) var(--sp-45);font-size:var(--fs-150);letter-spacing:.14em;text-transform:uppercase;opacity:0;white-space:nowrap}
 #viewLabel[hidden]{display:none}
-#viewLabel.show{animation:viewLabelCycle 2.8s ease forwards}
+#viewLabel.show{animation:viewLabelCycle var(--dur-label) ease forwards}
 @keyframes viewLabelCycle{0%{opacity:0}11%{opacity:1}68%{opacity:1}100%{opacity:0}}
 body.reduced-motion #viewLabel.show{animation:none;opacity:1}
-#surfaceLabel{position:absolute;top:10px;left:10px;z-index:3;background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:6px 10px;font-size:13px;font-weight:600;display:none}
+#surfaceLabel{position:absolute;top:10px;left:10px;z-index:3;background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:var(--radius-10);padding:var(--sp-15) var(--sp-25);font-size:var(--fs-130);font-weight:600;display:none}
 .tile:disabled{opacity:.45;cursor:not-allowed;transform:none}
-.tile.sel::after{content:"\2713";position:absolute;top:4px;right:7px;color:var(--cyan);font-size:13px;font-weight:700}
+.tile.sel::after{content:"\2713";position:absolute;top:4px;right:7px;color:var(--cyan);font-size:var(--fs-130);font-weight:700}
 .tile{position:relative}
 /* The control strip: three groups, Hand, World, Lens (GUI pass 4.6) */
-.controls{display:flex;gap:18px;align-items:flex-start;padding:0 14px 4px;flex-wrap:wrap}
-.strip-group{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
-.strip-cap{font-size:10px;color:var(--muted);letter-spacing:.1em;writing-mode:initial;align-self:flex-end;padding-bottom:9px;font-weight:700}
-#toolReadout{padding:0 14px 8px;color:var(--muted);font-size:12.5px;min-height:16px}
+.controls{display:flex;gap:var(--sp-45);align-items:flex-start;padding:0 var(--sp-35) var(--sp-1);flex-wrap:wrap}
+.strip-group{display:flex;gap:var(--sp-3);align-items:flex-end;flex-wrap:wrap}
+.strip-cap{font-size:var(--fs-100);color:var(--muted);letter-spacing:.1em;writing-mode:initial;align-self:flex-end;padding-bottom:9px;font-weight:700}
+#toolReadout{padding:0 var(--sp-35) var(--sp-2);color:var(--muted);font-size:var(--fs-125);min-height:16px}
 /* The planet card (GUI pass 4.10): a framed card, one primary action */
-#planetInfo.planet-card{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-top:6px}
+#planetInfo.planet-card{display:block;background:var(--card);border:1px solid var(--line);border-radius:var(--radius-14);padding:var(--sp-25) var(--sp-35);margin-top:var(--sp-15)}
 #planetInfo.planet-card[hidden]{display:none}
-.pc-head{font-size:14px}
-.pc-eco{display:flex;gap:14px;align-items:center;margin-top:5px;font-size:13px;flex-wrap:wrap}
+.pc-head{font-size:var(--fs-140)}
+.pc-eco{display:flex;gap:var(--sp-35);align-items:center;margin-top:5px;font-size:var(--fs-130);flex-wrap:wrap}
 #ecoScoreLine{color:var(--ink);font-weight:600}
-#ecoWarnFlag{color:#ff9d5c;font-weight:700}
-#ecoWarnings{margin-top:4px}
-.eco-warn{color:#ff9d5c;font-size:12.5px;padding:2px 0}
-.pc-actions{display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap}
-.pc-actions .primary-action{background:var(--cyan);color:#04222b;font-weight:700;border:none}
-#removePlanetBtn{color:#ff8a8a;background:none;border:none;padding:4px 6px;font-size:12px;cursor:pointer}
-.pc-foot{margin-top:8px;border-top:1px solid rgba(120,160,190,.14);padding-top:6px}
-#ecoCard{margin-top:8px}
-#planetEditor{margin-top:8px}
+#ecoWarnFlag{color:var(--urgent);font-weight:700}
+#ecoWarnings{margin-top:var(--sp-1)}
+.eco-warn{color:var(--urgent);font-size:var(--fs-125);padding:var(--sp-05) 0}
+.pc-actions{display:flex;gap:var(--sp-25);align-items:center;margin-top:var(--sp-2);flex-wrap:wrap}
+.pc-actions .primary-action{background:var(--cyan);color:var(--on-accent);font-weight:700;border:none}
+#removePlanetBtn{color:var(--danger);background:none;border:none;padding:var(--sp-1) var(--sp-15);font-size:var(--fs-120);cursor:pointer}
+.pc-foot{margin-top:var(--sp-2);border-top:1px solid var(--border-soft);padding-top:var(--sp-15)}
+#ecoCard{margin-top:var(--sp-2)}
+#planetEditor{margin-top:var(--sp-2)}
 #planetEditor .ms{padding:3px 0}
-#ecoCard h4{margin:8px 0 3px;font-size:12px;color:var(--gold);letter-spacing:.05em;text-transform:uppercase}
+#ecoCard h4{margin:var(--sp-2) 0 3px;font-size:var(--fs-120);color:var(--gold);letter-spacing:.05em;text-transform:uppercase}
 #ecoCard .ms{padding:3px 0}
 /* The battle panel (v21): influence and the two levers */
-#battlePanel{display:flex;gap:12px;align-items:center;margin-top:6px;background:var(--card);border:1px solid var(--gold);border-radius:12px;padding:8px 12px;font-size:13px;flex-wrap:wrap}
+#battlePanel{display:flex;gap:var(--sp-3);align-items:center;margin-top:var(--sp-15);background:var(--card);border:1px solid var(--gold);border-radius:var(--radius-12);padding:var(--sp-2) var(--sp-3);font-size:var(--fs-130);flex-wrap:wrap}
 #battlePanel[hidden]{display:none}
 #battleTitle{font-weight:700;color:var(--gold)}
 #battleStatus{color:var(--muted)}
@@ -335,70 +407,70 @@ body.reduced-motion #viewLabel.show{animation:none;opacity:1}
    selection (exactly one card), command (a grid driven by the
    selection). Flat CS2 material on StarCraft zone geometry; the
    tokens are the shared HaydenWorks set. */
-#console{margin:0 14px 14px;border:1px solid var(--line);border-radius:14px;background:rgba(10,16,28,.88);overflow:hidden;flex:none}
-#consoleRail{display:flex;justify-content:space-between;gap:14px;align-items:center;min-height:26px;padding:3px 12px;font-size:13px;color:var(--muted);border-bottom:1px solid rgba(120,160,190,.14)}
+#console{margin:0 var(--sp-35) var(--sp-35);border:1px solid var(--line);border-radius:var(--radius-14);background:var(--surface-deep);overflow:hidden;flex:none}
+#consoleRail{display:flex;justify-content:space-between;gap:var(--sp-35);align-items:center;min-height:26px;padding:3px var(--sp-3);font-size:var(--fs-130);color:var(--muted);border-bottom:1px solid var(--border-soft)}
 #railLeft{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #railRight{color:var(--ink);font-weight:600;white-space:nowrap}
-#consoleZones{display:flex;gap:10px;padding:8px 10px;align-items:stretch}
-#consoleOverview{width:216px;flex:none;display:flex;flex-direction:column;gap:4px}
-#overviewLabel{font-size:12.5px;color:var(--muted);min-height:16px}
-.cz-head{display:flex;align-items:center;gap:8px}
+#consoleZones{display:flex;gap:var(--sp-25);padding:var(--sp-2) var(--sp-25);align-items:stretch}
+#consoleOverview{width:216px;flex:none;display:flex;flex-direction:column;gap:var(--sp-1)}
+#overviewLabel{font-size:var(--fs-125);color:var(--muted);min-height:16px}
+.cz-head{display:flex;align-items:center;gap:var(--sp-2)}
 .cz-head label{margin:0}
-.cz-head select{flex:1;padding:4px 6px;font-size:12.5px}
-#overviewCanvas{width:216px;height:62px;border:1px solid rgba(120,160,190,.4);border-radius:8px;background:rgba(4,8,16,.5)}
-#overviewLedger{font-size:12.5px}
-.ledger-row{display:flex;justify-content:space-between;gap:10px;padding:1.5px 0;border-bottom:1px solid rgba(120,160,190,.08)}
+.cz-head select{flex:1;padding:var(--sp-1) var(--sp-15);font-size:var(--fs-125)}
+#overviewCanvas{width:216px;height:62px;border:1px solid var(--border-strong);border-radius:var(--radius-8);background:var(--glass-soft)}
+#overviewLedger{font-size:var(--fs-125)}
+.ledger-row{display:flex;justify-content:space-between;gap:var(--sp-25);padding:1.5px 0;border-bottom:1px solid rgba(120,160,190,.08)}
 .ledger-row .lg{color:var(--muted)}
 .ledger-row .lc{color:var(--ink);font-weight:600}
 .ledger-row.hot .lg{color:var(--ink)}
 #overviewFoot{margin-top:auto}
 #consoleSelection{flex:1;min-width:280px}
 #consoleCommands{width:264px;flex:none}
-#cmdHeader{font-size:12.5px;color:var(--muted);min-height:16px;margin-bottom:5px}
-#cmdGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.cmd-tile{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 9px;min-height:48px;text-align:left;border-radius:10px}
-.cmd-tile .ct-label{font-weight:600;font-size:13px;line-height:1.15}
-.cmd-tile .ct-sub{font-size:11px;color:var(--muted);line-height:1.2}
-.cmd-tile.primary{background:var(--cyan);color:#04222b;border:none}
-.cmd-tile.primary .ct-sub{color:#04222b}
+#cmdHeader{font-size:var(--fs-125);color:var(--muted);min-height:16px;margin-bottom:5px}
+#cmdGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-15)}
+.cmd-tile{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 9px;min-height:48px;text-align:left;border-radius:var(--radius-10)}
+.cmd-tile .ct-label{font-weight:600;font-size:var(--fs-130);line-height:1.15}
+.cmd-tile .ct-sub{font-size:var(--fs-110);color:var(--muted);line-height:1.2}
+.cmd-tile.primary{background:var(--cyan);color:var(--on-accent);border:none}
+.cmd-tile.primary .ct-sub{color:var(--on-accent)}
 .cmd-tile:disabled{opacity:.45;cursor:not-allowed}
 .cmd-tile.wide{grid-column:1/-1;min-height:0}
-.console-card .card-head{font-size:14px;font-weight:700;margin-bottom:4px}
-.console-card .card-sub{color:var(--muted);font-size:12.5px;margin-bottom:6px}
-.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;font-size:13px;margin:4px 0}
+.console-card .card-head{font-size:var(--fs-140);font-weight:700;margin-bottom:var(--sp-1)}
+.console-card .card-sub{color:var(--muted);font-size:var(--fs-125);margin-bottom:var(--sp-15)}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-05) var(--sp-4);font-size:var(--fs-130);margin:var(--sp-1) 0}
 .stat-grid .sg-l{color:var(--muted)}
 .stat-grid .sg-v{color:var(--ink);font-weight:600;text-align:right}
-.card-warn{color:#ff9d5c;font-size:12.5px;border-left:3px solid var(--gold);padding:3px 8px;margin-top:6px}
-.disc{border-top:1px solid rgba(120,160,190,.14);margin-top:8px}
-.disc-head{width:100%;text-align:left;background:none;border:none;color:var(--gold);font-weight:600;font-size:13px;padding:6px 2px;cursor:pointer}
-.disc-body{font-size:13px;color:var(--muted);padding:2px 0 6px}
+.card-warn{color:var(--urgent);font-size:var(--fs-125);border-left:3px solid var(--gold);padding:3px var(--sp-2);margin-top:var(--sp-15)}
+.disc{border-top:1px solid var(--border-soft);margin-top:var(--sp-2)}
+.disc-head{width:100%;text-align:left;background:none;border:none;color:var(--gold);font-weight:600;font-size:var(--fs-130);padding:var(--sp-15) var(--sp-05);cursor:pointer}
+.disc-body{font-size:var(--fs-130);color:var(--muted);padding:var(--sp-05) 0 var(--sp-15)}
 .disc-body[hidden]{display:none}
 .stage-bar{display:flex;gap:3px;margin:5px 0}
-.stage-bar span{flex:1;height:6px;border-radius:3px;background:rgba(120,160,190,.18)}
+.stage-bar span{flex:1;height:6px;border-radius:var(--radius-3);background:rgba(120,160,190,.18)}
 .stage-bar span.on{background:var(--cyan)}
-#civCard{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;background:rgba(16,24,39,.6)}
+#civCard{border:1px solid var(--line);border-radius:var(--radius-12);padding:var(--sp-25) var(--sp-3);margin-bottom:var(--sp-2);background:var(--surface-dim)}
 #civCard[hidden]{display:none}
-#sentDisc{margin-top:8px}
+#sentDisc{margin-top:var(--sp-2)}
 #sentDisc[hidden]{display:none}
 /* Discoveries register (v24) */
-.disc-row{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0;background:rgba(255,255,255,.03)}
-.disc-row .dr-head{display:flex;justify-content:space-between;gap:10px;cursor:pointer;align-items:baseline}
+.disc-row{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-2) var(--sp-25);margin:var(--sp-15) 0;background:var(--surface-faint)}
+.disc-row .dr-head{display:flex;justify-content:space-between;gap:var(--sp-25);cursor:pointer;align-items:baseline}
 .disc-row .dr-name{font-weight:600}
-.disc-row .dr-state{color:var(--muted);font-size:12.5px;text-align:right}
+.disc-row .dr-state{color:var(--muted);font-size:var(--fs-125);text-align:right}
 /* Consolidation (v74): photo mode hides the interface for the frame; save thumbnails; the Records rows */
 body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.photo-mode #widgetLayer,body.photo-mode .sheet{display:none!important}
-.save-thumb{width:64px;height:40px;object-fit:cover;border-radius:6px;border:1px solid var(--line);vertical-align:middle;margin-right:8px}
-.consol-add{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.save-thumb{width:64px;height:40px;object-fit:cover;border-radius:var(--radius-6);border:1px solid var(--line);vertical-align:middle;margin-right:var(--sp-2)}
+.consol-add{display:flex;gap:var(--sp-2);flex-wrap:wrap;align-items:center;margin:var(--sp-2) 0}
 .consol-add input[type=text]{flex:1;min-width:140px}
-.consol-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px}
+.consol-row{display:flex;gap:var(--sp-2);flex-wrap:wrap;align-items:center;margin-top:var(--sp-1)}
 .consol-row input[type=text]{flex:1;min-width:140px}
-.disc-detail{font-size:13px;color:var(--muted);margin-top:6px}
+.disc-detail{font-size:var(--fs-130);color:var(--muted);margin-top:var(--sp-15)}
 .disc-detail b{color:var(--ink)}
-.disc-detail .stat-grid{margin:2px 0}
-.cre-controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
-.cre-controls input[type=text]{width:170px;padding:6px 8px}
-.cre-kind{font-size:14px;margin:12px 0 2px;color:var(--gold)}
-.disc-jumps{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.disc-detail .stat-grid{margin:var(--sp-05) 0}
+.cre-controls{display:flex;flex-wrap:wrap;gap:var(--sp-15);align-items:center;margin-top:var(--sp-2)}
+.cre-controls input[type=text]{width:170px;padding:var(--sp-15) var(--sp-2)}
+.cre-kind{font-size:var(--fs-140);margin:var(--sp-3) 0 var(--sp-05);color:var(--gold)}
+.disc-jumps{display:flex;gap:var(--sp-2);margin-top:var(--sp-2);flex-wrap:wrap}
 @media (max-width:720px){
   #consoleZones{flex-wrap:wrap}
   #consoleOverview{width:100%;flex-direction:row;flex-wrap:wrap;align-items:flex-start}
@@ -425,7 +497,7 @@ body.photo-mode #floatGui,body.photo-mode #hud,body.photo-mode #menuLayer,body.p
 #console.size-collapsed #consoleOverview,#console.size-collapsed #consoleSelection{display:none}
 #console.size-collapsed #consoleZones{flex:none}
 .rail-size{display:flex;align-items:center}
-#consoleSizeSel{padding:2px 6px;font-size:12.5px}
+#consoleSizeSel{padding:var(--sp-05) var(--sp-15);font-size:var(--fs-125)}
 /* Sheet family bound (v31): one geometry for every sheet.
    The overlay spans the stage inset so a tall panel anchors
    to the bottom and scrolls inside itself instead of
@@ -460,7 +532,7 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
 #overviewLedger{max-width:216px}
 .ledger-row{max-width:216px}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.manual-section h3:first-child{margin-top:4px}
+.manual-section h3:first-child{margin-top:var(--sp-1)}
 /* ----- v36: mobile GUI -----
    One base rule only: the Lens disclosure group is new
    markup, and wide screens never render it (its toggle is
@@ -483,10 +555,10 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
      it spans the viewport outright, and the panels are the
      shock absorbers, capped and scrolling inside
      themselves above the chip row. */
-  .parent-chip{min-height:44px;padding:6px 12px}
+  .parent-chip{min-height:44px;padding:var(--sp-15) var(--sp-3)}
   .hud{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:36vw}
   .stage-wrap{position:absolute;inset:0;margin:0;min-height:0}
-  #toolReadout{padding:0 10px 6px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #toolReadout{padding:0 var(--sp-25) var(--sp-15);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #console{margin:0;max-height:48dvh;overflow:hidden}
   /* The Info panel's share caps at phone width (v39):
      Collapsed is a short panel, Standard the working
@@ -500,7 +572,7 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
   #consoleZones{overflow-y:auto}
   #consoleRail{font-size:12px}
   #railLeft{font-size:12px}
-  #consoleSizeSel{min-height:40px;padding:4px 6px}
+  #consoleSizeSel{min-height:40px;padding:var(--sp-1) var(--sp-15)}
   .cmd-tile{min-height:48px}
   /* The strip as rows, not a stack (the 1.35.1
      correction): each group is ONE horizontal row, one
@@ -518,15 +590,15 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
      reveal their controls inside their own group's
      row, one tap away, and the row scrolls to meet
      them. */
-  #widgetLayer .cluster{flex-direction:column;flex-wrap:nowrap;gap:4px;padding:0 10px 4px}
-  .strip-group{display:flex;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;width:100%;height:44px;gap:10px;align-items:center;flex:none}
+  #widgetLayer .cluster{flex-direction:column;flex-wrap:nowrap;gap:var(--sp-1);padding:0 var(--sp-25) var(--sp-1)}
+  .strip-group{display:flex;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;width:100%;height:44px;gap:var(--sp-25);align-items:center;flex:none}
   .strip-group>.grp{flex:none}
   .strip-cap{display:none}
-  .cluster .grp{flex-direction:row;align-items:center;gap:6px;min-height:40px}
+  .cluster .grp{flex-direction:row;align-items:center;gap:var(--sp-15);min-height:40px}
   .cluster label{font-size:11px;margin:0;white-space:nowrap}
   .cluster button,.cluster select{min-height:40px}
-  .cluster select{padding:6px 8px;font-size:13px}
-  .cluster button{padding:6px 10px}
+  .cluster select{padding:var(--sp-15) var(--sp-2);font-size:13px}
+  .cluster button{padding:var(--sp-15) var(--sp-25)}
   #console button,#console select{min-height:40px}
   .cluster input[type=range]{min-height:40px}
   .cluster input[type=checkbox]{width:22px;height:22px}
@@ -542,14 +614,14 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
      disclosure, one tap away, exactly the World
      settings pattern in the group beside it. */
   #densityGrp>div{display:none}
-  #grpSound{flex-direction:row;gap:10px}
+  #grpSound{flex-direction:row;gap:var(--sp-25)}
   #stripLens:not(.lens-open) #grpTrails,#stripLens:not(.lens-open) #grpLabels,#stripLens:not(.lens-open) #grpCamera,#stripLens:not(.lens-open) #grpQuality,#stripLens:not(.lens-open) #grpFilter,#stripLens:not(.lens-open) #grpLensOverlay,#stripLens:not(.lens-open) #grpTrailType{display:none}
   #grpLensMore{display:flex}
   /* The SCALE ladder slims against the stage edge, and its
      slider stretches so each of its six rungs stands more
      than 40px from its neighbor. Sheets (z-index 12) always
      ride above it, so it can never cover a primary action. */
-  #zoomBar{padding:8px 5px;gap:5px}
+  #zoomBar{padding:var(--sp-2) 5px;gap:5px}
   #zoomSlider{width:26px;height:264px}
   .zoom-labels{height:264px;font-size:11px}
   /* Sheets and panels at phone width: full-width within
@@ -557,10 +629,10 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
      full 40px, and every sheet control tall enough to tap. */
   .panel{top:54px;right:10px}
   .panel .x,.bank-head .x,#menuCloseBtn{min-height:40px;min-width:40px}
-  .bank-panel{padding:14px}
+  .bank-panel{padding:var(--sp-35)}
   .bank-controls select,.bank-controls button,.bank-controls input{min-height:40px}
   .cell-row{flex-wrap:wrap}
-  .menu-panel{width:min(440px,97vw);padding:20px 16px 30px}
+  .menu-panel{width:min(440px,97vw);padding:var(--sp-5) var(--sp-4) var(--sp-75)}
   .menu-btn{min-height:48px}
   .menu-panel button:not(.menu-btn){min-height:40px}
   /* Touch play: the game owns these gestures outright, so a
@@ -587,7 +659,7 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
   --glow-cyan:rgba(31,226,255,.35);
 }
 .tile .tg{text-shadow:0 0 9px currentColor}
-.tile .tsw{display:block;width:72%;height:6px;border-radius:3px;opacity:.85}
+.tile .tsw{display:block;width:72%;height:6px;border-radius:var(--radius-3);opacity:.85}
 #civCard{
   background:var(--panel);
   border:1px solid var(--civ,var(--panel-line));
@@ -618,15 +690,15 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
 .dock-menu{top:12px;left:12px}
 .dock-world{top:12px;right:12px}
 .dock-lens{top:44%;right:12px}
-.parent-chip{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:var(--chip-p,8px 16px);font-size:var(--chip-fs,14px);font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,.35);cursor:pointer}
+.parent-chip{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-pill);padding:var(--chip-p,var(--sp-2) var(--sp-4));font-size:var(--chip-fs,14px);font-weight:600;box-shadow:var(--shadow-chip);cursor:pointer}
 .parent-chip:hover{border-color:var(--cyan)}
 .parent-chip.active{border-color:var(--gold);color:var(--gold)}
 /* The engaged parent (v41, steer 2): while its array
    stands open, the parent itself presses in, a smaller,
    held-down version of itself, in the same spring the
    panels open with. Folding restores it whole. */
-.parent-chip{transition:transform .16s ease-out,box-shadow .16s ease-out}
-.parent-chip.active{transform:scale(.92);box-shadow:0 2px 6px rgba(0,0,0,.45),inset 0 2px 5px rgba(0,0,0,.35)}
+.parent-chip{transition:transform var(--dur-press) ease-out,box-shadow var(--dur-press) ease-out}
+.parent-chip.active{transform:scale(.92);box-shadow:var(--shadow-pressed)}
 /* Morphing slider sub-widgets (v41, steer 2): at rest a
    slider's group is a compact row of name and value; the
    slider itself opens inside the row when the group is
@@ -634,31 +706,31 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
 .cluster .grp.morphable{cursor:pointer}
 .cluster .grp.morphable input[type=range]{display:none}
 .cluster .grp.morphable.engaged input[type=range]{display:block}
-.cluster .grp.morphable.engaged{border-left:2px solid var(--view-accent,var(--cyan));padding-left:6px}
+.cluster .grp.morphable.engaged{border-left:2px solid var(--view-accent,var(--cyan));padding-left:var(--sp-15)}
 /* The Settings hub's section heads (v41, steer 1). */
-.settings-sec{font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--view-accent,var(--cyan));margin:10px 0 2px}
-.settings-sec:first-of-type{margin-top:2px}
+.settings-sec{font-size:var(--fs-110);font-weight:700;letter-spacing:.14em;color:var(--view-accent,var(--cyan));margin:var(--sp-25) 0 var(--sp-05)}
+.settings-sec:first-of-type{margin-top:var(--sp-05)}
 #parentInfo{position:absolute;left:12px;bottom:12px;z-index:11}
 #parentHand{position:absolute;right:12px;bottom:12px;z-index:11}
 #gearBtn{display:none}
-.cluster{position:absolute;display:none;flex-direction:column;gap:10px;width:var(--cluster-w,300px);font-size:var(--cluster-fs,14px);max-height:70dvh;overflow-y:auto;background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,#7fc8ff);border-radius:14px;padding:12px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06);z-index:11;scrollbar-width:thin}
-.cluster.open{display:flex;animation:guiSpring .22s ease-out}
+.cluster{position:absolute;display:none;flex-direction:column;gap:var(--sp-25);width:var(--cluster-w,300px);font-size:var(--cluster-fs,14px);max-height:70dvh;overflow-y:auto;background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,var(--sky));border-radius:var(--radius-14);padding:var(--sp-3);box-shadow:var(--shadow-panel);z-index:11;scrollbar-width:thin}
+.cluster.open{display:flex;animation:guiSpring var(--dur-spring) ease-out}
 #widgetLayer.no-anim .cluster.open,#widgetLayer.no-anim #console.open{animation:none}
 @keyframes guiSpring{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
-.cluster-head{display:flex;align-items:center;gap:8px;flex:none}
+.cluster-head{display:flex;align-items:center;gap:var(--sp-2);flex:none}
 .cluster-title{font-weight:700;letter-spacing:.03em;color:var(--view-accent,var(--ink))}
 .cluster-glyph{color:var(--view-accent,var(--cyan));flex:none}
 /* The chip rest summaries (v41): a small second line on
    the Hand and World chips, wide screens only, so the
    state of play reads without opening anything. */
 .chip-main,.chip-sub{display:block}
-.chip-sub{display:none;font-size:11px;font-weight:500;color:var(--muted);white-space:nowrap}
+.chip-sub{display:none;font-size:var(--fs-110);font-weight:500;color:var(--muted);white-space:nowrap}
 @media (min-width:721px){.chip-sub{display:block}}
 /* The status ribbon (v41): a slim live strip under the
    mini-map canvas, wide screens only; the phone keeps
    its chrome as it was. */
 #statusRibbon{display:none}
-@media (min-width:721px){#statusRibbon{display:block;margin-top:6px;padding-top:5px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:var(--mm-w,264px)}
+@media (min-width:721px){#statusRibbon{display:block;margin-top:var(--sp-15);padding-top:5px;border-top:1px solid var(--line);font-size:var(--fs-115);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:var(--mm-w,264px)}
 /* Widget layout presets (v41, steer 1), wide screens
    only: the phone's single row is its own layout and the
    presets never reach it. */
@@ -674,10 +746,10 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
 #gameView.layout-mirror #clusterLens{right:auto;left:0}
 #gameView.layout-mapright #minimapPanel{left:auto;right:12px;transform:none;top:54px}}
 .cluster-head .pin-btn{margin-left:auto}
-.pin-btn{padding:4px 10px;font-size:12px;border-radius:999px}
+.pin-btn{padding:var(--sp-1) var(--sp-25);font-size:var(--fs-120);border-radius:var(--radius-pill)}
 .pin-btn.active{border-color:var(--gold);color:var(--gold)}
-.cluster.pinned{border-color:rgba(215,179,106,.55)}
-#console.pinned{border-color:rgba(215,179,106,.55)}
+.cluster.pinned{border-color:var(--border-warm)}
+#console.pinned{border-color:var(--border-warm)}
 .dock .cluster{top:calc(100% + 8px)}
 #clusterMenu{left:0}
 #clusterWorld{right:0}
@@ -685,78 +757,78 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
 /* The Info panel: the console, re-homed. Its zones keep
    their ids and its share classes keep their caps; the
    panel itself floats bottom-left over the world. */
-#console{position:absolute;left:12px;bottom:54px;width:var(--console-w,520px);margin:0;display:none;flex-direction:column;background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,#7fc8ff);border-radius:14px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06);z-index:10;padding:10px 12px}
-#console.open{display:flex;animation:guiSpring .22s ease-out}
-#console .cluster-head{margin-bottom:6px}
+#console{position:absolute;left:12px;bottom:54px;width:var(--console-w,520px);margin:0;display:none;flex-direction:column;background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,var(--sky));border-radius:var(--radius-14);box-shadow:var(--shadow-panel);z-index:10;padding:var(--sp-25) var(--sp-3)}
+#console.open{display:flex;animation:guiSpring var(--dur-spring) ease-out}
+#console .cluster-head{margin-bottom:var(--sp-15)}
 #clusterHand{right:12px;bottom:66px}
 /* The readout rail, slim, riding the top of the Hand
    cluster; the tool readout line stands under it. */
-#consoleRail{display:flex;justify-content:space-between;gap:14px;align-items:center;min-height:22px;font-size:13px;color:var(--muted);border-bottom:1px solid rgba(120,160,190,.14);padding-bottom:6px}
+#consoleRail{display:flex;justify-content:space-between;gap:var(--sp-35);align-items:center;min-height:22px;font-size:var(--fs-130);color:var(--muted);border-bottom:1px solid var(--border-soft);padding-bottom:var(--sp-15)}
 #toolReadout{padding:0}
 /* The SCALE ladder inside the World cluster: a standing
    instrument in the panel, no longer bolted to the stage. */
 #zoomBar{position:static;transform:none;align-self:center}
 /* The mini-map widget: top-center, its own small canvas,
    and a chip it collapses to. */
-#minimapPanel{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,#7fc8ff);border-radius:14px;padding:8px;z-index:11;box-shadow:0 18px 40px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06)}
-#minimapPanel .cluster-head{margin-bottom:6px}
-#minimapPanel .mm-layer-row{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--muted,#9db0c6)}
-#minimapPanel .mm-layer-row select{flex:1;background:var(--card);color:inherit;border:1px solid var(--line);border-radius:8px;padding:3px 6px;font-size:11px}
-#minimapPanel.pinned{border-color:rgba(215,179,106,.55)}
-#minimapCanvas{display:block;width:var(--mm-w,264px);height:var(--mm-h,146px);border-radius:8px;background:rgba(4,8,16,.6);cursor:pointer;touch-action:none}
+#minimapPanel{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,var(--sky));border-radius:var(--radius-14);padding:var(--sp-2);z-index:11;box-shadow:var(--shadow-panel)}
+#minimapPanel .cluster-head{margin-bottom:var(--sp-15)}
+#minimapPanel .mm-layer-row{display:flex;align-items:center;gap:var(--sp-15);margin-top:var(--sp-15);font-size:var(--fs-110);color:var(--muted,#9db0c6)}
+#minimapPanel .mm-layer-row select{flex:1;background:var(--card);color:inherit;border:1px solid var(--line);border-radius:var(--radius-8);padding:3px var(--sp-15);font-size:var(--fs-110)}
+#minimapPanel.pinned{border-color:var(--border-warm)}
+#minimapCanvas{display:block;width:var(--mm-w,264px);height:var(--mm-h,146px);border-radius:var(--radius-8);background:var(--glass);cursor:pointer;touch-action:none}
 #minimapChip{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:11}
 /* ChattR (v71): the feed widget, born only
    when the first civilization opens the ear. It stands
    on the LEFT hand of the glass, midway down, in the
    family's flat card material; the world thinks behind
    it. Its filters are dropdowns, per the UI law. */
-#chatterWidget{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:var(--cluster-w,300px);max-height:64dvh;display:flex;flex-direction:column;gap:8px;background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,#7fc8ff);border-radius:14px;padding:10px 12px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06);z-index:11;font-size:13px;animation:guiSpring .22s ease-out}
-.chatter-head{display:flex;align-items:baseline;gap:8px;flex:none;cursor:pointer}
-.chatter-dot{display:none;width:8px;height:8px;border-radius:50%;background:var(--gold);flex:none;align-self:center}
+#chatterWidget{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:var(--cluster-w,300px);max-height:64dvh;display:flex;flex-direction:column;gap:var(--sp-2);background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,var(--sky));border-radius:var(--radius-14);padding:var(--sp-25) var(--sp-3);box-shadow:var(--shadow-panel);z-index:11;font-size:var(--fs-130);animation:guiSpring var(--dur-spring) ease-out}
+.chatter-head{display:flex;align-items:baseline;gap:var(--sp-2);flex:none;cursor:pointer}
+.chatter-dot{display:none;width:8px;height:8px;border-radius:var(--radius-round);background:var(--gold);flex:none;align-self:center}
 .chatter-dot.on{display:inline-block;animation:chatterPulse 2.4s ease-in-out infinite}
 @keyframes chatterPulse{0%,100%{opacity:1}50%{opacity:.3}}
 body.reduced-motion .chatter-dot.on{animation:none}
-.chatter-scope{color:var(--muted);font-size:12px;line-height:1.45;padding:6px 2px;border-bottom:1px solid var(--line)}
-#orgPanel{position:absolute;left:14px;top:64px;width:min(300px,84vw);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;color:var(--ink);box-shadow:0 10px 30px rgba(0,0,0,.4);z-index:31}
+.chatter-scope{color:var(--muted);font-size:var(--fs-120);line-height:1.45;padding:var(--sp-15) var(--sp-05);border-bottom:1px solid var(--line)}
+#orgPanel{position:absolute;left:14px;top:64px;width:min(300px,84vw);background:var(--card);border:1px solid var(--line);border-radius:var(--radius-14);padding:var(--sp-3) var(--sp-35);color:var(--ink);box-shadow:var(--shadow-card);z-index:31}
 #orgPanel[hidden]{display:none}
 #orgPanel .org-title{font-weight:700;letter-spacing:.03em}
-#orgPanel .org-sub{color:var(--muted);font-size:12px;margin:2px 0 8px}
-#orgPanel .org-seq{font-family:ui-monospace,monospace;font-size:11px;word-break:break-all;color:var(--muted);margin:6px 0}
-#orgPanel .org-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-#orgPanel .org-tree{font-size:12.5px;line-height:1.5;margin-top:8px;max-height:220px;overflow:auto}
+#orgPanel .org-sub{color:var(--muted);font-size:var(--fs-120);margin:var(--sp-05) 0 var(--sp-2)}
+#orgPanel .org-seq{font-family:ui-monospace,monospace;font-size:var(--fs-110);word-break:break-all;color:var(--muted);margin:var(--sp-15) 0}
+#orgPanel .org-actions{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-2)}
+#orgPanel .org-tree{font-size:var(--fs-125);line-height:1.5;margin-top:var(--sp-2);max-height:220px;overflow:auto}
 #orgPanel .org-tree .org-node{padding-left:calc(var(--d,0)*14px)}
 /* The DNA Builder panel (v88): the orgPanel's card shape over the Molecular view. */
-#dnaBuildPanel{position:absolute;left:14px;top:64px;width:min(340px,88vw);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;color:var(--ink);box-shadow:0 10px 30px rgba(0,0,0,.4);z-index:31}
+#dnaBuildPanel{position:absolute;left:14px;top:64px;width:min(340px,88vw);background:var(--card);border:1px solid var(--line);border-radius:var(--radius-14);padding:var(--sp-3) var(--sp-35);color:var(--ink);box-shadow:var(--shadow-card);z-index:31}
 #dnaBuildPanel[hidden]{display:none}
 #dnaBuildPanel .org-title{font-weight:700;letter-spacing:.03em}
-#dnaBuildPanel .org-sub{color:var(--muted);font-size:12px;margin:2px 0 8px}
-#dnaBuildPanel .org-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-.dna-beads{display:flex;flex-wrap:wrap;gap:2px;margin:8px 0;font-family:ui-monospace,monospace}
-.dna-bead{display:inline-flex;align-items:center;justify-content:center;width:16px;height:22px;border-radius:5px;font-size:11px;font-weight:700;color:#0b0f16;background:#9db4c8}
+#dnaBuildPanel .org-sub{color:var(--muted);font-size:var(--fs-120);margin:var(--sp-05) 0 var(--sp-2)}
+#dnaBuildPanel .org-actions{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-2)}
+.dna-beads{display:flex;flex-wrap:wrap;gap:var(--sp-05);margin:var(--sp-2) 0;font-family:ui-monospace,monospace}
+.dna-bead{display:inline-flex;align-items:center;justify-content:center;width:16px;height:22px;border-radius:var(--radius-5);font-size:var(--fs-110);font-weight:700;color:#0b0f16;background:#9db4c8}
 .dna-bead.dna-A{background:#7fd08a}.dna-bead.dna-T{background:#e8b34b}.dna-bead.dna-G{background:#7fa8e0}.dna-bead.dna-C{background:#d08ab0}
-.dna-codons{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
-.dna-slot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}
+.dna-codons{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-15) var(--sp-25)}
+.dna-slot{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);font-size:var(--fs-120);color:var(--muted)}
 .dna-slot select{font-family:ui-monospace,monospace}
 .chatter-title{font-weight:700;letter-spacing:.03em;color:var(--view-accent,var(--ink))}
-.chatter-sub{font-size:11px;color:var(--muted)}
-.chatter-filters{display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:none}
-.chatter-filters label{display:flex;flex-direction:column;gap:2px;font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--muted)}
-.chatter-filters select{background:rgba(6,10,18,.55);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px 6px;font-size:12px;width:100%}
-.chatter-feed{overflow-y:auto;display:flex;flex-direction:column;gap:9px;scrollbar-width:thin;padding-right:2px}
+.chatter-sub{font-size:var(--fs-110);color:var(--muted)}
+.chatter-filters{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-15);flex:none}
+.chatter-filters label{display:flex;flex-direction:column;gap:var(--sp-05);font-size:var(--fs-105);font-weight:600;letter-spacing:.06em;color:var(--muted)}
+.chatter-filters select{background:var(--control-glass);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-8);padding:var(--sp-1) var(--sp-15);font-size:var(--fs-120);width:100%}
+.chatter-feed{overflow-y:auto;display:flex;flex-direction:column;gap:9px;scrollbar-width:thin;padding-right:var(--sp-05)}
 .chatter-entry{border-top:1px solid rgba(120,160,190,.16);padding-top:7px}
 .chatter-entry:first-child{border-top:none;padding-top:0}
 .chatter-meta{display:flex;align-items:baseline;gap:7px}
 .chatter-name{font-weight:700;color:var(--ink)}
-.chatter-type{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--gold)}
-.chatter-place{font-size:11px;color:var(--muted);margin:1px 0 2px}
+.chatter-type{font-size:var(--fs-100);font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--gold)}
+.chatter-place{font-size:var(--fs-110);color:var(--muted);margin:1px 0 var(--sp-05)}
 .chatter-text{color:var(--ink);line-height:1.35}
-.chatter-empty{color:var(--muted);font-size:12.5px;line-height:1.4}
+.chatter-empty{color:var(--muted);font-size:var(--fs-125);line-height:1.4}
 /* Game Settings: a sheet in the family geometry. */
 #settingsOverlay{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(640px,94%);z-index:12;display:none}
 #settingsOverlay.open{display:flex;flex-direction:column;justify-content:flex-end}
 /* The hold-and-swipe fan. */
 #fanLayer{position:absolute;inset:0;z-index:15;pointer-events:none}
-.fan-item{position:absolute;transform:translate(-50%,-50%);background:var(--card);border:1px solid var(--cyan);color:var(--ink);border-radius:999px;padding:8px 14px;font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 8px 20px rgba(0,0,0,.5)}
+.fan-item{position:absolute;transform:translate(-50%,-50%);background:var(--card);border:1px solid var(--cyan);color:var(--ink);border-radius:var(--radius-pill);padding:var(--sp-2) var(--sp-35);font-size:var(--fs-130);font-weight:600;white-space:nowrap;box-shadow:0 8px 20px rgba(0,0,0,.5)}
 .fan-item.hot{border-color:var(--gold);color:var(--gold)}
 /* Possession touch controls ride above the widget layer. */
 #possTouch{z-index:13;bottom:84px}
@@ -776,7 +848,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
      parent chips along the bottom edge, the gear among
      them; clusters spring out above the row, one at a
      time, and the world owns every other pixel. */
-  #widgetLayer{display:flex;align-items:flex-end;justify-content:space-between;padding:0 8px 10px;gap:6px}
+  #widgetLayer{display:flex;align-items:flex-end;justify-content:space-between;padding:0 var(--sp-2) var(--sp-25);gap:var(--sp-15)}
   .dock{position:static}
   #parentInfo,#parentHand{position:static}
   .dock-menu{order:1}.dock-world{order:2}.dock-lens{order:3}
@@ -784,12 +856,12 @@ body.reduced-motion .chatter-dot.on{animation:none}
   #clusterHand{position:fixed}
   #parentHand{order:5}
   #minimapChip{position:static;transform:none;order:6}
-  #gearBtn{display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border-radius:50%;order:7;flex:none}
+  #gearBtn{display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border-radius:var(--radius-round);order:7;flex:none}
   .cluster{position:fixed;left:10px;right:10px;bottom:64px;width:auto;max-height:62dvh;z-index:12}
   .dock .cluster{top:auto}
   #clusterHand{right:10px;bottom:64px}
   #console{position:fixed;left:10px;right:10px;bottom:64px;width:auto;z-index:12}
-  #minimapPanel{top:8px;padding:6px}
+  #minimapPanel{top:8px;padding:var(--sp-15)}
   #minimapCanvas{width:168px;height:93px}
   #minimapChip{top:8px}
   #toastStack{bottom:72px}
@@ -822,9 +894,9 @@ body.reduced-motion .chatter-dot.on{animation:none}
    viewport or pushes the layout. */
 #clusterWorld,#clusterLens,#clusterHand{max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain}
 /* The branch bar: bubble chains off the parent emblem. */
-.bubble-bar{display:none;flex-wrap:wrap;gap:8px;flex:none}
+.bubble-bar{display:none;flex-wrap:wrap;gap:var(--sp-2);flex:none}
 .cluster.open .bubble-bar{display:flex}
-.bubble-branch{border-radius:999px;padding:9px 15px;border:1px solid var(--line);background:rgba(127,200,255,.07);color:var(--ink);font-weight:600;font-size:13px;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+.bubble-branch{border-radius:var(--radius-pill);padding:9px 15px;border:1px solid var(--line);background:rgba(127,200,255,.07);color:var(--ink);font-weight:600;font-size:var(--fs-130);cursor:pointer;box-shadow:var(--shadow-mini)}
 .bubble-branch:hover{border-color:var(--cyan)}
 .bubble-branch.active{border-color:var(--gold);color:var(--gold)}
 .bubble-filtered{display:none!important}
@@ -835,7 +907,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
    rendered; the World Scale ellipse goes 232 to 132,
    the slimmest width that keeps its detent labels and
    readout whole, its content measuring 100 across). */
-.cluster.bubble-ellipse{width:108px;border-radius:50%/44%;padding:28px 12px;align-items:center;z-index:26}
+.cluster.bubble-ellipse{width:108px;border-radius:50%/44%;padding:var(--sp-7) var(--sp-3);align-items:center;z-index:26}
 /* The brush size pill (v91): Hayden's exemption from
    the collapse law. The brush size slider stands in its
    own pill outside every cluster, shown by the shipped
@@ -843,11 +915,11 @@ body.reduced-motion .chatter-dot.on{animation:none}
    tool is in hand; the folding machinery reads sections
    inside cluster elements only, so the widget law never
    reaches it. Slim, on the tertiaries' measure. */
-#brushPill{position:absolute;right:12px;bottom:12px;z-index:12;width:132px;background:rgba(10,18,32,.88);border:1px solid var(--line);border-radius:18px;padding:10px 12px;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+#brushPill{position:absolute;right:12px;bottom:12px;z-index:12;width:132px;background:rgba(10,18,32,.88);border:1px solid var(--line);border-radius:var(--radius-18);padding:var(--sp-25) var(--sp-3);box-shadow:var(--shadow-mini)}
 #brushPill .grp{margin:0}
 #brushPill input[type=range]{width:100%}
 .cluster.bubble-ellipse .strip-group{align-items:center}
-.cluster.bubble-rect{border-radius:30px;padding:16px 18px}
+.cluster.bubble-rect{border-radius:30px;padding:var(--sp-4) var(--sp-45)}
 #clusterLens.bubble-ellipse #density{writing-mode:vertical-lr;direction:rtl;width:28px;height:168px}
 #clusterWorld.bubble-ellipse{width:132px}
 @media (max-width:720px){
@@ -857,8 +929,8 @@ body.reduced-motion .chatter-dot.on{animation:none}
 }
 /* ChattR in the same language: a pill while it stands
    collapsed to its title bar, a soft bubble when open. */
-#chatterWidget{border-radius:22px}
-#chatterWidget:has(#chatterBody[hidden]){border-radius:999px;padding:8px 18px}
+#chatterWidget{border-radius:var(--radius-22)}
+#chatterWidget:has(#chatterBody[hidden]){border-radius:999px;padding:var(--sp-2) var(--sp-45)}
 
 /* ===== The Bubble Widget System, corrected (v86, Hayden 2026-12-08 22:17 CT) =====
    Three corrections to the v85 presentation. (1) The
@@ -881,8 +953,8 @@ body.reduced-motion .chatter-dot.on{animation:none}
 #clusterLens{max-height:calc(100dvh - 148px)}
 #clusterHand{max-height:calc(100dvh - 210px)}
 /* The branch chains: free bubbles on no field at all. */
-.bubble-chain{position:absolute;right:78px;display:none;flex-direction:column;align-items:flex-end;gap:8px;background:none;border:none;box-shadow:none;padding:0;margin:0;z-index:12}
-.bubble-chain.on{display:flex;animation:guiSpring .22s ease-out}
+.bubble-chain{position:absolute;right:78px;display:none;flex-direction:column;align-items:flex-end;gap:var(--sp-2);background:none;border:none;box-shadow:none;padding:0;margin:0;z-index:12}
+.bubble-chain.on{display:flex;animation:guiSpring var(--dur-spring) ease-out}
 #bubbleChainWorld{top:8px}
 #bubbleChainLens{top:60px}
 #bubbleChainHand{top:112px}
@@ -891,13 +963,13 @@ body.reduced-motion .chatter-dot.on{animation:none}
    stands on the left hand of the glass and its branch
    chain hangs off the feed's right edge, clustered
    beside the bubble it belongs to. */
-.chatter-body{display:flex;flex-direction:column;gap:8px;min-height:0}
+.chatter-body{display:flex;flex-direction:column;gap:var(--sp-2);min-height:0}
 .chatter-body[hidden]{display:none}
 #chatterWidget .bubble-chain{left:calc(100% + 10px);right:auto;top:50%;transform:translateY(-50%);align-items:flex-start}
 #gameView.layout-mirror #chatterWidget .bubble-chain{left:auto;right:calc(100% + 10px);align-items:flex-end}
 .chatter-sec{flex:none}
-.chatter-sec-label{display:flex;flex-direction:column;gap:2px;font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--muted)}
-.chatter-sec-label select{background:rgba(6,10,18,.55);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px 6px;font-size:12px;width:100%}
+.chatter-sec-label{display:flex;flex-direction:column;gap:var(--sp-05);font-size:var(--fs-105);font-weight:600;letter-spacing:.06em;color:var(--muted)}
+.chatter-sec-label select{background:var(--control-glass);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-8);padding:var(--sp-1) var(--sp-15);font-size:var(--fs-120);width:100%}
 /* The levels: at branches the panel stands down; at
    tertiary the panel is the bubble, its chrome folded. */
 .cluster.bubble-at-branches{display:none!important}
@@ -975,13 +1047,13 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <div class="center-card"><div class="mode-tag">CHECKPOINT REACHED</div><h2 id="checkpointTitle">First Matter</h2><p>Your story was saved at this checkpoint. Story saves only happen at checkpoints.</p><button class="primary" id="checkpointBtn" type="button">Continue</button></div>
     </div>
     <div class="center-overlay" id="completeOverlay">
-      <div class="center-card"><div class="mode-tag">STORY COMPLETE</div><h2 id="completeTitle">You built a universe from nothing.</h2><p id="completeMsg"></p><button class="primary" id="completePlayBtn" type="button">Keep playing</button><button id="completeMenuBtn" type="button" style="margin-top:8px;width:100%">Back to menu</button></div>
+      <div class="center-card"><div class="mode-tag">STORY COMPLETE</div><h2 id="completeTitle">You built a universe from nothing.</h2><p id="completeMsg"></p><button class="primary" id="completePlayBtn" type="button">Keep playing</button><button id="completeMenuBtn" type="button" style="margin-top:var(--sp-2);width:100%">Back to menu</button></div>
     </div>
     <div class="center-overlay" id="anomalyOverlay">
       <div class="center-card"><div class="mode-tag">THE ANOMALY</div><h2>Something wakes</h2><p>A sudden anomaly in the fabric of existence, sparked from the loneliness of the unimaginable consciousness, gives rise to an autonomous mind.</p><button class="primary" id="anomalyBtn" type="button">Witness it</button></div>
     </div>
     <div class="center-overlay" id="tierWarnOverlay">
-      <div class="center-card"><div class="mode-tag">A STRONGER DEVICE MADE THIS SAVE</div><h2>Born on a stronger device</h2><p id="tierWarnText">This save was born under a stronger device tier than this device reads.</p><button class="primary" id="tierWarnAnywayBtn" type="button">Open anyway</button><button id="tierWarnSafetyBtn" type="button" style="margin-top:8px;width:100%">Open in the safety performance setting</button><button id="tierWarnSettingsBtn" type="button" style="margin-top:8px;width:100%">Open device settings</button></div>
+      <div class="center-card"><div class="mode-tag">A STRONGER DEVICE MADE THIS SAVE</div><h2>Born on a stronger device</h2><p id="tierWarnText">This save was born under a stronger device tier than this device reads.</p><button class="primary" id="tierWarnAnywayBtn" type="button">Open anyway</button><button id="tierWarnSafetyBtn" type="button" style="margin-top:var(--sp-2);width:100%">Open in the safety performance setting</button><button id="tierWarnSettingsBtn" type="button" style="margin-top:var(--sp-2);width:100%">Open device settings</button></div>
     </div>
     <div id="toastStack"><div class="toast-prev" id="toastPrev2"></div><div class="toast-prev" id="toastPrev1"></div><div id="toast"></div></div>
     <div class="bank-overlay" id="bankOverlay">
@@ -1001,26 +1073,26 @@ body.reduced-motion .chatter-dot.on{animation:none}
     <div id="accelOverlay">
       <div class="accel-panel sheet-panel">
         <div class="bank-head"><h2>Particle Accelerator</h2><button class="x" id="accelExit" type="button">Return to the system</button></div>
-        <p id="accelInfo" style="color:var(--muted);font-size:13px;margin:0 0 12px"></p>
+        <p id="accelInfo" style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-3)"></p>
         <div class="bank-controls">
           <div class="grp"><label for="accelA">First beam</label><select id="accelA"></select></div>
           <div class="grp"><label for="accelB">Second beam</label><select id="accelB"></select></div>
           <div class="grp grow"><label>Beam energy <span id="accelEnergyVal">50</span></label><input type="range" id="accelEnergy" min="10" max="100" step="1" value="50"></div>
         </div>
         <button class="primary" id="accelFire" type="button">Fire the ring</button>
-        <div id="accelResult" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:12px"></div>
-        <div id="accelFound" style="color:var(--muted);font-size:13px;margin-top:6px"></div>
+        <div id="accelResult" style="color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-3)"></div>
+        <div id="accelFound" style="color:var(--muted);font-size:var(--fs-130);margin-top:var(--sp-15)"></div>
         <p class="bank-hint">What the ring finds, it finds for this sitting only: hidden particles revealed here join the Quantum and Atomic banks until the game is closed. They are not saved.</p>
       </div>
     </div>
     <div id="workshopOverlay">
       <div class="accel-panel sheet-panel">
         <div class="bank-head"><h2 id="wsTitle">The Workshop</h2><button class="x" id="wsExit" type="button">Return to the system</button></div>
-        <p id="wsInfo" style="color:var(--muted);font-size:13px;margin:0 0 10px"></p>
+        <p id="wsInfo" style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-25)"></p>
         <div class="bank-controls">
           <div class="grp grow"><label for="wsStep">Building for</label><select id="wsStep"></select></div>
         </div>
-        <p id="wsBlurb" style="color:var(--muted);font-size:13px;margin:6px 0 0"></p>
+        <p id="wsBlurb" style="color:var(--muted);font-size:var(--fs-130);margin:var(--sp-15) 0 0"></p>
         <div class="ws-grid" id="wsToolbox"></div>
         <div class="ws-btns">
           <button class="primary" id="wsTest" type="button">Test the build</button>
@@ -1028,13 +1100,13 @@ body.reduced-motion .chatter-dot.on{animation:none}
           <button id="wsLoad" type="button">Pull banked build</button>
           <button id="wsClear" type="button">Sweep the bench</button>
         </div>
-        <div id="wsMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:10px"></div>
+        <div id="wsMsg" style="color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-25)"></div>
         <div class="bank-controls">
           <div class="grp"><label for="wsTagFilter">Bank tag</label><select id="wsTagFilter"><option value="all">All tags</option><option value="analog">analog</option><option value="engine">engine</option><option value="electric">electric</option><option value="hull">hull</option><option value="structure">structure</option><option value="storage">storage</option><option value="weapon">weapon</option><option value="device">device</option></select></div>
           <div class="grp grow"><label for="wsImportSel">Import a banked component</label><select id="wsImportSel"></select></div>
           <div class="grp"><label>&nbsp;</label><button id="wsImportBtn" type="button">Import as component</button></div>
         </div>
-        <div id="wsBankList" style="margin-top:6px"></div>
+        <div id="wsBankList" style="margin-top:var(--sp-15)"></div>
         <div class="bank-controls">
           <div class="grp grow"><label for="wsCustomName">Custom tech name</label><input type="text" id="wsCustomName" placeholder="Name your design"></div>
           <div class="grp"><label for="wsCustomTag">Tag</label><select id="wsCustomTag"><option value="analog">analog</option><option value="engine">engine</option><option value="electric">electric</option><option value="hull">hull</option><option value="structure">structure</option><option value="storage">storage</option><option value="weapon">weapon</option><option value="device">device</option></select></div>
@@ -1050,12 +1122,12 @@ body.reduced-motion .chatter-dot.on{animation:none}
     <div id="cellOverlay">
       <div class="accel-panel sheet-panel">
         <div class="bank-head"><h2>Cell Synthesis</h2><button class="x" id="cellExit" type="button">Back to the water</button></div>
-        <p id="cellInfo" style="color:var(--muted);font-size:13px;margin:0 0 8px"></p>
+        <p id="cellInfo" style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)"></p>
         <div class="bank-controls">
           <div class="grp grow"><label for="cellPartSel">Organelle</label><select id="cellPartSel"></select></div>
           <div class="grp grow"><label for="cellName">Lineage name</label><input type="text" id="cellName" placeholder="Name the lineage"></div>
         </div>
-        <canvas id="cellCanvas" width="280" height="280" style="display:block;margin:6px auto;background:rgba(4,20,13,0.6);border-radius:8px;touch-action:none"></canvas>
+        <canvas id="cellCanvas" width="280" height="280" style="display:block;margin:var(--sp-15) auto;background:rgba(4,20,13,0.6);border-radius:8px;touch-action:none"></canvas>
         <div class="bank-controls">
           <div class="grp"><label for="cellPaintSel">Body color</label><select id="cellPaintSel"></select></div>
           <div class="grp"><label for="cellPatternSel">Pattern</label><select id="cellPatternSel"></select></div>
@@ -1085,7 +1157,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
     <div id="plantOverlay">
       <div class="accel-panel sheet-panel">
         <div class="bank-head"><h2>Plant Synthesis</h2><button class="x" id="plantExit" type="button">Back to the land</button></div>
-        <p style="color:var(--muted);font-size:13px;margin:0 0 8px">Design a vegetation species in the genome's own terms. The preview grows the design at three ages; the trial plot scores it against this world's sky before anything is planted.</p>
+        <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Design a vegetation species in the genome's own terms. The preview grows the design at three ages; the trial plot scores it against this world's sky before anything is planted.</p>
         <div class="bank-controls">
           <div class="grp grow"><label for="plantName">Species name</label><input type="text" id="plantName" placeholder="Name the species"></div>
           <div class="grp grow"><label for="plantLibSel">Design library</label><select id="plantLibSel"></select></div>
@@ -1093,7 +1165,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
           <button id="plantLoadBtn" type="button">Load</button>
           <button id="plantDeleteBtn" type="button">Delete</button>
         </div>
-        <canvas id="plantCanvas" width="560" height="220" style="display:block;margin:6px auto;background:rgba(6,24,10,0.6);border-radius:8px"></canvas>
+        <canvas id="plantCanvas" width="560" height="220" style="display:block;margin:var(--sp-15) auto;background:rgba(6,24,10,0.6);border-radius:var(--radius-8)"></canvas>
         <div class="bank-controls">
           <div class="grp grow"><label for="psHeight">Height</label><input type="range" id="psHeight" min="0" max="1000" value="500"></div>
           <div class="grp grow"><label for="psGrowth">Growth rate</label><input type="range" id="psGrowth" min="0" max="1000" value="500"></div>
@@ -1153,7 +1225,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
     <div id="creatureOverlay">
       <div class="accel-panel sheet-panel">
         <div class="bank-head"><h2>Creature Synthesis</h2><button class="x" id="creatureExit" type="button">Back to the land</button></div>
-        <p style="color:var(--muted);font-size:13px;margin:0 0 8px">Design a creature in the genome's own terms. The limb law runs live: a claimed domain with no limb to serve it is refused by name, and legal oddities, the flightless aviator, the amphibian, pass with their efficiency shown.</p>
+        <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Design a creature in the genome's own terms. The limb law runs live: a claimed domain with no limb to serve it is refused by name, and legal oddities, the flightless aviator, the amphibian, pass with their efficiency shown.</p>
         <div class="bank-controls">
           <div class="grp grow"><label for="creatureName">Species name</label><input type="text" id="creatureName" placeholder="Name the species"></div>
           <div class="grp grow"><label for="creatureLibSel">Design library</label><select id="creatureLibSel"></select></div>
@@ -1212,7 +1284,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
     <div id="factoryOverlay">
       <div class="accel-panel sheet-panel">
         <div class="bank-head"><h2 id="facTitle">The Factory</h2><button class="x" id="facExit" type="button">Return to the system</button></div>
-        <p id="facInfo" style="color:var(--muted);font-size:13px;margin:0 0 10px"></p>
+        <p id="facInfo" style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-25)"></p>
         <div class="bank-controls">
           <div class="grp grow"><label for="facKindSel">Ship kind</label><select id="facKindSel"></select></div>
           <div class="grp grow"><label for="facName">Ship name</label><input type="text" id="facName" placeholder="Name her"></div>
@@ -1229,23 +1301,23 @@ body.reduced-motion .chatter-dot.on{animation:none}
           <div class="grp grow"><label for="facAnalogSel">Analog (optional)</label><select id="facAnalogSel"></select></div>
           <div class="grp grow"><label for="facDeviceSel">Device (optional)</label><select id="facDeviceSel"></select></div>
         </div>
-        <canvas id="facCanvas" width="280" height="120" style="display:block;margin:10px auto;background:#05080f;border:1px solid var(--line)"></canvas>
+        <canvas id="facCanvas" width="280" height="120" style="display:block;margin:var(--sp-25) auto;background:#05080f;border:1px solid var(--line)"></canvas>
         <canvas id="facVoxelCanvas" width="280" height="180" style="display:none;margin:0 auto;background:#05080f;border:1px solid var(--line)"></canvas>
-        <div id="facVoxelNote" style="display:none;color:var(--muted);font-size:12px;text-align:center;margin:4px 0 8px">The drydock model: the same assembled ship, raised as voxels from the same component bake.</div>
-        <div id="facStats" style="color:var(--muted);font-size:13px;min-height:18px"></div>
+        <div id="facVoxelNote" style="display:none;color:var(--muted);font-size:var(--fs-120);text-align:center;margin:var(--sp-1) 0 var(--sp-2)">The drydock model: the same assembled ship, raised as voxels from the same component bake.</div>
+        <div id="facStats" style="color:var(--muted);font-size:var(--fs-130);min-height:18px"></div>
         <div class="ws-btns">
           <button class="primary" id="facBuildBtn" type="button">Build her</button>
         </div>
-        <div id="facMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:10px"></div>
-        <div id="facRoster" style="margin-top:6px"></div>
+        <div id="facMsg" style="color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-25)"></div>
+        <div id="facRoster" style="margin-top:var(--sp-15)"></div>
         <p class="bank-hint">The Workshop invents; the Factory multiplies. A ship is drawn from her fitted components: the hull artifact frames her, the engine drives her, the electric heart powers her, and every fitting shows on her bake. Planetary flies the simplified bake of the same design. One weapon hardpoint per hull. A combination that does not balance does not fly.</p>
       </div>
     </div>
     <div id="bannerOverlay">
       <div class="accel-panel sheet-panel">
         <div class="bank-head"><h2 id="bannerTitle">The Banner</h2><button class="x" id="bannerExit" type="button">Return</button></div>
-        <p id="bannerInfo" style="color:var(--muted);font-size:13px;margin:0 0 10px"></p>
-        <div style="display:flex;gap:14px;align-items:flex-end;justify-content:center;margin:6px 0 10px">
+        <p id="bannerInfo" style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-25)"></p>
+        <div style="display:flex;gap:var(--sp-35);align-items:flex-end;justify-content:center;margin:var(--sp-15) 0 var(--sp-25)">
           <div style="text-align:center"><canvas id="bannerPrevFull" width="168" height="118" style="background:#05080f;border:1px solid var(--line)"></canvas><div class="ms">Full</div></div>
           <div style="text-align:center"><canvas id="bannerPrevCard" width="84" height="59" style="background:#05080f;border:1px solid var(--line)"></canvas><div class="ms">Card</div></div>
           <div style="text-align:center"><canvas id="bannerPrevDecal" width="34" height="24" style="background:#05080f;border:1px solid var(--line)"></canvas><div class="ms">Ship decal</div></div>
@@ -1265,16 +1337,16 @@ body.reduced-motion .chatter-dot.on{animation:none}
           <button id="bannerAddLayer" type="button">Add a symbol layer</button>
           <button class="primary" id="bannerSaveBtn" type="button">Raise this banner</button>
         </div>
-        <div id="bannerWarn" style="color:var(--gold);font-size:13px;min-height:18px;margin-top:8px"></div>
-        <label id="bannerTwinWrap" style="display:none;font-size:13px;color:var(--muted)"><input type="checkbox" id="bannerTwinChk"> This resemblance is on purpose: a splinter house, a shared faith. Let it stand as a deliberate twin.</label>
-        <div id="bannerMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:8px"></div>
+        <div id="bannerWarn" style="color:var(--gold);font-size:var(--fs-130);min-height:18px;margin-top:var(--sp-2)"></div>
+        <label id="bannerTwinWrap" style="display:none;font-size:var(--fs-130);color:var(--muted)"><input type="checkbox" id="bannerTwinChk"> This resemblance is on purpose: a splinter house, a shared faith. Let it stand as a deliberate twin.</label>
+        <div id="bannerMsg" style="color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)"></div>
         <p class="bank-hint">A banner is a recipe, not a picture: a field, a frame, and a symbol built from layered shapes. It renders the same on the civ card, on the flags of taken worlds, and on the hull of every ship the banner flies. No two banners in a world stand alike, unless the likeness is chosen on purpose and recorded as a twin.</p>
       </div>
     </div>
     <div id="avatarOverlay">
       <div class="accel-panel sheet-panel">
         <div class="bank-head"><h2>The Avatar Creator</h2><button class="x" id="avatarExit" type="button">Return</button></div>
-        <p id="avatarSpeciesLine" style="color:var(--muted);font-size:13px;margin:0 0 10px"></p>
+        <p id="avatarSpeciesLine" style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-25)"></p>
         <div class="bank-controls">
           <div class="grp grow"><label for="avcName">Name</label><input id="avcName" type="text" maxlength="40" placeholder="Name this person"></div>
           <div class="grp"><label for="avcSex">Sex</label><select id="avcSex"><option value="female">Female</option><option value="male">Male</option></select></div>
@@ -1291,11 +1363,11 @@ body.reduced-motion .chatter-dot.on{animation:none}
           <div class="grp grow"><label for="avcPattern">Pattern</label><select id="avcPattern"></select></div>
           <div class="grp grow"><label for="avcMarkings">Markings</label><select id="avcMarkings"></select></div>
         </div>
-        <label id="avcChosenWrap" style="display:block;font-size:13px;color:var(--muted)"><input type="checkbox" id="avcChosen"> <span id="avcChosenLabel">Stand as a Chosen</span></label>
+        <label id="avcChosenWrap" style="display:block;font-size:var(--fs-130);color:var(--muted)"><input type="checkbox" id="avcChosen"> <span id="avcChosenLabel">Stand as a Chosen</span></label>
         <div class="ws-btns">
           <button class="primary" id="avatarSaveBtn" type="button">Shape this person</button>
         </div>
-        <div id="avatarMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:8px"></div>
+        <div id="avatarMsg" style="color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)"></div>
         <p class="bank-hint">The Avatar Creator shapes one individual of a kind that already stands: stature, build, coloring, pattern, markings, sex, and age, all inside the kind's own ranges. The genome is never rewritten; the shaping is a person's variation, not a new species. A Chosen keeps a record and what their hands hold; a person shaped without the Chosen's seat lives in the world unrecorded.</p>
       </div>
     </div>
@@ -1303,7 +1375,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <div class="accel-panel sheet-panel">
         <div class="bank-head"><h2 id="ruledTitle">Ruled From Above</h2><button class="x" id="ruledExit" type="button">Return to god view</button></div>
         <div id="ruledBody"></div>
-        <div id="ruledMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:10px"></div>
+        <div id="ruledMsg" style="color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-25)"></div>
         <p class="bank-hint">The god's hand does not reach here: no brush, no spawning, no possession while the ruled view stands. The toggle on this panel's head steps between the god's view and the ruler's, both directions, with the ruling and the universe exactly as they stood. The banner's own benches open in its own context from inside.</p>
       </div>
     </div>
@@ -1311,24 +1383,24 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <div class="accel-panel sheet-panel">
         <div class="bank-head"><h2>The Genome Lab</h2><button class="x" id="dnaExit" type="button">Return to the field</button></div>
         <div id="dnaBody"></div>
-        <div id="dnaMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:10px"></div>
+        <div id="dnaMsg" style="color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-25)"></div>
         <p class="bank-hint">A genome belongs to its species in one region. Isolate it here, read its ladder, edit its loci, and let the permanence roll decide what the lineage keeps. What the roll keeps somatic fades with the generation that wears it; what it keeps germline is forever, here, and only here.</p>
       </div>
     </div>
     <div class="panel" id="journeyPanel">
       <button class="x" data-close="journeyPanel">Close</button>
       <h2>Journey</h2><div id="pointsLine" style="color:var(--gold)"></div>
-      <button id="journeyTreeBtn" type="button" style="margin:6px 0 4px">Progression tree</button>
-      <div style="color:var(--muted);font-size:12px;margin-top:8px">The journey as a sky: every milestone a star, lit as it is earned.</div>
+      <button id="journeyTreeBtn" type="button" style="margin:var(--sp-15) 0 var(--sp-1)">Progression tree</button>
+      <div style="color:var(--muted);font-size:var(--fs-120);margin-top:var(--sp-2)">The journey as a sky: every milestone a star, lit as it is earned.</div>
       <canvas id="journeySkyCanvas" class="constel-canvas" width="860" height="516"></canvas>
-      <div style="color:var(--muted);font-size:12px;margin-top:4px">The Story arc: its phases along their road, the current one marked.</div>
+      <div style="color:var(--muted);font-size:var(--fs-120);margin-top:var(--sp-1)">The Story arc: its phases along their road, the current one marked.</div>
       <canvas id="journeyArcCanvas" class="constel-canvas" width="860" height="292"></canvas>
       <div id="journeyList"></div>
     </div>
     <div id="studioOverlay">
       <div class="accel-panel sheet-panel">
         <div class="bank-head"><h2>Design Studio</h2><button class="x" id="studioExit" type="button">Return to the system</button></div>
-        <p id="studioInfo" style="color:var(--muted);font-size:13px;margin:0 0 10px"></p>
+        <p id="studioInfo" style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-25)"></p>
         <div class="bank-controls">
           <div class="grp grow"><label for="studioCivSel">Civilization</label><select id="studioCivSel"></select></div>
           <div class="grp grow"><label for="studioStyleSel">Style</label><select id="studioStyleSel"></select></div>
@@ -1336,11 +1408,11 @@ body.reduced-motion .chatter-dot.on{animation:none}
           <div class="grp grow"><label for="studioSurfaceSel">Surface</label><select id="studioSurfaceSel"></select></div>
           <div class="grp grow"><label for="studioMaterialSel">Material</label><select id="studioMaterialSel"></select></div>
         </div>
-        <canvas id="studioCanvas" width="280" height="200" style="display:block;margin:10px auto;background:#05080f;border:1px solid var(--line)"></canvas>
+        <canvas id="studioCanvas" width="280" height="200" style="display:block;margin:var(--sp-25) auto;background:#05080f;border:1px solid var(--line)"></canvas>
         <div class="ws-btns">
           <button class="primary" id="studioApplyBtn" type="button">Repaint and re-bake</button>
         </div>
-        <div id="studioMsg" style="color:var(--gold);font-size:14px;min-height:20px;margin-top:10px"></div>
+        <div id="studioMsg" style="color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-25)"></div>
         <p class="bank-hint">Paint mode: four channels, four dropdowns. Style sets the hull language, the scheme sets paint, trim, glow, and ring together, and Surface and Material finish the bake. Designs themselves never change: a repaint re-bakes the same rolls in new colors.</p>
       </div>
     </div>
@@ -1418,7 +1490,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
         <div class="grp"><button id="buildAbandonBtn" type="button">Abandon draft</button></div>
         <div class="grp"><button id="buildSaveBpBtn" type="button">Save as blueprint</button></div>
       </div>
-      <p id="buildMsg" style="color:var(--gold);font-size:13px;margin:0 0 8px"></p>
+      <p id="buildMsg" style="color:var(--gold);font-size:var(--fs-130);margin:0 0 var(--sp-2)"></p>
       <div class="bank-controls">
         <div class="grp grow"><label for="buildBpSel">Blueprint</label><select id="buildBpSel"></select></div>
         <div class="grp"><label>&nbsp;</label><button id="buildPlaceBpBtn" type="button">Place</button></div>
@@ -1444,27 +1516,27 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <button class="x" data-close="profilePanel">Close</button>
       <h2>My Profile</h2>
       <div class="prof-head"><div class="avatar" id="profAvatar">H</div>
-        <div><div id="profName" style="font-weight:700">Hayden</div><div id="profEmail" style="color:var(--muted);font-size:13px"></div></div></div>
+        <div><div id="profName" style="font-weight:700">Hayden</div><div id="profEmail" style="color:var(--muted);font-size:var(--fs-130)"></div></div></div>
       <div class="field"><label for="profNameInput">Display name</label><input type="text" id="profNameInput" value="Hayden"></div>
       <button id="saveProfileBtn">Save profile</button>
-      <button id="signOutBtn" style="margin-left:8px">Sign out</button>
-      <p style="color:var(--muted);font-size:13px">Email and password are managed by your shared HaydenWorks account.</p>
-      <p id="profUnlockLine" style="display:none;color:var(--gold);font-size:13px"></p>
-      <h3 style="margin:18px 0 4px">Creations</h3>
-      <p style="color:var(--muted);font-size:13px;margin:0 0 8px">Cells you designed, civilizations you grew, and tech you invented, uploaded to your public profile. Public creations carry a share link anyone can open.</p>
-      <p id="creationsMsg" style="color:var(--gold);font-size:13px;margin:0 0 8px"></p>
+      <button id="signOutBtn" style="margin-left:var(--sp-2)">Sign out</button>
+      <p style="color:var(--muted);font-size:var(--fs-130)">Email and password are managed by your shared HaydenWorks account.</p>
+      <p id="profUnlockLine" style="display:none;color:var(--gold);font-size:var(--fs-130)"></p>
+      <h3 style="margin:var(--sp-45) 0 var(--sp-1)">Creations</h3>
+      <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Cells you designed, civilizations you grew, and tech you invented, uploaded to your public profile. Public creations carry a share link anyone can open.</p>
+      <p id="creationsMsg" style="color:var(--gold);font-size:var(--fs-130);margin:0 0 var(--sp-2)"></p>
       <div id="creationsList"></div>
-      <div style="margin-top:10px">
+      <div style="margin-top:var(--sp-25)">
         <button id="creationsRefreshBtn" type="button">Refresh creations</button>
-        <button id="creationsProfileLinkBtn" type="button" style="margin-left:8px">Copy profile link</button>
+        <button id="creationsProfileLinkBtn" type="button" style="margin-left:var(--sp-2)">Copy profile link</button>
       </div>
-      <h3 style="margin:18px 0 4px">Saved Player Asset Bank</h3>
-      <p style="color:var(--muted);font-size:13px;margin:0 0 8px">Everything you have saved on this device: cell designs, creature and plant species, planets, moons, civilizations, and tech. Each asset is stamped with the save it came from, and loads only into a save of the same mode, Story into Story, Freeplay into Freeplay.</p>
-      <div class="row" style="gap:10px;margin:0 0 8px">
+      <h3 style="margin:var(--sp-45) 0 var(--sp-1)">Saved Player Asset Bank</h3>
+      <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Everything you have saved on this device: cell designs, creature and plant species, planets, moons, civilizations, and tech. Each asset is stamped with the save it came from, and loads only into a save of the same mode, Story into Story, Freeplay into Freeplay.</p>
+      <div class="row" style="gap:var(--sp-25);margin:0 0 var(--sp-2)">
         <div class="grp grow"><label for="assetKindSel">Kind</label><select id="assetKindSel"><option value="all">All kinds</option><option value="cell">Cells</option><option value="creature">Creatures</option><option value="plant">Plants</option><option value="planet">Planets</option><option value="moon">Moons</option><option value="civ">Civilizations</option><option value="tech">Tech</option><option value="blueprint">Blueprints</option></select></div>
         <div class="grp grow"><label for="assetOriginSel">Origin</label><select id="assetOriginSel"><option value="all">All origins</option><option value="story">Story</option><option value="freeplay">Freeplay</option></select></div>
       </div>
-      <p id="assetBankMsg" style="color:var(--gold);font-size:13px;margin:0 0 8px"></p>
+      <p id="assetBankMsg" style="color:var(--gold);font-size:var(--fs-130);margin:0 0 var(--sp-2)"></p>
       <div id="assetBankList"></div>
     </div>
   </div>
@@ -1512,7 +1584,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
     <div class="grp" id="grpGravity" data-branch="forces"><label>Gravity <span id="gVal"></span></label><input type="range" id="gravity" min="0" max="2" step="0.05" value="0.6"></div>
     <div class="grp" id="electroGrp" data-branch="forces"><label>Electromagnetism <span id="eVal"></span></label><input type="range" id="electro" min="0" max="2" step="0.05" value="1"></div>
     <div class="grp" id="grpTemp" data-branch="forces"><label>Temperature <span id="tVal"></span></label><input type="range" id="temp" min="0" max="100" step="1" value="25"></div>
-    <div class="grp" id="grpSol" data-branch="forces"><label>Sol <span id="solVal"></span></label><input type="range" id="sol" min="0" max="100" step="1" value="50"><div id="solLock" hidden style="color:var(--muted);font-size:11px;max-width:130px">The star is beyond your reach</div></div>
+    <div class="grp" id="grpSol" data-branch="forces"><label>Sol <span id="solVal"></span></label><input type="range" id="sol" min="0" max="100" step="1" value="50"><div id="solLock" hidden style="color:var(--muted);font-size:var(--fs-110);max-width:130px">The star is beyond your reach</div></div>
     <div class="grp" id="grpTimescale" data-branch="forces"><label>Time scale <span id="tsVal"></span></label><input type="range" id="timescale" min="0.05" max="2" step="0.05" value="0.5"></div>
     <div class="grp" id="grpWorldMore" data-branch="settings"><label>World</label><button id="worldMoreBtn" type="button">World settings</button></div>
     </div>
@@ -1523,17 +1595,17 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <div class="cluster" id="clusterLens" data-gui="cluster">
         <div class="cluster-head" title="Lens" aria-label="Lens"><svg class="cluster-glyph" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.7"><path d="M2.5 12C6 5.8 18 5.8 21.5 12C18 18.2 6 18.2 2.5 12Z"/><circle cx="12" cy="12" r="3.6"/><circle cx="12" cy="12" r="1.1" fill="#ffffff" stroke="none"/></svg><span class="cluster-title visually-hidden">Lens</span><button class="pin-btn" id="pinLens" type="button">Pin</button></div>
 <div class="strip-group" id="stripLens"><span class="strip-cap">LENS</span>
-    <div class="grp" id="densityGrp" data-branch="density"><label>Density <span id="densityVal">100%</span></label><input type="range" id="density" min="10" max="100" step="5" value="100" title="Visual focus only. Washed-out particles still simulate, collide, combine, and answer your tools exactly as before; only their rendering fades toward the background."><div style="color:var(--muted);font-size:11px;max-width:150px">Visual focus only.</div></div>
+    <div class="grp" id="densityGrp" data-branch="density"><label>Density <span id="densityVal">100%</span></label><input type="range" id="density" min="10" max="100" step="5" value="100" title="Visual focus only. Washed-out particles still simulate, collide, combine, and answer your tools exactly as before; only their rendering fades toward the background."><div style="color:var(--muted);font-size:var(--fs-110);max-width:150px">Visual focus only.</div></div>
     <div class="grp" id="grpTrails" data-branch="options"><label>Trails</label><input type="checkbox" id="trails" checked></div>
     <div class="grp" id="grpLabels" data-branch="options"><label>Labels</label><input type="checkbox" id="labels"></div>
     <div class="grp" id="grpCamera" data-branch="options"><label>Camera <span id="camPct">100%</span></label>
       <div class="cam-btns"><button id="camOut" type="button" aria-label="Zoom camera out">-</button><button id="camIn" type="button" aria-label="Zoom camera in">+</button></div></div>
     <div class="grp" id="grpFilter" data-branch="options"><label for="lensFilterSel">Filter</label>
-      <select id="lensFilterSel"><option value="all">All</option></select><div style="color:var(--muted);font-size:11px;max-width:150px">One family stays in focus; the rest of the world melts soft. The world itself is untouched.</div></div>
+      <select id="lensFilterSel"><option value="all">All</option></select><div style="color:var(--muted);font-size:var(--fs-110);max-width:150px">One family stays in focus; the rest of the world melts soft. The world itself is untouched.</div></div>
     <div class="grp" id="grpLensOverlay" data-branch="overlay"><label for="lensOverlaySel">Overlay</label>
-      <select id="lensOverlaySel"><option value="off">Off</option></select><div style="color:var(--muted);font-size:11px;max-width:150px">Composition and readout marks for this view, drawn over the world. The list follows the view; the Field Manual's Visual Feel section names each one.</div></div>
+      <select id="lensOverlaySel"><option value="off">Off</option></select><div style="color:var(--muted);font-size:var(--fs-110);max-width:150px">Composition and readout marks for this view, drawn over the world. The list follows the view; the Field Manual's Visual Feel section names each one.</div></div>
     <div class="grp" id="grpTrailType" data-branch="options"><label for="lensTrailSel">Trail type</label>
-      <select id="lensTrailSel"><option value="fade">Fade</option></select><div style="color:var(--muted);font-size:11px;max-width:150px">What trails behind motion in this view. Trails rest off until the Game Settings master opens; choosing a type opens it.</div></div>
+      <select id="lensTrailSel"><option value="fade">Fade</option></select><div style="color:var(--muted);font-size:var(--fs-110);max-width:150px">What trails behind motion in this view. Trails rest off until the Game Settings master opens; choosing a type opens it.</div></div>
     <div class="grp" id="grpLensMore" data-branch="options"><label>Lens</label><button id="lensMoreBtn" type="button">Lens settings</button></div>
     </div>
       </div>
@@ -1586,7 +1658,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
           <div class="pc-actions">
             <button id="lockEcoBtn" type="button">Lock In Ecosphere</button>
             <button id="enterSurfaceBtn" type="button" style="display:none">Enter Surface</button>
-            <span><label for="planetOpenSel" style="display:inline;margin:0 6px 0 0">Open</label><select id="planetOpenSel"><option value="">Choose a surface...</option></select></span>
+            <span><label for="planetOpenSel" style="display:inline;margin:0 var(--sp-15) 0 0">Open</label><select id="planetOpenSel"><option value="">Choose a surface...</option></select></span>
             <button id="contactBtn" class="feat-btn" type="button">Signal a World</button>
             <button id="zoomRegionalBtn" class="feat-btn" type="button" style="display:none">Zoom to Regional View</button>
             <button id="planetViewBtn" class="feat-btn" type="button" style="display:none">View</button>
@@ -1655,16 +1727,16 @@ body.reduced-motion .chatter-dot.on{animation:none}
         <div id="cmdGrid"></div>
         <div id="battlePanel" hidden>
           <span id="battleTitle">Battle</span>
-          <span><label for="battleInfluence" style="display:inline;margin:0 6px 0 0">Influence</label><select id="battleInfluence"><option value="watch">Watch only</option><option value="attackers">Back the attackers</option><option value="defenders">Back the defenders</option></select></span>
+          <span><label for="battleInfluence" style="display:inline;margin:0 var(--sp-15) 0 0">Influence</label><select id="battleInfluence"><option value="watch">Watch only</option><option value="attackers">Back the attackers</option><option value="defenders">Back the defenders</option></select></span>
           <button id="battlePressBtn" type="button">Press</button>
           <button id="battleWithdrawBtn" type="button">Withdraw</button>
-          <span><label for="battleDoctrineSel" style="display:inline;margin:0 6px 0 0">Doctrine</label><select id="battleDoctrineSel"><option value="line">Line: fire concentrated</option><option value="swarm">Swarm: damage spread wide</option><option value="screen">Screen: escorts absorb</option></select></span>
+          <span><label for="battleDoctrineSel" style="display:inline;margin:0 var(--sp-15) 0 0">Doctrine</label><select id="battleDoctrineSel"><option value="line">Line: fire concentrated</option><option value="swarm">Swarm: damage spread wide</option><option value="screen">Screen: escorts absorb</option></select></span>
           <button id="battleBoardBtn" type="button">Board</button>
           <span id="battleBoardLine"></span>
           <span id="battleStatus"></span>
         </div>
         <div id="possCmds" hidden>
-          <span class="poss-row"><label for="possModeSel" style="display:inline;margin:0 6px 0 0">Mode</label><select id="possModeSel"><option value="resume">Resume</option><option value="mission">Mission</option><option value="free">Free Play</option></select></span>
+          <span class="poss-row"><label for="possModeSel" style="display:inline;margin:0 var(--sp-15) 0 0">Mode</label><select id="possModeSel"><option value="resume">Resume</option><option value="mission">Mission</option><option value="free">Free Play</option></select></span>
           <span id="possFeatures"></span>
           <button id="possReleaseBtn" type="button">Release</button>
           <button id="possTakeBtn" type="button" hidden>Take Possession</button>
@@ -1715,27 +1787,27 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <div class="bank-controls">
     <div class="grp" id="grpQuality"><label for="qualitySel">Quality</label>
       <select id="qualitySel"><option value="auto">Auto</option><option value="hd">HD</option><option value="balanced">Balanced</option><option value="classic">Classic</option></select></div>
-        <div class="grp grow"><label for="gsTierSel">Device tier</label><select id="gsTierSel"><option value="auto">Auto (detect at boot)</option><option value="desktop">Desktop</option><option value="laptop">Laptop</option><option value="mobile">Mobile</option></select><div id="gsTierNote" style="color:var(--muted);font-size:11px;max-width:220px">The tier scales the planet budget, the population caps, the render resolution, and the effect budgets to the device. Auto follows the detection; a named tier holds everywhere.</div></div>
-        <div class="grp grow"><label for="gsSafetySel">Safety performance</label><select id="gsSafetySel"><option value="off">Off</option><option value="on">On</option><option value="auto">Auto on a weaker device</option></select><div id="gsSafetyNote" style="color:var(--muted);font-size:11px;max-width:220px">A reduced-load mode for worlds born on stronger devices: the deepest shed, the Mobile render scale, capped effects. Auto wakes it when a save born under a stronger tier is opened on this device.</div></div>
-        <div class="grp grow"><label for="gsParticleLimitSel">Visible particle limit</label><select id="gsParticleLimitSel"><option value="0">Unlimited</option><option value="4000">4,000</option><option value="2000">2,000</option><option value="1000">1,000</option><option value="500">500</option><option value="250">250</option></select><div style="color:var(--muted);font-size:11px;max-width:170px">Visual only: caps how many pieces are drawn in a view. The simulation still runs everything.</div></div>
+        <div class="grp grow"><label for="gsTierSel">Device tier</label><select id="gsTierSel"><option value="auto">Auto (detect at boot)</option><option value="desktop">Desktop</option><option value="laptop">Laptop</option><option value="mobile">Mobile</option></select><div id="gsTierNote" style="color:var(--muted);font-size:var(--fs-110);max-width:220px">The tier scales the planet budget, the population caps, the render resolution, and the effect budgets to the device. Auto follows the detection; a named tier holds everywhere.</div></div>
+        <div class="grp grow"><label for="gsSafetySel">Safety performance</label><select id="gsSafetySel"><option value="off">Off</option><option value="on">On</option><option value="auto">Auto on a weaker device</option></select><div id="gsSafetyNote" style="color:var(--muted);font-size:var(--fs-110);max-width:220px">A reduced-load mode for worlds born on stronger devices: the deepest shed, the Mobile render scale, capped effects. Auto wakes it when a save born under a stronger tier is opened on this device.</div></div>
+        <div class="grp grow"><label for="gsParticleLimitSel">Visible particle limit</label><select id="gsParticleLimitSel"><option value="0">Unlimited</option><option value="4000">4,000</option><option value="2000">2,000</option><option value="1000">1,000</option><option value="500">500</option><option value="250">250</option></select><div style="color:var(--muted);font-size:var(--fs-110);max-width:170px">Visual only: caps how many pieces are drawn in a view. The simulation still runs everything.</div></div>
         <div class="grp grow"><label for="gsLightingSel">Lighting style</label><select id="gsLightingSel"><option value="dynamic">Dynamic light field</option><option value="flat">Flat Classic</option></select></div>
-        <div class="grp grow"><label for="gsVoxelSel">Regional renderer</label><select id="gsVoxelSel"><option value="2d">Canvas 2D</option><option value="voxel">Voxel</option></select><div id="gsVoxelNote" style="color:var(--muted);font-size:11px;max-width:220px">The Voxel skin renders the Regional view as an orbitable voxel diorama over the same simulation, and carries voxel models to the Factory drydock, the Unfolded depth, and deep-space phenomena. Voxel is the shipped default renderer; Canvas 2D is the classic alternative, chosen by hand or standing in only with a notice when the voxel view cannot start.</div></div>
-        <div class="grp grow"><label for="gsResponseSel">Screen response</label><select id="gsResponseSel"><option value="off">Off</option><option value="subtle">Subtle</option><option value="full">Full</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">When lightning strikes or a mountain blows, the stage itself answers with a small shift, capped and decaying. Panels never move. Reduced Motion stills it entirely.</div></div>
-        <div class="grp grow"><label for="gsTrailsSel">Trails</label><select id="gsTrailsSel"><option value="off">Off</option><option value="on">On</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">The master switch for every trail in the game. Off is how a fresh profile stands. Each view's trail type is chosen in the Lens, and choosing one opens this switch.</div></div>
+        <div class="grp grow"><label for="gsVoxelSel">Regional renderer</label><select id="gsVoxelSel"><option value="2d">Canvas 2D</option><option value="voxel">Voxel</option></select><div id="gsVoxelNote" style="color:var(--muted);font-size:var(--fs-110);max-width:220px">The Voxel skin renders the Regional view as an orbitable voxel diorama over the same simulation, and carries voxel models to the Factory drydock, the Unfolded depth, and deep-space phenomena. Voxel is the shipped default renderer; Canvas 2D is the classic alternative, chosen by hand or standing in only with a notice when the voxel view cannot start.</div></div>
+        <div class="grp grow"><label for="gsResponseSel">Screen response</label><select id="gsResponseSel"><option value="off">Off</option><option value="subtle">Subtle</option><option value="full">Full</option></select><div style="color:var(--muted);font-size:var(--fs-110);max-width:220px">When lightning strikes or a mountain blows, the stage itself answers with a small shift, capped and decaying. Panels never move. Reduced Motion stills it entirely.</div></div>
+        <div class="grp grow"><label for="gsTrailsSel">Trails</label><select id="gsTrailsSel"><option value="off">Off</option><option value="on">On</option></select><div style="color:var(--muted);font-size:var(--fs-110);max-width:220px">The master switch for every trail in the game. Off is how a fresh profile stands. Each view's trail type is chosen in the Lens, and choosing one opens this switch.</div></div>
       </div>
       <div class="settings-sec">ACCESSIBILITY</div>
       <div class="bank-controls">
-        <div class="grp grow"><label for="gsMotionSel">Motion</label><select id="gsMotionSel"><option value="full">Full motion</option><option value="reduced">Reduced motion</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">Reduced motion slows the turning of worlds and the drift of scenes to a quarter pace at the render doors. The simulation itself is untouched.</div></div>
-        <div class="grp grow"><label for="gsPaletteSel">Color palette</label><select id="gsPaletteSel"><option value="standard">Standard palette</option><option value="deuteranopia">Deuteranopia (red-green)</option><option value="protanopia">Protanopia (red-blind)</option><option value="tritanopia">Tritanopia (blue-yellow)</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">Colorblind palettes remap the confused color bands apart at the render doors that read them.</div></div>
+        <div class="grp grow"><label for="gsMotionSel">Motion</label><select id="gsMotionSel"><option value="full">Full motion</option><option value="reduced">Reduced motion</option></select><div style="color:var(--muted);font-size:var(--fs-110);max-width:220px">Reduced motion slows the turning of worlds and the drift of scenes to a quarter pace at the render doors. The simulation itself is untouched.</div></div>
+        <div class="grp grow"><label for="gsPaletteSel">Color palette</label><select id="gsPaletteSel"><option value="standard">Standard palette</option><option value="deuteranopia">Deuteranopia (red-green)</option><option value="protanopia">Protanopia (red-blind)</option><option value="tritanopia">Tritanopia (blue-yellow)</option></select><div style="color:var(--muted);font-size:var(--fs-110);max-width:220px">Colorblind palettes remap the confused color bands apart at the render doors that read them.</div></div>
       </div>
       <div class="settings-sec">TIPS</div>
       <div class="bank-controls">
-        <div class="grp grow"><label for="gsChatterSel">ChattR frequency</label><select id="gsChatterSel"><option value="full">Full</option><option value="relaxed">Relaxed</option><option value="quiet">Quiet</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">How often the world's thoughts surface in ChattR. Full gathers every 2.5 seconds with an 80 percent speak chance; Relaxed gathers every 5 seconds at 60 percent; Quiet every 10 seconds at 32 percent.</div></div>
-        <div class="grp grow"><label for="gsTipsSel">Popup tips</label><select id="gsTipsSel"><option value="on">On</option><option value="off">Off</option></select><div style="color:var(--muted);font-size:11px;max-width:220px">Tips appear the first time you meet a system. Each tip can be closed for now, or retired for good with its Not again button. Turning tips off here silences the whole system.</div></div>
+        <div class="grp grow"><label for="gsChatterSel">ChattR frequency</label><select id="gsChatterSel"><option value="full">Full</option><option value="relaxed">Relaxed</option><option value="quiet">Quiet</option></select><div style="color:var(--muted);font-size:var(--fs-110);max-width:220px">How often the world's thoughts surface in ChattR. Full gathers every 2.5 seconds with an 80 percent speak chance; Relaxed gathers every 5 seconds at 60 percent; Quiet every 10 seconds at 32 percent.</div></div>
+        <div class="grp grow"><label for="gsTipsSel">Popup tips</label><select id="gsTipsSel"><option value="on">On</option><option value="off">Off</option></select><div style="color:var(--muted);font-size:var(--fs-110);max-width:220px">Tips appear the first time you meet a system. Each tip can be closed for now, or retired for good with its Not again button. Turning tips off here silences the whole system.</div></div>
       </div>
       <div class="settings-sec">UNLOCK ALL</div>
-      <p id="uaStatus" style="color:var(--muted);font-size:13px;margin:0 0 6px">Unlock All is off for this save.</p>
-      <p style="font-size:13px;margin:0 0 8px">Achievements are disabled for this instance while Unlock All is on.</p>
+      <p id="uaStatus" style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-15)">Unlock All is off for this save.</p>
+      <p style="font-size:var(--fs-130);margin:0 0 var(--sp-2)">Achievements are disabled for this instance while Unlock All is on.</p>
       <div class="bank-controls">
         <button id="uaToggleBtn" type="button">Turn Unlock All on</button>
       </div>
@@ -1758,7 +1830,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <button class="menu-btn" id="navSettingsBtn" type="button">Settings</button>
       <button class="menu-btn" id="pauseBtn" type="button">Pause</button>
       <button class="menu-btn" id="navLogoutBtn" type="button">Log out</button>
-      <p id="navBackdropNote" style="color:var(--muted);font-size:12px" hidden>The living backdrop could not start on this device; the classic backdrop stands in its place.</p>
+      <p id="navBackdropNote" style="color:var(--muted);font-size:var(--fs-120)" hidden>The living backdrop could not start on this device; the classic backdrop stands in its place.</p>
       <div class="menu-links">
         <button class="linkish" id="menuConsolBtn" type="button">Records and Journal</button>
         <button class="linkish" id="menuJourney" type="button">Journey</button>
@@ -1778,7 +1850,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
     <section class="menu-screen" id="screenSingle" hidden>
       <h2>Single Player</h2>
       <button class="menu-btn primary-menu" id="navContinueBtn" type="button">Continue</button>
-      <p id="navContinueNote" style="color:var(--muted);font-size:12px"></p>
+      <p id="navContinueNote" style="color:var(--muted);font-size:var(--fs-120)"></p>
       <button class="menu-btn" id="navLoadBtn" type="button">Load</button>
       <button class="menu-btn" id="navNewBtn" type="button">New Game</button>
       <button class="linkish" data-menuback data-backto="start" type="button">Back</button>
@@ -1788,10 +1860,10 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <button class="menu-btn primary-menu" id="navHowStory" type="button">Story Mode</button>
       <button class="menu-btn" id="navHowFreeplay" type="button">Freeplay</button>
       <button class="menu-btn" id="navHowMinigames" type="button">Minigames</button>
-      <div class="grp" style="margin-top:10px"><label for="consolSeedSel">Universe seed</label>
+      <div class="grp" style="margin-top:var(--sp-25)"><label for="consolSeedSel">Universe seed</label>
       <select id="consolSeedSel"><option value="">Game's own seed</option><option value="long-winter">Challenge: The Long Winter</option><option value="rich-veins">Challenge: Rich Veins</option><option value="crowded-sky">Challenge: Crowded Sky</option><option value="ember-world">Challenge: Ember World</option><option value="custom">Custom seed (type it below)</option></select></div>
       <div class="grp"><label for="consolSeedInput">Custom seed</label><input id="consolSeedInput" type="text" placeholder="A named seed makes the same universe" maxlength="80"></div>
-      <p style="color:var(--muted);font-size:12px">A named seed generates a deterministic universe through the game's seed machinery. Challenge seeds also carry their stated twist. The pick rides the next new game. Story mode walks you from quantum pieces to a first world, then to first life, to the Chain of Life and the planet it becomes, to the garden that blooms on it, to the day someone in that world looks back, and finally out among the stars, to the equation itself. Freeplay is the open sandbox, and it has no walls: every view and feature is open from the start.</p>
+      <p style="color:var(--muted);font-size:var(--fs-120)">A named seed generates a deterministic universe through the game's seed machinery. Challenge seeds also carry their stated twist. The pick rides the next new game. Story mode walks you from quantum pieces to a first world, then to first life, to the Chain of Life and the planet it becomes, to the garden that blooms on it, to the day someone in that world looks back, and finally out among the stars, to the equation itself. Freeplay is the open sandbox, and it has no walls: every view and feature is open from the start.</p>
       <button class="linkish" data-menuback data-backto="single" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenMinigames" hidden>
@@ -1805,14 +1877,14 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <p>How often should the game checkpoint your world to this device?</p>
       <div class="grp"><label for="navAutosaveSel">Autosave</label>
       <select id="navAutosaveSel"><option value="60">Every minute</option><option value="300">Every five minutes</option><option value="900">Every fifteen minutes</option><option value="off">Off</option></select></div>
-      <p style="color:var(--muted);font-size:12px">The world also writes itself to this device as you play, the way it always has. The autosave interval sets how often a full checkpoint lands on top of that, refreshing the standing world's record that Continue reads. Off turns the checkpoints off; the world's own writes continue.</p>
+      <p style="color:var(--muted);font-size:var(--fs-120)">The world also writes itself to this device as you play, the way it always has. The autosave interval sets how often a full checkpoint lands on top of that, refreshing the standing world's record that Continue reads. Off turns the checkpoints off; the world's own writes continue.</p>
       <button class="menu-btn primary-menu" id="navSetupSaveNext" type="button">Continue</button>
       <button class="linkish" data-menuback data-backto="how" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenSetupGfx" hidden>
       <h2>Graphics and performance</h2>
       <p>The game's own settings, standing here exactly as they stand in Game Settings, live-editable through the same sheet.</p>
-      <div id="navGfxSummary" style="font-size:13px"></div>
+      <div id="navGfxSummary" style="font-size:var(--fs-130)"></div>
       <button class="menu-btn" id="navGfxOpenBtn" type="button">Open graphics and performance settings</button>
       <button class="menu-btn primary-menu" id="navLaunchBtn" type="button">Launch</button>
       <button class="linkish" data-menuback data-backto="setupsave" type="button">Back</button>
@@ -1827,7 +1899,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <h2>Multiplayer</h2>
       <button class="menu-btn primary-menu" id="navOpenBtn" type="button">OpenUniverse</button>
       <button class="menu-btn" id="navLobbyBtn" type="button">Private Lobby</button>
-      <p id="navMpNetNote" style="color:var(--muted);font-size:12px">Your multiplayer profile, civilizations, and private matches sync with the hosted server layer when you are signed in and it answers. When it does not answer, the game says so plainly and plays the local model on this device; nothing ever pretends to be shared when it is not.</p>
+      <p id="navMpNetNote" style="color:var(--muted);font-size:var(--fs-120)">Your multiplayer profile, civilizations, and private matches sync with the hosted server layer when you are signed in and it answers. When it does not answer, the game says so plainly and plays the local model on this device; nothing ever pretends to be shared when it is not.</p>
       <button class="linkish" data-menuback data-backto="start" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenMpProfile" hidden>
@@ -1886,20 +1958,20 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <div class="grp"><label for="navAvatarPattern">Pattern</label><select id="navAvatarPattern"></select></div>
       <div class="grp"><label for="navAvatarMarkings">Markings</label><select id="navAvatarMarkings"></select></div>
       <div class="grp"><label for="navAvatarSex">Sex</label><select id="navAvatarSex"><option value="female">Female</option><option value="male">Male</option></select></div>
-      <div id="navAvatarMsg" style="color:var(--gold);font-size:14px;min-height:20px"></div>
+      <div id="navAvatarMsg" style="color:var(--gold);font-size:var(--fs-140);min-height:20px"></div>
       <button class="menu-btn primary-menu" id="navAvatarSaveBtn" type="button">Stand the founder</button>
       <button class="linkish" data-menuback data-backto="mpcreator" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenMpUniverse" hidden>
       <h2>Choose the first universe</h2>
       <div class="grp"><label for="navUniverseSel">Universe</label><select id="navUniverseSel"></select></div>
-      <p style="color:var(--muted);font-size:12px">Your civilization spawns on an uninhabited world of that universe. When the hosted server layer answers, the server makes the pick itself, by the standing rule: a world chosen at random among the uninhabited, with the fewest player banners around it. On this device alone, the same rule runs over your own roster: the world with the fewest of your holdings around it, counting every world you hold in its galaxy once and every world you hold in its own system once more, ties broken by the universe's own seeded stream.</p>
+      <p style="color:var(--muted);font-size:var(--fs-120)">Your civilization spawns on an uninhabited world of that universe. When the hosted server layer answers, the server makes the pick itself, by the standing rule: a world chosen at random among the uninhabited, with the fewest player banners around it. On this device alone, the same rule runs over your own roster: the world with the fewest of your holdings around it, counting every world you hold in its galaxy once and every world you hold in its own system once more, ties broken by the universe's own seeded stream.</p>
       <button class="menu-btn primary-menu" id="navUniverseGo" type="button">Enter the Open Universe</button>
       <button class="linkish" data-menuback data-backto="multi" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenLobby" hidden>
       <h2>Private Lobby Explorer</h2>
-      <p id="navLobbyNetNote" style="color:var(--muted);font-size:12px">Private matches sync with the hosted server layer when you are signed in and it answers, and the join list below reads the server's matches alongside this device's. When the server does not answer, matches stand on this device alone and the game says so; a match code is yours to share either way.</p>
+      <p id="navLobbyNetNote" style="color:var(--muted);font-size:var(--fs-120)">Private matches sync with the hosted server layer when you are signed in and it answers, and the join list below reads the server's matches alongside this device's. When the server does not answer, matches stand on this device alone and the game says so; a match code is yours to share either way.</p>
       <h3>Create a Private Minigame match</h3>
       <div class="grp"><label for="navLobbyNameInput">Match name</label><input id="navLobbyNameInput" type="text" maxlength="60" placeholder="Name the match"></div>
       <div class="grp"><label for="navLobbyGameSel">Minigame</label><select id="navLobbyGameSel"></select></div>
@@ -1909,7 +1981,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <div class="grp"><label for="navLobbyUniNameInput">Universe name</label><input id="navLobbyUniNameInput" type="text" maxlength="60" placeholder="Name your universe"></div>
       <div class="grp"><label for="navLobbyUniSecSel">Security</label><select id="navLobbyUniSecSel"><option value="private">Private</option><option value="invite">Invite Only</option><option value="friends">Friends Only</option><option value="freejoin">Free Join</option></select></div>
       <div class="grp"><label for="navLobbyCreatorSel">Intelligent Creator in this universe</label><select id="navLobbyCreatorSel"><option value="allowed">Allowed, when the host permits</option><option value="closed">Closed to everyone</option></select></div>
-      <p style="color:var(--muted);font-size:12px">A private universe is the one multiplayer-shaped place the Intelligent Creator may work, and only while its host allows it. In the Open Universe the refusal stands absolute.</p>
+      <p style="color:var(--muted);font-size:var(--fs-120)">A private universe is the one multiplayer-shaped place the Intelligent Creator may work, and only while its host allows it. In the Open Universe the refusal stands absolute.</p>
       <button class="menu-btn" id="navLobbyCreateUni" type="button">Create private universe</button>
       <h3>Join a private match</h3>
       <div id="navLobbyJoinList"></div>
@@ -1933,14 +2005,14 @@ body.reduced-motion .chatter-dot.on{animation:none}
     </section>
     <section class="menu-screen" id="screenConsol" hidden>
       <h2>Records and Journal</h2>
-      <div class="grp" style="margin-bottom:10px"><label for="consolSurfaceSel">Surface</label>
+      <div class="grp" style="margin-bottom:var(--sp-25)"><label for="consolSurfaceSel">Surface</label>
       <select id="consolSurfaceSel"><option value="journal">Naturalist's Journal</option><option value="bookmarks">Bookmarks</option><option value="captions">Caption History</option><option value="replays">Battle Replays</option><option value="worlds">Worlds and Seeds</option><option value="collections">Asset Collections</option><option value="digest">Since You Left</option></select></div>
       <div id="consolBody"></div>
       <button class="linkish" data-menuback type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenInfo" hidden>
       <h2>Field Manual</h2>
-      <div class="grp" style="margin-bottom:10px"><label for="manualSel">Section</label>
+      <div class="grp" style="margin-bottom:var(--sp-25)"><label for="manualSel">Section</label>
       <select id="manualSel">
         <option value="controls">Controls</option>
         <option value="toolbank">The Tool Bank</option>
@@ -2434,7 +2506,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
     <section class="menu-screen" id="screenTree" hidden>
       <h2>Progression</h2>
       <p style="color:var(--muted)">This tree tracks Story progression only. Freeplay stays fully open and never gates on the tree.</p>
-      <div style="color:var(--muted);font-size:12px">The journey as a sky: every milestone a star, lit as it is earned.</div>
+      <div style="color:var(--muted);font-size:var(--fs-120)">The journey as a sky: every milestone a star, lit as it is earned.</div>
       <canvas id="treeSkyCanvas" class="constel-canvas" width="860" height="516"></canvas>
       <div id="treeList"></div>
       <button class="linkish" id="treeBack" type="button">Back</button>
@@ -2476,7 +2548,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "2.04.0-pwa1",
+    version: "2.05.0-gui1",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -2496,7 +2568,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=2.04.0-pwa1"></script>
+<script src="game.js?v=2.05.0-gui1"></script>
 <script>if('serviceWorker' in navigator&&location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});</script>
 </body>
 </html>
