@@ -10,7 +10,7 @@
 <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
 <title>OddOdyssey</title>
 <style>
-/* ===== GUI tokens (v108, 2.05.0-gui1): ONE token set for
+/* ===== GUI tokens (v108, 2.06.0-gui2): ONE token set for
    the interface chrome, per RES-0001 Layer A rules 5 and 8.
    Every chrome surface (HUD, widgets, panels, sheets, menus)
    reads these tokens; the world itself (the canvas scene,
@@ -436,6 +436,7 @@ body.reduced-motion #viewLabel.show{animation:none;opacity:1}
 .cmd-tile:disabled{opacity:.45;cursor:not-allowed}
 .cmd-tile.wide{grid-column:1/-1;min-height:0}
 .console-card .card-head{font-size:var(--fs-140);font-weight:700;margin-bottom:var(--sp-1)}
+.card-lead{font-size:var(--fs-170);font-weight:700;color:var(--ink);margin-bottom:var(--sp-15)}
 .console-card .card-sub{color:var(--muted);font-size:var(--fs-125);margin-bottom:var(--sp-15)}
 .stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-05) var(--sp-4);font-size:var(--fs-130);margin:var(--sp-1) 0}
 .stat-grid .sg-l{color:var(--muted)}
@@ -1662,7 +1663,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
             <button id="contactBtn" class="feat-btn" type="button">Signal a World</button>
             <button id="zoomRegionalBtn" class="feat-btn" type="button" style="display:none">Zoom to Regional View</button>
             <button id="planetViewBtn" class="feat-btn" type="button" style="display:none">View</button>
-            <span id="openFarm" hidden><button id="accelBtn" class="feat-btn" type="button">Particle Accelerator</button><button id="shipyardBtn" class="feat-btn" type="button">Orbital Shipyard</button><button id="xenoBtn" class="feat-btn" type="button">Xenolinguistics Array</button><button id="laserBtn" class="feat-btn" type="button">Orbital Laser</button><button id="workshopBtn" class="feat-btn" type="button">Workshop</button><button id="studioBtn" class="feat-btn" type="button">Design Studio</button><button id="factoryBtn" class="feat-btn" type="button">Factory</button></span>
+            <span id="openFarm" hidden><button id="accelBtn" class="feat-btn" type="button">Particle Accelerator</button><button id="shipyardBtn" class="feat-btn" type="button">Orbital Shipyard</button><button id="xenoBtn" class="feat-btn" type="button">Xenolinguistics Array</button><button id="laserBtn" class="feat-btn" type="button">Orbital Laser</button><button id="workshopBtn" class="feat-btn" type="button">Workshop</button><button id="studioBtn" class="feat-btn" type="button">Design Studio</button><button id="factoryBtn" class="feat-btn" type="button">Factory workspace</button></span>
           </div>
           <div id="ecoCard"></div>
           <div id="planetPresence"></div>
@@ -1842,18 +1843,20 @@ body.reduced-motion .chatter-dot.on{animation:none}
     </section>
     <section class="menu-screen" id="screenStart" hidden>
       <h2>Start</h2>
-      <p class="menu-sub">One player, or the shared sky?</p>
-      <button class="menu-btn primary-menu" id="navSingleBtn" type="button">Single Player</button>
-      <button class="menu-btn" id="navMultiBtn" type="button">Multiplayer</button>
-      <button class="linkish" data-menuback type="button">Back</button>
-    </section>
-    <section class="menu-screen" id="screenSingle" hidden>
-      <h2>Single Player</h2>
+      <p class="menu-sub">One player, or the shared sky? Every road stands on this one screen, under its own heading.</p>
+      <h3>Single player: your worlds on this device</h3>
       <button class="menu-btn primary-menu" id="navContinueBtn" type="button">Continue</button>
       <p id="navContinueNote" style="color:var(--muted);font-size:var(--fs-120)"></p>
-      <button class="menu-btn" id="navLoadBtn" type="button">Load</button>
-      <button class="menu-btn" id="navNewBtn" type="button">New Game</button>
-      <button class="linkish" data-menuback data-backto="start" type="button">Back</button>
+      <button class="menu-btn" id="navLoadBtn" type="button">Load a save</button>
+      <button class="menu-btn" id="navStoryChaptersBtn2" type="button">Story chapters</button>
+      <button class="menu-btn" id="navNewBtn" type="button">New Game: Story or Freeplay</button>
+      <button class="menu-btn" id="navMinigamesBtn" type="button">Minigames: the match modes, on their own</button>
+      <h3>The shared sky: multiplayer</h3>
+      <p class="menu-sub">The Open Universe and private matches. A profile and a first civilization come first; these doors open the way.</p>
+      <button class="menu-btn primary-menu" id="navOpenBtn" type="button">OpenUniverse</button>
+      <button class="menu-btn" id="navLobbyBtn" type="button">Private Lobby</button>
+      <p id="navMpNetNote" style="color:var(--muted);font-size:var(--fs-120)">Your multiplayer profile, civilizations, and private matches sync with the hosted server layer when you are signed in and it answers. When it does not answer, the game says so plainly and plays the local model on this device; nothing ever pretends to be shared when it is not.</p>
+      <button class="linkish" data-menuback type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenHow" hidden>
       <h2>How do you play?</h2>
@@ -1864,13 +1867,13 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <select id="consolSeedSel"><option value="">Game's own seed</option><option value="long-winter">Challenge: The Long Winter</option><option value="rich-veins">Challenge: Rich Veins</option><option value="crowded-sky">Challenge: Crowded Sky</option><option value="ember-world">Challenge: Ember World</option><option value="custom">Custom seed (type it below)</option></select></div>
       <div class="grp"><label for="consolSeedInput">Custom seed</label><input id="consolSeedInput" type="text" placeholder="A named seed makes the same universe" maxlength="80"></div>
       <p style="color:var(--muted);font-size:var(--fs-120)">A named seed generates a deterministic universe through the game's seed machinery. Challenge seeds also carry their stated twist. The pick rides the next new game. Story mode walks you from quantum pieces to a first world, then to first life, to the Chain of Life and the planet it becomes, to the garden that blooms on it, to the day someone in that world looks back, and finally out among the stars, to the equation itself. Freeplay is the open sandbox, and it has no walls: every view and feature is open from the start.</p>
-      <button class="linkish" data-menuback data-backto="single" type="button">Back</button>
+      <button class="linkish" data-menuback data-backto="start" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenMinigames" hidden>
       <h2>Minigames</h2>
       <p class="menu-sub">The match modes, playable on their own. Picking one launches only that game.</p>
       <div id="navMinigameList"></div>
-      <button class="linkish" data-menuback data-backto="how" type="button">Back</button>
+      <button class="linkish" data-menuback data-backto="start" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenSetupSave" hidden>
       <h2>Autosave</h2>
@@ -1895,27 +1898,20 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <div id="settingsMenuMount"></div>
       <button class="linkish" id="navSettingsBackBtn" type="button">Back</button>
     </section>
-    <section class="menu-screen" id="screenMulti" hidden>
-      <h2>Multiplayer</h2>
-      <button class="menu-btn primary-menu" id="navOpenBtn" type="button">OpenUniverse</button>
-      <button class="menu-btn" id="navLobbyBtn" type="button">Private Lobby</button>
-      <p id="navMpNetNote" style="color:var(--muted);font-size:var(--fs-120)">Your multiplayer profile, civilizations, and private matches sync with the hosted server layer when you are signed in and it answers. When it does not answer, the game says so plainly and plays the local model on this device; nothing ever pretends to be shared when it is not.</p>
-      <button class="linkish" data-menuback data-backto="start" type="button">Back</button>
-    </section>
     <section class="menu-screen" id="screenMpProfile" hidden>
       <h2>Multiplayer profile</h2>
       <p>Your name and banner in the shared sky. This profile is its own record, apart from your single-player saves.</p>
       <div class="grp"><label for="navMpNameInput">Display name</label><input id="navMpNameInput" type="text" maxlength="40" placeholder="The name the sky knows you by"></div>
       <div class="grp"><label for="navMpColorSel">Banner color</label><select id="navMpColorSel"></select></div>
       <button class="menu-btn primary-menu" id="navMpProfileSave" type="button">Save profile</button>
-      <button class="linkish" data-menuback data-backto="multi" type="button">Back</button>
+      <button class="linkish" data-menuback data-backto="start" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenMpCiv" hidden>
       <h2>Your first civilization</h2>
       <p>Creature first: every civilization in the shared sky stands behind a sentient species of its own. Import a Story civilization and its species comes with it, genome, derivation, and faith alike. Or create your creature in the DNA builder, in the Molecular view, and meet the people it makes.</p>
       <button class="menu-btn primary-menu" id="navMpImportBtn" type="button">Import from Story mode</button>
       <button class="menu-btn" id="navMpCreatorBtn" type="button">Create your creature</button>
-      <button class="linkish" data-menuback data-backto="multi" type="button">Back</button>
+      <button class="linkish" data-menuback data-backto="start" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenMpImport" hidden>
       <h2>Import from Story mode</h2>
@@ -1967,7 +1963,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <div class="grp"><label for="navUniverseSel">Universe</label><select id="navUniverseSel"></select></div>
       <p style="color:var(--muted);font-size:var(--fs-120)">Your civilization spawns on an uninhabited world of that universe. When the hosted server layer answers, the server makes the pick itself, by the standing rule: a world chosen at random among the uninhabited, with the fewest player banners around it. On this device alone, the same rule runs over your own roster: the world with the fewest of your holdings around it, counting every world you hold in its galaxy once and every world you hold in its own system once more, ties broken by the universe's own seeded stream.</p>
       <button class="menu-btn primary-menu" id="navUniverseGo" type="button">Enter the Open Universe</button>
-      <button class="linkish" data-menuback data-backto="multi" type="button">Back</button>
+      <button class="linkish" data-menuback data-backto="start" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenLobby" hidden>
       <h2>Private Lobby Explorer</h2>
@@ -1987,7 +1983,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <div id="navLobbyJoinList"></div>
       <div class="grp"><label for="navLobbyCodeInput">Invite code</label><input id="navLobbyCodeInput" type="text" maxlength="24" placeholder="An Invite Only match code"></div>
       <button class="menu-btn" id="navLobbyCodeBtn" type="button">Join with code</button>
-      <button class="linkish" data-menuback data-backto="multi" type="button">Back</button>
+      <button class="linkish" data-menuback data-backto="start" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenStory" hidden>
       <h2>Story</h2>
@@ -2001,7 +1997,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
       <h2>Load</h2>
       <div id="savesList"></div>
       <button class="menu-btn" id="navStoryChaptersBtn" type="button">Story chapters</button>
-      <button class="linkish" data-menuback data-backto="single" type="button">Back</button>
+      <button class="linkish" data-menuback data-backto="start" type="button">Back</button>
     </section>
     <section class="menu-screen" id="screenConsol" hidden>
       <h2>Records and Journal</h2>
@@ -2548,7 +2544,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "2.05.0-gui1",
+    version: "2.06.0-gui2",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -2568,7 +2564,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=2.05.0-gui1"></script>
+<script src="game.js?v=2.06.0-gui2"></script>
 <script>if('serviceWorker' in navigator&&location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});</script>
 </body>
 </html>

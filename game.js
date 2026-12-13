@@ -11372,7 +11372,7 @@ function drakePanelHTML(planetId) {
     "<button type='button' class='feat-btn' data-autotech='" + civ.id + "'>" + (techAutoEnabled(civ) ? "Turn off" : "Turn on") + "</button></div>";
   h += weaponSlotsHTML(civ);
   const facAv = factoryAvailability(civ);
-  h += "<div class='ms'><button type='button' class='feat-btn' data-factory='" + planetId + "'>Open the Factory</button>" +
+  h += "<div class='ms'><button type='button' class='feat-btn' data-factory='" + planetId + "'>Open the Factory workspace</button>" +
     (facAv.open ? "" : " " + facAv.reason + ".") + "</div>";
   h += "<div class='ms'>Population " + totalPop(civ) + " - Working " + Math.round(civ.workingPct) + "% - Security " + Math.round(civ.securityPct) + "%</div>";
   h += "<div class='ms'>Compliance " + Math.round(civ.compliance) + " - Fortitude " + Math.round(civ.fortitude) + " - Resources " + Math.round(civ.resources * 100) + "%</div>";
@@ -11486,7 +11486,7 @@ function civCardHTML(planetId) {
     "<div class='ms'>Auto-manage Tech Bank: <b>" + (techAutoEnabled(civ) ? "On" : "Off") + "</b> " +
     "<button type='button' class='feat-btn' data-autotech='" + civ.id + "'>" + (techAutoEnabled(civ) ? "Turn off" : "Turn on") + "</button></div>" +
     weaponSlotsHTML(civ) +
-    "<div class='ms'><button type='button' class='feat-btn' data-factory='" + planetId + "'>Open the Factory</button>" +
+    "<div class='ms'><button type='button' class='feat-btn' data-factory='" + planetId + "'>Open the Factory workspace</button>" +
     (facAv.open ? "" : " " + facAv.reason + ".") + "</div>");
   if (civ.designs) {
     const lang = civ.designs.language;
@@ -12305,7 +12305,7 @@ function renderFeatureButtons(p) {
   // selected planet's civilization: open at the second world,
   // open always in Freeplay, and named with its lock otherwise.
   const fac = factoryAvailability(civ);
-  show("factoryBtn", "Factory" + (fac.open ? "" : " (needs: " + fac.reason + ")"));
+  show("factoryBtn", "Factory workspace" + (fac.open ? "" : " (needs: " + fac.reason + ")"));
   syncPlanetOpenSel(entries);
 }
 
@@ -15673,9 +15673,9 @@ function editorCardLineHTML(p, isMoon) {
   if (!el.ok) return "";
   if (st === "open")
     return "<div class='ms'>Terrain: open, and worked from orbit in the Planet Editor (" + p.editor.throws + " throws, " + p.editor.sculpts + " sculpts). The small work, Atomic and Molecular, waits for the lock-in.</div>" +
-      "<div class='ms'><button type='button' class='feat-btn' data-editor-open='" + p.id + "'>Open the Planet Editor</button></div>";
+      "<div class='ms'><button type='button' class='feat-btn' data-editor-open='" + p.id + "'>Open the Planet Editor workspace</button></div>";
   return "<div class='ms'>Terrain: open. Its large shape can still be worked from orbit in the Planet Editor, before any lock-in.</div>" +
-    "<div class='ms'><button type='button' class='feat-btn' data-editor-open='" + p.id + "'>Open the Planet Editor</button></div>";
+    "<div class='ms'><button type='button' class='feat-btn' data-editor-open='" + p.id + "'>Open the Planet Editor workspace</button></div>";
 }
 /* The editor's own panel, standing in the info widget under
    the presence block while its world is staged: one focus,
@@ -15734,7 +15734,7 @@ function renderEditorPanel() {
     if (elig.ok) {
       el.innerHTML = "<div class='ms'><b>Planet Editor</b> - " + escHTML(p.name) + "'s terrain stands open." +
         (st === "open" ? " It has been worked from orbit (" + p.editor.throws + " throws, " + p.editor.sculpts + " sculpts) and not yet locked in." : "") +
-        "</div><div class='ms'><button type='button' class='feat-btn' data-editor-open='" + p.id + "'>Open the Planet Editor</button></div>";
+        "</div><div class='ms'><button type='button' class='feat-btn' data-editor-open='" + p.id + "'>Open the Planet Editor workspace</button></div>";
       return;
     }
   }
@@ -25363,10 +25363,29 @@ function finishWelcome() {
 document.addEventListener("keydown", e => { if (e.key === "Escape" && welcomeAnim) finishWelcome(); });
 function startWelcomeThenMenu() { startWelcome(() => showMenu()); }
 
-/* Menu screens: exactly one visible at a time inside the menu layer. */
+/* Menu screens: exactly one visible at a time inside the menu layer.
+   The tree stands flattened (G2, v109, RES-0001 rule 1):
+   two disclosure levels, no more. Level one is the main
+   menu, the glance. Level two is the Start hub, where
+   every destination stands under a labeled grouping with
+   its scent written on it (Single player: Continue, Load,
+   Story chapters, New Game, Minigames; The shared sky:
+   OpenUniverse, Private Lobby), and every other root
+   destination (saves, chapters, the records, the manual)
+   is likewise one expansion from the hub or the root.
+   Nothing routes through a routing screen anymore: the
+   old Single Player and Multiplayer screens retired, and
+   their controls stand on the hub itself. What still
+   walks screen to screen after a destination is chosen
+   is not disclosure but a sustained task: the new game
+   setup walk (mode, autosave, graphics, launch) and the
+   multiplayer founding walk (profile, civilization, the
+   creature and faith panels, the founder, the universe),
+   each a full-screen production flow of the kind the rule
+   allows as an escape, entered only through its gate. */
 const MENU_SCREENS = { menu: "screenMenu", story: "screenStory", saves: "screenSaves", info: "screenInfo", tree: "screenTree",
-  start: "screenStart", single: "screenSingle", how: "screenHow", minigames: "screenMinigames",
-  setupsave: "screenSetupSave", setupgfx: "screenSetupGfx", multi: "screenMulti", settings: "screenSettings",
+  start: "screenStart", how: "screenHow", minigames: "screenMinigames",
+  setupsave: "screenSetupSave", setupgfx: "screenSetupGfx", settings: "screenSettings",
   mpprofile: "screenMpProfile", mpciv: "screenMpCiv", mpimport: "screenMpImport",
   mpcreator: "screenMpCreator", mpavatar: "screenMpAvatar", mpuniverse: "screenMpUniverse", lobby: "screenLobby",
   mpreveal: "screenMpReveal", mpfaith: "screenMpFaith" };
@@ -25602,7 +25621,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "2.05.0-gui1",
+    version: "2.06.0-gui2",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -38406,7 +38425,7 @@ function viewCardHTML(ctx) {
       // the molecule this field's chemistry builds toward.
       "<div class='ms'>DNA: the molecule the field builds toward. Its alphabet is four letters long, and every species in the region carries a sentence of it.</div>" +
       "<div class='ms'>Genomes isolated: " + life.genomesIsolated + " - Edits: " + life.genomeEdits + " - Germline takes: " + life.germlineTakes + "</div>" +
-      "<button class='btn' data-dna-open='1'>Open the Genome Lab</button>";
+      "<button class='btn' data-dna-open='1'>Open the Genome Lab workspace</button>";
   }
   if (ctx === "cellular") {
     const diets = { carnivore: 0, herbivore: 0, omnivore: 0 };
@@ -38445,10 +38464,19 @@ function viewCardHTML(ctx) {
     ensureSystems();
     const lit = allSystems().filter(s => systemLit(s)).length;
     const civsHere = allSystems().reduce((n, s) => n + systemCivs(s).length, 0);
-    return "<div class='card-head'>" + (ctx === "galaxy" ? "The Galaxy" : "The Solar Reach") + "</div>" + scoreLineHTML() +
-      "<div class='card-sub'>" + lit + " of " + allSystems().length + " systems charted, " + civsHere +
-      (civsHere === 1 ? " civilization" : " civilizations") + " under all these stars, " + interstellarTransits.length +
-      (interstellarTransits.length === 1 ? " crossing" : " crossings") + " in flight. Select a system to open its card.</div>";
+    /* G2 (v109, RES-0001 rule 3): the band leads with the
+       one answer it exists to give, how much of the sky
+       stands charted, at lead weight. The competing counts
+       (civilizations, crossings, the score) ride the
+       expanded level under a label that names them, and
+       none of them is removed. */
+    return "<div class='card-head'>" + (ctx === "galaxy" ? "The Galaxy" : "The Solar Reach") + "</div>" +
+      "<div class='card-lead'>" + lit + " of " + allSystems().length + " systems charted</div>" +
+      discHTML("sg-detail", "Civilizations, crossings, and score",
+        scoreLineHTML() +
+        "<div class='ms'>" + civsHere + (civsHere === 1 ? " civilization" : " civilizations") + " under all these stars, " + interstellarTransits.length +
+        (interstellarTransits.length === 1 ? " crossing" : " crossings") + " in flight.</div>" +
+        "<div class='ms'>Select a system to open its card.</div>");
   }
   if (ctx === "accelerator") {
     const resEl = czEl("accelResult");
@@ -51229,7 +51257,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "2.05.0-gui1",
+    version: "2.06.0-gui2",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -52317,9 +52345,14 @@ function solarLedgerHTML(ctxName) {
         (info.civs ? ", " + info.civs + " civ" + (info.civs === 1 ? "" : "s") : "")
       : " - fog, " + info.distance.toFixed(1) + " spans") + "</div>";
   }).join("");
+  /* G2 (v109): the ledger leads with the charted count
+     alone; the crossings and the per-system roster ride
+     the expanded level, named in its label. */
   return "<div class='ms'><b>" + (ctxName === "galaxy" ? "The Galaxy" : "The Solar Reach") + "</b>: " +
-    lit + " of " + allSystems().length + " systems charted, " + interstellarTransits.length +
-    (interstellarTransits.length === 1 ? " crossing" : " crossings") + " in flight.</div>" + rows;
+    lit + " of " + allSystems().length + " systems charted.</div>" +
+    discHTML("sg-roster", "Crossings and the system roster",
+      "<div class='ms'>" + interstellarTransits.length +
+      (interstellarTransits.length === 1 ? " crossing" : " crossings") + " in flight.</div>" + rows);
 }
 function solarCommands() {
   const gate = solarGateState();
@@ -61324,7 +61357,7 @@ function ruledPanelHTML() {
   }
   h += "<h3 style='margin:12px 0 4px'>The Banner's Own Benches</h3>" +
     "<div class='ws-btns'>" +
-    "<button id='ruledFactoryBtn' type='button'>Open the Factory as " + escHTML(civ.name) + "</button>" +
+    "<button id='ruledFactoryBtn' type='button'>Open the Factory workspace as " + escHTML(civ.name) + "</button>" +
     "<button id='ruledWorkshopBtn' type='button'>Open the Workshop as " + escHTML(civ.name) + "</button>" +
     "<button id='ruledReleaseBtn' type='button'>Release this civilization</button></div>" +
     "<div class='ms'>The Factory and the Workshop open on this banner's own worlds, in its own context: its bank, its yard, its roster. " +
@@ -81390,7 +81423,7 @@ function menuSaveProfile() {
   const next = menuFlow.afterProfile;
   menuFlow.afterProfile = null;
   if (next) menuMultiplayerGate(next);
-  else showMenuPage("multi");
+  else showMenuPage("start");
   return true;
 }
 function menuCivRecorded() {
@@ -82044,7 +82077,7 @@ function menuBackdropStart() {
 
 /* ----- Screen renders, run by the showMenuPage hook. ----- */
 function menuOnShow(name) {
-  if (name === "single") {
+  if (name === "start") {
     const btn = el("navContinueBtn"), note = el("navContinueNote");
     const t = menuContinueTarget();
     if (btn) btn.disabled = !t;
@@ -82059,7 +82092,7 @@ function menuOnShow(name) {
   if (name === "mpimport") renderMenuImport();
   if (name === "mpuniverse") renderMenuUniverse();
   if (name === "lobby") renderLobby();
-  if (name === "multi" || name === "lobby") ouNetRefreshNotes();
+  if (name === "start" || name === "lobby") ouNetRefreshNotes();
   if (name === "mpreveal") renderMenuReveal();
   if (name === "mpfaith") renderMenuFaith();
   if (name === "mpcreator") renderMenuCreator();
@@ -82080,12 +82113,12 @@ function menuOnShow(name) {
     on("navStartBtn", "click", () => showMenuPage("start"));
     on("navSettingsBtn", "click", () => { settingsOpenFromMenu("menu"); });
     on("navSettingsBackBtn", "click", () => { openSettings(false); });
-    on("navSingleBtn", "click", () => showMenuPage("single"));
-    on("navMultiBtn", "click", () => showMenuPage("multi"));
     on("navContinueBtn", "click", () => menuContinue());
     on("navLoadBtn", "click", () => showMenuPage("saves"));
     on("navNewBtn", "click", () => showMenuPage("how"));
     on("navStoryChaptersBtn", "click", () => showMenuPage("story"));
+    on("navStoryChaptersBtn2", "click", () => showMenuPage("story"));
+    on("navMinigamesBtn", "click", () => showMenuPage("minigames"));
     on("navHowStory", "click", () => menuBeginSetup("story"));
     on("navHowFreeplay", "click", () => menuBeginSetup("freeplay"));
     on("navHowMinigames", "click", () => showMenuPage("minigames"));
@@ -83648,7 +83681,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   AVATAR MODE (v97, 2.05.0-gui1): the Foundation, wave A1
+   AVATAR MODE (v97, 2.06.0-gui2): the Foundation, wave A1
    of the Avatar epic (AVATAR-MODE-DESIGN.md).
 
    The third interface mode, beside Intelligent Creator and
@@ -84694,7 +84727,7 @@ function avatarCreatureCardHTML(c, sentient) {
 }
 
 
-/* ================= AVATAR PERSONHOOD (v98, 2.05.0-gui1) =================
+/* ================= AVATAR PERSONHOOD (v98, 2.06.0-gui2) =================
    Wave A2: the person inside the Chosen. A1 built the mode,
    the gate, and the record; A2 gives the record a life:
    traits and skills inside the species envelope, a purse
@@ -86013,7 +86046,7 @@ function avatarBoardAct(act, target) {
   return r;
 }
 
-/* ================= AVATAR PROPERTY (v99, 2.05.0-gui1) =================
+/* ================= AVATAR PROPERTY (v99, 2.06.0-gui2) =================
    Wave A3: what a Chosen holds. A1 gave the record hands;
    A2 gave it a purse, a name in two books, and the right
    to petition. A3 gives the life its ground and its hulls:
@@ -87151,7 +87184,7 @@ try {
   document.addEventListener("keyup", e => { avatarKeys.delete(e.key.toLowerCase()); });
 } catch (e) { /* no document: the doors still stand */ }
 
-/* ================= AVATAR PILOTING AND WAR (v100, 2.05.0-gui1) =================
+/* ================= AVATAR PILOTING AND WAR (v100, 2.06.0-gui2) =================
    Wave A4: the helm, the lock, the threshold, the retinue,
    and the person's place in war. A3 left a Chosen with a
    home, a purse, and hulls berthed by bookkeeping; A4 puts
@@ -88998,7 +89031,7 @@ function avatarBoardAct4(act, target) {
   return r;
 }
 
-/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.05.0-gui1) =================
+/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.06.0-gui2) =================
    Wave A5: what lies past A4's threshold. A hull's inside is
    not a second record: it is the same fitting read from
    inside. ONE derivation door reads a ship's fitted Factory
@@ -89984,7 +90017,7 @@ function avatarBoardAct5(act, target) {
     { targetKey: target.getAttribute("data-target") || undefined }));
   else if (act === "i-keeper") done(avatarAssignPost(rec, target.getAttribute("data-comp"), { post: "home" }));
 }
-/* ================= AVATAR POWERS AND COSMETICS (v102, 2.05.0-gui1) =================
+/* ================= AVATAR POWERS AND COSMETICS (v102, 2.06.0-gui2) =================
    Wave A6, the Avatar epic's last wave: what the avatar IS,
    made usable and visible. Powers come from three sources
    and no fourth: the species body (the same sheet
