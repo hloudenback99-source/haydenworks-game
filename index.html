@@ -10,7 +10,7 @@
 <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
 <title>OddOdyssey</title>
 <style>
-/* ===== GUI tokens (v108, 2.06.0-gui2): ONE token set for
+/* ===== GUI tokens (v108, 2.07.0-gui3): ONE token set for
    the interface chrome, per RES-0001 Layer A rules 5 and 8.
    Every chrome surface (HUD, widgets, panels, sheets, menus)
    reads these tokens; the world itself (the canvas scene,
@@ -80,6 +80,12 @@
   --dur-1:100ms;--dur-2:200ms;--dur-3:300ms;
   --dur-tile:80ms;--dur-press:160ms;--dur-chip:180ms;--dur-spring:220ms;--dur-fade:450ms;--dur-menu:700ms;--dur-slow:800ms;--dur-pulse:2.4s;--dur-label:2.8s;
   --ease-menu:cubic-bezier(.2,.8,.25,1);
+  /* Easings (G3, v110): an entrance decelerates, an exit
+     accelerates, the standard curve carries the rest; the
+     feel and menu curves are the named surface curves in
+     the same family, and the pulse keeps its symmetric
+     curve because a pulse is neither entrance nor exit. */
+  --ease-enter:cubic-bezier(.05,.7,.1,1);--ease-exit:cubic-bezier(.3,0,.8,.15);--ease-standard:cubic-bezier(.2,0,0,1);--ease-pulse:ease-in-out;
   /* Legacy aliases: the names the game's history reads. */
   --ink:var(--text);--cyan:var(--accent);--gold:var(--accent-warm);--card:var(--surface);--line:var(--border);--btn:var(--surface-control);--btn2:var(--surface-raised);
 }
@@ -97,7 +103,7 @@ label{font-size:var(--fs-120);color:var(--muted);display:block;margin-bottom:var
 #loginVoxelBg{position:absolute;inset:0;width:100%;height:100%;z-index:0;opacity:.85;filter:brightness(.72) blur(1.2px)}
 #loginView .login-card{position:relative;z-index:1}
 #loginVoxelNote{color:var(--muted);font-size:var(--fs-115);text-align:center}
-#menuVoxelBg{position:fixed;inset:0;width:100%;height:100%;z-index:20;opacity:0;pointer-events:none;transition:opacity var(--dur-slow) ease;filter:brightness(.8)}
+#menuVoxelBg{position:fixed;inset:0;width:100%;height:100%;z-index:20;opacity:0;pointer-events:none;transition:opacity var(--dur-slow) var(--ease-enter);filter:brightness(.8)}
 #menuVoxelBg.on{opacity:1}
 .login-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-16);padding:var(--sp-7);width:min(380px,94vw)}
 .login-card h1{margin:0 0 var(--sp-1);font-size:var(--fs-260)}.login-card p{color:var(--muted);margin:0 0 var(--sp-45)}
@@ -121,7 +127,7 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 /* Caption queue stack: the current message full-bright at the
    bottom, the last two shown stacked above it, fading. */
 #toastStack{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none;z-index:6;max-width:92%}
-#toast{background:var(--card);border:1px solid var(--gold);color:var(--gold);padding:var(--sp-25) var(--sp-4);border-radius:var(--radius-10);opacity:0;transition:var(--dur-3);font-size:var(--fs-140);text-align:center}
+#toast{background:var(--card);border:1px solid var(--gold);color:var(--gold);padding:var(--sp-25) var(--sp-4);border-radius:var(--radius-10);opacity:0;transition:opacity var(--dur-3) var(--ease-enter);font-size:var(--fs-140);text-align:center}
 #tipCard{margin-top:var(--sp-25);background:var(--card2,var(--surface-hover));border:1px solid var(--gold);border-radius:var(--radius-12);padding:var(--sp-25) var(--sp-3);color:var(--ink)}
 #tipBell{background:none;border:1px solid var(--gold);color:var(--gold);border-radius:var(--radius-pill);padding:var(--sp-05) var(--sp-25);font-size:var(--fs-120);cursor:pointer;margin-left:var(--sp-2)}
 #tipBell[hidden]{display:none}
@@ -177,7 +183,7 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
 .bank-controls .grp{display:flex;flex-direction:column}
 .bank-controls .grow{flex:1;min-width:160px}
 .bank-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:var(--sp-25)}
-.tile{background:var(--btn);border:1px solid var(--line);border-radius:var(--radius-12);padding:var(--sp-3) var(--sp-1) 9px;display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;transition:transform var(--dur-tile),border-color var(--dur-tile)}
+.tile{background:var(--btn);border:1px solid var(--line);border-radius:var(--radius-12);padding:var(--sp-3) var(--sp-1) 9px;display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;transition:transform var(--dur-tile) var(--ease-enter),border-color var(--dur-tile) var(--ease-enter)}
 .tile:hover{transform:translateY(-2px);border-color:var(--cyan)}
 .tile.sel{border-color:var(--cyan);box-shadow:0 0 0 1px var(--cyan),0 0 14px var(--glow-accent)}
 .tile .tg{font-size:var(--fs-240);font-weight:700;line-height:1.1}
@@ -199,7 +205,7 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
 /* Welcome animation overlay */
 #welcomeOverlay{position:fixed;inset:0;z-index:40;display:none;background:#04070f;opacity:1}
 #welcomeOverlay.open{display:block}
-#welcomeOverlay.fade{opacity:0;transition:opacity var(--dur-fade)}
+#welcomeOverlay.fade{opacity:0;transition:opacity var(--dur-fade) var(--ease-exit)}
 #welcomeCanvas{position:absolute;inset:0}
 #welcomeCaption{position:absolute;left:0;right:0;bottom:9%;text-align:center;color:var(--muted);font-size:var(--fs-150);letter-spacing:.03em;pointer-events:none}
 #welcomeSkip{position:absolute;right:18px;bottom:18px;z-index:2}
@@ -224,7 +230,7 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
 #menuBgCanvas{position:fixed;inset:0;z-index:19;display:none;pointer-events:none}
 #menuBgCanvas.on{display:block}
 #menuLayer.living{background:radial-gradient(900px 600px at 18% 8%,rgba(31,226,255,.10),transparent 60%),linear-gradient(160deg,rgba(10,18,32,.50),rgba(8,13,24,.66) 55%)}
-#vignetteCaption{position:fixed;left:18px;bottom:18px;z-index:21;pointer-events:none;color:var(--paper);background:var(--glass-pill);border:1px solid var(--border-sky);border-radius:var(--radius-pill);padding:var(--sp-15) var(--sp-35);font-size:var(--fs-130);letter-spacing:.02em;opacity:0;transform:translateY(6px);transition:opacity var(--dur-slow) ease,transform var(--dur-slow) ease}
+#vignetteCaption{position:fixed;left:18px;bottom:18px;z-index:21;pointer-events:none;color:var(--paper);background:var(--glass-pill);border:1px solid var(--border-sky);border-radius:var(--radius-pill);padding:var(--sp-15) var(--sp-35);font-size:var(--fs-130);letter-spacing:.02em;opacity:0;transform:translateY(6px);transition:opacity var(--dur-slow) var(--ease-enter),transform var(--dur-slow) var(--ease-enter)}
 #vignetteCaption.show{opacity:1;transform:none}
 @media (max-width:720px){#vignetteCaption{bottom:auto;top:12px;left:12px;font-size:var(--fs-120)}}
 .menu-panel{width:min(440px,96vw);background:var(--card);border:1px solid var(--line);border-radius:var(--radius-18) var(--radius-18) 0 0;padding:var(--sp-65) var(--sp-6) var(--sp-9);transform:translateY(106%);transition:transform var(--dur-menu) var(--ease-menu);max-height:94dvh;overflow:auto}
@@ -281,7 +287,7 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
    a gated detent goes Dark and names its condition on tap. */
 .zoom-labels span.scale-detent{cursor:pointer;padding:var(--sp-05) 0}
 .zoom-labels span.scale-detent:hover{color:var(--ink)}
-.zoom-labels span.scale-detent:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.zoom-labels span.scale-detent:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 .zoom-labels span.scale-detent.dark{opacity:.42;cursor:not-allowed}
 .zoom-labels span.scale-detent.dark.on{color:var(--gold)}
 #scaleReadout{font-size:var(--fs-110);color:var(--ink);letter-spacing:.03em;margin-top:var(--sp-15);max-width:150px}
@@ -367,7 +373,7 @@ body.reduced-motion .panel,body.reduced-motion .bank-panel,body.reduced-motion .
 #phaseBanner[hidden]{display:none}
 #viewLabel{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:13;pointer-events:none;color:var(--paper);background:var(--glass-pill);border:1px solid var(--border-sky);border-radius:var(--radius-pill);padding:var(--sp-15) var(--sp-45);font-size:var(--fs-150);letter-spacing:.14em;text-transform:uppercase;opacity:0;white-space:nowrap}
 #viewLabel[hidden]{display:none}
-#viewLabel.show{animation:viewLabelCycle var(--dur-label) ease forwards}
+#viewLabel.show{animation:viewLabelCycle var(--dur-label) var(--ease-standard) forwards}
 @keyframes viewLabelCycle{0%{opacity:0}11%{opacity:1}68%{opacity:1}100%{opacity:0}}
 body.reduced-motion #viewLabel.show{animation:none;opacity:1}
 #surfaceLabel{position:absolute;top:10px;left:10px;z-index:3;background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:var(--radius-10);padding:var(--sp-15) var(--sp-25);font-size:var(--fs-130);font-weight:600;display:none}
@@ -715,7 +721,7 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
 #parentHand{position:absolute;right:12px;bottom:12px;z-index:11}
 #gearBtn{display:none}
 .cluster{position:absolute;display:none;flex-direction:column;gap:var(--sp-25);width:var(--cluster-w,300px);font-size:var(--cluster-fs,14px);max-height:70dvh;overflow-y:auto;background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,var(--sky));border-radius:var(--radius-14);padding:var(--sp-3);box-shadow:var(--shadow-panel);z-index:11;scrollbar-width:thin}
-.cluster.open{display:flex;animation:guiSpring var(--dur-spring) ease-out}
+.cluster.open{display:flex;animation:guiSpring var(--dur-spring) var(--ease-enter)}
 #widgetLayer.no-anim .cluster.open,#widgetLayer.no-anim #console.open{animation:none}
 @keyframes guiSpring{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
 .cluster-head{display:flex;align-items:center;gap:var(--sp-2);flex:none}
@@ -759,7 +765,7 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
    their ids and its share classes keep their caps; the
    panel itself floats bottom-left over the world. */
 #console{position:absolute;left:12px;bottom:54px;width:var(--console-w,520px);margin:0;display:none;flex-direction:column;background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,var(--sky));border-radius:var(--radius-14);box-shadow:var(--shadow-panel);z-index:10;padding:var(--sp-25) var(--sp-3)}
-#console.open{display:flex;animation:guiSpring var(--dur-spring) ease-out}
+#console.open{display:flex;animation:guiSpring var(--dur-spring) var(--ease-enter)}
 #console .cluster-head{margin-bottom:var(--sp-15)}
 #clusterHand{right:12px;bottom:66px}
 /* The readout rail, slim, riding the top of the Hand
@@ -783,10 +789,10 @@ body.avatar-on #minimapPanel,body.avatar-on #minimapChip,body.avatar-on #grpTime
    on the LEFT hand of the glass, midway down, in the
    family's flat card material; the world thinks behind
    it. Its filters are dropdowns, per the UI law. */
-#chatterWidget{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:var(--cluster-w,300px);max-height:64dvh;display:flex;flex-direction:column;gap:var(--sp-2);background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,var(--sky));border-radius:var(--radius-14);padding:var(--sp-25) var(--sp-3);box-shadow:var(--shadow-panel);z-index:11;font-size:var(--fs-130);animation:guiSpring var(--dur-spring) ease-out}
+#chatterWidget{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:var(--cluster-w,300px);max-height:64dvh;display:flex;flex-direction:column;gap:var(--sp-2);background:var(--card);border:1px solid var(--line);border-top:2px solid var(--view-accent,var(--sky));border-radius:var(--radius-14);padding:var(--sp-25) var(--sp-3);box-shadow:var(--shadow-panel);z-index:11;font-size:var(--fs-130);animation:guiSpring var(--dur-spring) var(--ease-enter)}
 .chatter-head{display:flex;align-items:baseline;gap:var(--sp-2);flex:none;cursor:pointer}
 .chatter-dot{display:none;width:8px;height:8px;border-radius:var(--radius-round);background:var(--gold);flex:none;align-self:center}
-.chatter-dot.on{display:inline-block;animation:chatterPulse 2.4s ease-in-out infinite}
+.chatter-dot.on{display:inline-block;animation:chatterPulse var(--dur-pulse) var(--ease-pulse) infinite}
 @keyframes chatterPulse{0%,100%{opacity:1}50%{opacity:.3}}
 body.reduced-motion .chatter-dot.on{animation:none}
 .chatter-scope{color:var(--muted);font-size:var(--fs-120);line-height:1.45;padding:var(--sp-15) var(--sp-05);border-bottom:1px solid var(--line)}
@@ -955,7 +961,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
 #clusterHand{max-height:calc(100dvh - 210px)}
 /* The branch chains: free bubbles on no field at all. */
 .bubble-chain{position:absolute;right:78px;display:none;flex-direction:column;align-items:flex-end;gap:var(--sp-2);background:none;border:none;box-shadow:none;padding:0;margin:0;z-index:12}
-.bubble-chain.on{display:flex;animation:guiSpring var(--dur-spring) ease-out}
+.bubble-chain.on{display:flex;animation:guiSpring var(--dur-spring) var(--ease-enter)}
 #bubbleChainWorld{top:8px}
 #bubbleChainLens{top:60px}
 #bubbleChainHand{top:112px}
@@ -1013,6 +1019,56 @@ body.reduced-motion .chatter-dot.on{animation:none}
   #widgetLayer .cluster.bubble-rect{padding:16px 18px}
   #clusterLens.bubble-ellipse #density{writing-mode:vertical-lr;direction:rtl;width:28px;height:168px}
 }
+</style>
+
+<style id="guiG3">
+/* ===== G3 (v110, 2.07.0-gui3): motion and focus =====
+   RES-0001 Layer A rules 6 and 7. Visible focus: one ring,
+   in the --focus role, on every interactive element, shown
+   for keyboard focus; nothing in the game removes an
+   outline without this replacement standing behind it.
+   Reduced Motion: the body class lands from the one door
+   (guiReducedMotion in game.js: the in-game Motion setting
+   or the OS prefers-reduced-motion signal), and under it
+   EVERY animated interface surface stands down to its
+   static, opaque end state: transitions and keyframe
+   animations complete in a step, so a surface is simply
+   where it was going, unmoving. The view label keeps its
+   shipped static reading (held, fully opaque) and the
+   ChattR dot rests lit. Targets: the dense panels' small
+   controls stand at the 24px floor in their smallest
+   dimension; the lift is padding and minimum size into the
+   hit area, never a change to the layout's spacing rhythm.
+   The one recorded exception is the zoom ladder's detent
+   labels: the ladder is 176px tall for eight bands, a 22px
+   pitch, so a detent's hit area stands at that pitch (33px
+   at phone widths, where the ladder stretches) and the
+   native slider beside it carries the same jumps. */
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+input[type=text]:focus-visible,input[type=email]:focus-visible,input[type=password]:focus-visible{outline-offset:0}
+body.reduced-motion *,body.reduced-motion *::before,body.reduced-motion *::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
+body.reduced-motion #viewLabel.show{animation:none!important;opacity:1!important}
+body.reduced-motion .chatter-dot.on{animation:none!important}
+#tipBell{min-height:24px}
+#tipCard .tip-x{min-width:24px;min-height:24px}
+.pw-toggle{min-height:24px;display:inline-flex;align-items:center}
+#removePlanetBtn{min-height:24px}
+.feat-btn{min-height:24px}
+.cell-row button{min-height:24px}
+.pin-btn{min-height:24px}
+#consoleSizeSel{min-height:24px}
+#minimapPanel .mm-layer-row select{min-height:24px}
+.chatter-filters select,.chatter-sec-label select{min-height:24px}
+.bank-detail .bd-fav{display:inline-flex;align-items:center;min-height:24px;padding:0 var(--sp-1)}
+#planetPresence .pp-region{min-height:24px}
+.ws-item{min-height:24px}
+input[type=range]{min-height:24px}
+.cluster input[type=checkbox]{width:24px;height:24px}
+.disc-row .dr-head{min-height:24px}
+.chatter-head{min-height:24px;align-items:center}
+.zoom-labels span.scale-detent{display:flex;align-items:center;min-height:22px}
+@media (max-width:720px){.zoom-labels span.scale-detent{min-height:33px}.cluster input[type=checkbox]{width:24px;height:24px}}
 </style>
 </head>
 <body>
@@ -2544,7 +2600,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "2.06.0-gui2",
+    version: "2.07.0-gui3",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -2564,7 +2620,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=2.06.0-gui2"></script>
+<script src="game.js?v=2.07.0-gui3"></script>
 <script>if('serviceWorker' in navigator&&location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});</script>
 </body>
 </html>

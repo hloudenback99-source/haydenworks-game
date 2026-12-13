@@ -25621,7 +25621,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "2.06.0-gui2",
+    version: "2.07.0-gui3",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -51212,6 +51212,34 @@ function wireGui() {
     mmCv.addEventListener("pointermove", e => { if (mmDrag) mmJump(e); });
     mmCv.addEventListener("pointerup", () => { mmDrag = false; });
     mmCv.addEventListener("pointercancel", () => { mmDrag = false; });
+    /* The mini-map's keyboard road (G3, v110): the canvas
+       takes a tab stop, and the arrow keys walk a cursor
+       over the map in the same fractions the pointer's
+       press reads, jumping through the one shipped door
+       (minimapJumpFrac). Enter returns to the middle. */
+    if (mmCv.setAttribute) {
+      mmCv.setAttribute("tabindex", "0");
+      mmCv.setAttribute("role", "button");
+      mmCv.setAttribute("aria-label", "Mini-map: arrow keys move the view across the world, Enter returns to the middle");
+    }
+    let mmKbFrac = null;
+    mmCv.addEventListener("keydown", e => {
+      const k = e && e.key;
+      if (!k) return;
+      if (k === "Enter") {
+        mmKbFrac = { x: 0.5, y: 0.5 };
+        minimapJumpFrac(0.5, 0.5);
+        if (e.preventDefault) e.preventDefault();
+        return;
+      }
+      const dx = k === "ArrowLeft" ? -0.08 : k === "ArrowRight" ? 0.08 : 0;
+      const dy = k === "ArrowUp" ? -0.08 : k === "ArrowDown" ? 0.08 : 0;
+      if (!dx && !dy) return;
+      if (!mmKbFrac) mmKbFrac = { x: 0.5, y: 0.5 };
+      mmKbFrac = { x: Math.max(0, Math.min(1, mmKbFrac.x + dx)), y: Math.max(0, Math.min(1, mmKbFrac.y + dy)) };
+      minimapJumpFrac(mmKbFrac.x, mmKbFrac.y);
+      if (e.preventDefault) e.preventDefault();
+    });
   }
   const sb = czEl("settingsBtn");
   if (sb && sb.addEventListener) sb.addEventListener("click", () => openSettings());
@@ -51257,7 +51285,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "2.06.0-gui2",
+    version: "2.07.0-gui3",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -63444,7 +63472,7 @@ function viewLabelShow(text) {
     el.classList.add("show");
   }
   if (viewLabelTimer) { clearTimeout(viewLabelTimer); viewLabelTimer = null; }
-  const reduced = (typeof feelReducedMotion === "function") && feelReducedMotion();
+  const reduced = (typeof guiReducedMotion === "function") ? guiReducedMotion() : ((typeof feelReducedMotion === "function") && feelReducedMotion());
   viewLabelTimer = setTimeout(() => {
     if (mine !== viewLabelCycle) return;
     if (el.classList) el.classList.remove("show");
@@ -71885,6 +71913,7 @@ function constelAmbientCount() {
   return t === "mobile" ? 28 : (t === "laptop" ? 55 : 90);
 }
 function constelReduced() {
+  if (typeof guiReducedMotion === "function") return guiReducedMotion();
   return (typeof consolMotionFactor === "function") ? consolMotionFactor() < 1 : false;
 }
 function constelNow() {
@@ -77038,7 +77067,7 @@ function feelSyncMotionDoors() {
     // changed would hand the browser a style
     // recalculation per frame for nothing. The classes
     // move only when the doors' reading moves.
-    const want = (feelReducedMotion() ? "r" : "-") + (feelEasingActive() ? "-" : "a");
+    const want = (guiReducedMotion() ? "r" : "-") + (feelEasingActive() ? "-" : "a");
     if (want === feelMotionDoorState) return true;
     feelMotionDoorState = want;
     const cl = document.body.classList;
@@ -77046,6 +77075,34 @@ function feelSyncMotionDoors() {
     if (want[1] === "a") cl.add("anim-off"); else cl.remove("anim-off");
     return true;
   } catch (e) { return false; }
+}
+
+/* ----- The one Reduced Motion door (G3, v110) -----
+   Every interface surface that moves consults this door,
+   directly or through the body class the sync above lands
+   from it: the game's own Motion setting (Reduced, read
+   through feelReducedMotion) OR the OS signal,
+   prefers-reduced-motion. Before this build the surfaces
+   each read the setting their own way (the feel family,
+   the constellation, the view label, the ChattR pulse in
+   the stylesheet) and the OS signal was read nowhere, so
+   a player who had told their device to still the motion
+   was answered only where a surface happened to listen.
+   The world itself keeps its own shipped readings (the
+   turning of worlds slows at the render doors, the Voxel
+   Skin stands down with its notice); this door governs
+   the interface: panels, widgets, labels, pulses, and the
+   transitions between views. */
+let guiOsMotionQuery = null;
+function guiOsReducedMotion() {
+  try {
+    if (typeof window === "undefined" || !window.matchMedia) return false;
+    if (!guiOsMotionQuery) guiOsMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    return !!(guiOsMotionQuery && guiOsMotionQuery.matches);
+  } catch (e) { return false; }
+}
+function guiReducedMotion() {
+  return feelReducedMotion() || guiOsReducedMotion();
 }
 
 /* ----- The frame's close -----
@@ -77138,10 +77195,82 @@ function syncFeelSettingsUI() {
     if (tsel && tsel.addEventListener) tsel.addEventListener("change", () => setTrailType(view, tsel.value));
     const ms = document.getElementById("gsMotionSel");
     if (ms && ms.addEventListener) ms.addEventListener("change", () => feelSyncMotionDoors());
+    try {
+      const oq = (typeof window !== "undefined" && window.matchMedia) ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+      if (oq && oq.addEventListener) oq.addEventListener("change", () => feelSyncMotionDoors());
+    } catch (e) { /* the door reads the signal at every sync regardless */ }
     const as = document.getElementById("gsAnimSel");
     if (as && as.addEventListener) as.addEventListener("change", () => feelSyncMotionDoors());
     syncFeelSettingsUI(); syncFeelLensUI(); feelSyncMotionDoors();
   } catch (e) { /* a partial DOM leaves the feel defaults standing */ }
+})();
+
+/* ===== GUI G3 (v110): the keyboard door =====
+   RES-0001 Layer A rule 6: keyboard, pointer, and touch
+   are co-equal. The game's native controls (buttons,
+   selects, inputs) were always reachable; what stood
+   outside the keyboard's reach were the clickable
+   non-controls: the discovery rows' heads, the ChattR
+   head, the guide cards, and the morphing slider groups,
+   all divs with a click and no focus. This door sweeps
+   them up: each takes a tab stop in its DOM order (which
+   is the visual order on every panel that carries them),
+   the disclosure heads and cards take the button role,
+   and Enter or Space on one presses it, through the same
+   click the pointer makes. A sweep at wiring time covers
+   the standing page; a MutationObserver re-sweeps as
+   panels render their rows, throttled, because the rows
+   are born from innerHTML long after the wiring runs.
+   The mini-map canvas takes its own road in its wiring
+   (arrow keys walk the same jump the pointer makes).
+   Two surfaces stay pointer-only, named: the hold-and-
+   swipe fan's items, which exist only during a pointer
+   hold and duplicate the cluster buttons they fan from,
+   and the constellation canvases' star picking, a
+   spatial pointing act whose records stand fully
+   readable in the sibling List view. */
+const GUI_KB_SELECTOR = ".dr-head, .chatter-head, .guide-card, .grp.morphable";
+const GUI_KB_ROLES = ".dr-head, .chatter-head, .guide-card";
+function guiKeyboardSweep() {
+  try {
+    if (typeof document === "undefined" || !document.querySelectorAll) return 0;
+    let n = 0;
+    document.querySelectorAll(GUI_KB_SELECTOR).forEach(el => {
+      if (!el || !el.setAttribute) return;
+      const tag = el.tagName || "";
+      if (/BUTTON|INPUT|SELECT|TEXTAREA|A/.test(tag)) return;
+      if (!el.hasAttribute("tabindex")) { el.setAttribute("tabindex", "0"); n++; }
+      if (el.matches && el.matches(GUI_KB_ROLES) && !el.hasAttribute("role")) el.setAttribute("role", "button");
+    });
+    return n;
+  } catch (e) { return 0; }
+}
+(function wireGuiKeyboard() {
+  try {
+    if (typeof document === "undefined" || !document.addEventListener) return;
+    guiKeyboardSweep();
+    document.addEventListener("keydown", e => {
+      if (!e || (e.key !== "Enter" && e.key !== " ")) return;
+      const t = e.target;
+      if (!t || !t.closest) return;
+      const tag = t.tagName || "";
+      if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+      const el = t.closest(GUI_KB_SELECTOR);
+      if (!el) return;
+      if (t !== el && t.closest("button, a, input, select, textarea")) return;
+      if (e.preventDefault) e.preventDefault();
+      el.click();
+    });
+    if (typeof MutationObserver !== "undefined" && document.body) {
+      let pend = false;
+      const mo = new MutationObserver(() => {
+        if (pend) return;
+        pend = true;
+        setTimeout(() => { pend = false; guiKeyboardSweep(); }, 200);
+      });
+      mo.observe(document.body, { childList: true, subtree: true });
+    }
+  } catch (e) { /* the pointer keeps its roads regardless */ }
 })();
 
 /* VIS treatments: everything this pass makes visible
@@ -77172,6 +77301,7 @@ if (typeof module !== "undefined") {
     feelResponseSetting, feelSetResponse, feelReducedMotion, feelResponseScale,
     feelImpact, feelResponseOffset, feelResponse,
     feelEasingActive, feelSyncMotionDoors, feelFrameEnd, feelFx, feelFxStats,
+    guiReducedMotion, guiOsReducedMotion, guiKeyboardSweep,
     syncFeelLensUI, syncFeelSettingsUI
   });
 }
@@ -83681,7 +83811,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   AVATAR MODE (v97, 2.06.0-gui2): the Foundation, wave A1
+   AVATAR MODE (v97, 2.07.0-gui3): the Foundation, wave A1
    of the Avatar epic (AVATAR-MODE-DESIGN.md).
 
    The third interface mode, beside Intelligent Creator and
@@ -84727,7 +84857,7 @@ function avatarCreatureCardHTML(c, sentient) {
 }
 
 
-/* ================= AVATAR PERSONHOOD (v98, 2.06.0-gui2) =================
+/* ================= AVATAR PERSONHOOD (v98, 2.07.0-gui3) =================
    Wave A2: the person inside the Chosen. A1 built the mode,
    the gate, and the record; A2 gives the record a life:
    traits and skills inside the species envelope, a purse
@@ -86046,7 +86176,7 @@ function avatarBoardAct(act, target) {
   return r;
 }
 
-/* ================= AVATAR PROPERTY (v99, 2.06.0-gui2) =================
+/* ================= AVATAR PROPERTY (v99, 2.07.0-gui3) =================
    Wave A3: what a Chosen holds. A1 gave the record hands;
    A2 gave it a purse, a name in two books, and the right
    to petition. A3 gives the life its ground and its hulls:
@@ -87184,7 +87314,7 @@ try {
   document.addEventListener("keyup", e => { avatarKeys.delete(e.key.toLowerCase()); });
 } catch (e) { /* no document: the doors still stand */ }
 
-/* ================= AVATAR PILOTING AND WAR (v100, 2.06.0-gui2) =================
+/* ================= AVATAR PILOTING AND WAR (v100, 2.07.0-gui3) =================
    Wave A4: the helm, the lock, the threshold, the retinue,
    and the person's place in war. A3 left a Chosen with a
    home, a purse, and hulls berthed by bookkeeping; A4 puts
@@ -89031,7 +89161,7 @@ function avatarBoardAct4(act, target) {
   return r;
 }
 
-/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.06.0-gui2) =================
+/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.07.0-gui3) =================
    Wave A5: what lies past A4's threshold. A hull's inside is
    not a second record: it is the same fitting read from
    inside. ONE derivation door reads a ship's fitted Factory
@@ -90017,7 +90147,7 @@ function avatarBoardAct5(act, target) {
     { targetKey: target.getAttribute("data-target") || undefined }));
   else if (act === "i-keeper") done(avatarAssignPost(rec, target.getAttribute("data-comp"), { post: "home" }));
 }
-/* ================= AVATAR POWERS AND COSMETICS (v102, 2.06.0-gui2) =================
+/* ================= AVATAR POWERS AND COSMETICS (v102, 2.07.0-gui3) =================
    Wave A6, the Avatar epic's last wave: what the avatar IS,
    made usable and visible. Powers come from three sources
    and no fourth: the species body (the same sheet
