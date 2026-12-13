@@ -2458,6 +2458,7 @@ function renderToast() {
   // live region, for anyone not watching the stage.
   if (ui.captionMirror) ui.captionMirror.textContent = toastCurrent && !toastCurrent.expired ? toastCurrent.msg : "";
   ui.toast.classList.toggle("show", !!toastCurrent && !toastCurrent.expired);
+  ui.toast.classList.toggle("urgent", !!(toastCurrent && toastCurrent.urgent && !toastCurrent.expired));
   const p1 = document.getElementById("toastPrev1"), p2 = document.getElementById("toastPrev2");
   if (p1) p1.textContent = toastHistory.length ? toastLabel(toastHistory[toastHistory.length - 1]) : "";
   if (p2) p2.textContent = toastHistory.length > 1 ? toastLabel(toastHistory[toastHistory.length - 2]) : "";
@@ -2465,6 +2466,17 @@ function renderToast() {
 function showToast(msg, opts) {
   if (!msg) return;
   msg = String(msg);
+  /* Alert discipline (G4, v111): a caller may rank its
+     message. Quiet messages never take the stage: they
+     stack in the one notice stack (guiAlertQuiet below),
+     counted and deduplicated. Urgent messages interrupt:
+     they take the stage at once, and the routine message
+     they displace returns to the head of the waiting line
+     with its count intact, so nothing is lost by the
+     interruption. Unranked messages keep the shipped
+     behavior exactly. */
+  if (opts && opts.quiet) { guiAlertQuiet(msg, opts); return; }
+  const urgent = !!(opts && opts.urgent);
   const vc = !!(opts && opts.viewCaption);
   if (vc) {
     /* View captions (v104): the caption that names the
@@ -2489,6 +2501,18 @@ function showToast(msg, opts) {
       return;
     }
     if (purged) renderToast();
+  }
+  if (urgent) {
+    if (toastCurrent && !toastCurrent.expired && toastCurrent.msg === msg && toastCurrent.urgent) { toastCurrent.count++; renderToast(); return; }
+    if (toastCurrent && !toastCurrent.expired && !toastCurrent.urgent) {
+      const displaced = toastCurrent;
+      displaced.elapsed = 0; displaced.expired = false;
+      toastQueue.unshift(displaced);
+      while (toastQueue.length > TOAST_QUEUE_MAX) toastQueue.pop();
+    }
+    toastCurrent = { msg, count: 1, elapsed: 0, expired: false, viewCaption: vc, urgent: true };
+    renderToast();
+    return;
   }
   if (toastCurrent && !toastCurrent.expired && toastCurrent.msg === msg) { toastCurrent.count++; renderToast(); return; }
   const tail = toastQueue[toastQueue.length - 1];
@@ -2527,6 +2551,16 @@ function toastAdvance(ms) {
     while (toastHistory.length && (toastHistory[0].histAge || 0) > TOAST_HISTORY_MS) toastHistory.shift();
     if (toastHistory.length !== before) changed = true;
   }
+  // The quiet stack ages on this same clock and expires
+  // quietly: a notice nobody opened is gone after its
+  // lifetime, without a sound or a stage appearance.
+  if (alertQuietStack.length) {
+    const beforeQ = alertQuietStack.length;
+    for (const e of alertQuietStack) e.age += ms;
+    for (let i = alertQuietStack.length - 1; i >= 0; i--)
+      if (alertQuietStack[i].age > ALERT_QUIET_TTL_MS) alertQuietStack.splice(i, 1);
+    if (alertQuietStack.length !== beforeQ) guiAlertRender();
+  }
   if (changed) renderToast();
 }
 /* Kind-keyed captions (v31, N4): the first firing captions;
@@ -2548,10 +2582,196 @@ function toastState() {
 }
 function resetToastForTest() {
   toastCurrent = null; toastQueue.length = 0; toastHistory.length = 0;
+  alertQuietStack.length = 0; alertListOpen = false; guiAlertRender();
   toastClockMs = 0;
   for (const k of Object.keys(toastKindLast)) delete toastKindLast[k];
   for (const k of Object.keys(toastKindCounts)) delete toastKindCounts[k];
   renderToast();
+}
+
+/* ===== GUI G4 (v111): acknowledgment, freshness, alerts =====
+   RES-0001 Layer A rules 4, 9, 10, and 12.
+
+   Acknowledgment in place (rule 4): work that cannot
+   answer inside a breath shows itself on the surface that
+   asked. guiBusyBegin raises one small working pill over
+   the stage (the scene stays visible under it; nothing
+   goes behind a blank cover, the 2.02.1 defect class),
+   naming the work in words. guiBusyEnd stands it down,
+   and the stand-down lands on the next frame, so even a
+   synchronous piece of work is seen to be acknowledged
+   once before it is gone. Busy depth nests: the pill
+   stands until the last piece of work lands.
+
+   Freshness (rule 9): the Open Universe connection state
+   is a door with three honest readings, connected,
+   connecting, and offline-local, rendered in words where
+   OU state already stands (the two menu notes and the
+   Open panel's opening line). The state's word is the
+   channel; no color carries it alone.
+
+   Alert discipline (rule 10): three ranks on the one
+   caption system. Urgent interrupts the stage at once
+   (the crisis class: a crisis begins, a banner falls,
+   people flee a disaster), wearing the urgent role.
+   Achievements and direct answers keep the stage in turn,
+   as shipped. Routine events (the major drakeEvent feed)
+   never interrupt: they stack in the one quiet notice
+   stack below, deduplicated by their text, counted on
+   its chip, readable and dismissible in its list, and
+   expired quietly on the toast clock.
+
+   Second channel (rule 12): constellation stars and
+   system dots carry shape beside color; see
+   constelStateShape and systemDotShape at their draws. */
+const guiBusy = { depth: 0, label: "", settlePending: false };
+function guiBusyRender() {
+  try {
+    const pill = document.getElementById("guiBusy");
+    if (!pill) return;
+    const show = guiBusy.depth > 0 || guiBusy.settlePending;
+    pill.hidden = !show;
+    const lab = document.getElementById("guiBusyLabel");
+    if (lab && guiBusy.label) lab.textContent = guiBusy.label;
+  } catch (e) { /* no DOM: the state still stands */ }
+}
+function guiBusySettleNow() {
+  if (guiBusy.settlePending && guiBusy.depth === 0) {
+    guiBusy.settlePending = false;
+    guiBusyRender();
+  }
+}
+function guiBusyBegin(label) {
+  guiBusy.depth++;
+  if (label) guiBusy.label = String(label);
+  guiBusy.settlePending = false;
+  guiBusyRender();
+  return guiBusy.depth;
+}
+function guiBusyEnd() {
+  if (guiBusy.depth <= 0) return;
+  guiBusy.depth--;
+  if (guiBusy.depth === 0 && !guiBusy.settlePending) {
+    guiBusy.settlePending = true;
+    guiBusyRender();
+    const run = () => guiBusySettleNow();
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+    else if (typeof setTimeout === "function") setTimeout(run, 0);
+  }
+}
+function guiBusyState() {
+  return { active: guiBusy.depth > 0 || guiBusy.settlePending,
+           standing: guiBusy.depth > 0, depth: guiBusy.depth, label: guiBusy.label };
+}
+
+/* The quiet notice stack: routine events, deduplicated
+   by key (their own text unless a caller names one),
+   capped, and aged out on the toast clock above. */
+const ALERT_QUIET_TTL_MS = 45000, ALERT_QUIET_MAX = 12;
+const alertQuietStack = [];
+let alertListOpen = false;
+function guiAlertQuiet(msg, opts) {
+  const key = (opts && opts.key) ? String(opts.key) : String(msg);
+  const found = alertQuietStack.find(e => e.key === key);
+  if (found) { found.count++; found.age = 0; }
+  else {
+    alertQuietStack.push({ key, msg: String(msg), count: 1, age: 0 });
+    while (alertQuietStack.length > ALERT_QUIET_MAX) alertQuietStack.shift();
+  }
+  guiAlertRender();
+  return guiAlertState();
+}
+function guiAlertDismiss(key) {
+  const i = alertQuietStack.findIndex(e => e.key === String(key));
+  if (i >= 0) alertQuietStack.splice(i, 1);
+  if (!alertQuietStack.length) alertListOpen = false;
+  guiAlertRender();
+  return guiAlertState();
+}
+function guiAlertClear() {
+  alertQuietStack.length = 0;
+  alertListOpen = false;
+  guiAlertRender();
+  return guiAlertState();
+}
+function guiAlertToggle() {
+  alertListOpen = !alertListOpen && alertQuietStack.length > 0;
+  guiAlertRender();
+  return alertListOpen;
+}
+function guiAlertState() {
+  return { open: alertListOpen,
+           total: alertQuietStack.reduce((n, e) => n + e.count, 0),
+           entries: alertQuietStack.map(e => ({ key: e.key, msg: e.msg, count: e.count })) };
+}
+function guiAlertRender() {
+  try {
+    const wrap = document.getElementById("alertStack");
+    if (!wrap) return;
+    wrap.hidden = alertQuietStack.length === 0;
+    const chip = document.getElementById("alertChip");
+    if (chip) chip.textContent = "Notices: " + alertQuietStack.length +
+      (alertQuietStack.length === 1 ? " waiting" : " waiting");
+    const list = document.getElementById("alertList");
+    if (list) {
+      list.hidden = !alertListOpen;
+      if (alertListOpen) {
+        list.innerHTML = alertQuietStack.map(e =>
+          "<div class='alert-row'><span class='alert-msg'>" +
+          (e.msg.replace(/&/g, "&amp;").replace(/</g, "&lt;")) +
+          (e.count > 1 ? " (x" + e.count + ")" : "") +
+          "</span><button type='button' class='alert-x' data-alert-dismiss='" +
+          (e.key.replace(/&/g, "&amp;").replace(/"/g, "&quot;")) +
+          "' aria-label='Dismiss this notice'>x</button></div>").join("") +
+          "<button type='button' class='alert-clear' id='alertClearBtn'>Dismiss all</button>";
+        const cb = document.getElementById("alertClearBtn");
+        if (cb) cb.addEventListener("click", () => guiAlertClear());
+      } else list.innerHTML = "";
+    }
+  } catch (e) { /* no DOM: the stack still stands */ }
+}
+(function wireGuiAlerts() {
+  try {
+    if (typeof document === "undefined" || !document.addEventListener) return;
+    document.addEventListener("click", e => {
+      const t = e && e.target;
+      if (!t || !t.closest) return;
+      const chip = t.closest("#alertChip");
+      if (chip) { guiAlertToggle(); return; }
+      const x = t.closest("[data-alert-dismiss]");
+      if (x) guiAlertDismiss(x.getAttribute("data-alert-dismiss"));
+    });
+  } catch (e) { /* the stack keeps its state regardless */ }
+})();
+
+/* The OU connection freshness door: three readings, in
+   words. No session, a dead deploy flag, or a server that
+   answered with silence all read offline-local, because
+   multiplayer then stands on this device; a session whose
+   server has not answered yet reads connecting; only an
+   answered server reads connected. */
+function ouNetConnState() {
+  if (typeof DEPLOY === "undefined" || !DEPLOY || !DEPLOY.live) return "offline-local";
+  if (!ouNetSession()) return "offline-local";
+  if (ouNet.reachable === false) return "offline-local";
+  if (ouNet.reachable === true) return "connected";
+  return "connecting";
+}
+function ouNetConnLabel() {
+  const st = ouNetConnState();
+  if (st === "connected") return "Connection: connected. The hosted server answers, and multiplayer syncs with it.";
+  if (st === "connecting") return "Connection: connecting. The hosted server has not answered yet, so nothing is treated as shared until it does.";
+  return "Connection: offline-local. Multiplayer stands on this device for now, and nothing pretends to be shared.";
+}
+function guiOuConnRender() {
+  try {
+    const label = ouNetConnLabel();
+    for (const id of ["navMpConnState", "navLobbyConnState", "openConnState"]) {
+      const n = document.getElementById(id);
+      if (n) n.textContent = label;
+    }
+  } catch (e) { /* no DOM: the door still reads */ }
+  return ouNetConnState();
 }
 function renderJourney() {
   const el = document.getElementById("journeyList"); if (!el) return;
@@ -7758,10 +7978,20 @@ function restoreDrake() {
    end, after every const they touch has been initialized. */
 /* The event log: newest first, capped, toasted when it matters.
    The panel reads it back; the sky keeps the receipts. */
-function drakeEvent(msg, major) {
+function drakeEvent(msg, major, opts) {
   drakeEvents.unshift({ msg, at: Date.now() });
   if (drakeEvents.length > 40) drakeEvents.length = 40;
-  if (major) showToast(msg.length > 110 ? msg.slice(0, 107) + "..." : msg);
+  if (major) {
+    /* Alert discipline (G4, v111): the event feed is the
+       routine rank by default, so a busy minute stacks
+       into the quiet notice stack instead of interrupting
+       the stage; the event log panel keeps every line
+       regardless. A caller in the crisis class passes
+       urgent and interrupts at once. */
+    const line = msg.length > 110 ? msg.slice(0, 107) + "..." : msg;
+    if (opts && opts.urgent) showToast(line, { urgent: true });
+    else showToast(line, { quiet: true, key: "event:" + msg });
+  }
   persistDrake();
   renderDrakePanel();
 }
@@ -9084,7 +9314,7 @@ function civExtinction(civ, cause) {
   // Planetary Presence (v69): the home world of a dead
   // banner falls in the orrery with the banner.
   if (typeof firePresenceFX === "function") firePresenceFX("collapse", civ.homePlanetId, "#8a93a3");
-  drakeEvent(civ.name + (cause === "conquest" ? " is destroyed by conquest. Its banner comes down." : " has gone extinct. Its worlds fall silent, and the equation forgets its name."), true);
+  drakeEvent(civ.name + (cause === "conquest" ? " is destroyed by conquest. Its banner comes down." : " has gone extinct. Its worlds fall silent, and the equation forgets its name."), true, { urgent: true });
   const scene = sceneForPlanet(civ.homePlanetId);
   if (scene && scene.sentience && scene.sentience.dawned) {
     scene.sentience.dawned = false;
@@ -25621,7 +25851,7 @@ function __hwMenuProbe() {
   const cv = el("menuBgCanvas");
   const cap = el("vignetteCaption");
   return {
-    version: "2.07.0-gui3",
+    version: "2.08.0-gui4",
     backdrop: menuBackdropMode(),
     active: !!mv,
     kind: mv ? mv.sim.kind : null,
@@ -26517,6 +26747,10 @@ function exitStory(toMenu) {
   if (toMenu) showMenuInstant();
 }
 function startStory(snapshot, chapter) {
+  /* Acknowledgment (G4, v111): a story load rebuilds the
+     arc's world; the pill names the work while it lands,
+     and stands down at this door's end. */
+  if (typeof guiBusyBegin === "function") guiBusyBegin(snapshot ? "Restoring your story" : "Opening the story");
   if (snapshot) {
     story = Object.assign(freshStory(), JSON.parse(JSON.stringify(snapshot)),
       { built: Object.assign(freshStory().built, snapshot.built || {}),
@@ -26579,6 +26813,7 @@ function startStory(snapshot, chapter) {
   hideMenu();
   enterStoryPhase();
   renderJourney();
+  if (typeof guiBusyEnd === "function") guiBusyEnd();
 }
 function renderStoryScreen() {
   const st = el("storyStatus"), btn = el("storyStartBtn");
@@ -27182,6 +27417,10 @@ const loginView = document.getElementById("loginView"), gameView = document.getE
    the welcome flag for its other callers, and the Replay welcome
    link on Info shows only when signed in. */
 function enterGame(name, email, opts) {
+  /* Acknowledgment (G4, v111): entering stands the
+     restored world up; the pill names that work over the
+     stage until its first frame lands. */
+  if (typeof guiBusyBegin === "function") guiBusyBegin("Restoring your world");
   const signedIn = !!(session && session.access_token);
   const welcome = opts && typeof opts.welcome === "boolean" ? opts.welcome : signedIn;
   loginView.style.display = "none"; gameView.style.display = "flex";
@@ -27199,6 +27438,7 @@ function enterGame(name, email, opts) {
     syncProgress();
     clearInterval(syncTimer); syncTimer = setInterval(syncProgress, 20000);
   }
+  if (typeof guiBusyEnd === "function") guiBusyEnd();
 }
 function returnToLogin(note) {
   saveSession(null); clearInterval(syncTimer);
@@ -27207,6 +27447,9 @@ function returnToLogin(note) {
   if (msg && note) msg.textContent = note;
 }
 function loadProfileAndEnter(sess) {
+  /* The login card acknowledges on its own surface while
+     the profile door answers (G4, v111). */
+  try { const lm = document.getElementById("loginMsg"); if (lm && !lm.textContent) lm.textContent = "Signing in..."; } catch (e) { /* the door still runs */ }
   apiFetch("/api/profile").then(res => {
     if (res.status === 401) { returnToLogin("Your session expired. Sign in again."); return; }
     if (res.ok) enterGame(res.body.displayName || (sess.user && sess.user.email) || "Hayden", res.body.email || (sess.user && sess.user.email) || "", { welcome: true });
@@ -51285,7 +51528,7 @@ function __hwguiProbe() {
   const panels = {};
   for (const p of GUI_PARENTS) panels[p] = guiOpen[p] ? rect(czEl(GUI_CLUSTER_IDS[p])) : null;
   return {
-    version: "2.07.0-gui3",
+    version: "2.08.0-gui4",
     stage: rect(canvas),
     stageWrap: rect(czEl("stageWrap")),
     parents, panels,
@@ -57435,7 +57678,7 @@ function startCrisis(civ, kind, compounded) {
     compounded: !!compounded, startedSettle: civ.settleCount || 0 };
   drakeEvent(civ.name + (kind === "succession"
     ? " falls into a succession crisis: the seat stands empty, and every council speaks at once."
-    : " falls into a legitimacy crisis: the Charter is gone, and every law it underwrote is questioned."), true);
+    : " falls into a legitimacy crisis: the Charter is gone, and every law it underwrote is questioned."), true, { urgent: true });
   soundEvent("diplo:crisis");
   return d.crisis;
 }
@@ -58866,7 +59109,7 @@ function launchRefugeeFlow(civ, fromPlanetId, toPlanetId) {
   crisisStore.flows.push(flow);
   life.refugeeFlows++;
   drakeEvent(count + " souls of " + civ.name + " take the road from " + worldName(fromPlanetId) + " to " + worldName(toPlanetId) +
-    ", fleeing the " + (distress.why === "pandemic" ? "sickness" : "war") + ": a refugee flow walks the trade route.", true);
+    ", fleeing the " + (distress.why === "pandemic" ? "sickness" : "war") + ": a refugee flow walks the trade route.", true, { urgent: true });
   soundEvent("event:refugees");
   persistCrisis(); persistCivs();
   return flow;
@@ -63797,9 +64040,30 @@ function drawSystemProcessions() {
    (v90): a traveler's banner rises only while the dot
    is hovered, selected, or tracked, per the traveler
    law below. */
+/* The second channel (G4, v111): a traveler's kind
+   reads by shape beside its banner color. A ship stands
+   in a circle, a structure in a square, a convoy in a
+   triangle, pilgrims in a cross. The shape is a pure
+   function of the dot's type, read by the draw and the
+   tests alike. */
+function systemDotShape(type) {
+  if (type === "structure") return "square";
+  if (type === "convoy") return "triangle";
+  if (type === "pilgrims") return "cross";
+  return "circle";
+}
 function drawSystemDot(d) {
   ctx.save();
   if (d.bare) ctx.globalAlpha = 0.45;
+  const shape = systemDotShape(d.type);
+  if (shape !== "circle") {
+    ctx.strokeStyle = d.color; ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    if (shape === "square") ctx.rect(d.x - 4.6, d.y - 4.6, 9.2, 9.2);
+    else if (shape === "triangle") { ctx.moveTo(d.x, d.y - 5.4); ctx.lineTo(d.x + 4.8, d.y + 3.8); ctx.lineTo(d.x - 4.8, d.y + 3.8); ctx.closePath(); }
+    else { ctx.moveTo(d.x - 5, d.y); ctx.lineTo(d.x + 5, d.y); ctx.moveTo(d.x, d.y - 5); ctx.lineTo(d.x, d.y + 5); }
+    ctx.stroke();
+  }
   ctx.beginPath(); ctx.arc(d.x, d.y, 3, 0, 6.29);
   ctx.fillStyle = d.color; ctx.fill();
   ctx.beginPath(); ctx.arc(d.x, d.y, 1.2, 0, 6.29); ctx.fillStyle = "#ffffff"; ctx.fill();
@@ -71227,6 +71491,7 @@ function renderOpenPanel() {
   const stats = openUniverseStats();
   const h = [];
   if (openUi.msg) h.push("<div class='ms'>" + escHTML(openUi.msg) + "</div>");
+  h.push("<div class='ms' id='openConnState'>" + (typeof ouNetConnLabel === "function" ? ouNetConnLabel() : "") + "</div>");
   h.push("<div class='ms'>Seven universes stand in the Open Universe, sixteen galaxies in each, " +
     "all present from the first day. Each universe ages in phases: the universe seeds worlds until " +
     "the phase's quota stands met, then advances. Season " + S.season + ". " +
@@ -72000,6 +72265,19 @@ function constelDrawMotes(ctx, fit, field, now, count, rm) {
   }
   ctx.globalAlpha = 1;
 }
+/* The second channel (G4, v111): a record's standing
+   reads by shape beside color. Earned stands filled in
+   a ring; in progress (the middle band) stands filled
+   in a diamond; untouched stands as a hollow ring. The
+   shape is a pure function of the record, so the List
+   view, the legend, and the tests read the same channel
+   the sky draws. */
+function constelStateShape(rec) {
+  if (!rec) return "hollow";
+  if (rec.earned) return "ring";
+  const band = typeof rec.band === "number" ? rec.band : 2;
+  return band === 1 ? "diamond" : "hollow";
+}
 function constelDrawSky(cv, now) {
   const st = cv._cs; if (!st || !st.records) return;
   const ctx = cv.getContext && cv.getContext("2d"); if (!ctx) return;
@@ -72061,8 +72339,11 @@ function constelDrawSky(cv, now) {
     const band = typeof rec.band === "number" ? rec.band : (rec.earned ? 0 : 2);
     const tw = rm ? 1 : 0.84 + 0.16 * Math.sin(now / 2300 + constelHash2("tw:" + rec.kind + ":" + rec.id)[0] * Math.PI * 2);
     if (!rec.earned && band === 2) {
-      ctx.fillStyle = "rgba(140,155,190,0.5)";
-      ctx.beginPath(); ctx.arc(x, y, Math.max(1.1, 1.9 * fit.sx), 0, Math.PI * 2); ctx.fill();
+      /* Untouched: a hollow ring (G4, v111), the shape
+         channel beside its dim color. */
+      ctx.strokeStyle = "rgba(140,155,190,0.65)";
+      ctx.lineWidth = Math.max(1, 1.2 * fit.sx);
+      ctx.beginPath(); ctx.arc(x, y, Math.max(1.6, 2.4 * fit.sx), 0, Math.PI * 2); ctx.stroke();
       continue;
     }
     if (!rec.earned) {
@@ -72078,6 +72359,14 @@ function constelDrawSky(cv, now) {
       ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#d9e6ff";
       ctx.beginPath(); ctx.arc(x, y, Math.max(1.5, 2.3 * fit.sx), 0, Math.PI * 2); ctx.fill();
+      /* In progress: a diamond stands around the star
+         (G4, v111), the shape channel beside its color. */
+      ctx.strokeStyle = "rgba(190,214,255,0.8)";
+      ctx.lineWidth = Math.max(1, 1.2 * fit.sx);
+      const dr = Math.max(3.4, 4.6 * fit.sx);
+      ctx.beginPath();
+      ctx.moveTo(x, y - dr); ctx.lineTo(x + dr, y); ctx.lineTo(x, y + dr); ctx.lineTo(x - dr, y);
+      ctx.closePath(); ctx.stroke();
       ctx.globalAlpha = 1;
       continue;
     }
@@ -72101,6 +72390,11 @@ function constelDrawSky(cv, now) {
     }
     ctx.fillStyle = "#ffeec2";
     ctx.beginPath(); ctx.arc(x, y, Math.max(1.7, 3.2 * fit.sx), 0, Math.PI * 2); ctx.fill();
+    /* Earned: a ring stands around the core (G4, v111),
+       the shape channel beside its gold. */
+    ctx.strokeStyle = "rgba(255,232,170,0.85)";
+    ctx.lineWidth = Math.max(1, 1.3 * fit.sx);
+    ctx.beginPath(); ctx.arc(x, y, Math.max(3.2, 5 * fit.sx), 0, Math.PI * 2); ctx.stroke();
     ctx.globalAlpha = 1;
   }
 }
@@ -72139,7 +72433,9 @@ function constelExplorerHTML(layer, filter) {
   const recs = constelAchRecords(layer, filter);
   const earned = recs.filter(r => r.earned).length;
   let h = "<p style='color:var(--muted);font-size:12px'>The collection as a sky: " + recs.length +
-    " stars stand here, " + earned + " of them lit. Touch a star for its card.</p>";
+    " stars stand here, " + earned + " of them lit. Touch a star for its card. " +
+    "Shapes carry the standing beside color: a lit star stands filled in a ring, " +
+    "a record in progress stands in a diamond, and an untouched one stands as a hollow ring.</p>";
   h += "<canvas id='constelSkyCanvas' class='constel-canvas' width='860' height='516'></canvas>";
   h += "<div id='constelCard'></div>";
   return h;
@@ -81423,11 +81719,16 @@ function menuContinue() {
    never bounced. */
 function menuEnterStandingWorld(elm) {
   if (typeof tierGateFreeplay === "function" && !tierGateFreeplay(elm || null)) return false;
+  /* Acknowledgment (G4, v111): the standing world is
+     restored through this door; the pill stands over the
+     stage while it lands. */
+  if (typeof guiBusyBegin === "function") guiBusyBegin("Restoring your world");
   if (typeof consolApplySeedFromSurface === "function") consolApplySeedFromSurface();
   hideMenu();
   if (storyMode) exitStory(false);
-  if (typeof isFreshUniverse === "function" && isFreshUniverse()) { beginNewGame("freeplay"); showToast("Freeplay. Every view is open. Your home world's terrain stands open as well: its card offers the Planet Editor, if you want it."); return true; }
+  if (typeof isFreshUniverse === "function" && isFreshUniverse()) { beginNewGame("freeplay"); showToast("Freeplay. Every view is open. Your home world's terrain stands open as well: its card offers the Planet Editor, if you want it."); if (typeof guiBusyEnd === "function") guiBusyEnd(); return true; }
   showToast("Freeplay. Every view is open.");
+  if (typeof guiBusyEnd === "function") guiBusyEnd();
   return true;
 }
 
@@ -83159,11 +83460,12 @@ async function ouApi(path, method, body) {
   if (!ouNetSession()) return { ok: false, status: 0, body: { error: "no_session" } };
   try {
     const res = await apiFetch(path, method || "GET", body);
-    if (res && res.status === 0) { ouNet.reachable = false; return { ok: false, status: 0, body: res.body || {} }; }
-    if (res) ouNet.reachable = true;
+    if (res && res.status === 0) { ouNet.reachable = false; if (typeof guiOuConnRender === "function") guiOuConnRender(); return { ok: false, status: 0, body: res.body || {} }; }
+    if (res) { ouNet.reachable = true; if (typeof guiOuConnRender === "function") guiOuConnRender(); }
     return res;
   } catch (e) {
     ouNet.reachable = false;
+    if (typeof guiOuConnRender === "function") guiOuConnRender();
     return { ok: false, status: 0, body: { error: "unreachable", message: "The hosted server did not answer." } };
   }
 }
@@ -83316,14 +83618,23 @@ async function ouFetchLog(uid) {
 }
 async function ouNetEnterUniverse(uid) {
   if (!ouNetOnline() || !uid) return { mode: "local" };
-  if (!ouNet.profileSynced) await ouSyncProfileDown();
-  await ouSyncCivs(uid);
-  const read = await ouReadUniverse(uid);
-  if (!read.ok) return { mode: "local" };
-  await ouFetchLedger(uid);
-  await ouFetchLog(uid);
-  if (typeof renderOpenPanel === "function") renderOpenPanel();
-  return { mode: "online" };
+  /* Acknowledgment (G4, v111): entering a hosted universe
+     waits on the server more than once; the pill stands
+     over the stage until the last answer lands. */
+  if (typeof guiBusyBegin === "function") guiBusyBegin("Entering the Open Universe");
+  try {
+    if (!ouNet.profileSynced) await ouSyncProfileDown();
+    await ouSyncCivs(uid);
+    const read = await ouReadUniverse(uid);
+    if (!read.ok) return { mode: "local" };
+    await ouFetchLedger(uid);
+    await ouFetchLog(uid);
+    if (typeof renderOpenPanel === "function") renderOpenPanel();
+    return { mode: "online" };
+  } finally {
+    if (typeof guiBusyEnd === "function") guiBusyEnd();
+    if (typeof guiOuConnRender === "function") guiOuConnRender();
+  }
 }
 /* The online founding: the record is built without a
    world, saved to the server, and the spawn is claimed
@@ -83572,6 +83883,7 @@ renderLobby = function () {
   list.innerHTML += html;
 };
 function ouNetRefreshNotes() {
+  if (typeof guiOuConnRender === "function") guiOuConnRender();
   const line = ouNetStatusLine();
   const a = el("navMpNetNote"); if (a) a.textContent = line;
   const b = el("navLobbyNetNote"); if (b) b.textContent = line;
@@ -83811,7 +84123,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ============================================================
-   AVATAR MODE (v97, 2.07.0-gui3): the Foundation, wave A1
+   AVATAR MODE (v97, 2.08.0-gui4): the Foundation, wave A1
    of the Avatar epic (AVATAR-MODE-DESIGN.md).
 
    The third interface mode, beside Intelligent Creator and
@@ -84857,7 +85169,7 @@ function avatarCreatureCardHTML(c, sentient) {
 }
 
 
-/* ================= AVATAR PERSONHOOD (v98, 2.07.0-gui3) =================
+/* ================= AVATAR PERSONHOOD (v98, 2.08.0-gui4) =================
    Wave A2: the person inside the Chosen. A1 built the mode,
    the gate, and the record; A2 gives the record a life:
    traits and skills inside the species envelope, a purse
@@ -86176,7 +86488,7 @@ function avatarBoardAct(act, target) {
   return r;
 }
 
-/* ================= AVATAR PROPERTY (v99, 2.07.0-gui3) =================
+/* ================= AVATAR PROPERTY (v99, 2.08.0-gui4) =================
    Wave A3: what a Chosen holds. A1 gave the record hands;
    A2 gave it a purse, a name in two books, and the right
    to petition. A3 gives the life its ground and its hulls:
@@ -87314,7 +87626,7 @@ try {
   document.addEventListener("keyup", e => { avatarKeys.delete(e.key.toLowerCase()); });
 } catch (e) { /* no document: the doors still stand */ }
 
-/* ================= AVATAR PILOTING AND WAR (v100, 2.07.0-gui3) =================
+/* ================= AVATAR PILOTING AND WAR (v100, 2.08.0-gui4) =================
    Wave A4: the helm, the lock, the threshold, the retinue,
    and the person's place in war. A3 left a Chosen with a
    home, a purse, and hulls berthed by bookkeeping; A4 puts
@@ -89161,7 +89473,7 @@ function avatarBoardAct4(act, target) {
   return r;
 }
 
-/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.07.0-gui3) =================
+/* ================= AVATAR INTERIORS AND CRAFT (v101, 2.08.0-gui4) =================
    Wave A5: what lies past A4's threshold. A hull's inside is
    not a second record: it is the same fitting read from
    inside. ONE derivation door reads a ship's fitted Factory
@@ -90147,7 +90459,7 @@ function avatarBoardAct5(act, target) {
     { targetKey: target.getAttribute("data-target") || undefined }));
   else if (act === "i-keeper") done(avatarAssignPost(rec, target.getAttribute("data-comp"), { post: "home" }));
 }
-/* ================= AVATAR POWERS AND COSMETICS (v102, 2.07.0-gui3) =================
+/* ================= AVATAR POWERS AND COSMETICS (v102, 2.08.0-gui4) =================
    Wave A6, the Avatar epic's last wave: what the avatar IS,
    made usable and visible. Powers come from three sources
    and no fourth: the species body (the same sheet
@@ -90938,6 +91250,28 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.avatarBoardPowersLightHTML = avatarBoardPowersLightHTML;
   module.exports.avatarBoardAct6 = avatarBoardAct6;
   module.exports.avatarCarryable = avatarCarryable;
+}
+
+/* v111 smoke-test exports, appended in the same pattern:
+   the G4 doors, read-only in the suites' hands. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.guiBusyBegin = guiBusyBegin;
+  module.exports.guiBusyEnd = guiBusyEnd;
+  module.exports.guiBusyState = guiBusyState;
+  module.exports.guiBusySettleNow = guiBusySettleNow;
+  module.exports.guiAlertQuiet = guiAlertQuiet;
+  module.exports.guiAlertDismiss = guiAlertDismiss;
+  module.exports.guiAlertClear = guiAlertClear;
+  module.exports.guiAlertToggle = guiAlertToggle;
+  module.exports.guiAlertState = guiAlertState;
+  module.exports.ALERT_QUIET_TTL_MS = ALERT_QUIET_TTL_MS;
+  module.exports.ALERT_QUIET_MAX = ALERT_QUIET_MAX;
+  module.exports.ouNetConnState = ouNetConnState;
+  module.exports.ouNetConnLabel = ouNetConnLabel;
+  module.exports.guiOuConnRender = guiOuConnRender;
+  module.exports.constelStateShape = constelStateShape;
+  module.exports.systemDotShape = systemDotShape;
+  module.exports.drakeEvent = drakeEvent;
 }
 
 /* Boot restores (moved to the end of the file in v78; see the

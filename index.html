@@ -10,7 +10,7 @@
 <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
 <title>OddOdyssey</title>
 <style>
-/* ===== GUI tokens (v108, 2.07.0-gui3): ONE token set for
+/* ===== GUI tokens (v108, 2.08.0-gui4): ONE token set for
    the interface chrome, per RES-0001 Layer A rules 5 and 8.
    Every chrome surface (HUD, widgets, panels, sheets, menus)
    reads these tokens; the world itself (the canvas scene,
@@ -1022,7 +1022,7 @@ body.reduced-motion .chatter-dot.on{animation:none}
 </style>
 
 <style id="guiG3">
-/* ===== G3 (v110, 2.07.0-gui3): motion and focus =====
+/* ===== G3 (v110, 2.08.0-gui4): motion and focus =====
    RES-0001 Layer A rules 6 and 7. Visible focus: one ring,
    in the --focus role, on every interactive element, shown
    for keyboard focus; nothing in the game removes an
@@ -1070,6 +1070,36 @@ input[type=range]{min-height:24px}
 .zoom-labels span.scale-detent{display:flex;align-items:center;min-height:22px}
 @media (max-width:720px){.zoom-labels span.scale-detent{min-height:33px}.cluster input[type=checkbox]{width:24px;height:24px}}
 </style>
+
+<style id="guiG4">
+/* ===== G4 (v111): acknowledgment, freshness, alerts =====
+   RES-0001 Layer A rules 4, 9, 10, 12. The working pill
+   stands over the stage, never over a blank cover: the
+   scene stays visible while work lands, and the pill's
+   pulse reads the standing pulse tokens, so the Reduced
+   Motion door (the G3 sheet cuts every animation under
+   it) stills this surface with all the others, leaving
+   the dot lit and the words standing. The urgent toast
+   wears the urgent role tokens. The notice stack is the
+   quiet rank: a chip with a count, a list that opens in
+   place, rows dismissible one by one or all at once.
+   The connection state lines carry their state in words;
+   no new color is introduced for them. */
+#guiBusy{position:absolute;top:54px;left:50%;transform:translateX(-50%);z-index:14;display:flex;align-items:center;gap:var(--sp-2);background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:var(--radius-pill);padding:var(--sp-15) var(--sp-35);font-size:var(--fs-130);box-shadow:var(--shadow-chip);pointer-events:none}
+#guiBusy[hidden]{display:none}
+.gui-busy-dot{width:8px;height:8px;border-radius:var(--radius-round);background:var(--gold);flex:none;animation:chatterPulse var(--dur-pulse) var(--ease-pulse) infinite}
+#toast.urgent{border-color:var(--urgent);color:var(--urgent-bright)}
+#alertStack{pointer-events:auto;display:flex;flex-direction:column;align-items:center;gap:var(--sp-1)}
+#alertStack[hidden]{display:none}
+#alertChip{background:var(--card);border:1px solid var(--line);color:var(--muted);border-radius:var(--radius-pill);padding:var(--sp-1) var(--sp-3);font-size:var(--fs-120);cursor:pointer;min-height:24px}
+#alertList{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-2) var(--sp-25);max-height:38dvh;overflow:auto;min-width:min(340px,88vw)}
+#alertList[hidden]{display:none}
+.alert-row{display:flex;align-items:baseline;gap:var(--sp-2);padding:var(--sp-05) 0;border-bottom:1px solid var(--border-faint);font-size:var(--fs-125);color:var(--ink);text-align:left}
+.alert-row .alert-msg{flex:1}
+.alert-x{background:none;border:1px solid var(--line);color:var(--muted);border-radius:var(--radius-6);min-width:24px;min-height:24px;cursor:pointer;flex:none}
+.alert-clear{margin-top:var(--sp-15);min-height:24px}
+.conn-state{min-height:16px}
+</style>
 </head>
 <body>
 
@@ -1112,7 +1142,8 @@ input[type=range]{min-height:24px}
     <div class="center-overlay" id="tierWarnOverlay">
       <div class="center-card"><div class="mode-tag">A STRONGER DEVICE MADE THIS SAVE</div><h2>Born on a stronger device</h2><p id="tierWarnText">This save was born under a stronger device tier than this device reads.</p><button class="primary" id="tierWarnAnywayBtn" type="button">Open anyway</button><button id="tierWarnSafetyBtn" type="button" style="margin-top:var(--sp-2);width:100%">Open in the safety performance setting</button><button id="tierWarnSettingsBtn" type="button" style="margin-top:var(--sp-2);width:100%">Open device settings</button></div>
     </div>
-    <div id="toastStack"><div class="toast-prev" id="toastPrev2"></div><div class="toast-prev" id="toastPrev1"></div><div id="toast"></div></div>
+    <div id="toastStack"><div class="toast-prev" id="toastPrev2"></div><div class="toast-prev" id="toastPrev1"></div><div id="toast"></div><div id="alertStack" hidden><button id="alertChip" type="button">Notices: 0 waiting</button><div id="alertList" hidden></div></div></div>
+    <div id="guiBusy" hidden><span class="gui-busy-dot"></span><span id="guiBusyLabel">Working</span></div>
     <div class="bank-overlay" id="bankOverlay">
       <div class="bank-panel">
         <div class="bank-head"><h2>Particle Bank<span id="bankCount"></span></h2><button class="x" id="bankClose" type="button">Close</button></div>
@@ -1450,6 +1481,7 @@ input[type=range]{min-height:24px}
       <button id="journeyTreeBtn" type="button" style="margin:var(--sp-15) 0 var(--sp-1)">Progression tree</button>
       <div style="color:var(--muted);font-size:var(--fs-120);margin-top:var(--sp-2)">The journey as a sky: every milestone a star, lit as it is earned.</div>
       <canvas id="journeySkyCanvas" class="constel-canvas" width="860" height="516"></canvas>
+      <div style="color:var(--muted);font-size:var(--fs-120);margin-top:var(--sp-1)">Shapes carry the standing beside color: a lit star stands filled in a ring, a record in progress stands in a diamond, and an untouched one stands as a hollow ring.</div>
       <div style="color:var(--muted);font-size:var(--fs-120);margin-top:var(--sp-1)">The Story arc: its phases along their road, the current one marked.</div>
       <canvas id="journeyArcCanvas" class="constel-canvas" width="860" height="292"></canvas>
       <div id="journeyList"></div>
@@ -1911,6 +1943,7 @@ input[type=range]{min-height:24px}
       <p class="menu-sub">The Open Universe and private matches. A profile and a first civilization come first; these doors open the way.</p>
       <button class="menu-btn primary-menu" id="navOpenBtn" type="button">OpenUniverse</button>
       <button class="menu-btn" id="navLobbyBtn" type="button">Private Lobby</button>
+      <p id="navMpConnState" class="conn-state" style="color:var(--muted);font-size:var(--fs-120)"></p>
       <p id="navMpNetNote" style="color:var(--muted);font-size:var(--fs-120)">Your multiplayer profile, civilizations, and private matches sync with the hosted server layer when you are signed in and it answers. When it does not answer, the game says so plainly and plays the local model on this device; nothing ever pretends to be shared when it is not.</p>
       <button class="linkish" data-menuback type="button">Back</button>
     </section>
@@ -2023,6 +2056,7 @@ input[type=range]{min-height:24px}
     </section>
     <section class="menu-screen" id="screenLobby" hidden>
       <h2>Private Lobby Explorer</h2>
+      <p id="navLobbyConnState" class="conn-state" style="color:var(--muted);font-size:var(--fs-120)"></p>
       <p id="navLobbyNetNote" style="color:var(--muted);font-size:var(--fs-120)">Private matches sync with the hosted server layer when you are signed in and it answers, and the join list below reads the server's matches alongside this device's. When the server does not answer, matches stand on this device alone and the game says so; a match code is yours to share either way.</p>
       <h3>Create a Private Minigame match</h3>
       <div class="grp"><label for="navLobbyNameInput">Match name</label><input id="navLobbyNameInput" type="text" maxlength="60" placeholder="Name the match"></div>
@@ -2560,6 +2594,7 @@ input[type=range]{min-height:24px}
       <p style="color:var(--muted)">This tree tracks Story progression only. Freeplay stays fully open and never gates on the tree.</p>
       <div style="color:var(--muted);font-size:var(--fs-120)">The journey as a sky: every milestone a star, lit as it is earned.</div>
       <canvas id="treeSkyCanvas" class="constel-canvas" width="860" height="516"></canvas>
+      <div style="color:var(--muted);font-size:var(--fs-120)">Shapes carry the standing beside color: a lit star stands filled in a ring, a record in progress stands in a diamond, and an untouched one stands as a hollow ring.</div>
       <div id="treeList"></div>
       <button class="linkish" id="treeBack" type="button">Back</button>
     </section>
@@ -2600,7 +2635,7 @@ input[type=range]{min-height:24px}
   // key the sibling HaydenWorks shells ship; public by design, not a secret.
   window.HWGAME_DEPLOY = {
     live: true,
-    version: "2.07.0-gui3",
+    version: "2.08.0-gui4",
     supabaseUrl: "https://fafowzslfscgtahqokpu.supabase.co",
     api: "https://fafowzslfscgtahqokpu.supabase.co/functions/v1/game",
     publishableKey: "sb_publishable_PNEFTDNzwf0b5Waecour_w_GMhFV12t"
@@ -2620,7 +2655,7 @@ input[type=range]{min-height:24px}
 <script src="vendor/tween.js"></script>
 <script src="vendor/fuse.js"></script>
 <script src="vendor/easystar.js"></script>
-<script src="game.js?v=2.07.0-gui3"></script>
+<script src="game.js?v=2.08.0-gui4"></script>
 <script>if('serviceWorker' in navigator&&location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});</script>
 </body>
 </html>
