@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Avatar Mode Exhibit - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:var(--sp-3);margin-top:var(--sp-3)}
+  .card{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-3);background:var(--surface)}
+  .card h4{margin:0 0 var(--sp-1);font-size:var(--fs-150)}
+  .card p{margin:0;color:var(--muted);font-size:var(--fs-130);line-height:1.5}
+  .lib-sec{margin-top:var(--sp-5)} .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-2)}
+  table{border-collapse:collapse;font-size:var(--fs-130);color:var(--muted);margin-top:var(--sp-2)}
+  th,td{border:1px solid var(--line);padding:5px 9px;text-align:left}
+  th{color:var(--ink);background:var(--surface)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Avatar Mode: the Exhibit</h1>
+      <p>OddOdyssey LEGACY, as an archive exhibit: stepping into one person, read as data after the world has stopped.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>What this exhibit is, and is not</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Avatar Mode was stepping into one person in a living civilization: personhood, property, piloting, and powers, resolved against the running world. No world stands here, so there is no one to be. What stands here is an <b style="color:var(--ink)">exhibit over the mode's own data</b>: the Avatar epic's six-wave structure (A1 to A6, shipped across builds 1.95 to 2.00), the shipped rules, markings, and founding knowledge verbatim, and the power catalog with each power's source and gate, exactly as the one derivation door read them. Powers came from three sources and no fourth: the species body, the faith, and the equipped tier; a power with no source did not exist. Filter the catalog by source below.</p>
+    <div class="lib-sec"><h2>The epic, wave by wave</h2><div class="cards" id="waves"></div></div>
+    <div class="lib-sec"><h2>The shipped rules of the person</h2><div class="readout" id="rules"></div></div>
+    <div class="lib-sec"><h2>The power catalog</h2>
+      <div class="bank-controls"><div class="grp"><label for="srcFilter">Power source</label>
+        <select id="srcFilter"><option value="all">Every source</option><option value="species">The species body</option><option value="faith">The faith</option><option value="device">The equipped tier</option></select></div></div>
+      <div class="cards" id="powers"></div>
+      <div class="readout" id="powCount"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+/* The epic's wave structure, as shipped (A1-A6, builds 1.95-2.00). */
+const WAVES = [
+  { id: "A1", name: "The Body", text: "The avatar record and its sheet: senses read from the species, the body's reach (52 world units), slots per mode (3 in freeplay, 3 in the Open Universe, 1 in Story), and the founding knowledge every person starts with." },
+  { id: "A2", name: "The Deed Book", text: "What the person does is written down: deeds, markets, contracts, petitions, property. The deed book is what the faith later reads when it decides which rites a person has earned." },
+  { id: "A3", name: "Tools in Hand", text: "Tools ride on the body and bend its work: the tool bonus, the carried pack, the hands' arithmetic. What rides ready shows on the drawn body." },
+  { id: "A4", name: "Locks and Doors", text: "The lock arithmetic: locks on property and interiors, the lock tools that answer them, read by their own doors and minting no second power." },
+  { id: "A5", name: "The Benches", text: "Craft at the benches stamps a quality tier on what it makes; the tier reads finer or rougher on the worn body, and a device riding ready grants its power only while it rides." },
+  { id: "A6", name: "Powers and Cosmetics", text: "The last wave: powers made usable and visible from their three sources, and cosmetics as a layer over the founding choices (tints, pattern overlays, marks, ornaments), never a rewrite: every derivation reads the founding record underneath, never the paint. A light wearing keeps the species' true body and gains no rites, no devices, no cosmetics: the full layer is a Chosen's." }
+];
+/* AVATAR_RULES and AVATAR_MARKINGS, verbatim from the shipped game.js. */
+const AVATAR_RULES = { freeplaySlots: 3, ouSlots: 3, storySlots: 1, reach: 52, foundingKnowledge: ["Fire", "The Lever", "The Carried Word"] };
+const AVATAR_MARKINGS = [
+  { id: "none", name: "Unmarked" }, { id: "crest", name: "A crest" },
+  { id: "banded", name: "Banded limbs" }, { id: "mottled-face", name: "A mottled face" },
+  { id: "dorsal-stripe", name: "A dorsal stripe" }, { id: "pale-brow", name: "A pale brow" },
+  { id: "dark-mask", name: "A dark mask" } ];
+/* The power catalog: the species powers with their shipped gates and texts
+   (avatarSpeciesPowersOf), the faith source as A6 frames it, and the one shipped
+   device power (AVATAR6_DEVICE_POWERS, verbatim). */
+const POWERS = [
+  { id: "flight", name: "Wings That Lift", source: "species", gate: "the body's aviation domain at or over the shipped line", desc: "Rise off the ground and travel above it on the movement clock, at the pace the wings' share of the body sets." },
+  { id: "burrow", name: "The Digging Shelter", source: "species", gate: "any underground domain in the body's sheet", desc: "Go under the ground the way the kind does, and stay sheltered there until the working fades." },
+  { id: "longbreath", name: "The Long Breath", source: "species", gate: "a breath kind with an aquatic share, or a breath reserve at the shipped line", desc: "Draw the reserve full again in one working: the breath the breath clock spends, restored whole." },
+  { id: "glow", name: "The Open Glow", source: "species", gate: "the genome's own glow", desc: "Let the kind's light stand open: what stands near the body stands revealed while it burns." },
+  { id: "ward", name: "The Hard Coat", source: "species", gate: "hardiness at or over the shipped line", desc: "Stand the coat's ward: a wound taken while it stands closes the way a clot closes, through the wound door itself." },
+  { id: "keensense", name: "The Far Sense (Sight, Scent, Hearing, Touch, or Current)", source: "species", gate: "the keenest sense at or over the shipped line; the power takes that sense's name", desc: "Reach the keenest sense out: what stands within its widened rim stands revealed, and the scent rim itself widens while it stands." },
+  { id: "might", name: "The Great Lift", source: "species", gate: "strength at or over the shipped line", desc: "Call the strength up: while it stands, the hands take up what the unlifted hands refuse, and the pack rides deeper." },
+  { id: "rites", name: "The Standing Rites", source: "faith", gate: "the faith's standing, gated by the standing A2's deed book earns", desc: "Each rite a real act with a real cost: the faith's powers are worked, not granted, and the deed book is the gate. (The rite-by-rite catalog lived in the world's spirit system; the exhibit names the source and its gate, as A6 framed them.)" },
+  { id: "lamp", name: "Lamp Light", source: "device", gate: "the ship's lamp riding ready on the body, and only while it rides", desc: "The lamp burns: what stands near the body stands revealed, and the dark at the eyes' rim thins while it burns." }
+];
+document.getElementById("waves").innerHTML = WAVES.map(w => "<div class='card'><h4>" + w.id + ": " + esc(w.name) + "</h4><p>" + esc(w.text) + "</p></div>").join("");
+document.getElementById("rules").innerHTML = "Slots: <b>" + AVATAR_RULES.freeplaySlots + "</b> freeplay, <b>" + AVATAR_RULES.ouSlots + "</b> Open Universe, <b>" + AVATAR_RULES.storySlots + "</b> Story - Reach: <b>" + AVATAR_RULES.reach + "</b> world units (how far the body's hands and eyes reach for interaction) - Founding knowledge: <b>" + AVATAR_RULES.foundingKnowledge.join(", ") + "</b> - The Creator's founding markings: " + AVATAR_MARKINGS.map(m => esc(m.name)).join(", ") + ". The guardrail stood over all of it: a power was the avatar's own body, faith, and gear, and opened no Creator tool, no colony surface, and no door the guardrail closed.";
+function renderPowers() {
+  const f = document.getElementById("srcFilter").value;
+  const list = POWERS.filter(p => f === "all" || p.source === f);
+  document.getElementById("powers").innerHTML = list.map(p => "<div class='card'><h4>" + esc(p.name) + "</h4><p><b style='color:var(--ink)'>Source:</b> " + esc(p.source) + "<br><b style='color:var(--ink)'>Gate:</b> " + esc(p.gate) + "<br>" + esc(p.desc) + "</p></div>").join("");
+  document.getElementById("powCount").innerHTML = "Showing <b>" + list.length + "</b> of " + POWERS.length + " catalog entries.";
+}
+document.getElementById("srcFilter").addEventListener("change", renderPowers);
+renderPowers();
+</script>
+</body>
+</html>

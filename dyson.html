@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Dyson Swarm Calculator - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  table{border-collapse:collapse;width:100%;font-size:var(--fs-130);color:var(--muted);margin-top:var(--sp-2)}
+  th,td{border:1px solid var(--line);padding:5px 9px;text-align:left}
+  th{color:var(--ink);background:var(--surface)}
+  .civ{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-3);margin-bottom:var(--sp-3);background:var(--surface)}
+  .civ h3{margin:0 0 var(--sp-2);font-size:var(--fs-155)}
+  .sliders{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:var(--sp-2) var(--sp-4)}
+  .sliders label{font-size:var(--fs-125);color:var(--muted);display:block}
+  .sliders input[type=range]{width:100%}
+  .sliders .val{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Dyson Swarm: the Calculator</h1>
+      <p>OddOdyssey LEGACY, as an archive exhibit: the stellar megastructure's arithmetic, without the living economy that fed it.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>What this exhibit is, and is not</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">In the living game the Dyson Swarm was a late-game civilization's endgame: progress on a sphere around its star, advanced settlement by settlement by cooperating civilizations, contested by swarm wars, its shares reweighed by diplomacy each time. No economy feeds this page, so no swarm is built here. What stands here is a <b style="color:var(--ink)">calculator exhibit</b>: the shipped derivations (DYSON_RULES, the share weighing, the contribution gain, the dimming) lifted from the shipped code and run over a fixture system whose inputs you may vary inside the stated bounds. The numbers below are computed by the game's own formulas; the civilizations are fixtures, named as such.</p>
+    <canvas id="stage" width="900" height="300"></canvas>
+    <div class="readout" id="verdict"></div>
+    <div class="grp" style="margin-top:var(--sp-3)"><label for="progress">Sphere progress already built (%) - bounds 0 to 100</label>
+      <input id="progress" type="range" min="0" max="100" step="0.5" value="35" style="width:100%"></div>
+    <div id="civs" style="margin-top:var(--sp-4)"></div>
+    <div id="shares"></div>
+    <p class="readout">The shipped law, for the record: a contributor must stand at <b>Fusion or better</b> (energy tier 4 of 7: Biomass, Solar Fields, Deep Geothermal, Fusion, Orbital Swarm, Dyson Swarm, Dyson Sphere); each contributing settlement offers up to <b>25 stored energy</b>; progress per contributing settlement is <b>3 + min(4, production / 400) + energy offered x 0.04</b>; nothing advances while cooperation fails, and a contested sphere is restored by <b>2</b> consecutive cooperative settlements; an uncompensated world loses up to <b>80%</b> of its sol at a finished sphere, and the star itself dims to <b>55%</b> of its glow. Share weight is diplomacy's read: <b>10 + trade income + production x 0.05 + compliance x 0.5</b>, with Guide readier to give (x 1.15) and Govern slower (x 0.9); shares are rounded to a tenth and renormalized to sum to exactly 100.0.</p>
+  </div>
+</div>
+
+<script>
+"use strict";
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+/* DYSON_RULES, lifted verbatim from the shipped game.js. */
+const DYSON_RULES = { tierGenStep: 0.12, contributionTier: 4, contributionEnergy: 25,
+  baseGain: 3, restoreRevs: 2, dimMax: 0.8, swarmWarChance: 0.5, swarmWarTake: 10 };
+const ENERGY_TIERS = ["Biomass", "Solar Fields", "Deep Geothermal", "Fusion", "Orbital Swarm", "Dyson Swarm", "Dyson Sphere"];
+/* The shipped share weighing (dysonShareWeight) and renormalization, verbatim in effect. */
+function dysonShareWeight(civ) {
+  let w = 10 + (civ.tradeIncome || 0) + (civ.production || 0) * 0.05 + (civ.compliance || 0) * 0.5;
+  if (civ.order === "guide") w *= 1.15; else if (civ.order === "govern") w *= 0.9;
+  return Math.round(w * 10) / 10;
+}
+function renormalize(shares) {
+  const ids = Object.keys(shares); if (!ids.length) return shares;
+  let tenths = 0; for (const id of ids) tenths += Math.round((shares[id] || 0) * 10);
+  if (tenths !== 1000) { let top = ids[0]; for (const id of ids) if ((shares[id] || 0) > (shares[top] || 0)) top = id;
+    shares[top] = Math.max(0, Math.round(shares[top] * 10 + (1000 - tenths)) / 10); }
+  return shares;
+}
+/* Fixture civilizations (exhibit fixtures) with the input bounds stated on each slider:
+   trade income 0..120, production 0..1600, compliance 0..100, energy tier 0..7
+   (0 = None), stored energy 0..200. */
+const CIVS = [
+  { id: "ashen", name: "The Ashen Compact", order: "govern", tradeIncome: 46, production: 820, compliance: 62, energyTier: 5, energyStored: 140 },
+  { id: "belis", name: "The Belis Chorus", order: "guide", tradeIncome: 88, production: 410, compliance: 74, energyTier: 4, energyStored: 90 },
+  { id: "kel", name: "The Kel Margin", order: "unchosen", tradeIncome: 23, production: 260, compliance: 41, energyTier: 3, energyStored: 60 }
+];
+const host = document.getElementById("civs");
+CIVS.forEach((c, i) => {
+  const div = document.createElement("div"); div.className = "civ";
+  div.innerHTML = "<h3>" + esc(c.name) + " <span style='color:var(--muted)'>(" + esc(c.order) + ")</span></h3><div class='sliders'>" +
+    [["tradeIncome", "Trade income", 0, 120], ["production", "Production", 0, 1600], ["compliance", "Compliance", 0, 100], ["energyTier", "Energy tier (0 None, 4 Fusion)", 0, 7], ["energyStored", "Stored energy", 0, 200]].map(([k, label, lo, hi]) =>
+      "<div><label>" + label + ": <span class='val' id='v-" + i + "-" + k + "'>" + c[k] + "</span></label><input type='range' min='" + lo + "' max='" + hi + "' step='1' value='" + c[k] + "' data-civ='" + i + "' data-k='" + k + "'></div>").join("") + "</div>";
+  host.appendChild(div);
+});
+function compute() {
+  const progress = Number(document.getElementById("progress").value);
+  const weights = CIVS.map(c => ({ id: c.id, w: dysonShareWeight(c) }));
+  const totalW = weights.reduce((s, x) => s + x.w, 0);
+  const shares = {}; if (totalW > 0) for (const x of weights) shares[x.id] = Math.round(x.w / totalW * 1000) / 10;
+  renormalize(shares);
+  const total = Math.round(Object.values(shares).reduce((s, v) => s + (v || 0), 0) * 10) / 10;
+  const dim = 1 - 0.45 * progress / 100;
+  const uncompSol = Math.round(100 * (1 - DYSON_RULES.dimMax * progress / 100) * 10) / 10;
+  let rows = "", gains = [];
+  CIVS.forEach((c, i) => {
+    let gain = 0, note;
+    if ((c.energyTier || 0) >= DYSON_RULES.contributionTier) {
+      const spend = Math.min(Math.max(0, c.energyStored || 0), DYSON_RULES.contributionEnergy);
+      gain = DYSON_RULES.baseGain + Math.min(4, (c.production || 0) / 400) + spend * 0.04;
+      note = "contributes: offers " + spend + " energy";
+      gains.push({ name: c.name, gain, left: progress >= 100 ? 0 : Math.ceil((100 - progress) / gain) });
+    } else note = "below Fusion: cannot contribute";
+    rows += "<tr><td>" + esc(c.name) + "</td><td>" + weights[i].w + "</td><td>" + (shares[c.id] || 0).toFixed(1) + "%</td><td>" + (c.energyTier > 0 ? ENERGY_TIERS[c.energyTier - 1] : "None") + "</td><td>" + (gain ? gain.toFixed(2) + " per settlement" : "-") + "</td><td>" + esc(note) + "</td></tr>";
+  });
+  document.getElementById("shares").innerHTML = "<table><tr><th>Civilization</th><th>Share weight</th><th>Share of the sphere</th><th>Energy tier</th><th>Progress gain</th><th>Standing</th></tr>" + rows + "</table>" +
+    "<p class='readout'>Shares sum to <b>" + total.toFixed(1) + "</b> (the shipped invariant: exactly 100.0). At <b>" + progress + "%</b> built, the star's glow stands at <b>" + Math.round(dim * 100) + "%</b>, and an uncompensated world under a contested sphere would receive <b>" + uncompSol + "%</b> of its sol." +
+    (gains.length ? " Settlements of contribution still needed to close the sphere: " + gains.map(g => "<b>" + esc(g.name) + "</b> " + (g.left === 0 ? "none, the sphere is closed" : g.left + " at " + g.gain.toFixed(2) + " each")).join("; ") + "." : " No fixture civilization can contribute at these inputs.") + "</p>";
+  document.getElementById("verdict").innerHTML = "Fixture system: one star, <b>" + CIVS.length + " civilizations</b>, sphere <b>" + progress + "%</b> built" + (progress >= 100 ? " - the sphere is closed, and the Accord is written into the light itself (the shipped completion line)." : ".");
+  const cv = document.getElementById("stage"), g = cv.getContext("2d");
+  g.clearRect(0, 0, cv.width, cv.height);
+  const cx = cv.width / 2, cy = cv.height / 2;
+  const grad = g.createRadialGradient(cx, cy, 4, cx, cy, 60);
+  grad.addColorStop(0, "rgba(255,240,190," + (0.95 * dim) + ")"); grad.addColorStop(1, "rgba(255,190,80,0)");
+  g.fillStyle = grad; g.beginPath(); g.arc(cx, cy, 60, 0, 7); g.fill();
+  g.fillStyle = "rgba(255,225,150," + dim + ")"; g.beginPath(); g.arc(cx, cy, 22, 0, 7); g.fill();
+  const R = 105, n = 140, upto = Math.floor(n * progress / 100);
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R * 0.42;
+    g.fillStyle = i < upto ? "#1fe2ff" : "rgba(140,150,170,0.35)";
+    g.fillRect(x - 2, y - 2, 4, 4);
+  }
+  g.fillStyle = "#cfd6e4"; g.font = "13px sans-serif"; g.textAlign = "center";
+  g.fillText("The swarm ring at " + progress + "%: " + upto + " of " + n + " fixture elements beaming", cx, cv.height - 12);
+}
+host.addEventListener("input", e => {
+  const t = e.target; if (!t.dataset || t.dataset.k == null) return;
+  CIVS[Number(t.dataset.civ)][t.dataset.k] = Number(t.value);
+  document.getElementById("v-" + t.dataset.civ + "-" + t.dataset.k).textContent = t.value;
+  compute();
+});
+document.getElementById("progress").addEventListener("input", compute);
+compute();
+</script>
+</body>
+</html>

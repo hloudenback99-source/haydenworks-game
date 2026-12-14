@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Asset Bank and Creations - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+  .lib-row{display:flex;gap:var(--sp-3);align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-2) var(--sp-3);margin-bottom:var(--sp-2)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--sp-3)}
+  .card{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-3);cursor:pointer;background:var(--surface)}
+  .card.sel{border-color:var(--cyan)}
+  .card h4{margin:0 0 var(--sp-1);font-size:var(--fs-150)}
+  .card p{margin:0;color:var(--muted);font-size:var(--fs-130);line-height:1.45}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Asset Bank and Creations</h1>
+      <p>OddOdyssey LEGACY, standing alone: the design shelf: saved cells, creatures, plants, banners, and ships in one bank.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>Asset Bank and Creations</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">The design shelf, standing as the hub furniture it always was: it reads the libraries the sibling designer pages keep in this browser (cells, creatures, plants, banners, factory designs, studio bakes, edited genomes, formed worlds) and shelves them in one bank. Remove takes the design off its own page's shelf too, because the bank writes the same keys the designers read. Export downloads the whole shelf as one JSON file. The upload-to-Creations half needs the hosted layer kept alive, a hosting decision, and is not part of this page; the shelf itself is local and whole.</p>
+    <div class="bank-controls">
+      <div class="grp"><label for="kindFilter">Kind</label><select id="kindFilter"><option value="all">Every kind</option></select></div>
+      <button id="exportBtn" type="button">Export the shelf as JSON</button>
+      <button id="refreshBtn" type="button">Re-read the shelves</button>
+    </div>
+    <div class="msg" id="msg"></div>
+    <div class="readout" id="summary"></div>
+    <div class="lib-sec"><h2>The shelf</h2><div class="cards" id="shelf"></div></div>
+  </div>
+
+</div>
+
+<script>
+"use strict";
+const SOURCES = [
+  ["hwgame_cell_designs_v1", "Cell design", d => d.name || "Unnamed cell"],
+  ["hwgame_creature_designs_v1", "Creature design", d => d.name || "Unnamed creature"],
+  ["hwgame_plant_designs_v1", "Plant design", d => d.name || "Unnamed plant"],
+  ["hwgame_legacy_banners_v1", "Banner", d => d.name || "Unnamed banner"],
+  ["hwgame_legacy_factory_v1", "Ship design", d => (d.name || "Unnamed") + " (" + (d.kindName || d.kind || "ship") + ")"],
+  ["hwgame_legacy_studio_v1", "Ship bake", d => "Bake #" + d.hash + " - " + d.label],
+  ["hwgame_legacy_genomes_v1", "Edited genome", d => d.name || "Unnamed genome"],
+  ["hwgame_legacy_worldgen_v1", "Formed world", d => (d.name || "Unnamed world") + " - " + (d.type || "")]
+];
+const kf = document.getElementById("kindFilter");
+SOURCES.forEach(s => { const o = document.createElement("option"); o.value = s[0]; o.textContent = s[1]; kf.appendChild(o); });
+function readAll(){ const out = []; for (const [key, kind, label] of SOURCES){ let rows = []; try { rows = JSON.parse(localStorage.getItem(key)) || []; } catch(e){}
+    rows.forEach((d, i) => out.push({ key, kind, label: label(d), idx: i })); } return out; }
+function render(){ const f = kf.value; const all = readAll(); const list = all.filter(x => f === "all" || x.key === f);
+  document.getElementById("summary").innerHTML = "The shelf holds <b>" + all.length + "</b> designs across " + SOURCES.length + " libraries; showing <b>" + list.length + "</b>.";
+  document.getElementById("shelf").innerHTML = list.map(x => "<div class='card'><h4>" + x.label + "</h4><p>" + x.kind + " - kept under " + x.key + "</p><button data-key='" + x.key + "' data-idx='" + x.idx + "' type='button'>Remove from its shelf</button></div>").join("") || "<p class='readout'>Nothing on this shelf yet. Design something on a sibling page and it lands here.</p>"; }
+document.getElementById("shelf").addEventListener("click", e => { const key = e.target.getAttribute("data-key"); if (!key) return; const idx = +e.target.getAttribute("data-idx");
+  let rows = []; try { rows = JSON.parse(localStorage.getItem(key)) || []; } catch(err){}
+  rows.splice(idx, 1); localStorage.setItem(key, JSON.stringify(rows)); document.getElementById("msg").textContent = "Removed from " + key + "."; render(); });
+document.getElementById("exportBtn").addEventListener("click", () => { const dump = {}; for (const [key] of SOURCES){ try { dump[key] = JSON.parse(localStorage.getItem(key)) || []; } catch(e){ dump[key] = []; } }
+  const blob = new Blob([JSON.stringify(dump, null, 2)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "legacy-asset-bank.json"; a.click(); document.getElementById("msg").textContent = "Shelf exported as legacy-asset-bank.json."; });
+document.getElementById("refreshBtn").addEventListener("click", render);
+kf.addEventListener("change", render);
+render();
+</script>
+</body>
+</html>

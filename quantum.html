@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Quantum Field - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Quantum Field</h1>
+      <p>OddOdyssey LEGACY, standing alone: the bottom of the zoom ladder, a living field of quantum components over a seeded fixture field. No world, no save, no server.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+  <div class="accel-panel sheet-panel">
+    <div class="bank-head"><h2>The Quantum Field</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Standalone fixture: one seeded particle field (the Simulator Wing's shared fixture) stands in for the world's depths. The same seed rebuilds the same field on all four subatomic pages. The shipped Quantum step and draw run verbatim over it: quarks collide, and under a gluon the shipped combine law binds them into protons, neutrons, and hydrogen.</p>
+
+    <div class="bank-controls">
+      <div class="grp grow"><label for="seedInput">Fixture seed</label><input type="text" id="seedInput" value="legacy-1"></div>
+      <button id="seedBtn" type="button">Regenerate the fixture</button>
+      <button id="playBtn" type="button">Play</button>
+      <button id="stepBtn" type="button">Step</button>
+    </div>
+
+    <div class="bank-controls">
+      <div class="grp grow"><label>Temperature <span id="tempVal">50</span></label><input type="range" id="simTemp" min="0" max="100" step="1" value="50"></div>
+      <div class="grp grow"><label>Time scale <span id="speedVal">1</span></label><input type="range" id="simSpeed" min="0.25" max="3" step="0.25" value="1"></div>
+      <div class="grp"><label for="simLabels">Labels</label><input type="checkbox" id="simLabels" checked></div>
+    </div>
+    <div class="stage-wrap"><canvas id="stage" width="900" height="620"></canvas></div>
+    <div class="msg" id="simMsg"></div>
+    <div class="readout" id="simReadout"></div>
+    <div class="lib-sec"><h2>Discoveries</h2><div class="readout" id="discReadout">Nothing combined yet. Two Up and a Down make a proton; one Up and two Down, a neutron; a slow electron near a proton is captured into hydrogen.</div></div>
+  </div>
+</div>
+<script src="sim-fixtures.js"></script>
+<script>
+"use strict";
+
+/* ===== STANDALONE SHIMS (fixture furniture, marked) ===== */
+let W = 900, H = 620; const DPR = 1;
+const canvas = document.getElementById("stage");
+const ctx = canvas.getContext("2d");
+let view = "quantum"; let drawPass = false; let frame = 0; let paused = true;
+let flashes = [], sonarRings = [];
+let planetSpin = 0, drakeNow = 0;
+let soundBankImpl = null;
+function soundEvent(key, opts) { if (soundBankImpl) { try { soundBankImpl.event(key, opts); } catch (e) {} } }
+/* The life and stats ledgers the shipped steps keep: real counters,
+   read by this page's readout, going nowhere else. */
+let life = { quantumEvents: 0, quantumBuilt: 0, moleculesBuilt: 0, waterBuilt: 0, co2Built: 0,
+  bondsFormed: 0, eaten: 0, maxHoleMass: 0, annihilations: 0, collisions: 0, spawned: 0,
+  maxOnScreen: 0, maxPhotons: 0, slowSeconds: 0, coldSeconds: 0,
+  flag_tunnel: 0, flag_entangled: 0, flag_vacuum_witness: 0 };
+let stats = { collisions: 0, annihilations: 0, eaten: 0, spawned: 0, slowTime: 0,
+  collisionTimes: [], burstStart: 0, burstCount: 0, orbitTime: 0, _cold: 0 };
+function unlock(id) { /* achievements are world furniture; the wing keeps no trophy case */ }
+function particleLimit() { return Infinity; }
+/* Textures did not lift: null sends every shipped draw function
+   down its own procedural fallback path, exactly as shipped. */
+function texSpriteFor() { return null; }
+function texCellSprite() { return null; }
+function texDiscSprite() { return null; }
+/* The Density lens did not lift: the wash reads unghosted. */
+function densityWash(obj, v) { return { ghosted: false, alpha: 1, wash: 0, depth: 0, color: obj ? obj.color : null, bg: null }; }
+/* The Lens focus passes did not lift: everything is admitted. */
+function passAdmits() { return true; }
+function passPair() { return true; }
+/* The camera is a world transform in the game; the fixture stage
+   is unscaled, so the camera doors are the identity. */
+function beginCamera() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+function endCamera() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+function drawAtmosFX() { }
+function drawIsolations() { }
+function drawOverlayPass() { }
+function isoContainBody() { /* no isolation fields stand in the fixture */ }
+/* The condition fields (v28) at ambient: the shipped comments
+   promise an ambient field bends nothing, factor exactly 1. */
+function fieldTAt() { return 0; }
+function fieldQAt() { return 0; }
+function fieldMAt() { return 0; }
+function fieldXAt() { return 0; }
+function fieldGradAt() { return { x: 0, y: 0 }; }
+function fieldFlowAt() { return { x: 0, y: 0 }; }
+/* FIXTURE REBUILD of the background door: the shipped
+   paintBackground derives each view's sky from a living world's
+   state (weather, sol, system life). The fixture painter keeps
+   the shipped palette and the seeded hash01 starfield the
+   Planetary view itself uses, over a still sky. */
+function paintBackground(v) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#070b16"); g.addColorStop(0.6, "#05070f"); g.addColorStop(1, "#04060c");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#cfe4ff";
+  for (let i = 0; i < 130; i++) {
+    const sx = hash01("fx" + v + "x" + i) * W, sy = hash01("fx" + v + "y" + i) * H;
+    ctx.globalAlpha = 0.25 + hash01("fx" + v + "a" + i) * 0.5;
+    ctx.beginPath(); ctx.arc(sx, sy, 0.6 + hash01("fx" + v + "r" + i) * 1.3, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  return { starCount: 130, starAlpha: 0.5 };
+}
+function drawBackground(v) { return paintBackground(v || view); }
+const simMsgEl = document.getElementById("simMsg");
+function showToast(msg) { if (simMsgEl) simMsgEl.textContent = msg; }
+let lastKindToast = {};
+function showKindToast(kind, msg) {
+  const now = performance.now();
+  if (lastKindToast[kind] && now - lastKindToast[kind] < 20000) return;
+  lastKindToast[kind] = now;
+  showToast(msg);
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): quantum state and the spawn door ===== */
+let qparts = [], particles = [], atoms = [], bonds = [], holes = [], countedMol = new Set();
+let qSeq = 0, atomSeq = 1;
+function spawnQ(type, x, y, vx, vy) {
+  const capQ = (typeof perfSpawnCap === "function") ? perfSpawnCap(MAXQ) : MAXQ;
+  if (qparts.length >= capQ) qparts.splice(0, qparts.length - capQ + 1);
+  const t = QCOMPONENTS[type];
+  const e = { kind: "comp", type, x, y, vx: vx || 0, vy: vy || 0, r: t.r, mass: t.mass, color: t.color, id: "q" + (qSeq++) + "-" + Math.random() };
+  qparts.push(e);
+  return e;
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the combine referee and the field-energy read ===== */
+function bouncePair(p, q, rest, sepScale) {
+  const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 0.01;
+  const nx = dx / d, ny = dy / d, rel = (p.vx - q.vx) * nx + (p.vy - q.vy) * ny;
+  if (rel <= 0) return 0;
+  const imp = rel * rest, tm = p.mass + q.mass;
+  p.vx -= nx * imp * (2 * q.mass / tm); p.vy -= ny * imp * (2 * q.mass / tm);
+  q.vx += nx * imp * (2 * p.mass / tm); q.vy += ny * imp * (2 * p.mass / tm);
+  // The separation overshoot (+0.1) is a perpetual push: two
+  // resting grains are shoved apart by it every step forever.
+  // Callers pass a separation scale for pairs that are at
+  // rest inside one granular cluster (v40), where that push
+  // was the ratchet that walked a poured pile flat.
+  const sep = ((p.r + q.r - d) / 2 + 0.1) * (sepScale === undefined ? 1 : sepScale);
+  if (sep > 0) {
+    // A settled body is locked ground (v40): separation never
+    // shoves it, or a pile's settled core creeps outward a
+    // fraction per contact under its own loose surface layer.
+    // The free partner takes the whole correction instead.
+    // Other views never set the flag, so they see the old split.
+    if (p.settled && !q.settled) { q.x += nx * sep * 2; q.y += ny * sep * 2; }
+    else if (q.settled && !p.settled) { p.x -= nx * sep * 2; p.y -= ny * sep * 2; }
+    else if (!p.settled && !q.settled) { p.x -= nx * sep; p.y -= ny * sep; q.x += nx * sep; q.y += ny * sep; }
+  }
+  return rel;
+}
+function onQuantumProduct(type, gluonBound) {
+  life.quantumBuilt++;
+  if (type !== "proton" && type !== "neutron" && type !== "hydrogen") return;
+  // Discovery (Atomic gate, v11): a combine counts as a discovery
+  // only under the proper quantum force. A Proton or a Neutron must
+  // be gluon-bound (the plan's gluon flag); Hydrogen's capture is
+  // its own condition, the electron taken close and slow. Story
+  // Phase 1 reads the same qualifying combines, so finishing
+  // Phase 1 IS the unlock and the two systems cannot disagree.
+  if (type !== "hydrogen" && !gluonBound) return;
+  noteDiscovery(type);
+  if (storyMode && story.phase === 1) storyMarkBuilt(type);
+}
+function qpFieldEnergy(list) {
+  if (!list || !list.length) return { n: 0, mean: 0, factor: 0 };
+  let s = 0;
+  for (const p of list) s += Math.hypot(p.vx, p.vy);
+  const mean = s / list.length;
+  return { n: list.length, mean, factor: Math.min(2.2, mean * 0.3 + list.length / 260) };
+}
+function capList(arr) {
+  const cap = particleLimit();
+  return (cap !== Infinity && arr.length > cap) ? arr.slice(0, cap) : arr;
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the Quantum step and draw, and the flashes ===== */
+function stepQuantum(dt) {
+  const temp = parseFloat(ui.temp.value), ts = parseFloat(ui.timescale.value);
+  const cell = 30, grid = new Map();
+  const key = (x, y) => Math.floor(x / cell) + ":" + Math.floor(y / cell);
+  qparts.forEach((e, i) => { const k = key(e.x, e.y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
+  for (let i = 0; i < qparts.length; i++) {
+    const a = qparts[i], cx = Math.floor(a.x / cell), cy = Math.floor(a.y / cell);
+    for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
+      const bucket = grid.get(gx + ":" + gy); if (!bucket) continue;
+      for (const j of bucket) {
+        if (j <= i) continue;
+        const b = qparts[j];
+        if (Math.hypot(b.x - a.x, b.y - a.y) < a.r + b.r) bouncePair(a, b, 0.6);
+      }
+    }
+  }
+  for (const e of qparts) {
+    if (e.type === "qphoton") {
+      const sp = Math.hypot(e.vx, e.vy) || 1;
+      e.vx = e.vx / sp * 3; e.vy = e.vy / sp * 3;
+    } else {
+      // Excitation (v28): the field's temperature channel in
+      // Quantum is raw excitation energy; it rides the slider's
+      // jitter, and charged pieces lean along the charge field's
+      // gradient while everything drifts on the pressure flow.
+      const jit = (temp + fieldTAt(e.x, e.y)) * 0.005;
+      e.vx += (Math.random() - 0.5) * jit * 16 * dt;
+      e.vy += (Math.random() - 0.5) * jit * 16 * dt;
+      const chg = e.type === "qup" ? 1 : (e.type === "qdown" || e.type === "qelectron") ? -1 : 0;
+      if (chg) { const gq = fieldGradAt("q", e.x, e.y); e.vx += gq.x * chg * 0.03 * dt; e.vy += gq.y * chg * 0.03 * dt; }
+      const flw = fieldFlowAt(e.x, e.y);
+      e.vx += flw.x * 0.004 * dt; e.vy += flw.y * 0.004 * dt;
+      const damp = e.kind === "product" ? 0.998 : 0.996;
+      e.vx *= damp; e.vy *= damp;
+    }
+    const qpx = e.x, qpy = e.y;
+    e.x += e.vx * dt * ts * 1.6; e.y += e.vy * dt * ts * 1.6;
+    if (e.x < e.r) { e.x = e.r; e.vx = Math.abs(e.vx); } if (e.x > W - e.r) { e.x = W - e.r; e.vx = -Math.abs(e.vx); }
+    if (e.y < e.r) { e.y = e.r; e.vy = Math.abs(e.vy); } if (e.y > H - e.r) { e.y = H - e.r; e.vy = -Math.abs(e.vy); }
+    isoContainBody(e, e.r, qpx, qpy);
+  }
+  let guard = 0, plan = null;
+  while (guard++ < 4 && (plan = findCombine(qparts))) {
+    qparts = applyCombine(qparts, plan);
+    flashes.push({ x: plan.x, y: plan.y, r: 5, life: 1 });
+    onQuantumProduct(plan.product, plan.gluon);
+  }
+}
+function drawQuantum() {
+  if (!drawPass) drawBackground("quantum");
+  beginCamera("quantum");
+  if (!drawPass) drawFlashes();
+  for (const e of capList(qparts)) {
+    if (!passAdmits(qpartFilterKind(e))) continue;
+    const qw = densityWash(e, "quantum");
+    if (qw.ghosted) {
+      // Ghosted (Density lens, v19): washed toward the field's
+      // own background, softened wide, faded toward the floor.
+      // The particle itself is untouched; only its light goes.
+      ctx.globalAlpha = qw.haloAlpha;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r * qw.haloScale, 0, 6.29); ctx.fillStyle = qw.color; ctx.fill();
+      ctx.globalAlpha = qw.alpha;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 1.4, 0, 6.29); ctx.fill();
+      ctx.globalAlpha = 1;
+      continue;
+    }
+    const qSpr = texSpriteFor("quantum", e.type, e.color, e.type === "qphoton");
+    if (qSpr) { const qs = e.r * 2 * (qSpr.glow ? 2.2 : 1.35); ctx.drawImage(qSpr.canvas, e.x - qs / 2, e.y - qs / 2, qs, qs); }
+    else {
+      ctx.globalAlpha = 0.22;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 2.3, 0, 6.29); ctx.fillStyle = e.color; ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 6.29); ctx.fillStyle = e.color; ctx.fill();
+    }
+    if (e.kind === "product") {
+      const t = QPRODUCTS[e.type];
+      ctx.fillStyle = "rgba(4,10,20,0.85)"; ctx.font = "bold " + Math.max(8, e.r) + "px Inter,sans-serif";
+      ctx.textAlign = "center"; ctx.fillText(t.glyph, e.x, e.y + e.r * 0.38); ctx.textAlign = "left";
+      if (e.type === "hydrogen") {
+        const a = performance.now() * 0.005 + e.x * 0.1;
+        ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * (e.r + 6), e.y + Math.sin(a) * (e.r + 6), 2.4, 0, 6.29);
+        ctx.fillStyle = "#1fe2ff"; ctx.fill();
+      }
+      if (ui.labels.checked) { ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(t.name, e.x + e.r + 5, e.y - 5); }
+    } else if (ui.labels.checked) {
+      ctx.fillStyle = "#9db0c6"; ctx.font = "9px Inter,sans-serif"; ctx.fillText(QCOMPONENTS[e.type].glyph, e.x + e.r + 3, e.y + 3);
+    }
+  }
+  if (!drawPass) { drawAtmosFX("quantum"); drawIsolations(); drawOverlayPass("quantum"); }
+  endCamera();
+}
+function drawFlashes() {
+  // Sonar rings (v54): a sound-led hunter's ping, drawn as
+  // the expanding circle it is, fading as it spends itself
+  // against its own range.
+  for (const ring of sonarRings) {
+    const fade = Math.max(0, 1 - ring.age / SONAR_RULES.ringLife);
+    ctx.strokeStyle = "hsla(" + ring.hue + ",85%,72%," + (0.55 * fade).toFixed(3) + ")"; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.r, 0, 6.29); ctx.stroke();
+    ctx.strokeStyle = "hsla(" + ring.hue + ",85%,72%," + (0.22 * fade).toFixed(3) + ")"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.r * 0.82, 0, 6.29); ctx.stroke();
+  }
+  for (const f of flashes) {
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.29);
+    ctx.fillStyle = "rgba(255,224,102," + (f.life * 0.8) + ")"; ctx.fill();
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 2.4, 0, 6.29);
+    ctx.strokeStyle = "rgba(179,136,255," + (f.life * 0.6) + ")"; ctx.stroke();
+    f.r += 2.6; f.life -= 0.045;
+  }
+  flashes = flashes.filter(f => f.life > 0);
+}
+function qpartFilterKind(e) {
+  if (!e) return null;
+  if (HIDDEN_BY_ID[e.type]) return "hidden";
+  return e.kind === "product" ? "products" : "components";
+}
+
+/* ===== STANDALONE GLUE ===== */
+let storyMode = false;   /* story never stands in the fixture */
+/* Discoveries are the Atomic gate's record in the game; here they
+   are this page's own readout line, kept in the shipped words. */
+const discoveries = [];
+function noteDiscovery(type) {
+  if (!discoveries.includes(type)) { discoveries.push(type); renderDiscoveries(); }
+}
+function renderDiscoveries() {
+  const names = { proton: "Proton", neutron: "Neutron", hydrogen: "Hydrogen (atom)" };
+  document.getElementById("discReadout").innerHTML = discoveries.length
+    ? "Discovered under the proper quantum force: <b>" + discoveries.map(d => names[d] || d).join(", ") + "</b>."
+    : "Nothing combined yet. Two Up and a Down make a proton; one Up and two Down, a neutron; a slow electron near a proton is captured into hydrogen.";
+}
+
+const ui = { temp: document.getElementById("simTemp"), timescale: document.getElementById("simSpeed"),
+  gravity: { value: "0" }, electro: { value: "0" }, labels: document.getElementById("simLabels") };
+document.getElementById("simTemp").addEventListener("input", e => { document.getElementById("tempVal").textContent = e.target.value; });
+document.getElementById("simSpeed").addEventListener("input", e => { document.getElementById("speedVal").textContent = e.target.value; });
+
+let currentSeed = "legacy-1";
+function signature() {
+  const parts = [];
+  for (const e of qparts) parts.push(e.type + "@" + Math.round(e.x * 10) + "," + Math.round(e.y * 10));
+  for (const p of particles) parts.push(p.type + "@" + Math.round(p.x * 10) + "," + Math.round(p.y * 10));
+  for (const a of atoms) parts.push(a.elem + "@" + Math.round(a.x * 10) + "," + Math.round(a.y * 10));
+  return SimFixtures.fixtureHashOf(parts.join("|")).toString(16);
+}
+function loadFixture(seed) {
+  currentSeed = String(seed || "legacy-1");
+  const f = SimFixtures.particleField(currentSeed, W, H);
+  qparts = f.qparts; particles = f.particles; atoms = f.atoms; bonds = f.bonds; holes = f.holes;
+  qSeq = f.qSeq; atomSeq = f.atomSeq;
+  setDrakeRng(drakeSeededRng(currentSeed + ":drake"));
+  if (typeof resetQPTransient === "function") resetQPTransient();
+  countedMol = new Set(); frame = 0;
+  window.__fixtureSignature = signature();
+  draw();
+}
+document.getElementById("seedBtn").addEventListener("click", () => loadFixture(document.getElementById("seedInput").value));
+const playBtn = document.getElementById("playBtn");
+playBtn.addEventListener("click", () => { paused = !paused; playBtn.textContent = paused ? "Play" : "Pause"; });
+document.getElementById("stepBtn").addEventListener("click", () => { stepOnce(); draw(); });
+function loop() { if (!paused) stepOnce(); draw(); requestAnimationFrame(loop); }
+
+function stepOnce() { stepQuantum(1); frame++; planetSpin += 0.01; updateReadout(); }
+function draw() { drawQuantum(); }
+function updateReadout() {
+  if (frame % 12) return;
+  const counts = {};
+  for (const e of qparts) counts[e.type] = (counts[e.type] || 0) + 1;
+  const prods = qparts.filter(e => e.kind === "product");
+  const en = qpFieldEnergy(qparts);
+  document.getElementById("simReadout").innerHTML =
+    "Step <b>" + frame + "</b> - field of <b>" + qparts.length + "</b>: " +
+    Object.keys(counts).sort().map(k => (QPRODUCTS[k] ? QPRODUCTS[k].name : QCOMPONENTS[k] ? QCOMPONENTS[k].name : k) + " " + counts[k]).join(", ") +
+    " - combined products standing: <b>" + prods.length + "</b> - field energy factor " + en.factor.toFixed(2) + ".";
+}
+loadFixture("legacy-1");
+loop();
+</script>
+</body>
+</html>

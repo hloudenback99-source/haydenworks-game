@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Solar / Galaxy Viewer - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Solar / Galaxy Viewer</h1>
+      <p>OddOdyssey LEGACY, standing alone: a seeded fixture galaxy under the shipped Solar and Galaxy draws, with the shipped orrery for any system you select.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+  <div class="accel-panel sheet-panel">
+    <div class="bank-head"><h2>The Fixture Galaxy</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Standalone fixture: a galaxy of seven systems generated from the seed, placed by the shipped placement math. The shipped Solar and Galaxy draws render it verbatim; click a system to inspect it, and its worlds open in the shipped neighbor orrery. The inspector reads through systemPublicInfo, the one door the shipped cards and canvas both read.</p>
+
+    <div class="bank-controls">
+      <div class="grp grow"><label for="seedInput">Fixture seed</label><input type="text" id="seedInput" value="legacy-1"></div>
+      <button id="seedBtn" type="button">Regenerate the fixture</button>
+      <button id="playBtn" type="button">Play</button>
+      <button id="stepBtn" type="button">Step</button>
+    </div>
+    <div class="bank-controls">
+      <div class="grp"><label>View</label></div>
+      <button id="viewSolar" type="button">Solar (home system)</button>
+      <button id="viewGalaxy" type="button">Galaxy</button>
+      <button id="viewBack" type="button">Back to the field</button>
+    </div>
+    <div class="stage-wrap"><canvas id="stage" width="900" height="620"></canvas></div>
+    <div class="msg" id="simMsg"></div>
+    <div class="readout" id="simReadout"></div>
+    <div class="lib-sec"><h2>System inspector</h2><div class="readout" id="inspReadout">No system selected. Click a system marker in either view to inspect it here and open its orrery.</div></div>
+  </div>
+</div>
+<script src="sim-fixtures.js"></script>
+<script>
+"use strict";
+
+/* ===== STANDALONE SHIMS (fixture furniture, marked) ===== */
+let W = 900, H = 620; const DPR = 1;
+const canvas = document.getElementById("stage");
+const ctx = canvas.getContext("2d");
+let view = "solar"; let drawPass = false; let frame = 0; let paused = true;
+let flashes = [], sonarRings = [];
+let planetSpin = 0, drakeNow = 0;
+let soundBankImpl = null;
+function soundEvent(key, opts) { if (soundBankImpl) { try { soundBankImpl.event(key, opts); } catch (e) {} } }
+/* The life and stats ledgers the shipped steps keep: real counters,
+   read by this page's readout, going nowhere else. */
+let life = { quantumEvents: 0, quantumBuilt: 0, moleculesBuilt: 0, waterBuilt: 0, co2Built: 0,
+  bondsFormed: 0, eaten: 0, maxHoleMass: 0, annihilations: 0, collisions: 0, spawned: 0,
+  maxOnScreen: 0, maxPhotons: 0, slowSeconds: 0, coldSeconds: 0,
+  flag_tunnel: 0, flag_entangled: 0, flag_vacuum_witness: 0 };
+let stats = { collisions: 0, annihilations: 0, eaten: 0, spawned: 0, slowTime: 0,
+  collisionTimes: [], burstStart: 0, burstCount: 0, orbitTime: 0, _cold: 0 };
+function unlock(id) { /* achievements are world furniture; the wing keeps no trophy case */ }
+function particleLimit() { return Infinity; }
+/* Textures did not lift: null sends every shipped draw function
+   down its own procedural fallback path, exactly as shipped. */
+function texSpriteFor() { return null; }
+function texCellSprite() { return null; }
+function texDiscSprite() { return null; }
+/* The Density lens did not lift: the wash reads unghosted. */
+function densityWash(obj, v) { return { ghosted: false, alpha: 1, wash: 0, depth: 0, color: obj ? obj.color : null, bg: null }; }
+/* The Lens focus passes did not lift: everything is admitted. */
+function passAdmits() { return true; }
+function passPair() { return true; }
+/* The camera is a world transform in the game; the fixture stage
+   is unscaled, so the camera doors are the identity. */
+function beginCamera() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+function endCamera() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+function drawAtmosFX() { }
+function drawIsolations() { }
+function drawOverlayPass() { }
+function isoContainBody() { /* no isolation fields stand in the fixture */ }
+/* The condition fields (v28) at ambient: the shipped comments
+   promise an ambient field bends nothing, factor exactly 1. */
+function fieldTAt() { return 0; }
+function fieldQAt() { return 0; }
+function fieldMAt() { return 0; }
+function fieldXAt() { return 0; }
+function fieldGradAt() { return { x: 0, y: 0 }; }
+function fieldFlowAt() { return { x: 0, y: 0 }; }
+/* FIXTURE REBUILD of the background door: the shipped
+   paintBackground derives each view's sky from a living world's
+   state (weather, sol, system life). The fixture painter keeps
+   the shipped palette and the seeded hash01 starfield the
+   Planetary view itself uses, over a still sky. */
+function paintBackground(v) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#070b16"); g.addColorStop(0.6, "#05070f"); g.addColorStop(1, "#04060c");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#cfe4ff";
+  for (let i = 0; i < 130; i++) {
+    const sx = hash01("fx" + v + "x" + i) * W, sy = hash01("fx" + v + "y" + i) * H;
+    ctx.globalAlpha = 0.25 + hash01("fx" + v + "a" + i) * 0.5;
+    ctx.beginPath(); ctx.arc(sx, sy, 0.6 + hash01("fx" + v + "r" + i) * 1.3, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  return { starCount: 130, starAlpha: 0.5 };
+}
+function drawBackground(v) { return paintBackground(v || view); }
+const simMsgEl = document.getElementById("simMsg");
+function showToast(msg) { if (simMsgEl) simMsgEl.textContent = msg; }
+let lastKindToast = {};
+function showKindToast(kind, msg) {
+  const now = performance.now();
+  if (lastKindToast[kind] && now - lastKindToast[kind] < 20000) return;
+  lastKindToast[kind] = now;
+  showToast(msg);
+}
+
+/* ===== STANDALONE SHIMS (cosmic furniture, marked) ===== */
+let storyMode = false;   /* story fog never stands in the fixture */
+const ui = { labels: { checked: false }, timescale: { value: "1" } };   /* the disc label read, off in the fixture */
+let viewedSystemId = "home", selectedPlanetId = null;
+let planets = [], moons = [], pointerPos = null;
+function solarState() { return { elevation: 0.55, azimuth: 0.7, frac: 0.4, phase: "day" }; }   /* a still fixture sun, at the shipped door's shape */
+function systemBodySprite() { return null; }   /* no baked body sprites lift; the shipped fallback draws the disc */
+const WORLD_BY_ID = {};
+function findWorld(id) { return WORLD_BY_ID[id] || null; }
+function regionHolder() { return null; }
+function bannerMarkerFor() { return null; }   /* no banner stands over the fixture world */
+function presenceFXFor() { return []; }
+function planetAttention() { return false; }
+function drawStageTraffic() { /* the fixture sky carries no traffic */ }
+function persistSystems() { }
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the orbit law and the world lookups the cosmic views share ===== */
+const ORBIT_RULES = {
+  GM: 110,              // the star's gravitational parameter, units^3 / frame^2
+  viewR: 470,           // system units mapped onto the stage's half-extent
+  mergeRadius: 15,      // units: seed centers this close combine
+  formSeeds: 3,         // a cluster of this many seeds collapses into a planet
+  captureRadius: 44,    // units from a planet's center: the encounter zone
+  captureSpeed: 1.15,   // relative speed (units/frame) below which an encounter captures
+  maxMoons: 3,          // satellites a single planet can hold
+  burnTime: 240,        // frames inside the inner band before a seed burns (about 4 s)
+  freezeTime: 360,      // frames beyond the outer band before a seed freezes (about 6 s)
+  ejectTime: 900,       // further frames frozen before it drifts out of the system
+  planetMu: 55          // a planet's gravitational pull, per seed it is made of
+};
+function orbitScale(w, h) { return (Math.min(w, h) / 2) / ORBIT_RULES.viewR; }
+function orbitCircularSpeed(r) { return Math.sqrt(ORBIT_RULES.GM / Math.max(1, r)); }
+function ensureOrbit(p, idx) {
+  const o = p.orbit;
+  if (o && isFinite(o.a) && isFinite(o.angle)) return o;
+  const i = typeof idx === "number" ? idx : 0;
+  p.orbit = { a: 165 + i * 58,
+              angle: i * 2.4 + hash01(p.id) * 1.3,
+              ecc: 0.04 + hash01(p.id + ":e") * 0.14,
+              peri: hash01(p.id + ":p") * 6.283 };
+  return p.orbit;
+}
+function planetDisplayR(p, selected) {
+  const base = 11 + (p.seedCount || 3) * 2.2;
+  return selected ? base * 1.45 : base;
+}
+function planetOrbitPos(p, w, h, selected) {
+  const o = ensureOrbit(p, 0);
+  const sc = orbitScale(w, h);
+  const rNow = o.a * (1 + o.ecc * Math.cos(o.angle - o.peri));
+  const ux = Math.cos(o.angle) * rNow, uy = Math.sin(o.angle) * rNow;
+  return { x: w / 2 + ux * sc, y: h / 2 + uy * sc, r: planetDisplayR(p, !!selected), orbitR: rNow, ux, uy };
+}
+function planetLayout(list, selId, w, h) {
+  const out = {};
+  (list || []).forEach((p, i) => { ensureOrbit(p, i); out[p.id] = planetOrbitPos(p, w, h, p.id === selId); });
+  return out;
+}
+function moonsOf(planetId) { return moons.filter(m => m.moonOf === planetId); }
+function moonScreenPos(moon, layout) {
+  const parent = layout && layout[moon.moonOf];
+  if (!parent) return null;
+  const sibs = moonsOf(moon.moonOf);
+  const idx = Math.max(0, sibs.findIndex(m => m.id === moon.id));
+  const dist = parent.r + 13 + idx * 9;
+  return { x: parent.x + Math.cos(moon.moonAngle || 0) * dist,
+           y: parent.y + Math.sin(moon.moonAngle || 0) * dist,
+           r: 6 + (moon.seedCount || 1) * 1.6 };
+}
+const MOON_ORBIT_RATE = 0.025;
+function stepMoonAngles(list, dt) {
+  const ts = parseFloat(ui.timescale.value) || DEFAULT_TIME_SCALE;
+  const step = dt * ts;
+  for (const m of list) m.moonAngle = (m.moonAngle || 0) + step * MOON_ORBIT_RATE;
+  return step;
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): regions, derived from the record, never stored ===== */
+const REGION_RULES = {
+  sizePerRegion: 3,       // regions past the first, per unit of worldMult above 1
+  maxRegions: 7,
+  borderEvery: 15,        // the border stride: the hydrology stride
+  fluxRate: 0.25,         // share of the equalizing water moved per border tick
+  currentPerTick: 1.5,    // pool volume the prevailing current carries downstream per border tick
+  migrationMargin: 30,    // px from an edge where a crossing is considered
+  migrationSustain: 20,   // steps of outward motion inside the margin before the crossing lands
+  yearSteps: 12000,       // the season clock's full turn
+  revSeasonAdvance: 1500, // season advance per revolution tick
+  herdMin: 3,             // creatures of one kind that count as a herd
+  herdMoveMax: 6,         // herd members moved per region per season tick
+  seasonMargin: 6,        // thermo distance (sol points) a neighbor must win by
+};
+function planetWorldMult(seedCount) {
+  const n = typeof seedCount === "number" && isFinite(seedCount) && seedCount > 0 ? seedCount : 3;
+  return Math.min(3, 0.7 + 0.3 * n);
+}
+function stackSeedFor(planetId, salt) {
+  let h = 2166136261;
+  const s = "stack:" + planetId + ":" + salt;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) || 1;
+}
+function stackMulberry(seed) {
+  let a = seed | 0;
+  return function () {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function regionCountFor(planet) {
+  if (!planet) return 1;
+  const mult = planetWorldMult(planet.seedCount);
+  return Math.max(1, Math.min(REGION_RULES.maxRegions, 1 + Math.round((mult - 1) * REGION_RULES.sizePerRegion)));
+}
+const REGION_EPITHETS = ["Reach", "Shore", "Highlands", "Basin", "Marches", "Vale", "Coast", "Wilds", "Steppe", "Hollow", "Heights", "Flats", "Narrows", "Terrace"];
+function regionsOf(planetId) {
+  const p = findWorld(planetId);
+  if (!p) return [];
+  const n = regionCountFor(p);
+  const rng = stackMulberry(stackSeedFor(planetId, "regions"));
+  const used = new Set();
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    let name;
+    if (i === 0) name = p.name + " Prime";
+    else {
+      let ep = REGION_EPITHETS[Math.floor(rng() * REGION_EPITHETS.length)];
+      if (used.has(ep)) ep = ep + " " + (i + 1);
+      used.add(ep);
+      name = p.name + " " + ep;
+    }
+    out.push({ planetId, idx: i, name,
+      tempBias: Math.round((rng() * 36 - 18) * 10) / 10,
+      wetBias: Math.round((rng() * 1.2 - 0.6) * 100) / 100 });
+  }
+  return out;
+}
+function regionFogged(planetId, idx) {
+  if (!storyMode || planetId !== "home" || (idx | 0) === 0) return false;
+  return !storyRegionsLit().includes(idx | 0);
+}
+function regionDisplayName(planetId, idx) {
+  if (regionFogged(planetId, idx)) return "Uncharted Reach";
+  const r = regionsOf(planetId)[idx | 0];
+  return r ? r.name : "Region " + ((idx | 0) + 1);
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the planet disc and the surface sheet's summary line ===== */
+function planetPropSummary(p) {
+  const pct = k => Math.round(clamp01(p[k]) * 100) + "%";
+  return "Water " + pct("water") + " - Ice " + pct("ice") + " - Atmosphere " + pct("atmosphere") + " - Heat " + pct("heat");
+}
+function drawTerminator(x, y, r, starAng) {
+  /* Two clipped half-disc passes, no gradient calls: the widest
+     dark half at one alpha, a narrower core at another, so the
+     boundary reads stepped-soft and every canvas the game has
+     ever run under can draw it. */
+  ctx.save();
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.29); ctx.clip();
+  ctx.fillStyle = "rgba(3,6,14,0.50)";
+  ctx.beginPath(); ctx.arc(x, y, r, starAng + Math.PI / 2, starAng + Math.PI * 1.5); ctx.fill();
+  ctx.fillStyle = "rgba(3,6,14,0.30)";
+  ctx.beginPath(); ctx.arc(x, y, r, starAng + Math.PI / 2 + 0.55, starAng + Math.PI * 1.5 - 0.55); ctx.fill();
+  ctx.restore();
+}
+function drawPlanetDisc(p, pos, selected) {
+  if (!pos) return;
+  const { x, y, r } = pos;
+  // Formation impact flash (v94): a strike that just landed
+  // on this world rings its disc, fading over a second.
+  if (typeof formationFlash !== "undefined" && formationFlash && formationFlash.planetId === p.id) {
+    const age = (typeof performance !== "undefined" ? performance.now() : 0) - formationFlash.at;
+    if (age >= 0 && age < 1200) {
+      const k = age / 1200;
+      ctx.beginPath(); ctx.arc(x, y, r * (0.4 + k * 1.1), 0, 6.29);
+      ctx.strokeStyle = "rgba(255,214,150," + (0.75 * (1 - k)).toFixed(3) + ")";
+      ctx.lineWidth = 2.5; ctx.stroke();
+    } else if (age >= 1200) formationFlash = null;
+  }
+  // Atmosphere rim glow, scaled by the atmosphere property.
+  if (p.atmosphere > 0.02) {
+    ctx.beginPath(); ctx.arc(x, y, r + 3 + p.atmosphere * 7, 0, 6.29);
+    ctx.strokeStyle = "rgba(127,200,255," + (0.10 + p.atmosphere * 0.38).toFixed(3) + ")";
+    ctx.lineWidth = 2 + p.atmosphere * 6; ctx.stroke();
+  }
+  // HD (v26): a baked disc sprite carries the surface when
+  // the texture system has one for this world; the procedural
+  // body below is the Classic path and the fallback, and the
+  // rim, highlight, banner, and labels draw either way.
+  const discSpr = texDiscSprite(p);
+  if (discSpr) {
+    ctx.drawImage(discSpr.canvas, x - r, y - r, r * 2, r * 2);
+  } else {
+  // Terrain body.
+  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.15, x, y, r);
+  g.addColorStop(0, hexLerp(p.hue, "#ffffff", 0.18));
+  g.addColorStop(1, hexLerp(p.hue, "#000000", 0.28));
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.29); ctx.fillStyle = g; ctx.fill();
+  // Ocean patches, scaled by water coverage.
+  if (p.water > 0.02) {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.29); ctx.clip();
+    ctx.fillStyle = "rgba(43,120,220,0.55)";
+    const blobs = 2 + Math.round(p.water * 6);
+    for (let i = 0; i < blobs; i++) {
+      const bx = x + (hash01(p.id + "wx" + i) - 0.5) * r * 1.5;
+      const by = y + (hash01(p.id + "wy" + i) - 0.5) * r * 1.5;
+      ctx.beginPath(); ctx.arc(bx, by, r * (0.14 + p.water * 0.22) * (0.6 + hash01(p.id + "wr" + i) * 0.7), 0, 6.29); ctx.fill();
+    }
+    // Ice caps, scaled by ice coverage.
+    if (p.ice > 0.02) {
+      ctx.fillStyle = "rgba(240,250,255,0.9)";
+      const cap = r * (0.25 + p.ice * 0.55);
+      ctx.beginPath(); ctx.arc(x, y - r * 0.92, cap, 0, 6.29); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y + r * 0.95, cap * 0.8, 0, 6.29); ctx.fill();
+    }
+    // Volcanic speckles, scaled by heat.
+    if (p.heat > 0.02) {
+      const dots = Math.round(p.heat * 16);
+      ctx.fillStyle = "rgba(255,120,40,0.85)";
+      for (let i = 0; i < dots; i++) {
+        ctx.beginPath();
+        ctx.arc(x + (hash01(p.id + "hx" + i) - 0.5) * r * 1.6, y + (hash01(p.id + "hy" + i) - 0.5) * r * 1.6, 1.6 + hash01(p.id + "hr" + i) * 2.2, 0, 6.29);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+  }
+  // Rotating highlight arc: a slow shimmer sweeping the limb.
+  ctx.beginPath(); ctx.arc(x, y, r * 0.86, planetSpin + hash01(p.id) * 6.28, planetSpin + hash01(p.id) * 6.28 + 0.9);
+  ctx.strokeStyle = "rgba(255,255,255,0.13)"; ctx.lineWidth = Math.max(2, r * 0.05); ctx.stroke();
+  // The terminator (v61): the disc's lit half follows the star,
+  // which stands at the orrery's center in both Planetary and the
+  // Solar record orreries.
+  drawTerminator(x, y, r, Math.atan2(H / 2 - y, W / 2 - x));
+  if (selected) {
+    ctx.beginPath(); ctx.arc(x, y, r + 9, 0, 6.29);
+    ctx.strokeStyle = "#d7b36a"; ctx.lineWidth = 2; ctx.stroke();
+  }
+  // Banner (v14): a colonized world carries its civilization's
+  // flag. Fresh from a landing, the ceremony plays on the disc;
+  // afterward the world keeps a small banner marker beside it,
+  // so taken worlds read at a glance.
+  const bm = bannerMarkerFor(p);
+  if (bm) {
+    const age = typeof p.flagRaiseT === "number" ? drakeNow - p.flagRaiseT : Infinity;
+    if (age < 260) drawFlagRaise(x, y, r, bm, Math.max(0, age));
+    else drawBannerGlyph(x + r + 9, y - r + 4, 5.5, bm.color, bm.glyph);
+  }
+  // Ruins (v19): a world whose breakaway went quiet keeps the
+  // word over its disc until someone lands and clears it.
+  if (p.ruined) {
+    ctx.fillStyle = "#a8a29a"; ctx.font = "9px Inter,sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("ruins", x, y - r - 6);
+  }
+  ctx.fillStyle = selected ? "#f4f7fd" : "#9db0c6";
+  ctx.font = (selected ? "bold 14px" : "11px") + " Inter,sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(p.name, x, y + r + 20);
+  if (selected && ui.labels.checked) {
+    ctx.fillStyle = "#9db0c6"; ctx.font = "11px Inter,sans-serif";
+    ctx.fillText(planetPropSummary(p), x, y + r + 38);
+  }
+  ctx.textAlign = "left";
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the Solar and Galaxy state and its doors ===== */
+let solarSystems = [], systemsReady = false, homeStarNameStr = "";
+let homeStarClass = "yellow";
+let solarSpin = 0;
+let civs = [], interstellarTransits = [], consoleSel = null;
+function homeStarName() {
+  if (!homeStarNameStr) homeStarNameStr = starNameFor("home:" + soundSeed());
+  return homeStarNameStr;
+}
+function homeSystemRecord() {
+  return { id: "home", name: homeStarName() + " System", home: true,
+           star: { cls: homeStarClass, output: null }, gx: 0, gy: 0,
+           scouted: true, playerMade: false };
+}
+function systemById(id) {
+  if (id === "home") return homeSystemRecord();
+  return solarSystems.find(s => s.id === id) || null;
+}
+function allSystems() { return [homeSystemRecord()].concat(solarSystems); }
+function systemWorlds(sys) { return !sys ? [] : sys.home ? planets : sys.planets; }
+function systemMoons(sys) { return !sys ? [] : sys.home ? moons : sys.moons; }
+function starClassOf(sys) { return sys && sys.star ? (sys.star.cls || "yellow") : "yellow"; }
+function starDestroyed(sys) { return !!(sys && sys.star && sys.star.destroyed); }
+function starOutputOf(sys) {
+  if (!sys) return solValue;
+  if (sys.star && sys.star.destroyed) return 0;
+  if (sys.home) return solValue;
+  return sys.star && typeof sys.star.output === "number" ? sys.star.output : 55;
+}
+function starTintOf(sys) { return (STAR_CLASSES[starClassOf(sys)] || STAR_CLASSES.yellow).tint; }
+function systemDistance(a, b) { return Math.hypot((a.gx || 0) - (b.gx || 0), (a.gy || 0) - (b.gy || 0)); }
+function viewedSystem() { return systemById(viewedSystemId) || homeSystemRecord(); }
+function setViewedSystem(sysId) {
+  const sys = systemById(sysId);
+  if (!sys) return false;
+  viewedSystemId = sys.id;
+  const worlds = systemWorlds(sys);
+  if (worlds.length) selectedPlanetId = worlds[0].id;
+  persistSystems();
+  return true;
+}
+function systemLit(sys) {
+  if (!sys) return false;
+  if (!storyMode) return true;
+  if (sys.home || sys.scouted || sys.playerMade) return true;
+  const ctl = controlledSystemIds();
+  if (ctl.has(sys.id)) return true;
+  for (const id of ctl) { const c = systemById(id); if (c && systemDistance(c, sys) <= SOLAR_RULES.fogRange) return true; }
+  return false;
+}
+function systemCivs(sys) {
+  const ids = new Set(systemWorlds(sys).map(w => w.id));
+  return civs.filter(c => !c.extinct && ids.has(c.homePlanetId));
+}
+function systemHolders(sys) {
+  const ids = new Set(systemWorlds(sys).map(w => w.id).concat(systemMoons(sys).map(w => w.id)));
+  return civs.filter(c => !c.extinct && (ids.has(c.homePlanetId) || c.colonies.some(col => ids.has(col.planetId))));
+}
+function systemPublicInfo(sys) {
+  if (!sys) return null;
+  const dist = systemDistance(homeSystemRecord(), sys);
+  if (!systemLit(sys)) {
+    return { lit: false, id: sys.id, name: "Uncharted System", starClass: null, starName: null,
+             output: null, worlds: null, moons: null, civs: null, distance: dist };
+  }
+  return { lit: true, id: sys.id, name: sys.name, starClass: starClassOf(sys),
+           starName: STAR_CLASSES[starClassOf(sys)].name, output: Math.round(starOutputOf(sys)),
+           worlds: systemWorlds(sys).length, moons: systemMoons(sys).length,
+           civs: systemCivs(sys).length, distance: dist, destroyed: starDestroyed(sys) };
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the Solar and Galaxy draws, the pick, and the neighbor orrery ===== */
+function solarLayout(w, h) {
+  const unit = Math.min(w, h) / 2 / SOLAR_RULES.solarRadius;
+  const out = {};
+  for (const sys of allSystems()) {
+    out[sys.id] = { x: w / 2 + sys.gx * unit, y: h / 2 + sys.gy * unit,
+                    r: 10 + starOutputOf(sys) * 0.16, sys };
+  }
+  return out;
+}
+function galaxyLayout(w, h) {
+  const unit = Math.min(w, h) / 2 / SOLAR_RULES.galaxyRadius;
+  const out = {};
+  for (const sys of allSystems()) {
+    out[sys.id] = { x: w / 2 + sys.gx * unit, y: h / 2 + sys.gy * unit, r: 6 + starOutputOf(sys) * 0.07, sys };
+  }
+  return out;
+}
+function solarPickAt(p, galaxy) {
+  const layout = galaxy ? galaxyLayout(W, H) : solarLayout(W, H);
+  let best = null, bestD = 1e9;
+  for (const id of Object.keys(layout)) {
+    const L = layout[id], d = Math.hypot(p.x - L.x, p.y - L.y);
+    if (d < L.r + 14 && d < bestD) { best = L.sys; bestD = d; }
+  }
+  return best;
+}
+function drawSystemMarker(sys, L, galaxy) {
+  const lit = systemLit(sys);
+  const holders = systemHolders(sys);
+  const dead = starDestroyed(sys);
+  ctx.save();
+  if (holders.length && galaxy) {
+    // At galactic zoom an interstellar civilization reads as a
+    // territory of its banner color.
+    const c = holders[0].bannerColor || "#7fd4ff";
+    const g = ctx.createRadialGradient(L.x, L.y, 2, L.x, L.y, L.r * 4.2);
+    g.addColorStop(0, c + "55"); g.addColorStop(1, c + "00");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(L.x, L.y, L.r * 4.2, 0, 6.29); ctx.fill();
+  }
+  if (!lit) {
+    ctx.strokeStyle = "rgba(160,175,200,0.5)"; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(L.x, L.y, L.r * 0.8, 0, 6.29); ctx.stroke();
+    ctx.fillStyle = "rgba(160,175,200,0.28)";
+    ctx.beginPath(); ctx.arc(L.x, L.y, 2.2, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "rgba(190,200,220,0.75)";
+    ctx.font = "600 10px system-ui, sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("Uncharted System", L.x, L.y + L.r + 14);
+    const d = systemDistance(homeSystemRecord(), sys);
+    ctx.fillStyle = "rgba(150,165,190,0.6)";
+    ctx.font = "9px system-ui, sans-serif";
+    ctx.fillText(d.toFixed(1) + " spans", L.x, L.y + L.r + 26);
+    ctx.restore();
+    return;
+  }
+  const tint = dead ? "#5a6678" : starTintOf(sys);
+  const glow = ctx.createRadialGradient(L.x, L.y, 1, L.x, L.y, L.r * 2.6);
+  glow.addColorStop(0, tint + (dead ? "22" : "66")); glow.addColorStop(1, tint + "00");
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(L.x, L.y, L.r * 2.6, 0, 6.29); ctx.fill();
+  ctx.fillStyle = tint;
+  ctx.beginPath(); ctx.arc(L.x, L.y, L.r, 0, 6.29); ctx.fill();
+  if (holders.length) {
+    ctx.strokeStyle = holders[0].bannerColor || "#7fd4ff"; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(L.x, L.y, L.r + 4, 0, 6.29); ctx.stroke();
+  }
+  ctx.fillStyle = "rgba(235,242,255,0.92)";
+  ctx.font = "600 11px system-ui, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText(sys.name, L.x, L.y + L.r + 15);
+  ctx.fillStyle = "rgba(170,190,220,0.75)";
+  ctx.font = "9.5px system-ui, sans-serif";
+  const worlds = systemWorlds(sys);
+  ctx.fillText(STAR_CLASSES[starClassOf(sys)].name + (dead ? " - destroyed" : " - output " + Math.round(starOutputOf(sys))) +
+    " - " + worlds.length + (worlds.length === 1 ? " world" : " worlds"), L.x, L.y + L.r + 27);
+  ctx.restore();
+}
+function drawSolarField(galaxy) {
+  ensureSystems();
+  paintBackground(galaxy ? "galaxy" : "solar");
+  // Parallax starfield (v77): a screen-space star layer
+  // riding at depth against the camera's focus, under
+  // the chart the camera is about to open.
+  if (typeof feelDrawStarParallax === "function") feelDrawStarParallax(galaxy ? "galaxy" : "solar");
+  beginCamera(galaxy ? "galaxy" : "solar");
+  const layout = galaxy ? galaxyLayout(W, H) : solarLayout(W, H);
+  if (galaxy) {
+    // The seeded arm field: pure decoration from the world seed,
+    // the same sky for the same save.
+    ctx.save();
+    for (let i = 0; i < 240; i++) {
+      const t = hash01("arm:" + i);
+      const arm = i % 3;
+      const rad = t * SOLAR_RULES.galaxyRadius * 0.96;
+      const ang = arm * 2.1 + t * 2.6 + (hash01("armj:" + i) - 0.5) * 0.5;
+      const x = W / 2 + Math.cos(ang) * rad * (Math.min(W, H) / 2 / SOLAR_RULES.galaxyRadius);
+      const y = H / 2 + Math.sin(ang) * rad * 0.8 * (Math.min(W, H) / 2 / SOLAR_RULES.galaxyRadius);
+      ctx.fillStyle = "rgba(150,175,220," + (0.10 + hash01("arms:" + i) * 0.25).toFixed(2) + ")";
+      ctx.fillRect(x, y, 1.6, 1.6);
+    }
+    ctx.restore();
+  }
+  // Transit motes: crossings in flight read as lights on the dark.
+  const home = layout.home;
+  for (const t of interstellarTransits) {
+    const a = layout[t.fromSystem], b = layout[t.toSystem];
+    if (!a || !b) continue;
+    const f = t.totalRevs ? 1 - t.revsLeft / t.totalRevs : 0;
+    const x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f;
+    ctx.fillStyle = t.kind === "colony" ? "#ffd98a" : t.kind === "trade" ? "#8affc1" : "#a8c8ff";
+    ctx.beginPath(); ctx.arc(x, y, 2.4, 0, 6.29); ctx.fill();
+  }
+  if (home && !galaxy) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(127,180,255,0.13)"; ctx.lineWidth = 1;
+    for (const sys of solarSystems) {
+      if (!systemLit(sys)) continue;
+      const L = layout[sys.id];
+      ctx.beginPath(); ctx.moveTo(home.x, home.y); ctx.lineTo(L.x, L.y); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  for (const sys of allSystems()) drawSystemMarker(sys, layout[sys.id], galaxy);
+  if (typeof voxelFlareFrontDraw === "function") voxelFlareFrontDraw(home, galaxy);
+  if (consoleSel && consoleSel.kind === "system" && consoleSel.ref) {
+    const L = layout[consoleSel.ref.id];
+    if (L) {
+      ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(L.x, L.y, L.r + 8, 0, 6.29); ctx.stroke();
+    }
+  }
+  endCamera();
+}
+function drawSolar() { drawSolarField(false); }
+function drawGalaxy() { drawSolarField(true); }
+function stepSolar(dt) { solarSpin += dt * 0.03; }
+function stepNeighborPlanetary(dt) {
+  const sys = viewedSystem();
+  if (!sys || sys.home) return;
+  for (const p of sys.planets) {
+    ensureOrbit(p, sys.planets.indexOf(p));
+    const n = Math.sqrt(ORBIT_RULES.GM / Math.pow(p.orbit.a, 3));
+    p.orbit.angle += n * dt;
+    p.orbit.total = (p.orbit.total || 0) + n * dt;
+  }
+  // Moons step through the one door (v104): the step
+  // clock, timescale-scaled, at the home family's rate.
+  // This stepper once advanced them at 0.25 rad per raw
+  // frame, the fastest spin in the game.
+  stepMoonAngles(sys.moons, dt);
+}
+function habitabilityTint(t) {
+  t = Math.max(0, Math.min(1, t));
+  return t < 0.5 ? hexLerp("#ff8c3a", "#59d977", t * 2) : hexLerp("#59d977", "#4db8ff", (t - 0.5) * 2);
+}
+function drawNeighborOrrery(sys) {
+  const worlds = sys.planets;
+  const layout = planetLayout(worlds, selectedPlanetId, W, H);
+  const band = formationBand(starOutputOf(sys));
+  const cx = W / 2, cy = H / 2, sc = orbitScale(W, H);
+  ctx.save();
+  if (passAdmits("star")) {
+    ctx.beginPath(); ctx.arc(cx, cy, (band.inner + band.outer) / 2 * sc, 0, 6.29);
+    ctx.strokeStyle = "rgba(90,220,140,0.08)"; ctx.lineWidth = Math.max(2, (band.outer - band.inner) * sc); ctx.stroke();
+  }
+  if (passAdmits("star")) drawSystemStarBody(sys, cx, cy);
+  ctx.lineWidth = 1;
+  if (passAdmits("planets")) {
+    for (const p of worlds) {
+      const oa = ensureOrbit(p, 0).a;
+      const tt = (oa - band.inner) / Math.max(1, band.outer - band.inner);
+      ctx.strokeStyle = habitabilityTint(tt); ctx.globalAlpha = 0.38;
+      ctx.beginPath(); ctx.arc(cx, cy, oa * sc, 0, 6.29); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    for (const p of worlds) {
+      const pos = layout[p.id];
+      if (pos) systemBodyDraw(p, pos, p.id === selectedPlanetId);
+    }
+    for (const m of sys.moons) {
+      const mp = moonScreenPos(m, layout);
+      if (mp) systemBodyDraw(m, mp, m.id === selectedPlanetId);
+    }
+  }
+  ctx.fillStyle = "rgba(170,190,220,0.8)";
+  ctx.font = "10.5px system-ui, sans-serif"; ctx.textAlign = "left";
+  ctx.fillText(sys.name + ": a record system. Its worlds are simulated on the revolution cadence; open one to stand on its surface.", 14, 22);
+  ctx.restore();
+}
+const STAR_KIND_COLOR = { blue: "Blue", white: "White", yellow: "Yellow", orange: "Orange", red: "Red" };
+const STAR_KIND_LIGHT = { blue: "#d7e6ff", white: "#f4f7ff", yellow: "#fff1d6", orange: "#ffdcae", red: "#ffc4a3" };
+function starKindOf(sys) {
+  const cls = starClassOf(sys);
+  const def = STAR_CLASSES[cls] || STAR_CLASSES.yellow;
+  const out = starOutputOf(sys);
+  const span = Math.max(1, def.max - def.min);
+  const t = Math.max(0, Math.min(1, (out - def.min) / span));
+  const sizeWord = t < 0.34 ? "Dwarf" : t > 0.72 ? "Giant" : null;
+  const name = sizeWord ? sizeWord + " " + (STAR_KIND_COLOR[cls] || "Yellow") : def.name;
+  return { cls, className: def.name, name, tint: def.tint, lightHex: STAR_KIND_LIGHT[cls] || STAR_KIND_LIGHT.yellow,
+           sizeT: t, sizeWord: sizeWord || "Main-sequence", radiusFactor: 0.82 + 0.45 * t, output: out };
+}
+function systemBodyDraw(p, pos, selected) {
+  if (!pos) return false;
+  const { x, y, r } = pos;
+  const spr = systemBodySprite(p, r * 2);
+  if (!spr) { drawPlanetDisc(p, pos, selected); return false; }
+  if (p.atmosphere > 0.02) {
+    ctx.beginPath(); ctx.arc(x, y, r + 3 + p.atmosphere * 7, 0, 6.29);
+    ctx.strokeStyle = "rgba(127,200,255," + (0.10 + p.atmosphere * 0.38).toFixed(3) + ")";
+    ctx.lineWidth = 2 + p.atmosphere * 6; ctx.stroke();
+  }
+  ctx.drawImage(spr, x - r, y - r, r * 2, r * 2);
+  /* The star-true terminator stands over the sprite too
+     (v61's law, kept): the bake carries the renderer's own
+     key light, but the disc's lit half follows the star at
+     the orrery's center, exactly as drawPlanetDisc shades
+     it, so the sprite path and the flat path agree on
+     which half is night. */
+  if (typeof drawTerminator === "function") {
+    const starAng = Math.atan2(H / 2 - y, W / 2 - x);
+    drawTerminator(x, y, r, starAng);
+    /* The bake's own key light is fixed in model space, so
+       on the far side of the orrery its bright face points
+       away from the star and the terminator alone cannot
+       make the star half read lit. A soft wash on the star
+       half restores the law on this path: the lit half is
+       the star's half, whichever way the bake faces. */
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.29); ctx.clip();
+    ctx.fillStyle = "rgba(255,244,214,0.16)";
+    ctx.beginPath(); ctx.arc(x, y, r, starAng - Math.PI / 2, starAng + Math.PI / 2); ctx.fill();
+    ctx.restore();
+  }
+  if (selected) {
+    ctx.beginPath(); ctx.arc(x, y, r + 9, 0, 6.29);
+    ctx.strokeStyle = "#d7b36a"; ctx.lineWidth = 2; ctx.stroke();
+  }
+  const bm = typeof bannerMarkerFor === "function" ? bannerMarkerFor(p) : null;
+  if (bm) {
+    const age = typeof p.flagRaiseT === "number" ? drakeNow - p.flagRaiseT : Infinity;
+    if (age < 260 && typeof drawFlagRaise === "function") drawFlagRaise(x, y, r, bm, Math.max(0, age));
+    else if (typeof drawBannerGlyph === "function") drawBannerGlyph(x + r + 9, y - r + 4, 5.5, bm.color, bm.glyph);
+  }
+  if (p.ruined) {
+    ctx.fillStyle = "#a8a29a"; ctx.font = "9px Inter,sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("ruins", x, y - r - 6);
+  }
+  ctx.fillStyle = selected ? "#f4f7fd" : "#9db0c6";
+  ctx.font = (selected ? "bold 14px" : "11px") + " Inter,sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(p.name, x, y + r + 20);
+  if (selected && ui.labels && ui.labels.checked && typeof planetPropSummary === "function") {
+    ctx.fillStyle = "#9db0c6"; ctx.font = "11px Inter,sans-serif";
+    ctx.fillText(planetPropSummary(p), x, y + r + 38);
+  }
+  ctx.textAlign = "left";
+  return true;
+}
+function drawSystemStarBody(sys, x, y) {
+  const kind = starKindOf(sys);
+  const dead = starDestroyed(sys);
+  const tint = dead ? "#5a6678" : kind.tint;
+  const sr = (14 + starOutputOf(sys) * 0.22) * (dead ? 1 : kind.radiusFactor);
+  const glow = ctx.createRadialGradient(x, y, 2, x, y, sr * 3);
+  glow.addColorStop(0, tint + "88"); glow.addColorStop(1, tint + "00");
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(x, y, sr * 3, 0, 6.29); ctx.fill();
+  let drew = false;
+  if (!dead && voxelSkinActive() && voxelThreeState === "ready") {
+    if (perfTier() !== "mobile" && typeof bakeStarCorona === "function") {
+      const corona = bakeStarCorona();
+      if (corona && corona.canvas) {
+        const cs = sr * 5.4;
+        ctx.globalAlpha = 0.5;
+        ctx.drawImage(corona.canvas, x - cs / 2, y - cs / 2, cs, cs);
+        ctx.globalAlpha = 1;
+      }
+    }
+    let model = bodyModelCache.get("star:" + sys.id);
+    if (!model) { model = voxelModelForStar(sys); bodyModelCache.set("star:" + sys.id, model); }
+    const ang = rotationPhaseAt({ id: "star:" + sys.id }, (typeof weather !== "undefined" && weather) ? (weather.dayT || 0) : 0);
+    const spr = voxelModelCanvas("starbody:" + sys.id, model, Math.max(64, Math.min(bodyBakeCap(), Math.round(sr * 2))), ang);
+    if (spr) { ctx.drawImage(spr, x - sr, y - sr, sr * 2, sr * 2); drew = true; }
+  }
+  if (!drew) {
+    ctx.fillStyle = tint;
+    ctx.beginPath(); ctx.arc(x, y, sr, 0, 6.29); ctx.fill();
+  }
+  ctx.fillStyle = "rgba(235,242,255,0.9)";
+  ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText(sys.starName || sys.name, x, y + sr + 16);
+  ctx.textAlign = "left";
+  return sr;
+}
+
+/* ===== STANDALONE SHIMS (galaxy furniture, marked) ===== */
+let voxelFlareFrontDraw = undefined;   /* the voxel skin did not lift; its hooks read absent, as shipped guards allow */
+function voxelSkinActive() { return false; }
+/* FIXTURE DOOR: the shipped ensureSystems generates the galaxy
+   from a living save. Here the same door loads the fixture galaxy,
+   once, and the fixture stands ready. */
+function ensureSystems() {
+  if (systemsReady) return;
+  const g = fixtureGalaxyData;
+  homeStarNameStr = g.homeStarName;
+  solarSystems = g.systems;
+  planets = g.homePlanets; moons = g.homeMoons;
+  for (const k of Object.keys(WORLD_BY_ID)) delete WORLD_BY_ID[k];
+  for (const p of planets) WORLD_BY_ID[p.id] = p;
+  for (const m of moons) WORLD_BY_ID[m.id] = m;
+  for (const s of solarSystems) { for (const p of s.planets) WORLD_BY_ID[p.id] = p; for (const m of s.moons) WORLD_BY_ID[m.id] = m; }
+  selectedPlanetId = planets[0] ? planets[0].id : null;
+  systemsReady = true;
+}
+
+/* ===== STANDALONE GLUE ===== */
+let band = "solar";           /* "solar" | "galaxy" | "orrery" */
+let fixtureGalaxyData = null;
+let currentSeed = "legacy-1";
+function setBand(b) { band = b; draw(); }
+document.getElementById("viewSolar").addEventListener("click", () => { setViewedSystem("home"); setBand("solar"); });
+document.getElementById("viewGalaxy").addEventListener("click", () => setBand("galaxy"));
+document.getElementById("viewBack").addEventListener("click", () => setBand(viewedSystemId === "home" ? "solar" : "galaxy"));
+canvas.addEventListener("click", ev => {
+  if (band === "orrery") return;
+  const rect = canvas.getBoundingClientRect();
+  const x = (ev.clientX - rect.left) * (W / rect.width), y = (ev.clientY - rect.top) * (H / rect.height);
+  const hit = solarPickAt({ x, y }, band === "galaxy");
+  if (!hit) { showToast("Open space: no system at that point."); return; }
+  inspect(hit);
+});
+function inspect(sys) {
+  setViewedSystem(sys.id);
+  const worlds = systemWorlds(sys);
+  if (worlds.length) selectedPlanetId = worlds[0].id;
+  const info = systemPublicInfo(sys);
+  document.getElementById("inspReadout").innerHTML =
+    "<b>" + info.name + "</b> - " + (sys.home ? "the home system" : "a neighbor system") +
+    " - star: <b>" + info.starName + "</b> (" + info.starClass + "), output <b>" + info.output + "</b>" +
+    " - distance <b>" + info.distance.toFixed(2) + "</b> - worlds: <b>" + info.worlds + "</b>, moons: <b>" + info.moons + "</b>, civilizations: <b>" + info.civs + "</b>" +
+    " - lit: <b>" + (info.lit ? "yes" : "no") + "</b>, destroyed: <b>" + (info.destroyed ? "yes" : "no") + "</b>" +
+    (worlds.length ? "<br>Worlds: " + worlds.map(p => "<b>" + p.name + "</b> (" + planetPropSummary(p) + ")").join(" - ") + "." : "") +
+    "<br>Its worlds stand open in the orrery above; Back returns to the field.";
+  setBand("orrery");
+  updateReadout();
+}
+function signature() {
+  const parts = allSystems().map(s => s.id + ":" + s.name + ":" + systemWorlds(s).length + ":" + Math.round(s.gx * 1000));
+  return SimFixtures.fixtureHashOf(parts.join("|")).toString(16);
+}
+function loadFixture(seed) {
+  currentSeed = String(seed || "legacy-1");
+  fixtureGalaxyData = SimFixtures.fixtureGalaxy(currentSeed);
+  systemsReady = false;
+  ensureSystems();
+  setViewedSystem("home");
+  band = "solar"; frame = 0;
+  window.__fixtureSignature = signature();
+  updateReadout();
+  draw();
+}
+document.getElementById("seedBtn").addEventListener("click", () => loadFixture(document.getElementById("seedInput").value));
+const playBtn = document.getElementById("playBtn");
+playBtn.addEventListener("click", () => { paused = !paused; playBtn.textContent = paused ? "Play" : "Pause"; });
+document.getElementById("stepBtn").addEventListener("click", () => { stepOnce(); draw(); });
+function stepOnce() {
+  if (band === "orrery") stepNeighborPlanetary(1);
+  else stepSolar(1);
+  stepMoonAngles(moons, 1);
+  planetSpin += 0.01; frame++;
+  if (frame % 30 === 0) updateReadout();
+}
+function draw() {
+  if (!systemsReady) return;
+  if (band === "orrery") { const sys = viewedSystem(); if (sys) { drawNeighborOrrery(sys); return; } }
+  if (band === "galaxy") drawGalaxy(); else drawSolar();
+}
+function updateReadout() {
+  const all = allSystems();
+  document.getElementById("simReadout").innerHTML =
+    "Step <b>" + frame + "</b> - <b>" + all.length + "</b> systems stand in the fixture galaxy: " +
+    all.map(s => "<b>" + s.name + "</b> (" + systemWorlds(s).length + " worlds)").join(", ") +
+    " - viewing: <b>" + (band === "orrery" ? "orrery of " + (viewedSystem() ? viewedSystem().name : "") : band) + "</b>.";
+}
+loadFixture("legacy-1");
+function loop() { if (!paused) stepOnce(); draw(); requestAnimationFrame(loop); }
+loop();
+</script>
+</body>
+</html>

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Planet Editor - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+  .lib-row{display:flex;gap:var(--sp-3);align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-2) var(--sp-3);margin-bottom:var(--sp-2)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--sp-3)}
+  .card{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-3);cursor:pointer;background:var(--surface)}
+  .card.sel{border-color:var(--cyan)}
+  .card h4{margin:0 0 var(--sp-1);font-size:var(--fs-150)}
+  .card p{margin:0;color:var(--muted);font-size:var(--fs-130);line-height:1.45}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Planet Editor</h1>
+      <p>OddOdyssey LEGACY, standing alone: sculpt a planet with terrain brushes and asteroid throws with real impact resolution, then lock the world in.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>The Planet Editor</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Fixture: one seeded planet (the editor's own heightfield over the shared seeded stream) stands in for a world at its Stage. Sculpt with the terrain brushes, throw an asteroid and watch the shipped idea of impact resolution (a crater, ejecta brightening, a heat flash in the readout), then lock the world in: lock-in is permanent for that seed, exactly as shipped. Rebuild honesty: the editor machinery here is a standalone heightfield rebuild over the shipped editor's brush/throw/lock contract; the shipped editor rode the living Planet Stage renderer, which Wave C carries separately.</p>
+    <div class="bank-controls">
+      <div class="grp grow"><label for="seedInput">Planet seed</label><input type="text" id="seedInput" value="legacy-1"></div>
+      <button id="seedBtn" type="button">Regenerate the fixture</button>
+      <div class="grp"><label for="brushSel">Brush</label><select id="brushSel"><option value="raise">Raise terrain</option><option value="lower">Lower terrain</option><option value="water">Raise the seas</option><option value="smooth">Smooth</option></select></div>
+      <button id="asteroidBtn" type="button">Throw an asteroid</button>
+      <button id="lockBtn" type="button">Lock the world in</button>
+    </div>
+    <div class="stage-wrap"><canvas id="stage" width="900" height="520"></canvas></div>
+    <div class="msg" id="msg"></div>
+    <div class="readout" id="readout"></div>
+  </div>
+
+</div>
+
+<script src="sim-fixtures.js"></script>
+<script>
+"use strict";
+const KEY = "hwgame_legacy_planet_editor_v1", N = 90;
+const cv = document.getElementById("stage"), ctx = cv.getContext("2d");
+let H = [], sea = 0.42, locked = false, seed = "legacy-1", impacts = 0;
+function locks(){ try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch(e){ return {}; } }
+function signature(){ let s = 0; for (let i=0;i<H.length;i++) s = (s*31 + Math.round(H[i]*1000)) % 1000000007; return "pe-" + s.toString(16) + "-" + Math.round(sea*100) + "-" + impacts; }
+function gen(s){ seed = s; const rng = drakeSeededRng("planet-editor:" + s); H = [];
+  for (let y=0;y<N;y++) for (let x=0;x<N;x++){ const d = Math.hypot(x-N/2, y-N/2)/(N/2); H.push(Math.max(0, 0.75 - d*0.55 + (rng()-0.5)*0.22)); }
+  sea = 0.42; impacts = 0; locked = !!locks()[seed]; window.__fixtureSignature = signature(); draw(); readout("Fixture planet regenerated from seed '" + seed + "'." + (locked ? " This seed is LOCKED IN." : "")); }
+function readout(t){ document.getElementById("readout").innerHTML = t + " Signature <b>" + signature() + "</b>. Sea level <b>" + Math.round(sea*100) + "%</b>. Impacts resolved: <b>" + impacts + "</b>." + (locked ? " <b>Locked in permanently.</b>" : ""); window.__fixtureSignature = signature(); }
+function draw(){ const cw = 900/N, ch = 520/N;
+  for (let y=0;y<N;y++) for (let x=0;x<N;x++){ const h = H[y*N+x];
+    ctx.fillStyle = h < sea ? "rgb(18," + (60+Math.round(h*80)) + "," + (140+Math.round(h*60)) + ")" : "rgb(" + (60+Math.round(h*150)) + "," + (120+Math.round(h*90)) + "," + (50+Math.round(h*40)) + ")";
+    ctx.fillRect(x*cw, y*ch, cw+1, ch+1); } }
+let painting = false;
+function sculpt(e){ if (!painting || locked) return; const r = cv.getBoundingClientRect();
+  const x = Math.floor((e.clientX-r.left)/r.width*N), y = Math.floor((e.clientY-r.top)/r.height*N); const b = document.getElementById("brushSel").value;
+  for (let dy=-3;dy<=3;dy++) for (let dx=-3;dx<=3;dx++){ const xx=x+dx, yy=y+dy; if (xx<0||yy<0||xx>=N||yy>=N) continue; const w = 1-Math.hypot(dx,dy)/4; const i = yy*N+xx;
+    if (b==="raise") H[i] = Math.min(1.2, H[i]+0.08*w); else if (b==="lower") H[i] = Math.max(0, H[i]-0.08*w); else if (b==="smooth") H[i] = H[i]*0.9 + 0.45*0.1; }
+  if (b==="water") sea = Math.min(0.8, sea+0.004);
+  draw(); readout("Sculpted with the " + b + " brush."); }
+cv.addEventListener("pointerdown", e => { painting = true; sculpt(e); });
+cv.addEventListener("pointermove", sculpt);
+window.addEventListener("pointerup", () => painting = false);
+document.getElementById("asteroidBtn").addEventListener("click", () => { if (locked){ document.getElementById("msg").textContent = "This world is locked in; the sky stays shut."; return; }
+  const rng = drakeSeededRng("impact:" + seed + ":" + impacts); const cx = 15+Math.floor(rng()*60), cy = 15+Math.floor(rng()*60), rad = 5+Math.floor(rng()*6);
+  for (let y=0;y<N;y++) for (let x=0;x<N;x++){ const d = Math.hypot(x-cx,y-cy); const i=y*N+x; if (d<rad) H[i] = Math.max(0, H[i]-0.3*(1-d/rad)); else if (d<rad+3) H[i] = Math.min(1.2, H[i]+0.1*(1-(d-rad)/3)); }
+  impacts++; draw(); readout("Asteroid impact resolved at (" + cx + ", " + cy + "): crater radius " + rad + ", ejecta rim raised, heat flash vented."); });
+document.getElementById("lockBtn").addEventListener("click", () => { const L = locks(); L[seed] = { signature: signature(), lockedAt: Date.now() }; localStorage.setItem(KEY, JSON.stringify(L)); locked = true; document.getElementById("msg").textContent = "Locked in. This seed's world is permanent now."; readout("Lock-in recorded."); });
+document.getElementById("seedBtn").addEventListener("click", () => gen(document.getElementById("seedInput").value || "legacy-1"));
+gen("legacy-1");
+</script>
+</body>
+</html>

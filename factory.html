@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Factory: Ship Assembly - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+  .lib-row{display:flex;gap:var(--sp-3);align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-2) var(--sp-3);margin-bottom:var(--sp-2)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--sp-3)}
+  .card{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-3);cursor:pointer;background:var(--surface)}
+  .card.sel{border-color:var(--cyan)}
+  .card h4{margin:0 0 var(--sp-1);font-size:var(--fs-150)}
+  .card p{margin:0;color:var(--muted);font-size:var(--fs-130);line-height:1.45}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Factory: Ship Assembly</h1>
+      <p>OddOdyssey LEGACY, standing alone: assemble a ship from components across the eight shipped slots, pick from all 32 shipped ship kinds, and read the derived stats.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>The Factory Yard</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Fixture: a fixture civilization stocked with components stands in for a living civ's yard. All 32 shipped ship kinds and the eight shipped slots (FACTORY_SLOTS) are here; the derived stats use the shipped FACTORY_RULES draws (storage 5, weapon 22, structure 6, analog 4, device 8, engine draw 0.8 of its score). Kind gates that read a living civ's routes and stages are named in the readout, not enforced. Rebuild honesty: the assembly surface and stats are rebuilt over the shipped tables; the shipped voxel drydock render did not lift (the Voxel Skin Diorama carries the voxel side).</p>
+    <div class="bank-controls">
+      <div class="grp grow"><label for="kindSel">Ship kind</label><select id="kindSel"><option value="scout">Scout (civilian)</option><option value="colony">Colony Ship (civilian)</option><option value="generation">Generation Ship (civilian)</option><option value="hauler">Bulk Hauler (trade)</option><option value="tanker">Tanker (trade)</option><option value="courier">Courier (trade)</option><option value="freetrader">Free Trader (trade)</option><option value="warship">Warship (security)</option><option value="escort">Escort (security)</option><option value="strike">Strike Craft (security)</option><option value="guard">Orbital Guard (security)</option><option value="police">Police Cutter (law)</option><option value="capital">Capital Transport (civilian)</option><option value="satellite">Survey Satellite (civilian)</option><option value="rocket">Rocket (civilian)</option><option value="freighter">Freighter (trade)</option><option value="merchant">Merchantman (trade)</option><option value="supplier">Refueling Tender (trade)</option><option value="ammo">Ammunition Ship (security)</option><option value="envoy">Envoy Cutter (civilian)</option><option value="embassy">Embassy Ship (civilian)</option><option value="raider">Commerce Raider (security)</option><option value="siege">Siege Hulk (security)</option><option value="mission">Mission Ship (civilian)</option><option value="pilgrim">Pilgrim Ship (civilian)</option><option value="liner">Passenger Liner (civilian)</option><option value="ferry">Orbital Ferry (civilian)</option><option value="recon">Recon Ship (civilian)</option><option value="rescue">Rescue Ship (civilian)</option><option value="spy">Spy Ship (civilian)</option><option value="warden">Prisoner Transport (law)</option><option value="builder">Construction Ship (civilian)</option></select></div>
+      <div class="grp grow"><label for="shipName">Design name</label><input type="text" id="shipName" value="Fixture One"></div>
+    </div>
+    <div class="bank-controls"><div class="grp"><label for="slot-hull">Hull</label><select id="slot-hull"><option value="0">Light Frame - score 30, mass 20</option><option value="1">Standard Frame - score 55, mass 38</option><option value="2">Heavy Frame - score 85, mass 64</option><option value="3">Capital Frame - score 120, mass 110</option></select></div><div class="grp"><label for="slot-engine">Engine</label><select id="slot-engine"><option value="0">Chemical Rocket - score 40, mass 12</option><option value="1">Ion Drive - score 70, mass 18</option><option value="2">Fusion Torch - score 110, mass 30</option><option value="3">Antimatter Drive - score 160, mass 42</option></select></div><div class="grp"><label for="slot-electric">Electric</label><select id="slot-electric"><option value="0">Solar Array - score 35, mass 8</option><option value="1">Fission Cell - score 65, mass 20</option><option value="2">Fusion Core - score 105, mass 34</option><option value="3">Photovoltaic Heart - score 50, mass 10</option></select></div><div class="grp"><label for="slot-storage">Storage</label><select id="slot-storage"><option value="0">Cargo Bay - score 25, mass 10</option><option value="1">Ore Hold - score 45, mass 18</option><option value="2">Vault Hold - score 70, mass 26</option><option value="3">None - score 0, mass 0</option></select></div><div class="grp"><label for="slot-weapon">Weapon</label><select id="slot-weapon"><option value="0">Point Defense - score 40, mass 14</option><option value="1">Railgun - score 75, mass 26</option><option value="2">Lance Battery - score 115, mass 40</option><option value="3">None - score 0, mass 0</option></select></div><div class="grp"><label for="slot-structure">Structure</label><select id="slot-structure"><option value="0">Crew Ring - score 35, mass 16</option><option value="1">Docking Spine - score 55, mass 24</option><option value="2">Habitat Dome - score 80, mass 36</option><option value="3">None - score 0, mass 0</option></select></div><div class="grp"><label for="slot-analog">Analog</label><select id="slot-analog"><option value="0">Star Charts - score 20, mass 4</option><option value="1">Astrolabe - score 38, mass 7</option><option value="2">Nav Computer - score 60, mass 11</option><option value="3">None - score 0, mass 0</option></select></div><div class="grp"><label for="slot-device">Device</label><select id="slot-device"><option value="0">Survey Suite - score 30, mass 6</option><option value="1">Targeting Array - score 55, mass 10</option><option value="2">Sun Harvester - score 48, mass 9</option><option value="3">None - score 0, mass 0</option></select></div></div>
+    <div class="stage-wrap"><canvas id="stage" width="900" height="420"></canvas></div>
+    <div class="msg" id="msg"></div>
+    <div class="readout" id="readout"></div>
+    <div class="bank-controls"><button id="saveBtn" type="button">Save design to the yard library</button></div>
+    <div class="lib-sec"><h2>Yard library</h2><div id="libList"></div></div>
+  </div>
+
+</div>
+
+<script>
+"use strict";
+const KINDS = [{"id": "scout", "name": "Scout", "cls": "scout", "family": "civilian", "needs": []}, {"id": "colony", "name": "Colony Ship", "cls": "colony", "family": "civilian", "needs": []}, {"id": "generation", "name": "Generation Ship", "cls": "colony", "family": "civilian", "needs": []}, {"id": "hauler", "name": "Bulk Hauler", "cls": "hauler", "family": "trade", "needs": ["storage"]}, {"id": "tanker", "name": "Tanker", "cls": "hauler", "family": "trade", "needs": ["storage"]}, {"id": "courier", "name": "Courier", "cls": "hauler", "family": "trade", "needs": ["storage"]}, {"id": "freetrader", "name": "Free Trader", "cls": "hauler", "family": "trade", "needs": ["storage"]}, {"id": "warship", "name": "Warship", "cls": "warship", "family": "security", "needs": ["weapon"]}, {"id": "escort", "name": "Escort", "cls": "warship", "family": "security", "needs": ["weapon"]}, {"id": "strike", "name": "Strike Craft", "cls": "warship", "family": "security", "needs": ["weapon"]}, {"id": "guard", "name": "Orbital Guard", "cls": "warship", "family": "security", "needs": ["weapon"]}, {"id": "police", "name": "Police Cutter", "cls": "warship", "family": "law", "needs": []}, {"id": "capital", "name": "Capital Transport", "cls": "colony", "family": "civilian", "needs": []}, {"id": "satellite", "name": "Survey Satellite", "cls": "scout", "family": "civilian", "needs": []}, {"id": "rocket", "name": "Rocket", "cls": "scout", "family": "civilian", "needs": []}, {"id": "freighter", "name": "Freighter", "cls": "hauler", "family": "trade", "needs": ["storage"]}, {"id": "merchant", "name": "Merchantman", "cls": "hauler", "family": "trade", "needs": ["storage", "device"]}, {"id": "supplier", "name": "Refueling Tender", "cls": "hauler", "family": "trade", "needs": ["storage"]}, {"id": "ammo", "name": "Ammunition Ship", "cls": "hauler", "family": "security", "needs": ["storage", "weapon"]}, {"id": "envoy", "name": "Envoy Cutter", "cls": "scout", "family": "civilian", "needs": ["device"]}, {"id": "embassy", "name": "Embassy Ship", "cls": "colony", "family": "civilian", "needs": ["device", "structure"]}, {"id": "raider", "name": "Commerce Raider", "cls": "warship", "family": "security", "needs": ["weapon"]}, {"id": "siege", "name": "Siege Hulk", "cls": "warship", "family": "security", "needs": ["weapon", "structure"]}, {"id": "mission", "name": "Mission Ship", "cls": "scout", "family": "civilian", "needs": ["analog"]}, {"id": "pilgrim", "name": "Pilgrim Ship", "cls": "colony", "family": "civilian", "needs": ["analog"]}, {"id": "liner", "name": "Passenger Liner", "cls": "colony", "family": "civilian", "needs": ["structure"]}, {"id": "ferry", "name": "Orbital Ferry", "cls": "colony", "family": "civilian", "needs": []}, {"id": "recon", "name": "Recon Ship", "cls": "scout", "family": "civilian", "needs": ["device"]}, {"id": "rescue", "name": "Rescue Ship", "cls": "scout", "family": "civilian", "needs": ["device", "analog"]}, {"id": "spy", "name": "Spy Ship", "cls": "scout", "family": "civilian", "needs": ["device"]}, {"id": "warden", "name": "Prisoner Transport", "cls": "hauler", "family": "law", "needs": ["storage", "structure"]}, {"id": "builder", "name": "Construction Ship", "cls": "hauler", "family": "civilian", "needs": ["structure", "storage"]}], COMPS = {"hull": [["Light Frame", 30, 20, 0], ["Standard Frame", 55, 38, 0], ["Heavy Frame", 85, 64, 0], ["Capital Frame", 120, 110, 0]], "engine": [["Chemical Rocket", 40, 12, 0], ["Ion Drive", 70, 18, 0], ["Fusion Torch", 110, 30, 0], ["Antimatter Drive", 160, 42, 0]], "electric": [["Solar Array", 35, 8, 0], ["Fission Cell", 65, 20, 0], ["Fusion Core", 105, 34, 0], ["Photovoltaic Heart", 50, 10, 0]], "storage": [["Cargo Bay", 25, 10, 5], ["Ore Hold", 45, 18, 5], ["Vault Hold", 70, 26, 5], ["None", 0, 0, 0]], "weapon": [["Point Defense", 40, 14, 22], ["Railgun", 75, 26, 22], ["Lance Battery", 115, 40, 22], ["None", 0, 0, 0]], "structure": [["Crew Ring", 35, 16, 6], ["Docking Spine", 55, 24, 6], ["Habitat Dome", 80, 36, 6], ["None", 0, 0, 0]], "analog": [["Star Charts", 20, 4, 4], ["Astrolabe", 38, 7, 4], ["Nav Computer", 60, 11, 4], ["None", 0, 0, 0]], "device": [["Survey Suite", 30, 6, 8], ["Targeting Array", 55, 10, 8], ["Sun Harvester", 48, 9, 8], ["None", 0, 0, 0]]}, SLOTS = ["hull", "engine", "electric", "storage", "weapon", "structure", "analog", "device"], KEY = "hwgame_legacy_factory_v1";
+const cv = document.getElementById("stage"), ctx = cv.getContext("2d");
+function picks(){ const p = {}; for (const s of SLOTS) p[s] = COMPS[s][+document.getElementById("slot-"+s).value]; return p; }
+function kind(){ return KINDS.find(k => k.id === document.getElementById("kindSel").value); }
+function stats(){ const p = picks(); let mass = 0, score = 0; for (const s of SLOTS){ mass += p[s][2]; score += p[s][1]; }
+  const draw = Math.round(p.engine[1]*0.8) + (p.storage[1]?5:0) + (p.weapon[1]?22:0) + (p.structure[1]?6:0) + (p.analog[1]?4:0) + (p.device[1]?8:0);
+  const power = p.electric[1] - draw;
+  const speed = Math.max(1, Math.round(p.engine[1] * 300 / Math.max(10, mass)));
+  const durability = Math.round(p.hull[1] * 2 + p.structure[1]);
+  return { mass, score, draw, power, speed, durability }; }
+function draw(){ const p = picks(), st = stats(), k = kind();
+  ctx.fillStyle = "#05070f"; ctx.fillRect(0,0,900,420);
+  ctx.strokeStyle = "rgba(120,180,255,.15)"; for(let x=0;x<900;x+=45){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,420);ctx.stroke();}
+  const L = 180 + p.hull[2]*3.2, H = 46 + p.hull[1]*0.55, cx = 450, cy = 210;
+  ctx.fillStyle = ["#7fb2ff","#ffd27f","#ff9d7f","#b2ff9d"][KINDS.indexOf(k) % 4];
+  ctx.beginPath(); ctx.moveTo(cx-L/2,cy); ctx.lineTo(cx+L/3,cy-H/2); ctx.lineTo(cx+L/2,cy); ctx.lineTo(cx+L/3,cy+H/2); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#1fe2ff"; ctx.fillRect(cx-L/2-14, cy-8, 14, 16);
+  ctx.fillStyle = "#e8f2ff"; ctx.font = "15px sans-serif"; ctx.textAlign = "center";
+  ctx.fillText(k.name + " - " + document.getElementById("shipName").value, cx, 42);
+  ctx.font = "12px sans-serif"; ctx.fillStyle = "#9fb6d8";
+  ctx.fillText("hull " + p.hull[0] + " / engine " + p.engine[0] + " / heart " + p.electric[0], cx, 386);
+  const stt = stats();
+  document.getElementById("readout").innerHTML = "<b>" + k.name + "</b> (" + k.family + " family" + (k.needs.length ? ", needs fitted: " + k.needs.join(", ") : "") + ") - Mass <b>" + stt.mass + "</b>, total component score <b>" + stt.score + "</b>, power draw <b>" + stt.draw + "</b>, power margin <b>" + stt.power + "</b> (" + (stt.power >= 0 ? "the heart carries the fit" : "UNDERPOWERED: the heart cannot carry this fit") + "), speed <b>" + stt.speed + "</b>, durability <b>" + stt.durability + "</b>.";
+}
+function lib(){ try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e){ return []; } }
+function renderLib(){ const rows = lib().map((d,i) => "<div class='lib-row'><span><b>" + d.name + "</b> - " + d.kindName + ", mass " + d.stats.mass + ", speed " + d.stats.speed + "</span><button data-del='" + i + "' type='button'>Remove</button></div>").join("");
+  document.getElementById("libList").innerHTML = rows || "<p class='readout'>No designs saved yet.</p>"; }
+document.querySelectorAll("select,input").forEach(el => el.addEventListener("change", draw));
+document.getElementById("shipName").addEventListener("input", draw);
+document.getElementById("saveBtn").addEventListener("click", () => { const rows = lib(); rows.push({ name: document.getElementById("shipName").value || "Unnamed", kind: kind().id, kindName: kind().name, picks: picks(), stats: stats(), savedAt: Date.now() }); localStorage.setItem(KEY, JSON.stringify(rows)); document.getElementById("msg").textContent = "Saved to the yard library."; renderLib(); });
+document.getElementById("libList").addEventListener("click", e => { const i = e.target.getAttribute("data-del"); if (i === null) return; const rows = lib(); rows.splice(+i,1); localStorage.setItem(KEY, JSON.stringify(rows)); renderLib(); });
+draw(); renderLib();
+</script>
+</body>
+</html>

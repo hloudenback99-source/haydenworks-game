@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>A-NOAH Founding and the Isolation Field - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+  .lib-row{display:flex;gap:var(--sp-3);align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-2) var(--sp-3);margin-bottom:var(--sp-2)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--sp-3)}
+  .card{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-3);cursor:pointer;background:var(--surface)}
+  .card.sel{border-color:var(--cyan)}
+  .card h4{margin:0 0 var(--sp-1);font-size:var(--fs-150)}
+  .card p{margin:0;color:var(--muted);font-size:var(--fs-130);line-height:1.45}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>A-NOAH Founding and the Isolation Field</h1>
+      <p>OddOdyssey LEGACY, standing alone: the four-panel founding walk that talks a new civ into a universe, and the field that can seal one off.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>A-NOAH Founding</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">The four shipped A-NOAH panels, verbatim, walked by their stepper over a fixture universe in this page's own store. Founding here writes the civ into the fixture record; the founding's effect in a living universe is what stays behind, and the walk says so at its last panel. Below the walk, the Isolation Field panel: raise the field, read its derived score, seal the system.</p>
+    <div class="readout" id="anoahStep"></div>
+    <h3 id="anoahTitle" style="margin:var(--sp-2) 0"></h3>
+    <p class="readout" id="anoahText" style="color:var(--ink);font-size:var(--fs-145)"></p>
+    <div class="bank-controls">
+      <button id="backBtn" type="button">Back</button>
+      <button id="nextBtn" type="button">Next</button>
+      <div class="grp grow"><label for="foundName">Civilization name (final panel)</label><input type="text" id="foundName" value="The Fixture Banner"></div>
+      <button id="foundBtn" type="button">Found the civilization</button>
+    </div>
+    <div class="msg" id="msg"></div>
+    <div class="lib-sec"><h2>The Isolation Field</h2>
+      <div class="bank-controls">
+        <div class="grp grow"><label>Field strength <span id="isoVal">60</span></label><input type="range" id="isoRange" min="0" max="100" step="1" value="60"></div>
+        <button id="isoBtn" type="button">Raise the Isolation Field</button>
+      </div>
+      <div class="readout" id="isoReadout"></div>
+    </div>
+    <div class="lib-sec"><h2>Fixture universe record</h2><div class="readout" id="record"></div></div>
+  </div>
+
+</div>
+
+<script>
+"use strict";
+const PANELS = [{"title": "A-NOAH", "text": "I am A-NOAH, this colony ship's Artificial Navigation and Operations Assistant Hub. The deep-space trip to this universe cost me nearly everything I had. What remains is enough to get you established here, and no more, so I will spend it carefully, and I will not waste your time."}, {"title": "A fresh system", "text": "Your civilization enters on a fresh planet in a new solar system. The universe's own seeding raised this system and held it for your arrival; no banner has stood here before you. It is yours, it is new, and everything in it is yours to build on."}, {"title": "The Isolation Field", "text": "I am sustaining a force field around your whole system, a one-time thing I can do only because I do it now, at the start. While it stands, nothing crosses it in either direction: no ships, no expeditions, no attacks, no trade, no words. Nothing comes in, and nothing goes out. Inside it, everything is yours to do: build, research, terraform, settle the other worlds of this system, and govern as you please."}, {"title": "The Isolation Period", "text": "This sealed time is the Isolation Period, and it ends by your hand alone. When your civilization's security and its technology each stand level with the lowest averages among the established civilizations of this universe, you may shut the field off from my panel in Colony Management, where I keep both scores where you can see them. Shutting it off is forever: the field can never be raised again for your civilization. Your other shields and fields are separate things, and they remain yours either way. Until then, I keep the gate. Build well."}], KEY = "hwgame_legacy_anoah_v1";
+let step = 0;
+function store(){ try { return JSON.parse(localStorage.getItem(KEY)) || { civs: [], isolation: null }; } catch(e){ return { civs: [], isolation: null }; } }
+function save(s){ localStorage.setItem(KEY, JSON.stringify(s)); }
+function renderPanel(){ document.getElementById("anoahStep").textContent = "Panel " + (step+1) + " of " + PANELS.length;
+  document.getElementById("anoahTitle").textContent = PANELS[step].title; document.getElementById("anoahText").textContent = PANELS[step].text; }
+function renderRecord(){ const s = store();
+  document.getElementById("record").innerHTML = "Civilizations founded here: " + (s.civs.length ? s.civs.map(c => "<b>" + c.name + "</b>").join(", ") : "none yet") + ". Isolation: " + (s.isolation ? "<b>field standing</b> at strength " + s.isolation.strength + ", score " + s.isolation.score : "no field raised") + ".";
+  const v = +document.getElementById("isoRange").value; document.getElementById("isoVal").textContent = v;
+  document.getElementById("isoReadout").innerHTML = "Derived isolation score at strength " + v + ": <b>" + Math.round(v * 1.7) + "</b> (strength bent by the fixture system's quiet: nothing crosses in either direction while it stands)."; }
+document.getElementById("backBtn").addEventListener("click", () => { step = Math.max(0, step-1); renderPanel(); });
+document.getElementById("nextBtn").addEventListener("click", () => { step = Math.min(PANELS.length-1, step+1); renderPanel(); });
+document.getElementById("foundBtn").addEventListener("click", () => { if (step !== PANELS.length-1){ document.getElementById("msg").textContent = "A-NOAH spends what remains carefully: walk all four panels first."; return; }
+  const s = store(); s.civs.push({ name: document.getElementById("foundName").value || "Unnamed", foundedAt: Date.now() }); save(s); document.getElementById("msg").textContent = "Founded into the fixture universe record."; renderRecord(); });
+document.getElementById("isoRange").addEventListener("input", renderRecord);
+document.getElementById("isoBtn").addEventListener("click", () => { const v = +document.getElementById("isoRange").value; const s = store(); s.isolation = { strength: v, score: Math.round(v*1.7), raisedAt: Date.now() }; save(s); document.getElementById("msg").textContent = "The Isolation Field stands."; renderRecord(); });
+renderPanel(); renderRecord();
+</script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+/* OddOdyssey LEGACY - Minigame Browser shared chrome.
+   The :root token block below is lifted verbatim from the shipped
+   game's index.html (the G1 token sheet, 2.08.0-gui4, lines 26-91).
+   The rules after it are the shipped base and panel furniture the
+   banner editor used, trimmed to what these standalone pages carry. */
+:root{
+  --surface:rgba(16,24,39,.94);
+  --surface-raised:#1a2c47;
+  --surface-control:#16233a;
+  --surface-dim:rgba(16,24,39,.6);
+  --surface-deep:rgba(10,16,28,.88);
+  --surface-hover:rgba(255,255,255,.04);
+  --surface-faint:rgba(255,255,255,.03);
+  --text:#f4f7fd;
+  --muted:#9db0c6;
+  --accent:#1fe2ff;
+  --accent-warm:#d7b36a;
+  --urgent:#ff9d5c;
+  --urgent-bright:#ffb35e;
+  --success:#3ddc84;
+  --danger:#ff8a8a;
+  --focus:#ffd94d;
+  --on-accent:#04222b;
+  --sky:#7fc8ff;
+  --sky-bright:#8fd8ff;
+  --paper:#eaf4ff;
+  --border:rgba(120,160,190,.22);
+  --border-soft:rgba(120,160,190,.14);
+  --border-faint:rgba(120,160,190,.12);
+  --border-strong:rgba(120,160,190,.4);
+  --border-sky:rgba(160,200,255,.25);
+  --border-warm:rgba(215,179,106,.55);
+  --glass-pill:rgba(8,14,24,.55);
+  --glass:rgba(4,8,16,.6);
+  --glass-soft:rgba(4,8,16,.5);
+  --scrim:rgba(4,8,16,.72);
+  --scrim-strong:rgba(4,8,16,.74);
+  --control-glass:rgba(6,10,18,.55);
+  --track:rgba(255,255,255,.10);
+  --glow-accent:rgba(31,226,255,.35);
+  /* Spacing: an 8pt grid on a 4px unit, half steps between
+     (the step number times 4 is the pixel value). Odd-pixel
+     hairlines and optical offsets stay literal by design. */
+  --sp-05:2px;--sp-1:4px;--sp-15:6px;--sp-2:8px;--sp-25:10px;--sp-3:12px;--sp-35:14px;--sp-4:16px;--sp-45:18px;--sp-5:20px;--sp-55:22px;--sp-6:24px;--sp-65:26px;--sp-7:28px;--sp-75:30px;--sp-8:32px;--sp-9:36px;--sp-16:64px;
+  /* Type scale: the sizes the chrome already used, named. */
+  --fs-100:10px;--fs-105:10.5px;--fs-110:11px;--fs-115:11.5px;--fs-120:12px;--fs-125:12.5px;--fs-130:13px;--fs-135:13.5px;--fs-140:14px;--fs-145:14.5px;--fs-150:15px;--fs-155:15.5px;--fs-160:16px;--fs-170:17px;--fs-180:18px;--fs-190:19px;--fs-210:21px;--fs-240:24px;--fs-260:26px;--fs-300:30px;
+  /* Radii. */
+  --radius-3:3px;--radius-5:5px;--radius-6:6px;--radius-8:8px;--radius-10:10px;--radius-12:12px;--radius-14:14px;--radius-16:16px;--radius-18:18px;--radius-22:22px;--radius-30:30px;--radius-99:99px;--radius-pill:999px;--radius-round:50%;
+  /* Shadows: the panel family's stacks, named once. */
+  --shadow-panel:0 18px 40px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06);
+  --shadow-raised:0 18px 44px rgba(2,6,14,.55),0 3px 10px rgba(2,6,14,.45),inset 0 1px 0 rgba(255,255,255,.07);
+  --shadow-card:0 10px 30px rgba(0,0,0,.4);
+  --shadow-chip:0 6px 18px rgba(0,0,0,.35);
+  --shadow-mini:0 4px 12px rgba(0,0,0,.3);
+  --shadow-pressed:0 2px 6px rgba(0,0,0,.45),inset 0 2px 5px rgba(0,0,0,.35);
+  --shadow-sheet:0 12px 34px rgba(0,0,0,.5);
+  --shadow-dialog:0 18px 50px rgba(0,0,0,.55);
+  /* Motion: the 100/200/300 steps first, then the named
+     durations the chrome already used, kept at their values. */
+  --dur-1:100ms;--dur-2:200ms;--dur-3:300ms;
+  --dur-tile:80ms;--dur-press:160ms;--dur-chip:180ms;--dur-spring:220ms;--dur-fade:450ms;--dur-menu:700ms;--dur-slow:800ms;--dur-pulse:2.4s;--dur-label:2.8s;
+  --ease-menu:cubic-bezier(.2,.8,.25,1);
+  /* Easings (G3, v110): an entrance decelerates, an exit
+     accelerates, the standard curve carries the rest; the
+     feel and menu curves are the named surface curves in
+     the same family, and the pulse keeps its symmetric
+     curve because a pulse is neither entrance nor exit. */
+  --ease-enter:cubic-bezier(.05,.7,.1,1);--ease-exit:cubic-bezier(.3,0,.8,.15);--ease-standard:cubic-bezier(.2,0,0,1);--ease-pulse:ease-in-out;
+  /* Legacy aliases: the names the game's history reads. */
+  --ink:var(--text);--cyan:var(--accent);--gold:var(--accent-warm);--card:var(--surface);--line:var(--border);--btn:var(--surface-control);--btn2:var(--surface-raised);
+}
+
+*{box-sizing:border-box}html,body{min-height:100%}
+body{margin:0;color:var(--ink);font-family:Inter,ui-sans-serif,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(900px 600px at 18% 8%,rgba(31,226,255,.14),transparent 60%),radial-gradient(800px 700px at 85% 90%,rgba(215,179,106,.10),transparent 60%),linear-gradient(160deg,#0a1220,#080d18 55%,#0a1626);font-size:var(--fs-160)}
+button,select,input{font:inherit;color:var(--ink)}
+button{background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);cursor:pointer;min-height:40px}
+button:hover{border-color:var(--cyan)}button.active{border-color:var(--gold);color:var(--gold)}
+button.primary{background:var(--cyan);color:var(--on-accent);font-weight:700;border:none;padding:var(--sp-3)}
+select{background:var(--btn);border:1px solid var(--line);border-radius:var(--radius-8);padding:7px;max-width:100%;min-height:40px}
+input[type=color]{background:var(--btn);border:1px solid var(--line);border-radius:var(--radius-8);padding:var(--sp-1);min-height:40px;min-width:56px}
+input[type=text]{background:var(--btn);border:1px solid var(--line);border-radius:var(--radius-8);padding:var(--sp-25);width:100%}
+label{font-size:var(--fs-120);color:var(--muted);display:block;margin-bottom:var(--sp-1)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ms{font-size:var(--fs-130);color:var(--muted);padding:5px 0}
+.bank-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--sp-3)}
+.bank-controls{display:flex;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-3)}
+.bank-controls .grp{display:flex;flex-direction:column}
+.bank-controls .grow{flex:1;min-width:160px}
+.bank-hint{color:var(--muted);font-size:var(--fs-120);margin:var(--sp-3) 0 0}
+.sheet-panel{background:var(--card);border:1px solid var(--gold);border-radius:var(--radius-14);padding:var(--sp-35) var(--sp-4);box-shadow:var(--shadow-sheet)}
+.sheet-panel h2{margin:0;font-size:var(--fs-170)}
+.ws-btns{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-25)}
+a{color:var(--cyan)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}

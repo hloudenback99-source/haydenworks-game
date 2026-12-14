@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Trade Bank Records - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  table{border-collapse:collapse;width:100%;font-size:var(--fs-130);color:var(--muted);margin-top:var(--sp-2)}
+  th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+  th{color:var(--ink);background:var(--surface)}
+  .lib-sec{margin-top:var(--sp-5)} .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-2)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Trade Bank: the Books</h1>
+      <p>OddOdyssey LEGACY, as an archive exhibit: a civilization's trade ledger, read after the hauls have stopped.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>What this exhibit is, and is not</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">In the living game the Trade Bank was a panel on a running economy: every goods haul a civilization sold or imported was booked into its bank record, priced by the shipped terms below, and the books closed with the year. No economy runs behind this page, so nothing new is booked here. What stands here is a <b style="color:var(--ink)">read-only records viewer</b>: the shipped bank record shape and the shipped TRADE_RULES terms verbatim, over a fixture ledger of two civilizations whose books are written in exactly those shapes. The fixture ledgers are authored for the exhibit and named as fixtures; the shapes, the caps, and the rates are the game's own.</p>
+    <div class="bank-controls">
+      <div class="grp"><label for="civSel">Civilization</label><select id="civSel"></select></div>
+      <div class="grp"><label for="clsFilter">Good class in the history</label><select id="clsFilter"><option value="all">Every class</option></select></div>
+    </div>
+    <div class="readout" id="account"></div>
+    <div class="lib-sec"><h2>Sales booked</h2><div id="sales"></div></div>
+    <div class="lib-sec"><h2>Imports standing</h2><div id="imports"></div></div>
+    <div class="lib-sec"><h2>The shipped terms (TRADE_RULES, verbatim)</h2><div id="rules"></div>
+    <p class="readout">How a price was struck, in the shipped order: a good's base is <b>6 + its value x 60</b>, deepened by how much of it the world holds, then bent by rarity (a sole holder prices at <b>2.0</b>, two holders at <b>1.35</b>, three or more at <b>1.0</b>) and by the buyer's demand (a buyer who already holds the good pays <b>0.3</b>; one who lacks it pays <b>1.0</b>), with need terms per class. An import stands for <b>3 settlements</b>. The sales book keeps the last <b>24</b> sales. A debased mint (chance <b>0.35</b> a settlement) costs <b>0.05</b> trust and feeds inflation at <b>0.05</b>, capped at <b>0.30</b>.</p></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+/* TRADE_RULES, lifted verbatim from the shipped game.js (the civ economy block). */
+const TRADE_RULES = { baseBase: 6, basePerValue: 60,
+  rarityMonopoly: 2.0, rarityDuo: 1.35, rarityCommon: 1.0,
+  demandHolds: 0.3, demandLacks: 1.0,
+  needMedicine: 0.8, needFuel: 0.6, needNuclear: 0.35, needMaterial: 0.6, needPerformance: 0.3, needVice: 0.4,
+  diffusionByComplexity: { 1: 0.10, 2: 0.05, 3: 0.02 },
+  importLifespan: 3, medicineSuppress: 0.35,
+  nuclearPartial: 0.45, nuclearRefScore: 60,
+  performanceProduction: 0.08, viceCompliance: -1.5,
+  debaseChance: 0.35, debaseTrustLoss: 0.05, inflationPerDebase: 0.05, inflationCap: 0.30 };
+const GOOD_CLASS_LABELS = { medicine: "medicine", fuel: "fuel", nuclear: "nuclear fuel",
+  performance: "performance compound", vice: "vice", material: "worked materials", general: "trade good" };
+/* Fixture ledgers, authored for this exhibit in the shipped bank record shape
+   (tradeBankOf: pendingIncome, lastGoodsIncome, sales, imports, mint,
+   learnedProducts, soleHeldLastSettle, lastGoods). Sales rows carry the shipped
+   sale shape { settle, buyerId, buyerName, items: [{ key, name, price }], total };
+   imports the shipped shape { key, name, cls, fromName, settlementsLeft }. */
+const CIVS = [
+  { id: "fixture-ashen", name: "The Ashen Compact", settleCount: 41, bank: {
+    pendingIncome: 212, lastGoodsIncome: 486, soleHeldLastSettle: true,
+    mint: { debased: 2, inflation: 0.10, trust: 0.90 },
+    learnedProducts: { "product:worked-goods": { fromName: "The Belis Chorus", settle: 33 } },
+    lastGoods: { "element:ferrum": 3, "compound:bright-draught": 1 },
+    sales: [
+      { settle: 41, buyerId: "fixture-belis", buyerName: "The Belis Chorus", items: [{ key: "element:ferrum", name: "Ferrum", cls: "general", price: 402 }], total: 402 },
+      { settle: 40, buyerId: "fixture-belis", buyerName: "The Belis Chorus", items: [{ key: "compound:bright-draught", name: "The Bright Draught", cls: "performance", price: 618 }, { key: "element:ferrum", name: "Ferrum", cls: "general", price: 201 }], total: 819 },
+      { settle: 39, buyerId: "fixture-kel", buyerName: "The Kel Margin", items: [{ key: "element:thalium", name: "Thalium", cls: "nuclear", price: 355 }], total: 355 },
+      { settle: 37, buyerId: "fixture-kel", buyerName: "The Kel Margin", items: [{ key: "compound:fever-balm", name: "Fever Balm", cls: "medicine", price: 288 }], total: 288 },
+      { settle: 36, buyerId: "fixture-belis", buyerName: "The Belis Chorus", items: [{ key: "product:worked-goods", name: "Worked Goods", cls: "material", price: 144 }], total: 144 }
+    ],
+    imports: [
+      { key: "compound:bright-hunger", name: "The Bright Hunger", cls: "vice", fromName: "The Kel Margin", settlementsLeft: 2 },
+      { key: "element:solene", name: "Solene", cls: "fuel", fromName: "The Belis Chorus", settlementsLeft: 3 }
+    ] } },
+  { id: "fixture-belis", name: "The Belis Chorus", settleCount: 38, bank: {
+    pendingIncome: 0, lastGoodsIncome: 267, soleHeldLastSettle: false,
+    mint: { debased: 0, inflation: 0, trust: 1.0 },
+    learnedProducts: {},
+    lastGoods: { "element:solene": 2 },
+    sales: [
+      { settle: 38, buyerId: "fixture-ashen", buyerName: "The Ashen Compact", items: [{ key: "element:solene", name: "Solene", cls: "fuel", price: 267 }], total: 267 },
+      { settle: 35, buyerId: "fixture-kel", buyerName: "The Kel Margin", items: [{ key: "compound:choir-salt", name: "Choir Salt", cls: "general", price: 129 }], total: 129 }
+    ],
+    imports: [
+      { key: "element:ferrum", name: "Ferrum", cls: "general", fromName: "The Ashen Compact", settlementsLeft: 1 },
+      { key: "compound:bright-draught", name: "The Bright Draught", cls: "performance", fromName: "The Ashen Compact", settlementsLeft: 3 },
+      { key: "product:worked-goods", name: "Worked Goods", cls: "material", fromName: "The Ashen Compact", settlementsLeft: 2 }
+    ] } }
+];
+const sel = document.getElementById("civSel");
+CIVS.forEach((c, i) => { const o = document.createElement("option"); o.value = i; o.textContent = c.name; sel.appendChild(o); });
+const cf = document.getElementById("clsFilter");
+Object.keys(GOOD_CLASS_LABELS).forEach(k => { const o = document.createElement("option"); o.value = k; o.textContent = GOOD_CLASS_LABELS[k]; cf.appendChild(o); });
+function render() {
+  const civ = CIVS[Number(sel.value)], tb = civ.bank, cls = cf.value;
+  document.getElementById("account").innerHTML = "<b>" + esc(civ.name) + "</b> - settlement " + civ.settleCount +
+    " - income waiting to settle: <b>" + tb.pendingIncome + "</b> - last goods income: <b>" + tb.lastGoodsIncome + "</b>" +
+    " - sole holder at last settle: <b>" + (tb.soleHeldLastSettle ? "yes" : "no") + "</b>" +
+    (tb.mint ? " - mint: debased " + tb.mint.debased + " times, inflation " + tb.mint.inflation.toFixed(2) + ", trust " + tb.mint.trust.toFixed(2) : " - no mint struck") +
+    " - products learned through trade: <b>" + Object.keys(tb.learnedProducts).length + "</b>";
+  const sales = tb.sales.filter(s => cls === "all" || s.items.some(i => i.cls === cls));
+  document.getElementById("sales").innerHTML = sales.length ? "<table><tr><th>Settle</th><th>Buyer</th><th>Goods</th><th>Total</th></tr>" +
+    sales.map(s => "<tr><td>" + s.settle + "</td><td>" + esc(s.buyerName) + "</td><td>" + s.items.map(i => esc(i.name) + " (" + esc(GOOD_CLASS_LABELS[i.cls] || i.cls) + ") - " + i.price).join("<br>") + "</td><td>" + s.total + "</td></tr>").join("") + "</table>"
+    : "<p class='readout'>No sales of that class stand in this book.</p>";
+  const imports = tb.imports.filter(i => cls === "all" || i.cls === cls);
+  document.getElementById("imports").innerHTML = imports.length ? "<table><tr><th>Good</th><th>Class</th><th>From</th><th>Settlements left</th></tr>" +
+    imports.map(i => "<tr><td>" + esc(i.name) + "</td><td>" + esc(GOOD_CLASS_LABELS[i.cls] || i.cls) + "</td><td>" + esc(i.fromName) + "</td><td>" + i.settlementsLeft + " of " + TRADE_RULES.importLifespan + "</td></tr>").join("") + "</table>"
+    : "<p class='readout'>No imports of that class stand for this banner.</p>";
+}
+const rows = [];
+(function walk(o, path) { for (const k of Object.keys(o)) { const v = o[k]; if (v && typeof v === "object") walk(v, path + k + "."); else rows.push([path + k, v]); } })(TRADE_RULES, "");
+document.getElementById("rules").innerHTML = "<table><tr><th>Term</th><th>Value</th></tr>" + rows.map(r => "<tr><td>" + esc(r[0]) + "</td><td>" + r[1] + "</td></tr>").join("") + "</table>";
+sel.addEventListener("change", render); cf.addEventListener("change", render);
+render();
+</script>
+</body>
+</html>

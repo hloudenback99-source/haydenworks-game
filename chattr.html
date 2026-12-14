@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>ChattR Archive - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .pool{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-3);margin-bottom:var(--sp-3);background:var(--surface)}
+  .pool h3{margin:0 0 var(--sp-1);font-size:var(--fs-160)}
+  .pool .meta{color:var(--muted);font-size:var(--fs-125);margin-bottom:var(--sp-2)}
+  .pool ul{margin:0;padding-left:var(--sp-4);color:var(--muted);font-size:var(--fs-135);line-height:1.55}
+  .pool li{margin-bottom:2px}
+  mark{background:var(--gold);color:#111;padding:0 2px;border-radius:3px}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>ChattR: the Archive</h1>
+      <p>OddOdyssey LEGACY, as an archive exhibit: the world's thought feed, read after the world has stopped.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>What this exhibit is, and is not</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">In the living game, ChattR was a feed of what the world's civilizations were thinking, produced live by the civ, war, trade, and event systems through producer call sites across the code, and filtered by system, planet, type, and scope. No living world stands behind this page, so nothing new is thought here. What stands here instead is the feed's substance: <b style="color:var(--ink)">the fragment pools the producers drew from</b>, extracted verbatim from the shipped code (the ChattR block of game.js), every line as shipped, searchable and filterable below. Coverage, stated honestly: the archive holds every top-level fragment pool in that block, <span id="covLine"></span> Producer-local banks written inside individual call-site functions were never top-level pools and are not in this archive; the feed's cadence law is quoted in the readout. This is an archive reader, not the living feed.</p>
+    <div class="readout" id="summary"></div>
+    <div class="bank-controls">
+      <div class="grp"><label for="q">Search the lines</label><input id="q" type="text" placeholder="a word the world used to think" style="min-height:40px"></div>
+      <div class="grp"><label for="groupFilter">Pool family</label><select id="groupFilter"><option value="all">Every family</option></select></div>
+      <div class="grp"><label for="typeFilter">Feed type (the shipped filter)</label><select id="typeFilter"><option value="all">Every type</option></select></div>
+    </div>
+    <div id="pools" style="margin-top:var(--sp-4)"></div>
+  </div>
+</div>
+
+<script src="chattr-data.js"></script>
+<script>
+"use strict";
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+const POOLS = window.CHATTR_POOLS || [];
+const FRAG = POOLS.filter(p => p.id !== "CHATTER_CIV_TOPICS");
+const totalLines = FRAG.reduce((s, p) => s + p.lines.length, 0);
+document.getElementById("covLine").textContent = FRAG.length + " fragment pools, " + totalLines + " lines, plus the civ topic list the producers picked from.";
+document.getElementById("summary").innerHTML = "The shipped feed law, for the record: history kept <b>300</b> entries, a thought surfaced on a <b>2.5 second</b> cadence at <b>0.8</b> speak chance (the Relaxed frequency, the shipped default, doubled the cadence and softened the chance to 0.75), one banner could speak again after <b>18 seconds</b>, one creature or ship after <b>45</b>, and a thought bubble stood <b>3.0 seconds per sentence</b>. The shipped feed types were " + (window.CHATTR_TYPES || []).map(t => t.name).join(", ") + ". Lines carry the producers' own slots in braces, exactly as shipped.";
+const gf = document.getElementById("groupFilter");
+[...new Set(POOLS.map(p => p.group))].forEach(g => { const o = document.createElement("option"); o.value = g; o.textContent = g; gf.appendChild(o); });
+const tf = document.getElementById("typeFilter");
+(window.CHATTR_TYPES || []).forEach(t => { const o = document.createElement("option"); o.value = t.id; o.textContent = t.name; tf.appendChild(o); });
+/* The shipped feed's type filter sorted entries by their producing system; in the
+   archive the honest mapping is by pool family: war pools under War, trade pools
+   under Trade, and so on. Families with no shipped type (Ships underway, Civ
+   topics) show under Every type only. */
+const TYPE2GROUP = { war: ["War"], diplomacy: ["Diplomacy"], spirit: ["Spirit"], trade: ["Trade"], tech: ["Tech"], places: ["Places"], life: ["Ships underway", "Civ topics"] };
+function render() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const g = gf.value, t = tf.value;
+  const host = document.getElementById("pools");
+  let html = "", shownPools = 0, shownLines = 0;
+  for (const p of POOLS) {
+    if (g !== "all" && p.group !== g) continue;
+    if (t !== "all" && !(TYPE2GROUP[t] || []).includes(p.group)) continue;
+    const lines = q ? p.lines.filter(l => l.toLowerCase().includes(q)) : p.lines;
+    if (!lines.length) continue;
+    shownPools++; shownLines += lines.length;
+    html += "<div class='pool'><h3>" + esc(p.id) + "</h3><div class='meta'>" + esc(p.group) + " - " + lines.length + " of " + p.lines.length + " lines shown</div><ul>" +
+      lines.map(l => "<li>" + (q ? esc(l).replace(new RegExp("(" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi"), "<mark>$1</mark>") : esc(l)) + "</li>").join("") + "</ul></div>";
+  }
+  host.innerHTML = html || "<p class='readout'>No lines match that reading of the archive.</p>";
+  document.getElementById("summary").dataset.shown = shownPools + " pools / " + shownLines + " lines";
+  const el = document.getElementById("shownCount");
+  if (el) el.textContent = "Showing " + shownLines + " lines in " + shownPools + " pools.";
+}
+const sc = document.createElement("div"); sc.className = "readout"; sc.id = "shownCount"; document.getElementById("pools").before(sc);
+document.getElementById("q").addEventListener("input", render);
+gf.addEventListener("change", render); tf.addEventListener("change", render);
+render();
+</script>
+</body>
+</html>

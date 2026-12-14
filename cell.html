@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Cell Designer - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .lib-row{display:flex;gap:var(--sp-3);align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-12);padding:var(--sp-25) var(--sp-3);margin-bottom:var(--sp-2)}
+  .lib-row .grow{flex:1;min-width:120px}
+  .lib-row .nm{font-weight:600}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+  .cell-row{display:flex;gap:var(--sp-3);flex-wrap:wrap;align-items:baseline;border-top:1px solid var(--border-faint);padding:var(--sp-15) 0}
+  .cell-row .cr-name{font-weight:600;min-width:110px}
+  .cell-row .cr-blurb{color:var(--muted);font-size:var(--fs-130);flex:1;min-width:180px}
+  .cell-row .cr-stats{color:var(--cyan);font-size:var(--fs-125)}
+  .cell-row .cr-count{color:var(--muted);font-size:var(--fs-125)}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Cell Designer</h1>
+      <p>OddOdyssey LEGACY, standing alone: design a cell on the bench, test it in the tank, keep it in this page's own library. No world, no save, no server.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+      <div class="accel-panel sheet-panel">
+        <div class="bank-head"><h2>Cell Synthesis</h2></div>
+        <p id="cellInfo" style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)"></p>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="cellPartSel">Organelle</label><select id="cellPartSel"></select></div>
+          <div class="grp grow"><label for="cellName">Lineage name</label><input type="text" id="cellName" placeholder="Name the lineage"></div>
+        </div>
+        <canvas id="cellCanvas" width="280" height="280" style="display:block;margin:var(--sp-15) auto;background:rgba(4,20,13,0.6);border-radius:8px;touch-action:none"></canvas>
+        <div class="bank-controls">
+          <div class="grp"><label for="cellPaintSel">Body color</label><select id="cellPaintSel"></select></div>
+          <div class="grp"><label for="cellPatternSel">Pattern</label><select id="cellPatternSel"></select></div>
+          <div class="grp"><label>Bench</label><span><button id="cellRemovePartBtn" type="button">Remove part</button> <button id="cellClearBtn" type="button">Clear</button></span></div>
+        </div>
+        <div id="cellOrgans"></div>
+        <div class="bank-controls">
+          <button id="cellTestBtn" type="button">Test in the tank</button>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="cellLibSel">Design library</label><select id="cellLibSel"></select></div>
+          <button id="cellSaveBtn" type="button">Save design</button>
+          <button id="cellLoadBtn" type="button">Load</button>
+          <button id="cellDeleteBtn" type="button">Delete</button>
+        </div>
+        
+        <div class="ws-btns"><button id="cellExportBtn" type="button">Export bench as PNG</button></div>
+        <div class="msg" id="cellMsg"></div>
+        <p class="bank-hint">Placement is the design: flagella thrust at full strength from the rear arc (0.6 on the sides, 0.35 at the front), the jaw bites at full strength from the front arc (0.6 sides, 0.3 rear), spikes defend at full strength on the rim (0.5 mid-body, 0.2 buried). Cilia, chloroplasts, mitochondria, vacuoles, and tough membrane work anywhere. The standalone pool caps the bench. Paint is looks only. Saved designs file themselves in this page's own library.</p>
+      </div>
+
+  <div class="lib-sec">
+    <h2>Your cell library</h2>
+    <div id="cellLibrary"></div>
+  </div>
+</div>
+<script>
+"use strict";
+/* ===== SHIPPED CODE, VERBATIM: helpers (game.js) ===== */
+function escHTML(s) {
+  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function pluralWord(n, word, many) { return n === 1 ? word : (many || word + "s"); }
+
+/* =====================================================================
+   STANDALONE SHIMS (new code for this page, not shipped game code).
+   The shipped Cell Synthesis lives in a living medium: its pool is
+   the medium's earned evolution points, its release spawns a cell
+   into the water, its template reads a marked living cell, and its
+   uploads ride a session. This page has no medium: the pool is a
+   standalone budget, toasts land on the page's message line, the
+   Asset Bank filing is a no-op (the design files into this page's
+   own library instead, under the shipped key), and the release,
+   template, and upload doors are not carried. Each shim is marked
+   where it stands.
+   ===================================================================== */
+const CELL_STANDALONE_POOL = 40;   /* SHIM: the medium's pool, as a fixed standalone budget */
+let possession = null;             /* SHIM: cellStats reads the possession record; nobody is possessed here */
+function showToast(msg) { const m = document.getElementById("cellMsg"); if (m) m.textContent = String(msg); }
+function fileCellDesignAsset(rec) { /* SHIM: the shipped save also files the design in the Asset Bank; the standalone library below is the shelf. */ }
+
+/* ===== SHIPPED CODE, VERBATIM: the cell rules and the seeded stream (game.js) ===== */
+const CELL_RULES = {
+  maxCells: 40, maxFood: 160, maxToxins: 30,
+  borderRest: 0.8,     // v43: the medium's one hard border: outward velocity reflects at this fraction, firm enough that motes bounce clear of the wall instead of camping on it (measured: the pond's encounter statistics hold their v42 baselines)
+  startMass: 10, minMass: 4,
+  divideMass: 36, divideEnergy: 44,
+  multiMass: 34,        // story: a division at or above this mass binds its daughters
+  colonyNeed: 4,        // bound daughters that make a colony, and then an organism
+  biteRatio: 1.3,       // mass ratio at which a cell can bite a smaller one
+  jawRatio: 2.4,        // with a jaw, prey up to this multiple of the biter can be bitten
+  evoStep: 14,          // mass gained by eating, per evolution point banked
+  senseR: 200,
+  foodTarget: 84, toxinTarget: 7,
+  nodes: 10,            // membrane nodes per cell
+  solveIters: 3,        // XPBD projection passes per step
+  toxinDps: 5.0,
+  // Chains (v35): daughters of a Linker-bearing cell may stay
+  // bonded by a membrane link; linked cells are one organism.
+  linkRestK: 0.92,      // link rest length as a fraction of the touching distance
+  linkBreakStretch: 2.6,// a link stretched past this multiple of rest tears
+  linkBase: 0.15,       // link chance at one effective Linker, before the per-Linker step
+  linkStep: 0.28,       // added link chance per effective Linker
+  linkCap: 0.9,         // no build links more surely than this
+  linkChainBoost: 0.85, // a chain member's daughter links at least this surely
+  // Kin recognition (v42): a cell knows its own family and
+  // will not hunt or bite its kin while it can still feed
+  // otherwise. Only a starving cell turns on its own: one
+  // whose energy debt has burned through this share of its
+  // storage buffer, the vacuole's deep reserve.
+  kinStarveFrac: 0.5,
+  // Link tearing (v42): a bite tears a link only when the
+  // chunk it rips away is at least this share of the
+  // defender's mass (and never under 2): a predator's real
+  // bite tears the worm, a nibble does not.
+  linkTearFrac: 0.3,
+  // Mutation (v35): every division rolls on the seeded stream.
+  mutateBase: 0.03,     // the bare chance a division mutates
+  mutateToxinEach: 0.025, // added per toxin cloud within reach of the parent
+  mutateToxinCap: 0.10, // the toxin contribution never exceeds this
+  mutateIonMax: 0.06,   // added at full field ionization, scaled by the local charge
+  mutateCap: 0.30,      // the total mutation chance never exceeds this
+  mutateBacteriaShare: 0.6, // of mutations, the share that turn the daughter bacterial
+  // Bacteria (v35): the first mutant branch.
+  bactMax: 240, bactStartMass: 3.5, bactDivideMass: 7, bactMaxMass: 11,
+  // Viruses (v35): the second branch, and the lysis crop.
+  virusMax: 320, virusLifeMin: 2400, virusLifeSpan: 2400,
+  infectP: 0.012,       // per-step infection chance while a virus touches a cell
+  incubateMin: 900, incubateSpan: 600, // steps an infection rides before it resolves
+  incubateClear: 0.12,  // the share of incubations the cell throws off, and is immune after
+  spreadP: 0.005,       // per-step, per-link infection spread during incubation
+  lyseVirusMin: 6, lyseVirusSpan: 5,   // viruses out of one lysed cell
+  sickSteps: 600        // the sickness a toxic bacterium lays on its eater
+};
+function cellSeedState(seed) {
+  const s = "cell:" + seed;
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h | 0;
+}
+function freshCellMeta(seed) {
+  const sd = typeof seed === "number" ? seed : Math.floor(Math.random() * 1e9);
+  return { evo: 0, evoProgress: 0, evolved: 0, respawnT: 0, seeded: false,
+           flowSeed: sd, rng: cellSeedState(sd), gustX: 0, gustY: 0, flavor: null, ambientT: 0,
+           // The pond census (v42): the medium keeps count of
+           // its own predation, so the rates the keeper reads
+           // are the rates the water actually ran.
+           census: { bites: 0, kinBites: 0, cellMass: 0, kinMass: 0, foodEaten: 0, bactEaten: 0, endosymbiosis: 0 } };
+}
+/* The scene's seeded stream: FNV-seeded mulberry, the Drake
+   system's algorithm, carried as state so a scene replays. */
+function cellRand() {
+  let a = (cellMeta.rng = (cellMeta.rng + 0x6D2B79F5) | 0);
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+/* The medium's slow currents: a fixed field per scene seed,
+   plus whatever gust the player's hand has stirred into it. */
+function cellFlowAt(x, y) {
+  const s = cellMeta.flowSeed * 0.001;
+  // The condition field (v28) rides the medium's own current:
+  // painted currents (Warm, Cold, and the rest) push through the
+  // same flow every mote and cell already answers.
+  const ff = view === "cellular" ? fieldFlowAt(x, y) : { x: 0, y: 0 };
+  return {
+    x: (Math.sin(y * 0.011 + s) + Math.sin((x + y) * 0.005 + s * 1.7)) * 0.011 + cellMeta.gustX + ff.x * 0.05,
+    y: (Math.cos(x * 0.009 + s * 0.6) + Math.sin((y - x) * 0.004 + s)) * 0.011 + cellMeta.gustY + ff.y * 0.05
+  };
+}
+/* SHIM: the standalone medium, seeded once, holding the standalone pool. */
+let cellMeta = freshCellMeta(1234567);
+cellMeta.evo = CELL_STANDALONE_POOL;
+
+const ORGANELLES = [
+  { id: "flagellum", name: "Flagellum", cost: 2, blurb: "Swim speed, plainly." },
+  { id: "cilia", name: "Cilia", cost: 1, blurb: "Steering, and a feeding current that pulls food in." },
+  { id: "chloroplast", name: "Chloroplast", cost: 2, blurb: "Photosynthesis: under a high Sol, the light itself is food." },
+  { id: "mitochondria", name: "Mitochondria", cost: 2, blurb: "Food converts better, and the burn runs slower." },
+  { id: "spike", name: "Spike", cost: 2, blurb: "Wounds whatever crowds you or bites you." },
+  { id: "jaw", name: "Jaw", cost: 3, blurb: "Bite chunks from prey, even prey larger than you." },
+  { id: "vacuole", name: "Vacuole", cost: 1, blurb: "Storage: a deep buffer to burn through before starvation bites." },
+  { id: "membrane", name: "Tough Membrane", cost: 2, blurb: "Resistance against teeth, spikes, and toxins." },
+  { id: "linker", name: "Linker", cost: 2, blurb: "Daughters stay bound: a cell's children hold to it by membrane links and swim as one chain, a multicellular organism. On the rim, the links hold strongest." },
+  { id: "symbiont", name: "Endosymbiont", cost: 3, kept: true, blurb: "A bacterium kept, not eaten (v54): it lives inside the cell and burns food for its host, an energy organelle no designer can buy. Only an ancestor can earn one, and daughters inherit it whole." }
+];
+const ORGANELLE_BY_ID = {};
+for (const o of ORGANELLES) ORGANELLE_BY_ID[o.id] = o;
+const ORG_CAP = 4;
+function freshOrg() { return { flagellum: 0, cilia: 0, chloroplast: 0, mitochondria: 0, spike: 0, jaw: 0, vacuole: 0, membrane: 0, linker: 0 }; }
+function cellOrgTotal(c) { let n = 0; for (const o of ORGANELLES) n += (c.org && c.org[o.id]) || 0; return n; }
+function cellRadius(mass) { return 6 + Math.sqrt(Math.max(1, mass)) * 1.9; }
+function cellDiet(c) {
+  const carn = (c.org.jaw || 0) * 2 + (c.org.spike || 0);
+  const herb = (c.org.chloroplast || 0) * 2 + (c.org.cilia || 0);
+  if (carn > herb + 1) return "carnivore";
+  if (herb > carn + 1) return "herbivore";
+  return "omnivore";
+}
+/* Pure: what a cell's build makes of it. Every number here is a
+   tuning choice the tests measure. */
+function cellStats(c) {
+  const o = c.org || freshOrg();
+  // Possession features (v22): a possessed cell's cilia current
+  // and spike readiness are the player's toggles, and the stats
+  // honor them, so switching cilia off really stops the pull.
+  let ciN = o.cilia || 0, spN = o.spike || 0;
+  if (possession && possession.kind === "cell" && possession.ref === c && possession.features) {
+    if (possession.features.cilia === false) ciN = 0;
+    if (possession.features.spikeReady === false) spN = 0;
+  }
+  return {
+    speed: 26 * (1 + 0.4 * (o.flagellum || 0)),          // swim acceleration scale
+    feedR: 26 + ciN * 9,                                // feeding current reach past the membrane
+    feedPull: ciN * 14,                                  // feeding current strength
+    photo: o.chloroplast || 0,                           // photosynthesis rate scale
+    eff: 1 + 0.3 * (o.mitochondria || 0) + 0.35 * (o.symbiont || 0),   // food and energy conversion; a kept symbiont burns for its host (v54)
+    drain: Math.max(0.45, 1 - 0.16 * (o.mitochondria || 0) - 0.08 * (o.symbiont || 0)),  // metabolic burn multiplier
+    bite: 2.2 + (o.jaw || 0) * 2.6,                      // mass per bite
+    spike: spN * 1.6,                                    // contact damage scale
+    storage: 30 + (o.vacuole || 0) * 25,                 // energy debt buffer before health burns
+    resist: Math.min(0.75, (o.membrane || 0) * 0.22),    // fraction of damage shrugged off
+    diet: cellDiet(c)
+  };
+}
+function cellLinkStrength(build) {
+  if (!build) return 0;
+  if (build.placements && build.placements.length) {
+    let s = 0;
+    for (const p of build.placements) if (p.id === "linker") s += cellPartWeight(p);
+    if (s > 0) return s;
+  }
+  return (build.org && build.org.linker) || 0;
+}
+function chainLinkChance(build) {
+  const s = cellLinkStrength(build);
+  if (s <= 0) return 0;
+  return Math.min(CELL_RULES.linkCap, CELL_RULES.linkBase + CELL_RULES.linkStep * s);
+}
+/* ===== SHIPPED CODE, VERBATIM: the Cell Synthesis bench, tank, and library (game.js) ===== */
+/* Paint: a small palette of body colors and a pattern set,
+   cosmetic only. The hue is the same hue every cell wears;
+   the pattern draws as markings in the cell body. */
+const CELL_PAINTS = [
+  { name: "Moss", hue: 110 }, { name: "Algae", hue: 150 }, { name: "Reed", hue: 78 },
+  { name: "Ember", hue: 24 }, { name: "Violet", hue: 266 }, { name: "Frost", hue: 202 }
+];
+const CELL_PATTERNS = ["plain", "speckled", "banded", "rings"];
+const CELL_LIB_KEY = "hwgame_cell_designs_v1";
+const CELL_TEST_PASS = 25;   // composite at or above this, the tank calls the build viable
+let cellBench = freshCellBench();
+function freshCellBench() {
+  return { parts: [], paintHue: 150, pattern: "plain", name: "", result: null, sel: -1, drag: -1, designId: null };
+}
+/* A placed part: {id, ang, rad}. ang is radians on the disc,
+   0 at the FRONT (the top of the disc, the way the cell
+   faces), growing clockwise; rad is the distance from the
+   center as a fraction of the membrane radius. */
+function cellBenchCost(parts) {
+  return (parts || cellBench.parts).reduce((s, p) => s + (ORGANELLE_BY_ID[p.id] ? ORGANELLE_BY_ID[p.id].cost : 0), 0);
+}
+/* The placement rules, plainly: a flagellum on the rear arc
+   (within 60 degrees of straight back) thrusts at full
+   strength, on the side at 0.6, at the front at 0.35. A jaw
+   on the front arc bites at full strength, on the side at
+   0.6, at the rear at 0.3. A spike on the rim (rad 0.7 or
+   more) defends at full strength, mid-body at 0.5, buried
+   (under 0.4) at 0.2. Cilia, chloroplasts, mitochondria,
+   vacuoles, and tough membrane work the same anywhere: the
+   current, the light, the burn, the store, and the skin do
+   not care where on the disc they sit. */
+function cellPartWeight(p) {
+  const deg = ((p.ang * 180 / Math.PI) % 360 + 360) % 360;
+  const front = Math.min(deg, 360 - deg);
+  const rear = Math.abs(deg - 180);
+  if (p.id === "flagellum") return rear <= 60 ? 1 : front <= 60 ? 0.35 : 0.6;
+  if (p.id === "jaw") return front <= 60 ? 1 : rear <= 60 ? 0.3 : 0.6;
+  if (p.id === "spike") return p.rad >= 0.7 ? 1 : p.rad >= 0.4 ? 0.5 : 0.2;
+  if (p.id === "linker") return p.rad >= 0.7 ? 1 : p.rad >= 0.4 ? 0.6 : 0.3;
+  return 1;
+}
+/* What a bench build amounts to in the sim's own terms: the
+   organelle counts, weighted by placement. This effective
+   build is what the test tank judges and what a released
+   cell swims with. */
+function effectiveCellOrg(parts) {
+  const org = freshOrg();
+  for (const p of (parts || [])) if (ORGANELLE_BY_ID[p.id]) org[p.id] = Math.min(ORG_CAP, (org[p.id] || 0) + cellPartWeight(p));
+  for (const o of ORGANELLES) org[o.id] = Math.round((org[o.id] || 0) * 100) / 100;
+  return org;
+}
+function placeCellPart(id, ang, rad) {
+  const def = ORGANELLE_BY_ID[id];
+  if (!def) return { ok: false, reason: "No such organelle." };
+  const count = cellBench.parts.filter(p => p.id === id).length;
+  if (count >= ORG_CAP) return { ok: false, reason: def.name + " is at its most (" + ORG_CAP + ")." };
+  if (cellBenchCost() + def.cost > cellMeta.evo)
+    return { ok: false, reason: "The pool cannot pay for that: " + def.name + " costs " + def.cost +
+      ", and the bench already holds " + cellBenchCost() + " of the pool's " + cellMeta.evo + " points." };
+  cellBench.parts.push({ id, ang, rad: Math.max(0.05, Math.min(1, rad)) });
+  cellBench.result = null;
+  renderCellEditor();
+  return { ok: true, count: count + 1 };
+}
+function removeCellPart(index) {
+  if (index < 0 || index >= cellBench.parts.length) return { ok: false };
+  cellBench.parts.splice(index, 1);
+  cellBench.sel = -1;
+  cellBench.result = null;
+  renderCellEditor();
+  return { ok: true };
+}
+function clearCellBench() {
+  cellBench = freshCellBench();
+  renderCellEditor();
+  return { ok: true };
+}
+function setCellPaint(hue, pattern) {
+  if (typeof hue === "number" && isFinite(hue)) cellBench.paintHue = Math.max(0, Math.min(360, Math.round(hue)));
+  if (pattern && CELL_PATTERNS.includes(pattern)) cellBench.pattern = pattern;
+  renderCellEditor();
+  return { ok: true, paintHue: cellBench.paintHue, pattern: cellBench.pattern };
+}
+/* The test tank: a short trial in the Workshop's spirit. The
+   phantom build is read by the sim's own stat sheet, and the
+   four trial scores are read off it: mobility from swim
+   speed, feeding from reach and bite, defense from spike and
+   resistance, energy from conversion, photosynthesis, and
+   storage against the upkeep of carrying parts. The
+   composite is their mean; a build is viable at composite
+   CELL_TEST_PASS or better, with at least one part placed
+   and the whole build inside the pool. */
+function testCellBuild(parts) {
+  parts = parts || cellBench.parts;
+  const org = effectiveCellOrg(parts);
+  const phantom = { org, mass: CELL_RULES.startMass, hue: cellBench.paintHue, seed: 1.7 };
+  const st = cellStats(phantom);
+  const mobility = Math.round(st.speed);
+  const feeding = Math.round(st.feedR + st.bite * 4);
+  const defense = Math.round(st.spike * 10 + st.resist * 100);
+  const energy = Math.round(40 + (st.eff - 1) * 120 + st.photo * 18 + st.storage / 10 - parts.length * 3);
+  const composite = Math.round((mobility + feeding + defense + energy) / 4);
+  // Chain tendency (v35): the chance this build's daughters
+  // stay bound, read off the same linkage math the water uses.
+  const chainTendency = chainLinkChance({ org, placements: parts });
+  const cost = cellBenchCost(parts);
+  let reason = "";
+  if (!parts.length) reason = "The bench is empty: place an organelle first.";
+  else if (cost > cellMeta.evo) reason = "The build costs " + cost + " and the pool holds " + cellMeta.evo + ": over budget.";
+  else if (composite < CELL_TEST_PASS) reason = "The tank shakes its head: composite " + composite + " of " + CELL_TEST_PASS + " needed. Place for the arcs: thrust at the rear, teeth at the front, spikes on the rim.";
+  return { pass: !reason, mobility, feeding, defense, energy, composite, chainTendency, org, stats: st, cost, reason };
+}
+function runCellTest() {
+  cellBench.result = testCellBuild();
+  renderCellEditor();
+  return cellBench.result;
+}
+/* A seeded suggestion for a lineage name, from the build's
+   own shape: its strongest organelle and its paint. */
+function cellLineageName(parts, hue) {
+  parts = parts || cellBench.parts;
+  const org = effectiveCellOrg(parts);
+  let best = "cilia", bv = -1;
+  for (const o of ORGANELLES) if ((org[o.id] || 0) > bv) { bv = org[o.id]; best = o.id; }
+  const kinds = { flagellum: "Runners", cilia: "Sifters", chloroplast: "Garden", mitochondria: "Emberline",
+                  spike: "Thornward", jaw: "Teeth", vacuole: "Deepstore", membrane: "Stoneskin" };
+  const paints = ["Pale", "Low", "Bright", "Quiet", "Amber", "Glass"];
+  const pi = Math.abs(Math.floor((hue != null ? hue : cellBench.paintHue) / 60)) % paints.length;
+  return paints[pi] + " " + (kinds[best] || "Sifters");
+}
+/* Release: the build enters the current medium as a living
+   cell of a new lineage, and the design files itself in the
+   library. The pool pays the build's cost here, and only
+   here. */
+function releaseCellBuild(name) {
+  const res = cellBench.result && cellBench.result.pass ? cellBench.result : testCellBuild();
+  if (!res.pass) return { ok: false, reason: res.reason };
+  const cost = cellBenchCost();
+  if (cost > cellMeta.evo) return { ok: false, reason: "The pool cannot pay for this build." };
+  const nm = (name != null ? String(name) : cellBench.name || "").trim() || cellLineageName();
+  let sx = W / 2, sy = H / 2;
+  for (let k = 0; k < 8; k++) {
+    const a = cellRand() * 6.28, d = 30 + cellRand() * 90;
+    sx = W / 2 + Math.cos(a) * d; sy = H / 2 + Math.sin(a) * d;
+    if (cells.every(c => Math.hypot(c.x - sx, c.y - sy) > c.r + 16)) break;
+  }
+  cellMeta.evo -= cost;
+  const c = spawnCell(sx, sy, { org: res.org, hue: cellBench.paintHue, pattern: cellBench.pattern,
+    lineage: nm, placements: cellBench.parts.map(p => ({ id: p.id, ang: p.ang, rad: p.rad })) });
+  if (!c) { cellMeta.evo += cost; return { ok: false, reason: "The water is full: no room for another cell." }; }
+  cellMeta.evolved++;
+  saveCellDesign(nm, true);
+  showToast(nm + " enters the water.");
+  renderCellEditor();
+  return { ok: true, cell: c, cost, name: nm };
+}
+/* The design library: per-save, in the device's store like
+   every other HWGame record. A design is its parts, its
+   paint, and its name; loading one rebuilds the bench
+   exactly, so a good build is reusable across mediums. */
+function cellDesignLibrary() {
+  try { const l = JSON.parse(localStorage.getItem(CELL_LIB_KEY)); return Array.isArray(l) ? l : []; }
+  catch (e) { return []; }
+}
+function writeCellLibrary(list) { try { localStorage.setItem(CELL_LIB_KEY, JSON.stringify(list)); } catch (e) {} }
+function saveCellDesign(name, silent) {
+  if (!cellBench.parts.length) return { ok: false, reason: "The bench is empty: there is no design to save." };
+  const nm = (name != null ? String(name) : cellBench.name || "").trim() || cellLineageName();
+  const list = cellDesignLibrary();
+  const rec = { id: "cd" + Date.now().toString(36) + Math.floor(cellRand() * 999), name: nm,
+    parts: cellBench.parts.map(p => ({ id: p.id, ang: Math.round(p.ang * 1000) / 1000, rad: Math.round(p.rad * 100) / 100 })),
+    paintHue: cellBench.paintHue, pattern: cellBench.pattern, cost: cellBenchCost() };
+  list.push(rec);
+  writeCellLibrary(list);
+  // The Asset Bank (v45): a saved design is a Bank asset of
+  // kind cell, filed through the upsert so re-saves refresh.
+  fileCellDesignAsset(rec);
+  cellBench.designId = rec.id;
+  cellBench.name = nm;
+  if (!silent) renderCellEditor();
+  return { ok: true, design: rec };
+}
+function loadCellDesign(id) {
+  const rec = cellDesignLibrary().find(d => d.id === id);
+  if (!rec) return { ok: false, reason: "No such design in the library." };
+  cellBench.parts = rec.parts.map(p => ({ id: p.id, ang: p.ang, rad: p.rad }));
+  cellBench.paintHue = rec.paintHue;
+  cellBench.pattern = rec.pattern;
+  cellBench.name = rec.name;
+  cellBench.designId = rec.id;
+  cellBench.result = null;
+  cellBench.sel = -1;
+  renderCellEditor();
+  return { ok: true, design: rec };
+}
+function deleteCellDesign(id) {
+  const list = cellDesignLibrary();
+  const next = list.filter(d => d.id !== id);
+  if (next.length === list.length) return { ok: false };
+  writeCellLibrary(next);
+  if (cellBench.designId === id) cellBench.designId = null;
+  renderCellEditor();
+  return { ok: true };
+}
+/* Template: the marked cell's build and paint become the
+   bench's starting point. Its counts are laid out on the
+   canonical arcs (thrust at the rear, teeth at the front,
+   spikes on the rim, the rest mid-body), because a living
+   cell's record keeps its counts, not where a creator would
+   have placed them. */
+function cellEditorHTML() {
+  let h = "<p style='color:var(--muted);font-size:13px;margin:0 0 6px'>The medium's pool: <b style='color:var(--gold)'>" + cellMeta.evo +
+    "</b> " + pluralWord(cellMeta.evo, "point") + " - Bench cost: " + cellBenchCost() + " - Parts placed: " + cellBench.parts.length + "</p>";
+  if (!cellBench.parts.length) {
+    h += "<p style='color:var(--muted);font-size:13px'>The bench is empty. Choose an organelle and click the membrane disc to place it: " +
+      "flagella thrust from the rear arc, the jaw bites from the front, spikes defend on the rim, and linkers on the rim bind a cell's daughters to it as one chain; cilia, chloroplasts, mitochondria, vacuoles, and membrane work anywhere.</p>";
+    return h;
+  }
+  const org = effectiveCellOrg(cellBench.parts);
+  const phantom = { org, mass: CELL_RULES.startMass, hue: cellBench.paintHue, seed: 1.7 };
+  const st = cellStats(phantom);
+  // The build's stat strip (the v22 stat cards, carried over
+  // as the creator's readout): the diet is an emergent
+  // property, and the strip says so, with the numbers the
+  // current build actually produces.
+  h += "<p style='color:var(--cyan);font-size:12px;margin:0 0 8px'>This build: feed reach " + Math.round(st.feedR) +
+    ", bite " + st.bite.toFixed(1) + ", spike " + st.spike.toFixed(1) + ", storage " + Math.round(st.storage) +
+    ", toxin resistance " + Math.round(st.resist * 100) + "%, burn x" + st.drain.toFixed(2) +
+    ". Diet emerges from the build: <b>" + st.diet + "</b>.</p>";
+  const fx = {
+    flagellum: "swim speed " + Math.round(st.speed),
+    cilia: "feeding reach " + Math.round(st.feedR) + ", pull " + st.feedPull.toFixed(0),
+    chloroplast: "photosynthesis x" + st.photo.toFixed(1),
+    mitochondria: "conversion x" + st.eff.toFixed(1) + ", burn x" + st.drain.toFixed(2),
+    spike: "contact damage " + st.spike.toFixed(1),
+    jaw: "bite " + st.bite.toFixed(1),
+    vacuole: "energy storage " + Math.round(st.storage),
+    membrane: "toxin resistance " + Math.round(st.resist * 100) + "%",
+    linker: "daughters stay bound " + Math.round(chainLinkChance({ org, placements: cellBench.parts }) * 100) + "% of divisions"
+  };
+  for (const o of ORGANELLES) {
+    const n = cellBench.parts.filter(p => p.id === o.id).length;
+    h += "<div class='cell-row cell-card'><span class='cr-name'>" + o.name + "</span><span class='cr-blurb'>" + o.blurb + "</span>" +
+      "<span class='cr-stats'>" + (fx[o.id] || "") + "</span>" +
+      "<span class='cr-count'>x" + n + " placed (effective " + (org[o.id] || 0) + ") - " + o.cost + " pt each</span></div>";
+  }
+  const res = cellBench.result;
+  if (res) {
+    h += "<p style='font-size:13px;margin:8px 0 0;color:" + (res.pass ? "var(--gold)" : "#ff9d9d") + "'>Test tank: mobility " + res.mobility +
+      ", feeding " + res.feeding + ", defense " + res.defense + ", energy " + res.energy + " - composite " + res.composite +
+      ", chain tendency " + Math.round((res.chainTendency || 0) * 100) + "%" +
+      (res.pass ? " - viable. Release puts it in the water." : " - not viable. " + res.reason) + "</p>";
+  }
+  return h;
+}
+/* The bench disc: a top-down membrane, front at the top,
+   wearing the bench's paint; placed parts ride at their
+   angle and depth, the selected one ringed. */
+function drawCellBench() {
+  const cv = document.getElementById("cellCanvas");
+  if (!cv || !cv.getContext) return;
+  const g = cv.getContext("2d");
+  const cx = cv.width / 2, cy = cv.height / 2, R = Math.min(cx, cy) - 16;
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.beginPath(); g.arc(cx, cy, R, 0, 6.29);
+  g.fillStyle = "hsl(" + cellBench.paintHue + ",45%,30%)"; g.fill();
+  g.strokeStyle = "hsl(" + cellBench.paintHue + ",65%,62%)"; g.lineWidth = 2; g.stroke();
+  g.beginPath(); g.arc(cx, cy, R * 0.34, 0, 6.29);
+  g.fillStyle = "rgba(10,20,16,0.55)"; g.fill();
+  g.fillStyle = "#eafff2"; g.font = "10px system-ui"; g.textAlign = "center";
+  g.fillText("FRONT", cx, cy - R - 5);
+  g.fillText("REAR", cx, cy + R + 13);
+  const glyphs = { flagellum: "Fl", cilia: "Ci", chloroplast: "Ch", mitochondria: "Mi", spike: "Sp", jaw: "Ja", vacuole: "Va", membrane: "Me", linker: "Lk" };
+  cellBench.parts.forEach((p, i) => {
+    const x = cx + Math.sin(p.ang) * p.rad * R, y = cy - Math.cos(p.ang) * p.rad * R;
+    g.beginPath(); g.arc(x, y, 11, 0, 6.29);
+    g.fillStyle = i === cellBench.sel ? "#ffd166" : "rgba(234,255,242,0.92)"; g.fill();
+    g.fillStyle = "#0a1410"; g.font = "bold 9px system-ui";
+    g.fillText(glyphs[p.id] || "?", x, y + 3);
+  });
+}
+function renderCellEditor() {
+  const box = document.getElementById("cellOrgans");
+  if (box) box.innerHTML = cellEditorHTML();
+  const info = document.getElementById("cellInfo");
+  if (info) info.textContent = "Design a cell, test it in the tank, and release it into the water as a new lineage. " +
+    "The medium's pool is the budget; the spend lands at release. Mark any living cell and take it as a template to start from its build.";
+  const rel = document.getElementById("cellReleaseBtn");
+  if (rel) rel.disabled = !(cellBench.result && cellBench.result.pass);
+  const upBench = document.getElementById("cellUploadBenchBtn");
+  if (upBench) upBench.disabled = !(cellBench.result && cellBench.parts.length);
+  const upLib = document.getElementById("cellUploadBtn");
+  if (upLib) upLib.disabled = !(session && session.access_token) || !cellDesignLibrary().length;
+  const lib = document.getElementById("cellLibSel");
+  if (lib) {
+    const list = cellDesignLibrary();
+    lib.innerHTML = list.length
+      ? list.map(d => "<option value='" + d.id + "'>" + d.name + " (" + d.cost + " pt)</option>").join("")
+      : "<option value=''>No saved designs yet</option>";
+    if (cellBench.designId) lib.value = cellBench.designId;
+  }
+  // Release targets (v37): every visited world's Cellular
+  // stack can receive a library design, not only the
+  // medium on stage. The dropdown lists visited worlds,
+  // the current medium first among equals.
+  const relPlanet = document.getElementById("cellReleasePlanetSel");
+  if (relPlanet) {
+    const targets = planets.concat(moons).filter(p => p.id === currentStackPlanetId || stackVisited(p.id));
+    const keep = relPlanet.value;
+    relPlanet.innerHTML = targets.length
+      ? targets.map(p => "<option value='" + p.id + "'>" + p.name + (p.id === currentStackPlanetId ? " (this medium)" : "") + "</option>").join("")
+      : "<option value=''>No visited worlds yet</option>";
+    if (targets.some(p => p.id === keep)) relPlanet.value = keep;
+  }
+  const partSel = document.getElementById("cellPartSel");
+  // Kept organelles (v54) are earned by ancestry, never
+  // bought: the Endosymbiont stays off the design palette.
+  if (partSel && !partSel.innerHTML) partSel.innerHTML = ORGANELLES.filter(o => !o.kept).map(o =>
+    "<option value='" + o.id + "'>" + o.name + " (" + o.cost + " pt)</option>").join("");
+  const paintSel = document.getElementById("cellPaintSel");
+  if (paintSel && !paintSel.innerHTML) {
+    paintSel.innerHTML = CELL_PAINTS.map(p => "<option value='" + p.hue + "'>" + p.name + "</option>").join("");
+    paintSel.value = String(cellBench.paintHue);
+  }
+  const patSel = document.getElementById("cellPatternSel");
+  if (patSel && !patSel.innerHTML) {
+    patSel.innerHTML = CELL_PATTERNS.map(p => "<option value='" + p + "'>" + p[0].toUpperCase() + p.slice(1) + "</option>").join("");
+    patSel.value = cellBench.pattern;
+  }
+  const nameEl = document.getElementById("cellName");
+  if (nameEl && document.activeElement !== nameEl && nameEl.value !== cellBench.name) nameEl.value = cellBench.name;
+  drawCellBench();
+}
+
+/* =====================================================================
+   STANDALONE PAGE GLUE (new code). The shipped openCellEditor /
+   closeCellEditor are replaced by the page itself; the canvas and
+   button wiring below is adapted from the shipped wiring block
+   (game.js, "Cell Synthesis wiring (v23)"), with the release,
+   template, upload, and release-target registrations dropped
+   (their buttons are not on this page). The library rows and the
+   PNG export are new standalone furniture, on the banner page's
+   pattern: the export draws the shipped bench canvas, scaled,
+   through the same canvas door.
+   ===================================================================== */
+function cellBenchPoint(e) {
+  const cv = document.getElementById("cellCanvas");
+  if (!cv) return null;
+  const r = cv.getBoundingClientRect();
+  const px = (e.clientX - r.left) * (cv.width / Math.max(1, r.width));
+  const py = (e.clientY - r.top) * (cv.height / Math.max(1, r.height));
+  const cx = cv.width / 2, cy = cv.height / 2, R = Math.min(cx, cy) - 16;
+  const dx = px - cx, dy = py - cy;
+  return { ang: Math.atan2(dx, -dy), rad: Math.hypot(dx, dy) / R, x: px, y: py, cx, cy, R };
+}
+const cellCanvasEl = document.getElementById("cellCanvas");
+if (cellCanvasEl) {
+  cellCanvasEl.addEventListener("pointerdown", e => {
+    const p = cellBenchPoint(e);
+    if (!p) return;
+    let hit = -1;
+    cellBench.parts.forEach((part, i) => {
+      const x = p.cx + Math.sin(part.ang) * part.rad * p.R, y = p.cy - Math.cos(part.ang) * part.rad * p.R;
+      if (Math.hypot(x - p.x, y - p.y) < 13) hit = i;
+    });
+    if (hit >= 0) { cellBench.sel = hit; cellBench.drag = hit; renderCellEditor(); return; }
+    if (p.rad <= 1.05) {
+      const sel = document.getElementById("cellPartSel");
+      const r = placeCellPart(sel ? sel.value : "cilia", p.ang, Math.min(1, p.rad));
+      if (!r.ok && r.reason) showToast(r.reason);
+      else cellBench.sel = cellBench.parts.length - 1;
+      renderCellEditor();
+    }
+  });
+  cellCanvasEl.addEventListener("pointermove", e => {
+    if (cellBench.drag < 0) return;
+    const p = cellBenchPoint(e);
+    if (!p) return;
+    const part = cellBench.parts[cellBench.drag];
+    if (part) { part.ang = p.ang; part.rad = Math.max(0.05, Math.min(1, p.rad)); cellBench.result = null; drawCellBench(); }
+  });
+  const endDrag = () => { if (cellBench.drag >= 0) { cellBench.drag = -1; renderCellEditor(); } };
+  cellCanvasEl.addEventListener("pointerup", endDrag);
+  cellCanvasEl.addEventListener("pointerleave", endDrag);
+}
+const onCellBtn = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("click", fn); };
+onCellBtn("cellTestBtn", () => { const r = runCellTest(); if (!r.pass) showToast(r.reason); });
+onCellBtn("cellSaveBtn", () => {
+  const nameEl = document.getElementById("cellName");
+  const r = saveCellDesign(nameEl ? nameEl.value : "");
+  if (!r.ok && r.reason) showToast(r.reason); else showToast("Design saved: " + r.design.name);
+});
+onCellBtn("cellLoadBtn", () => {
+  const lib = document.getElementById("cellLibSel");
+  const r = loadCellDesign(lib ? lib.value : "");
+  if (!r.ok && r.reason) showToast(r.reason);
+});
+onCellBtn("cellDeleteBtn", () => {
+  const lib = document.getElementById("cellLibSel");
+  if (lib && lib.value) { deleteCellDesign(lib.value); showToast("Design deleted."); }
+});
+onCellBtn("cellRemovePartBtn", () => { if (cellBench.sel >= 0) removeCellPart(cellBench.sel); });
+onCellBtn("cellClearBtn", () => clearCellBench());
+onCellBtn("cellExportBtn", () => {
+  const src = document.getElementById("cellCanvas");
+  if (!src || !src.toBlob) return;
+  const cv = document.createElement("canvas");
+  cv.width = 560; cv.height = 560;
+  const g = cv.getContext("2d");
+  g.fillStyle = "#04200d"; g.fillRect(0, 0, 560, 560);
+  g.imageSmoothingEnabled = false;
+  g.drawImage(src, 0, 0, 560, 560);
+  cv.toBlob(blob => {
+    if (!blob) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = ((cellBench.name || "cell-design").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").toLowerCase() || "cell-design") + ".png";
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }, "image/png");
+});
+const cellPaintSelEl = document.getElementById("cellPaintSel");
+if (cellPaintSelEl) cellPaintSelEl.addEventListener("change", () => setCellPaint(parseFloat(cellPaintSelEl.value), cellBench.pattern));
+const cellPatternSelEl = document.getElementById("cellPatternSel");
+if (cellPatternSelEl) cellPatternSelEl.addEventListener("change", () => setCellPaint(cellBench.paintHue, cellPatternSelEl.value));
+const cellNameEl = document.getElementById("cellName");
+if (cellNameEl) cellNameEl.addEventListener("input", () => { cellBench.name = cellNameEl.value; });
+/* The library rows (new furniture, the banner page's pattern):
+   the shipped library lives in the select above; these rows are
+   the browsable shelf of the same store. */
+function cellEsc(s) { return escHTML(s == null ? "" : s); }
+function cellLibraryRender() {
+  const host = document.getElementById("cellLibrary");
+  if (!host) return;
+  const list = cellDesignLibrary();
+  if (!list.length) { host.innerHTML = "<p class='ms'>No designs kept yet. Place organelles on the bench and save your first one.</p>"; return; }
+  host.innerHTML = list.map(d =>
+    "<div class='lib-row'><div class='grow'><div class='nm'>" + cellEsc(d.name) + "</div>" +
+    "<div class='ms' style='border:none;padding:0'>" + d.parts.length + " parts placed, " + d.cost + " pt, paint hue " + d.paintHue + ", " + cellEsc(d.pattern) + "</div></div>" +
+    "<button type='button' data-lib-load='" + d.id + "'>Open on the bench</button>" +
+    "<button type='button' data-lib-del='" + d.id + "'>Remove</button></div>").join("");
+}
+document.addEventListener("click", e => {
+  const t = e.target && e.target.closest ? e.target : null;
+  if (!t || !t.closest) return;
+  const load = t.closest("[data-lib-load]");
+  if (load) { loadCellDesign(load.getAttribute("data-lib-load")); return; }
+  const del = t.closest("[data-lib-del]");
+  if (del) deleteCellDesign(del.getAttribute("data-lib-del"));
+});
+/* The shipped render also refreshes the rows. */
+const renderCellEditorShipped = renderCellEditor;
+renderCellEditor = function () { renderCellEditorShipped(); cellLibraryRender(); };
+renderCellEditor();
+
+</script>
+</body>
+</html>

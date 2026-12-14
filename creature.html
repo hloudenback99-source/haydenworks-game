@@ -1,0 +1,1506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Creature Synthesis - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .lib-row{display:flex;gap:var(--sp-3);align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-12);padding:var(--sp-25) var(--sp-3);margin-bottom:var(--sp-2)}
+  .lib-row .grow{flex:1;min-width:120px}
+  .lib-row .nm{font-weight:600}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+  .cell-row{display:flex;gap:var(--sp-3);flex-wrap:wrap;align-items:baseline;border-top:1px solid var(--border-faint);padding:var(--sp-15) 0}
+  .cell-row .cr-name{font-weight:600;min-width:110px}
+  .cell-row .cr-blurb{color:var(--muted);font-size:var(--fs-130);flex:1;min-width:180px}
+  .cell-row .cr-stats{color:var(--cyan);font-size:var(--fs-125)}
+  .cell-row .cr-count{color:var(--muted);font-size:var(--fs-125)}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+</style>
+<script src="vendor/alea.js"></script>
+<script src="vendor/lindenmayer.js"></script>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Creature Synthesis</h1>
+      <p>OddOdyssey LEGACY, standing alone: build a creature from the full trait sheet, roll one from a seed, test it in the trial enclosure, keep it in this page's own library. No world, no save, no server.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+      <div class="accel-panel sheet-panel">
+        <div class="bank-head"><h2>Creature Synthesis</h2></div>
+        <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Design a creature in the genome's own terms. The limb law runs live: a claimed domain with no limb to serve it is refused by name, and legal oddities, the flightless aviator, the amphibian, pass with their efficiency shown.</p>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="creatureSeed">Seed (generate a creature)</label><input type="text" id="creatureSeed" placeholder="Type a seed, roll a creature"></div>
+          <button id="creatureSeedBtn" type="button">Generate from seed</button>
+        </div>
+        <canvas id="creatureCanvas" width="560" height="220" style="display:block;margin:var(--sp-15) auto;background:rgba(10,16,26,0.6);border-radius:var(--radius-8)"></canvas>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="creatureName">Species name</label><input type="text" id="creatureName" placeholder="Name the species"></div>
+          <div class="grp grow"><label for="creatureLibSel">Design library</label><select id="creatureLibSel"></select></div>
+          <button id="creatureSaveBtn" type="button">Save design</button>
+          <button id="creatureLoadBtn" type="button">Load</button>
+          <button id="creatureDeleteBtn" type="button">Delete</button>
+        </div>
+        <div class="bank-controls">
+          <div class="grp"><label for="csSegments">Segments</label><select id="csSegments"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></div>
+          <div class="grp grow"><label for="csSize">Size</label><input type="range" id="csSize" min="25" max="100" value="60"></div>
+          <div class="grp grow"><label for="csLimbLen">Limb length</label><input type="range" id="csLimbLen" min="60" max="160" value="100"></div>
+          <div class="grp"><label for="csLoco">Locomotion</label><select id="csLoco"><option value="legs">Legs</option><option value="fins">Fins</option><option value="wings">Wings</option><option value="burrow">Burrow</option><option value="none">No limbs</option></select></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp"><label for="csMouth">Mouth (diet)</label><select id="csMouth"><option value="grazer">Grazer</option><option value="filter">Filter</option><option value="beak">Beak</option><option value="jaw">Jaw</option></select></div>
+          <div class="grp"><label for="csSkin">Skin</label><select id="csSkin"><option value="membrane">Membrane</option><option value="hide" selected>Hide</option><option value="fur">Fur</option><option value="scales">Scales</option><option value="chitin">Chitin</option><option value="plates">Plates</option></select></div>
+          <div class="grp"><label for="csPattern">Pattern</label><select id="csPattern"><option value="plain">Plain</option><option value="spots" selected>Spots</option><option value="stripes">Stripes</option><option value="bands">Bands</option><option value="mottled">Mottled</option><option value="rings">Rings</option></select></div>
+          <div class="grp"><label for="csHue">Color</label><select id="csHue"><option value="100">Verdant</option><option value="24">Rust</option><option value="205">Ocean</option><option value="45">Sand</option><option value="330">Rose</option><option value="210">Stone</option></select></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp"><label for="csEyes">Eyes</label><select id="csEyes"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></div>
+          <div class="grp"><label for="csAntennae">Antennae</label><select id="csAntennae"><option value="no">No</option><option value="yes">Yes</option></select></div>
+          <div class="grp"><label for="csClaws">Claws</label><select id="csClaws"><option>0</option><option selected>1</option><option>2</option></select></div>
+          <div class="grp"><label for="csShell">Shell</label><select id="csShell"><option value="no">No</option><option value="yes">Yes</option></select></div>
+          <div class="grp"><label for="csSpikes">Spikes</label><select id="csSpikes"><option>0</option><option>1</option><option>2</option></select></div>
+          <div class="grp"><label for="csGlow">Glow</label><select id="csGlow"><option value="no">No</option><option value="yes">Yes</option></select></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp"><label for="csStorage">Fat storage</label><select id="csStorage"><option>0</option><option>1</option><option>2</option></select></div>
+          <div class="grp"><label for="csExtraWings">Extra wings</label><select id="csExtraWings"><option value="no">No</option><option value="yes">Yes</option></select></div>
+          <div class="grp"><label for="csAmphibious">Amphibious</label><select id="csAmphibious"><option value="no">No</option><option value="yes">Yes</option></select></div>
+          <div class="grp"><label for="csSocial">Social</label><select id="csSocial"><option value="solitary">Solitary</option><option value="pair" selected>Pair</option><option value="pack">Pack</option><option value="herd">Herd</option></select></div>
+          <div class="grp"><label for="csTemperament">Temperament</label><select id="csTemperament"><option value="bold">Bold</option><option value="wary" selected>Wary</option><option value="docile">Docile</option><option value="fierce">Fierce</option></select></div>
+          <div class="grp"><label for="csCycle">Cycle</label><select id="csCycle"><option value="diurnal">Diurnal</option><option value="nocturnal">Nocturnal</option><option value="crepuscular">Crepuscular</option><option value="tidal">Tidal</option></select></div>
+          <div class="grp"><label for="csLitter">Litter</label><select id="csLitter"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="csSenseVision">Sense: vision</label><input type="range" id="csSenseVision" min="0" max="100" value="40"></div>
+          <div class="grp grow"><label for="csSenseScent">Sense: scent</label><input type="range" id="csSenseScent" min="0" max="100" value="20"></div>
+          <div class="grp grow"><label for="csSenseSound">Sense: sound</label><input type="range" id="csSenseSound" min="0" max="100" value="15"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="csSenseTouch">Sense: touch</label><input type="range" id="csSenseTouch" min="0" max="100" value="15"></div>
+          <div class="grp grow"><label for="csSenseEm">Sense: EM</label><input type="range" id="csSenseEm" min="0" max="100" value="10"></div>
+          <div class="grp"><label for="csClaim">Built for</label><select id="csClaim"><option value="auto">Where the body fits</option><option value="ground">The ground</option><option value="water">The water</option><option value="sky">The sky</option><option value="underground">The underground</option></select></div>
+          <div class="grp"><label for="csNiche">Aimed niche</label><select id="csNiche"><option value="">No niche</option><option value="drinker">Drinker</option><option value="grazer">Grazer</option><option value="burrower">Burrower</option><option value="scavenger">Scavenger</option><option value="hardy">Hardy</option><option value="apex">Apex</option></select></div>
+        </div>
+        <div id="creatureReadout"></div>
+        <div class="bank-controls">
+          <button id="creatureTestBtn" type="button">Test in the trial enclosure</button>
+        </div>
+        <div class="ws-btns"><button id="creatureExportBtn" type="button">Export preview as PNG</button></div>
+        <div class="msg" id="creatureMsg"></div>
+        <p class="bank-hint">The trial enclosure checks the food web against this page's fixture plot (one prey kind in band, one edible green): a carnivore with no lawful prey is refused with the missing prey named. Saved designs file in this page's own library.</p>
+      </div>
+
+  <div class="lib-sec">
+    <h2>Your creature library</h2>
+    <div id="creatureLibrary"></div>
+  </div>
+</div>
+<script>
+"use strict";
+/* ===== SHIPPED CODE, VERBATIM: helpers (game.js) ===== */
+function escHTML(s) {
+  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+/* =====================================================================
+   STANDALONE SHIMS (new code for this page, not shipped game code).
+   The shipped Creature Synthesis reads the living planet's
+   conditions, judges establishment against the living food web,
+   and releases onto the land. This page has no world: conditions
+   are the shipped function's own no-planet defaults (the shim
+   redeclares planetConditions after the verbatim block, so the
+   shipped generator and thermo math run on the fixture), the food
+   web is a fixture plot with one prey kind and one edible green
+   (marked at foodWebOf below), toasts land on the page's message
+   line, and the release door is not carried.
+   ===================================================================== */
+function showToast(msg) { const m = document.getElementById("creatureMsg"); if (m) m.textContent = String(msg); }
+/* SHIM: the fallback stream genAlea names if the vendored Alea
+   were ever missing; with vendor/alea.js loaded it never runs. */
+function drakeSeededRng(seedStr) {
+  let h = 2166136261;
+  const s = String(seedStr);
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  let a = h | 0;
+  return function () {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* ===== SHIPPED CODE, VERBATIM: the seeded foundation and procedural names (game.js) ===== */
+function genAlea(seedStr) {
+  // The vendored UMD publishes the factory as `Alea` in the
+  // browser and as module.exports in Node.
+  const lib = typeof alea !== "undefined" ? alea
+    : typeof Alea !== "undefined" ? Alea
+    : (typeof module !== "undefined" && module.exports ? (() => { try { return require("../vendor/alea.js"); } catch (e) { return null; } })() : null);
+  if (lib) return lib(String(seedStr));
+  // Fallback (should never run): the game's own FNV stream.
+  return drakeSeededRng("gen:" + seedStr);
+}
+function genNoise2D(seedStr) {
+  let lib = null;
+  if (typeof SimplexNoiseLib !== "undefined") lib = SimplexNoiseLib;
+  else if (typeof module !== "undefined" && module.exports) { try { lib = require("../vendor/simplex-noise.js"); } catch (e) { lib = null; } }
+  if (lib && lib.createNoise2D) return lib.createNoise2D(genAlea("noise:" + seedStr));
+  const rng = genAlea("noise:" + seedStr);
+  return (x, y) => Math.sin(x * 12.9898 + y * 78.233 + rng() * 0.0001) * 0.5;
+}
+/* The L-system adapter: productions are arrays of alternative
+   strings. The vendored engine does not roll dice among
+   alternatives (a list yields its first valid entry), so the
+   adapter hands it FUNCTION productions that choose among the
+   alternatives on our alea stream: the threading is real, and
+   a growth string is a pure function of its seed. */
+function genLSystemRun(seedStr, axiom, productions, iterations) {
+  const rng = genAlea(seedStr);
+  const LS = typeof LSystem !== "undefined" ? LSystem
+    : (typeof module !== "undefined" && module.exports ? (() => { try { return require("../vendor/lindenmayer.js"); } catch (e) { return null; } })() : null);
+  if (!LS) { // deterministic hand roll, same contract
+    let s = axiom;
+    for (let i = 0; i < iterations; i++) {
+      let out = "";
+      for (const ch of s) {
+        const alts = productions[ch];
+        out += alts ? alts[Math.floor(rng() * alts.length)] : ch;
+      }
+      s = out;
+    }
+    return s;
+  }
+  const fnProds = {};
+  for (const sym of Object.keys(productions)) {
+    const alts = productions[sym];
+    fnProds[sym] = () => alts[Math.floor(rng() * alts.length)];
+  }
+  const sys = new LS({ axiom, productions: fnProds, finals: {} });
+  return sys.iterate(iterations);
+}
+function genPick(rng, pairs) { // [[value, weight], ...]
+  let total = 0;
+  for (const p of pairs) total += Math.max(0, p[1]);
+  if (total <= 0) return pairs[0][0];
+  let r = rng() * total;
+  for (const p of pairs) { r -= Math.max(0, p[1]); if (r <= 0) return p[0]; }
+  return pairs[pairs.length - 1][0];
+}
+function genHashStr(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36); }
+
+/* ---------- Procedural names ---------- */
+const GENUS_A = ["Vel", "Kor", "Tha", "Mir", "Ost", "Bel", "Nar", "Quil", "Sar", "Tol", "Ur", "Xan", "Pel", "Dor", "Ash", "Fen"];
+const GENUS_B = ["andra", "okis", "uther", "issa", "orn", "ekta", "umis", "arion", "oth", "ira", "ess", "uka"];
+const EPITHETS = ["velox", "profunda", "luminis", "arida", "pelagica", "rupis", "umbra", "prata", "silens", "ferox", "mitis", "vaga", "alta", "brevis", "longa", "noctis"];
+const PLANT_GENUS_A = ["Lum", "Verd", "Spin", "Flor", "Rad", "Cort", "Vell", "Ost", "Mir", "Thal", "Bry", "Sel"];
+const PLANT_GENUS_B = ["aria", "essa", "orn", "isca", "ula", "anth", "eris", "ovia"];
+const PLANT_EPITHETS = ["ardens", "humilis", "aquila", "sicca", "umbra", "pratensis", "rupestris", "lucens", "spina", "velox", "pluvia", "solis"];
+function speciesNameFor(seedStr, plant) {
+  const rng = genAlea("name:" + seedStr);
+  const A = plant ? PLANT_GENUS_A : GENUS_A, B = plant ? PLANT_GENUS_B : GENUS_B, E = plant ? PLANT_EPITHETS : EPITHETS;
+  return { genus: A[Math.floor(rng() * A.length)] + B[Math.floor(rng() * B.length)],
+           epithet: E[Math.floor(rng() * E.length)] };
+}
+/* ===== SHIPPED CODE, VERBATIM: Being Type and the taxonomy ladder (game.js) ===== */
+const BEING_TYPES = [
+  { id: "machine", name: "Machine", kingdoms: ["animalia"], exotic: true, format: { requires: ["machine"] } },
+  { id: "energy", name: "Energy", kingdoms: ["animalia"], exotic: true, format: { requires: ["energy"] } },
+  { id: "swarm", name: "Swarm", kingdoms: ["animalia"], exotic: true, format: { requires: ["swarm"] } },
+  { id: "aquatic", name: "Aquatic", kingdoms: ["animalia"], format: { locomotion: ["fins"] } },
+  { id: "avian", name: "Avian", kingdoms: ["animalia"], format: { flight: true } },
+  { id: "amphibia", name: "Amphibia", kingdoms: ["animalia"],
+    format: { locomotion: ["legs", "burrow"], skin: ["membrane", "hide", "scales"], requires: ["amphibious"] } },
+  { id: "entomologic", name: "Entomologic", kingdoms: ["animalia"],
+    format: { skin: ["chitin"], segments: [4, 6], locomotion: ["legs", "burrow", "wings"] } },
+  { id: "reptilian", name: "Reptilian", kingdoms: ["animalia"],
+    format: { skin: ["scales", "plates"], locomotion: ["legs", "burrow", "none"] } },
+  { id: "mammalian", name: "Mammalian", kingdoms: ["animalia"],
+    format: { skin: ["fur", "hide"], locomotion: ["legs", "burrow"] } },
+  { id: "corporeal", name: "Corporeal", kingdoms: ["animalia"], format: {} },
+  { id: "canopy", name: "Canopy", kingdoms: ["plantae"], plant: true, format: { height: [0.9, 2.6], vineMix: [0, 0.55] } },
+  { id: "creeper", name: "Creeper", kingdoms: ["plantae"], plant: true, format: { vineMix: [0.55, 1.6] } },
+  { id: "reed", name: "Reed", kingdoms: ["plantae"], plant: true, format: { waterNeed: [0.6, 1] } },
+  { id: "shrub", name: "Shrub", kingdoms: ["plantae"], plant: true, format: {} },
+  { id: "mycelial", name: "Mycelial", kingdoms: ["fungi"], plant: true, format: { spore: [0.55, 0.8], clusterDensity: [0.5, 1] } },
+  { id: "capbloom", name: "Capbloom", kingdoms: ["fungi"], plant: true, format: { spore: [0.55, 0.8] } }
+];
+const BEING_TYPE_BY_ID = {};
+for (const bt of BEING_TYPES) BEING_TYPE_BY_ID[bt.id] = bt;
+function beingTypeDef(id) { return BEING_TYPE_BY_ID[id] || null; }
+function beingTypeName(id) { const d = beingTypeDef(id); return d ? d.name : "Corporeal"; }
+/* The types a kingdom's lines can draw. The gate the whole
+   taxonomy hangs on: a Plantae line's format family holds
+   no animal type, an Animalia line's no plant. */
+function beingTypesForKingdom(kingdom) {
+  return BEING_TYPES.filter(t => t.kingdoms.includes(kingdom)).map(t => t.id);
+}
+function kingdomAllowsBeingType(kingdom, typeId) {
+  const d = beingTypeDef(typeId);
+  return !!d && d.kingdoms.includes(kingdom);
+}
+/* Does this creature genome satisfy this type's format?
+   Returns the verdict and, on refusal, the reasons in
+   words: the editor reads these aloud, so a refused edit
+   is never a silent block. */
+function beingFormatAllows(typeId, g) {
+  const d = beingTypeDef(typeId);
+  if (!d) return { ok: false, reasons: ["no such being type"] };
+  if (!g) return { ok: false, reasons: ["no genome"] };
+  if (d.plant) return { ok: false, reasons: [d.name + " is a plant format; this genome is an animal's"] };
+  const f = d.format || {}, reasons = [];
+  for (const flag of f.requires || []) if (!g[flag]) reasons.push(d.name + " requires the " + flag + " mark, which this genome does not carry");
+  if (f.flight && !(g.locomotion === "wings" || g.wings)) reasons.push(d.name + " requires true wings: a winged locomotion or a biped's wing pair");
+  for (const slot of ["locomotion", "skin", "mouth", "symmetry"])
+    if (f[slot] && !f[slot].includes(g[slot])) reasons.push(d.name + " cannot express a " + slot + " of " + g[slot] + " (its format allows " + f[slot].join(", ") + ")");
+  for (const slot of ["segments", "size", "eyes"])
+    if (f[slot] && (typeof g[slot] !== "number" || g[slot] < f[slot][0] || g[slot] > f[slot][1]))
+      reasons.push(d.name + " holds " + slot + " between " + f[slot][0] + " and " + f[slot][1] + "; this genome carries " + g[slot]);
+  return { ok: reasons.length === 0, reasons };
+}
+/* The derivation: the FIRST type, in specificity order,
+   whose format the body satisfies. Machine, Energy, and
+   Swarm read their marks first; then the water, the air,
+   the shore, the chitin shell, the scale, the fur; and
+   Corporeal takes whatever is left, because every animal
+   body is at least a body. Pure: same genome, same type,
+   in every save, forever. */
+function deriveBeingType(g) {
+  if (!g) return "corporeal";
+  for (const t of BEING_TYPES) {
+    if (t.plant) continue;
+    if (beingFormatAllows(t.id, g).ok) return t.id;
+  }
+  return "corporeal";
+}
+/* A genome's standing type: the stamp it carries when the
+   stamp is honest, the derivation when it is not. Reading
+   never writes; the stamps are laid down by generation,
+   inheritance, the dawn, the editor, and the migration. */
+function beingTypeOf(g) {
+  if (!g) return "corporeal";
+  if (g.beingType && beingTypeDef(g.beingType) && !beingTypeDef(g.beingType).plant) return g.beingType;
+  return deriveBeingType(g);
+}
+/* ----- The plant side of the ladder ----- */
+/* A plant line's kingdom: the spore-dominant lines are
+   Fungi, the rest Plantae, read off the vector itself, so
+   an old save's species take their kingdoms from their own
+   bodies exactly as creatures do. */
+function plantKingdomOf(t) {
+  if (!t) return "plantae";
+  return (t.spore || 0) >= 0.55 ? "fungi" : "plantae";
+}
+function plantFormatAllows(typeId, t) {
+  const d = beingTypeDef(typeId);
+  if (!d) return { ok: false, reasons: ["no such being type"] };
+  if (!t) return { ok: false, reasons: ["no trait vector"] };
+  if (!d.plant) return { ok: false, reasons: [d.name + " is an animal format; this vector is a plant's"] };
+  const f = d.format || {}, reasons = [];
+  for (const slot of Object.keys(f)) {
+    const v = typeof t[slot] === "number" ? t[slot] : 0;
+    if (v < f[slot][0] || v > f[slot][1])
+      reasons.push(d.name + " holds " + slot + " between " + f[slot][0] + " and " + f[slot][1] + "; this vector carries " + Math.round(v * 100) / 100);
+  }
+  return { ok: reasons.length === 0, reasons };
+}
+function derivePlantBeingType(t) {
+  if (!t) return "shrub";
+  const k = plantKingdomOf(t);
+  for (const bt of BEING_TYPES) {
+    if (!bt.plant || bt.kingdoms[0] !== k) continue;
+    if (plantFormatAllows(bt.id, t).ok) return bt.id;
+  }
+  return k === "fungi" ? "capbloom" : "shrub";
+}
+/* ----- The cellular kingdoms ----- */
+/* A cell line's kingdom, from its build at its origin:
+   a photosynthetic line that does not hunt is a young
+   Plantae; a hunting line is a young Animalia; a storing
+   absorber that neither hunts nor photosynthesizes leans
+   Fungi; the rest are Protista, the undifferentiated stem
+   every eukaryote line starts from. Bacteria and Archaea
+   are not cells at all in this pond: they are their own
+   entities, prokaryotic, nucleus-free, and no path in the
+   simulation has ever made a cell of one. */
+function deriveCellKingdom(org) {
+  const o = org || {};
+  if ((o.jaw || 0) > 0 || (o.spike || 0) > 0) return "animalia";
+  if ((o.chloroplast || 0) > 0) return "plantae";
+  if ((o.vacuole || 0) > 0) return "fungi";
+  return "protista";
+}
+/* ----- The ladder itself: Order, Family, Genus by
+   clustering. The cluster keys are coarse trait patterns;
+   the names are pure functions of the keys, drawn from the
+   game's own name tables, so the ladder is stable across
+   saves and sessions. ----- */
+const TAXON_ORDER_WORDS = ["Veloci", "Pelagi", "Terra", "Umbra", "Alti", "Profundi", "Rapidi", "Silenti",
+  "Feroci", "Mitisi", "Nocti", "Soli", "Venti", "Glaci", "Flori", "Rupi", "Aeri", "Maris", "Saxi", "Luti"];
+function taxonWord(key, suffix) {
+  const h = parseInt(genHashStr("taxon:" + key), 36);
+  return TAXON_ORDER_WORDS[Math.abs(h) % TAXON_ORDER_WORDS.length] + suffix;
+}
+function taxonGenusName(key) {
+  const rng = genAlea("taxon-genus:" + key);
+  return GENUS_A[Math.floor(rng() * GENUS_A.length)] + GENUS_B[Math.floor(rng() * GENUS_B.length)];
+}
+/* The full classification of a creature genome: kingdom
+   from its line (creatures are Animalia; their cellular
+   origin rides as originKingdom when a record knows it),
+   Being Type at the class rank, then the clusters. */
+function classificationForGen(g, originKingdom) {
+  const bt = beingTypeOf(g);
+  const orderKey = bt + "|" + (g.locomotion || "none");
+  const familyKey = orderKey + "|" + (g.mouth || "grazer");
+  const genusKey = familyKey + "|" + (g.skin || "hide");
+  return { kingdom: "animalia", originKingdom: originKingdom || null, beingType: bt,
+    order: taxonWord(orderKey, "formes"), family: taxonWord(familyKey, "idae"), genus: taxonGenusName(genusKey),
+    orderKey, familyKey, genusKey,
+    species: g.genus && g.epithet ? g.genus + " " + g.epithet : (g.speciesId || "an unnamed species") };
+}
+function classificationForTraits(t, speciesName) {
+  const bt = derivePlantBeingType(t);
+  const sub = t.substrate && t.substrate.water ? "water" : t.substrate && t.substrate.rock ? "rock" : "soil";
+  const bucket = v => Math.round((v || 0) * 4);
+  const orderKey = bt + "|" + sub;
+  const familyKey = orderKey + "|" + bucket(t.height);
+  const genusKey = familyKey + "|" + bucket(t.sprawl) + "|" + bucket(t.foliage);
+  return { kingdom: plantKingdomOf(t), originKingdom: null, beingType: bt,
+    order: taxonWord(orderKey, "formes"), family: taxonWord(familyKey, "idae"), genus: taxonGenusName(genusKey),
+    orderKey, familyKey, genusKey, species: speciesName || "an unnamed species" };
+}
+/* A registry entry's classification, computed on demand
+   from the genome or vector the entry carries: the entry
+   itself is never rewritten by the reading. */
+function classificationOf(entry) {
+  if (!entry) return null;
+  if (entry.genome) return classificationForGen(entry.genome, entry.originKingdom || null);
+  if (entry.traits) return classificationForTraits(entry.traits, entry.name);
+  return null;
+}
+/* The ladder on one line, the form the cards print. */
+function classificationLine(c) {
+  if (!c) return "";
+  return "Kingdom " + (KINGDOM_NAMES[c.kingdom] || c.kingdom) + " - " + beingTypeName(c.beingType) +
+    " - Order " + c.order + " - Family " + c.family + " - Genus " + c.genus + " - Species " + c.species;
+}
+/* ===== SHIPPED CODE, VERBATIM: the creature generator (game.js) ===== */
+const GEN_SKINS = ["scales", "hide", "plates", "fur", "chitin", "membrane"];
+const GEN_PATTERNS = ["plain", "spots", "stripes", "bands", "mottled", "rings"];
+const GEN_LOCO = ["legs", "wings", "fins", "burrow", "none"];
+const GEN_MOUTHS = ["grazer", "jaw", "beak", "filter"];
+function planetConditions() {
+  const p = currentMacroPlanet();
+  return { water: p ? p.water : 0.4, arid: p ? 1 - p.water : 0.6, heat: p ? p.heat : 0.4,
+           ice: p ? p.ice : 0.1, sol: getSol() / 100 };
+}
+function generateGen2(seedStr, cond, opts) {
+  opts = opts || {};
+  const rng = genAlea("creature:" + seedStr);
+  const noise = genNoise2D("creature:" + seedStr);
+  cond = cond || planetConditions();
+  const legacy = (typeof cellularLegacy === "function") ? cellularLegacy() : null;
+  const biped = !!opts.biped;
+  // The vacancy author (v47) leans a roll toward a niche's
+  // envelope: the weights bend, the dice stay honest.
+  const lean = opts.lean || null;
+  const locoW = [["legs", 3.0], ["wings", 0.7 + cond.heat * 0.5], ["fins", 0.3 + cond.water * 4.0],
+    ["burrow", 0.5 + cond.arid * 2.2], ["none", 0.5]];
+  const mouthW = [["grazer", 3.0 + (legacy && legacy.diet === "herbivore" ? 1.5 : 0)],
+    ["jaw", 1.2 + (legacy && legacy.diet === "carnivore" ? 2.0 : 0)],
+    ["beak", 1.4], ["filter", 0.3 + cond.water * 3.0]];
+  const bend = (table, key, amt) => { for (const row of table) if (row[0] === key) row[1] += amt; };
+  if (lean === "apex") { bend(mouthW, "jaw", 3.0); bend(locoW, "legs", 1.5); bend(locoW, "wings", 0.5); }
+  if (lean === "grazer") { bend(mouthW, "grazer", 3.0); bend(mouthW, "beak", 1.0); }
+  if (lean === "burrower") { bend(locoW, "burrow", 3.5); }
+  if (lean === "scavenger") { bend(mouthW, "jaw", 1.5); bend(mouthW, "beak", 1.5); }
+  if (lean === "drinker") { bend(locoW, "legs", 1.0); }
+  const loco = biped ? "legs" : genPick(rng, locoW);
+  const mouth = genPick(rng, mouthW);
+  const g = {
+    generated: true, biped,
+    segments: biped ? 3 : 2 + Math.floor(rng() * 4),
+    symmetry: biped ? "bilateral" : genPick(rng, [["bilateral", 5], ["radial", 1]]),
+    size: 0.25 + rng() * 0.75,
+    locomotion: loco,
+    limbLen: 0.6 + rng() * 1.0,
+    mouth,
+    eyes: 1 + Math.floor(rng() * 3),
+    antennae: rng() < 0.4,
+    skin: genPick(rng, [["scales", 2], ["hide", 2.4], ["plates", 0.6 + cond.sol * 1.8 + cond.arid * 0.8],
+                        ["fur", 1.2 + cond.ice * 1.6], ["chitin", 1.2], ["membrane", 0.7]]),
+    pattern: GEN_PATTERNS[Math.floor(rng() * GEN_PATTERNS.length)],
+    skinHue: Math.floor(rng() * 360),
+    claws: rng() < 0.45 ? 1 + Math.floor(rng() * 2) : 0,
+    shell: rng() < (0.22 + cond.arid * 0.15) ? 1 : 0,
+    spikes: rng() < 0.3 ? 1 + Math.floor(rng() * 2) : 0,
+    glow: rng() < (0.10 + cond.sol * 0.25 + (legacy && legacy.photosynthesis ? 0.15 : 0)) ? 1 : 0,
+    storage: Math.floor(rng() * 3) * (cond.arid > 0.6 ? 1 : 0.4),
+    noiseSeed: Math.floor(noise(1.7, 0.3) * 1000)
+  };
+  // The full property system (v47): the social and sensory
+  // rolls every sheet reads. These are anatomy and habit,
+  // rolled here at authoring like every other part.
+  g.litter = biped ? 1 : Math.max(1, Math.min(4, 1 + Math.floor(rng() * 3) + (g.size < 0.45 && rng() < 0.5 ? 1 : 0)));
+  g.social = genPick(rng, mouth === "grazer" || mouth === "filter"
+    ? [["herd", 3], ["pack", 1], ["pair", 1.5], ["solitary", 1]]
+    : mouth === "jaw" ? [["pack", 3], ["solitary", 2], ["pair", 1], ["herd", 0.4]]
+    : [["pair", 2], ["herd", 1.5], ["solitary", 1.5], ["pack", 1]]);
+  g.temperament = genPick(rng, mouth === "jaw"
+    ? [["fierce", 2.5], ["bold", 2], ["wary", 1], ["docile", 0.3]]
+    : mouth === "grazer" ? [["docile", 2.5], ["wary", 2], ["bold", 0.8], ["fierce", 0.2]]
+    : [["wary", 2], ["bold", 1.4], ["docile", 1.2], ["fierce", 0.6]]);
+  // The rhythm axis (v47, widened v52): beside the day
+  // rhythms, a finned line can be born to the TIDE, its
+  // activity keyed to the moons' pull on its home water.
+  g.cycle = genPick(rng, [["diurnal", 2.2], ["nocturnal", 1 + (g.antennae ? 1.2 : 0) + (g.glow ? 0.8 : 0)], ["crepuscular", 1],
+    ...(loco === "fins" ? [["tidal", 1.4]] : [])]);
+  g.extraWings = !biped && loco !== "wings" && rng() < 0.08;
+  g.amphibious = !biped && (loco === "fins" || loco === "legs") && rng() < 0.12;
+  if (lean === "burrower" && loco !== "burrow" && !(g.claws > 0)) g.claws = 1 + Math.floor(rng() * 2);
+  if (lean === "scavenger" && rng() < 0.6) g.antennae = true;
+  if (lean === "drinker") g.storage = Math.max(g.storage, 1);
+  if (lean === "hardy" && !g.shell && g.skin !== "plates" && g.skin !== "scales" && (g.storage || 0) < 1) g.shell = 1;
+  if (opts.fit && opts.fit.dark > 0.6) { g.eyes = 1; g.antennae = true; }
+  if (opts.fit && opts.fit.dark < 0.3) { g.eyes = Math.max(g.eyes, 3); }
+  // The thermoregulation band, in sol points: centered on the
+  // home heat at authoring, widened by insulation and bulk.
+  const thermoWidth = ({ fur: 46, plates: 44, scales: 40, hide: 36, chitin: 34, membrane: 26 }[g.skin] || 34) + g.size * 8;
+  const thermoCenter = cond.heat * 100 + (rng() * 10 - 5);
+  g.thermo = { min: Math.max(0, Math.round(thermoCenter - thermoWidth / 2)),
+               max: Math.min(100, Math.round(thermoCenter + thermoWidth / 2)) };
+  if (g.thermo.max - g.thermo.min < 12) { g.thermo.min = Math.max(0, g.thermo.min - 6); g.thermo.max = Math.min(100, g.thermo.max + 6); }
+  g.senseJitter = [0.85 + rng() * 0.4, 0.85 + rng() * 0.4, 0.85 + rng() * 0.4, 0.85 + rng() * 0.4, 0.85 + rng() * 0.4];
+  // Being Type (v68): the format the body was authored
+  // in, derived from the finished build and stamped on
+  // it. The stamp is a reading, not a trait: the vector
+  // itself is untouched, and the derivation would land
+  // on the same word without it.
+  g.beingType = deriveBeingType(g);
+  g.speciesId = "sp-" + genHashStr(genCanonical(g));
+  const nm = speciesNameFor(g.speciesId, false);
+  g.genus = nm.genus; g.epithet = nm.epithet;
+  return g;
+}
+function genCanonical(g) {
+  return [g.segments, g.symmetry, Math.round(g.size * 20), g.locomotion, Math.round(g.limbLen * 10),
+          g.mouth, g.eyes, g.antennae ? 1 : 0, g.skin, g.pattern, Math.round(g.skinHue / 30),
+          g.claws, g.shell, g.spikes, g.glow, g.storage,
+          // v47: habit and anatomy rolls join the identity. The
+          // thermo band and sense jitter stay out: they are the
+          // world's fit, not the build's name.
+          g.social || "pair", g.cycle || "diurnal", g.litter || 2,
+          g.extraWings ? 1 : 0, g.amphibious ? 1 : 0].join("|");
+}
+/* Migration (v47): a gen record from an older save gains the
+   property system's fields at ancestral defaults. Idempotent,
+   and every sheet read also defaults inline, so an unnormalized
+   record still sheets correctly. */
+function normalizeGen2(g) {
+  if (!g) return g;
+  if (g.social === undefined) g.social = "pair";
+  if (g.temperament === undefined) g.temperament = "wary";
+  if (g.cycle === undefined) g.cycle = "diurnal";
+  if (g.litter === undefined) g.litter = 2;
+  if (g.extraWings === undefined) g.extraWings = false;
+  if (g.amphibious === undefined) g.amphibious = false;
+  if (g.thermo === undefined) g.thermo = null;
+  if (g.senseJitter === undefined) g.senseJitter = [1, 1, 1, 1, 1];
+  // Being Type (v68): a gen record from an older save
+  // carries the retired shape word and no type. The type
+  // is derived from the body the record already describes
+  // (lossless: no stat, no measurement, no species id
+  // moves), the stamp is laid down, and the retired field
+  // is removed so nothing downstream can surface it.
+  if (!g.beingType || !beingTypeDef(g.beingType) || beingTypeDef(g.beingType).plant)
+    g.beingType = deriveBeingType(g);
+  if ("configuration" in g) delete g.configuration;
+  return g;
+}
+/* Pure: the stats a build earns. Speed comes from locomotion,
+   diet and niche eligibility from the mouth, defense from shell
+   and spikes, swim and flight from fins and wings. */
+function statsFromGen2(g) {
+  const locoBase = { legs: 1.0, wings: 1.25, fins: 0.85, burrow: 0.55, none: 0.3 }[g.locomotion] || 0.6;
+  return {
+    speed: locoBase * (0.75 + 0.35 * (g.limbLen / 1.6)) * (g.biped ? 0.95 : 1),
+    swim: g.locomotion === "fins" ? 1 : g.locomotion === "wings" ? 0.3 : 0.2,
+    fly: g.locomotion === "wings" ? 1 : 0,
+    defense: (g.shell ? 3 : 0) + (g.spikes || 0) * 1.5 + (g.skin === "plates" ? 1.5 : 0) + (g.skin === "chitin" ? 0.8 : 0),
+    offense: (g.claws || 0) * 1.6 + (g.mouth === "jaw" ? 1.6 : 0) + (g.spikes || 0) * 0.5,
+    diet: g.mouth === "jaw" ? "meat" : "plants",
+    sense: (g.eyes || 1) + (g.antennae ? 1.5 : 0)
+  };
+}
+/* Pure: does this generated build qualify for a Chain niche? */
+function nicheQualifies(genome, nicheId) {
+  const g = genome && genome.gen;
+  if (!g) return true;
+  const st = statsFromGen2(g);
+  switch (nicheId) {
+    case "drinker": return g.locomotion !== "none" && st.speed >= 0.3;
+    case "grazer": return g.mouth === "grazer" || g.mouth === "beak";
+    case "burrower": return g.locomotion === "burrow" || (g.claws || 0) > 0;
+    case "scavenger": return (g.mouth === "jaw" || g.mouth === "beak") && st.sense >= 2;
+    case "hardy": return st.defense >= 2 || (g.storage || 0) >= 1 || g.skin === "plates" || g.skin === "scales";
+    case "apex": return st.offense >= 3 && g.mouth === "jaw";
+    default: return true;
+  }
+}
+/* The legacy genome a generated build wears in the existing
+   life systems: derived, never the other way around. */
+/* ===== SHIPPED CODE, VERBATIM: limbs, senses, and the sheet (game.js) ===== */
+const SENSE_CHANNELS = ["vision", "scent", "sound", "touch", "em"];
+const SENSE_LABELS = { vision: "Vision", scent: "Scent", sound: "Sound", touch: "Touch", em: "Electromagnetism" };
+const SKIN_DENSITY = { membrane: 0.8, hide: 1.0, fur: 0.92, scales: 1.08, chitin: 1.15, plates: 1.35 };
+const CREATURE_RULES = {
+  // Dismemberment: a bite at or above this damage can tear,
+  // scaled by the prey's liability; bleeding runs against
+  // hardiness and clots on its own clock.
+  tearDamage: 8, tearChance: 0.3,
+  bleedBase: 0.012, bleedClotEvery: 300,
+  impactSpeed: 6.5,          // the tree-uproot threshold: a body moving faster can maim
+  vacancyHold: 2600,         // dt a supported vacancy must hold before an arrival
+  vacancyCooldown: 4000
+};
+
+/* The limb plan: every limb a build carries, as individual
+   limbs with a type and a format. Mirrors the counts
+   legacyFromGen2 has always used, so the drawn creature and
+   the sheet describe the same animal. */
+function limbPlanOf(g) {
+  const limbs = [];
+  const add = (type, format, name, extra) => limbs.push(Object.assign({ type, format, name }, extra || {}));
+  if (g.biped) {
+    add("leg", "jointed", "leg"); add("leg", "jointed", "leg");
+    add("arm", "jointed", "arm"); add("arm", "jointed", "arm");
+    // Added limb sets (v54): a winged people carries real
+    // wings on the biped frame, judged by the flight math
+    // like any other wing.
+    if (g.wings) { add("wing", "membrane", "wing"); add("wing", "membrane", "wing"); }
+    return limbs;
+  }
+  switch (g.locomotion) {
+    case "legs":
+      for (let i = 0; i < 4; i++) add("leg", "jointed", "leg");
+      if (g.amphibious) { add("fin", "fin", "fin"); add("fin", "fin", "fin"); }
+      break;
+    case "wings":
+      add("wing", "membrane", "wing"); add("wing", "membrane", "wing");
+      add("leg", "jointed", "leg"); add("leg", "jointed", "leg");
+      break;
+    case "fins": {
+      const n = 2 + (g.segments >= 4 ? 1 : 0);
+      for (let i = 0; i < n; i++) add("fin", "fin", "fin");
+      if (g.amphibious) { add("leg", "jointed", "leg"); add("leg", "jointed", "leg"); }
+      break;
+    }
+    case "burrow":
+      for (let i = 0; i < 4; i++) add("digger", "clawed", "digging limb");
+      break;
+    default: break; // "none": the slitherer carries no limbs at all
+  }
+  if (g.extraWings) { add("wing", "display", "display wing", { display: true }); add("wing", "display", "display wing", { display: true }); }
+  return limbs;
+}
+/* The one anchor (v54): the manipulation appendage a body
+   can build a technology with. The form follows the
+   body: hands on a biped frame, manipulative fins
+   on a finned one, a digging limb cluster on a burrower,
+   paired forelimbs on a legged one. A body with no limbs
+   that can work has no appendage, and a sentient kind is
+   never authored without one. */
+function manipulationAppendageOf(g) {
+  if (!g) return null;
+  const plan = limbPlanOf(g);
+  const count = t => plan.filter(l => l.type === t && !l.display).length;
+  if (g.biped || count("arm") >= 2) return { form: "hands", strength: Math.round((0.4 + count("arm") * 0.2 + (g.claws || 0) * 0.05) * 100) / 100 };
+  if (count("fin") >= 2) return { form: "manipulative fins", strength: Math.round((0.42 + count("fin") * 0.07) * 100) / 100 };
+  if (count("digger") >= 2) return { form: "a digging limb cluster", strength: Math.round((0.4 + count("digger") * 0.05) * 100) / 100 };
+  if (count("leg") >= 2) return { form: "paired forelimbs", strength: Math.round((0.46 + count("leg") * 0.04) * 100) / 100 };
+  return null;
+}
+/* Dimensions off the build itself: bounding geometry from
+   segments, size, and limb length; weight is volume times the
+   skin's density, with shell and spikes riding on top. */
+function dimsOf(g) {
+  const length = g.segments * (5.5 + g.size * 9);
+  const width = 4 + g.size * 13;
+  let height;
+  if (g.biped) height = (1 + g.size * 0.35) * 22;
+  else if (g.locomotion === "legs" || g.locomotion === "burrow") height = g.limbLen * 8 + width * 0.45;
+  else if (g.locomotion === "wings") height = width * 0.55;
+  else if (g.locomotion === "fins") height = width * 0.5;
+  else height = width * 0.35;
+  const volume = length * width * height * 0.42;
+  const density = (SKIN_DENSITY[g.skin] || 1) + (g.shell ? 0.15 : 0) + (g.spikes || 0) * 0.03;
+  const weight = volume * density / 60;
+  return { length: Math.round(length * 10) / 10, width: Math.round(width * 10) / 10,
+           height: Math.round(height * 10) / 10, volume: Math.round(volume),
+           weight: Math.round(weight * 10) / 10 };
+}
+/* Can this body's wings honestly lift it? Wing area from span
+   and chord against the weighed build. */
+function wingLiftOf(g, dims) {
+  const area = 2 * (g.limbLen * 16) * (dims.length * 0.32) / 10;
+  return area * 1.05;
+}
+/* The sense ratio: five channels, percentages summing to
+   exactly 100, derived from the parts that sense (eyes,
+   antennae, glow, limbs, skin) with the species' own jitter.
+   A designer-authored genome (Creature Synthesis, v48) may
+   carry its own split explicitly in g.senseSplit: the
+   player's distribution, normalized by the same
+   largest-remainder discipline, so the sheet reads exactly
+   what the designer allocated. Generated genomes never
+   carry the field and derive theirs as they always have. */
+function senseSplitOf(g) {
+  if (g.senseSplit) {
+    const rawD = SENSE_CHANNELS.map(ch => Math.max(0, g.senseSplit[ch] || 0));
+    const totD = rawD.reduce((s, v) => s + v, 0) || 1;
+    const exD = rawD.map(v => v / totD * 100);
+    const outD = exD.map(v => Math.floor(v));
+    let restD = 100 - outD.reduce((s, v) => s + v, 0);
+    const byFracD = exD.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0]);
+    for (let k = 0; k < byFracD.length && restD > 0; k++, restD--) outD[byFracD[k][1]]++;
+    const splitD = {};
+    SENSE_CHANNELS.forEach((ch, i) => { splitD[ch] = outD[i]; });
+    return splitD;
+  }
+  const jit = g.senseJitter || [1, 1, 1, 1, 1];
+  const legacyLimbs = g.locomotion === "legs" ? (g.biped ? 2 : 4)
+    : g.locomotion === "burrow" ? 4 : 2;
+  const raw = [
+    ((g.eyes || 1) * 16 + (g.cycle === "nocturnal" ? -3 : 4)) * jit[0],                                        // vision
+    ((g.antennae ? 26 : 6) + (g.mouth === "filter" ? 10 : 0) + (g.mouth === "jaw" ? 6 : 0)) * jit[1],          // scent
+    (10 + g.segments * 2 + (g.social === "pack" || g.social === "herd" ? 6 : 0)) * jit[2],                     // sound
+    (legacyLimbs * 5 + (g.locomotion === "burrow" ? 14 : 0) + (g.locomotion === "none" ? 10 : 0)) * jit[3],    // touch
+    ((g.glow ? 22 : 2) + (g.antennae ? 7 : 0) + (g.skin === "membrane" ? 5 : 0)) * jit[4]                       // electromagnetism
+  ].map(v => Math.max(1, v));
+  const total = raw.reduce((s, v) => s + v, 0);
+  const exact = raw.map(v => v / total * 100);
+  const out = exact.map(v => Math.floor(v));
+  let rest = 100 - out.reduce((s, v) => s + v, 0);
+  const byFrac = exact.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0]);
+  for (let k = 0; k < byFrac.length && rest > 0; k++, rest--) out[byFrac[k][1]]++;
+  const split = {};
+  SENSE_CHANNELS.forEach((ch, i) => { split[ch] = out[i]; });
+  return split;
+}
+/* The sheet: every property of a build, in one place. opts:
+   { lost: [{type}], niche: id|null, sentient: bool }. */
+function sheetFromGen(g0, opts) {
+  opts = opts || {};
+  const g = normalizeGen2(Object.assign({}, g0));
+  const dims = dimsOf(g);
+  const plan = limbPlanOf(g);
+  const lost = opts.lost || [];
+  const lostOf = type => lost.filter(l => l.type === type).length;
+  const remaining = type => Math.max(0, plan.filter(l => l.type === type).length - lostOf(type));
+  // Domains: what the build claims, and how well it truly
+  // moves there. A claim must be provable by the body; wings
+  // that cannot lift make a flightless aviator, not a liar.
+  const lift = wingLiftOf(g, dims);
+  const flightless = plan.some(l => l.type === "wing" && !l.display) && lift < dims.weight;
+  const domains = {};
+  const claim = (d, eff) => { if (eff > 0) domains[d] = Math.round(Math.max(0.05, Math.min(1, eff)) * 100) / 100; };
+  const legShare = remaining("leg") / Math.max(1, plan.filter(l => l.type === "leg").length);
+  const finShare = remaining("fin") / Math.max(1, plan.filter(l => l.type === "fin").length);
+  const digShare = remaining("digger") / Math.max(1, plan.filter(l => l.type === "digger").length);
+  const wingShare = remaining("wing") / Math.max(1, plan.filter(l => l.type === "wing" && !l.display).length);
+  if (g.locomotion === "legs" || g.biped) claim("ground", legShare);
+  // A winged biped (v54) flies only when its wings lift it:
+  // the same flight math, the same verdict.
+  if (g.biped && g.wings && !flightless) claim("aviation", Math.min(1, lift / dims.weight * 0.8) * wingShare);
+  if (g.locomotion === "wings") { claim("ground", 0.45 * legShare); if (!flightless) claim("aviation", Math.min(1, lift / dims.weight * 0.8) * wingShare); }
+  // A swimmer with more leg than fin is legal, and slow: the
+  // water efficiency is the fin share of the whole limb plan.
+  if (g.locomotion === "fins") claim("aquatic",
+    finShare * (plan.filter(l => l.type === "fin").length /
+      Math.max(1, plan.filter(l => l.type === "fin").length + plan.filter(l => l.type === "leg").length * 0.8)));
+  if (g.locomotion === "burrow") { claim("underground", digShare); claim("ground", 0.7 * digShare); }
+  if (g.locomotion === "none") claim("ground", 0.55);
+  if (g.amphibious && g.locomotion === "legs") claim("aquatic", 0.55 * finShare);
+  if (g.amphibious && g.locomotion === "fins") claim("ground", 0.5 * legShare);
+  // Derived stats, keyed off the dimensions.
+  const crossSection = dims.width * dims.height / 100;
+  const strength = Math.round(crossSection * (0.6 + (g.claws || 0) * 0.25 + plan.length * 0.06) * 10) / 10;
+  const metabolism = Math.round(3.2 * Math.pow(dims.weight, 0.75) / 10 * 100) / 100;
+  const appetite = Math.round(metabolism * 2.2 * 100) / 100;
+  const healthBulk = Math.round(60 + dims.weight * 1.5);
+  const groundSpeed = Math.round((g.limbLen * 30) / (0.7 + Math.pow(dims.weight, 0.25)) * (domains.ground || 0) * 10) / 10;
+  const swimSpeed = Math.round((g.limbLen * 26) / (0.7 + Math.pow(dims.weight, 0.25)) * (domains.aquatic || 0) * 10) / 10;
+  const hardiness = Math.round(Math.min(0.9,
+    (g.shell ? 0.3 : 0) + ({ plates: 0.25, chitin: 0.2, scales: 0.15, fur: 0.1, hide: 0.08, membrane: 0 }[g.skin] || 0) +
+    (g.storage || 0) * 0.06 + (g.spikes || 0) * 0.04) * 100) / 100;
+  // Liability: what a predator can grab. Long limbs, display
+  // wings, and wings that never flew are handles; a shell is not.
+  let liability = 0.08 + Math.max(0, g.limbLen - 0.6) * 0.3 + (g.extraWings ? 0.3 : 0) +
+    (flightless ? 0.25 : 0) + (plan.length > 5 ? 0.1 : 0) + (g.glow ? 0.05 : 0) - (g.shell ? 0.15 : 0);
+  liability = Math.round(Math.max(0.05, Math.min(0.95, liability)) * 100) / 100;
+  const senses = senseSplitOf(g);
+  const senseDominant = SENSE_CHANNELS.reduce((a, b) => senses[a] >= senses[b] ? a : b);
+  const diet = g.mouth === "jaw" ? "carnivore" : g.mouth === "beak" ? "omnivore" : "herbivore";
+  const litter = g.litter || 2;
+  const cycleDays = Math.max(6, Math.round(18 - litter * 2 + g.size * 8));
+  const maturation = Math.round((0.7 + g.size * 0.9) * 100) / 100;
+  const mult = Math.round(litter * (30 / cycleDays) * (1 / maturation) / 3 * 100) / 100;
+  const seeking = diet === "herbivore" ? (g.mouth === "filter" ? "filter" : "roam")
+    : diet === "carnivore" ? ((g.temperament === "fierce" || g.temperament === "bold") && (domains.ground || 0) >= 0.6 ? "pursuit" : "ambush")
+    : "roam";
+  // Breathing, depth, and altitude (v50): what the body can
+  // breathe and where in the world it is at home, derived
+  // from the same build as everything above. The reserve is
+  // sized by weight against metabolism: the bigger and
+  // slower-burning the body, the longer it lasts out of
+  // its medium. The altitude band reads the same thermo
+  // center the sheet prints, so a creature's comforts agree.
+  const breath = breathOf(g);
+  const breathReserve = Math.round(120 * Math.sqrt(dims.weight) / (0.8 + Math.sqrt(metabolism)));
+  const thermoCenter = g.thermo ? Math.round((g.thermo.min + g.thermo.max) / 2) : 50;
+  const depthBand = domains.aquatic ? depthBandOf(g, breath, dims) : null;
+  const altitudeBand = domains.ground ? altitudeBandOf(thermoCenter) : null;
+  const sheet = {
+    speciesId: g.speciesId || null, generated: !!g.generated, biped: !!g.biped,
+    dims, strength, metabolism, appetite, healthBulk, groundSpeed, swimSpeed,
+    lifespan: null,   // filled from the legacy genome by creatureSheet
+    thermo: (() => { if (g.thermo) return { min: g.thermo.min, max: g.thermo.max, center: Math.round((g.thermo.min + g.thermo.max) / 2) };
+      // No rolled band on the record (crafted or derived):
+      // derive it from the skin by the generator's own table,
+      // centered neutral, so the sheet never claims the whole
+      // climate for a body that did not earn it.
+      const w = ({ fur: 46, plates: 44, scales: 40, hide: 36, chitin: 34, membrane: 26 }[g.skin] || 34) + (g.size || 0.5) * 8;
+      return { min: Math.max(0, Math.round(50 - w / 2)), max: Math.min(100, Math.round(50 + w / 2)), center: 50 }; })(),
+    digestion: { diet, gut: g.mouth === "filter" ? 0.7 : g.mouth === "grazer" ? 1.1 : 1 },
+    mult: { litter, cycle: cycleDays, maturation, factor: mult },
+    social: g.social || "pair", temperament: g.temperament || "wary", cycle: g.cycle || "diurnal",
+    senses, senseDominant, hardiness, liability, seeking,
+    breath, breathReserve, depthBand, altitudeBand, burrowBreather: !!domains.underground,
+    limbs: plan,
+    domains, flightless,
+    nicheProps: opts.niche ? (NICHE_PROPS[opts.niche] || []) : [],
+    sentient: null
+  };
+  // Mark lost limbs on the plan, in order, so the sheet and
+  // the drawing agree about what is missing.
+  const usedLost = {};
+  sheet.limbs = plan.map(l => {
+    const n = usedLost[l.type] || 0;
+    const isLost = n < lostOf(l.type);
+    if (isLost) usedLost[l.type] = n + 1;
+    return Object.assign({}, l, { lost: isLost });
+  });
+  if (opts.sentient || g.biped) {
+    // The dawn layer (v54): manipulation reads the body's
+    // one anchor appendage. A biped's hands keep the exact
+    // standing formula; any other body reads its own
+    // appendage's strength. The Being Type (v68) and the
+    // appendage's form ride the sheet where the shape word
+    // once did.
+    const app = manipulationAppendageOf(g);
+    sheet.sentient = {
+      manipulation: g.biped ? Math.round((0.4 + remaining("arm") * 0.2 + (g.claws || 0) * 0.05) * 100) / 100
+                            : (app ? app.strength : 0),
+      appendage: app ? app.form : null,
+      beingType: beingTypeOf(g),
+      cooperation: Math.round((({ herd: 0.9, pack: 0.75, pair: 0.55, solitary: 0.25 }[sheet.social] || 0.5)) * 100) / 100,
+      languageSeed: senseDominant
+    };
+  }
+  return sheet;
+}
+/* A sheet for a legacy genome with no gen record: the build is
+   derived from what the genome already is, exactly as
+   ensureCreatureGen derives it, without mutating anything. */
+function sheetFromLegacy(genome, opts) {
+  const pseudo = { generated: false, biped: !!(genome && genome.stature), segments: 3, symmetry: "bilateral",
+    size: genome ? Math.max(0.1, Math.min(1.2, (genome.size - 7) / 8)) : 0.5, locomotion: "legs",
+    limbLen: (genome && genome.limbLen) || 1, mouth: genome && genome.diet === "meat" ? "jaw" : "grazer",
+    eyes: 2, antennae: false, skin: "hide", pattern: "spots", skinHue: (genome && genome.hue) || 120,
+    claws: 1, shell: 0, spikes: 0, glow: 0, storage: 0 };
+  const sheet = sheetFromGen(pseudo, opts);
+  sheet.lifespan = (genome && genome.lifespan) || 360;
+  return sheet;
+}
+/* The limb law, checked: every claimed domain provable by the
+   body. Flight that cannot lift is a NOTE (the flightless
+   aviator is legal stock); a claim with no limb behind it is a
+   violation, and the generator never produces one. */
+function validateBuild(g0) {
+  const g = normalizeGen2(Object.assign({}, g0));
+  const sheet = sheetFromGen(g);
+  const plan = limbPlanOf(g);
+  const violations = [], notes = [];
+  const has = t => plan.some(l => l.type === t);
+  if (sheet.domains.aquatic && !has("fin")) violations.push("claims the water with no fins");
+  if (sheet.domains.aviation && !has("wing")) violations.push("claims the sky with no wings");
+  if (sheet.domains.underground && !has("digger") && (g.claws || 0) < 2) violations.push("claims the underground with no digging limbs");
+  if (sheet.flightless) notes.push("flightless aviator: wings carried, flight not claimed");
+  if (g.amphibious) notes.push("amphibious: two domains, each proven by its own limbs");
+  if (g.locomotion === "none") notes.push("unique mover: slithering, no limbs to prove");
+  // The breath law (v50): a breath claim written on the
+  // record itself (an import, a designer's annotation) is
+  // judged against what the body supports. The sheet makes
+  // no such claim: it derives its medium from the body, so
+  // a sheet can never be illegal, only a record can.
+  if (g0 && g0.breath) {
+    const sup = breathSupportOf(g);
+    const claimOk = g0.breath === "none" ? sup.none
+      : g0.breath === "both" ? (sup.air && sup.water)
+      : g0.breath === "air" ? sup.air
+      : g0.breath === "water" ? sup.water : false;
+    if (!claimOk) violations.push("claims to breathe " + g0.breath + " with a body that cannot");
+  }
+  if (sheet.breath === "both") notes.push("amphibious breather: air and water both serve it");
+  if (sheet.breath === "none") notes.push("sealed drifter: it breathes nothing, and needs nothing");
+  if (sheet.burrowBreather) notes.push("burrow breather: soil is no drowning medium to it");
+  // The one anchor (v54): a body authored as a sentient
+  // kind must carry a manipulation appendage. This is a
+  // violation, not a note: a people with nothing to build
+  // with is not a dawn, whatever else its sheet claims.
+  if (g0 && g0.sentientKind && !manipulationAppendageOf(g))
+    violations.push("a sentient body with no manipulation appendage: nothing its technology can be built with");
+  return { ok: violations.length === 0, violations, notes, sheet };
+}
+const NICHE_PROPS = {
+  drinker: [
+    { id: "long-drink", name: "Long Drink", text: "Drinking restores energy as well as thirst." },
+    { id: "water-sense", name: "Water Sense", text: "Reads the world by its water; never thirsts beside a pool it cannot find." }],
+  grazer: [
+    { id: "crop-efficiency", name: "Crop Efficiency", text: "Takes half again as much food from every tree it works." },
+    { id: "canopy-reach", name: "Canopy Reach", text: "Feeds through the whole canopy, not only the low leaves." },
+    { id: "herd-vigilance", name: "Herd Vigilance", text: "Sees the threat earlier and runs sooner than a lone animal." }],
+  burrower: [
+    { id: "digging", name: "Digging", text: "Works soil with its limbs; rests deeper and recovers faster underground." },
+    { id: "soil-sense", name: "Soil Sense", text: "Feels soil and shelter through the ground itself." }],
+  scavenger: [
+    { id: "rot-tolerance", name: "Rot Tolerance", text: "Aged remains feed it fully; rot is a pantry, not a poison." },
+    { id: "carrion-sense", name: "Carrion Sense", text: "Finds the fresh kill by following the hunters who made it." }],
+  hardy: [
+    { id: "toxin-tolerance", name: "Toxin Tolerance", text: "Stagnant water and foul food barely touch it." },
+    { id: "deep-stores", name: "Deep Stores", text: "Carries its reserves in its body and outlasts lean seasons." }],
+  apex: [
+    { id: "burst", name: "Burst", text: "The first moments of a chase run half again as fast." },
+    { id: "tracking", name: "Tracking", text: "Hunts by scent and trail far past what its eyes allow." }]
+};
+function speciesCanEstablish(sheet, world) {
+  if (!sheet || !world) return { ok: false, reason: "no world to read" };
+  // Habitat bands (v50): a world that cannot hold the
+  // sheet's depth or altitude band refuses it, in words,
+  // after the food web has had its say. Worlds described
+  // by hand (partial lists, older tests) carry no habitat
+  // reading and are not judged by it.
+  const okRes = (res) => {
+    if (!res.ok || !world.habitat) return res;
+    const hab = world.habitat;
+    if (sheet.depthBand === "deep" && hab.maxWaterDepth < HABITAT_RULES.deepNeed)
+      return { ok: false, reason: "no water deep enough: a deep-band life needs a true deep pool, and the deepest water here runs " + Math.round(hab.maxWaterDepth) + " deep" };
+    if (sheet.depthBand === "midwater" && hab.maxWaterDepth < HABITAT_RULES.midNeed)
+      return { ok: false, reason: "the water here is too shallow for a midwater life: it runs " + Math.round(hab.maxWaterDepth) + " deep at most" };
+    if (sheet.altitudeBand === "highland" && hab.maxAltitude <= ALT_BANDS.highland.lo)
+      return { ok: false, reason: "no high ground: this world tops out at " + Math.round(hab.maxAltitude) + " m, below the highland band" };
+    if (sheet.altitudeBand === "lowland" && hab.minAltitude > ALT_BANDS.lowland.hi)
+      return { ok: false, reason: "no low ground: this world never comes down to the lowland band" };
+    return res;
+  };
+  const diet = sheet.digestion.diet;
+  if (diet === "carnivore" || diet === "omnivore") {
+    const prey = world.species.filter(s => s.id !== sheet.speciesId &&
+      s.weight >= sheet.dims.weight * 0.02 && s.weight <= sheet.dims.weight * 1.6);
+    if (diet === "carnivore") {
+      return prey.length ? okRes({ ok: true, reason: "prey within its band: " + prey.length + " species" })
+                         : { ok: false, reason: "no huntable species within its size band" };
+    }
+    if (prey.length) return okRes({ ok: true, reason: "prey within its band" });
+  }
+  if (diet === "herbivore" || diet === "omnivore") {
+    const lean = sheet.biped ? "grazer" : "grazer";
+    const edible = world.plants.filter(p => p.traits && ((p.traits.edibility || {})[lean] || 0) >= 0.35);
+    if (edible.length) return okRes({ ok: true, reason: "edible vegetation stands: " + edible.length + " species" });
+    if (diet === "herbivore") return { ok: false, reason: "no vegetation it can eat" };
+    return { ok: false, reason: "nothing it can eat, plant or animal" };
+  }
+  return { ok: false, reason: "an eater with no diet" };
+}
+const BREATH_RULES = {
+  headClear: 0.75,     // an air breather breathes while less than this share of it is under
+  gillDip: 0.35,       // a water breather breathes once this share of it is under
+  lowFrac: 0.35,       // at this share of the reserve left, breath outranks every other want
+  caughtFrac: 0.6,     // the seeking state clears only once this share of the reserve is back
+  refill: 0.06,        // share of the reserve regained per step while breathing
+  drownDamage: 0.05    // health per step at an empty reserve, thinned by hardiness
+};
+const BREATH_LABELS = { air: "Air", water: "Water, through gills", both: "Air and water", none: "Nothing: it does not breathe" };
+const DEPTH_BANDS = { surface: { lo: 0, hi: 0.45 }, midwater: { lo: 0.3, hi: 0.8 }, deep: { lo: 0.65, hi: 1 } };
+const ALT_BANDS = { lowland: { lo: -80, hi: 18 }, midland: { lo: 18, hi: 55 }, highland: { lo: 55, hi: 200 } };
+const HABITAT_RULES = { deepNeed: 30, midNeed: 12 };   // px of water column a band needs to exist at all
+/* What the body supports, stated as law before any sheet
+   reads it: gills belong to the fin body, lungs to every
+   other, the amphibious body holds both sets, and a sealed
+   drifter (shell, no limbs at all, living on its stores)
+   holds neither and needs neither. */
+function breathSupportOf(g) {
+  if (!g) return { air: true, water: false, none: false };
+  if (g.shell && g.locomotion === "none" && (g.storage || 0) >= 0.4)
+    return { air: false, water: false, none: true };
+  return { air: g.locomotion !== "fins" || !!g.amphibious,
+           water: g.locomotion === "fins" || !!g.amphibious, none: false };
+}
+function breathOf(g) {
+  const sup = breathSupportOf(g);
+  if (sup.none) return "none";
+  if (sup.air && sup.water) return "both";
+  if (sup.water) return "water";
+  return "air";
+}
+/* The depth band of an aquatic sheet: breath first (an
+   air breather's water is a place it visits at the top),
+   then the filter mouth (a surface feeder), then bulk
+   (heavy gilled bodies hold the deep). */
+function depthBandOf(g, breath, dims) {
+  if (breath === "air" || breath === "both") return "surface";
+  if (g.mouth === "filter") return "surface";
+  if (dims.weight >= 55) return "deep";
+  return "midwater";
+}
+/* The altitude band of a land sheet, read off the
+   thermoregulation center so the creature's comforts
+   agree: the heat-fitted body keeps the warm low ground,
+   the cold-fitted body climbs to where the lapse rate
+   cools the air back into its band. The cuts sit at the
+   extremes, deliberately: a species fitted to an
+   ordinary cold world is a midland animal there (its
+   band was written for that world's ground), and only
+   the deep-cold specialists, whose whole band lies in
+   the cold, are highland, as only the heavy gilled are
+   deep. */
+function altitudeBandOf(thermoCenter) {
+  if (thermoCenter >= 58) return "lowland";
+  if (thermoCenter <= 14) return "highland";
+  return "midland";
+}
+/* ===== SHIPPED CODE, VERBATIM: the Creature Synthesis bench, trial enclosure, and library (game.js) ===== */
+const CREATURE_LIB_KEY = "hwgame_creature_designs_v1";
+const CREATURE_PAINTS = [
+  { name: "Verdant", hue: 100 }, { name: "Rust", hue: 24 }, { name: "Ocean", hue: 205 },
+  { name: "Sand", hue: 45 }, { name: "Rose", hue: 330 }, { name: "Stone", hue: 210 }
+];
+function creatureThermoFor(g) {
+  const widths = { membrane: 26, hide: 36, fur: 46, scales: 40, chitin: 34, plates: 44 };
+  const width = Math.max(12, (widths[g.skin] || 36) + g.size * 8);
+  const mid = Math.round(planetConditions().heat * 100);
+  return { min: Math.max(0, Math.round(mid - width / 2)), max: Math.min(100, Math.round(mid + width / 2)) };
+}
+function freshCreatureBench() {
+  const gen = {
+    generated: true, biped: false, segments: 3, symmetry: "bilateral", size: 0.6,
+    locomotion: "legs", limbLen: 1.0, mouth: "grazer", eyes: 2, antennae: false,
+    skin: "hide", pattern: "spots", skinHue: 100, claws: 1, shell: 0, spikes: 0,
+    glow: 0, storage: 0, litter: 2, social: "pair", temperament: "wary",
+    cycle: "diurnal", extraWings: false, amphibious: false,
+    senseJitter: [1, 1, 1, 1, 1], thermo: null, speciesId: null
+  };
+  gen.thermo = creatureThermoFor(gen);
+  return { name: "", niche: "", claim: "auto",
+    senses: { vision: 40, scent: 20, sound: 15, touch: 15, em: 10 },
+    gen: normalizeGen2(gen), result: null, designId: null };
+}
+let creatureBench = freshCreatureBench();
+function creatureBenchGen() {
+  const g = normalizeGen2(JSON.parse(JSON.stringify(creatureBench.gen)));
+  g.senseSplit = Object.assign({}, creatureBench.senses);
+  if (!g.thermo) g.thermo = creatureThermoFor(g);
+  return g;
+}
+function creatureBenchSheet() { return sheetFromGen(creatureBenchGen()); }
+/* The claim check: the designer names the domain the body
+   is built for (or lets the sheet decide), and a claim with
+   no domain behind it is refused by name. Flightlessness
+   names its reason exactly: wings that cannot lift, or no
+   wings at all. */
+function creatureClaimCheck(g, claim) {
+  const sh = sheetFromGen(g);
+  const want = claim && claim !== "auto" ? claim : null;
+  if (!want) return { ok: true, notes: [], sheet: sh };
+  const domainFor = { ground: "ground", water: "aquatic", sky: "aviation", underground: "underground" };
+  const dom = domainFor[want];
+  if (sh.domains[dom] > 0) return { ok: true, notes: [], sheet: sh };
+  let reason = "";
+  if (want === "sky") {
+    const plan = limbPlanOf(g);
+    if (!plan.some(l => l.type === "wing")) reason = "It cannot claim the sky: the body carries no wings.";
+    else {
+      const lift = wingLiftOf(g, sh.dims);
+      reason = "It cannot claim the sky: its wings lift " + lift.toFixed(1) +
+        " against a weight of " + sh.dims.weight.toFixed(1) + ", so the sky stays closed to it. Such aviators are legal designs; the claim is not.";
+    }
+  } else if (want === "water") reason = "It cannot claim the water: no fins or paddle limbs carry it there.";
+  else if (want === "underground") reason = "It cannot claim the underground: no digging limbs open the soil.";
+  else reason = "It cannot claim the ground: its limbs give it no way to walk.";
+  return { ok: false, reason, notes: [], sheet: sh };
+}
+function creatureDesignCheck() {
+  const g = creatureBenchGen();
+  const total = SENSE_CHANNELS.reduce((s, ch) => s + (creatureBench.senses[ch] || 0), 0);
+  if (total !== 100)
+    return { ok: false, reason: "The senses must total exactly 100 points: they stand at " + total + "." };
+  const v = validateBuild(g);
+  if (v.violations.length) return { ok: false, reason: v.violations[0], violations: v.violations };
+  const cc = creatureClaimCheck(g, creatureBench.claim);
+  if (!cc.ok) return { ok: false, reason: cc.reason };
+  return { ok: true, sheet: cc.sheet, notes: v.notes };
+}
+/* The trial enclosure: a bounded, deterministic energy
+   ledger off the sheet, the cell test tank's spirit. Six
+   hundred steps of metabolism against feeding the food web
+   allows, movement in the primary domain, and a liability
+   threat. Causes are named with their numbers. */
+function testCreatureDesign() {
+  const g = creatureBenchGen();
+  const sh = sheetFromGen(g);
+  const check = creatureDesignCheck();
+  if (!check.ok) return { pass: false, survival: 0, feeding: 0, movement: 0, causes: [check.reason], sheet: sh };
+  const est = speciesCanEstablish(sh, foodWebOf());
+  const rng = genAlea("creaturetest:" + genHashStr(genCanonical(g)));
+  const STEPS = 600;
+  let energy = sh.healthBulk * 0.6;
+  let fed = 0, moved = 0, hits = 0;
+  const drain = sh.metabolism / STEPS * 6;
+  const gain = est.ok ? sh.appetite / STEPS * 6 * 0.9 : 0;
+  const eff = Math.max(0.05, sh.efficiency);
+  for (let s = 0; s < STEPS; s++) {
+    energy -= drain;
+    if (rng() < 0.55) { energy += gain; fed++; }
+    if (rng() < eff) moved++;
+    if (rng() < sh.liability * 0.012) { hits++; energy -= 0.6; }
+    if (energy <= 0) break;
+    energy = Math.min(sh.healthBulk, energy);
+  }
+  const survival = Math.max(0, Math.min(100, Math.round(energy / sh.healthBulk * 100)));
+  const feeding = Math.round(fed / STEPS * 100);
+  const movement = Math.round(moved / STEPS * 100);
+  const causes = [];
+  if (!est.ok) causes.push("It cannot establish here: " + est.reason);
+  if (energy <= 0) causes.push("It starved in the enclosure: metabolism outran what it could take in.");
+  if (movement < 25) causes.push("It moves poorly in its element: " + movement + "% of steps at full stride.");
+  if (sh.liability >= 0.6) causes.push("Its limbs are a liability (" + Math.round(sh.liability * 100) + "%): predators will take them, and it with them.");
+  const pass = energy > 0 && est.ok;
+  return { pass, survival, feeding, movement, causes, sheet: sh };
+}
+function runCreatureTest() {
+  creatureBench.result = testCreatureDesign();
+  renderCreatureSynthesis();
+  return creatureBench.result;
+}
+/* Release: the food web law is checked against the CURRENT
+   world, and a refusal names the missing prey or plant in
+   the generator's own words. The species registers as
+   player-authored with its genome stored, arrives by the
+   same spawn door wild arrivals use, and the design files
+   into the library and the Asset Bank. */
+function releaseCreatureDesign(name) {
+  const gate = synthesisGate("creature");
+  if (!gate.ok) return { ok: false, reason: gate.reason };
+  if (view !== "macro") return { ok: false, reason: "Creature Synthesis releases onto the land: open the Regional view first." };
+  const check = creatureDesignCheck();
+  if (!check.ok) return { ok: false, reason: check.reason };
+  const g = creatureBenchGen();
+  const sh = check.sheet;
+  const est = speciesCanEstablish(sh, foodWebOf());
+  if (!est.ok) return { ok: false, reason: "It cannot establish here: " + est.reason };
+  if (creatureBench.niche && !nicheQualifies(sh, creatureBench.niche))
+    return { ok: false, reason: "Its build does not qualify for the " + NICHE_BY_ID[creatureBench.niche].name + " niche it was aimed at." };
+  if (creatures.length >= LIFE_RULES.creatureMax)
+    return { ok: false, reason: "This world already carries its full count of creatures (" + LIFE_RULES.creatureMax + ")." };
+  g.generated = true;
+  g.playerAuthored = true;
+  const speciesId = "sp-" + genHashStr(genCanonical(g) + ":synth:" +
+    SENSE_CHANNELS.map(ch => g.senseSplit[ch]).join(","));
+  g.speciesId = speciesId;
+  const nm = (name != null ? String(name) : creatureBench.name || "").trim() || (speciesNameFor(g) || "Designed Creature");
+  const legacy = legacyFromGen2(g, genAlea("legacy:" + speciesId));
+  legacy.gen = g;
+  const diet = sh.diet === "carnivore" ? "B" : "A";
+  const c = spawnCreature(Math.round(macroWorldW() * 0.5), diet, legacy);
+  if (!c) return { ok: false, reason: "The release found no room on this world." };
+  const entry = speciesRegistry[speciesId];
+  if (entry) {
+    entry.playerAuthored = true;
+    entry.name = nm;
+    persistSpeciesRegistry();
+  }
+  if (creatureBench.niche) claimNiche(c, creatureBench.niche);
+  saveCreatureDesign(nm, true);
+  saveSpeciesToBank(speciesId);
+  unlock("first-arrival");
+  showToast(nm + " has arrived: a designed species, living by the same rules as every wild one.");
+  renderCreatureSynthesis();
+  return { ok: true, speciesId, name: nm, creature: c };
+}
+function creatureDesignLibrary() {
+  try { const l = JSON.parse(localStorage.getItem(CREATURE_LIB_KEY)); return Array.isArray(l) ? l : []; }
+  catch (e) { return []; }
+}
+function writeCreatureLibrary(list) { try { localStorage.setItem(CREATURE_LIB_KEY, JSON.stringify(list)); } catch (e) {} }
+function saveCreatureDesign(name, silent) {
+  const g = creatureBenchGen();
+  const nm = (name != null ? String(name) : creatureBench.name || "").trim() || (speciesNameFor(g) || "Designed Creature");
+  const rec = { id: "cd" + Date.now().toString(36) + Math.floor(Math.random() * 999), name: nm,
+    gen: g, senses: Object.assign({}, creatureBench.senses),
+    niche: creatureBench.niche, claim: creatureBench.claim };
+  const list = creatureDesignLibrary();
+  list.push(rec);
+  writeCreatureLibrary(list);
+  creatureBench.designId = rec.id;
+  creatureBench.name = nm;
+  if (!silent) renderCreatureSynthesis();
+  return { ok: true, design: rec };
+}
+function loadCreatureDesign(id) {
+  const rec = creatureDesignLibrary().find(d => d.id === id);
+  if (!rec) return { ok: false, reason: "No such design in the library." };
+  creatureBench.gen = normalizeGen2(JSON.parse(JSON.stringify(rec.gen)));
+  creatureBench.senses = Object.assign({}, rec.senses || creatureBench.senses);
+  creatureBench.niche = rec.niche || "";
+  creatureBench.claim = rec.claim || "auto";
+  creatureBench.name = rec.name;
+  creatureBench.designId = rec.id;
+  creatureBench.result = null;
+  renderCreatureSynthesis();
+  return { ok: true, design: rec };
+}
+function deleteCreatureDesign(id) {
+  const list = creatureDesignLibrary();
+  const next = list.filter(d => d.id !== id);
+  if (next.length === list.length) return { ok: false };
+  writeCreatureLibrary(next);
+  if (creatureBench.designId === id) creatureBench.designId = null;
+  renderCreatureSynthesis();
+  return { ok: true };
+}
+function creatureReadoutHTML() {
+  const g = creatureBenchGen();
+  const sh = sheetFromGen(g);
+  const d = sh.dims;
+  const check = creatureDesignCheck();
+  const domTxt = ["ground", "aquatic", "aviation", "underground"]
+    .filter(k => sh.domains[k] > 0).map(k => k + " " + Math.round(sh.domains[k] * 100) + "%").join(", ") || "none";
+  let h = "<p style='color:var(--cyan);font-size:12px;margin:0 0 8px'>Body " + d.length.toFixed(0) + " long, " +
+    d.width.toFixed(0) + " wide, " + d.height.toFixed(0) + " tall; weight " + d.weight.toFixed(1) +
+    ", strength " + sh.strength.toFixed(1) + ", metabolism " + sh.metabolism.toFixed(2) +
+    "/step, appetite " + sh.appetite.toFixed(2) + ", health " + Math.round(sh.healthBulk) +
+    ". Domains: " + domTxt + ". Efficiency " + Math.round(sh.efficiency * 100) +
+    "%, limb liability " + Math.round(sh.liability * 100) + "%." +
+    " Senses: " + SENSE_CHANNELS.map(ch => ch + " " + sh.senses[ch]).join(", ") + "." +
+    // The derived readouts (v50): what this body will
+    // breathe and where it will live, from the same sheet
+    // the world will use. The player shapes them by
+    // shaping the body, as with everything else here.
+    " It breathes " + (BREATH_LABELS[sh.breath] || sh.breath).toLowerCase() + ", on a reserve of " +
+    sh.breathReserve + " steps" +
+    (sh.depthBand ? "; in the water it will keep the " + sh.depthBand : "") +
+    (sh.altitudeBand ? "; on land it will keep the " + sh.altitudeBand : "") + "." +
+    (check.notes && check.notes.length ? " " + check.notes.join(" ") : "") + "</p>";
+  if (!check.ok) h += "<p style='color:#ff9d9d;font-size:13px;margin:8px 0 0'>" + escHTML(check.reason) + "</p>";
+  const res = creatureBench.result;
+  if (res) {
+    h += "<p style='font-size:13px;margin:8px 0 0;color:" + (res.pass ? "var(--gold)" : "#ff9d9d") +
+      "'>Trial enclosure (600 steps): survival " + res.survival + "%, feeding " + res.feeding +
+      "%, movement " + res.movement + "%." +
+      (res.causes.length ? " " + res.causes.join(" ") : " It lives, feeds, and moves well.") + "</p>";
+  }
+  const tot = SENSE_CHANNELS.reduce((s, ch) => s + (creatureBench.senses[ch] || 0), 0);
+  h += "<p style='font-size:12px;margin:8px 0 0'>Sense points: " + tot + " of 100 allocated." +
+    (tot === 100 ? "" : " Adjust until the total is exactly 100.") + "</p>";
+  return h;
+}
+function renderCreatureSynthesis() {
+  const box = document.getElementById("creatureReadout");
+  if (box) box.innerHTML = creatureReadoutHTML();
+  const nm = document.getElementById("creatureName");
+  if (nm && nm.value !== creatureBench.name) nm.value = creatureBench.name;
+  const g = creatureBench.gen;
+  const setSel = (id, v) => { const s = document.getElementById(id); if (s) s.value = String(v); };
+  setSel("csSegments", g.segments); setSel("csLoco", g.locomotion); setSel("csMouth", g.mouth);
+  setSel("csSkin", g.skin); setSel("csPattern", g.pattern); setSel("csHue", g.skinHue);
+  setSel("csEyes", g.eyes); setSel("csAntennae", g.antennae ? "yes" : "no");
+  setSel("csClaws", g.claws); setSel("csShell", g.shell ? "yes" : "no");
+  setSel("csSpikes", g.spikes); setSel("csGlow", g.glow ? "yes" : "no");
+  setSel("csStorage", g.storage); setSel("csExtraWings", g.extraWings ? "yes" : "no");
+  setSel("csAmphibious", g.amphibious ? "yes" : "no"); setSel("csSocial", g.social);
+  setSel("csTemperament", g.temperament); setSel("csCycle", g.cycle); setSel("csLitter", g.litter);
+  setSel("csNiche", creatureBench.niche); setSel("csClaim", creatureBench.claim);
+  const sz = document.getElementById("csSize");
+  if (sz) sz.value = String(Math.round(g.size * 100));
+  const ll = document.getElementById("csLimbLen");
+  if (ll) ll.value = String(Math.round(g.limbLen * 100));
+  for (const ch of SENSE_CHANNELS) {
+    const elx = document.getElementById("csSense" + ch[0].toUpperCase() + ch.slice(1));
+    if (elx) elx.value = String(creatureBench.senses[ch] || 0);
+  }
+  const lib = document.getElementById("creatureLibSel");
+  if (lib) {
+    const list = creatureDesignLibrary();
+    lib.innerHTML = list.length
+      ? list.map(dd => "<option value='" + dd.id + "'>" + escHTML(dd.name) + "</option>").join("")
+      : "<option value=''>No saved designs yet</option>";
+    if (creatureBench.designId) lib.value = creatureBench.designId;
+  }
+  const rel = document.getElementById("creatureReleaseBtn");
+  if (rel) rel.disabled = !(creatureBench.result && creatureBench.result.pass);
+}
+/* Bench setters used by the surface wiring. */
+function setCreatureField(key, value) {
+  creatureBench.gen[key] = value;
+  creatureBench.gen = normalizeGen2(creatureBench.gen);
+  creatureBench.result = null;
+  renderCreatureSynthesis();
+  return creatureBench.gen;
+}
+function setCreatureSense(channel, value) {
+  creatureBench.senses[channel] = Math.max(0, Math.min(100, Math.round(value) || 0));
+  creatureBench.result = null;
+  renderCreatureSynthesis();
+  return creatureBench.senses;
+}
+
+/* =====================================================================
+   STANDALONE SHIMS AND PAGE GLUE (new code).
+   - planetConditions is redeclared here: the fixture. The shipped
+     declaration above falls back to exactly these values when no
+     planet is current; this page has no planet, so the fixture is
+     the shipped fallback, held steady (sol 50).
+   - foodWebOf is the fixture trial plot the inventory calls for:
+     one prey kind inside the size band and one edible green, so
+     the shipped speciesCanEstablish judges herbivores and
+     carnivores against something real, and names what is missing
+     when a build outgrows the plot.
+   ===================================================================== */
+function planetConditions() {
+  return { water: 0.4, arid: 0.6, heat: 0.4, ice: 0.1, sol: 0.5 };
+}
+function foodWebOf() {
+  return {
+    species: [{ id: "fixture-prey", name: "Fixture prey", sheet: null, weight: 10 }],
+    plants: [{ id: "fixture-green", name: "Fixture greens",
+      traits: { edibility: { grazer: 0.6, drinker: 0.3, burrower: 0.2, scavenger: 0.1, hardy: 0.4, apex: 0 } } }],
+    remains: 0, living: 1, habitat: null
+  };
+}
+/* The seed door (new furniture): the shipped generator, rolled
+   from a typed seed under the fixture conditions, loaded onto
+   the bench. The bench keeps the designer's sense law: the
+   generated split is read off the sheet's own derivation and
+   becomes the bench's 100 points. */
+function creatureGenerateFromSeed() {
+  const seedEl = document.getElementById("creatureSeed");
+  const seed = (seedEl && seedEl.value.trim()) || "standalone-1";
+  const g = generateGen2(seed, planetConditions());
+  creatureBench.gen = normalizeGen2(g);
+  creatureBench.senses = Object.assign({}, senseSplitOf(creatureBenchGen()));
+  creatureBench.name = ((g.genus || "") + " " + (g.epithet || "")).trim();
+  creatureBench.designId = null;
+  creatureBench.result = null;
+  renderCreatureSynthesis();
+  showToast("Rolled from seed \"" + seed + "\": " + (creatureBench.name || "a creature") + " (" + (g.speciesId || "no id") + ").");
+}
+/* The bench preview (new furniture). The shipped drawCreature is
+   a world renderer (ground, gait, possession, avatar layers) and
+   did not lift; this preview draws the same genome fields it
+   reads (segments, pattern, skin hue, glow, shell, spikes, eyes,
+   antennae, the limb plan) as a standing bench portrait, from the
+   shipped sheet's own dimensions. */
+function drawCreaturePreview() {
+  const cv = document.getElementById("creatureCanvas");
+  if (!cv || !cv.getContext) return;
+  const g = cv.getContext("2d");
+  const gen = creatureBenchGen();
+  const sh = sheetFromGen(gen);
+  const d = sh.dims;
+  g.clearRect(0, 0, cv.width, cv.height);
+  const ground = cv.height - 26;
+  g.strokeStyle = "rgba(214,178,110,0.35)"; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(18, ground); g.lineTo(cv.width - 18, ground); g.stroke();
+  const cx = cv.width / 2, cy = ground - 52;
+  const len = Math.max(70, Math.min(300, d.length * 4.4));
+  const hgt = Math.max(26, Math.min(86, d.height * 3.4));
+  const hue = gen.skinHue;
+  const plan = limbPlanOf(gen);
+  const nLeg = plan.filter(l => l.type === "leg").length;
+  const nFin = plan.filter(l => l.type === "fin").length;
+  const nWing = plan.filter(l => l.type === "wing" && !l.display).length;
+  const nDig = plan.filter(l => l.type === "digger").length;
+  /* wings behind the body */
+  if (nWing) {
+    g.fillStyle = "hsla(" + hue + ",45%,64%,0.7)";
+    for (const sgn of [-1, 1]) {
+      g.beginPath(); g.ellipse(cx + sgn * len * 0.28, cy - hgt * 0.55, len * 0.3, hgt * 0.34, sgn * 0.5, 0, 6.29); g.fill();
+    }
+  }
+  /* legs and diggers */
+  g.strokeStyle = "hsl(" + hue + ",30%,27%)"; g.lineWidth = 3;
+  const nGround = Math.max(nLeg, nDig);
+  for (let i = 0; i < nGround; i++) {
+    const off = (i - (nGround - 1) / 2) * (len * 0.62 / Math.max(1, nGround - 1 || 1));
+    g.beginPath(); g.moveTo(cx + off, cy + hgt * 0.3);
+    g.lineTo(cx + off + (nDig ? 6 : 3), ground - 12); g.lineTo(cx + off + (nDig ? 12 : 6), ground); g.stroke();
+  }
+  /* fins at the sides */
+  if (nFin) {
+    g.fillStyle = "hsla(" + hue + ",45%,55%,0.8)";
+    for (let i = 0; i < nFin; i++) {
+      const off = (i - (nFin - 1) / 2) * len * 0.3;
+      g.beginPath(); g.ellipse(cx + off, cy + hgt * 0.42, len * 0.1, hgt * 0.22, 0.5, 0, 6.29); g.fill();
+    }
+  }
+  /* the segmented body */
+  const seg = Math.max(2, gen.segments || 3);
+  for (let i = seg - 1; i >= 0; i--) {
+    const t = seg === 1 ? 0 : i / (seg - 1);
+    const bx = cx - len / 2 + t * len * 0.82;
+    const br = hgt * (0.52 - 0.16 * Math.abs(t - 0.35));
+    g.beginPath(); g.ellipse(bx, cy, br * 1.25, br, 0, 0, 6.29);
+    g.fillStyle = "hsl(" + hue + "," + (gen.skin === "membrane" ? 40 : 34) + "%," + (30 + (gen.skin === "fur" ? 6 : 0)) + "%)";
+    g.fill();
+    g.strokeStyle = "hsla(" + hue + ",30%,18%,0.6)"; g.lineWidth = 1; g.stroke();
+  }
+  const hx = cx + len * 0.34, hy = cy - hgt * 0.08;
+  /* pattern, on the shipped drawCreature's own terms */
+  g.fillStyle = "hsl(" + hue + ",38%,20%)";
+  if (gen.pattern === "stripes" || gen.pattern === "bands") {
+    for (let k = -1; k <= 1; k++) g.fillRect(cx + k * len * 0.2 - 3, cy - hgt * 0.5, 6, hgt);
+  } else if (gen.pattern === "rings") {
+    g.strokeStyle = "hsl(" + hue + ",50%,38%)"; g.lineWidth = 2;
+    for (const rr of [0.45, 0.75]) { g.beginPath(); g.ellipse(cx, cy, len * 0.3 * rr, hgt * 0.5 * rr, 0, 0, 6.29); g.stroke(); }
+  } else if (gen.pattern === "spots" || gen.pattern === "mottled") {
+    for (let k = 0; k < 5; k++) {
+      const sx = (parseInt(genHashStr(gen.speciesId || "bench" + ":spot" + k), 36) % 100 / 100 - 0.5) * len * 0.7;
+      const sy = (parseInt(genHashStr(gen.speciesId || "bench" + ":spy" + k), 36) % 100 / 100 - 0.5) * hgt * 0.5;
+      g.beginPath(); g.arc(cx + sx, cy + sy, 4 + (k % 3) * 2, 0, 6.29); g.fill();
+    }
+  }
+  /* shell, spikes, glow: the genome's own marks */
+  if (gen.shell) {
+    g.strokeStyle = "hsl(" + hue + ",35%,30%)"; g.lineWidth = 3;
+    g.beginPath(); g.ellipse(cx, cy - hgt * 0.1, len * 0.34, hgt * 0.52, 0, Math.PI, 6.29); g.stroke();
+  }
+  if (gen.spikes) {
+    g.fillStyle = "hsl(" + hue + ",30%,22%)";
+    for (let k = 0; k < 4 + gen.spikes * 2; k++) {
+      const sx = cx - len * 0.32 + k * (len * 0.64 / (3 + gen.spikes * 2));
+      g.beginPath(); g.moveTo(sx - 4, cy - hgt * 0.48); g.lineTo(sx, cy - hgt * 0.72); g.lineTo(sx + 4, cy - hgt * 0.48); g.closePath(); g.fill();
+    }
+  }
+  if (gen.glow) {
+    g.fillStyle = "hsla(" + ((hue + 40) % 360) + ",90%,72%,0.9)";
+    for (let k = 0; k < seg; k++) { g.beginPath(); g.arc(cx - len * 0.28 + k * len * 0.24, cy - hgt * 0.52, 3.4, 0, 6.29); g.fill(); }
+  }
+  /* head: eyes and antennae */
+  g.fillStyle = "#0a1410";
+  for (let k = 0; k < (gen.eyes || 2); k++) {
+    g.beginPath(); g.arc(hx + (k % 2) * 7, hy - 6 + Math.floor(k / 2) * 8, 2.6, 0, 6.29); g.fill();
+  }
+  if (gen.antennae) {
+    g.strokeStyle = "hsl(" + hue + ",30%,27%)"; g.lineWidth = 2;
+    for (const sgn of [-1, 1]) {
+      g.beginPath(); g.moveTo(hx, hy - hgt * 0.3);
+      g.quadraticCurveTo(hx + sgn * 12, hy - hgt * 0.62, hx + sgn * 18, hy - hgt * 0.66); g.stroke();
+      g.fillStyle = "hsl(" + hue + ",45%,55%)";
+      g.beginPath(); g.arc(hx + sgn * 18, hy - hgt * 0.66, 2.4, 0, 6.29); g.fill();
+    }
+  }
+  g.fillStyle = "#eafff2"; g.font = "10px system-ui"; g.textAlign = "center";
+  g.fillText((gen.genus ? gen.genus + " " + (gen.epithet || "") : "Bench design") + " - " + d.length.toFixed(0) + " long, " + d.weight.toFixed(1) + " weight", cx, cv.height - 8);
+}
+/* The wiring below is adapted from the shipped synthesis wiring
+   (game.js, wireSynthesis), with the release and exit
+   registrations dropped. */
+(function wireCreatureStandalone() {
+  const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+  const intSel = (el) => parseInt(el.value, 10);
+  on("csSegments", "change", (e) => setCreatureField("segments", intSel(e.target)));
+  on("csLoco", "change", (e) => setCreatureField("locomotion", e.target.value));
+  on("csMouth", "change", (e) => setCreatureField("mouth", e.target.value));
+  on("csSkin", "change", (e) => { setCreatureField("skin", e.target.value);
+    creatureBench.gen.thermo = creatureThermoFor(creatureBenchGen()); renderCreatureSynthesis(); });
+  on("csPattern", "change", (e) => setCreatureField("pattern", e.target.value));
+  on("csHue", "change", (e) => setCreatureField("skinHue", intSel(e.target)));
+  on("csEyes", "change", (e) => setCreatureField("eyes", intSel(e.target)));
+  on("csAntennae", "change", (e) => setCreatureField("antennae", e.target.value === "yes"));
+  on("csClaws", "change", (e) => setCreatureField("claws", intSel(e.target)));
+  on("csShell", "change", (e) => setCreatureField("shell", e.target.value === "yes" ? 1 : 0));
+  on("csSpikes", "change", (e) => setCreatureField("spikes", intSel(e.target)));
+  on("csGlow", "change", (e) => setCreatureField("glow", e.target.value === "yes" ? 1 : 0));
+  on("csStorage", "change", (e) => setCreatureField("storage", intSel(e.target)));
+  on("csExtraWings", "change", (e) => setCreatureField("extraWings", e.target.value === "yes"));
+  on("csAmphibious", "change", (e) => setCreatureField("amphibious", e.target.value === "yes"));
+  on("csSocial", "change", (e) => setCreatureField("social", e.target.value));
+  on("csTemperament", "change", (e) => setCreatureField("temperament", e.target.value));
+  on("csCycle", "change", (e) => setCreatureField("cycle", e.target.value));
+  on("csLitter", "change", (e) => setCreatureField("litter", intSel(e.target)));
+  on("csNiche", "change", (e) => { creatureBench.niche = e.target.value; creatureBench.result = null; renderCreatureSynthesis(); });
+  on("csClaim", "change", (e) => { creatureBench.claim = e.target.value; creatureBench.result = null; renderCreatureSynthesis(); });
+  on("csSize", "input", (e) => setCreatureField("size", (parseInt(e.target.value, 10) || 60) / 100));
+  on("csLimbLen", "input", (e) => setCreatureField("limbLen", (parseInt(e.target.value, 10) || 100) / 100));
+  for (const ch of SENSE_CHANNELS) {
+    const id = "csSense" + ch[0].toUpperCase() + ch.slice(1);
+    on(id, "input", (e) => setCreatureSense(ch, parseInt(e.target.value, 10) || 0));
+  }
+  on("creatureName", "input", (e) => { creatureBench.name = e.target.value; });
+  on("creatureTestBtn", "click", () => runCreatureTest());
+  on("creatureSaveBtn", "click", () => { saveCreatureDesign(); showToast("Design saved to the library."); });
+  on("creatureLoadBtn", "click", () => { const s = document.getElementById("creatureLibSel"); if (s && s.value) loadCreatureDesign(s.value); });
+  on("creatureDeleteBtn", "click", () => { const s = document.getElementById("creatureLibSel"); if (s && s.value) deleteCreatureDesign(s.value); });
+  on("creatureSeedBtn", "click", () => creatureGenerateFromSeed());
+  on("creatureExportBtn", "click", () => {
+    const cv = document.getElementById("creatureCanvas");
+    if (!cv || !cv.toBlob) return;
+    cv.toBlob(blob => {
+      if (!blob) return;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = ((creatureBench.name || "creature-design").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").toLowerCase() || "creature-design") + ".png";
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    }, "image/png");
+  });
+})();
+/* The library rows (new furniture, the banner page's pattern). */
+function creatureLibraryRender() {
+  const host = document.getElementById("creatureLibrary");
+  if (!host) return;
+  const list = creatureDesignLibrary();
+  if (!list.length) { host.innerHTML = "<p class='ms'>No designs kept yet. Build or roll a creature above and save your first one.</p>"; return; }
+  host.innerHTML = list.map(d =>
+    "<div class='lib-row'><div class='grow'><div class='nm'>" + escHTML(d.name) + "</div>" +
+    "<div class='ms' style='border:none;padding:0'>" + escHTML(d.gen.locomotion) + ", " + escHTML(d.gen.skin) + ", " + d.gen.segments + " segments" + (d.gen.speciesId ? ", " + escHTML(d.gen.speciesId) : "") + "</div></div>" +
+    "<button type='button' data-lib-load='" + d.id + "'>Open on the bench</button>" +
+    "<button type='button' data-lib-del='" + d.id + "'>Remove</button></div>").join("");
+}
+document.addEventListener("click", e => {
+  const t = e.target && e.target.closest ? e.target : null;
+  if (!t || !t.closest) return;
+  const load = t.closest("[data-lib-load]");
+  if (load) { loadCreatureDesign(load.getAttribute("data-lib-load")); return; }
+  const del = t.closest("[data-lib-del]");
+  if (del) deleteCreatureDesign(del.getAttribute("data-lib-del"));
+});
+const renderCreatureSynthesisShipped = renderCreatureSynthesis;
+renderCreatureSynthesis = function () { renderCreatureSynthesisShipped(); drawCreaturePreview(); creatureLibraryRender(); };
+renderCreatureSynthesis();
+
+</script>
+</body>
+</html>

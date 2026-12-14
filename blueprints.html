@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Build and Blueprints - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--sp-3);margin-top:var(--sp-3)}
+  .card{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-3);cursor:pointer;background:var(--surface)}
+  .card.sel{border-color:var(--cyan)}
+  .card h4{margin:0 0 var(--sp-1);font-size:var(--fs-150)}
+  .card p{margin:0;color:var(--muted);font-size:var(--fs-130);line-height:1.45}
+  table{border-collapse:collapse;font-size:var(--fs-130);color:var(--muted);margin-top:var(--sp-2)}
+  th,td{border:1px solid var(--line);padding:5px 9px;text-align:left}
+  th{color:var(--ink);background:var(--surface)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Build and Blueprints</h1>
+      <p>OddOdyssey LEGACY, as an archive exhibit: the blueprint library, without the living grid it used to build on.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>What this exhibit is, and is not</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">In the living game, construction executed on the Regional world's grid: a player dragged a build space, designed in draft against the space's budget, and only FINALIZE consumed materials and placed real geometry, audited afterward for support, weather, and load. None of that executes here; there is no grid and no world to spend from. What stands here is a <b style="color:var(--ink)">blueprint viewer</b>: a fixture library of blueprints in the shipped payload shape (name, category, civ stamp, version, lineage, cells of material at grid offsets), each scored by the shipped <b style="color:var(--ink)">blueprintScoreDetail</b> derivation lifted verbatim below, so the score, footprint, coherence, height, and enclosure you read are computed the way the shipped surface computed them. The fixture blueprints' cell patterns are authored for the exhibit; the shapes, categories, material tiers, and the scoring are the game's own. Select a blueprint to view its composition and what finalize would have cost.</p>
+    <div class="readout" id="summary"></div>
+    <div class="cards" id="lib"></div>
+    <div class="lib-sec" style="margin-top:var(--sp-5)"><h2 id="bpTitle">Blueprint</h2>
+      <canvas id="stage" width="560" height="360"></canvas>
+      <div class="readout" id="detail"></div>
+      <div id="costs"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+/* The shipped categories and material tiers, verbatim from game.js. */
+const BUILD_CATEGORIES = ["Residential", "Commercial", "Industrial", "Component", "Infrastructure", "Misc"];
+const BUILD_TIERS = [
+  { name: "Raw", mats: ["soil", "sand", "rock", "log", "clay"] },
+  { name: "Worked", mats: ["cutstone", "plank"] },
+  { name: "Fired and Joined", mats: ["brick", "mortar", "glass", "ceramic", "mudbrick"] },
+  { name: "Metals", mats: ["iron", "gold", "fitting"] },
+  { name: "Advanced", mats: ["steel", "panel"] }
+];
+const MAT_TIER = {}; BUILD_TIERS.forEach((t, i) => t.mats.forEach(m => MAT_TIER[m] = t.name));
+const MAT_COLOR = { soil: "#6b543a", sand: "#c9b06a", rock: "#8b8f98", log: "#7a5230", clay: "#a9714b", cutstone: "#b9bcc2", plank: "#a97c50", brick: "#a2503c", mortar: "#cfc8b8", glass: "#9fd8e8", ceramic: "#d8cfc0", mudbrick: "#9c7046", iron: "#5d6470", gold: "#e3c766", fitting: "#7d8590", steel: "#aeb6c2", panel: "#86c5d8" };
+/* blueprintScoreDetail, lifted verbatim from the shipped game.js. */
+function blueprintScoreDetail(cells) {
+  if (!cells || !cells.length) return { score: 0, footprint: 0, coherence: 0, height: 0, enclosure: 0 };
+  const cols = new Set(), rows = new Set(), byMat = {};
+  let minDx = Infinity, maxDx = -Infinity, minDy = Infinity, maxDy = -Infinity;
+  const grid = new Set();
+  for (const c of cells) {
+    cols.add(c.dx); rows.add(c.dy); byMat[c.mat] = (byMat[c.mat] || 0) + 1;
+    minDx = Math.min(minDx, c.dx); maxDx = Math.max(maxDx, c.dx);
+    minDy = Math.min(minDy, c.dy); maxDy = Math.max(maxDy, c.dy);
+    grid.add(c.dx + "," + c.dy);
+  }
+  const footprint = cols.size;
+  const height = rows.size;
+  const coherence = Math.max(...Object.values(byMat)) / cells.length;
+  let perim = 0, filled = 0;
+  for (let dx = minDx; dx <= maxDx; dx++) for (let dy = minDy; dy <= maxDy; dy++) {
+    if (dx === minDx || dx === maxDx || dy === minDy || dy === maxDy) { perim++; if (grid.has(dx + "," + dy)) filled++; }
+  }
+  const enclosure = perim ? filled / perim : 0;
+  const score = Math.round(Math.min(40, footprint * 2) + coherence * 25 + Math.min(20, height * 3) + enclosure * 35);
+  return { score, footprint, coherence: Math.round(coherence * 100) / 100, height, enclosure: Math.round(enclosure * 100) / 100 };
+}
+/* Fixture blueprints (authored cell patterns in the shipped payload shape).
+   Cell builders are exhibit furniture: a hut is walls and a roof, a kiln a
+   chamber, and so on, in the shipped materials. */
+function box(w, h, wall, roof, floor) {
+  const cells = [];
+  for (let x = 0; x < w; x++) { cells.push({ dx: x, dy: 0, mat: floor || wall, angle: 0 }); if (roof) cells.push({ dx: x, dy: h - 1, mat: roof, angle: 0 }); }
+  for (let y = 1; y < h - (roof ? 1 : 0); y++) { cells.push({ dx: 0, dy: y, mat: wall, angle: 0 }); cells.push({ dx: w - 1, dy: y, mat: wall, angle: 0 }); }
+  return cells;
+}
+function stack(w, h, mat) { const c = []; for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) c.push({ dx: x, dy: y, mat, angle: 0 }); return c; }
+const LIB = [
+  { name: "First Homes", category: "Residential", civStamp: "The Ashen Compact", version: 2, lineage: ["First Homes v1"], cells: box(7, 5, "log", "plank", "soil") },
+  { name: "Long Hall of the Chorus", category: "Residential", civStamp: "The Belis Chorus", version: 1, lineage: [], cells: box(11, 6, "cutstone", "plank", "cutstone") },
+  { name: "Market Arcade", category: "Commercial", civStamp: "The Kel Margin", version: 3, lineage: ["Arcade v1", "Arcade v2"], cells: box(9, 4, "brick", "glass", "mortar") },
+  { name: "Kiln and Yard", category: "Industrial", civStamp: "The Ashen Compact", version: 1, lineage: [], cells: box(6, 6, "mudbrick", "ceramic", "clay").concat([{ dx: 2, dy: 2, mat: "brick", angle: 0 }, { dx: 3, dy: 2, mat: "brick", angle: 0 }, { dx: 2, dy: 3, mat: "brick", angle: 0 }, { dx: 3, dy: 3, mat: "brick", angle: 0 }]) },
+  { name: "Signal Fitting", category: "Component", civStamp: "The Belis Chorus", version: 1, lineage: [], cells: stack(3, 2, "fitting").concat([{ dx: 1, dy: 2, mat: "gold", angle: 0 }]) },
+  { name: "The Long Bridge", category: "Infrastructure", civStamp: "The Kel Margin", version: 2, lineage: ["Bridge v1"], cells: (() => { const c = []; for (let x = 0; x < 14; x++) c.push({ dx: x, dy: 2, mat: "steel", angle: 0 }); for (const x of [1, 6, 12]) { c.push({ dx: x, dy: 0, mat: "iron", angle: 0 }); c.push({ dx: x, dy: 1, mat: "iron", angle: 0 }); } return c; })() },
+  { name: "Watch Panel", category: "Misc", civStamp: "The Ashen Compact", version: 1, lineage: [], cells: stack(4, 3, "panel") }
+];
+LIB.forEach(bp => { bp.detail = blueprintScoreDetail(bp.cells); bp.score = bp.detail.score; bp.footprint = bp.detail.footprint; });
+document.getElementById("summary").innerHTML = "The fixture bank holds <b>" + LIB.length + " blueprints</b> across the shipped six categories (" + BUILD_CATEGORIES.join(", ") + "), in the five shipped material tiers (" + BUILD_TIERS.map(t => t.name).join(", ") + "). In the game, a civilization's bank depth and breadth, read with its Tech Score, derived its Citycraft; the Governor laid the bank out as holograms on a new world in the order Residential, Commercial, Industrial, Infrastructure, then the rest.";
+let selBp = 0;
+function renderLib() {
+  document.getElementById("lib").innerHTML = LIB.map((bp, i) => "<div class='card" + (i === selBp ? " sel" : "") + "' data-i='" + i + "'><h4>" + esc(bp.name) + "</h4><p>" + esc(bp.category) + " - score " + bp.score + " - v" + bp.version + " - " + esc(bp.civStamp) + "</p></div>").join("");
+  document.querySelectorAll(".card").forEach(c => c.addEventListener("click", () => { selBp = Number(c.dataset.i); renderLib(); renderBp(); }));
+}
+function renderBp() {
+  const bp = LIB[selBp], d = bp.detail;
+  document.getElementById("bpTitle").textContent = bp.name;
+  const cv = document.getElementById("stage"), g = cv.getContext("2d");
+  g.clearRect(0, 0, cv.width, cv.height);
+  let maxDx = 0, maxDy = 0; bp.cells.forEach(c => { maxDx = Math.max(maxDx, c.dx); maxDy = Math.max(maxDy, c.dy); });
+  const cell = Math.min(34, Math.floor(520 / (maxDx + 1)), Math.floor(320 / (maxDy + 1)));
+  const ox = (cv.width - cell * (maxDx + 1)) / 2, oy = (cv.height - cell * (maxDy + 1)) / 2;
+  for (const c of bp.cells) { g.fillStyle = MAT_COLOR[c.mat] || "#888"; g.fillRect(ox + c.dx * cell + 1, cv.height - oy - (c.dy + 1) * cell + 1, cell - 2, cell - 2); }
+  const byMat = {}; bp.cells.forEach(c => byMat[c.mat] = (byMat[c.mat] || 0) + 1);
+  document.getElementById("detail").innerHTML = "<b>" + esc(bp.name) + "</b> (" + esc(bp.category) + ", v" + bp.version + ", banked by " + esc(bp.civStamp) + ")" +
+    (bp.lineage.length ? " - lineage: " + bp.lineage.map(esc).join(", ") : " - no lineage: an original draft") +
+    "<br>Shipped score derivation: score <b>" + d.score + "</b> - footprint <b>" + d.footprint + "</b> - height <b>" + d.height + "</b> - coherence <b>" + d.coherence + "</b> - enclosure <b>" + d.enclosure + "</b> - cells <b>" + bp.cells.length + "</b>. Score = min(40, footprint x 2) + coherence x 25 + min(20, height x 3) + enclosure x 35, as shipped.";
+  document.getElementById("costs").innerHTML = "<p class='readout'>What FINALIZE would have consumed from the world, one body of material per cell:</p><table><tr><th>Material</th><th>Tier</th><th>Bodies</th></tr>" +
+    Object.keys(byMat).sort().map(m => "<tr><td>" + esc(m) + "</td><td>" + esc(MAT_TIER[m] || "") + "</td><td>" + byMat[m] + "</td></tr>").join("") + "</table>";
+}
+renderLib(); renderBp();
+</script>
+</body>
+</html>

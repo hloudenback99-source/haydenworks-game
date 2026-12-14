@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Design Studio - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+  .lib-row{display:flex;gap:var(--sp-3);align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-2) var(--sp-3);margin-bottom:var(--sp-2)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--sp-3)}
+  .card{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-3);cursor:pointer;background:var(--surface)}
+  .card.sel{border-color:var(--cyan)}
+  .card h4{margin:0 0 var(--sp-1);font-size:var(--fs-150)}
+  .card p{margin:0;color:var(--muted);font-size:var(--fs-130);line-height:1.45}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Design Studio</h1>
+      <p>OddOdyssey LEGACY, standing alone: restyle a ship's visual bake through the four shipped channels: style, scheme, surface, material.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>The Design Studio</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Fixture: one baked fixture ship stands in for a civ's fleet. The studio's four shipped channels (style, scheme, surface, material) restyle its bake live. Rebuild honesty: the channel furniture and the bake-on-canvas idea are the shipped studio's; this renderer is a standalone procedural bake (the shipped bake pipeline is the world renderer's and did not lift whole), and it says so here rather than pretending.</p>
+    <div class="bank-controls">
+      <div class="grp"><label for="chStyle">Style</label><select id="chStyle"><option value="0">Sleek</option><option value="1">Angular</option><option value="2">Bulbous</option><option value="3">Skeletal</option></select></div>
+      <div class="grp"><label for="chScheme">Scheme</label><select id="chScheme"><option value="0">Ion Blue</option><option value="1">Solar Gold</option><option value="2">Ember</option><option value="3">Verdant</option></select></div>
+      <div class="grp"><label for="chSurface">Surface</label><select id="chSurface"><option value="0">Polished</option><option value="1">Matte</option><option value="2">Scarred</option><option value="3">Pristine</option></select></div>
+      <div class="grp"><label for="chMaterial">Material</label><select id="chMaterial"><option value="0">Steel</option><option value="1">Ceramic</option><option value="2">Crystal</option><option value="3">Bone</option></select></div>
+      <button id="applyBtn" type="button">Apply and keep this bake</button>
+    </div>
+    <div class="stage-wrap"><canvas id="stage" width="900" height="460"></canvas></div>
+    <div class="msg" id="msg"></div>
+    <div class="readout" id="readout"></div>
+    <div class="lib-sec"><h2>Kept bakes</h2><div id="libList"></div></div>
+  </div>
+
+</div>
+
+<script>
+"use strict";
+const KEY = "hwgame_legacy_studio_v1";
+const SCHEMES = [["#7fb2ff","#1fe2ff"],["#ffd27f","#ff9d3c"],["#ff8a7f","#ff3c5e"],["#9dff8a","#2fd66f"]];
+const NAMES = [["Sleek","Angular","Bulbous","Skeletal"],["Ion Blue","Solar Gold","Ember","Verdant"],["Polished","Matte","Scarred","Pristine"],["Steel","Ceramic","Crystal","Bone"]];
+const cv = document.getElementById("stage"), ctx = cv.getContext("2d");
+function chans(){ return [ +document.getElementById("chStyle").value, +document.getElementById("chScheme").value, +document.getElementById("chSurface").value, +document.getElementById("chMaterial").value ]; }
+function bakeHash(){ const c = chans(); return (c[0]*1000 + c[1]*100 + c[2]*10 + c[3]).toString(16); }
+function draw(){ const c = chans(), [main, acc] = SCHEMES[c[1]];
+  ctx.fillStyle = "#05070f"; ctx.fillRect(0,0,900,460);
+  for (let i=0;i<70;i++){ const x=(i*137)%900, y=(i*89)%460; ctx.fillStyle="rgba(255,255,255,.35)"; ctx.fillRect(x,y,2,2); }
+  const cx=450, cy=230;
+  ctx.fillStyle = main;
+  ctx.beginPath();
+  if (c[0]===0){ ctx.moveTo(cx-260,cy); ctx.quadraticCurveTo(cx,cy-90,cx+280,cy); ctx.quadraticCurveTo(cx,cy+90,cx-260,cy); }
+  else if (c[0]===1){ ctx.moveTo(cx-260,cy-40); ctx.lineTo(cx+180,cy-70); ctx.lineTo(cx+280,cy); ctx.lineTo(cx+180,cy+70); ctx.lineTo(cx-260,cy+40); }
+  else if (c[0]===2){ ctx.ellipse(cx,cy,270,95,0,0,Math.PI*2); }
+  else { ctx.moveTo(cx-260,cy); ctx.lineTo(cx+280,cy); ctx.lineTo(cx+180,cy+55); ctx.lineTo(cx-180,cy+40); }
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = acc; ctx.fillRect(cx-60, cy-14, 150, 28);
+  if (c[2]===0){ ctx.fillStyle="rgba(255,255,255,.35)"; ctx.fillRect(cx-200,cy-30,300,7); }
+  if (c[2]===2){ ctx.strokeStyle="rgba(0,0,0,.55)"; for(let i=0;i<9;i++){ ctx.beginPath(); ctx.moveTo(cx-220+i*48, cy-24+((i*29)%40)); ctx.lineTo(cx-190+i*48, cy+18-((i*17)%30)); ctx.stroke(); } }
+  if (c[3]===2){ ctx.fillStyle="rgba(255,255,255,.5)"; for(let i=0;i<12;i++){ ctx.beginPath(); ctx.arc(cx-200+i*36, cy+((i*41)%50)-25, 4, 0, Math.PI*2); ctx.fill(); } }
+  if (c[3]===3){ ctx.strokeStyle="rgba(255,244,214,.7)"; for(let i=0;i<6;i++){ ctx.beginPath(); ctx.arc(cx-150+i*55, cy, 20, 0.4, 2.4); ctx.stroke(); } }
+  document.getElementById("readout").innerHTML = "Bake <b>#" + bakeHash() + "</b> - style <b>" + NAMES[0][c[0]] + "</b>, scheme <b>" + NAMES[1][c[1]] + "</b>, surface <b>" + NAMES[2][c[2]] + "</b>, material <b>" + NAMES[3][c[3]] + "</b>.";
+}
+function lib(){ try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e){ return []; } }
+function renderLib(){ document.getElementById("libList").innerHTML = lib().map((b,i) => "<div class='lib-row'><span><b>Bake #" + b.hash + "</b> - " + b.label + "</span><button data-del='" + i + "' type='button'>Remove</button></div>").join("") || "<p class='readout'>No bakes kept yet.</p>"; }
+document.querySelectorAll("select").forEach(el => el.addEventListener("change", draw));
+document.getElementById("applyBtn").addEventListener("click", () => { const c = chans(); const rows = lib(); rows.push({ hash: bakeHash(), chans: c, label: NAMES.map((n,i)=>n[c[i]]).join(" / "), savedAt: Date.now() }); localStorage.setItem(KEY, JSON.stringify(rows)); document.getElementById("msg").textContent = "Bake kept."; renderLib(); });
+document.getElementById("libList").addEventListener("click", e => { const i = e.target.getAttribute("data-del"); if (i===null) return; const rows = lib(); rows.splice(+i,1); localStorage.setItem(KEY, JSON.stringify(rows)); renderLib(); });
+draw(); renderLib();
+</script>
+</body>
+</html>

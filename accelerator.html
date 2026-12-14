@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Particle Accelerator - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Particle Accelerator</h1>
+      <p>OddOdyssey LEGACY, standing alone: the shipped accelerator instrument over the wing's shared seeded field. Fire two beams together and keep what the wreck holds.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+  <div class="accel-panel sheet-panel">
+    <div class="bank-head"><h2>The Particle Accelerator</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Standalone fixture: the accelerator fires over the wing's shared seeded particle field. The shipped instrument stands here whole: the shipped fire, the shipped hidden-particle table, the shipped discovery roll. Its energy store is the fixture's own, named as such: the fixture store begins at 10,000 stored energy.</p>
+
+    <div class="bank-controls">
+      <div class="grp grow"><label for="seedInput">Fixture seed</label><input type="text" id="seedInput" value="legacy-1"></div>
+      <button id="seedBtn" type="button">Regenerate the fixture</button>
+      <button id="playBtn" type="button">Play</button>
+      <button id="stepBtn" type="button">Step</button>
+    </div>
+    <div class="bank-controls">
+      <div class="grp grow"><label for="accelA">First beam</label><select id="accelA"></select></div>
+      <div class="grp grow"><label for="accelB">Second beam</label><select id="accelB"></select></div>
+      <div class="grp grow"><label for="accelEnergy">Energy per shot</label><input type="range" id="accelEnergy" min="10" max="100" step="1" value="50"></div>
+      <button id="accelFire" type="button">Fire the accelerator</button>
+    </div>
+    <div class="stage-wrap"><canvas id="stage" width="900" height="620"></canvas></div>
+    <div class="msg" id="simMsg"></div>
+    <p style="color:var(--muted);font-size:var(--fs-130)">Smash two particles together at speed. Most shots scatter sparks; now and then the wreck holds something no ordinary field can make, and it joins the field as stock. Higher energy finds rarer things. The shipped hint stands: discoveries are kept in the world's ledger in the game; here they are kept in this browser only.</p>
+    <div id="accelInfo" class="readout"></div>
+    <div id="accelResult" class="readout"></div>
+    <div id="accelFound" class="readout"></div>
+    <div class="readout" id="simReadout"></div>
+  </div>
+</div>
+<script src="sim-fixtures.js"></script>
+<script>
+"use strict";
+
+/* ===== STANDALONE SHIMS (fixture furniture, marked) ===== */
+let W = 900, H = 620; const DPR = 1;
+const canvas = document.getElementById("stage");
+const ctx = canvas.getContext("2d");
+let view = "quantum"; let drawPass = false; let frame = 0; let paused = true;
+let flashes = [], sonarRings = [];
+let planetSpin = 0, drakeNow = 0;
+let soundBankImpl = null;
+function soundEvent(key, opts) { if (soundBankImpl) { try { soundBankImpl.event(key, opts); } catch (e) {} } }
+/* The life and stats ledgers the shipped steps keep: real counters,
+   read by this page's readout, going nowhere else. */
+let life = { quantumEvents: 0, quantumBuilt: 0, moleculesBuilt: 0, waterBuilt: 0, co2Built: 0,
+  bondsFormed: 0, eaten: 0, maxHoleMass: 0, annihilations: 0, collisions: 0, spawned: 0,
+  maxOnScreen: 0, maxPhotons: 0, slowSeconds: 0, coldSeconds: 0,
+  flag_tunnel: 0, flag_entangled: 0, flag_vacuum_witness: 0 };
+let stats = { collisions: 0, annihilations: 0, eaten: 0, spawned: 0, slowTime: 0,
+  collisionTimes: [], burstStart: 0, burstCount: 0, orbitTime: 0, _cold: 0 };
+function unlock(id) { /* achievements are world furniture; the wing keeps no trophy case */ }
+function particleLimit() { return Infinity; }
+/* Textures did not lift: null sends every shipped draw function
+   down its own procedural fallback path, exactly as shipped. */
+function texSpriteFor() { return null; }
+function texCellSprite() { return null; }
+function texDiscSprite() { return null; }
+/* The Density lens did not lift: the wash reads unghosted. */
+function densityWash(obj, v) { return { ghosted: false, alpha: 1, wash: 0, depth: 0, color: obj ? obj.color : null, bg: null }; }
+/* The Lens focus passes did not lift: everything is admitted. */
+function passAdmits() { return true; }
+function passPair() { return true; }
+/* The camera is a world transform in the game; the fixture stage
+   is unscaled, so the camera doors are the identity. */
+function beginCamera() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+function endCamera() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+function drawAtmosFX() { }
+function drawIsolations() { }
+function drawOverlayPass() { }
+function isoContainBody() { /* no isolation fields stand in the fixture */ }
+/* The condition fields (v28) at ambient: the shipped comments
+   promise an ambient field bends nothing, factor exactly 1. */
+function fieldTAt() { return 0; }
+function fieldQAt() { return 0; }
+function fieldMAt() { return 0; }
+function fieldXAt() { return 0; }
+function fieldGradAt() { return { x: 0, y: 0 }; }
+function fieldFlowAt() { return { x: 0, y: 0 }; }
+/* FIXTURE REBUILD of the background door: the shipped
+   paintBackground derives each view's sky from a living world's
+   state (weather, sol, system life). The fixture painter keeps
+   the shipped palette and the seeded hash01 starfield the
+   Planetary view itself uses, over a still sky. */
+function paintBackground(v) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#070b16"); g.addColorStop(0.6, "#05070f"); g.addColorStop(1, "#04060c");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#cfe4ff";
+  for (let i = 0; i < 130; i++) {
+    const sx = hash01("fx" + v + "x" + i) * W, sy = hash01("fx" + v + "y" + i) * H;
+    ctx.globalAlpha = 0.25 + hash01("fx" + v + "a" + i) * 0.5;
+    ctx.beginPath(); ctx.arc(sx, sy, 0.6 + hash01("fx" + v + "r" + i) * 1.3, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  return { starCount: 130, starAlpha: 0.5 };
+}
+function drawBackground(v) { return paintBackground(v || view); }
+const simMsgEl = document.getElementById("simMsg");
+function showToast(msg) { if (simMsgEl) simMsgEl.textContent = msg; }
+let lastKindToast = {};
+function showKindToast(kind, msg) {
+  const now = performance.now();
+  if (lastKindToast[kind] && now - lastKindToast[kind] < 20000) return;
+  lastKindToast[kind] = now;
+  showToast(msg);
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the field the accelerator fires into ===== */
+let qparts = [], particles = [], atoms = [], bonds = [], holes = [], countedMol = new Set();
+let qSeq = 0, atomSeq = 1;
+function spawnQ(type, x, y, vx, vy) {
+  const capQ = (typeof perfSpawnCap === "function") ? perfSpawnCap(MAXQ) : MAXQ;
+  if (qparts.length >= capQ) qparts.splice(0, qparts.length - capQ + 1);
+  const t = QCOMPONENTS[type];
+  const e = { kind: "comp", type, x, y, vx: vx || 0, vy: vy || 0, r: t.r, mass: t.mass, color: t.color, id: "q" + (qSeq++) + "-" + Math.random() };
+  qparts.push(e);
+  return e;
+}
+function bouncePair(p, q, rest, sepScale) {
+  const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 0.01;
+  const nx = dx / d, ny = dy / d, rel = (p.vx - q.vx) * nx + (p.vy - q.vy) * ny;
+  if (rel <= 0) return 0;
+  const imp = rel * rest, tm = p.mass + q.mass;
+  p.vx -= nx * imp * (2 * q.mass / tm); p.vy -= ny * imp * (2 * q.mass / tm);
+  q.vx += nx * imp * (2 * p.mass / tm); q.vy += ny * imp * (2 * p.mass / tm);
+  // The separation overshoot (+0.1) is a perpetual push: two
+  // resting grains are shoved apart by it every step forever.
+  // Callers pass a separation scale for pairs that are at
+  // rest inside one granular cluster (v40), where that push
+  // was the ratchet that walked a poured pile flat.
+  const sep = ((p.r + q.r - d) / 2 + 0.1) * (sepScale === undefined ? 1 : sepScale);
+  if (sep > 0) {
+    // A settled body is locked ground (v40): separation never
+    // shoves it, or a pile's settled core creeps outward a
+    // fraction per contact under its own loose surface layer.
+    // The free partner takes the whole correction instead.
+    // Other views never set the flag, so they see the old split.
+    if (p.settled && !q.settled) { q.x += nx * sep * 2; q.y += ny * sep * 2; }
+    else if (q.settled && !p.settled) { p.x -= nx * sep * 2; p.y -= ny * sep * 2; }
+    else if (!p.settled && !q.settled) { p.x -= nx * sep; p.y -= ny * sep; q.x += nx * sep; q.y += ny * sep; }
+  }
+  return rel;
+}
+function onQuantumProduct(type, gluonBound) {
+  life.quantumBuilt++;
+  if (type !== "proton" && type !== "neutron" && type !== "hydrogen") return;
+  // Discovery (Atomic gate, v11): a combine counts as a discovery
+  // only under the proper quantum force. A Proton or a Neutron must
+  // be gluon-bound (the plan's gluon flag); Hydrogen's capture is
+  // its own condition, the electron taken close and slow. Story
+  // Phase 1 reads the same qualifying combines, so finishing
+  // Phase 1 IS the unlock and the two systems cannot disagree.
+  if (type !== "hydrogen" && !gluonBound) return;
+  noteDiscovery(type);
+  if (storyMode && story.phase === 1) storyMarkBuilt(type);
+}
+function stepQuantum(dt) {
+  const temp = parseFloat(ui.temp.value), ts = parseFloat(ui.timescale.value);
+  const cell = 30, grid = new Map();
+  const key = (x, y) => Math.floor(x / cell) + ":" + Math.floor(y / cell);
+  qparts.forEach((e, i) => { const k = key(e.x, e.y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
+  for (let i = 0; i < qparts.length; i++) {
+    const a = qparts[i], cx = Math.floor(a.x / cell), cy = Math.floor(a.y / cell);
+    for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
+      const bucket = grid.get(gx + ":" + gy); if (!bucket) continue;
+      for (const j of bucket) {
+        if (j <= i) continue;
+        const b = qparts[j];
+        if (Math.hypot(b.x - a.x, b.y - a.y) < a.r + b.r) bouncePair(a, b, 0.6);
+      }
+    }
+  }
+  for (const e of qparts) {
+    if (e.type === "qphoton") {
+      const sp = Math.hypot(e.vx, e.vy) || 1;
+      e.vx = e.vx / sp * 3; e.vy = e.vy / sp * 3;
+    } else {
+      // Excitation (v28): the field's temperature channel in
+      // Quantum is raw excitation energy; it rides the slider's
+      // jitter, and charged pieces lean along the charge field's
+      // gradient while everything drifts on the pressure flow.
+      const jit = (temp + fieldTAt(e.x, e.y)) * 0.005;
+      e.vx += (Math.random() - 0.5) * jit * 16 * dt;
+      e.vy += (Math.random() - 0.5) * jit * 16 * dt;
+      const chg = e.type === "qup" ? 1 : (e.type === "qdown" || e.type === "qelectron") ? -1 : 0;
+      if (chg) { const gq = fieldGradAt("q", e.x, e.y); e.vx += gq.x * chg * 0.03 * dt; e.vy += gq.y * chg * 0.03 * dt; }
+      const flw = fieldFlowAt(e.x, e.y);
+      e.vx += flw.x * 0.004 * dt; e.vy += flw.y * 0.004 * dt;
+      const damp = e.kind === "product" ? 0.998 : 0.996;
+      e.vx *= damp; e.vy *= damp;
+    }
+    const qpx = e.x, qpy = e.y;
+    e.x += e.vx * dt * ts * 1.6; e.y += e.vy * dt * ts * 1.6;
+    if (e.x < e.r) { e.x = e.r; e.vx = Math.abs(e.vx); } if (e.x > W - e.r) { e.x = W - e.r; e.vx = -Math.abs(e.vx); }
+    if (e.y < e.r) { e.y = e.r; e.vy = Math.abs(e.vy); } if (e.y > H - e.r) { e.y = H - e.r; e.vy = -Math.abs(e.vy); }
+    isoContainBody(e, e.r, qpx, qpy);
+  }
+  let guard = 0, plan = null;
+  while (guard++ < 4 && (plan = findCombine(qparts))) {
+    qparts = applyCombine(qparts, plan);
+    flashes.push({ x: plan.x, y: plan.y, r: 5, life: 1 });
+    onQuantumProduct(plan.product, plan.gluon);
+  }
+}
+function drawQuantum() {
+  if (!drawPass) drawBackground("quantum");
+  beginCamera("quantum");
+  if (!drawPass) drawFlashes();
+  for (const e of capList(qparts)) {
+    if (!passAdmits(qpartFilterKind(e))) continue;
+    const qw = densityWash(e, "quantum");
+    if (qw.ghosted) {
+      // Ghosted (Density lens, v19): washed toward the field's
+      // own background, softened wide, faded toward the floor.
+      // The particle itself is untouched; only its light goes.
+      ctx.globalAlpha = qw.haloAlpha;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r * qw.haloScale, 0, 6.29); ctx.fillStyle = qw.color; ctx.fill();
+      ctx.globalAlpha = qw.alpha;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 1.4, 0, 6.29); ctx.fill();
+      ctx.globalAlpha = 1;
+      continue;
+    }
+    const qSpr = texSpriteFor("quantum", e.type, e.color, e.type === "qphoton");
+    if (qSpr) { const qs = e.r * 2 * (qSpr.glow ? 2.2 : 1.35); ctx.drawImage(qSpr.canvas, e.x - qs / 2, e.y - qs / 2, qs, qs); }
+    else {
+      ctx.globalAlpha = 0.22;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 2.3, 0, 6.29); ctx.fillStyle = e.color; ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 6.29); ctx.fillStyle = e.color; ctx.fill();
+    }
+    if (e.kind === "product") {
+      const t = QPRODUCTS[e.type];
+      ctx.fillStyle = "rgba(4,10,20,0.85)"; ctx.font = "bold " + Math.max(8, e.r) + "px Inter,sans-serif";
+      ctx.textAlign = "center"; ctx.fillText(t.glyph, e.x, e.y + e.r * 0.38); ctx.textAlign = "left";
+      if (e.type === "hydrogen") {
+        const a = performance.now() * 0.005 + e.x * 0.1;
+        ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * (e.r + 6), e.y + Math.sin(a) * (e.r + 6), 2.4, 0, 6.29);
+        ctx.fillStyle = "#1fe2ff"; ctx.fill();
+      }
+      if (ui.labels.checked) { ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(t.name, e.x + e.r + 5, e.y - 5); }
+    } else if (ui.labels.checked) {
+      ctx.fillStyle = "#9db0c6"; ctx.font = "9px Inter,sans-serif"; ctx.fillText(QCOMPONENTS[e.type].glyph, e.x + e.r + 3, e.y + 3);
+    }
+  }
+  if (!drawPass) { drawAtmosFX("quantum"); drawIsolations(); drawOverlayPass("quantum"); }
+  endCamera();
+}
+function drawFlashes() {
+  // Sonar rings (v54): a sound-led hunter's ping, drawn as
+  // the expanding circle it is, fading as it spends itself
+  // against its own range.
+  for (const ring of sonarRings) {
+    const fade = Math.max(0, 1 - ring.age / SONAR_RULES.ringLife);
+    ctx.strokeStyle = "hsla(" + ring.hue + ",85%,72%," + (0.55 * fade).toFixed(3) + ")"; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.r, 0, 6.29); ctx.stroke();
+    ctx.strokeStyle = "hsla(" + ring.hue + ",85%,72%," + (0.22 * fade).toFixed(3) + ")"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.r * 0.82, 0, 6.29); ctx.stroke();
+  }
+  for (const f of flashes) {
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.29);
+    ctx.fillStyle = "rgba(255,224,102," + (f.life * 0.8) + ")"; ctx.fill();
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 2.4, 0, 6.29);
+    ctx.strokeStyle = "rgba(179,136,255," + (f.life * 0.6) + ")"; ctx.stroke();
+    f.r += 2.6; f.life -= 0.045;
+  }
+  flashes = flashes.filter(f => f.life > 0);
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the Particle Accelerator (v42), table, doors, fire, step, draw ===== */
+const ACCEL_PARTICLES = [
+  { id: "up", name: "Up Quark" }, { id: "down", name: "Down Quark" },
+  { id: "qelectron", name: "Electron (field)" }, { id: "qphoton", name: "Photon (field)" },
+  { id: "gluon", name: "Gluon" },
+  { id: "proton", name: "Proton" }, { id: "neutron", name: "Neutron" },
+  { id: "hydrogen", name: "Hydrogen" }, { id: "electron", name: "Electron" },
+  { id: "photon", name: "Photon" }, { id: "antiproton", name: "Antiproton" },
+  { id: "antielectron", name: "Positron" }, { id: "strange", name: "Strange" }
+];
+const hiddenUnlocked = new Set();
+const accelStock = { antimatter: 0, strange: 0 };
+let accelSession = null;
+let accelSpin = 0;
+const accelFx = [];
+function hiddenForPair(aId, bId) {
+  const key = [aId, bId].sort().join("+");
+  const rng = drakeSeededRng("accel:" + key);
+  const def = HIDDEN_PARTICLES[Math.floor(rng() * HIDDEN_PARTICLES.length)];
+  const center = 34 + Math.floor(rng() * 48);   // beam energy 34..81
+  return { def, lo: center - 9, hi: center + 9, key };
+}
+function worldName(id) { const w = findWorld(id); return w ? w.name : "a lost world"; }
+function revealHidden(def) {
+  if (hiddenUnlocked.has(def.id)) return false;
+  hiddenUnlocked.add(def.id);
+  if (!TYPES[def.id]) TYPES[def.id] = { label: def.name, charge: def.charge, mass: def.mass, r: def.r, color: def.color, anti: null };
+  if (!QCOMPONENTS[def.id]) QCOMPONENTS[def.id] = { name: def.name, glyph: def.glyph, color: def.color, r: def.r, mass: def.mass };
+  buildBankCats();
+  // A hidden particle revealed is a notable of the world
+  // the Accelerator stands on (v57): the Quantum Computing
+  // keystone's second leg reads exactly this entry. The
+  // unlock itself stays session-only, as shipped; the
+  // NOTABLE is the world's record that it happened here.
+  try {
+    const pid = accelSession && accelSession.planetId ? accelSession.planetId : null;
+    if (pid && typeof stackLedger === "function" && typeof noteNotable === "function")
+      noteNotable(stackLedger(pid), pid, "phenomena", "hidden-" + def.id, def.name + " (revealed)", 1, true);
+  } catch (e) { /* the stacks are not born yet */ }
+  return true;
+}
+function populateAccelPanel() {
+  const opts = ACCEL_PARTICLES.map(pt => "<option value='" + pt.id + "'>" + pt.name + "</option>").join("");
+  const a = document.getElementById("accelA"), b = document.getElementById("accelB");
+  if (a) { a.innerHTML = opts; a.value = "proton"; }
+  if (b) { b.innerHTML = opts; b.value = "antiproton"; }
+  updateAccelPanel();
+}
+function updateAccelPanel(resultMsg) {
+  const info = document.getElementById("accelInfo");
+  const civ = accelSession ? civs.find(c => c.id === accelSession.civId) : null;
+  if (info && civ && accelSession) {
+    const pe = planetEnergy(accelSession.planetId, civ);
+    info.textContent = civ.name + " - " + worldName(accelSession.planetId) +
+      " - generation " + Math.round(pe.gen) + " - stored energy " + Math.round(civ.energyStored || 0) +
+      (accelSession.cooldown > 0 ? " - ring cycling: " + Math.ceil(accelSession.cooldown / 60) + "s" : " - ring ready");
+  }
+  const res = document.getElementById("accelResult");
+  if (res && typeof resultMsg === "string") res.textContent = resultMsg;
+  const found = document.getElementById("accelFound");
+  if (found) found.textContent = (hiddenUnlocked.size
+    ? "Revealed this sitting: " + [...hiddenUnlocked].map(id => HIDDEN_BY_ID[id].name).join(", ") + ". "
+    : "Nothing hidden revealed yet. ") +
+    "Collision stock: antimatter " + accelStock.antimatter + ", strange " + accelStock.strange + ".";
+  const fire = document.getElementById("accelFire");
+  if (fire) fire.disabled = !accelSession || accelSession.cooldown > 0;
+}
+function acceleratorFire(aId, bId, energyVal, roll) {
+  if (!accelSession) return { ok: false, reason: "The ring is not open." };
+  const civ = civs.find(c => c.id === accelSession.civId);
+  const st = featureState(civ, accelSession.planetId, "accelerator");
+  if (!st.ok) return { ok: false, reason: st.reason };
+  if (accelSession.cooldown > 0) return { ok: false, reason: "The ring is still cycling from the last shot." };
+  const energy = Math.max(5, Math.min(100, Math.round(energyVal || 0)));
+  const cost = Math.round(energy * FEATURE_RULES.acceleratorCostPerEnergy);
+  if ((civ.energyStored || 0) < cost) {
+    const msg = "Firing at " + energy + " costs " + cost + " stored energy; " + civ.name + " holds " + Math.round(civ.energyStored || 0) + ".";
+    updateAccelPanel(msg);
+    return { ok: false, reason: msg };
+  }
+  civ.energyStored -= cost;
+  accelSession.cooldown = FEATURE_RULES.acceleratorCooldown;
+  const pair = hiddenForPair(aId, bId);
+  const r = roll === undefined ? drakeRng() : roll;
+  let outcome, revealed = null, msg;
+  if (r < FEATURE_RULES.stockChance) {
+    const stockKind = aId.startsWith("anti") || bId.startsWith("anti") ? "antimatter" : "strange";
+    accelStock[stockKind]++;
+    outcome = "stock";
+    msg = "The collision condenses into bank stock: +1 " + stockKind + ".";
+  } else if (energy >= pair.lo && energy <= pair.hi) {
+    const isNew = revealHidden(pair.def);
+    revealed = pair.def;
+    outcome = "discovery";
+    msg = isNew
+      ? "The detectors go quiet, then loud: a " + pair.def.name + " has been seen. It joins the Quantum and Atomic banks for this sitting."
+      : "The " + pair.def.name + " shows itself again, right where the band said it would be.";
+  } else if (energy > pair.hi) {
+    outcome = "shower";
+    msg = "Too hot: the collision blows apart into a shower of the inputs. Nothing new survives it.";
+  } else {
+    outcome = "sparks";
+    msg = "Too cold: sparks and a thin shower of the inputs. The ring wanted more energy than that.";
+  }
+  accelSession.anim = { t: 0, dur: 90, outcome, revealed, collided: false };
+  persistCivs();
+  updateAccelPanel(msg);
+  return { ok: true, outcome, revealed, cost, band: { lo: pair.lo, hi: pair.hi } };
+}
+function stepAccelerator(dt) {
+  const ts = parseFloat(ui.timescale.value) || DEFAULT_TIME_SCALE;
+  accelSpin += dt * 0.02 * ts;
+  if (accelSession) {
+    if (accelSession.cooldown > 0) {
+      const before = Math.ceil(accelSession.cooldown / 60);
+      accelSession.cooldown = Math.max(0, accelSession.cooldown - dt * ts);
+      if (Math.ceil(accelSession.cooldown / 60) !== before) updateAccelPanel();
+    }
+    const an = accelSession.anim;
+    if (an) {
+      an.t += dt * ts;
+      if (!an.collided && an.t >= an.dur * 0.62) {
+        an.collided = true;
+        const col = an.outcome === "discovery" && an.revealed ? an.revealed.color : an.outcome === "shower" ? "#ffb35e" : "#ffd166";
+        for (let i = 0; i < 26; i++) {
+          const a = Math.random() * 6.29, s = 0.6 + Math.random() * 2.4;
+          accelFx.push({ x: W / 2, y: H / 2, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, color: col });
+        }
+      }
+      if (an.t >= an.dur * 1.6) accelSession.anim = null;
+    }
+  }
+  for (const f of accelFx) { f.x += f.vx * dt * ts; f.y += f.vy * dt * ts; f.life -= 0.02 * dt * ts; }
+  for (let i = accelFx.length - 1; i >= 0; i--) if (accelFx[i].life <= 0) accelFx.splice(i, 1);
+}
+function drawAccelerator() {
+  paintBackground("quantum");
+  const cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.32;
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.29); ctx.strokeStyle = "rgba(127,231,255,0.25)"; ctx.lineWidth = 10; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.29); ctx.strokeStyle = "rgba(215,179,106,0.8)"; ctx.lineWidth = 2; ctx.stroke();
+  const pulse = 0.7 + 0.3 * Math.sin(accelSpin * 3);
+  if (typeof ctx.createRadialGradient === "function") {
+    const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, 42 * pulse + 10);
+    g.addColorStop(0, "rgba(255,240,200,0.9)"); g.addColorStop(1, "rgba(255,180,80,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, 52, 0, 6.29); ctx.fill();
+  }
+  const an = accelSession && accelSession.anim;
+  const speed = an ? 1 + (an.t / an.dur) * 2.2 : 1;
+  for (const sgn of [0, Math.PI]) {
+    const a = accelSpin * speed + sgn;
+    ctx.beginPath(); ctx.arc(cx + Math.cos(a) * R, cy + Math.sin(a) * R, 6, 0, 6.29);
+    ctx.fillStyle = sgn === 0 ? "#7fe7ff" : "#ffb35e"; ctx.fill();
+  }
+  for (const f of accelFx) {
+    ctx.globalAlpha = Math.max(0, f.life);
+    ctx.beginPath(); ctx.arc(f.x, f.y, 2.4, 0, 6.29); ctx.fillStyle = f.color; ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  let mi = 0;
+  for (const id of hiddenUnlocked) {
+    const d = HIDDEN_BY_ID[id];
+    const a = accelSpin * 0.4 + mi * 1.7;
+    const mx = cx + Math.cos(a) * (R + 36), my = cy + Math.sin(a) * (R + 36);
+    ctx.beginPath(); ctx.arc(mx, my, d.r + 2, 0, 6.29); ctx.fillStyle = d.color; ctx.fill();
+    ctx.fillStyle = "#cfe4ff"; ctx.font = "11px Inter,sans-serif"; ctx.textAlign = "center";
+    ctx.fillText(d.name, mx, my - 12); ctx.textAlign = "left";
+    mi++;
+  }
+  ctx.fillStyle = "#f4f7fd"; ctx.font = "bold 16px Inter,sans-serif";
+  const civ = accelSession ? civs.find(c => c.id === accelSession.civId) : null;
+  ctx.fillText("Particle Accelerator" + (civ ? " - " + civ.name + " over " + worldName(accelSession.planetId) : ""), 16, 28);
+  ctx.fillStyle = "#9db0c6"; ctx.font = "12px Inter,sans-serif";
+  ctx.fillText("Two beams, one ring, and energies no bank sells. What collides here may not exist anywhere else.", 16, 48);
+}
+
+/* ===== STANDALONE SHIMS (accelerator furniture, marked) ===== */
+/* The shipped feature rules the fire reads, at their shipped
+   values (game.js, FEATURE_RULES): cost 0.6 stored energy per
+   energy point, a 240-frame cooldown, a 12% stock chance. */
+const FEATURE_RULES = { acceleratorCostPerEnergy: 0.6, acceleratorCooldown: 240, stockChance: 0.12 };
+/* The fixture civilization and its planet: the fire draws on the
+   fixture store, and the panel reads the fixture planet's charge. */
+let civs = [{ id: "fixture-civ", name: "The Fixture Bench", energyStored: 10000 }];
+/* SHIM: the shipped planetEnergy computes a living world's
+   generation from its infrastructure, scenes, and magma; that
+   machinery does not lift. The fixture answers the same door with
+   the fixture planet's own charge sheet. */
+function planetEnergy() { return { gen: 128, shield: 0, drain: 0, net: 0, stored: civs[0].energyStored }; }
+function featureState() { return { ok: true }; }
+function persistCivs() { }
+function buildBankCats() { }
+function el(id) { return document.getElementById(id); }
+/* The world lookup the panel's names read through: the fixture
+   planet stands in the map, named by the fixture itself. */
+const WORLD_BY_ID = {};
+function findWorld(id) { return WORLD_BY_ID[id] || null; }
+
+/* ===== STANDALONE GLUE ===== */
+let storyMode = false;   /* story never stands in the fixture */
+/* Discoveries in the game feed the trophy case; here they are
+   counted on this page's readout line. */
+const discoveries = [];
+function noteDiscovery(id) { if (!discoveries.includes(id)) discoveries.push(id); }
+/* SHIM: the shipped enterAccelerator does not lift (it gates on a
+   live civilization, its features, and the world switcher). The
+   standalone door opens the same session shape directly, over the
+   fixture civilization, and says so here. */
+let accelRoll = null;
+function openFixtureSession() {
+  accelSession = { civId: "fixture-civ", planetId: "fixture-planet", cooldown: 0, anim: null };
+  accelRoll = drakeSeededRng(currentSeed + ":accel-rolls");
+  populateAccelPanel();
+}
+document.getElementById("accelFire").addEventListener("click", () => {
+  const r = acceleratorFire(accelRoll());
+  updateReadout();
+  return r;
+});
+let currentSeed = "legacy-1";
+function signature() {
+  const parts = [];
+  for (const e of qparts) parts.push(e.type + "@" + Math.round(e.x * 10) + "," + Math.round(e.y * 10));
+  return SimFixtures.fixtureHashOf(parts.join("|")).toString(16);
+}
+function loadFixture(seed) {
+  currentSeed = String(seed || "legacy-1");
+  const f = SimFixtures.particleField(currentSeed, W, H);
+  qparts = f.qparts; particles = f.particles; atoms = f.atoms; bonds = f.bonds; holes = f.holes;
+  qSeq = f.qSeq; atomSeq = f.atomSeq;
+  setDrakeRng(drakeSeededRng(currentSeed + ":drake"));
+  hiddenUnlocked.clear(); accelStock.antimatter = 0; accelStock.strange = 0; accelFx.length = 0; accelSpin = 0;
+  civs[0].energyStored = 10000;
+  WORLD_BY_ID["fixture-planet"] = SimFixtures.fixturePlanet(currentSeed).planet;
+  frame = 0;
+  openFixtureSession();
+  updateAccelPanel();
+  window.__fixtureSignature = signature();
+  draw();
+}
+document.getElementById("seedBtn").addEventListener("click", () => loadFixture(document.getElementById("seedInput").value));
+const playBtn = document.getElementById("playBtn");
+playBtn.addEventListener("click", () => { paused = !paused; playBtn.textContent = paused ? "Play" : "Pause"; });
+document.getElementById("stepBtn").addEventListener("click", () => { stepOnce(); draw(); });
+function stepOnce() { stepQuantum(1); stepAccelerator(1); frame++; updateReadout(); }
+function draw() { drawAccelerator(); }
+function updateReadout() {
+  if (frame % 12) return;
+  document.getElementById("simReadout").innerHTML =
+    "Step <b>" + frame + "</b> - the field holds <b>" + qparts.length + "</b> components and products; the fixture store holds <b>" +
+    Math.round(civs[0].energyStored) + "</b> stored energy; hidden particles found: <b>" + hiddenUnlocked.size + "</b> of " + HIDDEN_PARTICLES.length + ".";
+}
+const ui = { temp: { value: "50" }, timescale: { value: "1" }, labels: { checked: false } };
+loadFixture("legacy-1");
+function loop() { if (!paused) stepOnce(); draw(); requestAnimationFrame(loop); }
+loop();
+</script>
+</body>
+</html>

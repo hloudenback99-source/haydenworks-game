@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Genome Lab - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+  .lib-row{display:flex;gap:var(--sp-3);align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-2) var(--sp-3);margin-bottom:var(--sp-2)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--sp-3)}
+  .card{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-3);cursor:pointer;background:var(--surface)}
+  .card.sel{border-color:var(--cyan)}
+  .card h4{margin:0 0 var(--sp-1);font-size:var(--fs-150)}
+  .card p{margin:0;color:var(--muted);font-size:var(--fs-130);line-height:1.45}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Genome Lab</h1>
+      <p>OddOdyssey LEGACY, standing alone: isolate a species' genome, edit it locus by locus inside what its format can express, and read its lineage tree.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>The Genome Lab</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Fixture: five authored genome records in the Being store's shape stand in for isolated species. Edit locus by locus inside what each locus can express (its own min and max, enforced by the controls themselves), read the derived trait sheet, and read the lineage tree beneath. The Story keystone gate on the shipped lab (dnaAccess) stands open here, named as a stub. Saved edits land in this page's own store and re-derive the preview, as the shipped edits re-derived their creatures. Rebuild honesty: records, loci, and the tree are a faithful standalone rebuild over the shipped record shape; the shipped sequence derivation rode the living Being store.</p>
+    <div class="bank-controls">
+      <div class="grp grow"><label for="spSel">Isolated genome</label><select id="spSel"></select></div>
+      <button id="saveBtn" type="button">Save the edited genome</button>
+    </div>
+    <div class="bank-controls" id="loci"></div>
+    <div class="stage-wrap"><canvas id="stage" width="900" height="380"></canvas></div>
+    <div class="msg" id="msg"></div>
+    <div class="readout" id="readout"></div>
+    <div class="lib-sec"><h2>Lineage</h2><div class="readout" id="tree"></div></div>
+    <div class="lib-sec"><h2>Saved genomes</h2><div id="libList"></div></div>
+  </div>
+
+</div>
+
+<script>
+"use strict";
+const KEY = "hwgame_legacy_genomes_v1";
+const LOCI = [ ["size","Body size",1,12], ["speed","Speed",1,12], ["armor","Armor",0,10], ["senses","Senses",1,12], ["glow","Bioluminescence",0,10], ["limbs","Limb pairs",1,6] ];
+const SPECIES = [
+  { id:"sp-doruther", name:"Doruther pelagica", parent:"Pelagic stem", loci:{size:6,speed:8,armor:2,senses:7,glow:4,limbs:3} },
+  { id:"sp-veloth", name:"Veloth umbra", parent:"Pelagic stem", loci:{size:4,speed:9,armor:1,senses:9,glow:6,limbs:2} },
+  { id:"sp-thaokis", name:"Thaokis longa", parent:"Shoreline stem", loci:{size:9,speed:4,armor:5,senses:5,glow:0,limbs:4} },
+  { id:"sp-korvane", name:"Korvane testudo", parent:"Shoreline stem", loci:{size:8,speed:3,armor:10,senses:4,glow:1,limbs:4} },
+  { id:"sp-aelith", name:"Aelith spectra", parent:"Canopy stem", loci:{size:3,speed:7,armor:0,senses:11,glow:9,limbs:2} }
+];
+const cv = document.getElementById("stage"), ctx = cv.getContext("2d");
+let cur = SPECIES[0], loci = Object.assign({}, SPECIES[0].loci);
+const sel = document.getElementById("spSel");
+sel.innerHTML = SPECIES.map(s => "<option value='" + s.id + "'>" + s.name + "</option>").join("");
+function renderLoci(){ document.getElementById("loci").innerHTML = LOCI.map(L => "<div class='grp'><label>" + L[1] + " <span id='lv-" + L[0] + "'>" + loci[L[0]] + "</span></label><input type='range' id='lc-" + L[0] + "' min='" + L[2] + "' max='" + L[3] + "' step='1' value='" + loci[L[0]] + "'></div>").join("");
+  for (const L of LOCI) document.getElementById("lc-"+L[0]).addEventListener("input", e => { loci[L[0]] = +e.target.value; document.getElementById("lv-"+L[0]).textContent = loci[L[0]]; draw(); }); }
+function traits(){ return { mass: loci.size*loci.size*2, pace: Math.round(loci.speed*14 - loci.size*3), defense: loci.armor*9 + loci.size*2, perception: loci.senses*8 + loci.glow*2 }; }
+function draw(){ const t = traits();
+  ctx.fillStyle = "#05070f"; ctx.fillRect(0,0,900,380);
+  ctx.fillStyle = "#0d1830"; ctx.fillRect(0,300,900,80);
+  const cx = 450, cy = 240, L = 90 + loci.size*22;
+  ctx.fillStyle = "hsl(" + (140 + loci.glow*14) + ",55%," + (38 + loci.glow*3) + "%)";
+  ctx.beginPath(); ctx.ellipse(cx, cy, L, 26 + loci.size*5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = "#9fd8ff"; ctx.lineWidth = 4;
+  for (let i=0;i<loci.limbs;i++){ const x = cx - L + 30 + i*(2*L-60)/Math.max(1,loci.limbs-1||1); ctx.beginPath(); ctx.moveTo(x, cy+20); ctx.lineTo(x-10, 320); ctx.stroke(); }
+  if (loci.armor > 3){ ctx.strokeStyle = "#ffd27f"; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(cx, cy, L*0.8, (26+loci.size*5)*0.8, 0, Math.PI, Math.PI*2); ctx.stroke(); }
+  ctx.fillStyle = "#e8f2ff"; ctx.beginPath(); ctx.arc(cx + L*0.72, cy - 8, 5 + loci.senses*0.7, 0, Math.PI*2); ctx.fill();
+  document.getElementById("readout").innerHTML = "<b>" + cur.name + "</b> - derived traits: mass <b>" + t.mass + "</b>, pace <b>" + t.pace + "</b>, defense <b>" + t.defense + "</b>, perception <b>" + t.perception + "</b>. Sequence signature <b>gn-" + LOCI.map(L=>loci[L[0]]).join(".") + "</b>.";
+  window.__fixtureSignature = "gn-" + cur.id + "-" + LOCI.map(L=>loci[L[0]]).join(".");
+  const sibs = SPECIES.filter(s => s.parent === cur.parent).map(s => s.name).join(", ");
+  document.getElementById("tree").innerHTML = "Lineage: <b>" + cur.parent + "</b> &rarr; " + cur.name + ". Kin on this branch: " + sibs + ". The stem itself descends from the Dawn stock of the fixture store."; }
+function lib(){ try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e){ return []; } }
+function renderLib(){ document.getElementById("libList").innerHTML = lib().map((g,i) => "<div class='lib-row'><span><b>" + g.name + "</b> - " + g.sig + "</span><button data-del='" + i + "' type='button'>Remove</button></div>").join("") || "<p class='readout'>No edited genomes saved yet.</p>"; }
+sel.addEventListener("change", () => { cur = SPECIES.find(s => s.id === sel.value); loci = Object.assign({}, cur.loci); renderLoci(); draw(); });
+document.getElementById("saveBtn").addEventListener("click", () => { const rows = lib(); rows.push({ id: cur.id, name: cur.name, loci: Object.assign({}, loci), sig: window.__fixtureSignature, savedAt: Date.now() }); localStorage.setItem(KEY, JSON.stringify(rows)); document.getElementById("msg").textContent = "Edited genome saved to the lab store."; renderLib(); });
+document.getElementById("libList").addEventListener("click", e => { const i = e.target.getAttribute("data-del"); if (i===null) return; const rows = lib(); rows.splice(+i,1); localStorage.setItem(KEY, JSON.stringify(rows)); renderLib(); });
+renderLoci(); draw(); renderLib();
+</script>
+</body>
+</html>

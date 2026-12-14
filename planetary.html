@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Planetary Viewer - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Planetary Viewer</h1>
+      <p>OddOdyssey LEGACY, standing alone: one fixture world and its moons under the shipped orbit law, with the Planet Stage zoom band and the surface sheet the shipped viewer keeps.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+  <div class="accel-panel sheet-panel">
+    <div class="bank-head"><h2>The Fixture World</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Standalone fixture: one seeded planet with two moons stands in for the home world. The shipped orbit law turns it, the shipped disc draws it, and the shipped Planet Stage (the zoom band) opens over its regions, which the shipped region derivation reads off the record, never stored. The surface sheet below is the shipped viewer's own summary line and record fields.</p>
+
+    <div class="bank-controls">
+      <div class="grp grow"><label for="seedInput">Fixture seed</label><input type="text" id="seedInput" value="legacy-1"></div>
+      <button id="seedBtn" type="button">Regenerate the fixture</button>
+      <button id="playBtn" type="button">Play</button>
+      <button id="stepBtn" type="button">Step</button>
+    </div>
+    <div class="bank-controls">
+      <div class="grp"><label>View band</label></div>
+      <button id="bandOrbit" type="button">Orbit</button>
+      <button id="bandStage" type="button">Planet Stage (zoom)</button>
+    </div>
+    <div class="stage-wrap"><canvas id="stage" width="900" height="620"></canvas></div>
+    <div class="msg" id="simMsg"></div>
+    <div class="readout" id="simReadout"></div>
+    <div class="lib-sec"><h2>Surface sheet</h2><div class="readout" id="sheetReadout"></div></div>
+    <div class="lib-sec"><h2>Regions</h2><div class="readout" id="regionReadout"></div></div>
+  </div>
+</div>
+<script src="sim-fixtures.js"></script>
+<script>
+"use strict";
+
+/* ===== STANDALONE SHIMS (fixture furniture, marked) ===== */
+let W = 900, H = 620; const DPR = 1;
+const canvas = document.getElementById("stage");
+const ctx = canvas.getContext("2d");
+let view = "planetary"; let drawPass = false; let frame = 0; let paused = true;
+let flashes = [], sonarRings = [];
+let planetSpin = 0, drakeNow = 0;
+let soundBankImpl = null;
+function soundEvent(key, opts) { if (soundBankImpl) { try { soundBankImpl.event(key, opts); } catch (e) {} } }
+/* The life and stats ledgers the shipped steps keep: real counters,
+   read by this page's readout, going nowhere else. */
+let life = { quantumEvents: 0, quantumBuilt: 0, moleculesBuilt: 0, waterBuilt: 0, co2Built: 0,
+  bondsFormed: 0, eaten: 0, maxHoleMass: 0, annihilations: 0, collisions: 0, spawned: 0,
+  maxOnScreen: 0, maxPhotons: 0, slowSeconds: 0, coldSeconds: 0,
+  flag_tunnel: 0, flag_entangled: 0, flag_vacuum_witness: 0 };
+let stats = { collisions: 0, annihilations: 0, eaten: 0, spawned: 0, slowTime: 0,
+  collisionTimes: [], burstStart: 0, burstCount: 0, orbitTime: 0, _cold: 0 };
+function unlock(id) { /* achievements are world furniture; the wing keeps no trophy case */ }
+function particleLimit() { return Infinity; }
+/* Textures did not lift: null sends every shipped draw function
+   down its own procedural fallback path, exactly as shipped. */
+function texSpriteFor() { return null; }
+function texCellSprite() { return null; }
+function texDiscSprite() { return null; }
+/* The Density lens did not lift: the wash reads unghosted. */
+function densityWash(obj, v) { return { ghosted: false, alpha: 1, wash: 0, depth: 0, color: obj ? obj.color : null, bg: null }; }
+/* The Lens focus passes did not lift: everything is admitted. */
+function passAdmits() { return true; }
+function passPair() { return true; }
+/* The camera is a world transform in the game; the fixture stage
+   is unscaled, so the camera doors are the identity. */
+function beginCamera() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+function endCamera() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+function drawAtmosFX() { }
+function drawIsolations() { }
+function drawOverlayPass() { }
+function isoContainBody() { /* no isolation fields stand in the fixture */ }
+/* The condition fields (v28) at ambient: the shipped comments
+   promise an ambient field bends nothing, factor exactly 1. */
+function fieldTAt() { return 0; }
+function fieldQAt() { return 0; }
+function fieldMAt() { return 0; }
+function fieldXAt() { return 0; }
+function fieldGradAt() { return { x: 0, y: 0 }; }
+function fieldFlowAt() { return { x: 0, y: 0 }; }
+/* FIXTURE REBUILD of the background door: the shipped
+   paintBackground derives each view's sky from a living world's
+   state (weather, sol, system life). The fixture painter keeps
+   the shipped palette and the seeded hash01 starfield the
+   Planetary view itself uses, over a still sky. */
+function paintBackground(v) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#070b16"); g.addColorStop(0.6, "#05070f"); g.addColorStop(1, "#04060c");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#cfe4ff";
+  for (let i = 0; i < 130; i++) {
+    const sx = hash01("fx" + v + "x" + i) * W, sy = hash01("fx" + v + "y" + i) * H;
+    ctx.globalAlpha = 0.25 + hash01("fx" + v + "a" + i) * 0.5;
+    ctx.beginPath(); ctx.arc(sx, sy, 0.6 + hash01("fx" + v + "r" + i) * 1.3, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  return { starCount: 130, starAlpha: 0.5 };
+}
+function drawBackground(v) { return paintBackground(v || view); }
+const simMsgEl = document.getElementById("simMsg");
+function showToast(msg) { if (simMsgEl) simMsgEl.textContent = msg; }
+let lastKindToast = {};
+function showKindToast(kind, msg) {
+  const now = performance.now();
+  if (lastKindToast[kind] && now - lastKindToast[kind] < 20000) return;
+  lastKindToast[kind] = now;
+  showToast(msg);
+}
+
+/* ===== STANDALONE SHIMS (cosmic furniture, marked) ===== */
+let storyMode = false;   /* story fog never stands in the fixture */
+const ui = { labels: { checked: false }, timescale: { value: "1" } };   /* the disc label read, off in the fixture */
+let viewedSystemId = "home", selectedPlanetId = null;
+let planets = [], moons = [], pointerPos = null;
+function solarState() { return { elevation: 0.55, azimuth: 0.7, frac: 0.4, phase: "day" }; }   /* a still fixture sun, at the shipped door's shape */
+function systemBodySprite() { return null; }   /* no baked body sprites lift; the shipped fallback draws the disc */
+const WORLD_BY_ID = {};
+function findWorld(id) { return WORLD_BY_ID[id] || null; }
+function regionHolder() { return null; }
+function bannerMarkerFor() { return null; }   /* no banner stands over the fixture world */
+function presenceFXFor() { return []; }
+function planetAttention() { return false; }
+function drawStageTraffic() { /* the fixture sky carries no traffic */ }
+function persistSystems() { }
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the orbit law and the world lookups the cosmic views share ===== */
+const ORBIT_RULES = {
+  GM: 110,              // the star's gravitational parameter, units^3 / frame^2
+  viewR: 470,           // system units mapped onto the stage's half-extent
+  mergeRadius: 15,      // units: seed centers this close combine
+  formSeeds: 3,         // a cluster of this many seeds collapses into a planet
+  captureRadius: 44,    // units from a planet's center: the encounter zone
+  captureSpeed: 1.15,   // relative speed (units/frame) below which an encounter captures
+  maxMoons: 3,          // satellites a single planet can hold
+  burnTime: 240,        // frames inside the inner band before a seed burns (about 4 s)
+  freezeTime: 360,      // frames beyond the outer band before a seed freezes (about 6 s)
+  ejectTime: 900,       // further frames frozen before it drifts out of the system
+  planetMu: 55          // a planet's gravitational pull, per seed it is made of
+};
+function orbitScale(w, h) { return (Math.min(w, h) / 2) / ORBIT_RULES.viewR; }
+function orbitCircularSpeed(r) { return Math.sqrt(ORBIT_RULES.GM / Math.max(1, r)); }
+function ensureOrbit(p, idx) {
+  const o = p.orbit;
+  if (o && isFinite(o.a) && isFinite(o.angle)) return o;
+  const i = typeof idx === "number" ? idx : 0;
+  p.orbit = { a: 165 + i * 58,
+              angle: i * 2.4 + hash01(p.id) * 1.3,
+              ecc: 0.04 + hash01(p.id + ":e") * 0.14,
+              peri: hash01(p.id + ":p") * 6.283 };
+  return p.orbit;
+}
+function planetDisplayR(p, selected) {
+  const base = 11 + (p.seedCount || 3) * 2.2;
+  return selected ? base * 1.45 : base;
+}
+function planetOrbitPos(p, w, h, selected) {
+  const o = ensureOrbit(p, 0);
+  const sc = orbitScale(w, h);
+  const rNow = o.a * (1 + o.ecc * Math.cos(o.angle - o.peri));
+  const ux = Math.cos(o.angle) * rNow, uy = Math.sin(o.angle) * rNow;
+  return { x: w / 2 + ux * sc, y: h / 2 + uy * sc, r: planetDisplayR(p, !!selected), orbitR: rNow, ux, uy };
+}
+function planetLayout(list, selId, w, h) {
+  const out = {};
+  (list || []).forEach((p, i) => { ensureOrbit(p, i); out[p.id] = planetOrbitPos(p, w, h, p.id === selId); });
+  return out;
+}
+function moonsOf(planetId) { return moons.filter(m => m.moonOf === planetId); }
+function moonScreenPos(moon, layout) {
+  const parent = layout && layout[moon.moonOf];
+  if (!parent) return null;
+  const sibs = moonsOf(moon.moonOf);
+  const idx = Math.max(0, sibs.findIndex(m => m.id === moon.id));
+  const dist = parent.r + 13 + idx * 9;
+  return { x: parent.x + Math.cos(moon.moonAngle || 0) * dist,
+           y: parent.y + Math.sin(moon.moonAngle || 0) * dist,
+           r: 6 + (moon.seedCount || 1) * 1.6 };
+}
+const MOON_ORBIT_RATE = 0.025;
+function stepMoonAngles(list, dt) {
+  const ts = parseFloat(ui.timescale.value) || DEFAULT_TIME_SCALE;
+  const step = dt * ts;
+  for (const m of list) m.moonAngle = (m.moonAngle || 0) + step * MOON_ORBIT_RATE;
+  return step;
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): regions, derived from the record, never stored ===== */
+const REGION_RULES = {
+  sizePerRegion: 3,       // regions past the first, per unit of worldMult above 1
+  maxRegions: 7,
+  borderEvery: 15,        // the border stride: the hydrology stride
+  fluxRate: 0.25,         // share of the equalizing water moved per border tick
+  currentPerTick: 1.5,    // pool volume the prevailing current carries downstream per border tick
+  migrationMargin: 30,    // px from an edge where a crossing is considered
+  migrationSustain: 20,   // steps of outward motion inside the margin before the crossing lands
+  yearSteps: 12000,       // the season clock's full turn
+  revSeasonAdvance: 1500, // season advance per revolution tick
+  herdMin: 3,             // creatures of one kind that count as a herd
+  herdMoveMax: 6,         // herd members moved per region per season tick
+  seasonMargin: 6,        // thermo distance (sol points) a neighbor must win by
+};
+function planetWorldMult(seedCount) {
+  const n = typeof seedCount === "number" && isFinite(seedCount) && seedCount > 0 ? seedCount : 3;
+  return Math.min(3, 0.7 + 0.3 * n);
+}
+function stackSeedFor(planetId, salt) {
+  let h = 2166136261;
+  const s = "stack:" + planetId + ":" + salt;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) || 1;
+}
+function stackMulberry(seed) {
+  let a = seed | 0;
+  return function () {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function regionCountFor(planet) {
+  if (!planet) return 1;
+  const mult = planetWorldMult(planet.seedCount);
+  return Math.max(1, Math.min(REGION_RULES.maxRegions, 1 + Math.round((mult - 1) * REGION_RULES.sizePerRegion)));
+}
+const REGION_EPITHETS = ["Reach", "Shore", "Highlands", "Basin", "Marches", "Vale", "Coast", "Wilds", "Steppe", "Hollow", "Heights", "Flats", "Narrows", "Terrace"];
+function regionsOf(planetId) {
+  const p = findWorld(planetId);
+  if (!p) return [];
+  const n = regionCountFor(p);
+  const rng = stackMulberry(stackSeedFor(planetId, "regions"));
+  const used = new Set();
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    let name;
+    if (i === 0) name = p.name + " Prime";
+    else {
+      let ep = REGION_EPITHETS[Math.floor(rng() * REGION_EPITHETS.length)];
+      if (used.has(ep)) ep = ep + " " + (i + 1);
+      used.add(ep);
+      name = p.name + " " + ep;
+    }
+    out.push({ planetId, idx: i, name,
+      tempBias: Math.round((rng() * 36 - 18) * 10) / 10,
+      wetBias: Math.round((rng() * 1.2 - 0.6) * 100) / 100 });
+  }
+  return out;
+}
+function regionFogged(planetId, idx) {
+  if (!storyMode || planetId !== "home" || (idx | 0) === 0) return false;
+  return !storyRegionsLit().includes(idx | 0);
+}
+function regionDisplayName(planetId, idx) {
+  if (regionFogged(planetId, idx)) return "Uncharted Reach";
+  const r = regionsOf(planetId)[idx | 0];
+  return r ? r.name : "Region " + ((idx | 0) + 1);
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the planet disc and the surface sheet's summary line ===== */
+function planetPropSummary(p) {
+  const pct = k => Math.round(clamp01(p[k]) * 100) + "%";
+  return "Water " + pct("water") + " - Ice " + pct("ice") + " - Atmosphere " + pct("atmosphere") + " - Heat " + pct("heat");
+}
+function drawTerminator(x, y, r, starAng) {
+  /* Two clipped half-disc passes, no gradient calls: the widest
+     dark half at one alpha, a narrower core at another, so the
+     boundary reads stepped-soft and every canvas the game has
+     ever run under can draw it. */
+  ctx.save();
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.29); ctx.clip();
+  ctx.fillStyle = "rgba(3,6,14,0.50)";
+  ctx.beginPath(); ctx.arc(x, y, r, starAng + Math.PI / 2, starAng + Math.PI * 1.5); ctx.fill();
+  ctx.fillStyle = "rgba(3,6,14,0.30)";
+  ctx.beginPath(); ctx.arc(x, y, r, starAng + Math.PI / 2 + 0.55, starAng + Math.PI * 1.5 - 0.55); ctx.fill();
+  ctx.restore();
+}
+function drawPlanetDisc(p, pos, selected) {
+  if (!pos) return;
+  const { x, y, r } = pos;
+  // Formation impact flash (v94): a strike that just landed
+  // on this world rings its disc, fading over a second.
+  if (typeof formationFlash !== "undefined" && formationFlash && formationFlash.planetId === p.id) {
+    const age = (typeof performance !== "undefined" ? performance.now() : 0) - formationFlash.at;
+    if (age >= 0 && age < 1200) {
+      const k = age / 1200;
+      ctx.beginPath(); ctx.arc(x, y, r * (0.4 + k * 1.1), 0, 6.29);
+      ctx.strokeStyle = "rgba(255,214,150," + (0.75 * (1 - k)).toFixed(3) + ")";
+      ctx.lineWidth = 2.5; ctx.stroke();
+    } else if (age >= 1200) formationFlash = null;
+  }
+  // Atmosphere rim glow, scaled by the atmosphere property.
+  if (p.atmosphere > 0.02) {
+    ctx.beginPath(); ctx.arc(x, y, r + 3 + p.atmosphere * 7, 0, 6.29);
+    ctx.strokeStyle = "rgba(127,200,255," + (0.10 + p.atmosphere * 0.38).toFixed(3) + ")";
+    ctx.lineWidth = 2 + p.atmosphere * 6; ctx.stroke();
+  }
+  // HD (v26): a baked disc sprite carries the surface when
+  // the texture system has one for this world; the procedural
+  // body below is the Classic path and the fallback, and the
+  // rim, highlight, banner, and labels draw either way.
+  const discSpr = texDiscSprite(p);
+  if (discSpr) {
+    ctx.drawImage(discSpr.canvas, x - r, y - r, r * 2, r * 2);
+  } else {
+  // Terrain body.
+  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.15, x, y, r);
+  g.addColorStop(0, hexLerp(p.hue, "#ffffff", 0.18));
+  g.addColorStop(1, hexLerp(p.hue, "#000000", 0.28));
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.29); ctx.fillStyle = g; ctx.fill();
+  // Ocean patches, scaled by water coverage.
+  if (p.water > 0.02) {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.29); ctx.clip();
+    ctx.fillStyle = "rgba(43,120,220,0.55)";
+    const blobs = 2 + Math.round(p.water * 6);
+    for (let i = 0; i < blobs; i++) {
+      const bx = x + (hash01(p.id + "wx" + i) - 0.5) * r * 1.5;
+      const by = y + (hash01(p.id + "wy" + i) - 0.5) * r * 1.5;
+      ctx.beginPath(); ctx.arc(bx, by, r * (0.14 + p.water * 0.22) * (0.6 + hash01(p.id + "wr" + i) * 0.7), 0, 6.29); ctx.fill();
+    }
+    // Ice caps, scaled by ice coverage.
+    if (p.ice > 0.02) {
+      ctx.fillStyle = "rgba(240,250,255,0.9)";
+      const cap = r * (0.25 + p.ice * 0.55);
+      ctx.beginPath(); ctx.arc(x, y - r * 0.92, cap, 0, 6.29); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y + r * 0.95, cap * 0.8, 0, 6.29); ctx.fill();
+    }
+    // Volcanic speckles, scaled by heat.
+    if (p.heat > 0.02) {
+      const dots = Math.round(p.heat * 16);
+      ctx.fillStyle = "rgba(255,120,40,0.85)";
+      for (let i = 0; i < dots; i++) {
+        ctx.beginPath();
+        ctx.arc(x + (hash01(p.id + "hx" + i) - 0.5) * r * 1.6, y + (hash01(p.id + "hy" + i) - 0.5) * r * 1.6, 1.6 + hash01(p.id + "hr" + i) * 2.2, 0, 6.29);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+  }
+  // Rotating highlight arc: a slow shimmer sweeping the limb.
+  ctx.beginPath(); ctx.arc(x, y, r * 0.86, planetSpin + hash01(p.id) * 6.28, planetSpin + hash01(p.id) * 6.28 + 0.9);
+  ctx.strokeStyle = "rgba(255,255,255,0.13)"; ctx.lineWidth = Math.max(2, r * 0.05); ctx.stroke();
+  // The terminator (v61): the disc's lit half follows the star,
+  // which stands at the orrery's center in both Planetary and the
+  // Solar record orreries.
+  drawTerminator(x, y, r, Math.atan2(H / 2 - y, W / 2 - x));
+  if (selected) {
+    ctx.beginPath(); ctx.arc(x, y, r + 9, 0, 6.29);
+    ctx.strokeStyle = "#d7b36a"; ctx.lineWidth = 2; ctx.stroke();
+  }
+  // Banner (v14): a colonized world carries its civilization's
+  // flag. Fresh from a landing, the ceremony plays on the disc;
+  // afterward the world keeps a small banner marker beside it,
+  // so taken worlds read at a glance.
+  const bm = bannerMarkerFor(p);
+  if (bm) {
+    const age = typeof p.flagRaiseT === "number" ? drakeNow - p.flagRaiseT : Infinity;
+    if (age < 260) drawFlagRaise(x, y, r, bm, Math.max(0, age));
+    else drawBannerGlyph(x + r + 9, y - r + 4, 5.5, bm.color, bm.glyph);
+  }
+  // Ruins (v19): a world whose breakaway went quiet keeps the
+  // word over its disc until someone lands and clears it.
+  if (p.ruined) {
+    ctx.fillStyle = "#a8a29a"; ctx.font = "9px Inter,sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("ruins", x, y - r - 6);
+  }
+  ctx.fillStyle = selected ? "#f4f7fd" : "#9db0c6";
+  ctx.font = (selected ? "bold 14px" : "11px") + " Inter,sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(p.name, x, y + r + 20);
+  if (selected && ui.labels.checked) {
+    ctx.fillStyle = "#9db0c6"; ctx.font = "11px Inter,sans-serif";
+    ctx.fillText(planetPropSummary(p), x, y + r + 38);
+  }
+  ctx.textAlign = "left";
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the Planet Stage (v89), the zoom band's own surface ===== */
+const PRESENCE = {
+  dwellMs: 700,            // the stage holds continuous zoom this long after engaging
+  passThroughPos: 4.25,    // a single ladder input at or below this skips the dwell
+  descentFrames: 54,       // the staged descent, in planetary frames (about a second)
+  fxCap: 24,               // standing status flares, oldest out first
+  fxLife: 150,             // a flare's life, in planetary frames
+  markerLift: 16,          // the caution mark's height above a disc, in stage units
+  stageRadiusFrac: 0.36,   // the stage disc's radius, as a share of the smaller stage side
+  perilSeverity: 0.7       // a pandemic at or above this severity is peril
+};
+let stageState = { worldId: null, regionIdx: 0, engagedAt: 0, startFrame: 0, fromMacro: false };
+let presenceFX = [];
+let presenceWidgetState = { worldId: null, expanded: false };
+
+/* ----- The stage: state and geometry ----- */
+
+function stageCenter() { return { x: W / 2, y: H / 2 }; }
+function stageRadius() { return Math.min(W, H) * PRESENCE.stageRadiusFrac; }
+function stageActive() {
+  return view === "planetary" && !!stageState.worldId && viewedSystemId === "home" && !!findWorld(stageState.worldId);
+}
+function planetStage() {
+  if (!stageState.worldId) return null;
+  return { worldId: stageState.worldId, regionIdx: stageState.regionIdx,
+    engagedAt: stageState.engagedAt, fromMacro: stageState.fromMacro, active: stageActive() };
+}
+function stageDescentPhaseAt(frames) { return Math.max(0, Math.min(1, (frames || 0) / PRESENCE.descentFrames)); }
+function stageDescentPhase() {
+  if (!stageState.worldId) return 1;
+  return stageDescentPhaseAt(drakeNow - stageState.startFrame);
+}
+function stageRegionColor(world, region) {
+  let col = world.hue || "#7a6a53";
+  const wet = region.wetBias || 0, temp = region.tempBias || 0;
+  if (wet > 0.05) col = hexLerp(col, "#3fa7ff", Math.min(0.55, wet * 0.8));
+  if (wet < -0.05) col = hexLerp(col, "#c2a06b", Math.min(0.5, -wet * 0.8));
+  if (temp > 4) col = hexLerp(col, "#e07840", Math.min(0.45, temp / 60));
+  if (temp < -4) col = hexLerp(col, "#dcebf7", Math.min(0.45, -temp / 60));
+  // Accessibility (v74): a colorblind palette remaps the
+  // stage's colors at this door; the standard palette reads
+  // the shipped color unchanged.
+  return (typeof consolPaletteColor === "function") ? consolPaletteColor(col) : col;
+}
+function stageRegionShapes(worldId) {
+  const world = findWorld(worldId);
+  if (!world) return [];
+  const regs = regionsOf(worldId);
+  const c = stageCenter(), R = stageRadius();
+  const rng = stackMulberry(stackSeedFor(worldId, "stage-shapes"));
+  const weights = regs.map(() => 0.7 + rng() * 0.6);
+  const total = weights.reduce((a, b) => a + b, 0) || 1;
+  const bounds = [-Math.PI / 2 + hash01(worldId + ":stage-rot") * 6.2832];
+  for (let i = 0; i < regs.length; i++) bounds.push(bounds[i] + (weights[i] / total) * Math.PI * 2);
+  // The rim wave: a pure function of angle, seeded by the
+  // world, so two regions sharing a rim point read the
+  // same radius there and the coastline never tears.
+  const rimP1 = hash01(worldId + ":rim1") * 6.2832, rimP2 = hash01(worldId + ":rim2") * 6.2832;
+  const rimR = a => R * (1 - 0.038 * (0.5 + 0.5 * Math.sin(a * 3 + rimP1)) * (0.5 + 0.5 * Math.sin(a * 7 + rimP2)));
+  const fr = [0.14, 0.3, 0.46, 0.62, 0.78, 0.92];
+  const boundPts = bounds.map((b, bi) => {
+    // The border's swing from the geography it divides:
+    // the regions on either side of this bound.
+    const left = regs[(bi + regs.length - 1) % regs.length], right = regs[bi % regs.length];
+    let amp = 0.05 + (world.water || 0) * 0.10;
+    if (left && right) {
+      amp += Math.min(0.12, Math.abs((left.wetBias || 0) - (right.wetBias || 0)) * 0.12);
+      amp += Math.min(0.12, Math.abs((left.tempBias || 0) - (right.tempBias || 0)) * 0.004);
+    }
+    amp = Math.min(0.3, amp);
+    // A seeded walk, smoothed, pinned to zero at the
+    // center so every border still leaves the same heart.
+    const raw = fr.map(() => (rng() - 0.5) * 2);
+    const pts = [{ x: c.x, y: c.y }];
+    for (let k = 0; k < fr.length; k++) {
+      const prev = k > 0 ? raw[k - 1] : 0, next = k < fr.length - 1 ? raw[k + 1] : raw[k];
+      const smooth = (prev + 2 * raw[k] + next) / 4;
+      const a = b + smooth * amp * fr[k];
+      pts.push({ x: c.x + Math.cos(a) * R * fr[k], y: c.y + Math.sin(a) * R * fr[k] });
+    }
+    return pts;
+  });
+  return regs.map((r, i) => {
+    const a0 = bounds[i], a1 = bounds[i + 1];
+    const pts = boundPts[i].slice();
+    const steps = Math.max(2, Math.ceil((a1 - a0) / 0.12));
+    for (let s = 0; s <= steps; s++) {
+      const a = a0 + (a1 - a0) * (s / steps);
+      const rr = rimR(a);
+      pts.push({ x: c.x + Math.cos(a) * rr, y: c.y + Math.sin(a) * rr });
+    }
+    const right = boundPts[i + 1].slice().reverse();
+    for (const p of right) pts.push(p);
+    // The name stands at the shape's own centroid, so it
+    // sits inside the organic outline it names.
+    let cxA = 0, cyA = 0, area2 = 0;
+    for (let s = 0; s < pts.length; s++) {
+      const p = pts[s], q = pts[(s + 1) % pts.length];
+      const cr = p.x * q.y - q.x * p.y;
+      area2 += cr; cxA += (p.x + q.x) * cr; cyA += (p.y + q.y) * cr;
+    }
+    const mid = (a0 + a1) / 2;
+    let ccx = c.x + Math.cos(mid) * R * 0.62, ccy = c.y + Math.sin(mid) * R * 0.62;
+    if (Math.abs(area2) > 1e-6) {
+      const gx = cxA / (3 * area2), gy = cyA / (3 * area2);
+      if (Math.hypot(gx - c.x, gy - c.y) < R * 0.92) { ccx = gx; ccy = gy; }
+    }
+    const holder = regionHolder(worldId, r.idx);
+    return { planetId: worldId, idx: r.idx, name: regionDisplayName(worldId, r.idx),
+      points: pts, cx: ccx, cy: ccy,
+      a0, a1, color: stageRegionColor(world, r), holder,
+      occupied: !!(holder && holder.occupation), held: !!holder,
+      // Haunted (v70): a region the dead still hold reads
+      // as haunted on the staged face, from the same record
+      // the colonization door refuses by.
+      haunted: typeof regionHaunted === "function" ? regionHaunted(worldId, r.idx) : false };
+  });
+}
+function stagePointInPoly(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i].x, yi = pts[i].y, xj = pts[j].x, yj = pts[j].y;
+    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+function stageRegionAtPoint(worldId, x, y) {
+  const shapes = stageRegionShapes(worldId);
+  if (!shapes.length) return -1;
+  for (const s of shapes) if (stagePointInPoly(x, y, s.points)) return s.idx;
+  const c = stageCenter();
+  const d = Math.hypot(x - c.x, y - c.y);
+  if (d > stageRadius() * 1.03) return -1;
+  let a = Math.atan2(y - c.y, x - c.x);
+  const a0 = shapes[0].a0;
+  while (a < a0) a += Math.PI * 2;
+  while (a >= a0 + Math.PI * 2) a -= Math.PI * 2;
+  for (const s of shapes) if (a >= s.a0 && a < s.a1) return s.idx;
+  return shapes[shapes.length - 1].idx;
+}
+function stageEaseOut(t) { return 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3); }
+function drawPlanetStage() {
+  const world = findWorld(stageState.worldId);
+  if (!world) return;
+  const c = stageCenter();
+  const t = stageDescentPhase();
+  const Rfull = stageRadius();
+  // Phase one: the orbit ring and the world's moons
+  // resolve out of the orrery's dark, then give way.
+  const ringT = Math.max(0, Math.min(1, t / 0.35));
+  const discT = Math.max(0, Math.min(1, (t - 0.3) / 0.45));
+  const regT = Math.max(0, Math.min(1, (t - 0.65) / 0.35));
+  if (ringT > 0 && discT < 1) {
+    ctx.beginPath(); ctx.arc(c.x, c.y, Rfull * 1.3, 0, 6.29);
+    ctx.strokeStyle = "rgba(140,170,210," + (0.35 * ringT * (1 - discT)).toFixed(3) + ")";
+    ctx.lineWidth = 1.5; ctx.stroke();
+    const ms = moonsOf(world.id);
+    for (let i = 0; i < ms.length; i++) {
+      const a = (ms[i].moonAngle || 0) + planetSpin * 0.7 + i * 0.8;
+      const mx = c.x + Math.cos(a) * Rfull * 1.3, my = c.y + Math.sin(a) * Rfull * 1.3;
+      ctx.beginPath(); ctx.arc(mx, my, 5 + 3 * ringT, 0, 6.29);
+      ctx.fillStyle = ms[i].hue || "#9aa3ad"; ctx.globalAlpha = 0.4 + 0.6 * ringT; ctx.fill(); ctx.globalAlpha = 1;
+    }
+  }
+  // Phase two: the disc itself, grown from the approach.
+  const R = Rfull * (0.35 + 0.65 * stageEaseOut(discT));
+  if (discT > 0) {
+    if (world.atmosphere > 0.02) {
+      ctx.beginPath(); ctx.arc(c.x, c.y, R + 3 + world.atmosphere * 7, 0, 6.29);
+      ctx.strokeStyle = "rgba(127,200,255," + (0.10 + world.atmosphere * 0.38).toFixed(3) + ")";
+      ctx.lineWidth = 2 + world.atmosphere * 6; ctx.stroke();
+    }
+    // The body as a 3D form (v91): the voxel sphere at
+    // its rotation angle stands under the sections, so
+    // the ground itself turns while the map of sections
+    // rides over it. The gradient disc and its water are
+    // the stand-in where the voxel door cannot answer.
+    const bodySpr = (typeof systemBodySprite === "function") ? systemBodySprite(world, R * 2) : null;
+    if (bodySpr) {
+      ctx.save();
+      ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, 6.29); ctx.clip();
+      ctx.drawImage(bodySpr, c.x - R, c.y - R, R * 2, R * 2);
+      ctx.restore();
+    } else {
+    const g = ctx.createRadialGradient(c.x - R * 0.35, c.y - R * 0.35, R * 0.15, c.x, c.y, R);
+    g.addColorStop(0, hexLerp(world.hue, "#ffffff", 0.18));
+    g.addColorStop(1, hexLerp(world.hue, "#000000", 0.28));
+    ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, 6.29); ctx.fillStyle = g; ctx.fill();
+    }
+    if (!bodySpr && world.water > 0.02) {
+      ctx.save();
+      ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, 6.29); ctx.clip();
+      ctx.fillStyle = "rgba(43,120,220,0.4)";
+      const blobs = 2 + Math.round(world.water * 6);
+      for (let i = 0; i < blobs; i++) {
+        const bx = c.x + (hash01(world.id + "wx" + i) - 0.5) * R * 1.5;
+        const by = c.y + (hash01(world.id + "wy" + i) - 0.5) * R * 1.5;
+        ctx.beginPath(); ctx.arc(bx, by, R * (0.14 + world.water * 0.22) * (0.6 + hash01(world.id + "wr" + i) * 0.7), 0, 6.29); ctx.fill();
+      }
+      ctx.restore();
+    }
+    // The stage's terminator reads the solar door (v91):
+    // the dark half of the staged world faces away from
+    // the same sun the Macro light keeps, so the day side
+    // seen from the stage and the light on the ground are
+    // one astronomy, not two decorations.
+    drawTerminator(c.x, c.y, R, Math.atan2(-solarState().elevation, Math.cos(solarState().azimuth)));
+  }
+  // Phase three: the regions settle over the face.
+  if (regT > 0 && discT > 0) {
+    const shapes = stageRegionShapes(world.id);
+    const k = R / Rfull;
+    const hoverPt = pointerPos ? screenToWorld(pointerPos, "planetary") : null;
+    const hoverIdx = hoverPt ? stageRegionAtPoint(world.id, hoverPt.x, hoverPt.y) : -1;
+    for (const s of shapes) {
+      ctx.beginPath();
+      s.points.forEach((p, i) => {
+        const px = c.x + (p.x - c.x) * k, py = c.y + (p.y - c.y) * k;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      if (s.haunted) {
+        // Haunted (v70): the ground the dead still hold
+        // reads pale and cold on the staged face, under
+        // whatever tint its holder would have worn.
+        ctx.fillStyle = hexLerp(s.color, "#cfd6de", 0.55);
+        ctx.globalAlpha = 0.5 * regT;
+      } else if (s.occupied) {
+        ctx.fillStyle = hexLerp(s.color, "#26222c", 0.62);
+        ctx.globalAlpha = 0.78 * regT;
+      } else if (s.held) {
+        ctx.fillStyle = s.color;
+        ctx.globalAlpha = 0.55 * regT;
+      } else {
+        ctx.fillStyle = hexLerp(s.color, "#5a6068", 0.45);
+        ctx.globalAlpha = 0.34 * regT;
+      }
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      if (s.held && s.holder.civ) {
+        ctx.beginPath();
+        s.points.forEach((p, i) => {
+          const px = c.x + (p.x - c.x) * k, py = c.y + (p.y - c.y) * k;
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
+        ctx.fillStyle = s.holder.civ.bannerColor || "#d7b36a";
+        ctx.globalAlpha = 0.22 * regT;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      ctx.strokeStyle = "rgba(230,238,248,0.5)"; ctx.lineWidth = 1; ctx.stroke();
+      if (s.idx === stageState.regionIdx) {
+        ctx.strokeStyle = "#d7b36a"; ctx.lineWidth = 2.5; ctx.stroke();
+      } else if (s.idx === hoverIdx) {
+        ctx.strokeStyle = "rgba(244,247,253,0.9)"; ctx.lineWidth = 1.5; ctx.stroke();
+      }
+      if (s.occupied) {
+        ctx.strokeStyle = "rgba(255,120,90,0.65)"; ctx.lineWidth = 1;
+        for (let hLine = -1; hLine <= 1; hLine++) {
+          ctx.beginPath();
+          ctx.moveTo(c.x + (s.cx - c.x) * k - 12, c.y + (s.cy - c.y) * k + hLine * 7 - 6);
+          ctx.lineTo(c.x + (s.cx - c.x) * k + 12, c.y + (s.cy - c.y) * k + hLine * 7 + 6);
+          ctx.stroke();
+        }
+      }
+      if (s.haunted) {
+        // Haunted (v70): a small pale cross stands at the
+        // region's heart, the mark of ground no settler
+        // will take while the haunting stands.
+        const hx = c.x + (s.cx - c.x) * k, hy = c.y + (s.cy - c.y) * k;
+        ctx.strokeStyle = "rgba(238,243,250,0.85)"; ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(hx, hy - 7); ctx.lineTo(hx, hy + 7);
+        ctx.moveTo(hx - 4.5, hy - 3); ctx.lineTo(hx + 4.5, hy - 3);
+        ctx.stroke();
+      }
+    }
+    ctx.textAlign = "center";
+    for (const s of shapes) {
+      const lx = c.x + (s.cx - c.x) * k, ly = c.y + (s.cy - c.y) * k;
+      ctx.fillStyle = "rgba(238,243,250," + (0.92 * regT).toFixed(3) + ")";
+      ctx.font = "11px Inter,sans-serif";
+      ctx.fillText(s.name, lx, ly);
+      const sub = s.occupied ? "occupied" : s.held ? (s.holder.civ ? s.holder.civ.name : "held") : "unheld";
+      ctx.fillStyle = "rgba(190,204,224," + (0.85 * regT).toFixed(3) + ")";
+      ctx.font = "9px Inter,sans-serif";
+      ctx.fillText(sub, lx, ly + 13);
+    }
+    ctx.textAlign = "left";
+  }
+  // The world's name over the stage, its mark if it needs
+  // one, and its flares at the disc's heart.
+  ctx.fillStyle = "#f4f7fd"; ctx.font = "bold 16px Inter,sans-serif"; ctx.textAlign = "center";
+  ctx.fillText(world.name, c.x, c.y - Rfull - 30);
+  ctx.fillStyle = "#9db0c6"; ctx.font = "11px Inter,sans-serif";
+  ctx.fillText("Choose a region to stand in it. Scroll out to return to the orrery.", c.x, c.y + Rfull + 34);
+  ctx.textAlign = "left";
+  for (const fx of presenceFXFor(world.id)) drawPresenceFXAt(fx, c.x, c.y, R);
+  if (planetAttention(world.id)) drawCautionMark(c.x, c.y - Rfull - 52);
+  drawStageTraffic(world, c, R, regT);
+  // The Planet Editor (v95): bodies thrown from orbit fall
+  // here, over the staged face, and land through the throw
+  // door as they arrive.
+  if (typeof stepEditorFalls === "function") stepEditorFalls();
+  if (typeof drawEditorFalls === "function") drawEditorFalls(world);
+}
+
+/* ===== STANDALONE GLUE ===== */
+let band = "orbit";
+let fixture = null, homeSys = null;
+function setBand(b) {
+  band = b;
+  /* Engaging the Stage is the shipped state door: the world id
+     stands in stageState, the descent long settled. */
+  if (b === "stage" && fixture) { stageState.worldId = fixture.planet.id; stageState.startFrame = drakeNow - 100; }
+  if (b === "orbit") stageState.worldId = null;
+  document.getElementById("bandOrbit").textContent = b === "orbit" ? "Orbit (current)" : "Orbit";
+  document.getElementById("bandStage").textContent = b === "stage" ? "Planet Stage (current)" : "Planet Stage (zoom)";
+  draw();
+}
+document.getElementById("bandOrbit").addEventListener("click", () => setBand("orbit"));
+document.getElementById("bandStage").addEventListener("click", () => setBand("stage"));
+canvas.addEventListener("click", ev => {
+  if (band !== "stage" || !fixture) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = (ev.clientX - rect.left) * (W / rect.width), y = (ev.clientY - rect.top) * (H / rect.height);
+  const idx = stageRegionAtPoint(fixture.planet.id, x, y);
+  const el = document.getElementById("regionReadout");
+  if (idx >= 0) { const r = regionsOf(fixture.planet.id)[idx];
+    el.innerHTML = "Region under the cursor: <b>" + regionDisplayName(fixture.planet.id, idx) + "</b> - temperature bias " +
+    (r ? r.tempBias : 0) + ", wet bias " + (r ? r.wetBias : 0) + ". The shipped stage reads regions off the record; nothing is stored.";
+  }
+  else el.innerHTML = "Open sky at that point: no region polygon holds it. The regions stand listed below.";
+});
+let currentSeed = "legacy-1";
+function signature() {
+  if (!fixture) return "none";
+  const p = fixture.planet;
+  return SimFixtures.fixtureHashOf([p.name, p.hue, p.seedCount, p.water, p.ice, p.heat, p.atmosphere,
+    regionsOf(p.id).map(r => r.name + ":" + r.tempBias + ":" + r.wetBias).join(","),
+    fixture.moons.map(m => m.name).join(",")].join("|")).toString(16);
+}
+function loadFixture(seed) {
+  currentSeed = String(seed || "legacy-1");
+  fixture = SimFixtures.fixturePlanet(currentSeed);
+  planets = [fixture.planet]; moons = fixture.moons;
+  for (const k of Object.keys(WORLD_BY_ID)) delete WORLD_BY_ID[k];
+  WORLD_BY_ID[fixture.planet.id] = fixture.planet;
+  for (const m of moons) WORLD_BY_ID[m.id] = m;
+  homeSys = { id: "home", home: true, name: fixture.planet.name + " System", planets, moons };
+  ensureOrbit(fixture.planet, 0);
+  frame = 0;
+  stageState.worldId = null;
+  window.__fixtureSignature = signature();
+  renderSheet();
+  draw();
+}
+function renderSheet() {
+  const p = fixture.planet;
+  document.getElementById("sheetReadout").innerHTML =
+    "<b>" + p.name + "</b> - " + planetPropSummary(p) + "<br>" +
+    "Seeds planted: <b>" + p.seedCount + "</b> - water <b>" + Math.round(p.water * 100) + "%</b>, ice <b>" + Math.round(p.ice * 100) +
+    "%</b>, heat <b>" + Math.round(p.heat * 100) + "%</b>, atmosphere <b>" + Math.round(p.atmosphere * 100) + "%</b> - moons: <b>" +
+    moons.map(m => m.name).join(", ") + "</b>.";
+  document.getElementById("regionReadout").innerHTML =
+    regionsOf(p.id).map(r => "<b>" + r.name + "</b> (temp bias " + r.tempBias + ", wet bias " + r.wetBias + ")").join(" - ") + ".";
+  document.getElementById("simReadout").innerHTML =
+    "Step <b>" + frame + "</b> - band: <b>" + (band === "stage" ? "Planet Stage" : "Orbit") + "</b>. In the Stage band, click the disc to read the region under the cursor.";
+}
+document.getElementById("seedBtn").addEventListener("click", () => loadFixture(document.getElementById("seedInput").value));
+const playBtn = document.getElementById("playBtn");
+playBtn.addEventListener("click", () => { paused = !paused; playBtn.textContent = paused ? "Play" : "Pause"; });
+document.getElementById("stepBtn").addEventListener("click", () => { stepOnce(); draw(); });
+function stepOnce() {
+  /* The shipped neighbor stepper's own advance (stepNeighborPlanetary):
+     mean motion from the orbit law, moons through the one door. */
+  const p = fixture.planet;
+  const n = Math.sqrt(ORBIT_RULES.GM / Math.pow(p.orbit.a, 3));
+  p.orbit.angle += n * 1; p.orbit.total = (p.orbit.total || 0) + n * 1;
+  stepMoonAngles(moons, 1);
+  planetSpin += 0.01; frame++;
+  if (frame % 30 === 0) renderSheet();
+}
+function draw() {
+  if (!fixture) return;
+  if (band === "stage") { drawPlanetStage(); return; }
+  paintBackground("planetary");
+  const layout = planetLayout(planets, fixture.planet.id, W, H);
+  const lp = layout[fixture.planet.id];
+  ctx.strokeStyle = "rgba(120,160,220,0.25)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(W / 2, H / 2, lp.orbitR * orbitScale(W, H), 0, 6.29); ctx.stroke();
+  ctx.fillStyle = "#ffd76a"; ctx.beginPath(); ctx.arc(W / 2, H / 2, 16, 0, 6.29); ctx.fill();
+  drawPlanetDisc(fixture.planet, lp);
+  for (const m of moons) {
+    const mp = moonScreenPos(m, layout);
+    if (mp) drawPlanetDisc(m, mp);
+  }
+}
+loadFixture("legacy-1");
+function loop() { if (!paused) stepOnce(); draw(); requestAnimationFrame(loop); }
+loop();
+</script>
+</body>
+</html>

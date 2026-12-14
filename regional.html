@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Regional Living World Exhibit - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Regional Living World: the Exhibit</h1>
+      <p>OddOdyssey LEGACY, as an archive exhibit: the one door that is not a feature of the game, because it was the game.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>This one does not extract, and this page says so</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">The Regional view was the surface world itself: terrain, weather, plants, creatures, civilizations, everything the other doors in this browser were features of. It is not a minigame and it does not stand alone; no fixture makes it the living world, and this page does not pretend otherwise. What stands here is a <b style="color:var(--ink)">static-but-inspectable exhibit</b>: the regional map of one fixture planet, its regions derived by the shipped <b style="color:var(--ink)">regionsOf</b> derivation (lifted verbatim, the same code the Simulator Wing's Planetary page runs) over the shared Wave C fixture planet, with fixture claim shares laid over the regions so the map can be read the way the living map was read. The claims are fixture standings, named as such; nothing here moves, grows, or is claimed. <b style="color:var(--ink)">The living form of this world is the Godot port</b>, linked from the Minigame Browser's Minigames group: the whole game, rebuilt, playable on its own site. Click a region on the map to inspect it.</p>
+    <div class="bank-controls">
+      <div class="grp"><label for="seedInput">Fixture seed</label><input id="seedInput" type="text" value="legacy-1" style="min-height:40px"></div>
+      <div class="grp"><label>&nbsp;</label><button id="seedBtn" class="ws-btn" style="min-height:40px">Rebuild the fixture world</button></div>
+    </div>
+    <canvas id="stage" width="900" height="460"></canvas>
+    <div class="readout" id="inspector"></div>
+    <div class="readout" id="summary"></div>
+  </div>
+</div>
+
+<script src="sim-fixtures.js"></script>
+<script>
+"use strict";
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+/* The shipped region derivation, lifted verbatim from game.js (the same block
+   the Wave C Planetary page carries): REGION_RULES, the stack stream, and
+   regionsOf over a findWorld that answers with the fixture planet. */
+const REGION_RULES = { sizePerRegion: 3, maxRegions: 7 };
+function planetWorldMult(seedCount) {
+  const n = typeof seedCount === "number" && isFinite(seedCount) && seedCount > 0 ? seedCount : 3;
+  return Math.min(3, 0.7 + 0.3 * n);
+}
+function stackSeedFor(planetId, salt) {
+  let h = 2166136261;
+  const s = "stack:" + planetId + ":" + salt;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) || 1;
+}
+function stackMulberry(seed) {
+  let a = seed | 0;
+  return function () {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function regionCountFor(planet) {
+  if (!planet) return 1;
+  const mult = planetWorldMult(planet.seedCount);
+  return Math.max(1, Math.min(REGION_RULES.maxRegions, 1 + Math.round((mult - 1) * REGION_RULES.sizePerRegion)));
+}
+const REGION_EPITHETS = ["Reach", "Shore", "Highlands", "Basin", "Marches", "Vale", "Coast", "Wilds", "Steppe", "Hollow", "Heights", "Flats", "Narrows", "Terrace"];
+let FIXTURE = null;
+function findWorld(id) { return FIXTURE && FIXTURE.planet.id === id ? FIXTURE.planet : null; }
+function regionsOf(planetId) {
+  const p = findWorld(planetId);
+  if (!p) return [];
+  const n = regionCountFor(p);
+  const rng = stackMulberry(stackSeedFor(planetId, "regions"));
+  const used = new Set();
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    let name;
+    if (i === 0) name = p.name + " Prime";
+    else {
+      let ep = REGION_EPITHETS[Math.floor(rng() * REGION_EPITHETS.length)];
+      if (used.has(ep)) ep = ep + " " + (i + 1);
+      used.add(ep);
+      name = p.name + " " + ep;
+    }
+    out.push({ planetId, idx: i, name,
+      tempBias: Math.round((rng() * 36 - 18) * 10) / 10,
+      wetBias: Math.round((rng() * 1.2 - 0.6) * 100) / 100 });
+  }
+  return out;
+}
+/* Fixture claim standings (exhibit fixtures): three banners hold shares of the
+   fixture world; the rest of each region stands unclaimed. Deterministic per
+   region index so the map reads the same at every visit. */
+const BANNERS = [
+  { id: "ashen", name: "The Ashen Compact", color: "#1fe2ff" },
+  { id: "belis", name: "The Belis Chorus", color: "#e3c766" },
+  { id: "kel", name: "The Kel Margin", color: "#c77fb0" }
+];
+function claimsFor(idx) {
+  const raw = [Math.max(0, 62 - idx * 9), Math.max(0, 18 + idx * 7 - 12), Math.max(0, 26 - idx * 5)];
+  const tot = raw.reduce((s, v) => s + v, 0);
+  const scale = tot > 100 ? 100 / tot : 1;
+  return raw.map(v => Math.round(v * scale));
+}
+let regions = [], selRegion = 0, cellsGeom = [];
+function build() {
+  const seed = document.getElementById("seedInput").value.trim() || "legacy-1";
+  FIXTURE = SimFixtures.fixturePlanet(seed);
+  regions = regionsOf(FIXTURE.planet.id);
+  selRegion = 0;
+  draw(); inspect();
+  document.getElementById("summary").innerHTML = "Fixture world <b>" + esc(FIXTURE.planet.name) + "</b> (seed " + esc(seed) + "), derived whole from its record the way the shipped map derived it: <b>" + regions.length + " regions</b>, region 0 always the world's Prime. The planet's sheet: water " + Math.round(FIXTURE.planet.water * 100) + "%, ice " + Math.round(FIXTURE.planet.ice * 100) + "%, heat " + Math.round(FIXTURE.planet.heat * 100) + "%, atmosphere " + Math.round(FIXTURE.planet.atmosphere * 100) + "%, with " + FIXTURE.moons.length + " moons. In the living game these regions carried terrain, weather, ecology, and the civilizations themselves; the Voxel Skin Diorama in this browser is the surface world's other standalone representative.";
+}
+function draw() {
+  const cv = document.getElementById("stage"), g = cv.getContext("2d");
+  g.clearRect(0, 0, cv.width, cv.height);
+  const n = regions.length, cols = Math.ceil(Math.sqrt(n * 1.6)), rows = Math.ceil(n / cols);
+  const cw = Math.floor((cv.width - 40) / cols), ch = Math.floor((cv.height - 40) / rows);
+  cellsGeom = [];
+  regions.forEach((r, i) => {
+    const x = 20 + (i % cols) * cw, y = 20 + Math.floor(i / cols) * ch;
+    cellsGeom.push({ x, y, w: cw - 8, h: ch - 8, idx: i });
+    const claims = claimsFor(i);
+    const lead = claims.indexOf(Math.max(...claims));
+    g.fillStyle = "rgba(20,26,40,1)"; g.fillRect(x, y, cw - 8, ch - 8);
+    if (claims[lead] > 0) { g.fillStyle = BANNERS[lead].color + "55"; g.fillRect(x, y, cw - 8, ch - 8); }
+    g.strokeStyle = i === selRegion ? "#1fe2ff" : "rgba(140,150,170,0.5)"; g.lineWidth = i === selRegion ? 2 : 1;
+    g.strokeRect(x, y, cw - 8, ch - 8);
+    let bx = x + 6;
+    claims.forEach((c, bi) => { if (c > 0) { const w = (cw - 20) * c / 100; g.fillStyle = BANNERS[bi].color; g.fillRect(bx, y + ch - 26, w, 6); bx += w + 2; } });
+    g.fillStyle = "#e8ecf4"; g.font = "13px sans-serif"; g.textAlign = "left";
+    g.fillText(r.name, x + 6, y + 18);
+    g.fillStyle = "#9aa3b5"; g.font = "11px sans-serif";
+    g.fillText("temp bias " + r.tempBias + " - wet bias " + r.wetBias, x + 6, y + 36);
+    g.fillText(claims[lead] > 0 ? BANNERS[lead].name + " leads at " + claims[lead] + "%" : "unclaimed", x + 6, y + 52);
+  });
+}
+function inspect() {
+  const r = regions[selRegion]; if (!r) return;
+  const claims = claimsFor(selRegion);
+  const unclaimed = 100 - claims.reduce((s, v) => s + v, 0);
+  document.getElementById("inspector").innerHTML = "<b>" + esc(r.name) + "</b> - region " + r.idx + " of " + esc(FIXTURE.planet.name) +
+    " - temperature bias <b>" + r.tempBias + "</b>, wetness bias <b>" + r.wetBias + "</b> (the shipped region record's own fields)." +
+    " Fixture claim shares: " + BANNERS.map((b, i) => esc(b.name) + " <b>" + claims[i] + "%</b>").join(", ") + ", unclaimed <b>" + unclaimed + "%</b>." +
+    " In the living world this region's scene carried its own terrain, weather, plants, and creatures, and a banner's share here was settlements and standing, not a fixture's arithmetic.";
+}
+document.getElementById("stage").addEventListener("click", e => {
+  const cv = e.target, rect = cv.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * cv.width / rect.width, y = (e.clientY - rect.top) * cv.height / rect.height;
+  const cell = cellsGeom.find(c => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h);
+  if (cell) { selRegion = cell.idx; draw(); inspect(); }
+});
+document.getElementById("seedBtn").addEventListener("click", build);
+build();
+</script>
+</body>
+</html>

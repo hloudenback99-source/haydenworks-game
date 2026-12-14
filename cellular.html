@@ -1,0 +1,2343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Cellular View - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Cellular View</h1>
+      <p>OddOdyssey LEGACY, standing alone: the living medium at cell scale, a seeded pond of cells, chains, bacteria, and viruses under the shipped rules of appetite and decay.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+  <div class="accel-panel sheet-panel">
+    <div class="bank-head"><h2>The Living Medium</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Standalone fixture: a seeded cell population stands in for the world's living medium. The shipped Cellular step and draw run verbatim over it: cells swim, eat, divide, and die by the shipped rules; the chains hunt, the bacteria drift, the viruses wait for a membrane to touch. The pond's own stream is seeded from the fixture seed, so the same seed replays the same pond.</p>
+
+    <div class="bank-controls">
+      <div class="grp grow"><label for="seedInput">Fixture seed</label><input type="text" id="seedInput" value="legacy-1"></div>
+      <button id="seedBtn" type="button">Regenerate the fixture</button>
+      <button id="playBtn" type="button">Play</button>
+      <button id="stepBtn" type="button">Step</button>
+    </div>
+    <div class="bank-controls">
+      <div class="grp grow"><label>Time scale <span id="speedVal">1</span></label><input type="range" id="simSpeed" min="0.25" max="3" step="0.25" value="1"></div>
+      <div class="grp"><label for="simLabels">Labels</label><input type="checkbox" id="simLabels" checked></div>
+    </div>
+    <div class="stage-wrap"><canvas id="stage" width="900" height="620"></canvas></div>
+    <div class="msg" id="simMsg"></div>
+    <div class="readout" id="simReadout"></div>
+  </div>
+</div>
+<script src="vendor/alea.js"></script>
+<script src="sim-fixtures.js"></script>
+<script>
+"use strict";
+
+/* ===== STANDALONE SHIMS (fixture furniture, marked) ===== */
+let W = 900, H = 620; const DPR = 1;
+const canvas = document.getElementById("stage");
+const ctx = canvas.getContext("2d");
+let view = "cellular"; let drawPass = false; let frame = 0; let paused = true;
+let flashes = [], sonarRings = [];
+let planetSpin = 0, drakeNow = 0;
+let soundBankImpl = null;
+function soundEvent(key, opts) { if (soundBankImpl) { try { soundBankImpl.event(key, opts); } catch (e) {} } }
+/* The life and stats ledgers the shipped steps keep: real counters,
+   read by this page's readout, going nowhere else. */
+let life = { quantumEvents: 0, quantumBuilt: 0, moleculesBuilt: 0, waterBuilt: 0, co2Built: 0,
+  bondsFormed: 0, eaten: 0, maxHoleMass: 0, annihilations: 0, collisions: 0, spawned: 0,
+  maxOnScreen: 0, maxPhotons: 0, slowSeconds: 0, coldSeconds: 0,
+  flag_tunnel: 0, flag_entangled: 0, flag_vacuum_witness: 0 };
+let stats = { collisions: 0, annihilations: 0, eaten: 0, spawned: 0, slowTime: 0,
+  collisionTimes: [], burstStart: 0, burstCount: 0, orbitTime: 0, _cold: 0 };
+function unlock(id) { /* achievements are world furniture; the wing keeps no trophy case */ }
+function particleLimit() { return Infinity; }
+/* Textures did not lift: null sends every shipped draw function
+   down its own procedural fallback path, exactly as shipped. */
+function texSpriteFor() { return null; }
+function texCellSprite() { return null; }
+function texDiscSprite() { return null; }
+/* The Density lens did not lift: the wash reads unghosted. */
+function densityWash(obj, v) { return { ghosted: false, alpha: 1, wash: 0, depth: 0, color: obj ? obj.color : null, bg: null }; }
+/* The Lens focus passes did not lift: everything is admitted. */
+function passAdmits() { return true; }
+function passPair() { return true; }
+/* The camera is a world transform in the game; the fixture stage
+   is unscaled, so the camera doors are the identity. */
+function beginCamera() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+function endCamera() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+function drawAtmosFX() { }
+function drawIsolations() { }
+function drawOverlayPass() { }
+function isoContainBody() { /* no isolation fields stand in the fixture */ }
+/* The condition fields (v28) at ambient: the shipped comments
+   promise an ambient field bends nothing, factor exactly 1. */
+function fieldTAt() { return 0; }
+function fieldQAt() { return 0; }
+function fieldMAt() { return 0; }
+function fieldXAt() { return 0; }
+function fieldGradAt() { return { x: 0, y: 0 }; }
+function fieldFlowAt() { return { x: 0, y: 0 }; }
+/* FIXTURE REBUILD of the background door: the shipped
+   paintBackground derives each view's sky from a living world's
+   state (weather, sol, system life). The fixture painter keeps
+   the shipped palette and the seeded hash01 starfield the
+   Planetary view itself uses, over a still sky. */
+function paintBackground(v) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#070b16"); g.addColorStop(0.6, "#05070f"); g.addColorStop(1, "#04060c");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#cfe4ff";
+  for (let i = 0; i < 130; i++) {
+    const sx = hash01("fx" + v + "x" + i) * W, sy = hash01("fx" + v + "y" + i) * H;
+    ctx.globalAlpha = 0.25 + hash01("fx" + v + "a" + i) * 0.5;
+    ctx.beginPath(); ctx.arc(sx, sy, 0.6 + hash01("fx" + v + "r" + i) * 1.3, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  return { starCount: 130, starAlpha: 0.5 };
+}
+function drawBackground(v) { return paintBackground(v || view); }
+const simMsgEl = document.getElementById("simMsg");
+function showToast(msg) { if (simMsgEl) simMsgEl.textContent = msg; }
+let lastKindToast = {};
+function showKindToast(kind, msg) {
+  const now = performance.now();
+  if (lastKindToast[kind] && now - lastKindToast[kind] < 20000) return;
+  lastKindToast[kind] = now;
+  showToast(msg);
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): cellular state declarations ===== */
+let cells = [], cellFood = [], cellToxins = [], cellBacteria = [], cellViruses = [];
+/* Possession (v22): declared early because the cell and creature
+   steppers consult it mid-file. The system itself lives in the
+   v22 block at the end of this file. */
+let possession = null, selectedEntity = null;
+let cellMeta = freshCellMeta();
+let cellPointer = null, cellSeq = 1;
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the matter decay table the cells read ===== */
+const MATTER_DECAY_RULES = {
+  // Lifetimes in steps, per matter class.
+  lifetimes: { leaf: 6000, log: 16000, wood: 16000, fruit: 5000, berry: 5000, meat: 9000, sinew: 12000 },
+  // Phase cuts as fractions of the lifetime.
+  cuts: [0.4, 0.75, 1.0],
+  // What a phase-4 body feeds the soil, in volume units.
+  organicValue: { leaf: 1, log: 2, wood: 2, fruit: 1, berry: 1, meat: 1, sinew: 1 },
+  // Cellular remains walk the medium's own clock
+  // (v49): the same 5400 steps a toxin cloud lives,
+  // long enough that a pond's pantry turns over
+  // without vanishing mid-meal.
+  cellLifetime: 5400
+};
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the impulse door and the possession read ===== */
+function entityImpulse(e, ix, iy) {
+  if (e.nodes) { for (const n of e.nodes) { n.px -= ix; n.py -= iy; } }
+  else { e.vx = (e.vx || 0) + ix; e.vy = (e.vy || 0) + iy; }
+}
+function isPossessed(ref) { return !!(possession && possession.ref === ref); }
+function capList(arr) {
+  const cap = particleLimit();
+  return (cap !== Infinity && arr.length > cap) ? arr.slice(0, cap) : arr;
+}
+function drawFlashes() {
+  // Sonar rings (v54): a sound-led hunter's ping, drawn as
+  // the expanding circle it is, fading as it spends itself
+  // against its own range.
+  for (const ring of sonarRings) {
+    const fade = Math.max(0, 1 - ring.age / SONAR_RULES.ringLife);
+    ctx.strokeStyle = "hsla(" + ring.hue + ",85%,72%," + (0.55 * fade).toFixed(3) + ")"; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.r, 0, 6.29); ctx.stroke();
+    ctx.strokeStyle = "hsla(" + ring.hue + ",85%,72%," + (0.22 * fade).toFixed(3) + ")"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.r * 0.82, 0, 6.29); ctx.stroke();
+  }
+  for (const f of flashes) {
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.29);
+    ctx.fillStyle = "rgba(255,224,102," + (f.life * 0.8) + ")"; ctx.fill();
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 2.4, 0, 6.29);
+    ctx.strokeStyle = "rgba(179,136,255," + (f.life * 0.6) + ")"; ctx.stroke();
+    f.r += 2.6; f.life -= 0.045;
+  }
+  flashes = flashes.filter(f => f.life > 0);
+}
+function getSol() { return solValue; }
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the living medium, whole (v20-v58): rules, seeding, chains, bacteria, viruses, the step, and the draw ===== */
+const CELL_RULES = {
+  maxCells: 40, maxFood: 160, maxToxins: 30,
+  borderRest: 0.8,     // v43: the medium's one hard border: outward velocity reflects at this fraction, firm enough that motes bounce clear of the wall instead of camping on it (measured: the pond's encounter statistics hold their v42 baselines)
+  startMass: 10, minMass: 4,
+  divideMass: 36, divideEnergy: 44,
+  multiMass: 34,        // story: a division at or above this mass binds its daughters
+  colonyNeed: 4,        // bound daughters that make a colony, and then an organism
+  biteRatio: 1.3,       // mass ratio at which a cell can bite a smaller one
+  jawRatio: 2.4,        // with a jaw, prey up to this multiple of the biter can be bitten
+  evoStep: 14,          // mass gained by eating, per evolution point banked
+  senseR: 200,
+  foodTarget: 84, toxinTarget: 7,
+  nodes: 10,            // membrane nodes per cell
+  solveIters: 3,        // XPBD projection passes per step
+  toxinDps: 5.0,
+  // Chains (v35): daughters of a Linker-bearing cell may stay
+  // bonded by a membrane link; linked cells are one organism.
+  linkRestK: 0.92,      // link rest length as a fraction of the touching distance
+  linkBreakStretch: 2.6,// a link stretched past this multiple of rest tears
+  linkBase: 0.15,       // link chance at one effective Linker, before the per-Linker step
+  linkStep: 0.28,       // added link chance per effective Linker
+  linkCap: 0.9,         // no build links more surely than this
+  linkChainBoost: 0.85, // a chain member's daughter links at least this surely
+  // Kin recognition (v42): a cell knows its own family and
+  // will not hunt or bite its kin while it can still feed
+  // otherwise. Only a starving cell turns on its own: one
+  // whose energy debt has burned through this share of its
+  // storage buffer, the vacuole's deep reserve.
+  kinStarveFrac: 0.5,
+  // Link tearing (v42): a bite tears a link only when the
+  // chunk it rips away is at least this share of the
+  // defender's mass (and never under 2): a predator's real
+  // bite tears the worm, a nibble does not.
+  linkTearFrac: 0.3,
+  // Mutation (v35): every division rolls on the seeded stream.
+  mutateBase: 0.03,     // the bare chance a division mutates
+  mutateToxinEach: 0.025, // added per toxin cloud within reach of the parent
+  mutateToxinCap: 0.10, // the toxin contribution never exceeds this
+  mutateIonMax: 0.06,   // added at full field ionization, scaled by the local charge
+  mutateCap: 0.30,      // the total mutation chance never exceeds this
+  mutateBacteriaShare: 0.6, // of mutations, the share that turn the daughter bacterial
+  // Bacteria (v35): the first mutant branch.
+  bactMax: 240, bactStartMass: 3.5, bactDivideMass: 7, bactMaxMass: 11,
+  // Viruses (v35): the second branch, and the lysis crop.
+  virusMax: 320, virusLifeMin: 2400, virusLifeSpan: 2400,
+  infectP: 0.012,       // per-step infection chance while a virus touches a cell
+  incubateMin: 900, incubateSpan: 600, // steps an infection rides before it resolves
+  incubateClear: 0.12,  // the share of incubations the cell throws off, and is immune after
+  spreadP: 0.005,       // per-step, per-link infection spread during incubation
+  lyseVirusMin: 6, lyseVirusSpan: 5,   // viruses out of one lysed cell
+  sickSteps: 600        // the sickness a toxic bacterium lays on its eater
+};
+function cellSeedState(seed) {
+  const s = "cell:" + seed;
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h | 0;
+}
+function freshCellMeta(seed) {
+  const sd = typeof seed === "number" ? seed : Math.floor(Math.random() * 1e9);
+  return { evo: 0, evoProgress: 0, evolved: 0, respawnT: 0, seeded: false,
+           flowSeed: sd, rng: cellSeedState(sd), gustX: 0, gustY: 0, flavor: null, ambientT: 0,
+           // The pond census (v42): the medium keeps count of
+           // its own predation, so the rates the keeper reads
+           // are the rates the water actually ran.
+           census: { bites: 0, kinBites: 0, cellMass: 0, kinMass: 0, foodEaten: 0, bactEaten: 0, endosymbiosis: 0 } };
+}
+/* The scene's seeded stream: FNV-seeded mulberry, the Drake
+   system's algorithm, carried as state so a scene replays. */
+function cellRand() {
+  let a = (cellMeta.rng = (cellMeta.rng + 0x6D2B79F5) | 0);
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+/* The medium's slow currents: a fixed field per scene seed,
+   plus whatever gust the player's hand has stirred into it. */
+function cellFlowAt(x, y) {
+  const s = cellMeta.flowSeed * 0.001;
+  // The condition field (v28) rides the medium's own current:
+  // painted currents (Warm, Cold, and the rest) push through the
+  // same flow every mote and cell already answers.
+  const ff = view === "cellular" ? fieldFlowAt(x, y) : { x: 0, y: 0 };
+  return {
+    x: (Math.sin(y * 0.011 + s) + Math.sin((x + y) * 0.005 + s * 1.7)) * 0.011 + cellMeta.gustX + ff.x * 0.05,
+    y: (Math.cos(x * 0.009 + s * 0.6) + Math.sin((y - x) * 0.004 + s)) * 0.011 + cellMeta.gustY + ff.y * 0.05
+  };
+}
+
+/* Organelles: priced in evolution points in the Cell Synthesis,
+   worn on the body, and read by every system the cell touches.
+   Diet is not chosen; it EMERGES from the build. */
+const ORGANELLES = [
+  { id: "flagellum", name: "Flagellum", cost: 2, blurb: "Swim speed, plainly." },
+  { id: "cilia", name: "Cilia", cost: 1, blurb: "Steering, and a feeding current that pulls food in." },
+  { id: "chloroplast", name: "Chloroplast", cost: 2, blurb: "Photosynthesis: under a high Sol, the light itself is food." },
+  { id: "mitochondria", name: "Mitochondria", cost: 2, blurb: "Food converts better, and the burn runs slower." },
+  { id: "spike", name: "Spike", cost: 2, blurb: "Wounds whatever crowds you or bites you." },
+  { id: "jaw", name: "Jaw", cost: 3, blurb: "Bite chunks from prey, even prey larger than you." },
+  { id: "vacuole", name: "Vacuole", cost: 1, blurb: "Storage: a deep buffer to burn through before starvation bites." },
+  { id: "membrane", name: "Tough Membrane", cost: 2, blurb: "Resistance against teeth, spikes, and toxins." },
+  { id: "linker", name: "Linker", cost: 2, blurb: "Daughters stay bound: a cell's children hold to it by membrane links and swim as one chain, a multicellular organism. On the rim, the links hold strongest." },
+  { id: "symbiont", name: "Endosymbiont", cost: 3, kept: true, blurb: "A bacterium kept, not eaten (v54): it lives inside the cell and burns food for its host, an energy organelle no designer can buy. Only an ancestor can earn one, and daughters inherit it whole." }
+];
+const ORGANELLE_BY_ID = {};
+for (const o of ORGANELLES) ORGANELLE_BY_ID[o.id] = o;
+const ORG_CAP = 4;
+function freshOrg() { return { flagellum: 0, cilia: 0, chloroplast: 0, mitochondria: 0, spike: 0, jaw: 0, vacuole: 0, membrane: 0, linker: 0 }; }
+function cellOrgTotal(c) { let n = 0; for (const o of ORGANELLES) n += (c.org && c.org[o.id]) || 0; return n; }
+function cellRadius(mass) { return 6 + Math.sqrt(Math.max(1, mass)) * 1.9; }
+function cellDiet(c) {
+  const carn = (c.org.jaw || 0) * 2 + (c.org.spike || 0);
+  const herb = (c.org.chloroplast || 0) * 2 + (c.org.cilia || 0);
+  if (carn > herb + 1) return "carnivore";
+  if (herb > carn + 1) return "herbivore";
+  return "omnivore";
+}
+/* Pure: what a cell's build makes of it. Every number here is a
+   tuning choice the tests measure. */
+function cellStats(c) {
+  const o = c.org || freshOrg();
+  // Possession features (v22): a possessed cell's cilia current
+  // and spike readiness are the player's toggles, and the stats
+  // honor them, so switching cilia off really stops the pull.
+  let ciN = o.cilia || 0, spN = o.spike || 0;
+  if (possession && possession.kind === "cell" && possession.ref === c && possession.features) {
+    if (possession.features.cilia === false) ciN = 0;
+    if (possession.features.spikeReady === false) spN = 0;
+  }
+  return {
+    speed: 26 * (1 + 0.4 * (o.flagellum || 0)),          // swim acceleration scale
+    feedR: 26 + ciN * 9,                                // feeding current reach past the membrane
+    feedPull: ciN * 14,                                  // feeding current strength
+    photo: o.chloroplast || 0,                           // photosynthesis rate scale
+    eff: 1 + 0.3 * (o.mitochondria || 0) + 0.35 * (o.symbiont || 0),   // food and energy conversion; a kept symbiont burns for its host (v54)
+    drain: Math.max(0.45, 1 - 0.16 * (o.mitochondria || 0) - 0.08 * (o.symbiont || 0)),  // metabolic burn multiplier
+    bite: 2.2 + (o.jaw || 0) * 2.6,                      // mass per bite
+    spike: spN * 1.6,                                    // contact damage scale
+    storage: 30 + (o.vacuole || 0) * 25,                 // energy debt buffer before health burns
+    resist: Math.min(0.75, (o.membrane || 0) * 0.22),    // fraction of damage shrugged off
+    diet: cellDiet(c)
+  };
+}
+function makeCell(x, y, opts) {
+  opts = opts || {};
+  const mass = opts.mass || CELL_RULES.startMass;
+  const r = cellRadius(mass);
+  const N = CELL_RULES.nodes, nodes = [];
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const nx = x + Math.cos(a) * r, ny = y + Math.sin(a) * r;
+    nodes.push({ x: nx, y: ny, px: nx, py: ny });
+  }
+  const cellId = "cell" + (cellSeq++) + "-" + cellRand().toFixed(6);
+  return { id: cellId,
+    x, y, vx: 0, vy: 0, mass, r,
+    energy: opts.energy != null ? opts.energy : 70, health: 100,
+    org: opts.org || freshOrg(), hue: opts.hue != null ? opts.hue : 90 + cellRand() * 120,
+    pattern: opts.pattern || "plain", lineage: opts.lineage || null,
+    // Kingdom (v68): set at the line's cellular origin and
+    // inherited at every division. A designed or seeded
+    // cell carries the kingdom its builder named; any
+    // other cell derives it from its build.
+    kingdom: opts.kingdom || deriveCellKingdom(opts.org || null),
+    // Kinship (v42): a founder's own id names its family;
+    // daughters are handed the stamp by divideCell, so a
+    // cell always knows its own blood.
+    kin: opts.kin || cellId,
+    placements: opts.placements ? opts.placements.map(p => ({ id: p.id, ang: p.ang, rad: p.rad })) : null,
+    bound: !!opts.bound, colony: 0, parentId: null, slot: 0,
+    // Chains and disease (v35): links are the ids of the cells
+    // this one is membrane-bound to; infection rides an
+    // incubation counter; sickness is the toxic bacterium's bill.
+    links: [], infected: null, immune: false, sick: 0, linkSeverCool: 0,
+    // The kept bacterium (v54): its strain and how many
+    // generations this line has carried it.
+    symbiontTrait: opts.symbiontTrait || null, symbiontAge: opts.symbiontAge || 0,
+    seed: cellRand() * 6.28, heading: cellRand() * 6.28, wanderT: 0,
+    divideCool: 120, biteCool: 0, age: 0, nodes };
+}
+function spawnCell(x, y, opts) {
+  const capCell = (typeof perfSpawnCap === "function") ? perfSpawnCap(CELL_RULES.maxCells) : CELL_RULES.maxCells;
+  if (cells.length >= capCell) return null;
+  const c = makeCell(x, y, opts);
+  cells.push(c);
+  return c;
+}
+/* Cells restored from an older save predate the chain and
+   disease fields (v35): fill what is missing, keep what is
+   there, and rebuild a membrane ring if the record lost it. */
+function normalizeCell(c) {
+  if (!c) return c;
+  if (!Array.isArray(c.links)) c.links = [];
+  if (c.infected === undefined) c.infected = null;
+  if (c.immune === undefined) c.immune = false;
+  if (typeof c.sick !== "number") c.sick = 0;
+  if (typeof c.linkSeverCool !== "number") c.linkSeverCool = 0;
+  if (c.symbiontTrait === undefined) c.symbiontTrait = null;
+  if (typeof c.symbiontAge !== "number") c.symbiontAge = 0;
+  if (!c.org) c.org = freshOrg();
+  // Kingdom (v68): an older save's cells wake with the
+  // kingdom their build derives, the same word their
+  // origin would have given them.
+  if (!c.kingdom || !KINGDOMS.includes(c.kingdom)) c.kingdom = deriveCellKingdom(c.org);
+  for (const o of ORGANELLES) if (typeof c.org[o.id] !== "number") c.org[o.id] = 0;
+  if (!Array.isArray(c.nodes) || !c.nodes.length) rebuildCellNodes(c);
+  // Kinship arrived in v42: an older save's cells carry no
+  // stamp, so each takes its Creator lineage's name if it
+  // has one, and founders its own family if it has none.
+  if (!c.kin) c.kin = c.lineage ? "lin:" + c.lineage : c.id;
+  return c;
+}
+/* The cell the player's attention is on: the possessed cell
+   while a possession is live, else the selected cell, else
+   nothing. No cell in the medium belongs to the player (v23,
+   Hayden's correction): the pond is an ecosystem like every
+   other view, and this helper only reports where the player
+   is currently riding or looking. */
+function playerCell() {
+  if (possession && possession.kind === "cell" && cells.includes(possession.ref)) return possession.ref;
+  if (selectedEntity && selectedEntity.kind === "cell" && cells.includes(selectedEntity.ref)) return selectedEntity.ref;
+  return null;
+}
+function rollCellOrg(archetype) {
+  const org = freshOrg();
+  const kind = archetype || (cellRand() < 0.4 ? "herbivore" : cellRand() < 0.62 ? "carnivore" : "omnivore");
+  if (kind === "herbivore") { org.chloroplast = 1 + Math.floor(cellRand() * 2); org.cilia = 1; if (cellRand() < 0.4) org.membrane = 1; }
+  else if (kind === "carnivore") { org.jaw = 1; org.flagellum = 1; if (cellRand() < 0.5) org.spike = 1; }
+  else { org.cilia = 1; if (cellRand() < 0.5) org.flagellum = 1; if (cellRand() < 0.4) org.mitochondria = 1; }
+  return org;
+}
+function spawnCellFood(kind, x, y) {
+  if (cellFood.length >= CELL_RULES.maxFood) cellFood.splice(0, cellFood.length - CELL_RULES.maxFood + 1);
+  const f = { id: "food" + (cellSeq++) + "-" + cellRand().toFixed(6), kind, x, y,
+    vx: (cellRand() - 0.5) * 0.2, vy: (cellRand() - 0.5) * 0.2,
+    r: kind === "protein" ? 3.4 : 3, value: kind === "protein" ? 3.4 : 2.2,
+    color: kind === "protein" ? "#e0a35e" : "#57d977",
+    // Cellular remains walk the four-phase decay too
+    // (v49): age in steps against the cellular lifetime,
+    // and a blight flag for matter from a sick cell, which
+    // is exempt from decay and stays infectious. Only
+    // REMAINS decay: food the medium itself spawns is not
+    // a remnant of anything, and the pond's pantry keeps
+    // its value as it always did.
+    age: 0, blight: false, remains: false };
+  cellFood.push(f);
+  return f;
+}
+/* The phase of a cell-food mote (v49): 1 fresh, 2 fading,
+   3 nearing complete, 4 gone, on the cellular clock. A
+   blighted mote never ages: it reads fresh forever on
+   this clock because its clock does not run. */
+function cellFoodPhase(f) {
+  if (!f || f.blight || !f.remains) return 1;
+  const fr = (f.age || 0) / MATTER_DECAY_RULES.cellLifetime;
+  if (fr >= 1) return 4;
+  if (fr >= 0.75) return 3;
+  if (fr >= 0.4) return 2;
+  return 1;
+}
+/* What a mote is worth at its phase: full fresh, four
+   fifths fading, a little over half nearing complete.
+   The cellular scale runs gentler than the surface
+   world's: a mote is small, the medium is rich, and
+   the phases tax growth without starving the pond. */
+function cellFoodValue(f) {
+  const p = cellFoodPhase(f);
+  return f.value * (p <= 1 ? 1 : p === 2 ? 0.8 : p === 3 ? 0.55 : 0);
+}
+function spawnCellToxin(x, y) {
+  if (cellToxins.length >= CELL_RULES.maxToxins) cellToxins.splice(0, cellToxins.length - CELL_RULES.maxToxins + 1);
+  const t = { id: "toxin" + (cellSeq++) + "-" + cellRand().toFixed(6), x, y, vx: 0, vy: 0,
+    r: 16 + cellRand() * 16, strength: 0.7 + cellRand() * 0.6, age: 0 };
+  cellToxins.push(t);
+  return t;
+}
+/* A pond, seeded: a pure ecosystem, no cell of it the
+   player's (v23), food on the currents, a little poison at
+   the edges. The Story pool is the same pond, quieter, and
+   flavored by Home's own water and heat. */
+function seedCellPond(storyPool) {
+  cells = []; cellFood = []; cellToxins = []; cellBacteria = []; cellViruses = [];
+  cellMeta = freshCellMeta(cellMeta.flowSeed);
+  cellMeta.seeded = true;
+  const cx = W / 2, cy = H / 2;
+  const aiN = storyPool ? 7 : 10;
+  for (let i = 0; i < aiN; i++) {
+    const a = (i / aiN) * 6.28 + cellRand();
+    const d = 90 + cellRand() * Math.min(W, H) * 0.32;
+    spawnCell(cx + Math.cos(a) * d, cy + Math.sin(a) * d, { org: rollCellOrg(), mass: 8 + cellRand() * 16 });
+  }
+  for (let i = 0; i < 90; i++) spawnCellFood(cellRand() < 0.62 ? "plant" : "protein", cellRand() * W, cellRand() * H);
+  const toxN = storyPool ? 3 : 6;
+  const toxinSpots = [];
+  for (let i = 0; i < toxN; i++) { const tx = cellRand() * W, ty = cellRand() * H; toxinSpots.push([tx, ty]); spawnCellToxin(tx, ty); }
+  // Archaea (v68): the extremophile kingdom seeds beside
+  // the toxin fields, where nothing gentler would settle.
+  // They are prokaryotes like the bacteria and, like them,
+  // they never become cells: the pond's harsh corner is
+  // theirs for good. They are placed by their own seeded
+  // stream, never the pond's: a pond seeded for any other
+  // purpose runs its old course undisturbed.
+  for (let i = 0; i < 3 && toxinSpots.length; i++) {
+    if (cellBacteria.length >= CELL_RULES.bactMax) break;
+    const spot = toxinSpots[i % toxinSpots.length];
+    const arng = genAlea("archaea:" + cellMeta.flowSeed + ":" + i);
+    const ab = { id: "bact" + (cellSeq++) + "-archaea" + i,
+      x: spot[0] + (arng() - 0.5) * 30, y: spot[1] + (arng() - 0.5) * 30,
+      vx: (arng() - 0.5) * 0.2, vy: (arng() - 0.5) * 0.2,
+      form: arng() < 0.5 ? "rod" : "coccus", trait: "inert", kingdom: "archaea",
+      mass: CELL_RULES.bactStartMass, hue: BACT_HUES.inert || 100,
+      age: 0, divideCool: 200 + arng() * 200, seed: arng() * 6.28 };
+    cellBacteria.push(ab);
+    noteBacteriumDiscovery("inert");
+  }
+  return cells[0] || null;
+}
+function seedStoryPool() {
+  const home = (typeof planets !== "undefined" && planets.length) ? planets[0] : null;
+  const pc = seedCellPond(true);
+  cellMeta.flavor = home ? { water: home.water, heat: home.heat, hue: home.hue } : null;
+  showToast("The primordial pool of " + (home ? home.name : "Home") + " teems with single cells. One of them, someday, becomes many.");
+  return pc;
+}
+function resetCellForTest(seed) {
+  cells = []; cellFood = []; cellToxins = []; cellBacteria = []; cellViruses = [];
+  cellMeta = freshCellMeta(typeof seed === "number" ? seed : 1234567);
+  cellMeta.seeded = true;
+  cellPointer = null;
+  return cellMeta;
+}
+
+/* XPBD membrane: integrate the ring under steering and flow,
+   then project the constraints. Edge lengths first, then the
+   enclosed area (the cell's pressure), a few passes; the
+   logical body is read back off the ring's centroid. */
+function stepCellBody(c, dt, ax, ay) {
+  const damp = Math.pow(0.90, dt);
+  for (const n of c.nodes) {
+    const vx = (n.x - n.px) * damp, vy = (n.y - n.py) * damp;
+    n.px = n.x; n.py = n.y;
+    const f = cellFlowAt(n.x, n.y);
+    n.x += vx + (ax + f.x) * dt;
+    n.y += vy + (ay + f.y) * dt;
+  }
+  solveCellMembrane(c);
+}
+function solveCellMembrane(c) {
+  const N = c.nodes;
+  const targetR = cellRadius(c.mass);
+  const chord = 2 * targetR * Math.sin(Math.PI / N.length);
+  for (let it = 0; it < CELL_RULES.solveIters; it++) {
+    for (let i = 0; i < N.length; i++) {
+      const a = N[i], b = N[(i + 1) % N.length];
+      let dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.hypot(dx, dy) || 0.001;
+      const diff = (d - chord) / d * 0.5;
+      dx *= diff; dy *= diff;
+      a.x += dx; a.y += dy; b.x -= dx; b.y -= dy;
+    }
+    let cx = 0, cy = 0;
+    for (const n of N) { cx += n.x; cy += n.y; }
+    cx /= N.length; cy /= N.length;
+    let area = 0;
+    for (let i = 0; i < N.length; i++) {
+      const a = N[i], b = N[(i + 1) % N.length];
+      area += a.x * b.y - b.x * a.y;
+    }
+    area = Math.abs(area) / 2;
+    const target = Math.PI * targetR * targetR;
+    if (area > 1) {
+      const s = 1 + (Math.sqrt(target / area) - 1) * 0.5;
+      for (const n of N) { n.x = cx + (n.x - cx) * s; n.y = cy + (n.y - cy) * s; }
+    }
+  }
+  for (const n of c.nodes) {
+    if (n.x < 4) n.x = 4; if (n.x > W - 4) n.x = W - 4;
+    if (n.y < 4) n.y = 4; if (n.y > H - 4) n.y = H - 4;
+  }
+  let cx = 0, cy = 0, vx = 0, vy = 0;
+  for (const n of c.nodes) { cx += n.x; cy += n.y; vx += n.x - n.px; vy += n.y - n.py; }
+  c.x = cx / N.length; c.y = cy / N.length;
+  c.vx = vx / N.length; c.vy = vy / N.length;
+  c.r = targetR;
+  if (Math.hypot(c.vx, c.vy) > 0.05) c.heading = Math.atan2(c.vy, c.vx);
+}
+function rebuildCellNodes(c) {
+  const N = CELL_RULES.nodes, r = cellRadius(c.mass);
+  c.nodes = [];
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const nx = c.x + Math.cos(a) * r, ny = c.y + Math.sin(a) * r;
+    c.nodes.push({ x: nx, y: ny, px: nx - c.vx, py: ny - c.vy });
+  }
+  c.r = r;
+}
+function translateCell(c, dx, dy) {
+  for (const n of c.nodes) { n.x += dx; n.y += dy; n.px += dx; n.py += dy; }
+  c.x += dx; c.y += dy;
+}
+
+/* Eating is where mass comes from, and where the medium's
+   evolution points come from: the pool is the player's, held
+   for the whole medium (v23), and EVERY cell's eating feeds
+   it, at the standing rate of one point per evoStep of mass
+   gained, counted across all cells alike. */
+function gainCellMass(c, amt) {
+  if (!(amt > 0)) return;
+  c.mass += amt;
+  c.r = cellRadius(c.mass);
+  cellMeta.evoProgress += amt;
+  while (cellMeta.evoProgress >= CELL_RULES.evoStep) { cellMeta.evoProgress -= CELL_RULES.evoStep; cellMeta.evo++; }
+}
+function cellConsumeFood(c, f) {
+  const st = cellStats(c);
+  if (cellMeta.census) cellMeta.census.foodEaten++;
+  // The mote's MASS value rides its decay phase (v49);
+  // the energy a kind carries is the kind's own, as it
+  // always was, so an old mote feeds less growth without
+  // starving the pond's energy economy.
+  // Chain specialization (v54): in a chain, digestion is
+  // the middle links' work, so the mass a mote becomes
+  // reads the chain sheet's digestion term, not the
+  // eater's own conversion.
+  const effHere = (c.chainSize >= 2 && c.chainSheetRef) ? c.chainSheetRef.digestion : st.eff;
+  gainCellMass(c, cellFoodValue(f) * 0.55 * effHere);
+  c.energy = Math.min(100, c.energy + (f.kind === "protein" ? 13 : 9) * st.eff);
+  // Blighted remains infect the eater (v49): the disease
+  // path at the cellular scale, the exemption from decay.
+  if (f.blight && !(c.sick > 0) && cellRand() < 0.5) c.sick = 600;
+}
+/* Kin recognition (v42): two cells are kin when they carry
+   the same family stamp, the founder's id handed down
+   through every division since. A cell does not hunt its
+   kin, and does not bite them, while it can still feed
+   otherwise. Starvation is the one exception: a cell whose
+   energy debt has burned through half its storage buffer
+   is a cell eating its own reserves to live, and a cell in
+   that state may turn on its blood. Desperation, not diet. */
+function sameKin(a, b) {
+  return !!(a && b && a !== b && a.kin && a.kin === b.kin);
+}
+function cellStarving(c) {
+  return !!c && c.energy <= -cellStats(c).storage * CELL_RULES.kinStarveFrac;
+}
+/* The AI mind, such as it is: flee what can eat you and what
+   can poison you; otherwise hunt or graze by the diet your
+   build gave you; otherwise wander the currents. No mercy and
+   no exemption (v23): a cell the player rides is hunted, or
+   not, by exactly these rules, like every other cell. */
+function thinkCell(c, dt, massOverride) {
+  const st = cellStats(c);
+  const accel = st.speed * 0.0019;
+  // A chain thinks with its whole body (v35): the head reads
+  // threats and prey against the organism's aggregate mass,
+  // not its own, so a worm of five does not flee a cell of two.
+  const myMass = massOverride || c.mass;
+  // Chain specialization (v54): the head senses for the
+  // whole chain, and its reach is the chain sheet's sense
+  // term, read off the head's own organs.
+  const senseR = (c.chainSize >= 2 && c.chainHeadRef === c && c.chainSheetRef) ? CELL_RULES.senseR * c.chainSheetRef.sense : CELL_RULES.senseR;
+  let threat = null, threatD = 1e9;
+  for (const o of cells) {
+    if (o === c || o.bound || sameChain(c, o)) continue;
+    const d = Math.hypot(o.x - c.x, o.y - c.y);
+    const oMass = (o.chainSize >= 2 && o.chainHeadRef && o.chainHeadRef !== c) ? o.chainMass : o.mass;
+    if (d < senseR && oMass > myMass * CELL_RULES.biteRatio && cellStats(o).diet !== "herbivore" && d < threatD) { threat = o; threatD = d; }
+  }
+  for (const t of cellToxins) {
+    const d = Math.hypot(t.x - c.x, t.y - c.y) - t.r;
+    if (d < 60 && d < threatD) { threat = t; threatD = d; }
+  }
+  if (threat) {
+    const d = Math.max(8, Math.hypot(c.x - threat.x, c.y - threat.y));
+    return { ax: (c.x - threat.x) / d * accel * 1.35, ay: (c.y - threat.y) / d * accel * 1.35 };
+  }
+  let target = null, bestD = senseR;
+  const huntCells = () => {
+    for (const o of cells) {
+      if (o === c || o.bound || sameChain(c, o)) continue;
+      // Kin are not prey (v42): a cell does not hunt its
+      // own blood while it can still feed otherwise.
+      if (sameKin(c, o) && !cellStarving(c)) continue;
+      const d = Math.hypot(o.x - c.x, o.y - c.y);
+      if (d < bestD && (myMass >= o.mass * CELL_RULES.biteRatio || (st.bite > 2.2 && myMass >= o.mass / CELL_RULES.jawRatio))) { target = o; bestD = d; }
+    }
+  };
+  const huntFood = () => {
+    for (const f of cellFood) {
+      if (st.diet === "carnivore" && f.kind === "plant") continue;
+      const d = Math.hypot(f.x - c.x, f.y - c.y);
+      if (d < bestD) { target = f; bestD = d; }
+    }
+  };
+  // The order of the hunt is the diet's character (v42): a
+  // carnivore hunts cells first, as it always has; an
+  // omnivore grazes first and turns to cells only when no
+  // food is in reach, because a meal that does not bite
+  // back is the better trade; an herbivore never hunts.
+  if (st.diet === "carnivore") { huntCells(); if (!target) huntFood(); }
+  else if (st.diet === "omnivore") { huntFood(); if (!target) huntCells(); }
+  else huntFood();
+  if (target) {
+    const d = Math.max(4, Math.hypot(target.x - c.x, target.y - c.y));
+    return { ax: (target.x - c.x) / d * accel, ay: (target.y - c.y) / d * accel };
+  }
+  c.wanderT -= dt;
+  if (c.wanderT <= 0) { c.wanderT = 90 + cellRand() * 160; c.heading = cellRand() * 6.28; }
+  return { ax: Math.cos(c.heading) * accel * 0.4, ay: Math.sin(c.heading) * accel * 0.4 };
+}
+function cellBite(att, def) {
+  if (att.biteCool > 0 || def.bound || sameChain(att, def)) return 0;
+  // Kin recognition (v42): blood is not food. A cell may
+  // bite its kin only when it is starving, and the pair
+  // pass honors the same law the thinker hunts by.
+  if (sameKin(att, def) && !cellStarving(att)) return 0;
+  const st = cellStats(att), dst = cellStats(def);
+  if (st.diet === "herbivore" && !(att.org.jaw > 0)) return 0;
+  // A chain bites with its whole body behind the teeth (v35):
+  // the ratio reads the organism's aggregate mass.
+  const attMass = att.chainSize >= 2 ? att.chainMass : att.mass;
+  const ratio = attMass / Math.max(1, def.mass);
+  const engulf = ratio >= CELL_RULES.biteRatio;
+  const jawBite = (att.org.jaw || 0) > 0 && ratio >= 1 / CELL_RULES.jawRatio && ratio < CELL_RULES.biteRatio;
+  if (!engulf && !jawBite) return 0;
+  const chunk = Math.min(st.bite * (engulf ? 1 : 0.55), Math.max(0, def.mass - CELL_RULES.minMass * 0.5));
+  if (chunk <= 0) return 0;
+  // The pond census (v42) counts the bite that landed.
+  if (cellMeta.census) {
+    cellMeta.census.bites++;
+    if (sameKin(att, def)) { cellMeta.census.kinBites++; cellMeta.census.kinMass += chunk; }
+    else cellMeta.census.cellMass += chunk;
+  }
+  def.mass -= chunk;
+  def.r = cellRadius(def.mass);
+  def.health -= chunk * 1.4 * (1 - dst.resist);
+  att.biteCool = 26;
+  gainCellMass(att, chunk * 0.7);
+  att.energy = Math.min(100, att.energy + chunk * 0.9 * st.eff);
+  if (dst.spike > 0) att.health -= dst.spike * chunk * 0.35 * (1 - st.resist);
+  // A real bite at a chained cell tears the worm (v35),
+  // but the tear has a measure now (v42): the chunk must
+  // be a genuine rip, at least linkTearFrac of the
+  // defender's whole mass. A nibble at a member, the kind
+  // a shed daughter or a passing juvenile lands, leaves
+  // the body whole; a predator's mouthful still tears it.
+  if (chunk >= Math.max(2, def.mass * CELL_RULES.linkTearFrac) && def.links && def.links.length) severFarthestLink(def);
+  return chunk;
+}
+/* Placements follow the counts each daughter receives: the
+   parent's layout, dealt out part by part until each
+   daughter's share of that organelle is placed. */
+function splitPlacements(parts, orgA, orgB) {
+  if (!parts || !parts.length) return { a: [], b: [] };
+  const needA = {}, needB = {}, a = [], b = [];
+  for (const o of ORGANELLES) {
+    needA[o.id] = Math.round(orgA[o.id] || 0);
+    needB[o.id] = Math.round(orgB[o.id] || 0);
+  }
+  for (const p of parts) {
+    if (needA[p.id] > 0) { a.push({ id: p.id, ang: p.ang, rad: p.rad }); needA[p.id]--; }
+    else if (needB[p.id] > 0) { b.push({ id: p.id, ang: p.ang, rad: p.rad }); needB[p.id]--; }
+  }
+  return { a, b };
+}
+function divideCell(c) {
+  const capCell = (typeof perfSpawnCap === "function") ? perfSpawnCap(CELL_RULES.maxCells) : CELL_RULES.maxCells;
+  if (cells.length >= capCell) return null;
+  // The parent's build and bonds, read before the split deals
+  // them out: linkage and mutation are the parent's dice.
+  const parentOrg = Object.assign({}, c.org || freshOrg());
+  const parentPlacements = c.placements;
+  const wasChained = !!(c.links && c.links.length);
+  const half = c.mass * 0.47;
+  c.mass = half;
+  c.energy *= 0.85;
+  const orgA = freshOrg(), orgB = freshOrg();
+  for (const o of ORGANELLES) { const n = (c.org && c.org[o.id]) || 0; orgB[o.id] = Math.floor(n / 2); orgA[o.id] = n - orgB[o.id]; }
+  // Endosymbiosis inheritance (v54): the kept bacterium is
+  // not halved like the designed organelles. Its population
+  // divides with the cell, so both daughters carry the full
+  // kept count, and the line's carried age advances.
+  if (parentOrg.symbiont > 0) { orgA.symbiont = parentOrg.symbiont; orgB.symbiont = parentOrg.symbiont; }
+  const split = splitPlacements(c.placements, orgA, orgB);
+  c.org = orgA;
+  if (c.placements) c.placements = split.a;
+  if (parentOrg.symbiont > 0) {
+    c.symbiontAge = (c.symbiontAge || 0) + 1;
+    if (c.placements && !c.placements.some(p => p.id === "symbiont"))
+      c.placements.push({ id: "symbiont", ang: Math.round(cellRand() * 628) / 100, rad: 0.42 });
+  }
+  const a = cellRand() * 6.28;
+  const dx = c.x + Math.cos(a) * c.r * 1.5, dy = c.y + Math.sin(a) * c.r * 1.5;
+  c.divideCool = 240;
+  // Mutation (v35): the daughter may not be a cell at all.
+  const mut = rollCellMutation(c);
+  if (mut === "bacteria") {
+    // A line that falls back to the prokaryotic state
+    // (v68): in a harsh field it lands as Archaea, in a
+    // gentle one as Bacteria, and either way it has left
+    // the cellular road for good.
+    const b = spawnBacterium(dx, dy, { kingdom: fieldQAt(c.x, c.y) > 40 ? "archaea" : "bacteria" });
+    soundEvent("event:cell-division", { at: { x: c.x, y: c.y } });
+    rebuildCellNodes(c);
+    return b;
+  }
+  if (mut === "virus") {
+    const n = 4 + Math.floor(cellRand() * 3);
+    for (let k = 0; k < n; k++) spawnVirus(dx + (cellRand() - 0.5) * 10, dy + (cellRand() - 0.5) * 10, {});
+    soundEvent("event:cell-division", { at: { x: c.x, y: c.y } });
+    rebuildCellNodes(c);
+    return null;
+  }
+  const d = makeCell(dx, dy,
+    { mass: half, org: orgB, hue: c.hue, energy: c.energy * 0.8,
+      pattern: c.pattern, lineage: c.lineage, kin: c.kin, kingdom: c.kingdom, placements: split.b,
+      symbiontTrait: parentOrg.symbiont > 0 ? c.symbiontTrait : null,
+      symbiontAge: parentOrg.symbiont > 0 ? (c.symbiontAge || 0) : 0 });
+  if (parentOrg.symbiont > 0 && d.placements && !d.placements.some(p => p.id === "symbiont"))
+    d.placements.push({ id: "symbiont", ang: Math.round(cellRand() * 628) / 100, rad: 0.42 });
+  d.divideCool = 240;
+  cells.push(d);
+  // Linkage (v35): the Linker's daughters may stay bound.
+  let chance = chainLinkChance({ org: parentOrg, placements: parentPlacements });
+  if (wasChained) chance = Math.max(chance, CELL_RULES.linkChainBoost);
+  if (chance > 0 && cellRand() < chance) linkCells(c, d);
+  soundEvent("event:cell-division", { at: { x: c.x, y: c.y } });
+  rebuildCellNodes(c);
+  return d;
+}
+
+/* ---------- Chains, mutation, bacteria, viruses (v35) ----------
+   The origin-of-life ladder Hayden ordered: growth expresses
+   itself through mitosis; a heritable Linker trait leaves
+   daughters membrane-bound to their mother, and the bound
+   components are multicellular organisms, worms that hunt,
+   graze, flee, divide, and tear as units. And every division
+   rolls the mutation dice: a daughter may come out a bacterium,
+   or not come out at all, shed instead as virus particles.
+   All of it runs on the scene's seeded stream (cellRand), so
+   a pond replays from its seed like everything else here. */
+
+/* The strength of a build's linkage: its effective Linker
+   count, placements already folded into the counts by the
+   Creator's weighting (rim placements count fullest). */
+function cellLinkStrength(build) {
+  if (!build) return 0;
+  if (build.placements && build.placements.length) {
+    let s = 0;
+    for (const p of build.placements) if (p.id === "linker") s += cellPartWeight(p);
+    if (s > 0) return s;
+  }
+  return (build.org && build.org.linker) || 0;
+}
+function chainLinkChance(build) {
+  const s = cellLinkStrength(build);
+  if (s <= 0) return 0;
+  return Math.min(CELL_RULES.linkCap, CELL_RULES.linkBase + CELL_RULES.linkStep * s);
+}
+function linkCells(a, b) {
+  if (!a || !b || a === b) return false;
+  a.links = a.links || []; b.links = b.links || [];
+  if (!a.links.includes(b.id)) a.links.push(b.id);
+  if (!b.links.includes(a.id)) b.links.push(a.id);
+  return true;
+}
+function severLink(a, b) {
+  if (!a || !b) return false;
+  let cut = false;
+  if (a.links) { const i = a.links.indexOf(b.id); if (i >= 0) { a.links.splice(i, 1); cut = true; } }
+  if (b.links) { const i = b.links.indexOf(a.id); if (i >= 0) { b.links.splice(i, 1); cut = true; } }
+  return cut;
+}
+function severFarthestLink(c) {
+  if (!c.links || !c.links.length) return null;
+  let far = null, farD = -1;
+  for (const id of c.links) {
+    const o = cells.find(x => x.id === id);
+    if (!o) continue;
+    const d = Math.hypot(o.x - c.x, o.y - c.y);
+    if (d > farD) { farD = d; far = o; }
+  }
+  if (far) severLink(c, far);
+  return far;
+}
+function cellById(id) { return cells.find(c => c.id === id) || null; }
+/* Two cells are chainmates when the annotations name the
+   same head for both (v35): a chain does not hunt, bite, or
+   sting its own body. */
+function sameChain(a, b) {
+  return !!(a && b && a !== b && a.chainHeadRef && a.chainHeadRef === b.chainHeadRef);
+}
+/* The organisms of the water: connected components of linked
+   cells, size 2 and up. The head is the eldest member; the
+   mass is the whole body's. Pure over the live cell list. */
+function cellChains() {
+  const seen = new Set(), out = [];
+  for (const c of cells) {
+    if (seen.has(c.id) || !(c.links && c.links.length)) continue;
+    const comp = [], queue = [c];
+    seen.add(c.id);
+    while (queue.length) {
+      const n = queue.pop();
+      comp.push(n);
+      for (const id of (n.links || [])) {
+        if (seen.has(id)) continue;
+        const o = cellById(id);
+        if (o) { seen.add(id); queue.push(o); }
+      }
+    }
+    if (comp.length < 2) continue;
+    let head = comp[0], mass = 0;
+    for (const m of comp) { mass += m.mass; if (m.age > head.age) head = m; }
+    out.push({ cells: comp, head, mass, size: comp.length });
+  }
+  return out;
+}
+/* Per-step annotations the steering reads: which organism a
+   cell belongs to, whether it leads, and which neighbor is
+   one step nearer the head (the follower's north). */
+/* Chain specialization (v54): position in a chain is role.
+   The head senses: the chain's detection reads the head's
+   organs. The middle digests: the chain's food value reads
+   its middle links. The tail propels: the chain's speed
+   reads the tail. The chain's sheet is the aggregate of
+   its roles, and losing a segment degrades exactly its
+   role's term: sever the tail and the chain swims slower
+   on the same eyes and the same gut. */
+function chainRoleOf(idx, size) {
+  if (idx === 0) return "sense";
+  if (size >= 2 && idx === size - 1) return "propel";
+  return "digest";
+}
+function chainSheetOf(ch) {
+  const cells = (ch.cells || []).slice().sort((a, b) => (a.chainIdx || 0) - (b.chainIdx || 0));
+  if (!cells.length) return null;
+  const head = cells[0], tail = cells[cells.length - 1];
+  const middles = cells.slice(1, -1);
+  const sense = 1 + 0.25 * ((head.org && head.org.cilia) || 0);
+  const digestion = middles.length ? middles.reduce((s, m) => s + cellStats(m).eff, 0) / middles.length : cellStats(head).eff;
+  const propulsion = cellStats(tail).speed / 26;
+  return { size: cells.length, mass: ch.mass, headId: head.id, tailId: tail.id,
+           sense, digestion, propulsion,
+           roles: cells.map((m, i) => ({ id: m.id, idx: i, role: chainRoleOf(i, cells.length) })) };
+}
+function refreshChainAnnotations() {
+  for (const c of cells) { c.chainSize = 1; c.chainMass = c.mass; c.chainHeadRef = null; c.chainNextRef = null; c.chainIdx = 0; c.chainSheetRef = null; }
+  for (const ch of cellChains()) {
+    // BFS from the head lays the body out in swimming order.
+    const order = new Map([[ch.head.id, 0]]), nextOf = new Map();
+    const queue = [ch.head];
+    while (queue.length) {
+      const n = queue.shift();
+      for (const id of (n.links || [])) {
+        if (order.has(id)) continue;
+        const o = cellById(id);
+        if (!o) continue;
+        order.set(id, order.get(n.id) + 1);
+        nextOf.set(id, n);
+        queue.push(o);
+      }
+    }
+    for (const m of ch.cells) {
+      m.chainSize = ch.size; m.chainMass = ch.mass; m.chainHeadRef = ch.head;
+      m.chainIdx = order.get(m.id) || 0;
+      m.chainNextRef = nextOf.get(m.id) || null;
+    }
+    ch.head.chainNextRef = null;
+    // The chain's sheet (v54) is computed once per pass and
+    // cached on every member, so the head's sensing, the
+    // members' digestion, and the head's steering all read
+    // the same aggregate.
+    const chSheet = chainSheetOf(ch);
+    for (const m of ch.cells) m.chainSheetRef = chSheet;
+  }
+}
+/* The chain's own step: links projected as XPBD distance
+   constraints between membranes (the worm's follow and its
+   ripple come from the head's steering running through
+   these), energy pooled toward the chain's mean, links torn
+   by stretch, and division decided on the pooled body: the
+   largest member divides when the whole organism is heavy
+   and fed enough, and the daughter extends the chain there. */
+function stepChains(dt) {
+  const chains = cellChains();
+  const done = new Set();
+  for (const ch of chains) {
+    // Energy pools at the chain level.
+    let mean = 0;
+    for (const m of ch.cells) mean += m.energy;
+    mean /= ch.size;
+    for (const m of ch.cells) m.energy += (mean - m.energy) * Math.min(1, 0.08 * dt);
+    // Link constraints, each pair once.
+    for (const m of ch.cells) {
+      for (const id of (m.links || [])) {
+        const key = m.id < id ? m.id + "|" + id : id + "|" + m.id;
+        if (done.has(key)) continue;
+        done.add(key);
+        const o = cellById(id);
+        if (!o) continue;
+        const dx = o.x - m.x, dy = o.y - m.y;
+        const d = Math.hypot(dx, dy) || 0.01;
+        const rest = (m.r + o.r) * CELL_RULES.linkRestK;
+        if (d > rest * CELL_RULES.linkBreakStretch) { severLink(m, o); continue; }
+        if (d > rest) {
+          const errF = (d - rest) / d;
+          const wa = o.mass / (m.mass + o.mass), wb = m.mass / (m.mass + o.mass);
+          translateCell(m, dx * errF * wa, dy * errF * wa);
+          translateCell(o, -dx * errF * wb, -dy * errF * wb);
+        }
+      }
+    }
+    // Division on the pooled body.
+    if (cells.length < CELL_RULES.maxCells && ch.mass >= CELL_RULES.divideMass * ch.size * 0.9) {
+      let energy = 0, big = null;
+      for (const m of ch.cells) { energy += m.energy; if (!big || m.mass > big.mass) big = m; }
+      if (big && big.divideCool <= 0 && !(big.sick > 0) && energy >= CELL_RULES.divideEnergy * ch.size * 0.55) divideCell(big);
+    }
+  }
+  if (chains.length) noteChainDiscovery(chains);
+}
+/* Mutation: the roll every division makes. Toxin hanging
+   over the parent and charge in the water both load the dice;
+   the stream is the scene's own, so the pond replays. */
+function rollCellMutation(c) {
+  let rate = CELL_RULES.mutateBase;
+  let tox = 0;
+  for (const t of cellToxins) if (Math.hypot(t.x - c.x, t.y - c.y) < 110 + (t.r || 0)) tox++;
+  rate += Math.min(CELL_RULES.mutateToxinCap, tox * CELL_RULES.mutateToxinEach);
+  const q = (typeof fieldQAt === "function") ? fieldQAt(c.x, c.y) : 0;
+  rate += Math.max(0, Math.min(1, q / FIELD_RULES.clamp.q)) * CELL_RULES.mutateIonMax;
+  rate = Math.min(CELL_RULES.mutateCap, rate);
+  if (cellRand() >= rate) return null;
+  return cellRand() < CELL_RULES.mutateBacteriaShare ? "bacteria" : "virus";
+}
+const BACT_TRAITS = ["photosynthetic", "toxic", "inert"];
+const BACT_HUES = { photosynthetic: 130, toxic: 268, inert: 84 };
+function spawnBacterium(x, y, opts) {
+  opts = opts || {};
+  if (cellBacteria.length >= CELL_RULES.bactMax) return null;
+  const trait = opts.trait || BACT_TRAITS[Math.floor(cellRand() * 3) % 3];
+  const b = { id: "bact" + (cellSeq++) + "-" + cellRand().toFixed(6),
+    x, y, vx: (cellRand() - 0.5) * 0.2, vy: (cellRand() - 0.5) * 0.2,
+    form: opts.form || (cellRand() < 0.5 ? "rod" : "coccus"), trait,
+    // Kingdom (v68): bacteria are Bacteria by default and
+    // Archaea where the harsh fields seed them; either way
+    // the line is prokaryotic and stays one.
+    kingdom: opts.kingdom === "archaea" ? "archaea" : "bacteria",
+    mass: opts.mass || CELL_RULES.bactStartMass, hue: BACT_HUES[trait] || 100,
+    age: 0, divideCool: 200 + cellRand() * 200, seed: cellRand() * 6.28 };
+  cellBacteria.push(b);
+  noteBacteriumDiscovery(trait);
+  return b;
+}
+function spawnVirus(x, y, opts) {
+  opts = opts || {};
+  if (cellViruses.length >= CELL_RULES.virusMax) return null;
+  const v = { id: "vir" + (cellSeq++) + "-" + cellRand().toFixed(6),
+    x, y, vx: (cellRand() - 0.5) * 0.24, vy: (cellRand() - 0.5) * 0.24,
+    age: 0, life: CELL_RULES.virusLifeMin + cellRand() * CELL_RULES.virusLifeSpan,
+    seed: cellRand() * 6.28 };
+  cellViruses.push(v);
+  noteVirusDiscovery();
+  return v;
+}
+/* Bacteria live cheaply: drift on the current, lean together
+   into colonies, grow on light and leavings, and split fast
+   at a low mass. They are food, poison, or gardener depending
+   on the trait the mutation dealt them. */
+function stepBacteria(dt) {
+  const sol = getSol();
+  for (const b of [...cellBacteria]) {
+    b.age += dt;
+    if (b.divideCool > 0) b.divideCool -= dt;
+    // Growth: photosynthesis under a real sun, slow ambient
+    // feeding otherwise; toxic and inert strains also strip
+    // motes they touch.
+    let g = 0.0022;
+    if (b.trait === "photosynthetic" && sol > 30) g += 0.009 * (sol - 30) / 70;
+    b.mass = Math.min(CELL_RULES.bactMaxMass, b.mass + g * dt);
+    if (b.trait !== "photosynthetic") {
+      for (let i = cellFood.length - 1; i >= 0; i--) {
+        const f = cellFood[i];
+        if (Math.hypot(f.x - b.x, f.y - b.y) < 7) { b.mass = Math.min(CELL_RULES.bactMaxMass, b.mass + cellFoodValue(f) * 0.22); if (f.blight && !(b.sick > 0) && cellRand() < 0.3) b.sick = 600; cellFood.splice(i, 1); break; }
+      }
+    }
+    // Drift and lean: the current, plus a weak pull toward
+    // the local crowd, which is what makes a colony a colony.
+    const fl = cellFlowAt(b.x, b.y);
+    let cx = 0, cy = 0, cn = 0;
+    for (const o of cellBacteria) {
+      if (o === b) continue;
+      const dx = o.x - b.x, dy = o.y - b.y, d2 = dx * dx + dy * dy;
+      if (d2 < 46 * 46 && d2 > 0.01) { cx += o.x; cy += o.y; cn++; }
+    }
+    let ax = fl.x * 1.6, ay = fl.y * 1.6;
+    if (cn >= 2) { ax += (cx / cn - b.x) * 0.0006; ay += (cy / cn - b.y) * 0.0006; }
+    b.vx = b.vx * 0.94 + ax * dt; b.vy = b.vy * 0.94 + ay * dt;
+    const px = b.x, py = b.y;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    borderCellPoint(b, 2);
+    isoContainBody(b, 2, px, py);
+    // Division, fast and low, the bacterial way.
+    if (b.mass >= CELL_RULES.bactDivideMass && b.divideCool <= 0 && cellBacteria.length < CELL_RULES.bactMax) {
+      b.mass *= 0.52;
+      const d = spawnBacterium(b.x + (cellRand() - 0.5) * 8, b.y + (cellRand() - 0.5) * 8,
+        { trait: b.trait, form: b.form, mass: b.mass, kingdom: b.kingdom });
+      if (d) { d.divideCool = 260; b.divideCool = 260; }
+    }
+  }
+}
+/* A bacterium's gift to the medium: the photosynthetic
+   strains shed plant motes around themselves, gardeners in
+   miniature. Called on the medium's ambient cycle. */
+function shedBacterialFood() {
+  for (const b of cellBacteria) {
+    if (b.trait !== "photosynthetic") continue;
+    if (cellFood.length >= CELL_RULES.maxFood) return;
+    if (cellRand() < 0.3) spawnCellFood("plant", b.x + (cellRand() - 0.5) * 22, b.y + (cellRand() - 0.5) * 22);
+  }
+}
+/* Infection: a virus that touches a cell rolls to get in.
+   The cell rides the incubation out visibly changed; then
+   it either throws the infection off and is immune for good,
+   or it lyses into the next crop of viruses. Along a chain,
+   the sickness walks the links. */
+function infectCell(c, incubation) {
+  if (!c || c.infected || c.immune) return false;
+  c.infected = { t: incubation != null ? incubation : CELL_RULES.incubateMin + cellRand() * CELL_RULES.incubateSpan };
+  soundEvent("event:cell-infection", { at: { x: c.x, y: c.y } });
+  noteVirusDiscovery();
+  return true;
+}
+function lyseCell(c) {
+  const i = cells.indexOf(c);
+  if (i === -1) return 0;
+  cells.splice(i, 1);
+  for (const o of cells) {
+    if (o.links && o.links.includes(c.id)) severLink(o, c);
+    if (o.bound && o.parentId === c.id) { o.bound = false; o.parentId = null; }
+  }
+  const n = CELL_RULES.lyseVirusMin + Math.floor(cellRand() * CELL_RULES.lyseVirusSpan);
+  for (let k = 0; k < n; k++) {
+    const a = cellRand() * 6.28, d = cellRand() * c.r;
+    spawnVirus(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, {});
+  }
+  for (let k = 0; k < 3; k++) {
+    const f = spawnCellFood(k === 2 ? "plant" : "protein", c.x + (cellRand() - 0.5) * c.r, c.y + (cellRand() - 0.5) * c.r);
+    if (f) f.remains = true;
+    // A cell that died sick leaves blighted remains
+    // (v49): exempt from decay, infectious to eaters.
+    if (f && c.sick) f.blight = true;
+  }
+  flashes.push({ x: c.x, y: c.y, r: c.r + 6, life: 1 });
+  soundEvent("event:cell-lysis", { at: { x: c.x, y: c.y } });
+  if (possession && possession.kind === "cell" && possession.ref === c) releasePossession();
+  return n;
+}
+function stepViruses(dt) {
+  for (const v of [...cellViruses]) {
+    v.age += dt;
+    const fl = cellFlowAt(v.x, v.y);
+    v.vx = v.vx * 0.96 + fl.x * 2.0; v.vy = v.vy * 0.96 + fl.y * 2.0;
+    const px = v.x, py = v.y;
+    v.x += v.vx * dt; v.y += v.vy * dt;
+    borderCellPoint(v, 1.5);
+    isoContainBody(v, 1.5, px, py);
+    if (v.age > v.life) { cellViruses.splice(cellViruses.indexOf(v), 1); continue; }
+    // Contact: the roll to get in, once per touching pair
+    // per step, against every cell the mote drifts across.
+    for (const c of cells) {
+      if (c.infected || c.immune || c.bound) continue;
+      const d = Math.hypot(c.x - v.x, c.y - v.y);
+      if (d < c.r + 2.5 && cellRand() < CELL_RULES.infectP * dt) {
+        if (infectCell(c)) cellViruses.splice(cellViruses.indexOf(v), 1);
+        break;
+      }
+    }
+  }
+  // Incubation: the sickness spreads along the links, then
+  // resolves, one way or the other.
+  for (const c of [...cells]) {
+    if (!c.infected) continue;
+    c.infected.t -= dt;
+    if (c.links) for (const id of c.links) {
+      const o = cellById(id);
+      if (o && !o.infected && !o.immune && cellRand() < CELL_RULES.spreadP * dt) infectCell(o);
+    }
+    if (c.infected && c.infected.t <= 0) {
+      if (cellRand() < CELL_RULES.incubateClear) { c.infected = null; c.immune = true; c.health = Math.min(100, c.health + 12); }
+      else lyseCell(c);
+    }
+  }
+}
+/* Field Guide discoveries (v35): the water's new kinds are
+   written into the guide the first time play produces them,
+   on the current stack world's page. */
+function noteChainDiscovery(chains) {
+  let best = 0;
+  for (const ch of chains) best = Math.max(best, ch.size);
+  if (best >= 3) registerSpecies({ id: "cell-chain", kind: "creature", name: "Chain Organism",
+    homePlanetId: currentStackPlanetId, niche: null,
+    summary: "A multicellular organism of the medium: cells bound membrane to membrane by the Linker trait, swimming as one worm. The eldest cell leads; the body follows through the links, feeds through any mouth along its length, and divides as one body. A hard bite can tear it in two, and both halves live." });
+}
+function noteBacteriumDiscovery(trait) {
+  const names = { photosynthetic: "Bacterium, Photosynthetic", toxic: "Bacterium, Toxic", inert: "Bacterium, Inert" };
+  const sums = {
+    photosynthetic: "The first mutant branch: a cell's daughter come out simpler and smaller. This strain drinks the light and sheds plant motes around itself, a gardener in miniature, and feeds the medium it lives in.",
+    toxic: "The first mutant branch: a cell's daughter come out simpler and smaller. This strain carries a poison in its body; a cell that eats it sickens, burns energy, and cannot divide until the sickness passes.",
+    inert: "The first mutant branch: a cell's daughter come out simpler and smaller. This strain does nothing in particular, quickly, in great numbers: it divides fast at a low mass and drifts into loose colonies, and everything in the water eats it." };
+  registerSpecies({ id: "bacterium-" + trait, kind: "creature", name: names[trait] || "Bacterium",
+    homePlanetId: currentStackPlanetId, niche: null, summary: sums[trait] || sums.inert });
+}
+function noteVirusDiscovery() {
+  registerSpecies({ id: "cell-virus", kind: "creature", name: "Virus",
+    homePlanetId: currentStackPlanetId, niche: null,
+    summary: "Not alive at all: a spiked mote shed by a mutated division, drifting on the currents until it decays or finds a cell. Inside, it incubates, tinting the membrane and speckling the skin, walking the links of any chain it rides, until the cell throws it off and is immune, or bursts into the next crop." });
+}
+/* The Story division: at the multicellular threshold the
+   daughters do not swim away. They stay, bound to the parent,
+   and the count of them is the colony. */
+function bindDaughters(c) {
+  c.mass *= 0.78;
+  c.colony = (c.colony || 0) + 2;
+  c.divideCool = 200;
+  for (let k = 0; k < 2; k++) {
+    const d = spawnCell(c.x + (cellRand() - 0.5) * c.r, c.y + (cellRand() - 0.5) * c.r,
+      { mass: 6, org: freshOrg(), hue: c.hue, kin: c.kin, bound: true });
+    if (d) { d.parentId = c.id; d.slot = (c.colony - 2) + k; }
+  }
+  rebuildCellNodes(c);
+  showToast("Division, and the daughters stay. The colony is " + c.colony + " strong.");
+  return c.colony;
+}
+function killCell(c) {
+  const i = cells.indexOf(c);
+  if (i === -1) return;
+  cells.splice(i, 1);
+  // The kept bacterium's fate (v54): a young kept line is
+  // released alive when its host dies; an integrated one,
+  // simplified past independence, dies with the cell.
+  if (symbiontFreeViable(c)) spawnBacterium(c.x, c.y, { trait: c.symbiontTrait || "inert" });
+  // A dead cell's links die with it (v35): its chain closes
+  // ranks or falls apart into whatever pieces remain.
+  for (const o of cells) if (o.links && o.links.includes(c.id)) severLink(o, c);
+  c.links = [];
+  // What a cell was becomes what the water eats next.
+  const bits = 3 + Math.floor(c.mass / 9);
+  for (let k = 0; k < bits; k++) {
+    const a = cellRand() * 6.28, d = cellRand() * c.r;
+    const f = spawnCellFood(k % 3 === 2 && (c.org && c.org.chloroplast > 0) ? "plant" : "protein",
+      c.x + Math.cos(a) * d, c.y + Math.sin(a) * d);
+    if (f) f.remains = true;
+    if (f && c.sick > 0) f.blight = true;
+  }
+  flashes.push({ x: c.x, y: c.y, r: c.r + 4, life: 0.9 });
+  for (const o of cells) if (o.bound && o.parentId === c.id) { o.bound = false; o.parentId = null; }
+}
+function stepOneCell(c, dt) {
+  const st = cellStats(c);
+  c.age += dt;
+  if (c.divideCool > 0) c.divideCool -= dt;
+  if (c.biteCool > 0) c.biteCool -= dt;
+  if (c.linkSeverCool > 0) c.linkSeverCool -= dt;
+  // Sickness (v35): the toxic bacterium's bill. It burns
+  // energy while it lasts and locks division outright.
+  if (c.sick > 0) { c.sick -= dt; c.energy -= 0.045 * dt; }
+  let ax = 0, ay = 0;
+  if (c.chainSize >= 2) {
+    // A chain swims as one organism (v35). The head thinks
+    // with the whole body's mass; if the player rides any
+    // member, the head takes the player's hand. Followers
+    // swim for the neighbor one step nearer the head, with
+    // a peristaltic pulse running down the body.
+    const head = c.chainHeadRef;
+    if (head === c) {
+      const rider = possession && possession.kind === "cell" ? possession.ref : null;
+      if (rider && cells.includes(rider) && rider.chainHeadRef === c) {
+        const iv = possInputVec();
+        if (iv.x || iv.y) { ax = iv.x * st.speed * 0.0019; ay = iv.y * st.speed * 0.0019; }
+        else if (cellPointer) {
+          const dx = cellPointer.x - c.x, dy = cellPointer.y - c.y;
+          const d = Math.hypot(dx, dy);
+          if (d > 6) { const s = st.speed * 0.0019; ax = dx / d * s; ay = dy / d * s; }
+        }
+      } else {
+        const a = thinkCell(c, dt, c.chainMass);
+        // Chain specialization (v54): the tail propels.
+        // The head's steering runs at the chain sheet's
+        // propulsion term, read off the tail's flagella.
+        const prop = c.chainSheetRef ? c.chainSheetRef.propulsion : 1;
+        ax = a.ax * prop; ay = a.ay * prop;
+      }
+    } else {
+      const nx = c.chainNextRef;
+      if (nx) {
+        const dx = nx.x - c.x, dy = nx.y - c.y;
+        const d = Math.max(4, Math.hypot(dx, dy));
+        const rest = (nx.r + c.r) * CELL_RULES.linkRestK;
+        const pulse = 1 + 0.4 * Math.sin(frame * 0.11 - (c.chainIdx || 0) * 1.15);
+        /* Peristalsis (v35): a follower paddles toward its
+           leader whenever the head is underway, harder the
+           further the link is stretched, and eases off as it
+           bunches onto the leader, so thrust travels down
+           the body instead of dying at the tail. */
+        const headRef = c.chainHeadRef;
+        const headSpeed = headRef ? Math.hypot(headRef.vx || 0, headRef.vy || 0) : 0;
+        const stretch = Math.max(0, (d - rest) / Math.max(8, rest));
+        let urge = headSpeed > 0.04 ? Math.min(1.3, 0.85 + stretch) : Math.min(1.2, stretch * 1.2);
+        if (d < rest * 0.5) urge *= 0.5;
+        ax = dx / d * st.speed * 0.0019 * pulse * urge;
+        ay = dy / d * st.speed * 0.0019 * pulse * urge;
+      }
+    }
+  } else if (c.bound) {
+    const parent = cells.find(o => o.id === c.parentId);
+    if (!parent) { c.bound = false; c.parentId = null; }
+    else {
+      const slot = (c.slot || 0) * 2.4 + frame * 0.004;
+      ax = (parent.x + Math.cos(slot) * (parent.r + c.r * 0.7) - c.x) * 0.004;
+      ay = (parent.y + Math.sin(slot) * (parent.r + c.r * 0.7) - c.y) * 0.004;
+    }
+  } else if (isPossessed(c)) {
+    // Possession (v22): the player swims this cell; metabolism,
+    // feeding, and division below all still run. Keys drive;
+    // a held pointer (steerPlayerCell's hand) steers when no
+    // key speaks.
+    const iv = possInputVec();
+    if (iv.x || iv.y) { ax = iv.x * st.speed * 0.0019; ay = iv.y * st.speed * 0.0019; }
+    else if (cellPointer) {
+      const dx = cellPointer.x - c.x, dy = cellPointer.y - c.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 6) { const s = st.speed * 0.0019; ax = dx / d * s; ay = dy / d * s; }
+    }
+  } else {
+    const a = thinkCell(c, dt);
+    ax = a.ax; ay = a.ay;
+  }
+  stepCellBody(c, dt, ax, ay);
+  if (c.bound) return;
+  // The feeding current, then the meal itself.
+  for (const f of [...cellFood]) {
+    const d = Math.hypot(f.x - c.x, f.y - c.y);
+    if (d < c.r + f.r + 2) { cellConsumeFood(c, f); cellFood.splice(cellFood.indexOf(f), 1); }
+    else if (st.feedPull > 0 && d > 1 && d < c.r + st.feedR) {
+      const pull = st.feedPull * 0.0035 * (1 - d / (c.r + st.feedR)) * dt;
+      f.vx += (c.x - f.x) / d * pull; f.vy += (c.y - f.y) / d * pull;
+    }
+  }
+  // Bacteria are food too (v35), except the strain that
+  // poisons the eater: a toxic bacterium lays a sickness on
+  // the cell that swallows it.
+  for (const b of [...cellBacteria]) {
+    const d = Math.hypot(b.x - c.x, b.y - c.y);
+    if (d < c.r + 3) {
+      // Endosymbiosis (v54): rarely, the swallowed bacterium
+      // is not digested at all. The cell keeps it, and it
+      // becomes a power organelle in the Cell Synthesis
+      // math: captureEndosymbiont writes the organelle, the
+      // placement, and the discovery line.
+      if (b.trait !== "toxic" && (c.org.symbiont || 0) < ENDO_RULES.cap && cellRand() < ENDO_RULES.chance) {
+        cellBacteria.splice(cellBacteria.indexOf(b), 1);
+        captureEndosymbiont(c, b);
+        continue;
+      }
+      cellBacteria.splice(cellBacteria.indexOf(b), 1);
+      if (cellMeta.census) cellMeta.census.bactEaten++;
+      gainCellMass(c, b.mass * 0.5);
+      if (b.trait === "toxic") { c.sick = CELL_RULES.sickSteps; c.energy = Math.max(-st.storage, c.energy - 6); }
+      else c.energy = Math.min(100, c.energy + 5 * st.eff);
+    }
+  }
+  // Photosynthesis: only under a real sun.
+  const sol = getSol();
+  if (st.photo > 0 && sol > 30) {
+    const g = st.photo * (sol - 30) / 70;
+    c.energy = Math.min(100, c.energy + g * 0.06 * dt);
+    gainCellMass(c, g * 0.006 * dt);
+  }
+  // The burn: moving costs, size costs, mitochondria forgive.
+  const speedRatio = Math.min(1, Math.hypot(c.vx, c.vy) / 0.9);
+  c.energy -= (0.030 + speedRatio * 0.035 + c.mass * 0.0003) * st.drain * dt;
+  if (c.energy < -st.storage) { c.energy = -st.storage; c.health -= 0.30 * dt; }
+  else if (c.energy > 40 && c.health < 100) c.health = Math.min(100, c.health + 0.10 * dt);
+  // Toxin clouds burn whatever membrane sits in them. A
+  // chained cell sickened to the edge tears a link (v35):
+  // the worm sheds its burning segment's bond and swims on.
+  for (const t of cellToxins) {
+    const d = Math.hypot(t.x - c.x, t.y - c.y);
+    const reach = t.r + c.r * 0.5;
+    if (d < reach) {
+      c.health -= CELL_RULES.toxinDps * t.strength * (1 - d / reach) * (1 - st.resist) * 0.055 * dt;
+      if (c.health < 35 && c.links && c.links.length && c.linkSeverCool <= 0) { severFarthestLink(c); c.linkSeverCool = 300; }
+    }
+  }
+  // Division, free or bound by the story being told. In the
+  // Story's Cellular chapter ANY cell binds its daughters into
+  // a colony (v22 correction): the threshold is a property of
+  // the water, not of any one cell in it. A chained cell does
+  // not divide on its own account (v35): the chain divides on
+  // its pooled body, in stepChains. A sick cell cannot divide
+  // at all until the sickness passes.
+  if (c.mass >= CELL_RULES.divideMass && c.energy >= CELL_RULES.divideEnergy && c.divideCool <= 0 && !(c.sick > 0) && !(c.chainSize >= 2)) {
+    if (storyMode && story.phase === 4 && !(story.cellular && story.cellular.complete) && c.mass >= CELL_RULES.multiMass) bindDaughters(c);
+    else divideCell(c);
+  }
+}
+function stepCellPairs(dt) {
+  for (let i = 0; i < cells.length; i++) {
+    const a = cells[i];
+    for (let j = i + 1; j < cells.length; j++) {
+      const b = cells[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.hypot(dx, dy) || 0.01;
+      const minD = (a.r + b.r) * 0.82;
+      if (d < minD) {
+        // Soft bodies press apart; the lighter cell gives more.
+        const push = minD - d, ux = dx / d, uy = dy / d;
+        const wa = b.mass / (a.mass + b.mass), wb = a.mass / (a.mass + b.mass);
+        translateCell(a, -ux * push * wa, -uy * push * wa);
+        translateCell(b, ux * push * wb, uy * push * wb);
+      }
+      if (d < a.r + b.r) {
+        cellBite(a, b); cellBite(b, a);
+        const sa = cellStats(a), sb = cellStats(b);
+        if (!sameChain(a, b)) {
+          if (sa.spike > 0 && !b.bound) b.health -= sa.spike * 0.045 * dt * (1 - sb.resist);
+          if (sb.spike > 0 && !a.bound) a.health -= sb.spike * 0.045 * dt * (1 - sa.resist);
+        }
+      }
+    }
+  }
+}
+/* ONE BORDER FOR THE WHOLE MEDIUM (v43). Cells have always been
+   held by a hard border (the membrane solve clamps every node to
+   the stage), while food motes, toxin clouds, bacteria, and virus
+   motes wrapped around the edges: the same medium, two laws, and
+   a rider chasing food watched it teleport across the tank. Now
+   every Cellular population obeys the cells' border: the body is
+   clamped inside the stage by its own margin, and a velocity
+   component pointing out of the wall reflects softly, the same
+   spirit as the membrane clamp (cells stop at the wall rather
+   than bouncing hard). Nothing wraps, nothing tunnels, and a
+   reflected body keeps sliding along the wall instead of piling
+   into a corner. Toxins carry no velocity of their own (the flow
+   moves them), so for them the clamp alone applies. */
+function borderCellPoint(e, r) {
+  const m = Math.max(2, r || 2);
+  if (e.x < m) { e.x = m; if (e.vx < 0) e.vx = -e.vx * CELL_RULES.borderRest; }
+  else if (e.x > W - m) { e.x = W - m; if (e.vx > 0) e.vx = -e.vx * CELL_RULES.borderRest; }
+  if (e.y < m) { e.y = m; if (e.vy < 0) e.vy = -e.vy * CELL_RULES.borderRest; }
+  else if (e.y > H - m) { e.y = H - m; if (e.vy > 0) e.vy = -e.vy * CELL_RULES.borderRest; }
+}
+function stepCellular(dt) {
+  const ts = parseFloat(ui.timescale.value) || DEFAULT_TIME_SCALE;
+  dt = dt * ts;
+  // Chains are read fresh each step (v35): the annotations
+  // the steering trusts are never older than the step.
+  refreshChainAnnotations();
+  cellMeta.gustX *= Math.pow(0.94, dt); cellMeta.gustY *= Math.pow(0.94, dt);
+  cellMeta.ambientT -= dt;
+  if (cellMeta.ambientT <= 0) {
+    cellMeta.ambientT = 26;
+    if (cellFood.length < CELL_RULES.foodTarget) spawnCellFood(cellRand() < 0.62 ? "plant" : "protein", cellRand() * W, cellRand() * H);
+    if (cellToxins.length < CELL_RULES.toxinTarget) spawnCellToxin(cellRand() * W, cellRand() * H);
+    // Nutrient Bloom (v28): while the field's fertility channel
+    // runs high somewhere, the medium feeds there: probe a few
+    // spots, and where the bloom is strongest, seed extra food.
+    if (cellFood.length < CELL_RULES.maxFood) {
+      let bx = 0, by = 0, bm = 0.35;
+      for (let k = 0; k < 5; k++) {
+        const px = cellRand() * W, py = cellRand() * H, pm = fieldMAt(px, py);
+        if (pm > bm) { bm = pm; bx = px; by = py; }
+      }
+      if (bm > 0.35) spawnCellFood(cellRand() < 0.62 ? "plant" : "protein", bx, by);
+    }
+    // Photosynthetic bacteria garden the medium (v35).
+    shedBacterialFood();
+  }
+  for (const f of cellFood) {
+    // Remains age (v49): a remains mote walks the four
+    // phases on the cellular clock unless it is blighted,
+    // and a remains mote that reaches phase 4 is gone
+    // (the filter below). Medium food does not age.
+    if (!f.blight && f.remains) f.age = (f.age || 0) + dt;
+    const fl = cellFlowAt(f.x, f.y);
+    f.vx = f.vx * 0.96 + fl.x * 2.2; f.vy = f.vy * 0.96 + fl.y * 2.2;
+    const fpx = f.x, fpy = f.y;
+    f.x += f.vx * dt; f.y += f.vy * dt;
+    borderCellPoint(f, f.r || 2);
+    isoContainBody(f, f.r || 2, fpx, fpy);
+  }
+  cellFood = cellFood.filter(f => f.blight || !f.remains || cellFoodPhase(f) < 4);
+  for (const t of cellToxins) {
+    const fl = cellFlowAt(t.x, t.y);
+    const tpx = t.x, tpy = t.y;
+    t.x += fl.x * 1.4 * dt; t.y += fl.y * 1.4 * dt;
+    t.age += dt;
+    // Toxin Wash (v28): the field's working channel here is a
+    // remedy; a washed cloud thins and shrinks until it is gone.
+    const wash = fieldXAt(t.x, t.y);
+    if (wash > 0.05) { t.strength -= wash * 0.006 * dt; t.r = Math.max(6, t.r - wash * 0.012 * dt); }
+    borderCellPoint(t, Math.max(4, (t.r || 10) * 0.5));
+    isoContainBody(t, Math.max(4, (t.r || 10) * 0.5), tpx, tpy);
+  }
+  cellToxins = cellToxins.filter(t => t.age < 5400 && t.strength > 0.12);
+  // The mutant branches live their own steps (v35): bacteria
+  // drift, cluster, and split; viruses drift, infect, and
+  // incubate their hosts toward lysis or immunity.
+  stepBacteria(dt);
+  stepViruses(dt);
+  // Death is final for the cell (v23): nothing buds in its
+  // place for the player, because no cell was ever the
+  // player's. The medium reseeds itself only by division, the
+  // way it always did for every other cell. If the dead cell
+  // was possessed, the possession ends with it (the possession
+  // tick's standing release-on-death).
+  for (const c of [...cells]) stepOneCell(c, dt);
+  stepCellPairs(dt);
+  // Chains settle after the pair pass (v35): links projected,
+  // energy pooled, pooled division decided.
+  stepChains(dt);
+  // Isolations (v32): cells answer the borders as whole
+  // bodies, membrane and all, after the pair pass settles.
+  if (isoOnByView.cellular && isoByView.cellular.length) for (const c of cells) isoContainCell(c);
+  for (const c of [...cells]) if (c.health <= 0 || c.mass < CELL_RULES.minMass) killCell(c);
+}
+/* Test and editor steering: hold a destination for the cell
+   the player is riding. There is no other cell it could mean. */
+function steerPlayerCell(p, dt) {
+  const pc = possession && possession.kind === "cell" ? possession.ref : null;
+  if (!pc || !cells.includes(pc)) return null;
+  cellPointer = { x: p.x, y: p.y };
+  stepOneCell(pc, dt || 1);
+  return pc;
+}
+/* Gust in the water pushes the medium itself: the flow field
+   gains a current that decays, and everything floating answers. */
+function gustCellular(p, dvx, dvy) {
+  const R = gustRadius();
+  cellMeta.gustX = Math.max(-0.05, Math.min(0.05, cellMeta.gustX + dvx * 0.004));
+  cellMeta.gustY = Math.max(-0.05, Math.min(0.05, cellMeta.gustY + dvy * 0.004));
+  for (const c of cells) {
+    const d = Math.hypot(c.x - p.x, c.y - p.y);
+    if (d < R) { const f = (1 - d / R) * 0.09 / Math.sqrt(c.mass || 1); entityImpulse(c, dvx * f * 10, dvy * f * 10); }
+  }
+  for (const f of cellFood) {
+    const d = Math.hypot(f.x - p.x, f.y - p.y);
+    if (d < R) { const k = (1 - d / R) * 0.09; f.vx += dvx * k; f.vy += dvy * k; }
+  }
+  return { gustX: cellMeta.gustX, gustY: cellMeta.gustY };
+}
+
+/* ---------- The Cell Synthesis (v23 redesign) ----------
+   The old Cell Editor, which spent points to mutate one
+   designated cell in place, is RETIRED: there is no
+   designated cell anymore. In its place, a CREATOR in the
+   Spore cell-stage mold, run like the Civ Workshop: design a
+   cell BUILD on a bench, test it in the tank, then RELEASE it
+   into the water as a new lineage. The bench is a top-down
+   membrane disc; organelles are placed positionally on it,
+   and placement matters by simple rules (below). Evolution
+   points are the build budget: the medium's shared pool caps
+   what the bench may hold, and the spend lands at release.
+   Designs file into a per-save library (list, load,
+   re-release, delete), and any living cell can be taken as a
+   template. Released cells live, eat, divide, and die by the
+   normal sim; daughters inherit the build as they always
+   have, counts split between them. */
+function syncCellUI() {
+  const grp = document.getElementById("cellEditorGrp");
+  if (grp) grp.style.display = view === "cellular" ? "" : "none";
+  if (view !== "cellular") closeCellEditor();
+}
+function openCellEditor() {
+  if (view !== "cellular") return;
+  // The Synthesis gate (v48): in Story the surface opens when
+  // its chapter completes; Freeplay has no walls.
+  const gate = typeof synthesisGate === "function" ? synthesisGate("cell") : { ok: true };
+  if (!gate.ok) { showToast(gate.reason); return; }
+  const ov = document.getElementById("cellOverlay");
+  if (ov) ov.classList.add("open");
+  renderCellEditor();
+}
+function closeCellEditor() {
+  const ov = document.getElementById("cellOverlay");
+  if (ov) ov.classList.remove("open");
+}
+/* Paint: a small palette of body colors and a pattern set,
+   cosmetic only. The hue is the same hue every cell wears;
+   the pattern draws as markings in the cell body. */
+const CELL_PAINTS = [
+  { name: "Moss", hue: 110 }, { name: "Algae", hue: 150 }, { name: "Reed", hue: 78 },
+  { name: "Ember", hue: 24 }, { name: "Violet", hue: 266 }, { name: "Frost", hue: 202 }
+];
+const CELL_PATTERNS = ["plain", "speckled", "banded", "rings"];
+const CELL_LIB_KEY = "hwgame_cell_designs_v1";
+const CELL_TEST_PASS = 25;   // composite at or above this, the tank calls the build viable
+let cellBench = freshCellBench();
+function freshCellBench() {
+  return { parts: [], paintHue: 150, pattern: "plain", name: "", result: null, sel: -1, drag: -1, designId: null };
+}
+/* A placed part: {id, ang, rad}. ang is radians on the disc,
+   0 at the FRONT (the top of the disc, the way the cell
+   faces), growing clockwise; rad is the distance from the
+   center as a fraction of the membrane radius. */
+function cellBenchCost(parts) {
+  return (parts || cellBench.parts).reduce((s, p) => s + (ORGANELLE_BY_ID[p.id] ? ORGANELLE_BY_ID[p.id].cost : 0), 0);
+}
+/* The placement rules, plainly: a flagellum on the rear arc
+   (within 60 degrees of straight back) thrusts at full
+   strength, on the side at 0.6, at the front at 0.35. A jaw
+   on the front arc bites at full strength, on the side at
+   0.6, at the rear at 0.3. A spike on the rim (rad 0.7 or
+   more) defends at full strength, mid-body at 0.5, buried
+   (under 0.4) at 0.2. Cilia, chloroplasts, mitochondria,
+   vacuoles, and tough membrane work the same anywhere: the
+   current, the light, the burn, the store, and the skin do
+   not care where on the disc they sit. */
+function cellPartWeight(p) {
+  const deg = ((p.ang * 180 / Math.PI) % 360 + 360) % 360;
+  const front = Math.min(deg, 360 - deg);
+  const rear = Math.abs(deg - 180);
+  if (p.id === "flagellum") return rear <= 60 ? 1 : front <= 60 ? 0.35 : 0.6;
+  if (p.id === "jaw") return front <= 60 ? 1 : rear <= 60 ? 0.3 : 0.6;
+  if (p.id === "spike") return p.rad >= 0.7 ? 1 : p.rad >= 0.4 ? 0.5 : 0.2;
+  if (p.id === "linker") return p.rad >= 0.7 ? 1 : p.rad >= 0.4 ? 0.6 : 0.3;
+  return 1;
+}
+/* What a bench build amounts to in the sim's own terms: the
+   organelle counts, weighted by placement. This effective
+   build is what the test tank judges and what a released
+   cell swims with. */
+function effectiveCellOrg(parts) {
+  const org = freshOrg();
+  for (const p of (parts || [])) if (ORGANELLE_BY_ID[p.id]) org[p.id] = Math.min(ORG_CAP, (org[p.id] || 0) + cellPartWeight(p));
+  for (const o of ORGANELLES) org[o.id] = Math.round((org[o.id] || 0) * 100) / 100;
+  return org;
+}
+function placeCellPart(id, ang, rad) {
+  const def = ORGANELLE_BY_ID[id];
+  if (!def) return { ok: false, reason: "No such organelle." };
+  const count = cellBench.parts.filter(p => p.id === id).length;
+  if (count >= ORG_CAP) return { ok: false, reason: def.name + " is at its most (" + ORG_CAP + ")." };
+  if (cellBenchCost() + def.cost > cellMeta.evo)
+    return { ok: false, reason: "The pool cannot pay for that: " + def.name + " costs " + def.cost +
+      ", and the bench already holds " + cellBenchCost() + " of the pool's " + cellMeta.evo + " points." };
+  cellBench.parts.push({ id, ang, rad: Math.max(0.05, Math.min(1, rad)) });
+  cellBench.result = null;
+  renderCellEditor();
+  return { ok: true, count: count + 1 };
+}
+function removeCellPart(index) {
+  if (index < 0 || index >= cellBench.parts.length) return { ok: false };
+  cellBench.parts.splice(index, 1);
+  cellBench.sel = -1;
+  cellBench.result = null;
+  renderCellEditor();
+  return { ok: true };
+}
+function clearCellBench() {
+  cellBench = freshCellBench();
+  renderCellEditor();
+  return { ok: true };
+}
+function setCellPaint(hue, pattern) {
+  if (typeof hue === "number" && isFinite(hue)) cellBench.paintHue = Math.max(0, Math.min(360, Math.round(hue)));
+  if (pattern && CELL_PATTERNS.includes(pattern)) cellBench.pattern = pattern;
+  renderCellEditor();
+  return { ok: true, paintHue: cellBench.paintHue, pattern: cellBench.pattern };
+}
+/* The test tank: a short trial in the Workshop's spirit. The
+   phantom build is read by the sim's own stat sheet, and the
+   four trial scores are read off it: mobility from swim
+   speed, feeding from reach and bite, defense from spike and
+   resistance, energy from conversion, photosynthesis, and
+   storage against the upkeep of carrying parts. The
+   composite is their mean; a build is viable at composite
+   CELL_TEST_PASS or better, with at least one part placed
+   and the whole build inside the pool. */
+function testCellBuild(parts) {
+  parts = parts || cellBench.parts;
+  const org = effectiveCellOrg(parts);
+  const phantom = { org, mass: CELL_RULES.startMass, hue: cellBench.paintHue, seed: 1.7 };
+  const st = cellStats(phantom);
+  const mobility = Math.round(st.speed);
+  const feeding = Math.round(st.feedR + st.bite * 4);
+  const defense = Math.round(st.spike * 10 + st.resist * 100);
+  const energy = Math.round(40 + (st.eff - 1) * 120 + st.photo * 18 + st.storage / 10 - parts.length * 3);
+  const composite = Math.round((mobility + feeding + defense + energy) / 4);
+  // Chain tendency (v35): the chance this build's daughters
+  // stay bound, read off the same linkage math the water uses.
+  const chainTendency = chainLinkChance({ org, placements: parts });
+  const cost = cellBenchCost(parts);
+  let reason = "";
+  if (!parts.length) reason = "The bench is empty: place an organelle first.";
+  else if (cost > cellMeta.evo) reason = "The build costs " + cost + " and the pool holds " + cellMeta.evo + ": over budget.";
+  else if (composite < CELL_TEST_PASS) reason = "The tank shakes its head: composite " + composite + " of " + CELL_TEST_PASS + " needed. Place for the arcs: thrust at the rear, teeth at the front, spikes on the rim.";
+  return { pass: !reason, mobility, feeding, defense, energy, composite, chainTendency, org, stats: st, cost, reason };
+}
+function runCellTest() {
+  cellBench.result = testCellBuild();
+  renderCellEditor();
+  return cellBench.result;
+}
+/* A seeded suggestion for a lineage name, from the build's
+   own shape: its strongest organelle and its paint. */
+function cellLineageName(parts, hue) {
+  parts = parts || cellBench.parts;
+  const org = effectiveCellOrg(parts);
+  let best = "cilia", bv = -1;
+  for (const o of ORGANELLES) if ((org[o.id] || 0) > bv) { bv = org[o.id]; best = o.id; }
+  const kinds = { flagellum: "Runners", cilia: "Sifters", chloroplast: "Garden", mitochondria: "Emberline",
+                  spike: "Thornward", jaw: "Teeth", vacuole: "Deepstore", membrane: "Stoneskin" };
+  const paints = ["Pale", "Low", "Bright", "Quiet", "Amber", "Glass"];
+  const pi = Math.abs(Math.floor((hue != null ? hue : cellBench.paintHue) / 60)) % paints.length;
+  return paints[pi] + " " + (kinds[best] || "Sifters");
+}
+/* Release: the build enters the current medium as a living
+   cell of a new lineage, and the design files itself in the
+   library. The pool pays the build's cost here, and only
+   here. */
+function releaseCellBuild(name) {
+  const res = cellBench.result && cellBench.result.pass ? cellBench.result : testCellBuild();
+  if (!res.pass) return { ok: false, reason: res.reason };
+  const cost = cellBenchCost();
+  if (cost > cellMeta.evo) return { ok: false, reason: "The pool cannot pay for this build." };
+  const nm = (name != null ? String(name) : cellBench.name || "").trim() || cellLineageName();
+  let sx = W / 2, sy = H / 2;
+  for (let k = 0; k < 8; k++) {
+    const a = cellRand() * 6.28, d = 30 + cellRand() * 90;
+    sx = W / 2 + Math.cos(a) * d; sy = H / 2 + Math.sin(a) * d;
+    if (cells.every(c => Math.hypot(c.x - sx, c.y - sy) > c.r + 16)) break;
+  }
+  cellMeta.evo -= cost;
+  const c = spawnCell(sx, sy, { org: res.org, hue: cellBench.paintHue, pattern: cellBench.pattern,
+    lineage: nm, placements: cellBench.parts.map(p => ({ id: p.id, ang: p.ang, rad: p.rad })) });
+  if (!c) { cellMeta.evo += cost; return { ok: false, reason: "The water is full: no room for another cell." }; }
+  cellMeta.evolved++;
+  saveCellDesign(nm, true);
+  showToast(nm + " enters the water.");
+  renderCellEditor();
+  return { ok: true, cell: c, cost, name: nm };
+}
+/* The design library: per-save, in the device's store like
+   every other HWGame record. A design is its parts, its
+   paint, and its name; loading one rebuilds the bench
+   exactly, so a good build is reusable across mediums. */
+function cellDesignLibrary() {
+  try { const l = JSON.parse(localStorage.getItem(CELL_LIB_KEY)); return Array.isArray(l) ? l : []; }
+  catch (e) { return []; }
+}
+function writeCellLibrary(list) { try { localStorage.setItem(CELL_LIB_KEY, JSON.stringify(list)); } catch (e) {} }
+function saveCellDesign(name, silent) {
+  if (!cellBench.parts.length) return { ok: false, reason: "The bench is empty: there is no design to save." };
+  const nm = (name != null ? String(name) : cellBench.name || "").trim() || cellLineageName();
+  const list = cellDesignLibrary();
+  const rec = { id: "cd" + Date.now().toString(36) + Math.floor(cellRand() * 999), name: nm,
+    parts: cellBench.parts.map(p => ({ id: p.id, ang: Math.round(p.ang * 1000) / 1000, rad: Math.round(p.rad * 100) / 100 })),
+    paintHue: cellBench.paintHue, pattern: cellBench.pattern, cost: cellBenchCost() };
+  list.push(rec);
+  writeCellLibrary(list);
+  // The Asset Bank (v45): a saved design is a Bank asset of
+  // kind cell, filed through the upsert so re-saves refresh.
+  fileCellDesignAsset(rec);
+  cellBench.designId = rec.id;
+  cellBench.name = nm;
+  if (!silent) renderCellEditor();
+  return { ok: true, design: rec };
+}
+function loadCellDesign(id) {
+  const rec = cellDesignLibrary().find(d => d.id === id);
+  if (!rec) return { ok: false, reason: "No such design in the library." };
+  cellBench.parts = rec.parts.map(p => ({ id: p.id, ang: p.ang, rad: p.rad }));
+  cellBench.paintHue = rec.paintHue;
+  cellBench.pattern = rec.pattern;
+  cellBench.name = rec.name;
+  cellBench.designId = rec.id;
+  cellBench.result = null;
+  cellBench.sel = -1;
+  renderCellEditor();
+  return { ok: true, design: rec };
+}
+function deleteCellDesign(id) {
+  const list = cellDesignLibrary();
+  const next = list.filter(d => d.id !== id);
+  if (next.length === list.length) return { ok: false };
+  writeCellLibrary(next);
+  if (cellBench.designId === id) cellBench.designId = null;
+  renderCellEditor();
+  return { ok: true };
+}
+/* Template: the marked cell's build and paint become the
+   bench's starting point. Its counts are laid out on the
+   canonical arcs (thrust at the rear, teeth at the front,
+   spikes on the rim, the rest mid-body), because a living
+   cell's record keeps its counts, not where a creator would
+   have placed them. */
+function cellTemplateFromMarked() {
+  const c = playerCell();
+  if (!c) return { ok: false, reason: "No cell is marked. Click a cell in the water first." };
+  const parts = [];
+  const put = (id, angDeg, rad) => parts.push({ id, ang: angDeg * Math.PI / 180, rad });
+  for (const o of ORGANELLES) {
+    const n = Math.round((c.org && c.org[o.id]) || 0);
+    for (let k = 0; k < n; k++) {
+      if (o.id === "flagellum") put(o.id, 180 + (k - (n - 1) / 2) * 26, 0.82);
+      else if (o.id === "jaw") put(o.id, (k - (n - 1) / 2) * 26, 0.8);
+      else if (o.id === "spike") put(o.id, 30 + k * (300 / Math.max(1, n)), 0.88);
+      else if (o.id === "linker") put(o.id, 60 + k * (260 / Math.max(1, n)), 0.88);
+      else put(o.id, 30 + k * 47 + (o.id.length * 13) % 60, 0.45);
+    }
+  }
+  cellBench.parts = parts;
+  cellBench.paintHue = Math.round(c.hue);
+  cellBench.pattern = c.pattern || "plain";
+  cellBench.name = c.lineage ? c.lineage + " Variant" : "";
+  cellBench.designId = null;
+  cellBench.result = null;
+  cellBench.sel = -1;
+  renderCellEditor();
+  return { ok: true, parts: parts.length, cell: c };
+}
+function cellEditorHTML() {
+  let h = "<p style='color:var(--muted);font-size:13px;margin:0 0 6px'>The medium's pool: <b style='color:var(--gold)'>" + cellMeta.evo +
+    "</b> " + pluralWord(cellMeta.evo, "point") + " - Bench cost: " + cellBenchCost() + " - Parts placed: " + cellBench.parts.length + "</p>";
+  if (!cellBench.parts.length) {
+    h += "<p style='color:var(--muted);font-size:13px'>The bench is empty. Choose an organelle and click the membrane disc to place it: " +
+      "flagella thrust from the rear arc, the jaw bites from the front, spikes defend on the rim, and linkers on the rim bind a cell's daughters to it as one chain; cilia, chloroplasts, mitochondria, vacuoles, and membrane work anywhere.</p>";
+    return h;
+  }
+  const org = effectiveCellOrg(cellBench.parts);
+  const phantom = { org, mass: CELL_RULES.startMass, hue: cellBench.paintHue, seed: 1.7 };
+  const st = cellStats(phantom);
+  // The build's stat strip (the v22 stat cards, carried over
+  // as the creator's readout): the diet is an emergent
+  // property, and the strip says so, with the numbers the
+  // current build actually produces.
+  h += "<p style='color:var(--cyan);font-size:12px;margin:0 0 8px'>This build: feed reach " + Math.round(st.feedR) +
+    ", bite " + st.bite.toFixed(1) + ", spike " + st.spike.toFixed(1) + ", storage " + Math.round(st.storage) +
+    ", toxin resistance " + Math.round(st.resist * 100) + "%, burn x" + st.drain.toFixed(2) +
+    ". Diet emerges from the build: <b>" + st.diet + "</b>.</p>";
+  const fx = {
+    flagellum: "swim speed " + Math.round(st.speed),
+    cilia: "feeding reach " + Math.round(st.feedR) + ", pull " + st.feedPull.toFixed(0),
+    chloroplast: "photosynthesis x" + st.photo.toFixed(1),
+    mitochondria: "conversion x" + st.eff.toFixed(1) + ", burn x" + st.drain.toFixed(2),
+    spike: "contact damage " + st.spike.toFixed(1),
+    jaw: "bite " + st.bite.toFixed(1),
+    vacuole: "energy storage " + Math.round(st.storage),
+    membrane: "toxin resistance " + Math.round(st.resist * 100) + "%",
+    linker: "daughters stay bound " + Math.round(chainLinkChance({ org, placements: cellBench.parts }) * 100) + "% of divisions"
+  };
+  for (const o of ORGANELLES) {
+    const n = cellBench.parts.filter(p => p.id === o.id).length;
+    h += "<div class='cell-row cell-card'><span class='cr-name'>" + o.name + "</span><span class='cr-blurb'>" + o.blurb + "</span>" +
+      "<span class='cr-stats'>" + (fx[o.id] || "") + "</span>" +
+      "<span class='cr-count'>x" + n + " placed (effective " + (org[o.id] || 0) + ") - " + o.cost + " pt each</span></div>";
+  }
+  const res = cellBench.result;
+  if (res) {
+    h += "<p style='font-size:13px;margin:8px 0 0;color:" + (res.pass ? "var(--gold)" : "#ff9d9d") + "'>Test tank: mobility " + res.mobility +
+      ", feeding " + res.feeding + ", defense " + res.defense + ", energy " + res.energy + " - composite " + res.composite +
+      ", chain tendency " + Math.round((res.chainTendency || 0) * 100) + "%" +
+      (res.pass ? " - viable. Release puts it in the water." : " - not viable. " + res.reason) + "</p>";
+  }
+  return h;
+}
+/* The bench disc: a top-down membrane, front at the top,
+   wearing the bench's paint; placed parts ride at their
+   angle and depth, the selected one ringed. */
+function drawCellBench() {
+  const cv = document.getElementById("cellCanvas");
+  if (!cv || !cv.getContext) return;
+  const g = cv.getContext("2d");
+  const cx = cv.width / 2, cy = cv.height / 2, R = Math.min(cx, cy) - 16;
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.beginPath(); g.arc(cx, cy, R, 0, 6.29);
+  g.fillStyle = "hsl(" + cellBench.paintHue + ",45%,30%)"; g.fill();
+  g.strokeStyle = "hsl(" + cellBench.paintHue + ",65%,62%)"; g.lineWidth = 2; g.stroke();
+  g.beginPath(); g.arc(cx, cy, R * 0.34, 0, 6.29);
+  g.fillStyle = "rgba(10,20,16,0.55)"; g.fill();
+  g.fillStyle = "#eafff2"; g.font = "10px system-ui"; g.textAlign = "center";
+  g.fillText("FRONT", cx, cy - R - 5);
+  g.fillText("REAR", cx, cy + R + 13);
+  const glyphs = { flagellum: "Fl", cilia: "Ci", chloroplast: "Ch", mitochondria: "Mi", spike: "Sp", jaw: "Ja", vacuole: "Va", membrane: "Me", linker: "Lk" };
+  cellBench.parts.forEach((p, i) => {
+    const x = cx + Math.sin(p.ang) * p.rad * R, y = cy - Math.cos(p.ang) * p.rad * R;
+    g.beginPath(); g.arc(x, y, 11, 0, 6.29);
+    g.fillStyle = i === cellBench.sel ? "#ffd166" : "rgba(234,255,242,0.92)"; g.fill();
+    g.fillStyle = "#0a1410"; g.font = "bold 9px system-ui";
+    g.fillText(glyphs[p.id] || "?", x, y + 3);
+  });
+}
+function renderCellEditor() {
+  const box = document.getElementById("cellOrgans");
+  if (box) box.innerHTML = cellEditorHTML();
+  const info = document.getElementById("cellInfo");
+  if (info) info.textContent = "Design a cell, test it in the tank, and release it into the water as a new lineage. " +
+    "The medium's pool is the budget; the spend lands at release. Mark any living cell and take it as a template to start from its build.";
+  const rel = document.getElementById("cellReleaseBtn");
+  if (rel) rel.disabled = !(cellBench.result && cellBench.result.pass);
+  const upBench = document.getElementById("cellUploadBenchBtn");
+  if (upBench) upBench.disabled = !(cellBench.result && cellBench.parts.length);
+  const upLib = document.getElementById("cellUploadBtn");
+  if (upLib) upLib.disabled = !(session && session.access_token) || !cellDesignLibrary().length;
+  const lib = document.getElementById("cellLibSel");
+  if (lib) {
+    const list = cellDesignLibrary();
+    lib.innerHTML = list.length
+      ? list.map(d => "<option value='" + d.id + "'>" + d.name + " (" + d.cost + " pt)</option>").join("")
+      : "<option value=''>No saved designs yet</option>";
+    if (cellBench.designId) lib.value = cellBench.designId;
+  }
+  // Release targets (v37): every visited world's Cellular
+  // stack can receive a library design, not only the
+  // medium on stage. The dropdown lists visited worlds,
+  // the current medium first among equals.
+  const relPlanet = document.getElementById("cellReleasePlanetSel");
+  if (relPlanet) {
+    const targets = planets.concat(moons).filter(p => p.id === currentStackPlanetId || stackVisited(p.id));
+    const keep = relPlanet.value;
+    relPlanet.innerHTML = targets.length
+      ? targets.map(p => "<option value='" + p.id + "'>" + p.name + (p.id === currentStackPlanetId ? " (this medium)" : "") + "</option>").join("")
+      : "<option value=''>No visited worlds yet</option>";
+    if (targets.some(p => p.id === keep)) relPlanet.value = keep;
+  }
+  const partSel = document.getElementById("cellPartSel");
+  // Kept organelles (v54) are earned by ancestry, never
+  // bought: the Endosymbiont stays off the design palette.
+  if (partSel && !partSel.innerHTML) partSel.innerHTML = ORGANELLES.filter(o => !o.kept).map(o =>
+    "<option value='" + o.id + "'>" + o.name + " (" + o.cost + " pt)</option>").join("");
+  const paintSel = document.getElementById("cellPaintSel");
+  if (paintSel && !paintSel.innerHTML) {
+    paintSel.innerHTML = CELL_PAINTS.map(p => "<option value='" + p.hue + "'>" + p.name + "</option>").join("");
+    paintSel.value = String(cellBench.paintHue);
+  }
+  const patSel = document.getElementById("cellPatternSel");
+  if (patSel && !patSel.innerHTML) {
+    patSel.innerHTML = CELL_PATTERNS.map(p => "<option value='" + p + "'>" + p[0].toUpperCase() + p.slice(1) + "</option>").join("");
+    patSel.value = cellBench.pattern;
+  }
+  const nameEl = document.getElementById("cellName");
+  if (nameEl && document.activeElement !== nameEl && nameEl.value !== cellBench.name) nameEl.value = cellBench.name;
+  drawCellBench();
+}
+
+/* ---------- The Cellular chapter's end, and its legacy ----------
+   Emergence is recorded inside story.cellular: no checkpoint
+   of its own, no renumbering. The legacy is what the water
+   taught the organism, and the Regional life systems read it:
+   niche claims come sooner for the niches the legacy leans
+   toward, and a photosynthesizer's world germinates stranger
+   plants. */
+function evalCellularGoal(dt) {
+  if (!storyMode || story.phase !== 4 || (story.cellular && story.cellular.complete)) return null;
+  // Hayden's correction (v22, completed v23): emergence was
+  // never one designated cell's alone, and now no cell in the
+  // water is designated at all. The threshold reads ORGANISMS
+  // (v35): the largest body in the water, whether a chain of
+  // linked cells or a Story colony of bound daughters, and
+  // the legacy reads the winning organism's head, the eldest
+  // cell of a chain or the colony's mother. The colony count
+  // a mother carries stands as her organism's size when her
+  // daughters are not all in the list beside her.
+  let best = null;   // { head, size }
+  const consider = (head, size) => {
+    if (!head || size < CELL_RULES.colonyNeed) return;
+    if (!best || size > best.size) best = { head, size };
+  };
+  for (const ch of cellChains()) consider(ch.head, ch.size);
+  const seenG = new Set();
+  for (const c of cells) {
+    if (seenG.has(c.id)) continue;
+    const isMother = (c.colony || 0) > 0 && !c.bound;
+    const isBound = c.bound && c.parentId;
+    if (!isMother && !isBound) { seenG.add(c.id); continue; }
+    // The bound component around this cell: its mother plus
+    // every daughter still wearing her id.
+    let mother = c;
+    if (isBound) mother = cells.find(o => o.id === c.parentId) || c;
+    let size = 1;
+    for (const o of cells) {
+      if (o === mother) { seenG.add(o.id); continue; }
+      if (o.bound && o.parentId === mother.id) { size++; seenG.add(o.id); }
+    }
+    size = Math.max(size, (mother.colony || 0) + 1);
+    consider(mother, size);
+  }
+  if (best && cellOrgTotal(best.head) >= 2) return completeCellularPhase(best.head);
+  return null;
+}
+function completeCellularPhase(winner) {
+  const pc = winner || playerCell();
+  const C = story.cellular;
+  C.complete = true; C.emerged = true;
+  C.diet = pc ? cellDiet(pc) : "omnivore";
+  C.organelles = pc ? cellOrgTotal(pc) : 0;
+  C.photosynthesis = pc ? (pc.org.chloroplast || 0) > 0 : false;
+  C.winnerWasPlayer = !!(pc && possession && possession.ref === pc);
+  // The crossing (v68): the winning line's cellular
+  // kingdom is recorded with the phase, and the line
+  // itself crosses into the Animalia kingdom of Macro
+  // life: a creature is an animal whatever its cell
+  // grandmother was.
+  C.originKingdom = pc ? (pc.kingdom || deriveCellKingdom(pc.org)) : "protista";
+  C.kingdom = "animalia";
+  if (typeof noteKingdomCrossed === "function") noteKingdomCrossed("animalia");
+  persistStory();
+  showToast("Emergence. What was one cell is now a creature of many, and it crawls toward the light.");
+  updateStoryCard();
+  // The phase view for Phase 4 is the land now. The organism
+  // comes with it: the First Life of this world is the thing
+  // the water made.
+  enterStoryPhase();
+  const org = spawnCreature(W / 2, "A");
+  if (org) showToast("It looks around. It is alive, and it is hungry.");
+  return C;
+}
+function cellularLegacy() {
+  if (typeof story !== "undefined" && story && story.cellular && story.cellular.complete) return story.cellular;
+  return null;
+}
+function cellularLegacyPhoto() { const L = cellularLegacy(); return !!(L && L.photosynthesis); }
+/* Pure: how much sooner a niche's claim lands on a world whose
+   first organism lived this way. 1 means the legacy says
+   nothing about it. */
+function nicheBiasFor(id) {
+  const L = cellularLegacy();
+  if (!L) return 1;
+  if (L.diet === "carnivore") return id === "apex" ? 2.2 : id === "scavenger" ? 1.5 : 1;
+  if (L.diet === "herbivore") return id === "grazer" ? 2.0 : id === "drinker" ? 1.6 : 1;
+  return 1.25;
+}
+
+/* ---------- Drawing the medium ---------- */
+function drawCellOrgans(c) {
+  const o = c.org || freshOrg();
+  const ink = "rgba(12,26,20,0.85)";
+  // Chloroplasts: green suns in the body.
+  for (let k = 0; k < (o.chloroplast || 0); k++) {
+    const a = c.seed + k * 2.3;
+    ctx.beginPath(); ctx.arc(c.x + Math.cos(a) * c.r * 0.52, c.y + Math.sin(a) * c.r * 0.52, 3.2, 0, 6.29);
+    ctx.fillStyle = "#2fae4e"; ctx.fill();
+  }
+  // Mitochondria: amber beans.
+  for (let k = 0; k < (o.mitochondria || 0); k++) {
+    const a = c.seed + 1.1 + k * 2.9;
+    ctx.beginPath(); ctx.arc(c.x + Math.cos(a) * c.r * 0.6, c.y + Math.sin(a) * c.r * 0.6, 2.4, 0, 6.29);
+    ctx.fillStyle = "#e08a3c"; ctx.fill();
+  }
+  // Vacuole: one pale reservoir.
+  if (o.vacuole > 0) {
+    ctx.beginPath(); ctx.arc(c.x - c.r * 0.3, c.y + c.r * 0.28, c.r * 0.26, 0, 6.29);
+    ctx.fillStyle = "rgba(220,245,255,0.35)"; ctx.fill();
+  }
+  // Cilia: a fringe that never sits still.
+  if (o.cilia > 0) {
+    ctx.strokeStyle = ink; ctx.lineWidth = 1;
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * 6.28 + frame * 0.05;
+      ctx.beginPath();
+      ctx.moveTo(c.x + Math.cos(a) * c.r, c.y + Math.sin(a) * c.r);
+      ctx.lineTo(c.x + Math.cos(a) * (c.r + 3.4), c.y + Math.sin(a) * (c.r + 3.4));
+      ctx.stroke();
+    }
+  }
+  // Spikes: the rim grows teeth.
+  if (o.spike > 0) {
+    ctx.fillStyle = ink;
+    const n = 5 + o.spike * 2;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * 6.28 + c.seed;
+      const bx = c.x + Math.cos(a) * c.r, by = c.y + Math.sin(a) * c.r;
+      ctx.beginPath();
+      ctx.moveTo(bx + Math.cos(a - 0.16) * 3, by + Math.sin(a - 0.16) * 3);
+      ctx.lineTo(c.x + Math.cos(a) * (c.r + 6), c.y + Math.sin(a) * (c.r + 6));
+      ctx.lineTo(bx + Math.cos(a + 0.16) * 3, by + Math.sin(a + 0.16) * 3);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+  // Jaw: a wedge at the heading.
+  if (o.jaw > 0) {
+    const a = c.heading;
+    ctx.beginPath();
+    ctx.moveTo(c.x + Math.cos(a - 0.5) * c.r * 0.92, c.y + Math.sin(a - 0.5) * c.r * 0.92);
+    ctx.lineTo(c.x + Math.cos(a) * (c.r + 5), c.y + Math.sin(a) * (c.r + 5));
+    ctx.lineTo(c.x + Math.cos(a + 0.5) * c.r * 0.92, c.y + Math.sin(a + 0.5) * c.r * 0.92);
+    ctx.closePath(); ctx.fillStyle = "#f2f2f2"; ctx.fill();
+  }
+  // Flagellum: a tail that writes the swim behind the cell.
+  if (o.flagellum > 0) {
+    ctx.strokeStyle = ink; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    const bx = c.x - Math.cos(c.heading) * c.r, by = c.y - Math.sin(c.heading) * c.r;
+    ctx.moveTo(bx, by);
+    for (let k = 1; k <= 4; k++) {
+      const t = k / 4, wob = Math.sin(frame * 0.35 - t * 5) * 3.4 * t;
+      ctx.lineTo(bx - Math.cos(c.heading) * t * (8 + o.flagellum * 3) - Math.sin(c.heading) * wob,
+                 by - Math.sin(c.heading) * t * (8 + o.flagellum * 3) + Math.cos(c.heading) * wob);
+    }
+    ctx.stroke();
+  }
+  // Tough membrane: a second skin line inside the first.
+  if (o.membrane > 0) {
+    ctx.beginPath(); ctx.arc(c.x, c.y, c.r * 0.86, 0, 6.29);
+    ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 1.4; ctx.stroke();
+  }
+  // Linkers (v35): pale nubs on the rim, the grapples a
+  // daughter's membrane catches hold of.
+  if (o.linker > 0) {
+    ctx.fillStyle = "rgba(255,240,200,0.9)";
+    const n = 3 + Math.round(o.linker) * 2;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * 6.28 + c.seed * 0.7;
+      ctx.beginPath(); ctx.arc(c.x + Math.cos(a) * c.r * 0.97, c.y + Math.sin(a) * c.r * 0.97, 2.1, 0, 6.29); ctx.fill();
+    }
+  }
+}
+function drawCell(c) {
+  const wash = densityWash(c, "cellular");
+  ctx.save();
+  // Infection (v35): the membrane's hue slides toward the
+  // virus's magenta as the incubation rides, plainly visible
+  // before the speckle is even noticed.
+  const hue = c.infected ? Math.round((c.hue + 190) % 360) : Math.round(c.hue);
+  const base = "hsl(" + hue + ",55%,62%)";
+  const fill = wash.ghosted && wash.color ? wash.color : base;
+  // The membrane's soft sprite underlay (v26): a baked glow
+  // in the cell's own coat color, under the XPBD membrane.
+  const cellSpr = texCellSprite(c);
+  if (cellSpr) { ctx.globalAlpha = 0.5; ctx.drawImage(cellSpr.canvas, c.x - c.r * 1.3, c.y - c.r * 1.3, c.r * 2.6, c.r * 2.6); ctx.globalAlpha = 1; }
+  const N = c.nodes;
+  ctx.beginPath();
+  ctx.moveTo((N[N.length - 1].x + N[0].x) / 2, (N[N.length - 1].y + N[0].y) / 2);
+  for (let i = 0; i < N.length; i++) {
+    const n = N[i], nx = N[(i + 1) % N.length];
+    ctx.quadraticCurveTo(n.x, n.y, (n.x + nx.x) / 2, (n.y + nx.y) / 2);
+  }
+  ctx.closePath();
+  ctx.globalAlpha = (wash.ghosted ? wash.alpha : 1) * 0.30;
+  ctx.fillStyle = fill; ctx.fill();
+  ctx.globalAlpha = wash.ghosted ? wash.alpha : 1;
+  ctx.strokeStyle = fill; ctx.lineWidth = 1.8; ctx.stroke();
+  ctx.beginPath(); ctx.arc(c.x, c.y, c.r * 0.34, 0, 6.29);
+  ctx.fillStyle = "rgba(10,20,16,0.55)"; ctx.fill();
+  ctx.strokeStyle = fill; ctx.lineWidth = 1; ctx.stroke();
+  // The creator's paint (v23): pattern markings in the body,
+  // cosmetic only, seeded from the cell's own id so they hold
+  // still on the body.
+  if (c.pattern === "speckled") {
+    ctx.fillStyle = "rgba(255,255,255,0.28)";
+    for (let k = 0; k < 7; k++) {
+      const pa = hash01(c.id + ":sp" + k) * 6.28, pr = hash01(c.id + ":sr" + k) * c.r * 0.68;
+      ctx.beginPath(); ctx.arc(c.x + Math.cos(pa) * pr, c.y + Math.sin(pa) * pr, 1.6, 0, 6.29); ctx.fill();
+    }
+  } else if (c.pattern === "banded") {
+    ctx.strokeStyle = "rgba(0,0,0,0.20)"; ctx.lineWidth = 2;
+    for (const f of [0.55, 0.8]) { ctx.beginPath(); ctx.arc(c.x, c.y, c.r * f, 0, 6.29); ctx.stroke(); }
+  } else if (c.pattern === "rings") {
+    ctx.strokeStyle = "rgba(255,255,255,0.32)"; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(c.x, c.y, c.r * 0.62, 0, 6.29); ctx.stroke();
+  }
+  drawCellOrgans(c);
+  // The infection speckle (v35): dark magenta seeds under
+  // the skin, seeded from the cell's id so they hold still
+  // on the body while it swims.
+  if (c.infected) {
+    ctx.fillStyle = "rgba(120,10,70,0.65)";
+    for (let k = 0; k < 9; k++) {
+      const pa = hash01(c.id + ":inf" + k) * 6.28, pr = hash01(c.id + ":inr" + k) * c.r * 0.7;
+      ctx.beginPath(); ctx.arc(c.x + Math.cos(pa) * pr, c.y + Math.sin(pa) * pr, 1.8, 0, 6.29); ctx.fill();
+    }
+  }
+  // The gold ring is a mark of attention, not of ownership
+  // (v23): it rides whichever cell the player possesses or has
+  // selected, and no cell wears it by default.
+  if (isPossessed(c) || (selectedEntity && selectedEntity.kind === "cell" && selectedEntity.ref === c)) {
+    ctx.beginPath(); ctx.arc(c.x, c.y, c.r + 5 + Math.sin(frame * 0.08) * 1.4, 0, 6.29);
+    ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 1.6; ctx.stroke();
+  }
+  if (ui.labels.checked) {
+    ctx.fillStyle = "#eafff2"; ctx.font = "10px system-ui"; ctx.textAlign = "center";
+    ctx.fillText(cellDiet(c), c.x, c.y - c.r - 7);
+  }
+  ctx.restore();
+}
+/* Chain links (v35): membrane bridges between bound cells,
+   drawn under the bodies: a soft band of the pair's shared
+   hue, swelling gently with the swim. */
+function drawCellLinks() {
+  const drawn = new Set();
+  for (const c of cells) {
+    for (const id of (c.links || [])) {
+      const key = c.id < id ? c.id + "|" + id : id + "|" + c.id;
+      if (drawn.has(key)) continue;
+      drawn.add(key);
+      const o = cellById(id);
+      if (!o) continue;
+      const w = Math.min(c.r, o.r) * 0.52 * (1 + 0.08 * Math.sin(frame * 0.09 + c.seed));
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y); ctx.lineTo(o.x, o.y);
+      ctx.strokeStyle = "hsla(" + Math.round((c.hue + o.hue) / 2) + ",60%,68%,0.5)";
+      ctx.lineWidth = w; ctx.lineCap = "round"; ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y); ctx.lineTo(o.x, o.y);
+      ctx.strokeStyle = "hsla(" + Math.round((c.hue + o.hue) / 2) + ",70%,80%,0.65)";
+      ctx.lineWidth = Math.max(1.4, w * 0.36); ctx.stroke();
+    }
+  }
+  ctx.lineCap = "butt";
+}
+/* Bacteria (v35): rods and cocci, tinted by trait. A rod is
+   a capsule turning slowly on its own seed; a coccus is a
+   bead, often doubled as if caught mid-split. */
+function drawBacterium(b) {
+  const col = "hsl(" + b.hue + ",58%,64%)";
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  if (b.form === "rod") {
+    ctx.rotate(b.seed + frame * 0.008);
+    ctx.strokeStyle = col; ctx.lineWidth = 3.2; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(-3.6, 0); ctx.lineTo(3.6, 0); ctx.stroke();
+    ctx.lineCap = "butt";
+  } else {
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(0, 0, 2.7, 0, 6.29); ctx.fill();
+    if (b.mass > CELL_RULES.bactDivideMass * 0.8) { ctx.beginPath(); ctx.arc(2.6, 0.8, 2.2, 0, 6.29); ctx.fill(); }
+  }
+  ctx.restore();
+}
+/* Viruses (v35): small spiked motes in magenta, turning as
+   they drift. Not alive, and drawn like it: hard geometry
+   where everything else in the water is soft. */
+function drawVirus(v) {
+  ctx.save();
+  ctx.translate(v.x, v.y);
+  ctx.rotate(v.seed + frame * 0.02);
+  ctx.strokeStyle = "rgba(255,110,180,0.85)"; ctx.lineWidth = 1;
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * 6.28;
+    ctx.beginPath(); ctx.moveTo(Math.cos(a) * 1.2, Math.sin(a) * 1.2); ctx.lineTo(Math.cos(a) * 3.1, Math.sin(a) * 3.1); ctx.stroke();
+  }
+  ctx.beginPath(); ctx.arc(0, 0, 1.7, 0, 6.29);
+  ctx.fillStyle = "#ff6bb5"; ctx.fill();
+  ctx.restore();
+}
+function drawCellular() {
+  if (!drawPass) drawBackground("cellular");
+  beginCamera("cellular");
+  // Motes on the current: seeded specks, drifting with the frame.
+  if (!drawPass) {
+    ctx.fillStyle = "rgba(220,255,235,0.20)";
+    for (let k = 0; k < 42; k++) {
+      const mx = (hash01("cmx" + k) * W + frame * (0.1 + hash01("cmf" + k) * 0.25)) % W;
+      const my = (hash01("cmy" + k) * H + Math.sin(frame * 0.01 + k) * 5 + H) % H;
+      ctx.beginPath(); ctx.arc(mx, my, 1.1, 0, 6.29); ctx.fill();
+    }
+  }
+  for (const t of capList(cellToxins)) {
+    if (!passAdmits("toxins")) continue;
+    const g = ctx.createRadialGradient(t.x, t.y, 2, t.x, t.y, t.r);
+    g.addColorStop(0, "rgba(179,136,255,0.40)");
+    g.addColorStop(1, "rgba(179,136,255,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(t.x, t.y, t.r, 0, 6.29); ctx.fill();
+  }
+  for (const f of capList(cellFood)) {
+    if (!passAdmits("food")) continue;
+    const w = densityWash(f, "cellular");
+    ctx.globalAlpha = w.ghosted ? w.alpha : 0.92;
+    ctx.fillStyle = w.ghosted ? w.color : f.color;
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  if (passAdmits("cells")) drawCellLinks();
+  for (const b of capList(cellBacteria)) { if (passAdmits("bacteria")) drawBacterium(b); }
+  for (const c of capList(cells)) { if (passAdmits("cells")) drawCell(c); }
+  for (const v of capList(cellViruses)) { if (passAdmits("viruses")) drawVirus(v); }
+  if (!drawPass) { drawFlashes(); drawAtmosFX("cellular"); drawIsolations(); drawOverlayPass("cellular"); }
+  endCamera();
+}
+
+/* The living medium's bank (v20), registered like the
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): kingdoms, derived from the build ===== */
+const KINGDOMS = ["bacteria", "archaea", "protista", "fungi", "plantae", "animalia"];
+function deriveCellKingdom(org) {
+  const o = org || {};
+  if ((o.jaw || 0) > 0 || (o.spike || 0) > 0) return "animalia";
+  if ((o.chloroplast || 0) > 0) return "plantae";
+  if ((o.vacuole || 0) > 0) return "fungi";
+  return "protista";
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the vendored-stream door the pond seeds through ===== */
+function genAlea(seedStr) {
+  // The vendored UMD publishes the factory as `Alea` in the
+  // browser and as module.exports in Node.
+  const lib = typeof alea !== "undefined" ? alea
+    : typeof Alea !== "undefined" ? Alea
+    : (typeof module !== "undefined" && module.exports ? (() => { try { return require("../vendor/alea.js"); } catch (e) { return null; } })() : null);
+  if (lib) return lib(String(seedStr));
+  // Fallback (should never run): the game's own FNV stream.
+  return drakeSeededRng("gen:" + seedStr);
+}
+
+/* ===== STANDALONE SHIMS (cellular furniture, marked) ===== */
+const DEFAULT_TIME_SCALE = 0.5;   /* the shipped default (game.js); possession and selectedEntity are declared in the shipped state block above */
+let isoOnByView = {}, isoByView = {};
+function isoContainCell() { /* no isolation fields stand in the fixture */ }
+function noteBacteriumDiscovery() { /* discoveries are world furniture here */ }
+const ui = { timescale: document.getElementById("simSpeed"), labels: document.getElementById("simLabels") };
+document.getElementById("simSpeed").addEventListener("input", e => { document.getElementById("speedVal").textContent = e.target.value; });
+
+/* ===== STANDALONE GLUE ===== */
+let currentSeed = "legacy-1";
+function signature() {
+  const parts = [];
+  for (const c of cells) parts.push(c.id + "@" + Math.round(c.x * 10) + "," + Math.round(c.y * 10) + ":" + Math.round(c.energy));
+  for (const f of cellFood) parts.push("f@" + Math.round(f.x * 10) + "," + Math.round(f.y * 10));
+  return SimFixtures.fixtureHashOf(parts.join("|")).toString(16);
+}
+function loadFixture(seed) {
+  currentSeed = String(seed || "legacy-1");
+  cells = []; cellFood = []; cellToxins = []; cellBacteria = []; cellViruses = [];
+  cellSeq = 1; frame = 0;
+  /* seedCellPond re-derives its meta from cellMeta.flowSeed, so
+     the fixture seed is planted in the meta first and the pond
+     replays from it exactly. */
+  cellMeta = freshCellMeta(SimFixtures.cellPondFlowSeed(currentSeed));
+  setDrakeRng(drakeSeededRng(currentSeed + ":drake"));
+  seedCellPond(false);
+  window.__fixtureSignature = signature();
+  draw();
+}
+document.getElementById("seedBtn").addEventListener("click", () => loadFixture(document.getElementById("seedInput").value));
+const playBtn = document.getElementById("playBtn");
+playBtn.addEventListener("click", () => { paused = !paused; playBtn.textContent = paused ? "Play" : "Pause"; });
+document.getElementById("stepBtn").addEventListener("click", () => { stepOnce(); draw(); });
+function stepOnce() { stepCellular(1); frame++; updateReadout(); }
+function draw() { drawCellular(); }
+function updateReadout() {
+  if (frame % 12) return;
+  document.getElementById("simReadout").innerHTML =
+    "Step <b>" + frame + "</b> - cells <b>" + cells.length + "</b>, food chains <b>" + cellChains().length + "</b>, bacteria <b>" +
+    cellBacteria.length + "</b>, viruses <b>" + cellViruses.length + "</b>, food on the currents <b>" + cellFood.length + "</b>, toxins <b>" +
+    cellToxins.length + "</b> - the pond census: bites <b>" + cellMeta.census.bites + "</b>, food eaten <b>" + cellMeta.census.foodEaten + "</b>, bacteria eaten <b>" + cellMeta.census.bactEaten + "</b>, endosymbiosis <b>" + cellMeta.census.endosymbiosis + "</b>.";
+}
+loadFixture("legacy-1");
+function loop() { if (!paused) stepOnce(); draw(); requestAnimationFrame(loop); }
+loop();
+</script>
+</body>
+</html>

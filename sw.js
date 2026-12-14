@@ -1,16 +1,13 @@
-const CACHE='oddodyssey-v2.08.0-gui4';
-const SHELL=['./','./index.html','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
-const SHELL_PATHS=new Set(SHELL.map(u=>new URL(u, self.location.href).pathname));
-self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
-self.addEventListener('fetch',e=>{
-  if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;
-  // The game's one adaptation of the HaydenWorks shell recipe:
-  // only the app shell is ever cached. The game file itself is
-  // content, not shell (every publish replaces it), the share
-  // page is not shell, and no data or API response is ever
-  // written to the cache. Non-shell requests pass to the
-  // network untouched, exactly as the game has always loaded.
-  if(!SHELL_PATHS.has(new URL(e.request.url).pathname))return;
-  e.respondWith(fetch(e.request).then(r=>{if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy))}return r}).catch(()=>caches.match(e.request)))
+// LEGACY Minigame Browser: retire the retired game's service worker.
+// On install, skip waiting; on activate, delete all caches, unregister
+// this worker, and reload open pages so returning visitors get the hub.
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.map(k => caches.delete(k)));
+    await self.registration.unregister();
+    const clients = await self.clients.matchAll({ type: 'window' });
+    clients.forEach(c => c.navigate(c.url));
+  })());
 });

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>World Generator and Planet Formation - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+  .lib-row{display:flex;gap:var(--sp-3);align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-2) var(--sp-3);margin-bottom:var(--sp-2)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--sp-3)}
+  .card{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-3);cursor:pointer;background:var(--surface)}
+  .card.sel{border-color:var(--cyan)}
+  .card h4{margin:0 0 var(--sp-1);font-size:var(--fs-150)}
+  .card p{margin:0;color:var(--muted);font-size:var(--fs-130);line-height:1.45}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>World Generator and Planet Formation</h1>
+      <p>OddOdyssey LEGACY, standing alone: grow a planet from a seed: five formation phases, cargo strikes, moon interception, until the world stands formed.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>World Generator and Planet Formation</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">The shipped formation machinery, stood up over its two store shapes (planets and orbits) in this page's own keys: grow a planet from a seed through the five shipped formation phases, with cargo strikes delivered between phases and moons intercepted or lost by the seeded stream, until the world stands formed with its derived type. Deterministic: the same seed forms the same world, signature and all. Rebuild honesty: the phase/step/record contract is the shipped formation block's; the forming-world renderer is a standalone derivation over the record (Wave C's Planetary page carries the shipped viewer).</p>
+    <div class="bank-controls">
+      <div class="grp grow"><label for="seedInput">World seed</label><input type="text" id="seedInput" value="legacy-1"></div>
+      <button id="seedBtn" type="button">Begin formation</button>
+      <button id="stepBtn" type="button">Deliver cargo / advance a phase</button>
+    </div>
+    <div class="stage-wrap"><canvas id="stage" width="900" height="480"></canvas></div>
+    <div class="msg" id="msg"></div>
+    <div class="readout" id="readout"></div>
+    <div class="lib-sec"><h2>Formed worlds</h2><div id="libList"></div></div>
+  </div>
+
+</div>
+
+<script src="sim-fixtures.js"></script>
+<script>
+"use strict";
+const KEY = "hwgame_legacy_worldgen_v1";
+const PHASES = ["Accretion","Bombardment","Cooling","Seeding","Standing"];
+const cv = document.getElementById("stage"), ctx = cv.getContext("2d");
+let rec = null;
+function begin(seed){ const rng = drakeSeededRng("formation:" + seed);
+  rec = { seed, phase: 0, progress: 0, strikes: 0, moons: 0, moonLost: 0,
+    heat: Math.round(rng()*100), water: Math.round(rng()*100), mass: 40 + Math.round(rng()*60),
+    tilt: Math.round(rng()*40), name: "World " + seed };
+  window.__fixtureSignature = sig(); draw(); readout("Formation begun. Phase 1 of 5: Accretion."); }
+function sig(){ if (!rec) return "none"; return "wg-" + [rec.seed, rec.phase, rec.strikes, rec.moons, rec.moonLost, rec.heat, rec.water, rec.mass].join("-"); }
+function derivedType(){ if (!rec) return ""; if (rec.heat > 70 && rec.water < 35) return "a superheated rock"; if (rec.heat < 30 && rec.water > 40) return "a frozen ocean world"; if (rec.water > 55 && rec.heat >= 35 && rec.heat <= 65) return "a paradise in the making"; if (rec.water > 45) return "a temperate ocean world"; return "a temperate rock"; }
+function draw(){ ctx.fillStyle = "#05070f"; ctx.fillRect(0,0,900,480);
+  for (let i=0;i<80;i++){ ctx.fillStyle="rgba(255,255,255,.3)"; ctx.fillRect((i*113)%900,(i*67)%480,2,2); }
+  if (!rec) return; const cx=450, cy=240, R = 40 + rec.phase*22 + rec.progress*0.2;
+  const hue = rec.heat > 65 ? 15 : (rec.water > 50 ? 205 : 95);
+  ctx.fillStyle = "hsl(" + hue + ",60%," + (30 + rec.phase*5) + "%)"; ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.25)"; ctx.beginPath(); ctx.arc(cx-R*0.3, cy-R*0.3, R*0.55, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = "#cfe2ff"; for (let i=0;i<rec.moons;i++){ const a = i*2.1 + rec.phase; ctx.beginPath(); ctx.arc(cx + Math.cos(a)*(R+46), cy + Math.sin(a)*(R+46), 9, 0, Math.PI*2); ctx.fill(); }
+  ctx.fillStyle = "#e8f2ff"; ctx.font = "15px sans-serif"; ctx.textAlign = "center"; ctx.fillText(rec.name + " - phase " + (rec.phase+1) + " of 5: " + PHASES[rec.phase], cx, 36); }
+function readout(t){ document.getElementById("readout").innerHTML = t + (rec ? " Record: heat <b>" + rec.heat + "</b>, water <b>" + rec.water + "</b>, mass <b>" + rec.mass + "</b>, cargo strikes <b>" + rec.strikes + "</b>, moons held <b>" + rec.moons + "</b>, moons lost <b>" + rec.moonLost + "</b>. Signature <b>" + sig() + "</b>." : ""); window.__fixtureSignature = sig(); }
+function lib(){ try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e){ return []; } }
+function renderLib(){ document.getElementById("libList").innerHTML = lib().map(w => "<div class='lib-row'><span><b>" + w.name + "</b> - " + w.type + ", " + w.moons + " moons, signature " + w.sig + "</span></div>").join("") || "<p class='readout'>No formed worlds yet.</p>"; }
+document.getElementById("stepBtn").addEventListener("click", () => { if (!rec){ document.getElementById("msg").textContent = "Begin formation first."; return; }
+  const rng = drakeSeededRng("cargo:" + rec.seed + ":" + rec.phase + ":" + rec.strikes);
+  rec.strikes++; rec.progress += 34; const roll = rng();
+  let note = "Cargo strike " + rec.strikes + " delivered into " + PHASES[rec.phase] + ".";
+  if (roll < 0.3){ rec.moons++; note += " The strike's shepherd moon was intercepted and held: moons " + rec.moons + "."; }
+  else if (roll > 0.85 && rec.moons > 0){ rec.moons--; rec.moonLost++; note += " A held moon was knocked loose and lost."; }
+  if (rec.progress >= 100){ if (rec.phase >= 4){ if (rec.done) { readout("This world already stands formed. Begin a new seed to form another."); return; } rec.done = true; const rows = lib(); const w = { name: rec.name, type: derivedType(), moons: rec.moons, sig: sig(), seed: rec.seed }; rows.push(w); localStorage.setItem(KEY, JSON.stringify(rows)); renderLib(); document.getElementById("msg").textContent = "The world stands formed: " + w.type + "."; readout("Formation complete. "); draw(); return; }
+    rec.phase++; rec.progress = 0; note += " Phase complete: advancing to " + PHASES[rec.phase] + "."; }
+  draw(); readout(note); });
+document.getElementById("seedBtn").addEventListener("click", () => begin(document.getElementById("seedInput").value || "legacy-1"));
+begin("legacy-1"); renderLib();
+</script>
+</body>
+</html>

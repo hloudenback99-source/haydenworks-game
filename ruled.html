@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Ruled From Above Exhibit - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:var(--sp-3);margin-top:var(--sp-3)}
+  .card{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-3);background:var(--surface)}
+  .card h4{margin:0 0 var(--sp-1);font-size:var(--fs-150)}
+  .card p{margin:0;color:var(--muted);font-size:var(--fs-130);line-height:1.5}
+  .lib-sec{margin-top:var(--sp-5)} .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-2)}
+  table{border-collapse:collapse;font-size:var(--fs-130);color:var(--muted);margin-top:var(--sp-2)}
+  th,td{border:1px solid var(--line);padding:5px 9px;text-align:left}
+  th{color:var(--ink);background:var(--surface)}
+  .prio{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-3)}
+  .prio button{border:1px solid var(--line);border-radius:var(--radius-pill);padding:6px var(--sp-3);cursor:pointer;background:var(--surface);color:var(--muted);font-size:var(--fs-130)}
+  .prio button.sel{border-color:var(--cyan);color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Ruled From Above: the Exhibit</h1>
+      <p>OddOdyssey LEGACY, as an archive exhibit: the governance interface, shown statically over a fixture state.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>What this exhibit is, and is not</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">The premise: govern a civilization you do not directly play. Set its priorities, lay mandates on its zones, carry budgets, march draft orders, and stand edicts into law, and the ruled banner's own settle loop carries them out. Alone, the priorities move nothing, and no civilization is ruled from this page. What stands here is an <b style="color:var(--ink)">exhibit over the mode's shipped screens and rules</b>: the four priorities with their shipped mandate and budget terms (RULED_RULES, verbatim), the first edict catalog in its own words, the proposal terms, and a fixture ruled book (the shipped store shape) shown statically, exactly as it would stand between settlements.</p>
+    <div class="lib-sec"><h2>The four priorities</h2>
+      <div class="prio" id="prioBtns"></div>
+      <div class="readout" id="prioDetail"></div>
+    </div>
+    <div class="lib-sec"><h2>The first edict catalog (verbatim)</h2><div class="cards" id="edicts"></div></div>
+    <div class="lib-sec"><h2>Proposals, as shipped</h2><div class="readout" id="proposals"></div></div>
+    <div class="lib-sec"><h2>A fixture ruled book, standing still</h2><div class="readout" id="book"></div></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+/* RULED_RULES terms, RULED_PRIORITIES, and EDICT_DEFS, verbatim from the shipped game.js. */
+const RULED_PRIORITIES = ["agriculture", "industry", "research", "security"];
+const RULED_PRIORITY_LABEL = { agriculture: "Agriculture", industry: "Industry", research: "Research", security: "Security" };
+const PRIO_TERMS = {
+  agriculture: { zone: "Zone mandate: growth +0.4 per settlement, capped at +2 a zone", budget: "Guided budget: agriculture term 1.2", note: "The fields: mandates push a region's growth directly; the guided budget is the softer full-allocation form of the same will." },
+  industry: { zone: "Zone mandate: industry term +0.03, capped at 0.15 a zone", budget: "Guided budget: industry term 0.06; the yard completes 1 hull per settlement for a ruled banner", note: "The benches: zone industry feeds the same production line the Trade Bank and the Dyson weighing read." },
+  research: { zone: "Zone mandate: research term +0.03, capped at 0.15 a zone", budget: "Guided budget: research term 0.06", note: "The inquiry: research terms bend the discovery odds a settlement weighs its notables by." },
+  security: { zone: "Zone mandate: fortitude +1 a settlement, capped at +5 a zone", budget: "Guided budget: security term 3; draft orders march 6 points a settlement (9 under War Economy)", note: "The watch: fortitude is the number breakaways, reforms, and recapture all read." }
+};
+const EDICT_DEFS = [
+  { id: "open-borders", name: "Open Borders", terms: "Trade pays a tenth richer on every route, and the refugee road carries half again as many souls when this banner's people take it.", readBy: "the Trade Bank's settlement line and the refugee road of Crisis and Consequence" },
+  { id: "war-economy", name: "War Economy", terms: "The benches run eight percent richer, and draft orders march three points faster a settlement while it stands.", readBy: "the settlement's production line and the draft orders of the ruled interface" },
+  { id: "research-charter", name: "Research Charter", terms: "The banner's discovery odds run a tenth richer on every notable it weighs.", readBy: "the discovery roll at settlement" },
+  { id: "standing-quarantine", name: "Standing Quarantine", terms: "The banner's borders stand sealed in law: no haul touching its worlds carries sickness across, and a sick refugee flow is turned back at its worlds.", readBy: "the pandemic spread check and the refugee border of Crisis and Consequence" }
+];
+let cur = "agriculture";
+function renderPrio() {
+  document.getElementById("prioBtns").innerHTML = RULED_PRIORITIES.map(p => "<button data-p='" + p + "'" + (p === cur ? " class='sel'" : "") + ">" + RULED_PRIORITY_LABEL[p] + "</button>").join("");
+  document.querySelectorAll("#prioBtns button").forEach(b => b.addEventListener("click", () => { cur = b.dataset.p; renderPrio(); }));
+  const t = PRIO_TERMS[cur];
+  document.getElementById("prioDetail").innerHTML = "<b>" + RULED_PRIORITY_LABEL[cur] + "</b> - " + esc(t.zone) + " - " + esc(t.budget) + ".<br>" + esc(t.note);
+}
+renderPrio();
+document.getElementById("edicts").innerHTML = EDICT_DEFS.map(e => "<div class='card'><h4>" + esc(e.name) + "</h4><p>" + esc(e.terms) + "<br><b style='color:var(--ink)'>Read by:</b> " + esc(e.readBy) + "</p></div>").join("");
+document.getElementById("proposals").innerHTML = "A proposal costs the treasury by kind: <b>mandate 10, draft 15, production 10, charter 20</b>. Acceptance starts at <b>0.55</b> and moves with the banner's compliance (slope 0.004 a point), the seat's standing (+0.05 clean, -0.10 dark), and the cost itself (-0.002 a unit), floored at <b>0.05</b> and capped at <b>0.95</b>, with a cooldown of <b>3 revolutions</b> halved by the ruling factor. A charter counts as stood after a span of <b>5 settlements</b>.";
+/* A fixture ruled book in the shipped store shape (freshRuledBook), shown statically. */
+const BOOK = { mandates: { "Koreth Prime": "agriculture", "Koreth Reach": "security" },
+  draftOrders: [{ to: "Koreth Reach", marched: 12, of: 30 }],
+  queue: [{ name: "Hauler, Kel pattern", hulls: 1 }],
+  proposals: [{ kind: "charter", name: "Research Charter for the Chorus road", state: "carried" }],
+  budget: { agriculture: 40, industry: 25, research: 20, security: 15 },
+  edicts: { "open-borders": true, "war-economy": false },
+  ruledSinceSettle: 7 };
+document.getElementById("book").innerHTML = "The fixture banner <b>The Belis Chorus</b> has stood ruled for <b>" + BOOK.ruledSinceSettle + " settlements</b>. Mandates standing: " +
+  Object.keys(BOOK.mandates).map(r => esc(r) + " under <b>" + RULED_PRIORITY_LABEL[BOOK.mandates[r]] + "</b>").join("; ") +
+  ". Budget carried: " + RULED_PRIORITIES.map(p => RULED_PRIORITY_LABEL[p] + " " + BOOK.budget[p]).join(", ") +
+  ". Draft orders: " + BOOK.draftOrders.map(d => "marching to " + esc(d.to) + ", " + d.marched + " of " + d.of + " points").join("; ") +
+  ". Production queue: " + BOOK.queue.map(q => esc(q.name)).join(", ") +
+  ". Proposals: " + BOOK.proposals.map(p => esc(p.name) + " (" + p.state + ")").join(", ") +
+  ". Edicts standing: " + Object.keys(BOOK.edicts).filter(id => BOOK.edicts[id]).map(id => esc((EDICT_DEFS.find(e => e.id === id) || {}).name || id)).join(", ") + ". In the living game the next settlement would have carried all of this out; here it stands still, as an exhibit should.";
+</script>
+</body>
+</html>

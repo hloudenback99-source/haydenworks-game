@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Molecular View - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Molecular View</h1>
+      <p>OddOdyssey LEGACY, standing alone: atoms combining into molecules by real formulas, judged by the shipped valence law and named by the shipped census.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+  <div class="accel-panel sheet-panel">
+    <div class="bank-head"><h2>The Molecular Field</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Standalone fixture: the same seeded particle field, read as atoms. The shipped Molecular step runs verbatim: bond springs, the valence law, heat breaking what speed cannot, and the shipped census naming what the atoms marry into. The clusters seeded nearly touching are the lesson the shipped view teaches first: water, and carbon dioxide.</p>
+
+    <div class="bank-controls">
+      <div class="grp grow"><label for="seedInput">Fixture seed</label><input type="text" id="seedInput" value="legacy-1"></div>
+      <button id="seedBtn" type="button">Regenerate the fixture</button>
+      <button id="playBtn" type="button">Play</button>
+      <button id="stepBtn" type="button">Step</button>
+    </div>
+
+    <div class="bank-controls">
+      <div class="grp grow"><label>Temperature <span id="tempVal">50</span></label><input type="range" id="simTemp" min="0" max="100" step="1" value="50"></div>
+      <div class="grp grow"><label>Time scale <span id="speedVal">1</span></label><input type="range" id="simSpeed" min="0.25" max="3" step="0.25" value="1"></div>
+      <div class="grp"><label for="simLabels">Labels</label><input type="checkbox" id="simLabels" checked></div>
+    </div>
+    <div class="stage-wrap"><canvas id="stage" width="900" height="620"></canvas></div>
+    <div class="msg" id="simMsg"></div>
+    <div class="readout" id="simReadout"></div>
+
+  </div>
+</div>
+<script src="sim-fixtures.js"></script>
+<script>
+"use strict";
+
+/* ===== STANDALONE SHIMS (fixture furniture, marked) ===== */
+let W = 900, H = 620; const DPR = 1;
+const canvas = document.getElementById("stage");
+const ctx = canvas.getContext("2d");
+let view = "molecular"; let drawPass = false; let frame = 0; let paused = true;
+let flashes = [], sonarRings = [];
+let planetSpin = 0, drakeNow = 0;
+let soundBankImpl = null;
+function soundEvent(key, opts) { if (soundBankImpl) { try { soundBankImpl.event(key, opts); } catch (e) {} } }
+/* The life and stats ledgers the shipped steps keep: real counters,
+   read by this page's readout, going nowhere else. */
+let life = { quantumEvents: 0, quantumBuilt: 0, moleculesBuilt: 0, waterBuilt: 0, co2Built: 0,
+  bondsFormed: 0, eaten: 0, maxHoleMass: 0, annihilations: 0, collisions: 0, spawned: 0,
+  maxOnScreen: 0, maxPhotons: 0, slowSeconds: 0, coldSeconds: 0,
+  flag_tunnel: 0, flag_entangled: 0, flag_vacuum_witness: 0 };
+let stats = { collisions: 0, annihilations: 0, eaten: 0, spawned: 0, slowTime: 0,
+  collisionTimes: [], burstStart: 0, burstCount: 0, orbitTime: 0, _cold: 0 };
+function unlock(id) { /* achievements are world furniture; the wing keeps no trophy case */ }
+function particleLimit() { return Infinity; }
+/* Textures did not lift: null sends every shipped draw function
+   down its own procedural fallback path, exactly as shipped. */
+function texSpriteFor() { return null; }
+function texCellSprite() { return null; }
+function texDiscSprite() { return null; }
+/* The Density lens did not lift: the wash reads unghosted. */
+function densityWash(obj, v) { return { ghosted: false, alpha: 1, wash: 0, depth: 0, color: obj ? obj.color : null, bg: null }; }
+/* The Lens focus passes did not lift: everything is admitted. */
+function passAdmits() { return true; }
+function passPair() { return true; }
+/* The camera is a world transform in the game; the fixture stage
+   is unscaled, so the camera doors are the identity. */
+function beginCamera() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+function endCamera() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+function drawAtmosFX() { }
+function drawIsolations() { }
+function drawOverlayPass() { }
+function isoContainBody() { /* no isolation fields stand in the fixture */ }
+/* The condition fields (v28) at ambient: the shipped comments
+   promise an ambient field bends nothing, factor exactly 1. */
+function fieldTAt() { return 0; }
+function fieldQAt() { return 0; }
+function fieldMAt() { return 0; }
+function fieldXAt() { return 0; }
+function fieldGradAt() { return { x: 0, y: 0 }; }
+function fieldFlowAt() { return { x: 0, y: 0 }; }
+/* FIXTURE REBUILD of the background door: the shipped
+   paintBackground derives each view's sky from a living world's
+   state (weather, sol, system life). The fixture painter keeps
+   the shipped palette and the seeded hash01 starfield the
+   Planetary view itself uses, over a still sky. */
+function paintBackground(v) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#070b16"); g.addColorStop(0.6, "#05070f"); g.addColorStop(1, "#04060c");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#cfe4ff";
+  for (let i = 0; i < 130; i++) {
+    const sx = hash01("fx" + v + "x" + i) * W, sy = hash01("fx" + v + "y" + i) * H;
+    ctx.globalAlpha = 0.25 + hash01("fx" + v + "a" + i) * 0.5;
+    ctx.beginPath(); ctx.arc(sx, sy, 0.6 + hash01("fx" + v + "r" + i) * 1.3, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  return { starCount: 130, starAlpha: 0.5 };
+}
+function drawBackground(v) { return paintBackground(v || view); }
+const simMsgEl = document.getElementById("simMsg");
+function showToast(msg) { if (simMsgEl) simMsgEl.textContent = msg; }
+let lastKindToast = {};
+function showKindToast(kind, msg) {
+  const now = performance.now();
+  if (lastKindToast[kind] && now - lastKindToast[kind] < 20000) return;
+  lastKindToast[kind] = now;
+  showToast(msg);
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): molecular state and the spawn/bond doors ===== */
+let qparts = [], particles = [], atoms = [], bonds = [], holes = [], countedMol = new Set();
+let qSeq = 0, atomSeq = 1;
+function spawnAtom(elem, x, y, vx, vy, iso) {
+  const capA = (typeof perfSpawnCap === "function") ? perfSpawnCap(MAXA) : MAXA;
+  if (atoms.length >= capA) { const old = atoms.shift(); bonds = bonds.filter(b => b.a !== old && b.b !== old); }
+  const t = ATOMS[elem];
+  const a = { kind: "atom", elem, x, y, vx: vx || 0, vy: vy || 0, r: t.r, mass: t.mass, color: t.color, id: atomSeq++ };
+  // An isotope atom (v57) is its element wearing a heavier
+  // or restless nucleus: same chemistry, its own mass, and
+  // its own decay clock when the isotope is unstable.
+  if (iso && ISOTOPES[iso] && ISOTOPES[iso].elem === elem) { a.iso = iso; a.mass = ISOTOPES[iso].mass; a.isoDecayT = 0; }
+  atoms.push(a);
+  return a;
+}
+function bondCount(a) { let n = 0; for (const b of bonds) if (b.a === a || b.b === a) n++; return n; }
+function alreadyBonded(a, b) { return bonds.some(x => (x.a === a && x.b === b) || (x.a === b && x.b === a)); }
+function canBond(a, b) {
+  return a !== b && !alreadyBonded(a, b) &&
+    bondCount(a) < ATOMS[a.elem].valence && bondCount(b) < ATOMS[b.elem].valence;
+}
+function addBond(a, b) {
+  bonds.push({ a, b, rest: a.r + b.r + 3 });
+  life.bondsFormed++;
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): decay (v27, v57), the Molecular step, and the census ===== */
+const DECAY_RULES = { life: 1500, from: "Pu", to: "U", byproduct: "He" };
+function breakBondsOf(a) { bonds = bonds.filter(b => b.a !== a && b.b !== a); }
+function stepElementDecay(dt) {
+  for (const a of [...atoms]) {
+    if (!ATOMS[a.elem] || !ATOMS[a.elem].unstable) continue;
+    a.decayT = (a.decayT || 0) + dt;
+    if (a.decayT < DECAY_RULES.life) continue;
+    breakBondsOf(a);
+    a.elem = DECAY_RULES.to; a.r = ATOMS[a.elem].r; a.mass = ATOMS[a.elem].mass; a.color = ATOMS[a.elem].color;
+    a.decayT = 0;
+    spawnAtom(DECAY_RULES.byproduct, a.x + 12, a.y - 6, 0.8, -0.4);
+    flashes.push({ x: a.x, y: a.y, r: 9, life: 1 });
+  }
+  stepIsotopeDecay(dt);
+}
+function stepIsotopeDecay(dt) {
+  for (const a of [...atoms]) {
+    if (!a.iso) continue;
+    const iso = ISOTOPES[a.iso];
+    if (!iso || !iso.life) continue;
+    a.isoDecayT = (a.isoDecayT || 0) + dt;
+    if (a.isoDecayT < iso.life) continue;
+    breakBondsOf(a);
+    a.elem = iso.to; a.r = ATOMS[a.elem].r; a.mass = ATOMS[a.elem].mass; a.color = ATOMS[a.elem].color;
+    delete a.iso; delete a.isoDecayT;
+    if (iso.byproduct) spawnAtom(iso.byproduct, a.x + 12, a.y - 6, 0.8, -0.4);
+    flashes.push({ x: a.x, y: a.y, r: 9, life: 1 });
+  }
+}
+function bouncePair(p, q, rest, sepScale) {
+  const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 0.01;
+  const nx = dx / d, ny = dy / d, rel = (p.vx - q.vx) * nx + (p.vy - q.vy) * ny;
+  if (rel <= 0) return 0;
+  const imp = rel * rest, tm = p.mass + q.mass;
+  p.vx -= nx * imp * (2 * q.mass / tm); p.vy -= ny * imp * (2 * q.mass / tm);
+  q.vx += nx * imp * (2 * p.mass / tm); q.vy += ny * imp * (2 * p.mass / tm);
+  // The separation overshoot (+0.1) is a perpetual push: two
+  // resting grains are shoved apart by it every step forever.
+  // Callers pass a separation scale for pairs that are at
+  // rest inside one granular cluster (v40), where that push
+  // was the ratchet that walked a poured pile flat.
+  const sep = ((p.r + q.r - d) / 2 + 0.1) * (sepScale === undefined ? 1 : sepScale);
+  if (sep > 0) {
+    // A settled body is locked ground (v40): separation never
+    // shoves it, or a pile's settled core creeps outward a
+    // fraction per contact under its own loose surface layer.
+    // The free partner takes the whole correction instead.
+    // Other views never set the flag, so they see the old split.
+    if (p.settled && !q.settled) { q.x += nx * sep * 2; q.y += ny * sep * 2; }
+    else if (q.settled && !p.settled) { p.x -= nx * sep * 2; p.y -= ny * sep * 2; }
+    else if (!p.settled && !q.settled) { p.x -= nx * sep; p.y -= ny * sep; q.x += nx * sep; q.y += ny * sep; }
+  }
+  return rel;
+}
+function stepMolecular(dt) {
+  const temp = parseFloat(ui.temp.value), G = parseFloat(ui.gravity.value), ts = parseFloat(ui.timescale.value);
+  stepElementDecay(dt);   // unstable elements cannot hold (v27)
+  // Bond springs: pull bonded atoms toward rest length, damp stretch.
+  for (const b of bonds) {
+    const dx = b.b.x - b.a.x, dy = b.b.y - b.a.y, d = Math.hypot(dx, dy) || 0.01;
+    const nx = dx / d, ny = dy / d, diff = d - b.rest;
+    const f = diff * 0.012 * dt;
+    b.a.vx += nx * f / Math.sqrt(b.a.mass) * 10; b.a.vy += ny * f / Math.sqrt(b.a.mass) * 10;
+    b.b.vx -= nx * f / Math.sqrt(b.b.mass) * 10; b.b.vy -= ny * f / Math.sqrt(b.b.mass) * 10;
+  }
+  // Heat and over-stretch break bonds.
+  if (bonds.length) bonds = bonds.filter(b => {
+    const d = Math.hypot(b.b.x - b.a.x, b.b.y - b.a.y);
+    if (d > b.rest * 2.3) return false;
+    if (temp > 65 && Math.random() < (temp - 65) * 0.0007 * dt) return false;
+    return true;
+  });
+  // Neighbour pairs: collisions and bond formation.
+  const cell = 42, grid = new Map();
+  const key = (x, y) => Math.floor(x / cell) + ":" + Math.floor(y / cell);
+  atoms.forEach((a, i) => { const k = key(a.x, a.y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
+  for (let i = 0; i < atoms.length; i++) {
+    const a = atoms[i], cx = Math.floor(a.x / cell), cy = Math.floor(a.y / cell);
+    for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
+      const bucket = grid.get(gx + ":" + gy); if (!bucket) continue;
+      for (const j of bucket) {
+        if (j <= i) continue;
+        const b = atoms[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+        const touch = a.r + b.r;
+        // Catalysis (v28): the field's working channel here is
+        // bonding energy; where it runs high the reaction table's
+        // pairs bond across a wider speed window and a longer
+        // reach. Ambient field, factor exactly 1, as always.
+        const catF = 1 + fieldXAt((a.x + b.x) / 2, (a.y + b.y) / 2) * 0.9;
+        if (d > touch + 14 * (1 + (catF - 1) * 0.55) || d === 0) continue;
+        const relSpeed = Math.hypot(a.vx - b.vx, a.vy - b.vy);
+        if (d < touch) {
+          const closing = bouncePair(a, b, 0.9);
+          if (closing > 5.5) { breakBondsOf(a); breakBondsOf(b); flashes.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, r: 4, life: 0.8 }); }
+          else if (canBond(a, b) && relSpeed < 1.9 * catF) addBond(a, b);
+        } else if (canBond(a, b) && relSpeed < 1.4 * catF) {
+          addBond(a, b);
+        }
+      }
+    }
+  }
+  // Drift: temperature jitter, a whisper of gravity, damping, walls.
+  for (const a of atoms) {
+    // Solvent Mist (v28): the field's moisture here is solvent;
+    // where it hangs, atoms stir and mix faster.
+    const jit = temp * 0.004 * (1 + fieldMAt(a.x, a.y) * 1.2);
+    a.vx += (Math.random() - 0.5) * jit * 16 * dt;
+    a.vy += (Math.random() - 0.5) * jit * 16 * dt + G * 0.004 * dt;
+    const flw = fieldFlowAt(a.x, a.y);
+    a.vx += flw.x * 0.003 * dt; a.vy += flw.y * 0.003 * dt;
+    a.vx *= 0.996; a.vy *= 0.996;
+    const apx = a.x, apy = a.y;
+    a.x += a.vx * dt * ts * 1.6; a.y += a.vy * dt * ts * 1.6;
+    if (a.x < a.r) { a.x = a.r; a.vx = Math.abs(a.vx); } if (a.x > W - a.r) { a.x = W - a.r; a.vx = -Math.abs(a.vx); }
+    if (a.y < a.r) { a.y = a.r; a.vy = Math.abs(a.vy); } if (a.y > H - a.r) { a.y = H - a.r; a.vy = -Math.abs(a.vy); }
+    isoContainBody(a, a.r, apx, apy);
+  }
+  if ((frame % 18) === 0) detectAndCount();
+}
+function detectAndCount() {
+  const found = detectMolecules(atoms, bonds);
+  const tally = {}; const newly = [];
+  for (const m of found) {
+    tally[m.name] = (tally[m.name] || 0) + 1;
+    const key = m.ids.join(",");
+    if (!countedMol.has(key)) {
+      countedMol.add(key);
+      life.moleculesBuilt++;
+      if (m.formula === "H2O") life.waterBuilt++;
+      if (m.formula === "CO2") life.co2Built++;
+      // Alloys (v55): the first time this world's Molecular
+      // view marries two metals, the marriage is knowledge,
+      // kept on the device record the Build web reads.
+      if (m.formula === "FeC") noteAlloyKnown("steel");
+      if (m.formula === "CuSn") noteAlloyKnown("bronze");
+      newly.push(m);
+    }
+  }
+  if (life.moleculesBuilt >= 1) unlock("first-molecule");
+  if (life.waterBuilt >= 1) unlock("water-maker");
+  if (life.moleculesBuilt >= 10) unlock("architect");
+  for (const m of newly) storyMoleculeBuilt(m.formula);
+  // The micro door (v94): if the world whose small views
+  // these are stands in Gathering or First Water, the bonds
+  // formed here write into its composition ledgers through
+  // the one door. An accelerator, never a requirement.
+  if (newly.length && typeof formationMicroDeposit === "function" && typeof currentStackPlanetId !== "undefined")
+    formationMicroDeposit(currentStackPlanetId, newly);
+  // The found-molecules line lives in the console now (v24): the
+  // Molecular readout rail's right side and the overview ledger's
+  // found list both read this tally; the header element is gone.
+  detectAndCount._tally = tally;
+  // Name labels ride on the clusters themselves in drawMolecular via this cache.
+  detectAndCount._found = found;
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the Molecular draw and the atom kind read ===== */
+function drawMolecular() {
+  if (!drawPass) drawBackground("molecular");
+  beginCamera("molecular");
+  /* The Lens filter (v41): in a focus pass every atom's
+     kind is settled once (bonded atoms read as compounds,
+     free atoms as their periodic category), and bonds and
+     atoms alike draw only when their kind is the focus. */
+  let molKinds = null;
+  if (drawPass) {
+    const bonded = new Set();
+    for (const b of bonds) { bonded.add(b.a.id); bonded.add(b.b.id); }
+    molKinds = new Map();
+    for (const a of atoms) molKinds.set(a.id, molecularAtomKind(a, bonded));
+  }
+  ctx.lineWidth = 3; ctx.strokeStyle = "rgba(201,212,227,0.75)";
+  for (const b of bonds) {
+    if (molKinds && !passPair(molKinds.get(b.a.id), molKinds.get(b.b.id))) continue;
+    // A bond to a ghosted atom ghosts too (Density lens): it
+    // fades to the dimmer of its two ends' wash alphas.
+    const wa = densityWash(b.a, "molecular"), wb = densityWash(b.b, "molecular");
+    ctx.globalAlpha = (wa.ghosted || wb.ghosted) ? Math.min(wa.alpha, wb.alpha) * 0.6 : 1;
+    ctx.beginPath(); ctx.moveTo(b.a.x, b.a.y); ctx.lineTo(b.b.x, b.b.y); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  if (!drawPass) drawFlashes();
+  for (const a of capList(atoms)) {
+    if (molKinds && !passAdmits(molKinds.get(a.id))) continue;
+    const mw = densityWash(a, "molecular");
+    if (mw.ghosted) {
+      ctx.globalAlpha = mw.haloAlpha;
+      ctx.beginPath(); ctx.arc(a.x, a.y, a.r * mw.haloScale, 0, 6.29); ctx.fillStyle = mw.color; ctx.fill();
+      ctx.globalAlpha = mw.alpha;
+      ctx.beginPath(); ctx.arc(a.x, a.y, a.r * 1.25, 0, 6.29); ctx.fill();
+      ctx.globalAlpha = 1;
+      continue;
+    }
+    const aSpr = texSpriteFor("molecular", a.elem, a.color, false);
+    if (aSpr) { const as = a.r * 2 * 1.3; ctx.drawImage(aSpr.canvas, a.x - as / 2, a.y - as / 2, as, as); }
+    else { ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, 6.29); ctx.fillStyle = a.color; ctx.fill(); }
+    ctx.fillStyle = "rgba(4,10,20,0.8)"; ctx.font = "bold " + Math.max(8, a.r) + "px Inter,sans-serif";
+    ctx.textAlign = "center"; ctx.fillText(a.elem, a.x, a.y + a.r * 0.38); ctx.textAlign = "left";
+    // An isotope atom (v57) wears a pale ring and its mass
+    // number over its element's face: same chemistry, a
+    // visibly different nucleus.
+    if (a.iso && ISOTOPES[a.iso]) {
+      ctx.beginPath(); ctx.arc(a.x, a.y, a.r + 2.5, 0, 6.29);
+      ctx.strokeStyle = "rgba(255,240,190,0.85)"; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.fillStyle = "#ffe9a8"; ctx.font = "bold 8px Inter,sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(String(Math.round(ISOTOPES[a.iso].mass)), a.x, a.y - a.r - 4); ctx.textAlign = "left";
+    }
+    if (ui.labels.checked) { ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(ATOMS[a.elem].name, a.x + a.r + 4, a.y - 4); }
+  }
+  // Molecule name labels near each detected cluster. In a
+  // focus pass they belong to the compounds focus alone.
+  const found = (!molKinds || drawPass === "compounds") ? (detectAndCount._found || []) : [];
+  ctx.font = "bold 12px Inter,sans-serif"; ctx.fillStyle = "#d7b36a"; ctx.textAlign = "center";
+  // The id map is built once per frame, not once per
+  // molecule (v76): the same map, the same lookups, the
+  // same labels, a fraction of the garbage.
+  const molById = found.length ? new Map(atoms.map(a => [a.id, a])) : null;
+  for (const m of found) {
+    let mx = 0, my = 0;
+    m.ids.forEach(id => { const a = molById.get(id); if (a) { mx += a.x; my += a.y; } });
+    mx /= m.ids.length; my /= m.ids.length;
+    ctx.fillText(m.name, mx, my - 20);
+  }
+  ctx.textAlign = "left";
+  if (!drawPass) { drawAtmosFX("molecular"); drawIsolations(); drawOverlayPass("molecular"); }
+  endCamera();
+}
+function molecularAtomKind(a, bondedIds) {
+  if (!a) return null;
+  if (bondedIds && bondedIds.has(a.id)) return "compounds";
+  return (ATOMS[a.elem] && ATOMS[a.elem].cat) || null;
+}
+function drawFlashes() {
+  // Sonar rings (v54): a sound-led hunter's ping, drawn as
+  // the expanding circle it is, fading as it spends itself
+  // against its own range.
+  for (const ring of sonarRings) {
+    const fade = Math.max(0, 1 - ring.age / SONAR_RULES.ringLife);
+    ctx.strokeStyle = "hsla(" + ring.hue + ",85%,72%," + (0.55 * fade).toFixed(3) + ")"; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.r, 0, 6.29); ctx.stroke();
+    ctx.strokeStyle = "hsla(" + ring.hue + ",85%,72%," + (0.22 * fade).toFixed(3) + ")"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.r * 0.82, 0, 6.29); ctx.stroke();
+  }
+  for (const f of flashes) {
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.29);
+    ctx.fillStyle = "rgba(255,224,102," + (f.life * 0.8) + ")"; ctx.fill();
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 2.4, 0, 6.29);
+    ctx.strokeStyle = "rgba(179,136,255," + (f.life * 0.6) + ")"; ctx.stroke();
+    f.r += 2.6; f.life -= 0.045;
+  }
+  flashes = flashes.filter(f => f.life > 0);
+}
+function capList(arr) {
+  const cap = particleLimit();
+  return (cap !== Infinity && arr.length > cap) ? arr.slice(0, cap) : arr;
+}
+
+/* ===== STANDALONE GLUE ===== */
+/* In the game these two doors write into a world's ledgers (the
+   alloy knowledge the Build web reads; Story's molecule marks).
+   Here they are this page's own readout notes. */
+const alloysKnown = [];
+function noteAlloyKnown(kind) { if (!alloysKnown.includes(kind)) alloysKnown.push(kind); }
+function storyMoleculeBuilt(formula) { }
+
+const ui = { temp: document.getElementById("simTemp"), timescale: document.getElementById("simSpeed"),
+  gravity: { value: "0" }, electro: { value: "0" }, labels: document.getElementById("simLabels") };
+document.getElementById("simTemp").addEventListener("input", e => { document.getElementById("tempVal").textContent = e.target.value; });
+document.getElementById("simSpeed").addEventListener("input", e => { document.getElementById("speedVal").textContent = e.target.value; });
+
+let currentSeed = "legacy-1";
+function signature() {
+  const parts = [];
+  for (const e of qparts) parts.push(e.type + "@" + Math.round(e.x * 10) + "," + Math.round(e.y * 10));
+  for (const p of particles) parts.push(p.type + "@" + Math.round(p.x * 10) + "," + Math.round(p.y * 10));
+  for (const a of atoms) parts.push(a.elem + "@" + Math.round(a.x * 10) + "," + Math.round(a.y * 10));
+  return SimFixtures.fixtureHashOf(parts.join("|")).toString(16);
+}
+function loadFixture(seed) {
+  currentSeed = String(seed || "legacy-1");
+  const f = SimFixtures.particleField(currentSeed, W, H);
+  qparts = f.qparts; particles = f.particles; atoms = f.atoms; bonds = f.bonds; holes = f.holes;
+  qSeq = f.qSeq; atomSeq = f.atomSeq;
+  setDrakeRng(drakeSeededRng(currentSeed + ":drake"));
+  if (typeof resetQPTransient === "function") resetQPTransient();
+  countedMol = new Set(); frame = 0;
+  window.__fixtureSignature = signature();
+  draw();
+}
+document.getElementById("seedBtn").addEventListener("click", () => loadFixture(document.getElementById("seedInput").value));
+const playBtn = document.getElementById("playBtn");
+playBtn.addEventListener("click", () => { paused = !paused; playBtn.textContent = paused ? "Play" : "Pause"; });
+document.getElementById("stepBtn").addEventListener("click", () => { stepOnce(); draw(); });
+function loop() { if (!paused) stepOnce(); draw(); requestAnimationFrame(loop); }
+
+function stepOnce() { stepMolecular(1); frame++; updateReadout(); }
+function draw() { drawMolecular(); }
+function updateReadout() {
+  if (frame % 12) return;
+  const tally = detectAndCount._tally || {};
+  const names = Object.keys(tally).sort();
+  document.getElementById("simReadout").innerHTML =
+    "Step <b>" + frame + "</b> - <b>" + atoms.length + "</b> atoms, <b>" + bonds.length + "</b> bonds standing. " +
+    (names.length ? "Married in the field now: " + names.map(n => "<b>" + n + "</b> x" + tally[n]).join(", ") + ". " : "No molecules married yet. ") +
+    "Built this sitting: <b>" + life.moleculesBuilt + "</b> (water " + life.waterBuilt + ", CO2 " + life.co2Built + ")" +
+    (alloysKnown.length ? " - alloys known: <b>" + alloysKnown.join(", ") + "</b>" : "") + ".";
+}
+loadFixture("legacy-1");
+detectAndCount();
+loop();
+</script>
+</body>
+</html>

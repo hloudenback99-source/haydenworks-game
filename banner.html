@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Civ Banner Designer - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .lib-row{display:flex;gap:var(--sp-3);align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-12);padding:var(--sp-25) var(--sp-3);margin-bottom:var(--sp-2)}
+  .lib-row img{border:1px solid var(--line);background:#05080f}
+  .lib-row .grow{flex:1;min-width:120px}
+  .lib-row .nm{font-weight:600}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Civ Banner Designer</h1>
+      <p>OddOdyssey LEGACY, standing alone: no world, no save, no server. Designs are kept in this browser, in this page's own library.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <!-- The editor panel below keeps the shipped bannerOverlay's
+       DOM ids and structure (index.html 1404-1432 of the shipped
+       game), so the shipped editor code reads it unchanged. The
+       name field, the New and Export buttons, and the library
+       section are the standalone page's own furniture. -->
+  <div class="sheet-panel">
+    <div class="bank-head"><h2 id="bannerTitle">The Banner</h2></div>
+    <p id="bannerInfo" style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-25)"></p>
+    <div class="bank-controls">
+      <div class="grp grow"><label for="bannerName">Design name</label><input type="text" id="bannerName" placeholder="Name this banner"></div>
+    </div>
+    <div style="display:flex;gap:var(--sp-35);align-items:flex-end;justify-content:center;margin:var(--sp-15) 0 var(--sp-25)">
+      <div style="text-align:center"><canvas id="bannerPrevFull" width="168" height="118" style="background:#05080f;border:1px solid var(--line)"></canvas><div class="ms">Full</div></div>
+      <div style="text-align:center"><canvas id="bannerPrevCard" width="84" height="59" style="background:#05080f;border:1px solid var(--line)"></canvas><div class="ms">Card</div></div>
+      <div style="text-align:center"><canvas id="bannerPrevDecal" width="34" height="24" style="background:#05080f;border:1px solid var(--line)"></canvas><div class="ms">Ship decal</div></div>
+    </div>
+    <div class="bank-controls">
+      <div class="grp grow"><label for="bannerFieldSel">Field</label><select id="bannerFieldSel"></select></div>
+      <div class="grp grow"><label for="bannerFrameSel">Frame</label><select id="bannerFrameSel"></select></div>
+    </div>
+    <div class="bank-controls">
+      <div class="grp"><label for="bannerCol0">Field color</label><input type="color" id="bannerCol0"></div>
+      <div class="grp"><label for="bannerCol1">Second color</label><input type="color" id="bannerCol1"></div>
+      <div class="grp"><label for="bannerCol2">Third color</label><input type="color" id="bannerCol2"></div>
+      <div class="grp"><label for="bannerFrameCol">Frame color</label><input type="color" id="bannerFrameCol"></div>
+    </div>
+    <div id="bannerLayers"></div>
+    <div class="ws-btns">
+      <button id="bannerAddLayer" type="button">Add a symbol layer</button>
+      <button class="primary" id="bannerSaveBtn" type="button">Raise this banner</button>
+      <button id="bannerExportBtn" type="button">Export as PNG</button>
+      <button id="bannerNewBtn" type="button">Start a new banner</button>
+    </div>
+    <div id="bannerWarn" style="color:var(--gold);font-size:var(--fs-130);min-height:18px;margin-top:var(--sp-2)"></div>
+    <label id="bannerTwinWrap" style="display:none;font-size:var(--fs-130);color:var(--muted)"><input type="checkbox" id="bannerTwinChk"> This resemblance is on purpose: a splinter house, a shared faith. Let it stand as a deliberate twin.</label>
+    <div id="bannerMsg" style="color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)"></div>
+    <p class="bank-hint">A banner is a recipe, not a picture: a field, a frame, and a symbol built from layered shapes. It renders the same on the civ card, on the flags of taken worlds, and on the hull of every ship the banner flies. No two banners in a world stand alike, unless the likeness is chosen on purpose and recorded as a twin.</p>
+  </div>
+
+  <div class="lib-sec">
+    <h2>Your banner library</h2>
+    <div id="bannerLibrary"></div>
+  </div>
+</div>
+<script>
+"use strict";
+
+/* ===== SHIPPED CODE, VERBATIM: the banner system (game.js 10924-11127 of 2.08.0-gui4) ===== */
+/* ================= THE BANNER SYSTEM (1.94, GAME-0006) =================
+   A banner is a recipe, not a picture: a field pattern, up to
+   three colors, a layered stack of shapes, and a frame. One
+   rendering door (drawBanner) serves every surface: the civ
+   card, the Open Universe panels, fleet markers, and the decal
+   on every assembled ship's hull. The recipe lives on the civ
+   record (civ.banner), so it persists and, for Open Universe
+   civs, rides the civ sync inside the record itself.
+   Uniqueness is law: no two banners in a world stand alike
+   above the similarity threshold, unless the likeness is
+   chosen on purpose in the builder and recorded on the recipe
+   as a deliberate twin (twinOf). Role tags are presentation
+   context only: stamped on ship and fleet banners from the
+   ship's family, never stored in the recipe. */
+const BANNER_FIELDS = ["solid", "bars", "bands", "cross", "quarters", "pale", "chief", "border"];
+const BANNER_FIELD_NAMES = { solid: "Solid field", bars: "Vertical bars", bands: "Horizontal bands", cross: "Cross", quarters: "Quartered", pale: "Central pale", chief: "Chief band", border: "Bordered field" };
+const BANNER_SHAPES = ["circle", "crescent", "star", "chevron", "cross", "diamond", "wave", "peak", "orbit", "flame", "leaf"];
+const BANNER_FRAMES = ["none", "single", "double", "laurel", "spikes", "wave-edge"];
+const BANNER_FRAME_NAMES = { none: "No frame", single: "Single line", double: "Double line", laurel: "Laurel dots", spikes: "Spikes", "wave-edge": "Wave edge" };
+const BANNER_TWIN_THRESHOLD = 0.75;
+const BANNER_GLYPH_TO_SHAPE = { ring: "orbit", star: "star", wave: "wave", peak: "peak", flame: "flame", leaf: "leaf", jollyroger: "cross" };
+const BANNER_TAGS = ["trade", "security", "law", "civilian", "colony", "survey", "spiritual"];
+const BANNER_TAG_NAMES = { trade: "Trade", security: "Security", law: "Law", civilian: "Civilian", colony: "Colony", survey: "Survey", spiritual: "Spiritual" };
+function bannerHexRgb(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+  if (!m) return [216, 180, 106];
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function bannerContrast(hex) {
+  const [r, g, b] = bannerHexRgb(hex);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62 ? "#131824" : "#e9edf5";
+}
+function bannerColorDist(a, b) {
+  const A = bannerHexRgb(a), B = bannerHexRgb(b);
+  return Math.sqrt((A[0] - B[0]) ** 2 + (A[1] - B[1]) ** 2 + (A[2] - B[2]) ** 2) / 441.7;
+}
+function bannerNormalize(rec) {
+  const r = rec && typeof rec === "object" ? rec : {};
+  const colors = Array.isArray(r.colors) && r.colors.length ? r.colors.slice(0, 3).map(c => String(c)) : ["#d8b46a"];
+  while (colors.length < 2) colors.push(bannerContrast(colors[0]));
+  const layers = (Array.isArray(r.layers) ? r.layers : []).slice(0, 3).map(L => ({
+    shape: BANNER_SHAPES.includes(L && L.shape) ? L.shape : "circle",
+    color: L && L.color ? String(L.color) : colors[1],
+    scale: Math.max(0.15, Math.min(1, +(L && L.scale) || 0.6)),
+    rot: ((+(L && L.rot) || 0) % 4 + 4) % 4,
+    flip: !!(L && L.flip)
+  }));
+  if (!layers.length) layers.push({ shape: "star", color: colors[1], scale: 0.6, rot: 0, flip: false });
+  return {
+    field: BANNER_FIELDS.includes(r.field) ? r.field : "solid",
+    colors,
+    layers,
+    frame: BANNER_FRAMES.includes(r.frame) ? r.frame : "single",
+    frameColor: r.frameColor ? String(r.frameColor) : colors[1],
+    twinOf: r.twinOf || null
+  };
+}
+/* The grandfather derivation: a civ founded before the banner
+   system keeps exactly the identity it already had. Its field
+   is its banner color, its charge is its seeded glyph, its
+   frame a single line. Nothing about a pre-system civ changes
+   visibly the day the system lands. */
+function bannerGrandfather(civ) {
+  const primary = (civ && civ.bannerColor) || "#d8b46a";
+  const contra = bannerContrast(primary);
+  const glyph = civ ? bannerGlyph(civ) : "star";
+  return bannerNormalize({
+    field: "solid", colors: [primary, contra],
+    layers: [{ shape: BANNER_GLYPH_TO_SHAPE[glyph] || "star", color: contra, scale: 0.62, rot: 0, flip: false }],
+    frame: "single", frameColor: contra, twinOf: null
+  });
+}
+function civBanner(civ) {
+  if (!civ) return bannerGrandfather(null);
+  if (!civ.banner) civ.banner = bannerGrandfather(civ);
+  return civ.banner;
+}
+function bannerPathRect(g, x, y, w, h) {
+  g.moveTo(x, y); g.lineTo(x + w, y); g.lineTo(x + w, y + h); g.lineTo(x, y + h); g.closePath();
+}
+function drawBannerShape(g, shape, cx, cy, s, color, rot, flip) {
+  g.save();
+  g.translate(cx, cy);
+  if (rot) g.rotate(rot * Math.PI / 2);
+  if (flip) g.scale(-1, 1);
+  g.fillStyle = color; g.strokeStyle = color;
+  g.beginPath();
+  if (shape === "circle") { g.arc(0, 0, s, 0, 6.29); g.fill(); }
+  else if (shape === "crescent") { g.arc(0, 0, s, 0, 6.29); g.arc(s * 0.45, -s * 0.2, s * 0.8, 0, 6.29, true); g.fill("evenodd"); }
+  else if (shape === "star") {
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? s * 0.45 : s; const px2 = Math.cos(a) * r, py2 = Math.sin(a) * r; i ? g.lineTo(px2, py2) : g.moveTo(px2, py2); }
+    g.closePath(); g.fill();
+  }
+  else if (shape === "chevron") { g.lineWidth = Math.max(1, s * 0.42); g.lineJoin = "miter"; g.moveTo(-s, s * 0.55); g.lineTo(0, -s * 0.5); g.lineTo(s, s * 0.55); g.stroke(); }
+  else if (shape === "cross") { const w = s * 0.34; bannerPathRect(g, -w / 2, -s, w, s * 2); bannerPathRect(g, -s, -w / 2, s * 2, w); g.fill(); }
+  else if (shape === "diamond") { g.moveTo(0, -s); g.lineTo(s * 0.72, 0); g.lineTo(0, s); g.lineTo(-s * 0.72, 0); g.closePath(); g.fill(); }
+  else if (shape === "wave") { g.lineWidth = Math.max(1, s * 0.3); g.moveTo(-s, 0); g.quadraticCurveTo(-s * 0.5, -s * 0.95, 0, 0); g.quadraticCurveTo(s * 0.5, s * 0.95, s, 0); g.stroke(); }
+  else if (shape === "peak") { g.lineWidth = Math.max(1, s * 0.3); g.lineJoin = "miter"; g.moveTo(-s, s * 0.7); g.lineTo(0, -s * 0.8); g.lineTo(s, s * 0.7); g.stroke(); }
+  else if (shape === "orbit") { g.lineWidth = Math.max(1, s * 0.2); g.arc(0, 0, s * 0.78, 0, 6.29); g.stroke(); g.beginPath(); g.arc(s * 0.78, 0, Math.max(1.2, s * 0.2), 0, 6.29); g.fill(); }
+  else if (shape === "flame") { g.moveTo(0, -s); g.quadraticCurveTo(s * 0.95, s * 0.35, 0, s); g.quadraticCurveTo(-s * 0.95, s * 0.35, 0, -s); g.fill(); }
+  else { g.ellipse(0, 0, s, s * 0.55, -0.6, 0, 6.29); g.fill(); } // leaf
+  g.restore();
+}
+function drawTagMark(g, tag, cx, cy, s, color) {
+  g.save(); g.translate(cx, cy); g.fillStyle = color; g.strokeStyle = color; g.lineWidth = Math.max(1, s * 0.16);
+  g.beginPath();
+  if (tag === "trade") { for (let i = -1; i <= 1; i++) bannerPathRect(g, -s * 0.8, i * s * 0.45 - s * 0.11, s * 1.6, s * 0.22); g.fill(); }
+  else if (tag === "security") { g.moveTo(-s * 0.75, -s * 0.6); g.lineTo(s * 0.75, -s * 0.6); g.lineTo(s * 0.75, s * 0.1); g.lineTo(0, s * 0.85); g.lineTo(-s * 0.75, s * 0.1); g.closePath(); g.fill(); }
+  else if (tag === "law") { g.moveTo(0, -s * 0.85); g.lineTo(0, s * 0.7); g.moveTo(-s * 0.8, -s * 0.55); g.lineTo(s * 0.8, -s * 0.55); g.moveTo(-s * 0.8, -s * 0.55); g.lineTo(-s * 0.45, s * 0.15); g.lineTo(-s * 1.05, s * 0.15); g.closePath(); g.moveTo(s * 0.8, -s * 0.55); g.lineTo(s * 1.05, s * 0.15); g.lineTo(s * 0.55, s * 0.15); g.closePath(); g.stroke(); g.beginPath(); bannerPathRect(g, -s * 0.5, s * 0.7, s, s * 0.18); g.fill(); }
+  else if (tag === "civilian") { bannerPathRect(g, -s * 0.55, -s * 0.05, s * 1.1, s * 0.8); g.moveTo(-s * 0.8, -s * 0.05); g.lineTo(0, -s * 0.8); g.lineTo(s * 0.8, -s * 0.05); g.closePath(); g.fill(); }
+  else if (tag === "colony") { g.moveTo(0, s * 0.85); g.lineTo(0, -s * 0.3); g.stroke(); g.beginPath(); g.ellipse(-s * 0.4, -s * 0.35, s * 0.42, s * 0.22, -0.6, 0, 6.29); g.ellipse(s * 0.4, -s * 0.55, s * 0.42, s * 0.22, 0.6, 0, 6.29); g.fill(); }
+  else if (tag === "survey") { g.lineWidth = Math.max(1, s * 0.18); g.arc(0, 0, s * 0.62, 0, 6.29); g.stroke(); g.beginPath(); g.arc(0, 0, Math.max(1.2, s * 0.22), 0, 6.29); g.fill(); }
+  else { g.moveTo(0, -s * 0.9); g.quadraticCurveTo(s * 0.8, s * 0.3, 0, s * 0.9); g.quadraticCurveTo(-s * 0.8, s * 0.3, 0, -s * 0.9); g.fill(); } // spiritual: a flame
+  g.restore();
+}
+/* THE rendering door. Every banner on every surface comes
+   through here: civ card, OU panels, fleet markers, and the
+   ship decal (through bannerCanvas). opts.tag stamps a role
+   tag as presentation context; the tag is never part of the
+   recipe. */
+function drawBanner(g, recipeIn, x, y, w, h, opts) {
+  if (!g || w <= 0 || h <= 0) return;
+  const r = bannerNormalize(recipeIn);
+  const [c0, c1, c2] = [r.colors[0], r.colors[1], r.colors[2] || r.colors[1]];
+  g.save();
+  g.beginPath(); bannerPathRect(g, x, y, w, h); g.clip();
+  g.fillStyle = c0; g.fillRect(x, y, w, h);
+  if (r.field === "bars" || r.field === "bands") {
+    const cols = [c0, c1, r.colors[2] ? c2 : c0];
+    for (let i = 0; i < 3; i++) { g.fillStyle = cols[i]; if (r.field === "bars") g.fillRect(x + w * i / 3, y, w / 3 + 1, h); else g.fillRect(x, y + h * i / 3, w, h / 3 + 1); }
+  } else if (r.field === "cross") {
+    g.fillStyle = c1; g.fillRect(x + w * 0.39, y, w * 0.22, h); g.fillRect(x, y + h * 0.39, w, h * 0.22);
+  } else if (r.field === "quarters") {
+    g.fillStyle = c1; g.fillRect(x, y, w / 2, h / 2); g.fillRect(x + w / 2, y + h / 2, w / 2, h / 2);
+  } else if (r.field === "pale") { g.fillStyle = c1; g.fillRect(x + w * 0.35, y, w * 0.3, h); }
+  else if (r.field === "chief") { g.fillStyle = c1; g.fillRect(x, y, w, h * 0.3); }
+  else if (r.field === "border") { g.fillStyle = c1; g.fillRect(x, y, w, h); g.fillStyle = c0; g.fillRect(x + w * 0.13, y + h * 0.13, w * 0.74, h * 0.74); }
+  const cx = x + w / 2, cy = y + h / 2, base = Math.min(w, h) * 0.36;
+  for (const L of r.layers) drawBannerShape(g, L.shape, cx, cy, base * L.scale * 1.35, L.color, L.rot, L.flip);
+  if (r.frame !== "none") {
+    g.strokeStyle = r.frameColor; g.fillStyle = r.frameColor;
+    const lw = Math.max(1, Math.min(w, h) * 0.03);
+    if (r.frame === "single") { g.lineWidth = lw; g.beginPath(); bannerPathRect(g, x + lw, y + lw, w - lw * 2, h - lw * 2); g.stroke(); }
+    else if (r.frame === "double") { g.lineWidth = lw; g.beginPath(); bannerPathRect(g, x + lw, y + lw, w - lw * 2, h - lw * 2); g.stroke(); g.beginPath(); bannerPathRect(g, x + w * 0.07, y + h * 0.07, w * 0.86, h * 0.86); g.stroke(); }
+    else if (r.frame === "laurel") {
+      g.lineWidth = lw; g.beginPath(); bannerPathRect(g, x + lw, y + lw, w - lw * 2, h - lw * 2); g.stroke();
+      const step = Math.max(8, w / 7);
+      g.beginPath();
+      for (let px2 = x + step / 2; px2 < x + w; px2 += step) { g.moveTo(px2 + 2, y + h * 0.055); g.arc(px2, y + h * 0.055, 2, 0, 6.29); g.moveTo(px2 + 2, y + h * 0.945); g.arc(px2, y + h * 0.945, 2, 0, 6.29); }
+      g.fill();
+    } else if (r.frame === "spikes") {
+      const n = Math.max(3, Math.round(w / 14)), tw = w / n;
+      g.beginPath();
+      for (let i = 0; i < n; i++) { g.moveTo(x + i * tw, y); g.lineTo(x + (i + 0.5) * tw, y + h * 0.12); g.lineTo(x + (i + 1) * tw, y); g.moveTo(x + i * tw, y + h); g.lineTo(x + (i + 0.5) * tw, y + h * 0.88); g.lineTo(x + (i + 1) * tw, y + h); }
+      g.fill();
+    } else if (r.frame === "wave-edge") {
+      g.lineWidth = Math.max(1.4, lw * 1.4); g.beginPath();
+      const seg = Math.max(3, Math.round(w / 16)), sw = w / seg;
+      for (let i = 0; i < seg; i++) { const sx = x + i * sw; i ? g.quadraticCurveTo(sx + sw / 2, y + h * 0.07, sx + sw, y + 2) : g.moveTo(sx, y + 2); }
+      g.stroke(); g.beginPath();
+      for (let i = 0; i < seg; i++) { const sx = x + i * sw; i ? g.quadraticCurveTo(sx + sw / 2, y + h - h * 0.07, sx + sw, y + h - 2) : g.moveTo(sx, y + h - 2); }
+      g.stroke();
+    }
+  }
+  if (opts && opts.tag && BANNER_TAGS.includes(opts.tag)) {
+    const tr = Math.min(w, h) * 0.17, tx = x + w - tr - 2, ty = y + h - tr - 2;
+    g.beginPath(); g.arc(tx + tr / 2, ty + tr / 2, tr / 2, 0, 6.29);
+    g.fillStyle = "rgba(8,11,18,0.82)"; g.fill();
+    drawTagMark(g, opts.tag, tx + tr / 2, ty + tr / 2, tr * 0.32, "#e9edf5");
+  }
+  g.restore();
+}
+function bannerCanvas(recipe, w, h, opts) {
+  if (typeof document === "undefined" || !document.createElement) return null;
+  try {
+    const cv = document.createElement("canvas");
+    cv.width = Math.max(2, Math.round(w)); cv.height = Math.max(2, Math.round(h));
+    const g = cv.getContext && cv.getContext("2d");
+    if (!g) return null;
+    drawBanner(g, recipe, 0, 0, cv.width, cv.height, opts);
+    return cv;
+  } catch (e) { return null; }
+}
+function bannerDataURL(recipe, w, h, opts) {
+  const cv = bannerCanvas(recipe, w || 84, h || 59, opts);
+  if (!cv || !cv.toDataURL) return "";
+  try { return cv.toDataURL("image/png"); } catch (e) { return ""; }
+}
+/* Similarity: field match, layer shape sequence, and color
+   closeness, weighted 0.3 / 0.4 / 0.3. At or above the twin
+   threshold the builder names the resembling civ and the new
+   banner does not stand unless the likeness is confirmed as
+   deliberate, which the recipe records. */
+function bannerSimilarity(aIn, bIn) {
+  const a = bannerNormalize(aIn), b = bannerNormalize(bIn);
+  let s = a.field === b.field ? 0.3 : 0;
+  const n = Math.max(a.layers.length, b.layers.length, 1);
+  let m = 0;
+  for (let i = 0; i < n; i++) if (a.layers[i] && b.layers[i] && a.layers[i].shape === b.layers[i].shape) m++;
+  s += 0.4 * (m / n);
+  s += 0.3 * (1 - bannerColorDist(a.colors[0], b.colors[0]));
+  return s;
+}
+function bannerConflict(recipe, pool, selfId) {
+  let best = null;
+  for (const other of pool || []) {
+    if (!other || other.id === selfId) continue;
+    const theirs = civBanner(other);
+    const score = bannerSimilarity(recipe, theirs);
+    if (score >= BANNER_TWIN_THRESHOLD && (!best || score > best.score)) best = { civ: other, score };
+  }
+  return best;
+}
+/* AI generation: seeded off the civ's own seed, re-rolled until
+   the banner clears every standing banner in the pool. The
+   civ's banner color anchors the field: identity first, then
+
+/* ===== SHIPPED CODE, VERBATIM: the editor state (game.js 11224) ===== */
+const bannerEditor = { civId: null, mode: "edit", draft: null, wired: false };
+
+/* =====================================================================
+   STANDALONE SHIMS (new code for this page, not shipped game code).
+   The shipped banner editor saves a recipe onto a civ record in a
+   living world. This page has no world: the "pool" of standing
+   banners is this page's own library, kept in localStorage under
+   its own key, and the save target is a library entry. The shims
+   below present the library in the civ shape the shipped code
+   reads, so the shipped editor functions below them run verbatim.
+   ===================================================================== */
+const BANNER_LIBRARY_KEY = "hwgame_legacy_banners_v1";
+function bannerLibraryLoad() {
+  try { const v = JSON.parse(localStorage.getItem(BANNER_LIBRARY_KEY) || "[]"); return Array.isArray(v) ? v : []; }
+  catch (e) { return []; }
+}
+function bannerLibraryStore(list) {
+  try { localStorage.setItem(BANNER_LIBRARY_KEY, JSON.stringify(list)); } catch (e) {}
+}
+function bannerEsc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+/* SHIM for the shipped bannerEditorPool / bannerFindCiv (game.js
+   11225-11238), which read the world civ list and the Open Universe
+   store. Here the pool is the library, in civ shape. */
+function bannerEditorPool() {
+  return bannerLibraryLoad().map(e => ({ id: e.id, name: e.name, banner: e.banner }));
+}
+function bannerFindCiv(id) {
+  return bannerEditorPool().find(c => c.id === id) || null;
+}
+
+/* ===== SHIPPED CODE, VERBATIM: the editor fill, layers, readback, preview (game.js 11254-11310) ===== */
+function bannerEditorFill() {
+  const d = bannerEditor.draft; if (!d) return;
+  const set = (id, v) => { const e = document.getElementById(id); if (e) e.value = v; };
+  const fillSel = (id, values, names, cur) => {
+    const e = document.getElementById(id); if (!e) return;
+    e.innerHTML = values.map(v => "<option value='" + v + "'" + (v === cur ? " selected" : "") + ">" + names[v] + "</option>").join("");
+  };
+  fillSel("bannerFieldSel", BANNER_FIELDS, BANNER_FIELD_NAMES, d.field);
+  fillSel("bannerFrameSel", BANNER_FRAMES, BANNER_FRAME_NAMES, d.frame);
+  set("bannerCol0", d.colors[0]); set("bannerCol1", d.colors[1]); set("bannerCol2", d.colors[2] || d.colors[1]); set("bannerFrameCol", d.frameColor);
+  const title = document.getElementById("bannerTitle");
+  const civ = bannerEditorPool().find(c => c.id === bannerEditor.civId);
+  if (title) title.textContent = "The Banner" + (civ ? " - " + civ.name : "");
+  const info = document.getElementById("bannerInfo");
+  if (info) info.textContent = bannerEditor.mode === "ou-create"
+    ? "Choose the banner this people will raise in the Open Universe. It is judged against every banner already standing there."
+    : "Rework the banner and raise it anew. The old one is remembered in the chronicle; the new one flies everywhere the old one did.";
+  bannerEditorRenderLayers();
+  bannerEditorPreview();
+}
+function bannerEditorRenderLayers() {
+  const host = document.getElementById("bannerLayers");
+  const d = bannerEditor.draft;
+  if (!host || !d) return;
+  host.innerHTML = d.layers.map((L, i) =>
+    "<div class='bank-controls'><div class='grp grow'><label>Symbol " + (i + 1) + "</label><select data-banner-layer='" + i + "'>" +
+    BANNER_SHAPES.map(s => "<option value='" + s + "'" + (s === L.shape ? " selected" : "") + ">" + s + "</option>").join("") + "</select></div>" +
+    "<div class='grp'><label>Color</label><input type='color' data-banner-layer-color='" + i + "' value='" + L.color + "'></div>" +
+    "<div class='grp'><label>Size</label><select data-banner-layer-scale='" + i + "'>" +
+    [0.3, 0.45, 0.6, 0.75, 0.9].map(v => "<option value='" + v + "'" + (Math.abs(v - L.scale) < 0.08 ? " selected" : "") + ">" + Math.round(v * 100) + "%</option>").join("") + "</select></div>" +
+    "<div class='grp'><label>Turn</label><select data-banner-layer-rot='" + i + "'>" +
+    [0, 1, 2, 3].map(v => "<option value='" + v + "'" + (v === L.rot ? " selected" : "") + ">" + (v * 90) + " deg</option>").join("") + "</select></div>" +
+    (d.layers.length > 1 ? "<div class='grp'><label>Remove</label><button type='button' data-banner-layer-del='" + i + "'>Take it off</button></div>" : "") +
+    "</div>").join("");
+}
+function bannerEditorReadControls() {
+  const d = bannerEditor.draft; if (!d) return;
+  const get = id => { const e = document.getElementById(id); return e ? e.value : null; };
+  d.field = get("bannerFieldSel") || d.field;
+  d.frame = get("bannerFrameSel") || d.frame;
+  d.colors = [get("bannerCol0") || d.colors[0], get("bannerCol1") || d.colors[1], get("bannerCol2") || d.colors[2] || d.colors[1]];
+  d.frameColor = get("bannerFrameCol") || d.frameColor;
+}
+function bannerEditorPreview() {
+  bannerEditorReadControls();
+  const d = bannerEditor.draft; if (!d) return;
+  for (const [id, w, h] of [["bannerPrevFull", 168, 118], ["bannerPrevCard", 84, 59], ["bannerPrevDecal", 34, 24]]) {
+    const cv = document.getElementById(id);
+    if (cv && cv.getContext) { const g = cv.getContext("2d"); if (g) { g.clearRect(0, 0, w, h); drawBanner(g, d, 0, 0, w, h, id === "bannerPrevDecal" ? { tag: "survey" } : null); } }
+  }
+  const warn = document.getElementById("bannerWarn");
+  const twinWrap = document.getElementById("bannerTwinWrap");
+  const conflict = bannerConflict(d, bannerEditorPool(), bannerEditor.civId);
+  bannerEditor.conflict = conflict;
+  if (warn) warn.textContent = conflict ? "This banner stands too close to the banner of " + conflict.civ.name + " (likeness " + Math.round(conflict.score * 100) + "%). Change the design, or confirm the likeness is deliberate." : "";
+  if (twinWrap) twinWrap.style.display = conflict ? "block" : "none";
+}
+
+/* =====================================================================
+   STANDALONE PAGE GLUE (new code). The shipped openBannerEditor /
+   closeBannerEditor / bannerEditorSave / bannerEditorWire are
+   replaced here: the page IS the editor (no overlay), Return is a
+   link to the hub, saving writes a library entry, and wiring binds
+   directly instead of through the game's wireFeatureButton helper.
+   The twin law in the save below is the shipped law, word for word
+   where the shipped text fits this page.
+   ===================================================================== */
+function bannerStandaloneOpen(entry) {
+  bannerEditor.civId = entry ? entry.id : null;
+  bannerEditor.mode = "edit";
+  bannerEditor.draft = bannerNormalize(JSON.parse(JSON.stringify(entry ? entry.banner : {
+    field: "quarters", colors: ["#274b8f", "#e9edf5", "#d8b46a"],
+    layers: [{ shape: "orbit", color: "#e9edf5", scale: 0.6, rot: 0, flip: false }],
+    frame: "double", frameColor: "#d8b46a"
+  })));
+  bannerEditorWire();
+  bannerEditorFill();
+  const nameEl = document.getElementById("bannerName");
+  if (nameEl) nameEl.value = entry ? entry.name : "";
+  const msg = document.getElementById("bannerMsg");
+  if (msg) msg.textContent = "";
+  /* Presentation shim: the shipped info line speaks of the civ
+     chronicle; this page says what this page does. */
+  const info = document.getElementById("bannerInfo");
+  if (info) info.textContent = "Design a banner and keep it in this page's own library. It is judged against every banner already standing in the library.";
+}
+function bannerEditorSave() {
+  bannerEditorReadControls();
+  const d = bannerEditor.draft; if (!d) return;
+  const msg = document.getElementById("bannerMsg");
+  const conflict = bannerConflict(d, bannerEditorPool(), bannerEditor.civId);
+  const twinChk = document.getElementById("bannerTwinChk");
+  if (conflict && !(twinChk && twinChk.checked)) {
+    if (msg) msg.textContent = "Too close to the banner of " + conflict.civ.name + ". The sky has room; find another design, or mark the likeness deliberate.";
+    return;
+  }
+  d.twinOf = conflict ? conflict.civ.id : null;
+  const nameEl = document.getElementById("bannerName");
+  const name = (nameEl && nameEl.value.trim()) || "Unnamed banner";
+  const rec = bannerNormalize(JSON.parse(JSON.stringify(d)));
+  const list = bannerLibraryLoad();
+  if (bannerEditor.civId) {
+    const i = list.findIndex(e => e.id === bannerEditor.civId);
+    if (i >= 0) list[i] = { id: list[i].id, name: name, banner: rec, savedAt: Date.now() };
+  } else {
+    const entry = { id: "b" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), name: name, banner: rec, savedAt: Date.now() };
+    list.push(entry);
+    bannerEditor.civId = entry.id;
+  }
+  bannerLibraryStore(list);
+  if (msg) msg.textContent = "Raised and kept in your library: " + name + ".";
+  bannerLibraryRender();
+  bannerEditorPreview();
+}
+function bannerExportPNG() {
+  bannerEditorReadControls();
+  const d = bannerEditor.draft; if (!d) return;
+  const cv = bannerCanvas(d, 672, 472);
+  if (!cv || !cv.toBlob) return;
+  const nameEl = document.getElementById("bannerName");
+  const base = (((nameEl && nameEl.value.trim()) || "banner").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").toLowerCase()) || "banner";
+  cv.toBlob(blob => {
+    if (!blob) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = base + ".png";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }, "image/png");
+}
+function bannerLibraryRender() {
+  const host = document.getElementById("bannerLibrary");
+  if (!host) return;
+  const list = bannerLibraryLoad();
+  if (!list.length) { host.innerHTML = "<p class='ms'>No banners kept yet. Raise your first one above.</p>"; return; }
+  host.innerHTML = list.map(e => {
+    const url = bannerDataURL(e.banner, 84, 59);
+    return "<div class='lib-row'>" +
+      (url ? "<img alt='Banner: " + bannerEsc(e.name) + "' src='" + url + "' width='84' height='59'>" : "") +
+      "<div class='grow'><div class='nm'>" + bannerEsc(e.name) + "</div>" +
+      "<div class='ms' style='border:none;padding:0'>" + BANNER_FIELD_NAMES[e.banner.field] + ", " + e.banner.layers.map(L => L.shape).join(" over ") + (e.banner.twinOf ? " - a deliberate twin, recorded" : "") + "</div></div>" +
+      "<button type='button' data-lib-load='" + e.id + "'>Open in the editor</button>" +
+      "<button type='button' data-lib-del='" + e.id + "'>Remove</button>" +
+      "</div>";
+  }).join("");
+}
+function bannerEditorWire() {
+  if (bannerEditor.wired) return;
+  bannerEditor.wired = true;
+  document.getElementById("bannerSaveBtn").addEventListener("click", () => bannerEditorSave());
+  document.getElementById("bannerExportBtn").addEventListener("click", () => bannerExportPNG());
+  document.getElementById("bannerNewBtn").addEventListener("click", () => bannerStandaloneOpen(null));
+  document.getElementById("bannerAddLayer").addEventListener("click", () => {
+    const d = bannerEditor.draft; if (!d || d.layers.length >= 3) return;
+    d.layers.push({ shape: "circle", color: d.colors[1], scale: 0.4, rot: 0, flip: false });
+    bannerEditorRenderLayers(); bannerEditorPreview();
+  });
+  for (const id of ["bannerFieldSel", "bannerFrameSel", "bannerCol0", "bannerCol1", "bannerCol2", "bannerFrameCol"]) {
+    const e = document.getElementById(id);
+    if (e) e.addEventListener("change", () => bannerEditorPreview());
+  }
+  document.addEventListener("change", e => {
+    const t = e.target; if (!t || !bannerEditor.draft) return;
+    const li = t.getAttribute && t.getAttribute("data-banner-layer");
+    if (li !== null && li !== undefined) { bannerEditor.draft.layers[+li].shape = t.value; bannerEditorPreview(); return; }
+    const lc = t.getAttribute && t.getAttribute("data-banner-layer-color");
+    if (lc !== null && lc !== undefined) { bannerEditor.draft.layers[+lc].color = t.value; bannerEditorPreview(); return; }
+    const ls = t.getAttribute && t.getAttribute("data-banner-layer-scale");
+    if (ls !== null && ls !== undefined) { bannerEditor.draft.layers[+ls].scale = +t.value; bannerEditorPreview(); return; }
+    const lr = t.getAttribute && t.getAttribute("data-banner-layer-rot");
+    if (lr !== null && lr !== undefined) { bannerEditor.draft.layers[+lr].rot = +t.value; bannerEditorPreview(); }
+  });
+  document.addEventListener("click", e => {
+    const t = e.target && e.target.closest ? e.target : null;
+    if (!t || !t.closest) return;
+    const del = t.closest("[data-banner-layer-del]");
+    if (del && bannerEditor.draft) { bannerEditor.draft.layers.splice(+del.getAttribute("data-banner-layer-del"), 1); bannerEditorRenderLayers(); bannerEditorPreview(); return; }
+    const load = t.closest("[data-lib-load]");
+    if (load) { const entry = bannerLibraryLoad().find(en => en.id === load.getAttribute("data-lib-load")); if (entry) bannerStandaloneOpen(entry); return; }
+    const ldel = t.closest("[data-lib-del]");
+    if (ldel) {
+      const id = ldel.getAttribute("data-lib-del");
+      bannerLibraryStore(bannerLibraryLoad().filter(en => en.id !== id));
+      if (bannerEditor.civId === id) bannerEditor.civId = null;
+      bannerLibraryRender(); bannerEditorPreview();
+    }
+  });
+}
+bannerStandaloneOpen(null);
+bannerLibraryRender();
+</script>
+</body>
+</html>

@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Plant Synthesis - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .lib-row{display:flex;gap:var(--sp-3);align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-12);padding:var(--sp-25) var(--sp-3);margin-bottom:var(--sp-2)}
+  .lib-row .grow{flex:1;min-width:120px}
+  .lib-row .nm{font-weight:600}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+  .cell-row{display:flex;gap:var(--sp-3);flex-wrap:wrap;align-items:baseline;border-top:1px solid var(--border-faint);padding:var(--sp-15) 0}
+  .cell-row .cr-name{font-weight:600;min-width:110px}
+  .cell-row .cr-blurb{color:var(--muted);font-size:var(--fs-130);flex:1;min-width:180px}
+  .cell-row .cr-stats{color:var(--cyan);font-size:var(--fs-125)}
+  .cell-row .cr-count{color:var(--muted);font-size:var(--fs-125)}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+</style>
+<script src="vendor/alea.js"></script>
+<script src="vendor/lindenmayer.js"></script>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Plant Synthesis</h1>
+      <p>OddOdyssey LEGACY, standing alone: design a plant species from its trait sheet and watch it grow at three ages in the L-system preview. No world, no save, no server.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+      <div class="accel-panel sheet-panel">
+        <div class="bank-head"><h2>Plant Synthesis</h2></div>
+        <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Design a vegetation species in the genome's own terms. The preview grows the design at three ages; the trial plot scores it against this world's sky before anything is planted.</p>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="plantName">Species name</label><input type="text" id="plantName" placeholder="Name the species"></div>
+          <div class="grp grow"><label for="plantLibSel">Design library</label><select id="plantLibSel"></select></div>
+          <button id="plantSaveBtn" type="button">Save design</button>
+          <button id="plantLoadBtn" type="button">Load</button>
+          <button id="plantDeleteBtn" type="button">Delete</button>
+        </div>
+        <canvas id="plantCanvas" width="560" height="220" style="display:block;margin:var(--sp-15) auto;background:rgba(6,24,10,0.6);border-radius:var(--radius-8)"></canvas>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="psHeight">Height</label><input type="range" id="psHeight" min="0" max="1000" value="500"></div>
+          <div class="grp grow"><label for="psGrowth">Growth rate</label><input type="range" id="psGrowth" min="0" max="1000" value="500"></div>
+          <div class="grp grow"><label for="psFoliage">Foliage coverage</label><input type="range" id="psFoliage" min="0" max="1000" value="500"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="psSprawl">Sprawl (branch angle)</label><input type="range" id="psSprawl" min="0" max="1000" value="500"></div>
+          <div class="grp grow"><label for="psVine">Vine mix</label><input type="range" id="psVine" min="0" max="1000" value="0"></div>
+          <div class="grp grow"><label for="psCluster">Cluster density</label><input type="range" id="psCluster" min="0" max="1000" value="500"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="psSeedRatio">Seed ratio</label><input type="range" id="psSeedRatio" min="0" max="1000" value="500"></div>
+          <div class="grp grow"><label for="psSelfSeed">Self-seed chance</label><input type="range" id="psSelfSeed" min="0" max="1000" value="500"></div>
+          <div class="grp grow"><label for="psDeathSeed">Death-seed chance</label><input type="range" id="psDeathSeed" min="0" max="1000" value="500"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="psWaterNeed">Water need</label><input type="range" id="psWaterNeed" min="0" max="1000" value="400"></div>
+          <div class="grp grow"><label for="psWaterReq">Germination water need</label><input type="range" id="psWaterReq" min="0" max="1000" value="200"></div>
+          <div class="grp grow"><label for="psPrecipReq">Germination rain need</label><input type="range" id="psPrecipReq" min="0" max="1000" value="200"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="psGlow">Glow</label><input type="range" id="psGlow" min="0" max="1000" value="0"></div>
+          <div class="grp grow"><label for="psSpore">Spore</label><input type="range" id="psSpore" min="0" max="1000" value="0"></div>
+          <div class="grp grow"><label for="psHarvest">Harvest yield</label><input type="range" id="psHarvest" min="0" max="1000" value="500"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp grow"><label for="psLongevity">Seed longevity</label><input type="range" id="psLongevity" min="0" max="1000" value="500"></div>
+          <div class="grp grow"><label for="psRepro">Reproduction factor</label><input type="range" id="psRepro" min="0" max="1000" value="333"></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp"><label for="psSolMin">Sol band, low</label><input type="range" id="psSolMin" min="0" max="100" value="28"></div>
+          <div class="grp"><label for="psSolMax">Sol band, high</label><input type="range" id="psSolMax" min="0" max="100" value="72"></div>
+          <div class="grp"><label for="psHueA">Stem color</label><select id="psHueA"><option value="110">Fern</option><option value="150">Algae</option><option value="78">Reed</option><option value="24">Ember</option><option value="185">Orchid</option><option value="200">Frost</option></select></div>
+          <div class="grp"><label for="psHueB">Canopy color</label><select id="psHueB"><option value="110">Fern</option><option value="150">Algae</option><option value="78">Reed</option><option value="24">Ember</option><option value="185">Orchid</option><option value="200">Frost</option></select></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp"><label for="psStack">Stack limit</label><select id="psStack"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select></div>
+          <div class="grp"><label for="psSeedYield">Seed yield</label><select id="psSeedYield"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
+          <div class="grp"><label for="psSubSoil">Roots in soil</label><select id="psSubSoil" disabled><option>Yes</option></select></div>
+          <div class="grp"><label for="psSubRock">Roots in rock</label><select id="psSubRock"><option value="no">No</option><option value="yes">Yes</option></select></div>
+          <div class="grp"><label for="psSubSand">Roots in sand</label><select id="psSubSand"><option value="no">No</option><option value="yes">Yes</option></select></div>
+          <div class="grp"><label for="psSubWater">Roots in water</label><select id="psSubWater"><option value="no">No</option><option value="yes">Yes</option></select></div>
+        </div>
+        <div class="bank-controls">
+          <div class="grp"><label for="psEdNiche">Feeds / shelters</label><select id="psEdNiche"><option value="drinker">Drinker</option><option value="grazer" selected>Grazer</option><option value="burrower">Burrower</option><option value="scavenger">Scavenger</option><option value="hardy">Hardy</option><option value="apex">Apex</option></select></div>
+          <div class="grp grow"><label for="psEdibility">Edibility to it</label><input type="range" id="psEdibility" min="0" max="1000" value="500"></div>
+          <div class="grp grow"><label for="psHabitat">Habitat value to it</label><input type="range" id="psHabitat" min="0" max="1000" value="300"></div>
+        </div>
+        <div id="plantReadout"></div>
+        <div class="bank-controls">
+          <button id="plantTestBtn" type="button">Test in the trial plot</button>
+        </div>
+        <div class="ws-btns"><button id="plantExportBtn" type="button">Export preview as PNG</button></div>
+        <div class="msg" id="plantMsg"></div>
+        <p class="bank-hint">The design is the genome: the trial plot scores it against a standing sky (the shipped fixture conditions), and a design that cannot germinate under that sky is refused with the reason named. Saved designs file in this page's own library.</p>
+      </div>
+
+  <div class="lib-sec">
+    <h2>Your plant library</h2>
+    <div id="plantLibrary"></div>
+  </div>
+</div>
+<script>
+"use strict";
+/* ===== SHIPPED CODE, VERBATIM: helpers (game.js) ===== */
+function escHTML(s) {
+  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+/* =====================================================================
+   STANDALONE SHIMS (new code for this page, not shipped game code).
+   The shipped Plant Synthesis reads the living planet's conditions
+   and releases onto its land. This page has no planet: conditions
+   are the shipped function's own no-planet defaults, held as one
+   fixture (marked below), toasts land on the page's message line,
+   and the release door is not carried.
+   ===================================================================== */
+function showToast(msg) { const m = document.getElementById("plantMsg"); if (m) m.textContent = String(msg); }
+
+/* ===== SHIPPED CODE, VERBATIM: the seeded foundation (game.js) ===== */
+function genAlea(seedStr) {
+  // The vendored UMD publishes the factory as `Alea` in the
+  // browser and as module.exports in Node.
+  const lib = typeof alea !== "undefined" ? alea
+    : typeof Alea !== "undefined" ? Alea
+    : (typeof module !== "undefined" && module.exports ? (() => { try { return require("../vendor/alea.js"); } catch (e) { return null; } })() : null);
+  if (lib) return lib(String(seedStr));
+  // Fallback (should never run): the game's own FNV stream.
+  return drakeSeededRng("gen:" + seedStr);
+}
+function genNoise2D(seedStr) {
+  let lib = null;
+  if (typeof SimplexNoiseLib !== "undefined") lib = SimplexNoiseLib;
+  else if (typeof module !== "undefined" && module.exports) { try { lib = require("../vendor/simplex-noise.js"); } catch (e) { lib = null; } }
+  if (lib && lib.createNoise2D) return lib.createNoise2D(genAlea("noise:" + seedStr));
+  const rng = genAlea("noise:" + seedStr);
+  return (x, y) => Math.sin(x * 12.9898 + y * 78.233 + rng() * 0.0001) * 0.5;
+}
+/* The L-system adapter: productions are arrays of alternative
+   strings. The vendored engine does not roll dice among
+   alternatives (a list yields its first valid entry), so the
+   adapter hands it FUNCTION productions that choose among the
+   alternatives on our alea stream: the threading is real, and
+   a growth string is a pure function of its seed. */
+function genLSystemRun(seedStr, axiom, productions, iterations) {
+  const rng = genAlea(seedStr);
+  const LS = typeof LSystem !== "undefined" ? LSystem
+    : (typeof module !== "undefined" && module.exports ? (() => { try { return require("../vendor/lindenmayer.js"); } catch (e) { return null; } })() : null);
+  if (!LS) { // deterministic hand roll, same contract
+    let s = axiom;
+    for (let i = 0; i < iterations; i++) {
+      let out = "";
+      for (const ch of s) {
+        const alts = productions[ch];
+        out += alts ? alts[Math.floor(rng() * alts.length)] : ch;
+      }
+      s = out;
+    }
+    return s;
+  }
+  const fnProds = {};
+  for (const sym of Object.keys(productions)) {
+    const alts = productions[sym];
+    fnProds[sym] = () => alts[Math.floor(rng() * alts.length)];
+  }
+  const sys = new LS({ axiom, productions: fnProds, finals: {} });
+  return sys.iterate(iterations);
+}
+function genPick(rng, pairs) { // [[value, weight], ...]
+  let total = 0;
+  for (const p of pairs) total += Math.max(0, p[1]);
+  if (total <= 0) return pairs[0][0];
+  let r = rng() * total;
+  for (const p of pairs) { r -= Math.max(0, p[1]); if (r <= 0) return p[0]; }
+  return pairs[pairs.length - 1][0];
+}
+function genHashStr(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36); }
+
+/* SHIM: planetConditions, redeclared for this page. The shipped
+   function reads the current planet and falls back to exactly
+   these values when there is none; the standalone fixture holds
+   them, so the bench's sol band and the trial plot judge against
+   the shipped defaults (sol 50). */
+function planetConditions() {
+  return { water: 0.4, arid: 0.6, heat: 0.4, ice: 0.1, sol: 0.5 };
+}
+
+/* ===== SHIPPED CODE, VERBATIM: the plant trait vector and its readers (game.js) ===== */
+const PLANT_NICHES = [
+  { id: "berry-bush", name: "The Fruit Bearer", tier: 1,
+    needsText: "a Grazer, or a creature that has eaten from a tree, and fresh water in range",
+    trigger: c => (c.grazerActive || c.treeEaten) && c.nearFreshPool },
+  { id: "sporecap", name: "The Decomposer", tier: 1,
+    needsText: "remains or fertilizer in range",
+    trigger: c => c.nearRemains || c.nearFertilizer },
+  { id: "water-reed", name: "The Water Root", tier: 2,
+    needsText: "soil at the edge of a pool",
+    trigger: c => c.nearPoolEdge },
+  { id: "cactus", name: "The Water Keeper", tier: 2,
+    needsText: "dry heat: no fresh water near, and real warmth",
+    trigger: c => c.dryHeat },
+  { id: "vine", name: "The Climber", tier: 2,
+    needsText: "logs or a shelter to climb",
+    trigger: c => c.structuresPresent },
+  { id: "glowbloom", name: "The Fruit of Life", tier: 3,
+    needsText: "an Apex on the hunt, fertilizer, and fresh water, all at once",
+    trigger: c => c.apexActive && c.nearFertilizer && c.nearFreshPool }
+];
+const PLANT_NICHE_BY_ID = {};
+for (const n of PLANT_NICHES) PLANT_NICHE_BY_ID[n.id] = n;
+const PLANT_NUMERIC = ["seedRatio", "growthRate", "height", "clusterDensity", "sprawl", "vineMix",
+  "foliage", "waterNeed", "glow", "spore", "solMin", "solMax", "waterReq", "precipReq", "stackLimit",
+  "seedYield", "selfSeedChance", "deathSeedChance", "harvestYield", "seedLongevity", "reproFactor", "serotiny"];
+const PLANT_NICHES_ALL = ["drinker", "grazer", "burrower", "scavenger", "hardy", "apex"];
+function basePlantTraits(seedStr, cond) {
+  const rng = genAlea("plant:" + seedStr);
+  cond = cond || planetConditions();
+  const t = {
+    seedRatio: 0.25 + rng() * 0.75,
+    growthRate: 0.6 + rng() * 0.9,
+    height: 0.5 + rng() * 1.5,
+    clusterDensity: rng(),
+    sprawl: rng(),
+    vineMix: rng(),
+    hueA: 80 + Math.floor(rng() * 70), hueB: 60 + Math.floor(rng() * 90),
+    foliage: 0.3 + rng() * 0.7,
+    waterNeed: Math.max(0.05, Math.min(1, 0.55 - cond.water * 0.35 + rng() * 0.5)),
+    glow: Math.max(0, Math.min(1, rng() * 0.5 + cond.sol * 0.45 - 0.18)),
+    spore: rng() * 0.8,
+    edibility: {}, habitat: {},
+    substrate: { soil: true, rock: rng() < 0.4, sand: rng() < 0.35 + cond.arid * 0.3, water: rng() < 0.15 + cond.water * 0.3 },
+    solMin: Math.floor(rng() * 35), solMax: 0, waterReq: rng() * 0.8, precipReq: rng() * 0.7
+  };
+  t.solMax = Math.min(100, t.solMin + 30 + Math.floor(rng() * 45));
+  for (const n of PLANT_NICHES_ALL) { t.edibility[n] = +rng().toFixed(2); t.habitat[n] = +rng().toFixed(2); }
+  // Stack limit (v40): how many individuals of this species may
+  // superimpose in one spot. Drawn LAST, after every other draw,
+  // so the vectors of species founded before the trait existed
+  // in the genome keep their exact values for the same seed.
+  t.stackLimit = 1 + Math.floor(rng() * 4);
+  // Hayden's mid-build additions (v40): seed yield, seeding
+  // temperament, harvest yield. Drawn after the stack limit,
+  // so every earlier trait keeps its value for the same seed.
+  // The temperament draws span the full probability range: a
+  // species can be a prolific self-seeder that leaves nothing
+  // when killed, or a shy one whose seeds scatter at death.
+  t.seedYield = 1 + Math.floor(rng() * 4);
+  t.selfSeedChance = rng();
+  t.deathSeedChance = rng();
+  t.harvestYield = 0.4 + rng() * 2;
+  // Seed longevity and the reproduction factor (v49),
+  // drawn after every earlier trait so the vectors of
+  // species founded before they existed keep their exact
+  // values for the same seed. Longevity is the seed's own
+  // decay time in steps: how long a shed seed stays fresh,
+  // then aging, then decayed, before it gives itself to
+  // the soil. The reproduction factor is the governing
+  // multiplier over the three seeding traits (yield,
+  // self-seed, death-seed): one number for how hard the
+  // species pushes to spread.
+  t.seedLongevity = 5000 + Math.floor(rng() * 15000);
+  t.reproFactor = 0.5 + rng() * 1.5;
+  // Serotiny (v53), drawn LAST of all: how completely the
+  // species' seeds are sealed against everything but fire.
+  // Most species carry little; a fire-adapted line carries
+  // it near full, and its seeds wait in the litter, dormant
+  // through ordinary seasons, until a burn wakes them.
+  t.serotiny = rng() * rng();
+  return t;
+}
+/* The v40 genome traits, read through their fallbacks: a
+   vector founded before a trait existed reads as the value
+   its ancestors effectively lived by. */
+function stackLimitRaw(t) { return t && typeof t.stackLimit === "number" ? t.stackLimit : 3; }
+function stackLimitOf(t) { return Math.max(1, Math.min(9, Math.round(stackLimitRaw(t)))); }
+/* Seed yield (v40, Hayden's mid-build order): how many seeds
+   one seeding event produces. Legacy vectors read as 1, the
+   count the seed rain always used before the trait existed. */
+function seedYieldRaw(t) { return t && typeof t.seedYield === "number" ? t.seedYield : 1; }
+function seedYieldOf(t) { return Math.max(1, Math.min(8, Math.round(seedYieldRaw(t)))); }
+/* Seeding temperament (v40): two probabilities. selfSeedChance
+   is the chance a mature plant seeds on its own in a seeding
+   cycle; a legacy vector carries no temperament, so it reads
+   through its seedRatio gate exactly as the seed rain always
+   ran. deathSeedChance is the chance a destroyed or uprooted
+   plant scatters its seeds at its death; legacy reads 0. */
+function selfSeedChanceOf(t) {
+  if (!t) return 0;
+  if (typeof t.selfSeedChance === "number") return Math.max(0, Math.min(1, t.selfSeedChance));
+  return typeof t.seedRatio === "number" ? Math.max(0, Math.min(1, t.seedRatio * 0.5)) : 0.25;
+}
+function deathSeedChanceOf(t) { return t && typeof t.deathSeedChance === "number" ? Math.max(0, Math.min(1, t.deathSeedChance)) : 0; }
+/* Harvest yield (v40): the multiplier on the plant material
+   (leaf and log bodies) a plant drops when it is destroyed
+   or uprooted. Legacy vectors read as 1, the historical drop. */
+function harvestYieldOf(t) { return t && typeof t.harvestYield === "number" ? Math.max(0.2, Math.min(3, t.harvestYield)) : 1; }
+/* Seed longevity (v49): the seed's decay time in steps,
+   rolled per species. A legacy vector carries none and
+   reads 12000, about the span a seed always informally
+   had before the trait existed. */
+function seedLongevityOf(t) { return t && typeof t.seedLongevity === "number" ? Math.max(500, Math.min(60000, t.seedLongevity)) : 12000; }
+/* The reproduction factor (v49): the governing multiplier
+   over seed yield, self-seed chance, and death-seed
+   chance. Legacy vectors read 1, the neutral push their
+   ancestors lived by. */
+function reproFactorOf(t) { return t && typeof t.reproFactor === "number" ? Math.max(0.1, Math.min(4, t.reproFactor)) : 1; }
+/* Serotiny (v53): the fire seal on a species' seeds, 0 to 1.
+   A legacy vector carries none and reads 0: its seeds were
+   never sealed, and germinate exactly as they always did. */
+function serotinyOf(t) { return t && typeof t.serotiny === "number" ? Math.max(0, Math.min(1, t.serotiny)) : 0; }
+/* The seeding traits as the factor governs them: the
+   yield scales in whole seeds, the chances scale as
+   probabilities and cap at certainty. Every seeding
+   event in the world reads these, never the raw traits. */
+function effSeedYieldOf(t) { return Math.max(1, Math.min(12, Math.round(seedYieldOf(t) * reproFactorOf(t)))); }
+function effSelfSeedChanceOf(t) { return Math.min(1, selfSeedChanceOf(t) * reproFactorOf(t)); }
+function effDeathSeedChanceOf(t) { return Math.min(1, deathSeedChanceOf(t) * reproFactorOf(t)); }
+/* How many individuals of this species already superimpose at
+   a spot: live trees within the stack radius that are this
+   species by registry id, or close enough in trait space to
+   be it when no id is at hand. Other species never count. */
+function stackCountAt(traits, speciesIdHint, x, y, exclude) {
+  let n = 0;
+  for (const t of trees) {
+    if (t === exclude || !t.traits) continue;
+    if (Math.hypot(t.x - x, t.y - y) > 30) continue;
+    if (speciesIdHint && t.speciesId === speciesIdHint) { n++; continue; }
+    if (traits && plantDistance(t.traits, traits) <= 0.30) n++;
+  }
+  return n;
+}
+/* The L-system rule record for a trait vector: branching angle
+   from sprawl, internode from height, canopy from foliage. */
+function plantRuleRecord(t) {
+  return { axiom: "X",
+    productions: { X: ["F[+X]F[-X]X", "F[+X]X", "FF[+X][-X]FX", "F[+X]F[+X]X"],
+                   F: ["FF", "F"] },
+    angle: 14 + t.sprawl * 26, internode: 3 + t.height * 4.5,
+    iterations: 3, canopyR: 3 + t.foliage * 7 };
+}
+/* Interpret a growth string into branch segments and canopy
+   anchors, in tree-local coordinates (origin at the root, up
+   negative). Deterministic in the species seed. */
+function plantFormFor(speciesId, t) {
+  const rule = plantRuleRecord(t);
+  const s = genLSystemRun("plantform:" + speciesId, rule.axiom, rule.productions, rule.iterations);
+  const segs = [], canopy = [];
+  let x = 0, y = 0, ang = -Math.PI / 2, stack = [];
+  const stepA = rule.angle * Math.PI / 180;
+  for (const ch of s) {
+    if (ch === "F") { const nx = x + Math.cos(ang) * rule.internode, ny = y + Math.sin(ang) * rule.internode; segs.push([x, y, nx, ny]); x = nx; y = ny; }
+    else if (ch === "+") ang += stepA;
+    else if (ch === "-") ang -= stepA;
+    else if (ch === "[") stack.push([x, y, ang]);
+    else if (ch === "]") { const st = stack.pop(); if (st) { canopy.push({ x, y, r: rule.canopyR }); x = st[0]; y = st[1]; ang = st[2]; } }
+    else if (ch === "X") canopy.push({ x, y, r: rule.canopyR * 0.7 });
+  }
+  if (segs.length > 260) segs.length = 260;
+  if (canopy.length > 60) canopy.length = 60;
+  return { segs, canopy };
+}
+/* Pure: does this species' build qualify for a Fruits niche? */
+function plantNicheQualifies(t, nicheId) {
+  switch (nicheId) {
+    case "berry-bush": return (t.edibility.grazer || 0) >= 0.5 && t.vineMix < 0.6;
+    case "sporecap": return t.spore >= 0.5 && t.waterNeed <= 0.6;
+    case "water-reed": return !!t.substrate.water && t.waterReq >= 0.55;
+    case "cactus": return !!t.substrate.sand && t.waterNeed <= 0.32 && t.solMin >= 25;
+    case "vine": return t.vineMix >= 0.65;
+    case "glowbloom": return t.glow >= 0.5;
+    default: return false;
+  }
+}
+/* ===== SHIPPED CODE, VERBATIM: the Plant Synthesis bench, trial plot, and library (game.js) ===== */
+const PLANT_LIB_KEY = "hwgame_plant_designs_v1";
+const PLANT_PAINTS = [
+  { name: "Fern", hue: 110 }, { name: "Algae", hue: 150 }, { name: "Reed", hue: 78 },
+  { name: "Ember", hue: 24 }, { name: "Orchid", hue: 185 }, { name: "Frost", hue: 200 }
+];
+/* A design vector, whole and in range: every field of the
+   shipped genome present, clamped to the same ranges
+   inheritance enforces, soil always among the substrates (a
+   design must be able to root where release plants it). */
+function normalizePlantDesign(t0) {
+  const t = JSON.parse(JSON.stringify(t0 || {}));
+  const base = basePlantTraits("synthesis:blank", { water: 0.4, arid: 0.6, heat: 0.4, ice: 0.1, sol: 0.5 });
+  for (const k of PLANT_NUMERIC) if (typeof t[k] !== "number" || !isFinite(t[k])) t[k] = base[k];
+  if (typeof t.hueA !== "number") t.hueA = base.hueA;
+  if (typeof t.hueB !== "number") t.hueB = base.hueB;
+  t.edibility = Object.assign({}, base.edibility, t.edibility || {});
+  t.habitat = Object.assign({}, base.habitat, t.habitat || {});
+  t.substrate = Object.assign({}, base.substrate, t.substrate || {});
+  t.substrate.soil = true;
+  for (const k of ["seedRatio", "clusterDensity", "sprawl", "vineMix", "foliage", "waterNeed", "glow", "spore"])
+    t[k] = Math.max(0, Math.min(1, t[k]));
+  t.growthRate = Math.max(0.25, Math.min(2.2, t.growthRate));
+  t.height = Math.max(0.25, Math.min(2.6, t.height));
+  t.waterReq = Math.max(0, Math.min(0.8, t.waterReq));
+  t.precipReq = Math.max(0, Math.min(0.7, t.precipReq));
+  t.solMin = Math.max(0, Math.min(80, Math.round(t.solMin)));
+  t.solMax = Math.max(t.solMin + 12, Math.min(100, Math.round(t.solMax)));
+  t.hueA = Math.max(20, Math.min(200, Math.round(t.hueA)));
+  t.hueB = Math.max(20, Math.min(200, Math.round(t.hueB)));
+  t.stackLimit = Math.max(1, Math.min(9, Math.round(t.stackLimit)));
+  t.seedYield = Math.max(1, Math.min(8, Math.round(t.seedYield)));
+  t.selfSeedChance = Math.max(0, Math.min(1, t.selfSeedChance));
+  t.deathSeedChance = Math.max(0, Math.min(1, t.deathSeedChance));
+  t.harvestYield = Math.max(0.2, Math.min(3, t.harvestYield));
+  t.seedLongevity = Math.max(2000, Math.min(40000, Math.round(t.seedLongevity)));
+  t.reproFactor = Math.max(0.25, Math.min(3, t.reproFactor));
+  for (const n of PLANT_NICHES_ALL) {
+    t.edibility[n] = Math.max(0, Math.min(1, t.edibility[n] || 0));
+    t.habitat[n] = Math.max(0, Math.min(1, t.habitat[n] || 0));
+  }
+  return t;
+}
+let plantBench = null;
+function freshPlantBench() {
+  const cond = planetConditions();
+  const t = normalizePlantDesign(basePlantTraits("synthesis:bench", cond));
+  // The bench opens on a design this sky can grow: its sol
+  // band starts centered on the world's own light. The
+  // player narrows it from there, and the trial plot names
+  // the miss when they do.
+  const sol = Math.round(cond.sol * 100);
+  t.solMin = Math.max(0, sol - 22);
+  t.solMax = Math.min(100, sol + 22);
+  return { name: "", traits: t, result: null, designId: null, edNiche: "grazer" };
+}
+if (!plantBench) plantBench = freshPlantBench();
+function plantDesignName(t) {
+  const tall = t.height >= 1.6 ? "High" : t.height <= 0.6 ? "Low" : "Green";
+  const form = t.vineMix >= 0.65 ? "Vine" : t.spore >= 0.5 ? "Sporecap" : t.glow >= 0.5 ? "Glowbloom" : "Stand";
+  return tall + " " + form;
+}
+/* The trial plot: forty seeded seed trials against the
+   current planet's climate, run off the trait vector alone.
+   Germination reads the seedling's own requirements (the
+   same gates germinationFit reads), survival reads thirst
+   against the world's water, and seed return reads the
+   seeding traits. Failure causes are named, never implied. */
+function testPlantDesign(traitsIn, condIn) {
+  const t = normalizePlantDesign(traitsIn || plantBench.traits);
+  const cond = condIn || planetConditions();
+  const sol = Math.round(cond.sol * 100);
+  const rng = genAlea("planttest:" + genHashStr(JSON.stringify(t).slice(0, 160)));
+  const TRIALS = 40;
+  let germ = 0, mature = 0, seedMass = 0;
+  const solFit = sol >= t.solMin && sol <= t.solMax;
+  for (let i = 0; i < TRIALS; i++) {
+    const nearPool = rng() < 0.25 + cond.water * 0.6;
+    const fit = solFit && !(t.waterReq > 0.55 && !nearPool) && !(t.precipReq > 0.6 && !nearPool);
+    if (!fit) continue;
+    germ++;
+    const thirst = t.waterNeed - (cond.water * 0.8 + (nearPool ? 0.35 : 0));
+    const bandMid = (t.solMin + t.solMax) / 2, bandHalf = Math.max(6, (t.solMax - t.solMin) / 2);
+    const offBand = Math.max(0, Math.abs(sol - bandMid) - bandHalf);
+    const pSurvive = Math.max(0.05, Math.min(0.97, 0.92 - Math.max(0, thirst) * 1.1 - offBand * 0.004));
+    if (rng() < pSurvive) { mature++; seedMass += effSeedYieldOf(t) * effSelfSeedChanceOf(t) * t.seedRatio * 4; }
+  }
+  const germination = Math.round(germ / TRIALS * 100);
+  const survival = germ ? Math.round(mature / germ * 100) : 0;
+  const seedReturn = Math.round(Math.min(100, seedMass / TRIALS * 100));
+  const causes = [];
+  if (!solFit) causes.push("The light misses it: this design wants sol " + t.solMin + " to " + t.solMax + ", and this sky gives " + sol + ".");
+  if (t.waterReq > 0.55) causes.push("It germinates only at a pool's edge: most of the plot is too dry for its seed.");
+  if (t.waterNeed > cond.water + 0.45) causes.push("Too thirsty for this world: its water need outruns what this climate offers.");
+  if (solFit && germ > 0 && survival < 40) causes.push("Seedlings fade before maturity in this climate.");
+  if (!germ) causes.push("Nothing germinated in the trial plot.");
+  else if (!mature) causes.push("Seeds woke, but none lived to maturity.");
+  return { pass: germ > 0 && mature > 0, germination, survival, seedReturn,
+    composite: Math.round((germination + survival + seedReturn) / 3), causes, trials: TRIALS };
+}
+function runPlantTest() {
+  plantBench.result = testPlantDesign();
+  renderPlantSynthesis();
+  return plantBench.result;
+}
+/* Release: the design is registered as a player-authored
+   species, then planted through the seed door on the
+   world's soil, pool-edge soil first when the design drinks
+   at germination. The design files into the library, and
+   the species files into the Asset Bank through the same
+   save action the Field Guide uses. */
+function plantDesignLibrary() {
+  try { const l = JSON.parse(localStorage.getItem(PLANT_LIB_KEY)); return Array.isArray(l) ? l : []; }
+  catch (e) { return []; }
+}
+function writePlantLibrary(list) { try { localStorage.setItem(PLANT_LIB_KEY, JSON.stringify(list)); } catch (e) {} }
+function savePlantDesign(name, silent) {
+  const nm = (name != null ? String(name) : plantBench.name || "").trim() || plantDesignName(plantBench.traits);
+  const list = plantDesignLibrary();
+  const rec = { id: "pd" + Date.now().toString(36) + Math.floor(Math.random() * 999), name: nm,
+    traits: normalizePlantDesign(plantBench.traits) };
+  list.push(rec);
+  writePlantLibrary(list);
+  plantBench.designId = rec.id;
+  plantBench.name = nm;
+  if (!silent) renderPlantSynthesis();
+  return { ok: true, design: rec };
+}
+function loadPlantDesign(id) {
+  const rec = plantDesignLibrary().find(d => d.id === id);
+  if (!rec) return { ok: false, reason: "No such design in the library." };
+  plantBench.traits = normalizePlantDesign(rec.traits);
+  plantBench.name = rec.name;
+  plantBench.designId = rec.id;
+  plantBench.result = null;
+  renderPlantSynthesis();
+  return { ok: true, design: rec };
+}
+function deletePlantDesign(id) {
+  const list = plantDesignLibrary();
+  const next = list.filter(d => d.id !== id);
+  if (next.length === list.length) return { ok: false };
+  writePlantLibrary(next);
+  if (plantBench.designId === id) plantBench.designId = null;
+  renderPlantSynthesis();
+  return { ok: true };
+}
+function drawPlantPreview() {
+  const cv = document.getElementById("plantCanvas");
+  if (!cv || !cv.getContext) return;
+  const g = cv.getContext("2d");
+  const t = plantBench.traits;
+  const form = plantFormFor("synth-preview", t);
+  g.clearRect(0, 0, cv.width, cv.height);
+  let maxY = 1, maxX = 1;
+  for (const s of form.segs) { maxY = Math.max(maxY, -s[1], -s[3]); maxX = Math.max(maxX, Math.abs(s[0]), Math.abs(s[2])); }
+  const ages = [[0.35, "Young"], [0.7, "Half grown"], [1, "Adult"]];
+  ages.forEach((pair, i) => {
+    const age = pair[0];
+    const cx = cv.width * (i + 0.5) / 3, ground = cv.height - 24;
+    const scale = Math.min((cv.height - 52) / maxY, (cv.width / 3 - 26) / Math.max(1, maxX * 2)) * (0.45 + age * 0.55);
+    g.strokeStyle = "rgba(214,178,110,0.35)";
+    g.beginPath(); g.moveTo(cx - cv.width / 6 + 8, ground); g.lineTo(cx + cv.width / 6 - 8, ground); g.stroke();
+    const n = Math.max(1, Math.floor(form.segs.length * age));
+    g.strokeStyle = "hsl(" + t.hueA + ",38%,42%)"; g.lineWidth = 1.6;
+    g.beginPath();
+    for (let k = 0; k < n; k++) { const s = form.segs[k]; g.moveTo(cx + s[0] * scale, ground + s[1] * scale); g.lineTo(cx + s[2] * scale, ground + s[3] * scale); }
+    g.stroke();
+    const cn = Math.ceil(form.canopy.length * age);
+    g.fillStyle = "hsl(" + t.hueB + ",52%,46%)";
+    for (let k = 0; k < cn; k++) { const c = form.canopy[k]; g.beginPath(); g.arc(cx + c.x * scale, ground + c.y * scale, Math.max(1.5, c.r * scale * 0.8), 0, 6.29); g.fill(); }
+    g.fillStyle = "#eafff2"; g.font = "10px system-ui"; g.textAlign = "center";
+    g.fillText(pair[1], cx, cv.height - 8);
+  });
+}
+/* Plant bench controls: each slider is [element id, trait
+   key, min, max] over a 0..1000 track; each select writes
+   its field directly. One binder serves both surfaces'
+   slider rows. */
+const PLANT_SLIDERS = [
+  ["psHeight", "height", 0.25, 2.6], ["psGrowth", "growthRate", 0.25, 2.2],
+  ["psSeedRatio", "seedRatio", 0, 1], ["psCluster", "clusterDensity", 0, 1],
+  ["psSprawl", "sprawl", 0, 1], ["psVine", "vineMix", 0, 1],
+  ["psFoliage", "foliage", 0, 1], ["psWaterNeed", "waterNeed", 0, 1],
+  ["psWaterReq", "waterReq", 0, 0.8], ["psPrecipReq", "precipReq", 0, 0.7],
+  ["psGlow", "glow", 0, 1], ["psSpore", "spore", 0, 0.8],
+  ["psSelfSeed", "selfSeedChance", 0, 1], ["psDeathSeed", "deathSeedChance", 0, 1],
+  ["psHarvest", "harvestYield", 0.2, 3],
+  ["psLongevity", "seedLongevity", 2000, 40000], ["psRepro", "reproFactor", 0.25, 3]
+];
+function plantReadoutHTML() {
+  const t = plantBench.traits;
+  const rule = plantRuleRecord(t);
+  const quals = PLANT_NICHES.filter(n => plantNicheQualifies(t, n.id)).map(n => n.name);
+  let h = "<p style='color:var(--cyan);font-size:12px;margin:0 0 8px'>Growth form: branch angle " + Math.round(rule.angle) +
+    " degrees, internode " + rule.internode.toFixed(1) + ", canopy radius " + rule.canopyR.toFixed(1) +
+    ". Edibility to grazers " + Math.round((t.edibility.grazer || 0) * 100) + "%." +
+    " Seeds stay viable " + Math.round(seedLongevityOf(t)) + " steps, and the reproduction factor pushes all seeding x" + reproFactorOf(t).toFixed(2) + "." +
+    (quals.length ? " Its build qualifies for: " + quals.join(", ") + "." : " Its build claims no Fruits niche.") + "</p>";
+  const res = plantBench.result;
+  if (res) {
+    h += "<p style='font-size:13px;margin:8px 0 0;color:" + (res.pass ? "var(--gold)" : "#ff9d9d") + "'>Trial plot (" + res.trials +
+      " seeded trials): germination " + res.germination + "%, survival to maturity " + res.survival +
+      "%, seed return " + res.seedReturn + "% - composite " + res.composite + "." +
+      (res.causes.length ? " " + res.causes.join(" ") : " It establishes cleanly here.") + "</p>";
+  }
+  return h;
+}
+function renderPlantSynthesis() {
+  const box = document.getElementById("plantReadout");
+  if (box) box.innerHTML = plantReadoutHTML();
+  const nm = document.getElementById("plantName");
+  if (nm && nm.value !== plantBench.name) nm.value = plantBench.name;
+  for (const [id, key, mn, mx] of PLANT_SLIDERS) {
+    const elx = document.getElementById(id);
+    if (elx) elx.value = String(Math.round((plantBench.traits[key] - mn) / (mx - mn) * 1000));
+  }
+  const setSel = (id, v) => { const s = document.getElementById(id); if (s) s.value = String(v); };
+  setSel("psSolMin", plantBench.traits.solMin); setSel("psSolMax", plantBench.traits.solMax);
+  setSel("psHueA", plantBench.traits.hueA); setSel("psHueB", plantBench.traits.hueB);
+  setSel("psStack", plantBench.traits.stackLimit); setSel("psSeedYield", plantBench.traits.seedYield);
+  setSel("psSubRock", plantBench.traits.substrate.rock ? "yes" : "no");
+  setSel("psSubSand", plantBench.traits.substrate.sand ? "yes" : "no");
+  setSel("psSubWater", plantBench.traits.substrate.water ? "yes" : "no");
+  setSel("psEdNiche", plantBench.edNiche);
+  const ed = document.getElementById("psEdibility");
+  if (ed) ed.value = String(Math.round((plantBench.traits.edibility[plantBench.edNiche] || 0) * 1000));
+  const hb = document.getElementById("psHabitat");
+  if (hb) hb.value = String(Math.round((plantBench.traits.habitat[plantBench.edNiche] || 0) * 1000));
+  const lib = document.getElementById("plantLibSel");
+  if (lib) {
+    const list = plantDesignLibrary();
+    lib.innerHTML = list.length
+      ? list.map(d => "<option value='" + d.id + "'>" + escHTML(d.name) + "</option>").join("")
+      : "<option value=''>No saved designs yet</option>";
+    if (plantBench.designId) lib.value = plantBench.designId;
+  }
+  const rel = document.getElementById("plantReleaseBtn");
+  if (rel) rel.disabled = !(plantBench.result && plantBench.result.pass);
+  drawPlantPreview();
+}
+function setPlantTrait(key, value) {
+  plantBench.traits[key] = value;
+  plantBench.traits = normalizePlantDesign(plantBench.traits);
+  plantBench.result = null;
+  renderPlantSynthesis();
+  return plantBench.traits;
+}
+
+/* =====================================================================
+   STANDALONE PAGE GLUE (new code). The wiring below is adapted
+   from the shipped synthesis wiring (game.js, wireSynthesis),
+   with the release and exit registrations dropped. The library
+   rows and the PNG export are new standalone furniture on the
+   banner page's pattern: the export takes the shipped preview
+   canvas as it stands.
+   ===================================================================== */
+(function wirePlantStandalone() {
+  const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+  const intSel = (el) => parseInt(el.value, 10);
+  for (const [id, key, mn, mx] of PLANT_SLIDERS) {
+    on(id, "input", (e) => setPlantTrait(key, mn + (parseInt(e.target.value, 10) || 0) / 1000 * (mx - mn)));
+  }
+  on("psSolMin", "change", (e) => setPlantTrait("solMin", intSel(e.target)));
+  on("psSolMax", "change", (e) => setPlantTrait("solMax", intSel(e.target)));
+  on("psHueA", "change", (e) => setPlantTrait("hueA", intSel(e.target)));
+  on("psHueB", "change", (e) => setPlantTrait("hueB", intSel(e.target)));
+  on("psStack", "change", (e) => setPlantTrait("stackLimit", intSel(e.target)));
+  on("psSeedYield", "change", (e) => setPlantTrait("seedYield", intSel(e.target)));
+  on("psSubRock", "change", (e) => setPlantTrait("substrate", Object.assign({}, plantBench.traits.substrate, { rock: e.target.value === "yes" })));
+  on("psSubSand", "change", (e) => setPlantTrait("substrate", Object.assign({}, plantBench.traits.substrate, { sand: e.target.value === "yes" })));
+  on("psSubWater", "change", (e) => setPlantTrait("substrate", Object.assign({}, plantBench.traits.substrate, { water: e.target.value === "yes" })));
+  on("psEdNiche", "change", (e) => { plantBench.edNiche = e.target.value; renderPlantSynthesis(); });
+  on("psEdibility", "input", (e) => setPlantTrait("edibility",
+    Object.assign({}, plantBench.traits.edibility, { [plantBench.edNiche]: (parseInt(e.target.value, 10) || 0) / 1000 })));
+  on("psHabitat", "input", (e) => setPlantTrait("habitat",
+    Object.assign({}, plantBench.traits.habitat, { [plantBench.edNiche]: (parseInt(e.target.value, 10) || 0) / 1000 })));
+  on("plantName", "input", (e) => { plantBench.name = e.target.value; });
+  on("plantTestBtn", "click", () => runPlantTest());
+  on("plantSaveBtn", "click", () => { savePlantDesign(); showToast("Design saved to the library."); });
+  on("plantLoadBtn", "click", () => { const s = document.getElementById("plantLibSel"); if (s && s.value) loadPlantDesign(s.value); });
+  on("plantDeleteBtn", "click", () => { const s = document.getElementById("plantLibSel"); if (s && s.value) deletePlantDesign(s.value); });
+  on("plantExportBtn", "click", () => {
+    const cv = document.getElementById("plantCanvas");
+    if (!cv || !cv.toBlob) return;
+    cv.toBlob(blob => {
+      if (!blob) return;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = ((plantBench.name || "plant-design").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").toLowerCase() || "plant-design") + ".png";
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    }, "image/png");
+  });
+})();
+/* The library rows (new furniture, the banner page's pattern). */
+function plantLibraryRender() {
+  const host = document.getElementById("plantLibrary");
+  if (!host) return;
+  const list = plantDesignLibrary();
+  if (!list.length) { host.innerHTML = "<p class='ms'>No designs kept yet. Shape a species above and save your first one.</p>"; return; }
+  host.innerHTML = list.map(d =>
+    "<div class='lib-row'><div class='grow'><div class='nm'>" + escHTML(d.name) + "</div>" +
+    "<div class='ms' style='border:none;padding:0'>height x" + d.traits.height.toFixed(1) + ", foliage " + Math.round(d.traits.foliage * 100) + "%, water need " + Math.round(d.traits.waterNeed * 100) + "%</div></div>" +
+    "<button type='button' data-lib-load='" + d.id + "'>Open in the designer</button>" +
+    "<button type='button' data-lib-del='" + d.id + "'>Remove</button></div>").join("");
+}
+document.addEventListener("click", e => {
+  const t = e.target && e.target.closest ? e.target : null;
+  if (!t || !t.closest) return;
+  const load = t.closest("[data-lib-load]");
+  if (load) { loadPlantDesign(load.getAttribute("data-lib-load")); return; }
+  const del = t.closest("[data-lib-del]");
+  if (del) deletePlantDesign(del.getAttribute("data-lib-del"));
+});
+const renderPlantSynthesisShipped = renderPlantSynthesis;
+renderPlantSynthesis = function () { renderPlantSynthesisShipped(); plantLibraryRender(); };
+renderPlantSynthesis();
+
+</script>
+</body>
+</html>

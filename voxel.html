@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Voxel Skin Diorama - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+  .lib-row{display:flex;gap:var(--sp-3);align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-2) var(--sp-3);margin-bottom:var(--sp-2)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--sp-3)}
+  .card{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-3);cursor:pointer;background:var(--surface)}
+  .card.sel{border-color:var(--cyan)}
+  .card h4{margin:0 0 var(--sp-1);font-size:var(--fs-150)}
+  .card p{margin:0;color:var(--muted);font-size:var(--fs-130);line-height:1.45}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Voxel Skin Diorama</h1>
+      <p>OddOdyssey LEGACY, standing alone: the surface world re-rendered as a three.js voxel diorama of one planet scene.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>Voxel Skin Diorama</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Fixture: one pre-built planet scene (a seeded heightfield in the Macro scene's shape) mirrored into voxels by the shipped skin's own idea: one cube per surface cell, colored by height and water. three.js is vendored locally from the shipped project's own vendor folder (vendor/three.module.js, the same copy the shipped game loads), no CDN. Drag to orbit the diorama; the wheel zooms. Honesty: the shipped voxel skin mirrored a living Macro scene frame by frame; this diorama mirrors a fixture scene, and names itself a diorama, as the hub door does.</p>
+    <div class="bank-controls">
+      <div class="grp grow"><label for="seedInput">Scene seed</label><input type="text" id="seedInput" value="legacy-1"></div>
+      <button id="seedBtn" type="button">Regenerate the scene</button>
+      <button id="spinBtn" type="button">Pause rotation</button>
+    </div>
+    <div class="stage-wrap"><canvas id="stage" width="900" height="560"></canvas></div>
+    <div class="msg" id="msg"></div>
+    <div class="readout" id="readout"></div>
+  </div>
+
+</div>
+
+<script src="sim-fixtures.js"></script>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+<script type="module">
+import * as THREE from "three";
+const cv = document.getElementById("stage");
+const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(900, 560);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x05070f);
+const camera = new THREE.PerspectiveCamera(46, 900/560, 0.1, 500);
+let group = null, spinning = true, angle = 0.6, pitch = 0.5, dist = 34, seed = "legacy-1", voxels = 0;
+scene.add(new THREE.AmbientLight(0x8899bb, 1.1));
+const sun = new THREE.DirectionalLight(0xfff2d8, 2.2); sun.position.set(18, 24, 12); scene.add(sun);
+function sig(){ return window.__fixtureSignature || ""; }
+function build(s){ seed = s; if (group) { scene.remove(group); group = null; }
+  group = new THREE.Group(); const rng = drakeSeededRng("voxel:" + s); const N = 22, H = [];
+  for (let y=0;y<N;y++) for (let x=0;x<N;x++){ const d = Math.hypot(x-N/2, y-N/2)/(N/2); H.push(Math.max(0, 0.8 - d*0.6 + (rng()-0.5)*0.3)); }
+  const geo = new THREE.BoxGeometry(1, 1, 1); voxels = 0; let hash = 0;
+  for (let y=0;y<N;y++) for (let x=0;x<N;x++){ const h = H[y*N+x]; const top = Math.max(1, Math.round(h*7)); hash = (hash*31 + Math.round(h*1000)) % 1000000007;
+    for (let z=0; z<top; z++){ const col = h < 0.34 ? 0x2a6fd6 : (z === top-1 ? (h > 0.62 ? 0xd8d2b8 : 0x4fae5e) : 0x6b543a);
+      const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: col })); mesh.position.set(x-N/2, z - 3, y-N/2); group.add(mesh); voxels++; } }
+  scene.add(group); window.__voxelCount = voxels; window.__fixtureSignature = "vx-" + hash.toString(16) + "-" + voxels;
+  document.getElementById("readout").innerHTML = "Fixture scene '" + s + "' mirrored into <b>" + voxels + "</b> voxels. Signature <b>" + window.__fixtureSignature + "</b>. Drag to orbit; the diorama turns on its own until paused."; }
+let dragging = false, px = 0, py = 0;
+cv.addEventListener("pointerdown", e => { dragging = true; px = e.clientX; py = e.clientY; });
+window.addEventListener("pointerup", () => dragging = false);
+cv.addEventListener("pointermove", e => { if (!dragging) return; angle += (e.clientX-px)*0.008; pitch = Math.max(0.1, Math.min(1.2, pitch + (e.clientY-py)*0.005)); px = e.clientX; py = e.clientY; window.__voxelAngle = angle; });
+cv.addEventListener("wheel", e => { e.preventDefault(); dist = Math.max(18, Math.min(60, dist + e.deltaY*0.02)); }, { passive: false });
+document.getElementById("seedBtn").addEventListener("click", () => build(document.getElementById("seedInput").value || "legacy-1"));
+document.getElementById("spinBtn").addEventListener("click", e => { spinning = !spinning; e.target.textContent = spinning ? "Pause rotation" : "Resume rotation"; });
+function tick(){ requestAnimationFrame(tick); if (spinning && !dragging) angle += 0.0035; window.__voxelAngle = angle;
+  camera.position.set(Math.cos(angle)*dist*Math.cos(pitch), Math.sin(pitch)*dist, Math.sin(angle)*dist*Math.cos(pitch)); camera.lookAt(0, 0, 0); renderer.render(scene, camera); }
+build("legacy-1"); tick();
+</script>
+</body>
+</html>

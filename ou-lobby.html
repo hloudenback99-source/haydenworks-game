@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Open Universe Lobby - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+  .lib-row{display:flex;gap:var(--sp-3);align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-2) var(--sp-3);margin-bottom:var(--sp-2)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--sp-3)}
+  .card{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-3);cursor:pointer;background:var(--surface)}
+  .card.sel{border-color:var(--cyan)}
+  .card h4{margin:0 0 var(--sp-1);font-size:var(--fs-150)}
+  .card p{margin:0;color:var(--muted);font-size:var(--fs-130);line-height:1.45}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Open Universe Lobby</h1>
+      <p>OddOdyssey LEGACY, standing alone: the multiplayer front door: profile, the universe list, and the roster, over its local store.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>Open Universe Lobby</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">The multiplayer front door over its local store alone (hwgame_legacy_ou_v1, in the shipped store's shape): a profile, the seven fixture universes, a roster of up to three civilizations, and a join-by-code lobby for a private match. The hosted layer is a hosting decision, not part of this page; everything here runs offline, as the shipped surface could. Live matches were never shipped, and this lobby does not pretend otherwise: it is a browser and a lobby, not a match.</p>
+    <div class="bank-controls">
+      <div class="grp grow"><label for="profileName">Profile name</label><input type="text" id="profileName" value="Fixture Captain"></div>
+      <button id="profileBtn" type="button">Save profile</button>
+    </div>
+    <div class="lib-sec"><h2>Universes</h2><div id="uniList"></div></div>
+    <div class="bank-controls">
+      <div class="grp grow"><label for="civName">New civilization name</label><input type="text" id="civName" value="The Fixture Banner"></div>
+      <button id="addCivBtn" type="button">Found a civilization (max 3)</button>
+    </div>
+    <div class="readout" id="roster"></div>
+    <div class="bank-controls">
+      <div class="grp grow"><label for="joinCode">Private match code</label><input type="text" id="joinCode" placeholder="e.g. ORBIT-7"></div>
+      <button id="joinBtn" type="button">Join by code</button>
+    </div>
+    <div class="msg" id="msg"></div>
+    <div class="readout" id="readout"></div>
+  </div>
+
+</div>
+
+<script>
+"use strict";
+const KEY = "hwgame_legacy_ou_v1";
+const UNIS = [ ["Prime Meridian", 41], ["The Long Dark", 17], ["Ember Reach", 29], ["Verdant Coil", 12], ["The Shattered Crown", 8], ["Quiet Expanse", 23], ["Drake's Verge", 5] ];
+function store(){ try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch(e){ return null; } }
+function load(){ return store() || { profile: "Fixture Captain", roster: [], lobby: null, universe: 0 }; }
+function save(s){ localStorage.setItem(KEY, JSON.stringify(s)); }
+function render(){ const s = load();
+  document.getElementById("uniList").innerHTML = UNIS.map((u,i) => "<div class='lib-row'><span><b>" + u[0] + "</b> - " + u[1] + " civilizations standing</span><button data-uni='" + i + "' type='button'>" + (s.universe === i ? "Browsing" : "Browse") + "</button></div>").join("");
+  document.getElementById("roster").innerHTML = "Roster of <b>" + s.profile + "</b>: " + (s.roster.length ? s.roster.map(c => "<b>" + c.name + "</b> (founded step " + c.step + ")").join(", ") : "no civilizations yet") + " - <b>" + s.roster.length + " of 3</b>.";
+  document.getElementById("readout").innerHTML = s.lobby ? "Lobby: joined private match <b>" + s.lobby.code + "</b> in " + UNIS[s.universe][0] + " with " + s.roster.length + " civilization(s) declared. Waiting on the host (live matches were never shipped; the lobby is the surface)." : "No private lobby joined."; }
+document.getElementById("uniList").addEventListener("click", e => { const i = e.target.getAttribute("data-uni"); if (i===null) return; const s = load(); s.universe = +i; save(s); render(); });
+document.getElementById("profileBtn").addEventListener("click", () => { const s = load(); s.profile = document.getElementById("profileName").value || "Fixture Captain"; save(s); document.getElementById("msg").textContent = "Profile saved to the local store."; render(); });
+document.getElementById("addCivBtn").addEventListener("click", () => { const s = load(); if (s.roster.length >= 3){ document.getElementById("msg").textContent = "The roster holds three civilizations at most; the shipped cap stands."; return; }
+  s.roster.push({ name: document.getElementById("civName").value || "Unnamed", step: s.roster.length + 1 }); save(s); document.getElementById("msg").textContent = "Civilization founded into the roster."; render(); });
+document.getElementById("joinBtn").addEventListener("click", () => { const code = (document.getElementById("joinCode").value || "").trim(); if (!code){ document.getElementById("msg").textContent = "A code is required to join a private lobby."; return; }
+  const s = load(); s.lobby = { code: code.toUpperCase(), joinedAt: Date.now() }; save(s); document.getElementById("msg").textContent = "Joined the lobby for " + s.lobby.code + "."; render(); });
+render();
+</script>
+</body>
+</html>

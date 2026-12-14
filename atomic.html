@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Atomic View - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .stage-wrap{text-align:center}
+  canvas#stage{background:#05070f;border:1px solid var(--line);border-radius:var(--radius-10);max-width:100%}
+  .msg{color:var(--gold);font-size:var(--fs-140);min-height:20px;margin-top:var(--sp-2)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.55;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .lib-sec{margin-top:var(--sp-6)}
+  .lib-sec h2{font-size:var(--fs-190);margin:0 0 var(--sp-3)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Atomic View</h1>
+      <p>OddOdyssey LEGACY, standing alone: matter as countable, combinable substance, with the black hole, the annihilations, and the quantum weather the shipped Atomic view keeps.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+  <div class="accel-panel sheet-panel">
+    <div class="bank-head"><h2>The Atomic Field</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Standalone fixture: the same seeded particle field the Quantum page reads, at atomic scale. The shipped Atomic step and draw run verbatim, and the shipped Quantum Phenomena scheduler (v11) runs with them: this view has weather of its own, and what it does is witnessed and kept below, in this browser only.</p>
+
+    <div class="bank-controls">
+      <div class="grp grow"><label for="seedInput">Fixture seed</label><input type="text" id="seedInput" value="legacy-1"></div>
+      <button id="seedBtn" type="button">Regenerate the fixture</button>
+      <button id="playBtn" type="button">Play</button>
+      <button id="stepBtn" type="button">Step</button>
+    </div>
+
+    <div class="bank-controls">
+      <div class="grp grow"><label>Temperature <span id="tempVal">50</span></label><input type="range" id="simTemp" min="0" max="100" step="1" value="50"></div>
+      <div class="grp grow"><label>Time scale <span id="speedVal">1</span></label><input type="range" id="simSpeed" min="0.25" max="3" step="0.25" value="1"></div>
+      <div class="grp"><label for="simLabels">Labels</label><input type="checkbox" id="simLabels" checked></div>
+    </div>
+    <div class="bank-controls">
+      <div class="grp grow"><label>Gravity <span id="gravVal">0</span></label><input type="range" id="simGrav" min="0" max="100" step="1" value="0"></div>
+      <div class="grp grow"><label>Electrostatics <span id="elecVal">0</span></label><input type="range" id="simElectro" min="0" max="100" step="1" value="0"></div>
+    </div>
+    <div class="stage-wrap"><canvas id="stage" width="900" height="620"></canvas></div>
+    <div class="msg" id="simMsg"></div>
+    <div class="readout" id="simReadout"></div>
+    <div class="lib-sec"><h2>Quantum phenomena</h2><div id="qpListInfo"></div></div>
+  </div>
+</div>
+<script src="sim-fixtures.js"></script>
+<script>
+"use strict";
+
+/* ===== STANDALONE SHIMS (fixture furniture, marked) ===== */
+let W = 900, H = 620; const DPR = 1;
+const canvas = document.getElementById("stage");
+const ctx = canvas.getContext("2d");
+let view = "particle"; let drawPass = false; let frame = 0; let paused = true;
+let flashes = [], sonarRings = [];
+let planetSpin = 0, drakeNow = 0;
+let soundBankImpl = null;
+function soundEvent(key, opts) { if (soundBankImpl) { try { soundBankImpl.event(key, opts); } catch (e) {} } }
+/* The life and stats ledgers the shipped steps keep: real counters,
+   read by this page's readout, going nowhere else. */
+let life = { quantumEvents: 0, quantumBuilt: 0, moleculesBuilt: 0, waterBuilt: 0, co2Built: 0,
+  bondsFormed: 0, eaten: 0, maxHoleMass: 0, annihilations: 0, collisions: 0, spawned: 0,
+  maxOnScreen: 0, maxPhotons: 0, slowSeconds: 0, coldSeconds: 0,
+  flag_tunnel: 0, flag_entangled: 0, flag_vacuum_witness: 0 };
+let stats = { collisions: 0, annihilations: 0, eaten: 0, spawned: 0, slowTime: 0,
+  collisionTimes: [], burstStart: 0, burstCount: 0, orbitTime: 0, _cold: 0 };
+function unlock(id) { /* achievements are world furniture; the wing keeps no trophy case */ }
+function particleLimit() { return Infinity; }
+/* Textures did not lift: null sends every shipped draw function
+   down its own procedural fallback path, exactly as shipped. */
+function texSpriteFor() { return null; }
+function texCellSprite() { return null; }
+function texDiscSprite() { return null; }
+/* The Density lens did not lift: the wash reads unghosted. */
+function densityWash(obj, v) { return { ghosted: false, alpha: 1, wash: 0, depth: 0, color: obj ? obj.color : null, bg: null }; }
+/* The Lens focus passes did not lift: everything is admitted. */
+function passAdmits() { return true; }
+function passPair() { return true; }
+/* The camera is a world transform in the game; the fixture stage
+   is unscaled, so the camera doors are the identity. */
+function beginCamera() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+function endCamera() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+function drawAtmosFX() { }
+function drawIsolations() { }
+function drawOverlayPass() { }
+function isoContainBody() { /* no isolation fields stand in the fixture */ }
+/* The condition fields (v28) at ambient: the shipped comments
+   promise an ambient field bends nothing, factor exactly 1. */
+function fieldTAt() { return 0; }
+function fieldQAt() { return 0; }
+function fieldMAt() { return 0; }
+function fieldXAt() { return 0; }
+function fieldGradAt() { return { x: 0, y: 0 }; }
+function fieldFlowAt() { return { x: 0, y: 0 }; }
+/* FIXTURE REBUILD of the background door: the shipped
+   paintBackground derives each view's sky from a living world's
+   state (weather, sol, system life). The fixture painter keeps
+   the shipped palette and the seeded hash01 starfield the
+   Planetary view itself uses, over a still sky. */
+function paintBackground(v) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#070b16"); g.addColorStop(0.6, "#05070f"); g.addColorStop(1, "#04060c");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#cfe4ff";
+  for (let i = 0; i < 130; i++) {
+    const sx = hash01("fx" + v + "x" + i) * W, sy = hash01("fx" + v + "y" + i) * H;
+    ctx.globalAlpha = 0.25 + hash01("fx" + v + "a" + i) * 0.5;
+    ctx.beginPath(); ctx.arc(sx, sy, 0.6 + hash01("fx" + v + "r" + i) * 1.3, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  return { starCount: 130, starAlpha: 0.5 };
+}
+function drawBackground(v) { return paintBackground(v || view); }
+const simMsgEl = document.getElementById("simMsg");
+function showToast(msg) { if (simMsgEl) simMsgEl.textContent = msg; }
+let lastKindToast = {};
+function showKindToast(kind, msg) {
+  const now = performance.now();
+  if (lastKindToast[kind] && now - lastKindToast[kind] < 20000) return;
+  lastKindToast[kind] = now;
+  showToast(msg);
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): atomic state and the spawn door ===== */
+let qparts = [], particles = [], atoms = [], bonds = [], holes = [], countedMol = new Set();
+let qSeq = 0, atomSeq = 1;
+function spawn(type, x, y, vx, vy) {
+  const capP = (typeof perfSpawnCap === "function") ? perfSpawnCap(MAXP) : MAXP;
+  if (particles.length >= capP) particles.splice(0, particles.length - capP + 1);
+  const t = TYPES[type];
+  const p = { type, x, y, vx: vx || 0, vy: vy || 0, charge: t.charge, mass: t.mass, r: t.r,
+              color: t.color, photon: !!t.photon, born: performance.now(), id: Math.random() };
+  particles.push(p); stats.spawned++; life.spawned++;
+  const now = performance.now();
+  if (now - stats.burstStart > 3000) { stats.burstStart = now; stats.burstCount = 0; }
+  if (++stats.burstCount >= 200) unlock("big-bang");
+  unlock("first-particle");
+  if (stats.spawned >= 100) unlock("brushwork");
+  if (type === "strange") unlock("strange-bedfellows");
+  return p;
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the pair bounce ===== */
+function bouncePair(p, q, rest, sepScale) {
+  const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 0.01;
+  const nx = dx / d, ny = dy / d, rel = (p.vx - q.vx) * nx + (p.vy - q.vy) * ny;
+  if (rel <= 0) return 0;
+  const imp = rel * rest, tm = p.mass + q.mass;
+  p.vx -= nx * imp * (2 * q.mass / tm); p.vy -= ny * imp * (2 * q.mass / tm);
+  q.vx += nx * imp * (2 * p.mass / tm); q.vy += ny * imp * (2 * p.mass / tm);
+  // The separation overshoot (+0.1) is a perpetual push: two
+  // resting grains are shoved apart by it every step forever.
+  // Callers pass a separation scale for pairs that are at
+  // rest inside one granular cluster (v40), where that push
+  // was the ratchet that walked a poured pile flat.
+  const sep = ((p.r + q.r - d) / 2 + 0.1) * (sepScale === undefined ? 1 : sepScale);
+  if (sep > 0) {
+    // A settled body is locked ground (v40): separation never
+    // shoves it, or a pile's settled core creeps outward a
+    // fraction per contact under its own loose surface layer.
+    // The free partner takes the whole correction instead.
+    // Other views never set the flag, so they see the old split.
+    if (p.settled && !q.settled) { q.x += nx * sep * 2; q.y += ny * sep * 2; }
+    else if (q.settled && !p.settled) { p.x -= nx * sep * 2; p.y -= ny * sep * 2; }
+    else if (!p.settled && !q.settled) { p.x -= nx * sep; p.y -= ny * sep; q.x += nx * sep; q.y += ny * sep; }
+  }
+  return rel;
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): Quantum Phenomena (v11), the scheduler and its seven weathers ===== */
+const QP_DEFS = [
+  { id: "tunneling",    name: "Quantum Tunneling",  desc: "A particle slips through a black hole's rim or a dense cluster and out the far side, velocity intact" },
+  { id: "virtualpair",  name: "Virtual Pair Birth", desc: "A particle and its antiparticle spark out of empty space, drift apart, and annihilate back into light" },
+  { id: "entanglement", name: "Entanglement",       desc: "Two particles link; excite one and the other answers instantly, until they drift too far apart" },
+  { id: "superposition", name: "Superposition",     desc: "A particle splits into two translucent ghosts, then collapses back into one of them" },
+  { id: "decay",        name: "Decay Event",        desc: "A neutron falls apart into a proton, an electron, and light; a strange particle cascades into lighter pieces" },
+  { id: "fluctuation",  name: "Quantum Fluctuation", desc: "The vacuum shivers: a small pocket of the field takes a sudden kick of energy" },
+  { id: "wormhole",     name: "Wormhole Pair",      desc: "Two linked mouths open for a few seconds; anything entering one leaves by the other" }
+];
+const QP_LINES = {
+  tunneling: "Quantum tunneling. It should have been stopped. It was not.",
+  virtualpair: "Virtual pair birth. The vacuum lends out a pair, and calls the loan in.",
+  entanglement: "Entanglement. Two particles, one answer, no signal between them.",
+  superposition: "Superposition. One particle, two ghosts, one outcome.",
+  decay: "Decay event. What was whole is now pieces and light.",
+  fluctuation: "Quantum fluctuation. The vacuum sneezes.",
+  wormhole: "A wormhole pair opens. Mind the far side."
+};
+const QP_KEY = "hwgame_qphenom_v1";
+const QP_EVENT_EVERY = 7;        // energy-seconds between phenomenon rolls
+const QP_VIRTUAL_LIFE = 2.5;     // seconds a virtual pair may live
+const QP_LINK_BREAK = 280;       // px past which an entanglement thread snaps
+const QP_KICK_MIN = 0.75;        // velocity change that counts as an excitation
+const QP_GHOST_LIFE = 2.2;       // seconds a superposition holds
+const QP_WORMHOLE_LIFE = 6;      // seconds a wormhole pair stays open
+let qpWitnessed = new Set();
+try { qpWitnessed = new Set(JSON.parse(localStorage.getItem(QP_KEY) || "[]")); } catch (e) { qpWitnessed = new Set(); }
+let qpLinks = [], qpGhosts = [], qpWormhole = null, qpClock = 0, qpTime = 0;
+function persistQPWitnessed() { try { localStorage.setItem(QP_KEY, JSON.stringify([...qpWitnessed])); } catch (e) {} }
+function resetQPTransient() { qpLinks = []; qpGhosts = []; qpWormhole = null; }
+function qpFire(id) {
+  life.quantumEvents++;
+  soundEvent("phenomenon-qp:" + id);
+  // Phenomenon captions carry a refractory (v31, N4): the
+  // event always counts; the caption shows at most once per
+  // kind per 20 seconds of game time.
+  showKindToast("qp:" + id, QP_LINES[id] || ("Quantum phenomenon: " + id));
+  if (!qpWitnessed.has(id)) {
+    qpWitnessed.add(id);
+    persistQPWitnessed();
+    if (id === "tunneling") { life.flag_tunnel = 1; unlock("tunnel-runner"); }
+    if (qpWitnessed.size >= 3 && !life.flag_vacuum_witness) { life.flag_vacuum_witness = 1; unlock("vacuum-witness"); }
+  }
+  // A quantum phenomenon witnessed in a world's depths is
+  // a notable of the world whose stack you stand in (v37):
+  // something its civilization could one day catalogue.
+  try {
+    const pid = typeof currentStackPlanetId !== "undefined" ? currentStackPlanetId : null;
+    if (pid && typeof stackLedger === "function" && typeof noteNotable === "function")
+      noteNotable(stackLedger(pid), pid, "phenomena", id, phenomenonDisplayName(id), 1, true);
+  } catch (e) { /* the stacks are not born yet */ }
+  if (typeof renderQPPanel === "function") renderQPPanel();
+  if (typeof noteConsolWitness === "function") noteConsolWitness("quantum", id);
+  if (typeof syncProgress === "function") syncProgress();
+}
+function qpTunnel(list, holeList) {
+  for (const h of holeList || []) {
+    for (const p of list) {
+      if (p.photon || p.virtualPair) continue;
+      const dx = h.x - p.x, dy = h.y - p.y, d = Math.hypot(dx, dy);
+      if (d < h.r + p.r + 2 || d > h.r * 7 + 30) continue;
+      const sp = Math.hypot(p.vx, p.vy);
+      if (sp < 2) continue;
+      if ((p.vx * dx + p.vy * dy) / (sp * d) < 0.55) continue;
+      p.x = 2 * h.x - p.x; p.y = 2 * h.y - p.y;
+      flashes.push({ x: p.x, y: p.y, r: 5, life: 1 });
+      return { kind: "tunneling", particle: p, via: "hole" };
+    }
+  }
+  for (const p of list) {
+    if (p.photon || p.virtualPair) continue;
+    const sp = Math.hypot(p.vx, p.vy);
+    if (sp < 2.4) continue;
+    let cx = 0, cy = 0, n = 0;
+    for (const q of list) if (q !== p && Math.hypot(q.x - p.x, q.y - p.y) < 46) { cx += q.x; cy += q.y; n++; }
+    if (n < 4) continue;
+    cx /= n; cy /= n;
+    const dx = cx - p.x, dy = cy - p.y, d = Math.hypot(dx, dy) || 1;
+    if ((p.vx * dx + p.vy * dy) / (sp * d) < 0.6) continue;
+    p.x = 2 * cx - p.x; p.y = 2 * cy - p.y;
+    flashes.push({ x: p.x, y: p.y, r: 5, life: 1 });
+    return { kind: "tunneling", particle: p, via: "cluster" };
+  }
+  return null;
+}
+function qpVirtualPair(list) {
+  for (let tries = 0; tries < 24; tries++) {
+    const x = 60 + Math.random() * Math.max(60, W - 120), y = 60 + Math.random() * Math.max(60, H - 120);
+    if (list.some(p => Math.hypot(p.x - x, p.y - y) < 46)) continue;
+    if (holes.some(h => Math.hypot(h.x - x, h.y - y) < h.r + 40)) continue;
+    const id = "vp" + Math.random();
+    const a = Math.random() * 6.28;
+    const e1 = spawn("electron", x - 7, y, Math.cos(a) * 0.7, Math.sin(a) * 0.7);
+    const e2 = spawn("antielectron", x + 7, y, -Math.cos(a) * 0.7, -Math.sin(a) * 0.7);
+    e1.virtualPair = id; e2.virtualPair = id; e1.vAge = 0; e2.vAge = 0;
+    return { kind: "virtualpair", pair: [e1, e2] };
+  }
+  return null;
+}
+function qpEntangle(list) {
+  const cand = list.filter(p => !p.photon && !p.virtualPair);
+  for (let i = 0; i < cand.length; i++) for (let j = i + 1; j < cand.length; j++) {
+    const a = cand[i], b = cand[j];
+    if (qpLinks.some(l => l.a === a || l.b === a || l.a === b || l.b === b)) continue;
+    if (Math.hypot(a.x - b.x, a.y - b.y) <= 90) {
+      const link = { a, b, avx: a.vx, avy: a.vy, bvx: b.vx, bvy: b.vy };
+      qpLinks.push(link);
+      // The tandem counter (v57): entangled pairs formed,
+      // counted at the linking itself.
+      life.entangledPairs++;
+      return { kind: "entanglement", link };
+    }
+  }
+  return null;
+}
+function qpEntangledKick() {
+  if (!life.flag_entangled) { life.flag_entangled = 1; unlock("entangled"); }
+}
+function qpSuperpose(list) {
+  const cand = list.filter(p => !p.photon && !p.virtualPair);
+  if (!cand.length) return null;
+  const p = cand[Math.floor(Math.random() * cand.length)];
+  particles = particles.filter(q => q !== p);
+  const ghost = { type: p.type, t: 0, life: QP_GHOST_LIFE,
+    a: { x: p.x - 14, y: p.y, vx: p.vx - 0.8, vy: p.vy - 0.3 },
+    b: { x: p.x + 14, y: p.y, vx: p.vx + 0.8, vy: p.vy + 0.3 } };
+  qpGhosts.push(ghost);
+  return { kind: "superposition", ghost };
+}
+function qpDecay(list) {
+  const n = list.find(p => p.type === "neutron");
+  if (n) {
+    particles = particles.filter(p => p !== n);
+    const pr = spawn("proton", n.x, n.y, n.vx * 0.4 + 0.4, n.vy * 0.4);
+    const el = spawn("electron", n.x - 6, n.y + 4, n.vx * 0.4 - 1.4, n.vy * 0.4 + 0.8);
+    const ph = spawn("photon", n.x + 6, n.y - 4, 3.2, -1);
+    flashes.push({ x: n.x, y: n.y, r: 5, life: 1 });
+    return { kind: "decay", from: "neutron", products: [pr, el, ph] };
+  }
+  const s = list.find(p => p.type === "strange");
+  if (s) {
+    particles = particles.filter(p => p !== s);
+    const el = spawn("electron", s.x, s.y, s.vx * 0.4 - 1, s.vy * 0.4 + 0.6);
+    const ph = spawn("photon", s.x + 5, s.y - 3, 3.2, -1.4);
+    flashes.push({ x: s.x, y: s.y, r: 5, life: 1 });
+    return { kind: "decay", from: "strange", products: [el, ph] };
+  }
+  return null;
+}
+function qpFluctuate(list, cx, cy, R) {
+  let n = 0;
+  for (const p of list) {
+    if (Math.hypot(p.x - cx, p.y - cy) <= R) {
+      const a = Math.random() * 6.28, m = 0.8 + Math.random() * 0.9;
+      p.vx += Math.cos(a) * m; p.vy += Math.sin(a) * m;
+      n++;
+    }
+  }
+  if (n) flashes.push({ x: cx, y: cy, r: 6, life: 1 });
+  return n ? { kind: "fluctuation", count: n, x: cx, y: cy } : null;
+}
+function qpWormholePair() {
+  if (qpWormhole) return null;
+  for (let tries = 0; tries < 20; tries++) {
+    const ax = 80 + Math.random() * Math.max(60, W - 160), ay = 80 + Math.random() * Math.max(60, H - 160);
+    const bx = 80 + Math.random() * Math.max(60, W - 160), by = 80 + Math.random() * Math.max(60, H - 160);
+    if (Math.hypot(ax - bx, ay - by) < 260) continue;
+    qpWormhole = { ax, ay, bx, by, t: 0, life: QP_WORMHOLE_LIFE };
+    flashes.push({ x: ax, y: ay, r: 6, life: 1 }, { x: bx, y: by, r: 6, life: 1 });
+    return { kind: "wormhole", wormhole: qpWormhole };
+  }
+  return null;
+}
+function stepQuantumPhenomena(dt) {
+  qpTime += dt;
+  // Virtual pairs: the loan comes due.
+  let anyVirtual = false;
+  for (const p of particles) if (p.virtualPair) { p.vAge = (p.vAge || 0) + dt; anyVirtual = true; }
+  if (anyVirtual) {
+    const dying = particles.filter(p => p.virtualPair && p.vAge >= QP_VIRTUAL_LIFE);
+    if (dying.length) {
+      const byPair = {};
+      for (const p of dying) (byPair[p.virtualPair] = byPair[p.virtualPair] || []).push(p);
+      const deadSet = new Set(dying);
+      particles = particles.filter(p => !deadSet.has(p));
+      for (const id of Object.keys(byPair)) {
+        const ps = byPair[id];
+        const mx = ps.reduce((s2, p) => s2 + p.x, 0) / ps.length, my = ps.reduce((s2, p) => s2 + p.y, 0) / ps.length;
+        flashes.push({ x: mx, y: my, r: 5, life: 1 });
+        spawn("photon", mx, my, 3.2, 0.6);
+      }
+    }
+  }
+  // Entanglement: a sharp velocity change on one side is answered
+  // on the other. Stored velocities refresh every step, so only a
+  // collision-scale change (not the engine's gentle damping) trips
+  // the threshold, and a transferred kick never echoes back.
+  if (qpLinks.length) {
+    qpLinks = qpLinks.filter(link => {
+      const a = link.a, b = link.b;
+      if (!particles.includes(a) || !particles.includes(b)) return false;
+      if (Math.hypot(a.x - b.x, a.y - b.y) > QP_LINK_BREAK) return false;
+      const dax = a.vx - link.avx, day = a.vy - link.avy;
+      const dbx = b.vx - link.bvx, dby = b.vy - link.bvy;
+      if (Math.hypot(dax, day) > QP_KICK_MIN) { b.vx += dax; b.vy += day; qpEntangledKick(); }
+      else if (Math.hypot(dbx, dby) > QP_KICK_MIN) { a.vx += dbx; a.vy += dby; qpEntangledKick(); }
+      link.avx = a.vx; link.avy = a.vy; link.bvx = b.vx; link.bvy = b.vy;
+      return true;
+    });
+  }
+  // Superposition: ghosts drift; at the end of the hold, one of
+  // them becomes the particle again (weighted to the calmer one).
+  if (qpGhosts.length) {
+    const still = [];
+    for (const g of qpGhosts) {
+      g.t += dt;
+      for (const gh of [g.a, g.b]) {
+        gh.x += gh.vx * dt * 1.6; gh.y += gh.vy * dt * 1.6;
+        if (gh.x < 6) { gh.x = 6; gh.vx = Math.abs(gh.vx); } if (gh.x > W - 6) { gh.x = W - 6; gh.vx = -Math.abs(gh.vx); }
+        if (gh.y < 6) { gh.y = 6; gh.vy = Math.abs(gh.vy); } if (gh.y > H - 6) { gh.y = H - 6; gh.vy = -Math.abs(gh.vy); }
+      }
+      if (g.t >= g.life) {
+        const calm = Math.hypot(g.a.vx, g.a.vy) <= Math.hypot(g.b.vx, g.b.vy) ? g.a : g.b;
+        const pick = Math.random() < 0.65 ? calm : (calm === g.a ? g.b : g.a);
+        spawn(g.type, pick.x, pick.y, pick.vx, pick.vy);
+        flashes.push({ x: pick.x, y: pick.y, r: 5, life: 1 });
+      } else still.push(g);
+    }
+    qpGhosts = still;
+  }
+  // Wormholes: entering one mouth leaves by the other, velocity
+  // preserved, with a short per-particle cooldown against ping-pong.
+  if (qpWormhole) {
+    const wh = qpWormhole;
+    wh.t += dt;
+    if (wh.t >= wh.life) {
+      flashes.push({ x: wh.ax, y: wh.ay, r: 6, life: 1 }, { x: wh.bx, y: wh.by, r: 6, life: 1 });
+      qpWormhole = null;
+    } else {
+      for (const p of particles) {
+        if (p._whCool && p._whCool > qpTime) continue;
+        const dA = Math.hypot(p.x - wh.ax, p.y - wh.ay), dB = Math.hypot(p.x - wh.bx, p.y - wh.by);
+        const from = dA <= 14 ? "a" : (dB <= 14 ? "b" : null);
+        if (!from) continue;
+        const tx = from === "a" ? wh.bx : wh.ax, ty = from === "a" ? wh.by : wh.ay;
+        const sp = Math.hypot(p.vx, p.vy) || 1;
+        p.x = tx + (p.vx / sp) * 20; p.y = ty + (p.vy / sp) * 20;
+        p._whCool = qpTime + 1;
+        flashes.push({ x: tx, y: ty, r: 4, life: 1 });
+      }
+    }
+  }
+  // The scheduler: energy-time accumulates; a hot, crowded field
+  // rolls far more often than a calm one.
+  if (!particles.length) return;
+  const energy = qpFieldEnergy(particles);
+  qpClock += dt * (0.35 + energy.factor);
+  if (qpClock < QP_EVENT_EVERY) return;
+  qpClock = 0;
+  const attempts = [
+    ["tunneling", () => qpTunnel(particles, holes)],
+    ["virtualpair", () => qpVirtualPair(particles)],
+    ["entanglement", () => qpEntangle(particles)],
+    ["superposition", () => qpSuperpose(particles)],
+    ["decay", () => qpDecay(particles)],
+    ["fluctuation", () => {
+      if (particles.length < 3) return null;
+      const c = particles[Math.floor(Math.random() * particles.length)];
+      return qpFluctuate(particles, c.x, c.y, 70);
+    }],
+    ["wormhole", () => qpWormholePair()]
+  ];
+  // The shared phenomena discipline (v27): eligibility stays
+  // exactly where it always was, inside each attempt (a
+  // phenomenon whose conditions are absent returns null and
+  // is simply not eligible this roll), and the ORDER the
+  // attempts are tried in comes from the quantum shuffle
+  // bag: draws without replacement, the last fired
+  // phenomenon held back from the front of a fresh bag, and
+  // per-phenomenon cooldowns scaled to drama.
+  const order = phenomOrder("quantum", attempts.map(a => a[0]), Math.random);
+  const byId = {}; for (const a of attempts) byId[a[0]] = a[1];
+  for (const id of order) {
+    if (byId[id]()) { phenomNoteFired("quantum", id); qpFire(id); break; }
+  }
+}
+function qpListHTML() {
+  return QP_DEFS.map(d => {
+    const seen = qpWitnessed.has(d.id);
+    return "<div class='ms " + (seen ? "done" : "") + "'><b>" + (seen ? "Witnessed" : "Unseen") + "</b> " + d.name + " - " + d.desc + "</div>";
+  }).join("");
+}
+function renderQPPanel() {
+  const box = document.getElementById("qpListInfo");
+  if (box) box.innerHTML = qpListHTML();
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the shared phenomena shuffle-bag discipline (v27) ===== */
+const PHENOM_DRAMA = {
+  quantum: { tunneling: 1, virtualpair: 1, entanglement: 2, superposition: 2, decay: 1, fluctuation: 1, wormhole: 3 },
+  weather: { hurricane: 6, tornado: 5, thunderstorm: 2, lightningstorm: 3 },
+  celebration: { rain: 1, cloudbloom: 1, snow: 2, thunderstorm: 2, hail: 2, lightningstorm: 3, blizzard: 4, tornado: 6, windstorm: 3, hurricane: 8 },
+  interstellar: { anomaly: 1, comet: 1 },
+  "anomaly-kind": { electrostatic: 1, magnetic: 1 }
+};
+const phenomDecks = {};
+function phenomDeck(family) {
+  return phenomDecks[family] || (phenomDecks[family] = { bag: [], last: null, cool: {}, draws: 0 });
+}
+function phenomRefill(deck, family, ids, rng) {
+  const bag = ids.slice();
+  for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = bag[i]; bag[i] = bag[j]; bag[j] = t; }
+  // Anti-repeat: the last drawn never opens a fresh bag
+  // while the bag holds any alternative.
+  if (deck.last && bag.length > 1 && bag[0] === deck.last) { const t = bag[0]; bag[0] = bag[1]; bag[1] = t; }
+  deck.bag = bag;
+}
+function phenomCooled(deck, id) { return (deck.cool[id] || 0) > deck.draws; }
+function phenomOrder(family, ids, rng) {
+  const deck = phenomDeck(family);
+  rng = rng || Math.random;
+  if (!deck.bag.length) phenomRefill(deck, family, ids, rng);
+  const inBag = deck.bag.filter(id => ids.includes(id));
+  const rest = ids.filter(id => !inBag.includes(id));
+  const ready = inBag.filter(id => !phenomCooled(deck, id));
+  const cooled = inBag.filter(id => phenomCooled(deck, id));
+  return ready.concat(rest, cooled);
+}
+function phenomNoteFired(family, id) {
+  const deck = phenomDeck(family);
+  deck.bag = deck.bag.filter(x => x !== id);
+  deck.last = id;
+  deck.draws++;
+  const drama = (PHENOM_DRAMA[family] || {})[id] || 1;
+  deck.cool[id] = deck.draws + drama;
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the lens filter read the Atomic draw consults ===== */
+function particleFilterKind(p) {
+  if (!p) return null;
+  if (HIDDEN_BY_ID[p.type]) return "hidden";
+  const item = (BANK.particle || []).find(i => i.type === p.type);
+  if (item && item.cat && item.cat !== "Tools") return item.cat.toLowerCase();
+  return "matter";
+}
+
+/* ===== SHIPPED CODE, VERBATIM (game.js): the Atomic step and draw, and the flashes ===== */
+function stepParticle(dt) {
+  const G = parseFloat(ui.gravity.value), E = parseFloat(ui.electro.value);
+  const temp = parseFloat(ui.temp.value), ts = parseFloat(ui.timescale.value);
+  const cell = 28, grid = new Map();
+  const key = (x, y) => Math.floor(x / cell) + ":" + Math.floor(y / cell);
+  particles.forEach((p, i) => { const k = key(p.x, p.y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
+
+  const dead = new Set();
+  for (let i = 0; i < particles.length; i++) {
+    if (dead.has(i)) continue;
+    const p = particles[i];
+    for (const h of holes) {
+      const dx = h.x - p.x, dy = h.y - p.y, d2 = dx * dx + dy * dy + 40, d = Math.sqrt(d2);
+      const f = (0.09 * h.mass * (0.4 + G)) / d2;
+      p.vx += dx / d * f * 16 * dt; p.vy += dy / d * f * 16 * dt;
+      if (d < h.r + p.r) { dead.add(i); h.mass += p.mass * 2; life.eaten++; if (h.mass > life.maxHoleMass) life.maxHoleMass = h.mass; h.r = Math.min(46, 8 + Math.sqrt(h.mass) * 1.15); stats.eaten++;
+        if (stats.eaten >= 100) unlock("well-fed"); if (h.mass > 300) unlock("heavyweight"); break; }
+      if (d < h.r * 7 && d > h.r + 4) { stats.orbitTime += dt / 60; if (stats.orbitTime > 5) unlock("stable-orbit"); }
+    }
+    if (dead.has(i)) continue;
+    const cx = Math.floor(p.x / cell), cy = Math.floor(p.y / cell);
+    for (let gx = cx - 2; gx <= cx + 2; gx++) for (let gy = cy - 2; gy <= cy + 2; gy++) {
+      const bucket = grid.get(gx + ":" + gy); if (!bucket) continue;
+      for (const j of bucket) {
+        if (j <= i || dead.has(j)) continue;
+        const q = particles[j], dx = q.x - p.x, dy = q.y - p.y, d2 = dx * dx + dy * dy;
+        if (d2 > 56 * 56 || d2 === 0) continue;
+        const d = Math.sqrt(d2);
+        if (E > 0 && p.charge && q.charge && !p.photon && !q.photon) {
+          // Ionization (v28): the condition field's charge channel
+          // couples the EM force harder where the air is ionized.
+          const ionF = 1 + 0.5 * Math.max(0, fieldQAt((p.x + q.x) / 2, (p.y + q.y) / 2));
+          const f = -E * 0.012 * ionF * p.charge * q.charge / Math.max(d2, 36);
+          const fx = dx / d * f, fy = dy / d * f;
+          p.vx += fx / p.mass * 16 * dt; p.vy += fy / p.mass * 16 * dt;
+          q.vx -= fx / q.mass * 16 * dt; q.vy -= fy / q.mass * 16 * dt;
+        }
+        if (G > 0 && d2 < 50 * 50 && !p.photon && !q.photon) {
+          const f = G * 0.00035 * p.mass * q.mass / Math.max(d2, 25);
+          p.vx += dx / d * f * 16 * dt; p.vy += dy / d * f * 16 * dt;
+          q.vx -= dx / d * f * 16 * dt; q.vy -= dy / d * f * 16 * dt;
+        }
+        if (d < p.r + q.r) {
+          const antiPair = TYPES[p.type].anti === q.type;
+          if (antiPair) {
+            dead.add(i); dead.add(j);
+            flashes.push({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, r: 4, life: 1 });
+            stats.annihilations++; life.annihilations++;
+            soundEvent("event:annihilation", { at: { x: p.x, y: p.y } });
+            for (let k = 0; k < 3; k++) { const a = Math.random() * 6.28; const s = spawn("photon", p.x, p.y, Math.cos(a) * 3.2, Math.sin(a) * 3.2); s.r = 2; }
+            unlock("first-annihilation");
+            if (stats.annihilations >= 10) unlock("annihilation-10");
+            if (stats.annihilations >= 50) unlock("annihilation-50");
+          } else if (bouncePair(p, q, 0.92) > 0) {
+            stats.collisions++; life.collisions++;
+            stats.collisionTimes.push(performance.now());
+            unlock("first-collision");
+            if (stats.collisions >= 1000) unlock("kinetic");
+          }
+        }
+      }
+    }
+    if (!p.photon) {
+      // The field's local temperature (v28) rides the slider's:
+      // Heat painted here makes this corner of the view jitter
+      // hotter, Cold calmer, and the pressure flow drags gently.
+      const j = (temp + fieldTAt(p.x, p.y)) * 0.006;
+      p.vx += (Math.random() - 0.5) * j * 16 * dt; p.vy += (Math.random() - 0.5) * j * 16 * dt;
+      const flw = fieldFlowAt(p.x, p.y);
+      p.vx += flw.x * 0.004 * dt; p.vy += flw.y * 0.004 * dt;
+      const damp = p.type === "electron" ? 0.999 : 0.9985;
+      p.vx *= damp; p.vy *= damp;
+    } else {
+      const s = Math.hypot(p.vx, p.vy) || 1; p.vx = p.vx / s * 3.2; p.vy = p.vy / s * 3.2;
+      if (Math.random() < 0.002) dead.add(i);
+    }
+    const ppx = p.x, ppy = p.y;
+    p.x += p.vx * dt * ts * 1.6; p.y += p.vy * dt * ts * 1.6;
+    if (p.x < p.r) { p.x = p.r; p.vx = Math.abs(p.vx); } if (p.x > W - p.r) { p.x = W - p.r; p.vx = -Math.abs(p.vx); }
+    if (p.y < p.r) { p.y = p.r; p.vy = Math.abs(p.vy); } if (p.y > H - p.r) { p.y = H - p.r; p.vy = -Math.abs(p.vy); }
+    isoContainBody(p, p.r, ppx, ppy);
+    if (performance.now() - p.born > 60000) unlock("survivor");
+  }
+  if (dead.size) particles = particles.filter((_, i) => !dead.has(i));
+  const now = performance.now();
+  stats.collisionTimes = stats.collisionTimes.filter(t => now - t < 10000);
+  if (stats.collisionTimes.length >= 10) unlock("chain-reaction");
+  if (particles.length >= 500) unlock("crowded");
+  if (particles.length >= 1000) unlock("singularity");
+  const photonsNow = particles.filter(p => p.photon).length;
+  if (particles.length > life.maxOnScreen) life.maxOnScreen = particles.length;
+  if (photonsNow > life.maxPhotons) life.maxPhotons = photonsNow;
+  if (photonsNow >= 50) unlock("photon-flood");
+}
+function drawParticle() {
+  if (!drawPass) drawBackground("particle");
+  beginCamera("particle");
+  if (!drawPass) drawFlashes();
+  for (const h of holes) {
+    if (drawPass) break;
+    const g = ctx.createRadialGradient(h.x, h.y, h.r * 0.4, h.x, h.y, h.r * 3.4);
+    g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(0.35, "rgba(20,8,40,0.9)"); g.addColorStop(1, "rgba(31,226,255,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(h.x, h.y, h.r * 3.4, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, 6.29); ctx.fill();
+    ctx.strokeStyle = "#d7b36a"; ctx.lineWidth = 2; ctx.stroke();
+    if (ui.labels.checked) { ctx.fillStyle = "#9db0c6"; ctx.font = "11px Inter,sans-serif"; ctx.fillText("black hole", h.x + h.r + 6, h.y); }
+  }
+  for (const p of capList(particles)) {
+    if (!passAdmits(particleFilterKind(p))) continue;
+    const pw = densityWash(p, "particle");
+    if (pw.ghosted) {
+      ctx.globalAlpha = pw.haloAlpha;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r * pw.haloScale, 0, 6.29); ctx.fillStyle = pw.color; ctx.fill();
+      ctx.globalAlpha = pw.alpha;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 1.3, 0, 6.29); ctx.fill();
+      ctx.globalAlpha = 1;
+      continue;
+    }
+    const pSpr = texSpriteFor("particle", p.type, p.color, p.type === "photon" || p.type === "antimatter");
+    if (pSpr) { const ss = p.r * 2 * (pSpr.glow ? 2.1 : 1.3); ctx.drawImage(pSpr.canvas, p.x - ss / 2, p.y - ss / 2, ss, ss); }
+    else { ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.29); ctx.fillStyle = p.color; ctx.fill(); }
+    if (p.charge > 0) { ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.font = "bold 8px Inter"; ctx.fillText("+", p.x - 2, p.y + 3); }
+    if (p.charge < 0) { ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.font = "bold 8px Inter"; ctx.fillText("-", p.x - 2, p.y + 3); }
+    if (ui.labels.checked && p.r >= 5) { ctx.fillStyle = "#9db0c6"; ctx.font = "10px Inter,sans-serif"; ctx.fillText(p.type, p.x + 7, p.y - 6); }
+  }
+  // Quantum Phenomena (v11): entanglement threads, superposition
+  // ghosts, and the mouths of an open wormhole pair.
+  ctx.lineWidth = 1;
+  for (const l of qpLinks) {
+    if (!passPair(particleFilterKind(l.a), particleFilterKind(l.b))) continue;
+    ctx.strokeStyle = "rgba(179,136,255,0.55)";
+    ctx.beginPath(); ctx.moveTo(l.a.x, l.a.y); ctx.lineTo(l.b.x, l.b.y); ctx.stroke();
+  }
+  for (const g of qpGhosts) {
+    if (!passAdmits(particleFilterKind(g))) continue;
+    const t = TYPES[g.type] || {};
+    for (const gh of [g.a, g.b]) {
+      ctx.globalAlpha = 0.35;
+      ctx.beginPath(); ctx.arc(gh.x, gh.y, t.r || 4, 0, 6.29); ctx.fillStyle = t.color || "#c9d4e3"; ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+  if (qpWormhole && !drawPass) {
+    for (const m of [{ x: qpWormhole.ax, y: qpWormhole.ay }, { x: qpWormhole.bx, y: qpWormhole.by }]) {
+      ctx.strokeStyle = "#d7b36a"; ctx.beginPath(); ctx.arc(m.x, m.y, 13, 0, 6.29); ctx.stroke();
+      ctx.strokeStyle = "rgba(31,226,255,0.7)"; ctx.beginPath(); ctx.arc(m.x, m.y, 8, 0, 6.29); ctx.stroke();
+    }
+  }
+  if (!drawPass) { drawAtmosFX("particle"); drawIsolations(); drawOverlayPass("particle"); }
+  endCamera();
+}
+function drawFlashes() {
+  // Sonar rings (v54): a sound-led hunter's ping, drawn as
+  // the expanding circle it is, fading as it spends itself
+  // against its own range.
+  for (const ring of sonarRings) {
+    const fade = Math.max(0, 1 - ring.age / SONAR_RULES.ringLife);
+    ctx.strokeStyle = "hsla(" + ring.hue + ",85%,72%," + (0.55 * fade).toFixed(3) + ")"; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.r, 0, 6.29); ctx.stroke();
+    ctx.strokeStyle = "hsla(" + ring.hue + ",85%,72%," + (0.22 * fade).toFixed(3) + ")"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.r * 0.82, 0, 6.29); ctx.stroke();
+  }
+  for (const f of flashes) {
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.29);
+    ctx.fillStyle = "rgba(255,224,102," + (f.life * 0.8) + ")"; ctx.fill();
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 2.4, 0, 6.29);
+    ctx.strokeStyle = "rgba(179,136,255," + (f.life * 0.6) + ")"; ctx.stroke();
+    f.r += 2.6; f.life -= 0.045;
+  }
+  flashes = flashes.filter(f => f.life > 0);
+}
+function capList(arr) {
+  const cap = particleLimit();
+  return (cap !== Infinity && arr.length > cap) ? arr.slice(0, cap) : arr;
+}
+function qpFieldEnergy(list) {
+  if (!list || !list.length) return { n: 0, mean: 0, factor: 0 };
+  let s = 0;
+  for (const p of list) s += Math.hypot(p.vx, p.vy);
+  const mean = s / list.length;
+  return { n: list.length, mean, factor: Math.min(2.2, mean * 0.3 + list.length / 260) };
+}
+
+/* ===== STANDALONE GLUE ===== */
+let storyMode = false;   /* story never stands in the fixture */
+/* The bank registry did not lift; the lens filter read consults
+   it and falls back to admitting everything, which an empty
+   fixture bank states honestly. */
+const BANK = { particle: [], quantum: [] };
+
+const ui = { temp: document.getElementById("simTemp"), timescale: document.getElementById("simSpeed"),
+  gravity: document.getElementById("simGrav"), electro: document.getElementById("simElectro"), labels: document.getElementById("simLabels") };
+document.getElementById("simTemp").addEventListener("input", e => { document.getElementById("tempVal").textContent = e.target.value; });
+document.getElementById("simSpeed").addEventListener("input", e => { document.getElementById("speedVal").textContent = e.target.value; });
+
+document.getElementById("simGrav").addEventListener("input", e => { document.getElementById("gravVal").textContent = e.target.value; });
+document.getElementById("simElectro").addEventListener("input", e => { document.getElementById("elecVal").textContent = e.target.value; });
+
+let currentSeed = "legacy-1";
+function signature() {
+  const parts = [];
+  for (const e of qparts) parts.push(e.type + "@" + Math.round(e.x * 10) + "," + Math.round(e.y * 10));
+  for (const p of particles) parts.push(p.type + "@" + Math.round(p.x * 10) + "," + Math.round(p.y * 10));
+  for (const a of atoms) parts.push(a.elem + "@" + Math.round(a.x * 10) + "," + Math.round(a.y * 10));
+  return SimFixtures.fixtureHashOf(parts.join("|")).toString(16);
+}
+function loadFixture(seed) {
+  currentSeed = String(seed || "legacy-1");
+  const f = SimFixtures.particleField(currentSeed, W, H);
+  qparts = f.qparts; particles = f.particles; atoms = f.atoms; bonds = f.bonds; holes = f.holes;
+  qSeq = f.qSeq; atomSeq = f.atomSeq;
+  setDrakeRng(drakeSeededRng(currentSeed + ":drake"));
+  if (typeof resetQPTransient === "function") resetQPTransient();
+  countedMol = new Set(); frame = 0;
+  window.__fixtureSignature = signature();
+  draw();
+}
+document.getElementById("seedBtn").addEventListener("click", () => loadFixture(document.getElementById("seedInput").value));
+const playBtn = document.getElementById("playBtn");
+playBtn.addEventListener("click", () => { paused = !paused; playBtn.textContent = paused ? "Play" : "Pause"; });
+document.getElementById("stepBtn").addEventListener("click", () => { stepOnce(); draw(); });
+function loop() { if (!paused) stepOnce(); draw(); requestAnimationFrame(loop); }
+
+function stepOnce() { stepParticle(1); stepQuantumPhenomena(1); frame++; updateReadout(); }
+function draw() { drawParticle(); }
+function updateReadout() {
+  if (frame % 12) return;
+  const counts = {};
+  for (const p of particles) counts[p.type] = (counts[p.type] || 0) + 1;
+  document.getElementById("simReadout").innerHTML =
+    "Step <b>" + frame + "</b> - <b>" + particles.length + "</b> particles: " +
+    Object.keys(counts).sort().map(k => (TYPES[k] ? TYPES[k].label : k) + " " + counts[k]).join(", ") +
+    " - collisions <b>" + life.collisions + "</b>, annihilations <b>" + life.annihilations + "</b>, eaten by the hole <b>" + life.eaten + "</b>, phenomena witnessed <b>" + qpWitnessed.size + "</b> of 7.";
+}
+loadFixture("legacy-1");
+renderQPPanel();
+loop();
+</script>
+</body>
+</html>

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Story Mode Archive - OddOdyssey LEGACY</title>
+<link rel="stylesheet" href="legacy.css">
+<style>
+  .page{max-width:980px;margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-8)}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+  .page-head h1{font-size:var(--fs-240);margin:0}
+  .page-head p{color:var(--muted);margin:var(--sp-1) 0 0;font-size:var(--fs-140)}
+  a.btn{display:inline-block;background:var(--btn2);border:1px solid var(--line);border-radius:var(--radius-10);padding:9px var(--sp-35);color:var(--ink);text-decoration:none;min-height:40px}
+  a.btn:hover{border-color:var(--cyan)}
+  .readout{color:var(--muted);font-size:var(--fs-135);line-height:1.6;margin-top:var(--sp-2)}
+  .readout b{color:var(--ink)}
+  .chaps{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-3)}
+  .chap{border:1px solid var(--line);border-radius:var(--radius-pill);padding:6px var(--sp-3);cursor:pointer;background:var(--surface);color:var(--muted);font-size:var(--fs-130)}
+  .chap.sel{border-color:var(--cyan);color:var(--ink)}
+  .chapter{border:1px solid var(--line);border-radius:var(--radius-10);padding:var(--sp-4);margin-top:var(--sp-4);background:var(--surface)}
+  .chapter h2{margin:0 0 var(--sp-2);font-size:var(--fs-200)}
+  .chapter .goal{color:var(--muted);font-size:var(--fs-140);line-height:1.65}
+  .chapter .goal b{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Story Mode: the Archive</h1>
+      <p>OddOdyssey LEGACY, as an archive exhibit: the guided game's chapters, read in order, without the world they taught.</p>
+    </div>
+    <a class="btn" href="index.html">Return to the Minigame Browser</a>
+  </div>
+
+  <div class="sheet-panel">
+    <div class="bank-head"><h2>What this exhibit is, and is not</h2></div>
+    <p style="color:var(--muted);font-size:var(--fs-130);margin:0 0 var(--sp-2)">Story Mode was the guided game: nine phases from Quantum to Drake's Equation, with checkpoints, chapter saves, and its own achievement set, every phase played inside the same world simulation the freeplay game used. It cannot be played here, because there is no chapter that lifts out without the world it teaches. What stands here is a <b style="color:var(--ink)">narrative archive reader</b>: the shipped chapter structure in order, each phase with its shipped view, its checkpoint place among the ten, and its objective text as the shipped story card stated it (quoted, lightly trimmed for length). The mode's own framing, from its start screen: <i>"Nine phases: Quantum, Atomic, Molecular, then the Cellular chapter inside the fourth phase, Regional, First Life, Chain of Life, Fruits of Life, Sentience, Drake's Equation."</i> Its closing line, when all ten checkpoints stood: <i>"You built a universe from nothing, filled its Chain of Life, saw it whole, taught it to bloom, watched someone look back, and balanced the equation itself."</i></p>
+    <div class="chaps" id="chaps"></div>
+    <div class="chapter" id="chapter"></div>
+    <div style="display:flex;gap:var(--sp-2);margin-top:var(--sp-3)">
+      <button class="chap" id="prevBtn">Previous chapter</button>
+      <button class="chap" id="nextBtn">Next chapter</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+/* The shipped phase table (PHASE_NAMES / PHASE_VIEWS, verbatim) and the objective
+   texts from the shipped story card (updateStoryCard), quoted per phase. */
+const PHASES = [
+  { n: 1, name: "Quantum", view: "quantum", cp: "Checkpoint 1", goal: "Build: Proton (1), Neutron (1), Hydrogen (1). Drag quarks together slowly, with a gluon close enough to bind them: only a gluon-bound triple counts as a discovery, and discoveries are the only way into the Atomic view." },
+  { n: 2, name: "Atomic", view: "particle", cp: "Checkpoint 2", goal: "Build a stable atom: a nucleus of protons and neutrons, with 2 or more electrons in orbit range, and hold it stable for 3 seconds. The first atom held is named and kept." },
+  { n: 3, name: "Molecular", view: "molecular", cp: "Checkpoint 3", goal: "Build: H2O, then CO2. With water built, Nitrogen is unlocked in the bank." },
+  { n: 4, name: "Regional", view: "macro", cp: "Checkpoints 4 and 5 (the Cellular chapter stands inside this phase)", goal: "First, the Cellular chapter: before the world, the cell. The water wakes, eats, grows, becomes many: evolve 2 organelles, bind a colony of daughters, and the organism emerges onto the land. Then shape a world: 25 bodies, a tallest standing stack of 4, held for 3 seconds." },
+  { n: 5, name: "First Life", view: "macro", cp: "Checkpoints 5 and 6", goal: "Part one: shape a home. 6 soil patches, 4 seeds planted, 3 trees grown, 1 tree uprooted, and a shelter standing, raised with the Build tool. Part two: keep them alive: a birth witnessed, fertilizer dropped, three creatures alive at once. They eat leaves and remains, drink from pools, and burrow into soil to rest; water left sitting turns stagnant, and stagnant water can make a drinker sick." },
+  { n: 6, name: "Chain of Life", view: "macro", cp: "Checkpoint 7", goal: "One creature per niche, every niche filled at the same time. A niche opens only when its factor exists in the world. When the Chain completes, the ladder opens: zoom out, see your world whole, and it becomes a planet (the epilogue that unlocks Planetary inside Story)." },
+  { n: 7, name: "Fruits of Life", view: "macro", cp: "Checkpoint 8", goal: "One plant per niche, every niche filled at the same time. The mutate factor wakes when a second creature lives in the world: seeds can change. A plant niche opens only when its factors exist; germination decides what rises." },
+  { n: 8, name: "Sentience", view: "macro", cp: "Checkpoint 9", goal: "The last chapter before the stars: give the world back to itself, and wait. Lock in Home's ecosphere, meet every dawn condition in Home's world, witness the dawn, and raise the species to Settled: a first sentient child is born. Before Drake's Equation, the Workshop: a species must grow curious, and bank a wheel, an engine, and power itself." },
+  { n: 9, name: "Drake's Equation", view: "planetary", cp: "Checkpoint 10", goal: "The last question: keep them alive among the stars. Survive three revolutions after the dawn and a civilization is founded; hold two stable revolutions for First Signals; raise a banner on another world, the first colony; and hold the civilization together through The Long Watch until the equation balances." }
+];
+let cur = 0;
+function render() {
+  document.getElementById("chaps").innerHTML = PHASES.map((p, i) => "<button class='chap" + (i === cur ? " sel" : "") + "' data-i='" + i + "'>Phase " + p.n + ": " + esc(p.name) + "</button>").join("");
+  document.querySelectorAll(".chap[data-i]").forEach(b => b.addEventListener("click", () => { cur = Number(b.dataset.i); render(); }));
+  const p = PHASES[cur];
+  document.getElementById("chapter").innerHTML = "<h2>Phase " + p.n + ": " + esc(p.name) + "</h2>" +
+    "<p class='goal'>Played in the <b>" + esc(p.view) + "</b> view - " + esc(p.cp) + " of the story's ten.</p>" +
+    "<p class='goal'>" + esc(p.goal) + "</p>";
+  document.getElementById("prevBtn").disabled = cur === 0;
+  document.getElementById("nextBtn").disabled = cur === PHASES.length - 1;
+}
+document.getElementById("prevBtn").addEventListener("click", () => { if (cur > 0) { cur--; render(); } });
+document.getElementById("nextBtn").addEventListener("click", () => { if (cur < PHASES.length - 1) { cur++; render(); } });
+render();
+</script>
+</body>
+</html>
